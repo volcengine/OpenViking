@@ -31,7 +31,7 @@ import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
 import { settingsChannels } from './settings-channels.js';
-import { workerProfilePanel } from './worker-profiles.js';
+import { workerProfilePanel, settingsRow } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 import { createChannelAddPage } from './channel-add.js';
@@ -89,7 +89,6 @@ const PAGE_FOOT_HINTS = localized(() => ({
   tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("每 60 秒静默刷新")],
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
-  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
   activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
@@ -410,6 +409,13 @@ function validStatus(data) {
 }
 const SERVICE_STATE = localized(() => ({ ready: [t("就绪"), 'ok'], degraded: [t("部分渠道异常"), 'warn'], starting: [t("启动中"), 'info'], unhealthy: [t("不可用"), 'bad'] }));
 
+function serviceState(service) {
+  if (!service) return [t("无法读取"), 'warn'];
+  return service.failure === 'network' || !service.reachable ? [t("不可用"), 'bad']
+    : service.failure ? [t("无法读取"), 'warn']
+      : SERVICE_STATE[service.status] ?? [service.status ?? t("未知"), ''];
+}
+
 function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
   const format = new Intl.NumberFormat(language).format;
   const label = t("本次启动用量");
@@ -454,9 +460,7 @@ async function renderStatus(seq) {
   const [iconKind, title, text, tone] = ROUTER_STATE[data.routerState] ?? ROUTER_STATE.idle;
   const heroText = data.queued > 0 ? t("{0} · {1} 条消息排队", text, data.queued) : text;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
-  const service = data.service.failure === 'network' || !data.service.reachable ? [t("不可用"), 'bad']
-    : data.service.failure ? [t("无法读取"), 'warn']
-      : SERVICE_STATE[data.service.status] ?? [data.service.status ?? t("未知"), ''];
+  const service = serviceState(data.service);
   updateDot(stale ? 'warn' : service[1]);
   updateWaitingBadge(data.tasks?.waiting ?? 0);
 
@@ -2226,15 +2230,14 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   }, modelValue);
   const status = h('div', { class: 'router-inline-status', role: 'status' }, t("正在检查 Router 控制…"));
 
-  const panel = h('section', { class: 'panel router-settings-panel' },
-    h('div', { class: 'panel-head' },
-      h('div', { class: 'panel-head-title' }, h('h2', {}, t("Router 设置")), headSub)),
-    h('div', { class: 'router-control-box' },
-      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, 'Runtime'), runtimeGroup),
-      h('div', { class: 'router-control-split' },
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("模型")), modelBtn),
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("推理档位")), effortGroup)),
-      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("调度模式")), schedulerGroup)),
+  const schedulerNote = h('span', { class: 'scheduler-note muted' });
+  const panel = h('div', {},
+    h('div', { class: 'settings-scheduler' },
+      h('h2', {}, t("调度模式")), schedulerGroup, schedulerNote,
+      h('a', { class: 'link', href: '#/tasks' }, t("查看任务 ›"))),
+    h('div', { class: 'settings-columns', 'aria-hidden': 'true' },
+      [t("运行设置"), 'Runtime', t("模型"), t("推理档位"), t("操作")].map((name) => h('span', {}, name))),
+    settingsRow(h('h2', {}, t("Router 设置")), runtimeGroup, modelBtn, effortGroup, headSub),
     status);
 
   async function quickApply(key, value) {
@@ -2320,6 +2323,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     const activeScheduler = live?.scheduler ?? configuredScheduler;
     // Widest first: Workers contains Inbox, so the row reads as a range rather than
     // three equal alternatives.
+    schedulerNote.textContent = SCHEDULER_TEXT[activeScheduler]?.[1] ?? '';
     const schedulerChoices = activeScheduler === 'legacy' || configuredScheduler === 'legacy'
       ? ['workers', 'inbox', 'legacy']
       : ['workers', 'inbox'];
@@ -2471,21 +2475,15 @@ async function renderSettings(seq) {
   const initialRouter = statusData?.router ?? data.router;
   const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
-  const unread = h('span', { class: 'muted' }, t("暂无数据"));
+  const unread = () => h('span', { class: 'muted' }, t("暂无数据"));
   const { primary, others } = settingsChannels(data, statusData);
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
-  const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
-    h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
   const runtimeList = h('div', { class: 'runtime-check' });
   const availableRuntimes = data.runtimes.filter((item) => item.available).length;
-  const workerFollowChip = h('span', { class: 'chip info', hidden: true }, t("跟随 Router"));
-  const workerBody = h('div');
-  const workerPanel = h('section', { class: 'panel worker-settings-panel' },
-    h('div', { class: 'panel-head' },
-      h('div', { class: 'panel-head-title' }, h('h2', {}, t("Worker 默认")), workerFollowChip),
-      h('a', { class: 'link', href: '#/tasks' }, t("查看任务 ›"))),
-    workerBody);
+  const profiles = workerProfilePanel({ client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
+    render, errors: ROUTER_SETTING_ERRORS, errorText });
+  const workerPanel = h('div');
   function resolveWorker(routerState) {
     if (!workerBase) return null;
     const runtime = workerBase.followsRouter ? routerState.runtime : workerBase.runtime;
@@ -2512,72 +2510,67 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
-  const profiles = workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
-    followRestart, errors: ROUTER_SETTING_ERRORS, errorText });
   function syncRelated(routerState, mode) {
-    profiles.sync(mode);
+    profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState);
     const runtimeId = routerState.runtime;
-    runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
-      logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
-      runtime.id === runtimeId ? h('span', { class: 'chip ok' }, t("当前"))
-        : runtime.available ? h('span', { class: 'chip info' }, t("可启动"))
-          : h('span', { class: 'runtime-check-muted' }, t("不可启动")))));
-    if (mode !== 'workers') {
-      workerFollowChip.hidden = true;
-      workerBody.className = 'panel-body muted';
-      workerBody.replaceChildren(t("当前调度模式未启用 Workers。"));
-      return;
-    }
+    runtimeList.replaceChildren(...data.runtimes.map(({ id, available }) => {
+      const state = available ? t("可启动") : t("不可启动");
+      const active = id === runtimeId;
+      return h('div', { class: 'runtime-item' + (available ? ' available' : ''), title: state },
+        logo(id, 'xs'), h('span', { class: 'runtime-check-name' }, runtimeLabel(id)),
+        h('span', { class: 'runtime-health' }, h('span', { class: 'runtime-state', 'aria-hidden': 'true' }),
+          state, active && h('span', { class: 'chip info' }, t("当前"))));
+    }));
     const worker = resolveWorker(routerState);
-    if (!worker) {
-      workerFollowChip.hidden = true;
-      workerBody.className = 'panel-body muted';
-      workerBody.replaceChildren(t("请刷新查看 Worker 配置。"));
+    const title = h('h2', {}, t("Worker 默认"));
+    if (mode !== 'workers' || !worker) {
+      workerPanel.replaceChildren(h('div', { class: 'settings-notice' }, title,
+        mode !== 'workers' ? t("当前调度模式未启用 Workers。") : t("请刷新查看 Worker 配置。")));
       return;
     }
-    workerFollowChip.hidden = !worker.followsRouter;
-    workerBody.className = 'worker-settings';
-    workerBody.replaceChildren(
-      h('div', { class: 'worker-cell' }, h('span', {}, 'Runtime'), h('span', { class: 'chip' }, runtimeLabel(worker.runtime))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("模型")), h('span', {}, worker.model || worker.resolvedModel ? h('span', { class: 'mono' }, worker.model || worker.resolvedModel) : t("CLI 默认"))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
+    workerPanel.replaceChildren(settingsRow(title,
+      h('span', { class: 'inline-value' }, runtimeChip(worker.runtime),
+        worker.followsRouter && h('span', { class: 'chip info' }, t("跟随 Router"))),
+      modelInline(worker, t("CLI 默认")), effortInline(worker, t("CLI 默认")), profiles.editDefaults));
   }
 
   const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
-  const memoryAndChannels = card(t("记忆与消息渠道"),
-    h('div', { class: 'panel-head-links' },
-      h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
-      h('a', { class: 'link', href: '#/channels' }, t("渠道 ›"))),
-    kvRow('OpenViking', h('span', { class: 'inline-value' },
-      ovSourceLabel ? h('span', { class: 'muted' }, ovSourceLabel) : null,
-      conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
-    kvRow(t("主渠道"), h('span', { class: 'inline-value' },
-      channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
-      primary?.state ? connectorChip(primary) : unread)),
-    ...others.map((item, index) =>
-      kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
-        channelInline(channelType(item.id), channelLabel(item.id)),
-        item.state ? connectorChip(item) : null))));
+  const [serviceLabel, tone] = serviceState(statusData?.service);
+  const fact = (label, ...values) => h('div', { class: 'settings-fact' }, h('span', { class: 'muted' }, label), values);
+  const summary = h('section', { class: 'settings-summary', 'aria-label': t("基本信息") },
+    h('div', { class: 'settings-line' },
+      fact(t("显示名称"), h('b', {}, basics.displayName),
+        h('span', { class: 'chip ' + tone, title: t("服务状态") }, serviceLabel)),
+      fact(t("角色"), h('span', { title: basics.soul.uri ?? '' }, soul)),
+      fact(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
+    h('div', { class: 'settings-line', role: 'group', 'aria-label': t("记忆与消息渠道") },
+      fact('OpenViking', ovSourceLabel,
+        conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread()),
+      fact(t("主渠道"), channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
+        primary?.state ? connectorChip(primary) : unread()),
+      others.length > 0 && fact(t("其他渠道"), h('div', { class: 'settings-channels' },
+        others.map((item) => h('span', { class: 'inline-value' },
+          channelInline(channelType(item.id), channelLabel(item.id)),
+          item.state ? connectorChip(item) : null)))),
+      h('div', { class: 'panel-head-links' },
+        h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
+        h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")))));
 
+  const runtimePanel = h('section', { class: 'runtime-summary' },
+    h('div', { class: 'runtime-heading' },
+      h('h2', {}, t("本机 Runtime 检测")),
+      h('span', { class: 'muted num inline-value available' }, h('span', { class: 'runtime-state' }),
+        t("{0} / {1} 可用", availableRuntimes, data.runtimes.length)),
+      h('span', { class: 'muted' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
+    runtimeList);
+
+  const router = routerSettingsPanel(data, initialRouter, client, syncRelated);
   show(
-    pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
-    h('div', { class: 'settings-bento' },
-      h('div', { class: 'settings-col' },
-        routerSettingsPanel(data, initialRouter, api(), syncRelated),
-        workerPanel, profiles.panel),
-      h('div', { class: 'settings-col' },
-        card(t("基本信息"), null,
-          kvRow(t("显示名称"), basics.displayName),
-          kvRow(t("角色"), h('span', { title: basics.soul.uri ?? '' }, soul)),
-          kvRow(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
-        memoryAndChannels)),
-    h('section', { class: 'panel settings-card' },
-      h('div', { class: 'panel-head' },
-        h('h2', {}, t("本机 Runtime 检测")),
-        h('span', { class: 'muted num', style: 'font-size:12px' }, t("{0} / {1} 可用", availableRuntimes, data.runtimes.length))),
-      runtimeList,
-      h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
-    h('div', { class: 'muted foot-note' }, t("点“修改实例”或在终端运行 "), h('span', { class: 'mono' }, 'ovsa setup'), t(" 修改实例配置。")));
+    pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup',
+      title: t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。") }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
+    h('div', { class: 'settings-flow' }, summary,
+      h('section', { class: 'settings-execution', 'aria-label': t("运行设置") }, router, workerPanel),
+      profiles.panel, runtimePanel));
 }
 
 // ---------------------------------------------------------------- Channels

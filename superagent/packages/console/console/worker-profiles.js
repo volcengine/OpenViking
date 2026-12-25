@@ -2,133 +2,429 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.js';
+import { h } from './dom.js';
 
-export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
-  followRestart, errors, errorText }) {
-  const panel = h('section', { class: 'panel settings-card' });
+const field = (label, input) => h('label', {}, label, input);
+const option = (value, label = value) => h('option', { value }, label);
+const button = (label, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn small', onclick, ...attrs }, label);
+
+function skillPicker(client, initial, errorText) {
+  const selected = new Set(initial);
+  const tags = h('div', { class: 'skill-tags' });
+  const list = h('div', { class: 'skill-list' });
+  const count = h('span', { class: 'muted num', role: 'status' });
+  const message = h('span', { class: 'muted', role: 'status' });
+  const search = h('input', { type: 'search', placeholder: t("搜索技能名称或描述"), oninput: () => { list.scrollTop = 0; draw(); },
+    onkeydown: (event) => { if (event.key === 'Enter') event.preventDefault(); } });
+  const manual = h('input', { placeholder: 'sql-review', maxlength: 64, oninput: () => manual.setCustomValidity(''),
+    onkeydown: (event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } } });
+  let catalog = null;
+  function toggle(name) {
+    if (selected.has(name)) selected.delete(name);
+    else if (selected.size < 12) selected.add(name);
+    manual.setCustomValidity('');
+    draw();
+  }
+  function add() {
+    const name = manual.value.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(name) || selected.size >= 12 || selected.has(name)) {
+      manual.setCustomValidity(t("请输入有效且未选择的技能名称，最多 12 个。"));
+      manual.reportValidity();
+      return;
+    }
+    toggle(name);
+    manual.value = '';
+  }
+  function draw() {
+    count.textContent = t("已选 {0}/12", selected.size);
+    tags.replaceChildren(...Array.from(selected, (name) => {
+      const missing = catalog && !/[\\/]/.test(name) && !catalog.some((item) => item.name === name);
+      return button(name + (missing ? t("（未找到）") : '') + ' ×', () => toggle(name),
+        { class: 'chip ' + (missing ? 'warn' : 'info'), 'aria-label': t("移除 {0}", name) });
+    }));
+    search.hidden = !catalog?.length;
+    if (!catalog?.length) {
+      list.replaceChildren();
+      return;
+    }
+    const query = search.value.toLowerCase().trim();
+    const matches = catalog.filter(({ name, description }) => (name + ' ' + description).toLowerCase().includes(query));
+    const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
+    const offset = list.scrollTop;
+    list.replaceChildren(...matches.map(({ name, source, description }) =>
+      h('label', { class: 'skill-choice' }, h('input', { type: 'checkbox', checked: selected.has(name),
+        disabled: selected.size >= 12 && !selected.has(name), onchange: () => toggle(name), 'aria-label': name }),
+      h('span', {}, h('b', {}, name), h('small', { class: 'muted' }, source),
+        description && h('span', { class: 'muted skill-summary', title: description }, description)))));
+    if (!matches.length) list.append(h('span', { class: 'muted' }, t("未找到匹配的技能")));
+    if (focused) Array.from(list.querySelectorAll('input')).find((box) => box.getAttribute('aria-label') === focused)?.focus({ preventScroll: true });
+    list.scrollTop = offset;
+  }
+  async function refresh() {
+    reload.disabled = true;
+    message.textContent = t("正在读取技能…");
+    try {
+      catalog = (await client.workerSkills()).skills;
+      if (!catalog.length) search.value = '';
+      message.textContent = catalog.length ? t("本机可选 {0} 个", catalog.length)
+        : t("本机暂无可选技能。安装后可刷新列表，也可以不选技能直接保存。");
+      draw();
+    } catch (error) { message.textContent = errorText(error); }
+    finally { reload.disabled = false; }
+  }
+  const reload = button(t("刷新"), refresh);
+  manual.addEventListener('invalid', () => { manual.closest('details').open = true; });
+  const node = h('div', { class: 'skill-picker' },
+    h('div', { class: 'skill-head' }, h('h3', {}, t("选择技能")), count, reload),
+    message, tags, search, list,
+    h('details', {}, h('summary', {}, t("手动添加技能名称")),
+      h('div', { class: 'skill-head' }, manual, button(t("添加"), add))));
+  draw();
+  void refresh();
+  return { node, values: () => [...selected] };
+}
+
+// Shared column order on desktop, explicit field labels in the stacked mobile layout.
+export function settingsRow(title, runtime, model, effort, actions) {
+  const cell = (label, value) => h('div', { class: 'settings-value' },
+    h('span', { class: 'settings-key muted' }, label), value);
+  return h('div', { class: 'settings-row' }, title, cell('Runtime', runtime),
+    cell(t("模型"), model), cell(t("推理档位"), effort), h('div', { class: 'settings-actions' }, actions));
+}
+
+export function workerProfilePanel({ client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer, render, errors, errorText }) {
+  const panel = h('section', { class: 'role-directory' });
   const available = (id) => data.runtimes.some((r) => r.id === id && r.available);
+  const runtimeOption = ({ id }) => option(id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id)));
+  const editDefaults = button(t("编辑"), () => openEditor(null, editDefaults, 'defaults'), { hidden: true });
   let mode;
   let generation = 0;
+  let settings;
+  let preferred;
+  let activeRouter;
+  let selectedId;
+
+  function profileView(profiles, editable) {
+    const add = editable && button(t("新建 Profile"), (e) => openEditor(null, e.currentTarget), { disabled: profiles.length >= 16 });
+    const heading = h('h2', { class: 'role-heading', title: t("Router 按职责为 Owner 的任务选择 Profile，未匹配时使用默认 Worker。") },
+      'Worker Profiles ', h('span', { class: 'muted num' }, profiles.length + '/16'));
+    if (!profiles.length) return h('div', { class: 'settings-notice' }, heading, t("暂无角色，任务将使用默认 Worker。"), add);
+
+    const header = h('div', { class: 'role-header' });
+    const detail = h('article', { class: 'role-detail', id: 'worker-profile-detail' });
+    const results = h('div', { class: 'role-list', id: 'worker-profile-options', role: 'group', 'aria-label': t("切换角色") });
+    const empty = h('div', { class: 'muted', role: 'status', hidden: true }, t("没有匹配的角色"));
+    const label = t("按 ID 或职责搜索");
+    const search = h('input', { type: 'search', placeholder: label, 'aria-label': label,
+      'aria-controls': results.id, oninput: filter, onkeydown(event) {
+        if (event.isComposing) return;
+        if (event.key === 'Enter' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          results.querySelector('button')?.focus();
+          if (event.key === 'Enter') results.querySelector('button')?.click();
+        }
+      } });
+    const options = new Map(profiles.map((profile) => {
+      const id = h('span', { class: 'role-id' }, h('span', {}, profile.id.slice(0, -8)), profile.id.slice(-8));
+      const item = button(id, () => select(profile), { class: 'role-choice', title: profile.id + ' · ' + profile.description,
+        'aria-controls': detail.id, 'aria-label': profile.id + (profile.enabled === false ? ' · ' + t("已停用") : '') });
+      if (profile.enabled === false) item.append(h('span', { class: 'chip warn' }, t("已停用")));
+      item.append(h('small', {}, profile.description));
+      return [profile, item];
+    }));
+    results.addEventListener('keydown', (event) => {
+      const items = Array.from(results.children);
+      const index = items.indexOf(event.target);
+      const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+      if (target == null) return;
+      event.preventDefault();
+      const next = items[(target + items.length) % items.length];
+      next.focus();
+      next.click();
+    });
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      const rank = (id) => id === query ? 0 : id.startsWith(query) ? 1 : id.includes(query) ? 2 : 3;
+      const matches = profiles.filter((p) => (p.id + ' ' + p.description).toLowerCase().includes(query))
+        .sort((a, b) => rank(a.id.toLowerCase()) - rank(b.id.toLowerCase()));
+      results.replaceChildren(...matches.map((p) => options.get(p)));
+      results.scrollTop = 0;
+      empty.hidden = !!matches.length;
+    }
+    function select(profile) {
+      if (profile.id === selectedId && detail.hasChildNodes()) return;
+      selectedId = profile.id;
+      for (const [p, item] of options) item.setAttribute('aria-pressed', String(p === profile));
+      const inherits = profile.runtime === 'inherit';
+      const canCopy = !profile.instructionsFile && !profile.skills?.some((name) => /[\\/]/.test(name));
+      const chip = (value) => h('span', { class: value ? 'chip' : 'chip info' }, value || t("跟随 Worker"));
+      const runtime = h('div', { class: 'inline-value' }, inherits ? chip() : runtimeChip(profile.runtime),
+        profile.enabled === false ? h('span', { class: 'chip warn' }, t("已停用"))
+          : !available(inherits ? preferred : profile.runtime) && h('span', { class: 'chip warn' }, t("不可启动")));
+      header.replaceChildren(settingsRow(heading, runtime, chip(profile.model), chip(profile.effort), editable && [
+        button(t("编辑"), (e) => openEditor(profile, e.currentTarget), { 'aria-label': t("编辑 {0}", profile.id) }),
+        canCopy && button(t("复制"), (e) => openEditor(profile, e.currentTarget, 'copy'),
+          { 'aria-label': t("复制 {0}", profile.id), disabled: profiles.length >= 16 }), add]));
+
+      const policy = profile.instructionsFile || profile.instructions;
+      const policyLabel = profile.instructionsFile ? t("指令文件（只读）") : t("角色指令");
+      detail.setAttribute('aria-label', profile.id);
+      detail.replaceChildren(h('div', { class: 'role-brief' },
+        h('h3', {}, t("职责描述"), h('span', { class: 'chip info' }, profile.id)),
+        h('p', {}, profile.description)));
+      if (profile.skills?.length) detail.append(h('div', { class: 'role-skills' },
+        h('span', { class: 'muted' }, t("技能")), profile.skills.map((name) => chip(name))));
+      if (editable) detail.append(h('div', { class: 'role-instruction-box' },
+        h('h3', {}, policyLabel),
+        h('div', { class: 'role-instruction-scroll' },
+          h('div', { role: 'region', tabindex: 0, 'aria-label': policyLabel },
+            policy || h('span', { class: 'muted' }, t("未设置角色指令"))))));
+    }
+    const current = profiles.find((p) => p.id === selectedId) ?? profiles[0];
+    filter();
+    select(current);
+    const index = h('div', { class: 'role-index' }, profiles.length > 1 && search,
+      h('div', { class: 'role-list-space' }, results, empty));
+    // Restore the selected row after saving without scrolling the whole page.
+    requestAnimationFrame(() => {
+      const item = options.get(current);
+      if (item.isConnected && item.offsetTop + item.offsetHeight > results.clientHeight) results.scrollTop = item.offsetTop;
+    });
+    return h('div', { class: 'role-view' }, header, h('div', { class: 'role-workspace' }, index, detail));
+  }
 
   async function refresh() {
     const seq = ++generation;
     try {
-      const settings = await client.workerProfiles();
+      const result = await client.workerProfiles();
       if (seq !== generation) return;
-      const { profiles, editable, writable } = settings;
-      const add = editable && h('button', { class: 'btn small', disabled: profiles.length >= 16,
-        onclick: (e) => edit(settings, null, e.currentTarget) }, t("新建 Profile"));
-      panel.replaceChildren(
-        h('div', { class: 'panel-head' }, h('h2', {}, 'Worker Profiles ', h('span', { class: 'muted num' }, profiles.length + '/16')), add),
-        h('div', { class: 'settings-card-body muted' }, t("Router 按职责为 Owner 的任务选择 Profile，未匹配时使用默认 Worker。"),
-          !editable && h('div', {}, writable ? errors.control_unavailable : errors.api_key_required)),
-        ...profiles.map((profile) => h('div', { class: 'list-row profile-row' },
-          h('div', { class: 'profile-info' },
-            h('div', { class: 'profile-name' }, h('b', {}, profile.id), runtimeChip(profile.runtime),
-              !available(profile.runtime) && h('span', { class: 'chip warn' }, t("不可启动"))),
-            h('div', {}, profile.description),
-            h('div', { class: 'muted' }, [profile.model, profile.effort, ...(profile.skills ?? [])].filter(Boolean).join(' · '))),
-          editable && h('button', { class: 'btn small', 'aria-label': t("编辑 {0}", profile.id),
-            onclick: (e) => edit(settings, profile, e.currentTarget) }, t("编辑")))));
+      settings = result;
+      const { profiles, editable } = settings;
+      editDefaults.hidden = !editable;
+      panel.replaceChildren();
+      if (!editable) panel.append(h('div', { class: 'panel-head muted' }, errors.api_key_required));
+      panel.append(profileView(profiles, editable));
     } catch (error) {
       if (seq === generation) panel.replaceChildren(h('div', { class: 'panel-body' }, 'Worker Profiles · ', errorText(error)));
     }
   }
 
-  function edit(settings, original, trigger) {
-    const profile = original ?? {};
+  async function openEditor(source, trigger, kind = 'profile') {
+    const defaults = kind === 'defaults';
+    const original = kind === 'copy' ? null : source;
+    const profile = source ?? {};
     const { profiles, revision, runtimes } = settings;
-    const field = (label, input) => h('label', {}, label, input);
-    const option = (value, label = value) => h('option', { value }, label);
-    const defaults = () => option('', t("CLI 默认"));
+    const title = defaults ? t("Worker 默认") : original ? t("编辑 {0}", profile.id)
+      : source ? t("复制 {0}", profile.id) : t("新建 Profile");
+    const slot = h('div', { class: 'section router-change' }, t("正在加载…"));
+    openDrawer(title, slot, trigger, defaults ? 'medium' : 'role-drawer');
+    let state;
+    try { state = await client.workerDefaults(); }
+    catch (error) { slot.textContent = errors[error.code] ?? errorText(error); return; }
+    if (!slot.isConnected) return;
     const id = h('input', { required: true, readonly: !!original, maxlength: 64, pattern: '[a-zA-Z0-9][a-zA-Z0-9._\\-]{0,63}',
-      value: profile.id ?? '', placeholder: 'backend' });
+      value: original?.id ?? '', placeholder: 'backend' });
     id.addEventListener('input', () => {
       id.setCustomValidity(profiles.some((p) => p !== original && p.id === id.value) ? t("此 ID 已存在。") : '');
     });
-    const description = h('input', { required: true, maxlength: 240, value: profile.description ?? '',
-      placeholder: t("例如：排查后端故障并运行回归测试") });
-    const runtime = h('select', { onchange: () => syncModel() }, runtimes.map(({ id }) =>
-      option(id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id)))));
-    runtime.value = profile.runtime ?? runtimes.find((r) => available(r.id))?.id ?? runtimes[0].id;
+    const description = h('textarea', { id: 'role-description', required: true, rows: 4, maxlength: 240,
+      placeholder: t("写明适用任务、选择条件，以及与相近角色的分工。") }, profile.description ?? '');
+    // The manifest requires one line. Soft wrapping keeps long descriptions legible.
+    description.addEventListener('input', () => {
+      description.setCustomValidity(/[\x00-\x1f\x7f]/.test(description.value) ? t("职责描述须为单段文字，请去掉换行或制表符。") : '');
+    });
+    const enabled = h('select', {}, option('on', t("启用")), option('off', t("停用")));
+    enabled.value = profile.enabled === false ? 'off' : 'on';
+    const baseRuntime = state.runtime || state.router.runtime;
+    const runtime = h('select', {}, defaults ? option('', t("跟随 Router") + ' · ' + runtimeLabel(state.router.runtime))
+      : option('inherit', t("跟随 Worker") + ' · ' + runtimeLabel(baseRuntime)), runtimes.map(runtimeOption));
+    runtime.value = defaults ? state.runtime : profile.runtime ?? 'inherit';
     const models = h('datalist', { id: 'profile-models' });
-    const model = h('input', { list: models.id, maxlength: 100, placeholder: t("CLI 默认") });
+    const model = h('input', { list: models.id, maxlength: 100 });
     const effort = h('select', { 'aria-label': t("推理档位") });
-    function syncModel() {
-      const def = runtimes.find((item) => item.id === runtime.value);
-      const saved = data.runtimes.find((r) => r.id === runtime.value);
-      const same = runtime.value === profile.runtime;
-      const names = new Set([...def.models, saved?.workerModel, saved?.model].filter(Boolean));
-      models.replaceChildren(...Array.from(names, (name) => option(name)));
-      model.value = same ? profile.model ?? '' : '';
-      effort.replaceChildren(defaults(), ...def.efforts.map((name) => option(name)));
-      effort.value = same ? profile.effort ?? '' : '';
-      effort.disabled = !def.efforts.length;
+    let reset = false;
+    let seq = 0;
+    async function syncModel() {
+      const request = ++seq;
+      const target = runtime.value === 'inherit' ? baseRuntime : runtime.value || state.router.runtime;
+      const def = runtimes.find((item) => item.id === target);
+      const own = state.overrides[target] ?? {};
+      const saved = defaults ? (reset ? {} : own) : (runtime.value === profile.runtime ? profile : {});
+      const follows = target === state.router.runtime;
+      const inherit = defaults ? (follows ? t("跟随 Router") : t("CLI 默认")) : t("跟随 Worker");
+      const routerModel = state.router.model || (activeRouter?.runtime === target && activeRouter.resolvedModel);
+      const inheritedModel = (!defaults && own.model) || (follows && routerModel) || '';
+      const inheritedEffort = (!defaults && own.effort) || (follows && state.router.effort) || '';
+      model.placeholder = [inherit, inheritedModel].filter(Boolean).join(' · ');
+      model.value = saved.model ?? '';
+      let catalog = [];
+      function drawEfforts(wanted) {
+        const entry = catalog.find((item) => item.id === (model.value.trim() || inheritedModel));
+        const levels = (def?.efforts ?? []).filter((level) => !entry?.efforts?.length || entry.efforts.includes(level));
+        effort.replaceChildren(option('', [inherit, inheritedEffort].filter(Boolean).join(' · ')), ...levels.map((level) => option(level)));
+        if (wanted && !levels.includes(wanted)) effort.append(option(wanted, t("{0}（不支持）", wanted)));
+        effort.value = wanted || '';
+        effort.disabled = !levels.length && !wanted;
+        effort.setCustomValidity(wanted && !levels.includes(wanted) ? t("请选择可用的推理档位。") : '');
+      }
+      model.oninput = () => drawEfforts(effort.value);
+      effort.onchange = () => drawEfforts(effort.value);
+      drawEfforts(saved.effort);
+      const names = new Set([...(def?.models ?? []), own.model, inheritedModel, saved.model].filter(Boolean));
+      const draw = () => models.replaceChildren(...Array.from(names, (name) => option(name)));
+      draw();
+      try {
+        const result = await client.workerModels(target);
+        if (seq !== request) return;
+        catalog = result.models;
+        for (const item of catalog) names.add(item.id);
+        draw();
+        drawEfforts(effort.value);
+      } catch { /* The runtime's static options and custom ids still work. */ }
     }
-    syncModel();
-    const instructions = h('textarea', { rows: 4, maxlength: 4096, readonly: !!profile.instructionsFile },
+    runtime.onchange = syncModel;
+    void syncModel();
+    const instructions = h('textarea', { id: 'role-instructions', rows: 10, maxlength: 4096,
+      readonly: !!profile.instructionsFile, placeholder: t("写明执行步骤、权限边界、异常处理和交付要求，可分条编写。") },
       profile.instructionsFile ?? profile.instructions ?? '');
-    const skills = h('textarea', { rows: 2, placeholder: 'sql-review' }, (profile.skills ?? []).join('\n'));
+    const skills = defaults ? null : skillPicker(client, profile.skills ?? [], errorText);
+    const fallback = h('select', {}, option('', t("实例默认") + ' · ' + (state.base.fallback || t("关闭"))),
+      option('off', t("关闭")), runtimes.map(runtimeOption));
+    fallback.value = state.fallback;
+    const taskChoice = h('select', {}, option('', t("实例默认") + ' · ' + (state.base.taskChoice ? t("启用") : t("关闭"))),
+      option('on', t("启用")), option('off', t("关闭")));
+    taskChoice.value = state.taskChoice;
+    const number = (key, min) => h('input', { type: 'number', min, max: 64, placeholder: state.base[key], value: state[key] ?? '' });
+    const slots = number('slots', 1);
+    const reserved = number('reservedSlots', 0);
+    const restore = defaults && button(t("恢复默认"), () => {
+      if (!window.confirm(t("清除所有 Runtime 的 Worker 自定义设置？保存后生效。"))) return;
+      reset = true;
+      runtime.value = fallback.value = slots.value = reserved.value = taskChoice.value = '';
+      void syncModel();
+    });
+    const remove = original && button(t("删除"), () => {
+      if (window.confirm(t("删除 {0}？已结束的关联任务将无法使用此配置续跑。", profile.id))) void save(null);
+    });
     const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("保存并重启"));
-    const remove = original && h('button', { class: 'btn', type: 'button', onclick: () => {
-      if (window.confirm(t("删除 {0} 并重启实例？引用它的任务将无法继续执行。", profile.id))) void save(null);
-    } }, t("删除"));
-    const fields = h('fieldset', { class: 'profile-fields' },
-      field('ID', id), field(t("职责描述"), description), field('Runtime', runtime),
-      h('div', { class: 'profile-options' }, field(t("模型"), model), field(t("推理档位"), effort)), models,
-      field(profile.instructionsFile ? t("指令文件（只读）") : t("角色指令（可选）"), instructions),
-      field(t("技能名称（每行一个，最多 12 个）"), skills),
-      h('p', { class: 'muted' }, t("仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。仅修改模型或推理档位时，任务下一轮可复用原会话。若职责描述、角色指令或技能路径等策略文本发生变化，任务会从记录重建会话。删除 Profile 后，引用它的任务将无法继续。")),
-      h('div', { class: 'router-change-actions' }, submit, remove));
-    const form = h('form', { class: 'section router-change', onsubmit: (event) => {
+    const runtimeField = field('Runtime', runtime);
+    const modelFields = [field(t("模型"), model), field(t("推理档位"), effort), models];
+    const fields = h('fieldset', { class: defaults ? 'profile-fields' : 'profile-fields role-layout' });
+    if (defaults) {
+      fields.append(runtimeField, h('div', { class: 'profile-options' }, modelFields),
+        field(t("备用 Runtime"), fallback),
+        h('div', { class: 'profile-options' }, field(t("最大并发数"), slots), field(t("跟进预留并发数"), reserved)),
+        field(t("按任务指定模型"), taskChoice),
+        h('p', { class: 'muted' }, t("留空使用实例默认并发数。运行中的任务保持当前配置，新任务使用保存后的设置。")));
+    } else {
+      const expand = button(t("展开编辑"), () => {
+        setExpanded(!fields.classList.contains('writing'));
+        instructions.focus();
+      }, { class: 'role-expand', 'aria-pressed': 'false' });
+      function setExpanded(active) {
+        fields.classList.toggle('writing', active);
+        expand.setAttribute('aria-pressed', String(active));
+        expand.textContent = active ? t("返回全部设置") : t("展开编辑");
+      }
+      fields.addEventListener('invalid', () => setExpanded(false), true);
+      fields.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing && fields.classList.contains('writing')) {
+          event.stopPropagation();
+          setExpanded(false);
+          expand.focus();
+        }
+      });
+      function textField(input, title, help, action) {
+        const counter = h('span', { class: 'num muted' });
+        const count = () => { counter.textContent = input.value.length + ' / ' + input.maxLength; };
+        input.addEventListener('input', count);
+        count();
+        return h('div', { class: 'role-text ' + input.id },
+          h('div', { class: 'role-label' }, h('label', { for: input.id }, title),
+            h('span', { class: 'muted' }, help), action, !input.readOnly && counter), input);
+      }
+      fields.append(
+        h('div', { class: 'role-main' },
+          h('div', { class: 'profile-options' }, field('ID', id), field(t("状态"), enabled)),
+          textField(description, t("职责描述"), t("Router 据此选择角色")),
+          textField(instructions, profile.instructionsFile ? t("指令文件（只读）") : t("角色指令"),
+            profile.instructionsFile ? '' : t("Worker 执行任务时遵循"), !profile.instructionsFile && expand)),
+        h('div', { class: 'role-side' },
+          h('h3', {}, t("运行设置")), runtimeField, modelFields, skills.node,
+          h('p', { class: 'muted' }, t("仅选择可信技能。停用后不再分配新任务。修改职责、指令或技能后，下一轮可能从任务记录重建会话。"))));
+    }
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("保存"));
+    const actions = h('div', { class: 'router-change-actions worker-actions' }, restore, remove,
+      button(t("取消"), closeDrawer), submit);
+    const form = h('form', { class: 'router-change', onsubmit: (event) => {
       event.preventDefault();
+      if (defaults) {
+        void save({ runtime: runtime.value, model: model.value.trim(), effort: effort.value, fallback: fallback.value,
+          taskChoice: taskChoice.value, slots: slots.value === '' ? null : slots.valueAsNumber,
+          reservedSlots: reserved.value === '' ? null : reserved.valueAsNumber, expected: state.revision, reset });
+        return;
+      }
       const next = { id: id.value, description: description.value.trim(), runtime: runtime.value };
+      if (enabled.value === 'off') next.enabled = false;
       if (model.value.trim()) next.model = model.value.trim();
       if (effort.value) next.effort = effort.value;
       if (profile.instructionsFile) next.instructionsFile = profile.instructionsFile;
       else if (instructions.value.trim()) next.instructions = instructions.value;
-      const names = skills.value.split('\n').map((s) => s.trim()).filter(Boolean);
-      if (names.length) next.skills = names;
+      if (skills.values().length) next.skills = skills.values();
       void save(next);
-    } }, fields, feedback, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, t("关闭")));
-    openDrawer(original ? t("编辑 {0}", profile.id) : t("新建 Profile"), form, trigger, 'medium');
+    } }, fields, feedback, actions);
+    slot.replaceChildren(form);
 
     async function save(next) {
       if (fields.disabled) return;
-      const updated = profiles.slice();
-      if (!original) updated.push(next);
-      else if (next) updated[profiles.indexOf(original)] = next;
-      else updated.splice(profiles.indexOf(original), 1);
-      fields.disabled = true;
+      fields.disabled = submit.disabled = true;
       feedback.className = 'router-change-feedback';
-      feedback.textContent = t("正在保存配置并启动重启…");
+      feedback.textContent = t("正在保存…");
       try {
-        const { job } = await client.updateWorkerProfiles({ profiles: updated, expected: revision });
-        void refresh();
-        feedback.textContent = t("配置已保存，正在重启实例…");
-        await followRestart(client, job.id, form, feedback);
+        if (defaults) await client.updateWorkerDefaults(next);
+        else {
+          const updated = profiles.slice();
+          if (!original) updated.push(next);
+          else if (next) updated[profiles.indexOf(original)] = next;
+          else updated.splice(profiles.indexOf(original), 1);
+          await client.updateWorkerProfiles({ profiles: updated, expected: revision });
+          selectedId = next?.id ?? updated[Math.max(0, profiles.indexOf(original) - 1)]?.id;
+        }
+        if (slot.isConnected) closeDrawer();
+        if (panel.isConnected) {
+          if (defaults) void render();
+          else await refresh();
+        }
       } catch (error) {
         const messages = {
+          invalid_worker_settings: t("请检查模型、推理档位和并发数。"),
+          worker_profile_in_use: t("有未结束的任务正在使用此 Profile，请先停用。"),
           invalid_worker_profiles: t("请检查 ID 是否重复、职责是否为空、模型和技能是否有效，以及配置总量是否超过 32 KiB。"),
           worker_profile_files: t("无法加载指令文件或技能，请检查本机文件和技能名称。"),
           local_profile_path: t("新增本机文件路径请修改 config.json。"),
           router_config_not_saved: t("未能保存 Profile，请检查实例配置。"),
+          router_settings_changed: t("设置已在其他位置更改，请关闭后重新编辑。"),
         };
         feedback.classList.add('bad');
         feedback.textContent = messages[error.code] ?? errors[error.code] ?? errorText(error);
         if (error.code === 'router_settings_changed') void refresh();
-        else fields.disabled = false;
+        else fields.disabled = submit.disabled = false;
+        feedback.scrollIntoView({ block: 'nearest' });
       }
-      feedback.scrollIntoView({ block: 'nearest' });
     }
   }
 
-  function sync(next) {
+  function sync(next, runtime, router) {
+    preferred = runtime;
+    activeRouter = router;
     if (next === mode) return;
     mode = next;
     panel.hidden = mode !== 'workers';
     if (!panel.hidden) void refresh();
+    else {
+      generation++;
+      editDefaults.hidden = true;
+    }
   }
-  return { panel, sync };
+  return { panel, sync, editDefaults };
 }

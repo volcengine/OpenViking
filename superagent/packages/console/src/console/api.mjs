@@ -26,7 +26,8 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter, stopTask } from './router.mjs';
+import { installedWorkerSkills } from '../../../daemon/src/worker-profiles.mjs';
+import { callWorker, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
@@ -164,6 +165,7 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
+const WORKER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker(?:\/(skills|models))?$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
@@ -275,13 +277,26 @@ export function createConsoleApi({
       }
       throw new ApiError(404, 'not_found');
     }
+    const [, workerId, resource] = WORKER.exec(url.pathname) ?? [];
+    if (workerId) {
+      const agent = found(listInstances(env).find((item) => item.id === workerId), 'instance_not_found');
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (method === 'GET' && resource === 'skills') return { skills: installedWorkerSkills() };
+      if (method === 'GET' && resource === 'models') return callWorker(agent, fetchImpl, { action: 'models', runtime: url.searchParams.get('runtime') });
+      if (resource) throw new ApiError(404, 'not_found');
+      if (method === 'GET') return callWorker(agent, fetchImpl);
+      if (method !== 'POST' || !body || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callWorker(agent, fetchImpl, { ...body, action: 'defaults' });
+    }
     const profileId = PROFILES.exec(url.pathname)?.[1];
     if (profileId) {
       const agent = found(listInstances(env).find((item) => item.id === profileId), 'instance_not_found');
-      if (method === 'GET') return workerProfileSettings(agent, writable, Boolean(jobs));
+      if (method === 'GET') return workerProfileSettings(agent, writable);
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (method !== 'POST' || !Array.isArray(body?.profiles)) throw new ApiError(400, 'invalid_body');
-      return service.changeWorkerProfiles(agent, body);
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callWorker(agent, fetchImpl, { action: 'profiles', profiles: body.profiles, expected: body.expected });
     }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {

@@ -1574,7 +1574,8 @@ export class TaskManager {
     const profile = this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
     if (!profile) return task;
     const runtime = task.asked_runtime ?? task.runtime;
-    if (profile.runtime !== runtime) return task;
+    if (profile.runtime !== runtime && profile.runtime !== 'inherit') return task;
+    if (profile.runtime === 'inherit' && runtime !== this.runtimes?.preferred?.()) return task;
     // A model or effort this runtime already refused for the task stays
     // refused: asking it again every turn would only fail it again. An edit
     // that names another value is tried once more.

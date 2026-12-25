@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { loadUsableWorkerProfiles } from '../src/worker-profiles.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { startActionApi, stopActionApi, toolCallTimeoutMs } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
@@ -3871,6 +3872,32 @@ describe('workers scheduler', () => {
     assert.ok(notices.some((text) => text.includes('「absent」暂时用不了：本机 codex 的模型列表里没有「gone」。')), notices.join('\n'));
     assert.ok(notices.some((text) => text.includes('「heavy」暂时用不了：codex 的「here」不支持档位「high」。')), notices.join('\n'));
     assert.ok(notices.some((text) => text.endsWith('这期间本该用它的任务改用默认 worker。在实例设置里把它的模型改成列表里有的即可恢复；codex 列出这个模型后也会自动恢复。')), notices.join('\n'));
+  });
+
+  it('refreshes inherited profiles and excludes disabled ones even for a cached tool call', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace, 'pi');
+    const profile = { id: 'dev', description: 'Code', runtime: 'inherit' };
+    service.config.workerProfiles = [profile];
+    assert.equal(service.workerProfiles()[0].runtime, 'pi');
+    service.taskRuntime = () => 'codex';
+    assert.equal(service.workerProfiles()[0].runtime, 'codex');
+    service.config.workerProfiles = [{ ...profile, enabled: false }];
+    assert.deepEqual(service.workerProfiles(), []);
+    store.ingest(chatEvent({ messageId: 'om_disabledProfile', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_disabledProfile'], title: 'Code', worker_profile: 'dev' };
+    await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
+
+    // After a restart a missing role file must not turn a disabled profile
+    // into an available fallback for a stale tool call.
+    const loaded = loadUsableWorkerProfiles(JSON.stringify([
+      { ...profile, enabled: false, instructionsFile: path.join(workspace, 'missing.md') },
+    ]));
+    service.config.workerProfiles = loaded.profiles;
+    service.config.unavailableWorkerProfiles = loaded.unavailable;
+    await service.checkWorkerProfiles();
+    assert.equal(service.profileProblems.has('dev'), false);
+    await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
   });
 
   it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {

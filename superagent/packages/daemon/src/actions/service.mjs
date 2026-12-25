@@ -373,10 +373,14 @@ export class ActionService {
   // is controlled separately by taskWorkerChoice. The router is offered the
   // profiles that can run here now: on a runtime that starts here (read
   // live), and not in an outage a check found (profileOutage).
+  effectiveProfile(profile) {
+    return profile.runtime === 'inherit' ? { ...profile, runtime: this.taskRuntime() } : profile;
+  }
+
   workerProfiles() {
     if (!this.tasks || !this.config.workerProfiles?.length) return [];
     const here = this.taskRuntimes();
-    return this.config.workerProfiles.filter((p) => {
+    return this.config.workerProfiles.filter((p) => p.enabled !== false).map((p) => this.effectiveProfile(p)).filter((p) => {
       const problem = this.profileProblems.get(p.id);
       return here.includes(p.runtime) && (!problem || problem.what === 'runtime');
     });
@@ -387,7 +391,7 @@ export class ActionService {
   // sends its task to the default worker, saying why.
   configuredProfiles() {
     if (!this.tasks) return [];
-    return [...(this.config.workerProfiles ?? []), ...(this.config.unavailableWorkerProfiles ?? [])];
+    return [...(this.config.workerProfiles ?? []).map((p) => this.effectiveProfile(p)), ...(this.config.unavailableWorkerProfiles ?? [])];
   }
 
   // A worker's runtime, model and effort as task_create asks them (none: the
@@ -432,10 +436,18 @@ export class ActionService {
   // profile it is given.
   async checkWorkerProfiles() {
     if (!this.tasks) return;
-    for (const { id, reason } of this.config.unavailableWorkerProfiles ?? []) this.profileOutage(id, fileProblem(reason));
+    // Forget removed or disabled profiles without repeating notices for unchanged outages.
+    const active = new Set(this.configuredProfiles().filter((p) => p.enabled !== false).map((p) => p.id));
+    for (const id of this.profileProblems.keys()) if (!active.has(id)) this.profileProblems.delete(id);
+    for (const { id, reason } of this.config.unavailableWorkerProfiles ?? []) {
+      if (active.has(id)) this.profileOutage(id, fileProblem(reason));
+    }
     for (const profile of this.config.workerProfiles ?? []) {
-      const worker = await this.resolveWorker(profile);
-      this.profileOutage(profile.id, worker.problem ? profileProblem(profile, worker) : null);
+      if (profile.enabled === false) continue;
+      const effective = this.effectiveProfile(profile);
+      const worker = await this.resolveWorker(effective);
+      if (!this.config.workerProfiles.includes(profile) || this.effectiveProfile(profile).runtime !== effective.runtime) continue;
+      this.profileOutage(profile.id, worker.problem ? profileProblem(effective, worker) : null);
     }
   }
 
@@ -555,16 +567,22 @@ export class ActionService {
         throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
       }
       this.requireProfileOwner(rows);
+      if (profile?.enabled === false || unread?.enabled === false) {
+        throw blocked('invalid_input', 'Worker profile disabled. ' + NO_ACTION);
+      }
       if (unread) notRun = fileProblem(unread.reason);
     }
-    const selection = profile ?? input;
+    const selection = profile ? this.effectiveProfile(profile) : input;
     const asking = ['runtime', 'model', 'effort'].some((key) => String(selection[key] ?? '').trim());
     if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
     let worker = await this.resolveWorker(selection);
     if (profile) {
-      notRun = worker.problem ? profileProblem(profile, worker) : null;
+      if (!this.config.workerProfiles.includes(profile) || selection.runtime !== this.effectiveProfile(profile).runtime) {
+        throw blocked('invalid_input', 'Worker profile changed. Refresh the tool list and retry. ' + NO_ACTION);
+      }
+      notRun = worker.problem ? profileProblem(selection, worker) : null;
       this.profileOutage(profile.id, notRun);
       if (notRun) {
         profile = null;

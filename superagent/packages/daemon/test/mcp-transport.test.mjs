@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { PassThrough, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -37,6 +39,29 @@ async function fixture(t, run) {
     args: [mcpPath, '--socket', socketPath, '--authority', 'fixture'] }));
   return client;
 }
+
+test('a running MCP adapter announces tool changes after listing tools', { timeout: 10_000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-update-'));
+  const socket = localSocketPath(root);
+  const signal = path.join(root, 'worker-tools.revision');
+  const server = http.createServer((_request, response) => response.end(JSON.stringify({ tools: [] })));
+  await new Promise((resolve) => server.listen(socket, resolve));
+  const child = spawn(process.execPath, [mcpPath, '--socket', socket, '--tool-signal', signal], { windowsHide: true });
+  t.after(async () => {
+    child.stdin.end();
+    if (child.exitCode === null) await new Promise((resolve) => child.once('exit', resolve));
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const messages = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const next = async () => JSON.parse((await messages.next()).value);
+  child.stdin.write('{"jsonrpc":"2.0","method":"initialize","id":1}\n');
+  assert.equal((await next()).result.capabilities.tools.listChanged, true);
+  child.stdin.write('{"jsonrpc":"2.0","method":"tools/list","id":2}\n');
+  assert.deepEqual((await next()).result.tools, []);
+  fs.writeFileSync(signal, 'updated');
+  assert.equal((await next()).method, 'notifications/tools/list_changed');
+});
 
 test('MCP framing preserves split UTF-8 and Unicode separators, accepts CRLF, and recovers after malformed JSON', async () => {
   const text = '中文\u2028line\u2029paragraph\nquoted "text"';
