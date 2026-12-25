@@ -335,9 +335,8 @@ async def plan_clusters(
             taken: set[str] = set()
             for cluster in reply.clusters:
                 resolved = [resolve_document(name, numbers, left) for name in cluster.documents]
-                topic_key = output_title_key(cluster.topic) or cluster.topic.casefold()
                 entry = planned.setdefault(
-                    topic_key,
+                    cluster.cluster_id,
                     {
                         "topic": cluster.topic,
                         "documents": [],

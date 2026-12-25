@@ -3,6 +3,7 @@
 import asyncio
 import posixpath
 import re
+from urllib.parse import unquote
 
 from loguru import logger
 
@@ -18,10 +19,9 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
-    normalize_conflict_blocks,
+    normalize_resource_markdown,
     output_path_key,
     render_root_index,
-    repair_conflict_anchors,
     validate_relative_file_path,
     validate_resource_markdown,
 )
@@ -53,9 +53,7 @@ def _page_entry(target, path, draft):
     uri = safe_join_viking_uri(target, path)
     if classify_uri(uri).context_type == "resource":
         try:
-            normalized = normalize_conflict_blocks(
-                repair_conflict_anchors(draft.decode("utf-8"))
-            ).encode("utf-8")
+            normalized = normalize_resource_markdown(draft.decode("utf-8")).encode("utf-8")
         except UnicodeDecodeError:
             normalized = draft
         if _rejection(uri, normalized):
@@ -99,25 +97,36 @@ async def _untouched_pages(runtime, replaced):
     return dict(entry for entry in found if entry is not None)
 
 
-def _named_page(path: str, target: str, known_paths: set[str]) -> str | None:
+def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | None:
     """Return the page a relative link names, even when parent directory depth was miscounted."""
-    file = target.split("#", 1)[0]
-    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), file))
-    if resolved in known_paths:
-        return resolved
-    while file.startswith(("./", "../")):
-        file = file.split("/", 1)[1]
-    return file if file in known_paths else None
+    file = unquote(target.split("#", 1)[0])
+    candidates = []
+    if not file.startswith("/"):
+        candidates.append(posixpath.normpath(posixpath.join(posixpath.dirname(path), file)))
+    stripped = file.lstrip("/")
+    while stripped.startswith(("./", "../")):
+        stripped = stripped.split("/", 1)[1]
+    candidates.append(stripped)
+    for candidate in candidates:
+        try:
+            key = output_path_key(candidate)
+        except ValueError:
+            continue
+        if key in known_by_key:
+            return known_by_key[key]
+    return None
 
 
 async def relink_documents(runtime, documents) -> None:
     """Point miscounted relative links at their actual page paths across the final Wiki."""
     if not documents or getattr(runtime, "skill_target", False):
         return
-    known_paths = {doc.path for doc in documents}
+    known_by_key: dict[str, str] = {}
     for uri in (getattr(runtime, "existing_target_uris", None) or {}).values():
         if rel := relative_uri_path(runtime.target, uri):
-            known_paths.add(rel)
+            known_by_key[output_path_key(rel)] = rel
+    for doc in documents:
+        known_by_key[output_path_key(doc.path)] = doc.path
     relinked = []
     broken = []
     sandbox = runtime.files.sandbox
@@ -126,14 +135,16 @@ async def relink_documents(runtime, documents) -> None:
         parts = _PROTECTED_BLOCK.split(text)
 
         def rewrite(match, path=document.path) -> str:
-            page = _named_page(path, match.group(1), known_paths)
+            page = _named_page(path, match.group(1), known_by_key)
             if page is None:
                 broken.append(f"{path} -> {match.group(1)}")
                 return match.group(0)
             target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
             if target == match.group(1) + (match.group(2) or ""):
                 return match.group(0)
-            return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
+            if match.group(0).startswith("](<") or " " in target:
+                return f"](<{target}>)"
+            return f"]({target})"
 
         for index in range(0, len(parts), 2):
             parts[index] = _PAGE_LINK.sub(rewrite, parts[index])
@@ -169,15 +180,7 @@ async def add_root_index(runtime, documents):
         runtime.client, safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
     )
     workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
-    by_directory = any("/" in path for path in pages)
-    if by_directory:
-        grouped = {
-            path: (path.rpartition("/")[0] or "page", title, description)
-            for path, (_, title, description) in pages.items()
-        }
-        index_markdown = render_root_index(grouped, by_directory=True)
-    else:
-        index_markdown = render_root_index(pages, by_directory=False)
+    index_markdown = render_root_index(pages, by_directory=any("/" in path for path in pages))
     await runtime.files.sandbox.write_file(workspace_path, index_markdown)
     return [
         *documents,
@@ -201,12 +204,8 @@ async def run(runtime, documents):
         if key in seen_paths:
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
-        content = normalize_conflict_blocks(
-            repair_conflict_anchors(
-                (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode(
-                    "utf-8"
-                )
-            )
+        content = normalize_resource_markdown(
+            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
         )
         draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():

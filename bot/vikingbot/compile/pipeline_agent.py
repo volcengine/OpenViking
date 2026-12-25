@@ -21,7 +21,7 @@ from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
 from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
-    repair_conflict_anchors,
+    normalize_resource_markdown,
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
@@ -86,14 +86,14 @@ class StoredPageTool(Tool):
     workspace path.
     """
 
-    def __init__(self, tool, sandbox, target, sources=None, warnings=None):
+    def __init__(self, tool, sandbox, target, sources=None, warnings=None, rejections=None):
         self.tool, self.sandbox = tool, sandbox
         self.checks = classify_uri(target).context_type == "resource"
         # Sources the page may cite by marker; None when the worker writes without markers.
         self.sources = sources
         self.warnings = warnings
         # Consecutive identical rejections of one page; a third drops unanchored conflicts.
-        self._rejections: dict[str, tuple[str, int]] = {}
+        self._rejections: dict[str, tuple[str, int]] = rejections if rejections is not None else {}
 
     @property
     def name(self):
@@ -180,23 +180,20 @@ class StoredPageTool(Tool):
                 else self._stored_page(content.decode("utf-8"))
             )
             if not is_result:
-                stored = repair_conflict_anchors(stored)
+                stored = normalize_resource_markdown(stored)
                 rejection = validate_resource_markdown(path, stored.encode("utf-8"))
                 if rejection and rejection.startswith("CONFLICTS_CONTENT"):
                     previous_rejection, failures = self._rejections.get(path, ("", 0))
                     failures = failures + 1 if previous_rejection == rejection else 1
                     if failures >= 3:
-                        stored = normalize_conflict_blocks(
-                            repair_conflict_anchors(stored, drop_unmatched=True)
-                        )
+                        stored = normalize_resource_markdown(stored, drop_unmatched=True)
                         rejection = validate_resource_markdown(path, stored.encode("utf-8"))
-                        logger.warning(
-                            "Dropped unanchored conflict records from {}: {}",
-                            path,
-                            rejection or "page is valid",
-                        )
-                        if self.warnings is not None:
-                            self.warnings.append(f"Dropped unanchored conflict records from {path}")
+                        if not rejection:
+                            logger.warning("Dropped unanchored conflict records from {}", path)
+                            if self.warnings is not None:
+                                self.warnings.append(
+                                    f"Dropped unanchored conflict records from {path}"
+                                )
                         failures = 0
                     if rejection:
                         self._rejections[path] = (rejection, failures)
@@ -229,6 +226,7 @@ async def worker_tools(
     # The task prepared the Skill once, so every worker reads its attachments from that copy.
     read_roots = (runtime.skill_dir,)
     recovery = (runtime.changes or {}).get("recovery_sources")
+    rejections: dict[str, tuple[str, int]] = {}
     for name in ("read_file", "write_file", "edit_file"):
         tool = runtime.loop.tools.get(name)
         if tool is None:
@@ -240,6 +238,7 @@ async def worker_tools(
                 runtime.target,
                 sources=sources,
                 warnings=runtime.warnings,
+                rejections=rejections,
             ),
             output_root,
             merge_only=True,
@@ -396,7 +395,7 @@ async def resolve_output_citations(
             resolved = citations.resolve(raw, sources)
         except ValueError as exc:
             raise InvalidDraft(f"Failed to resolve citations on {page}: {exc}") from exc
-        resolved = normalize_conflict_blocks(repair_conflict_anchors(resolved))
+        resolved = normalize_resource_markdown(resolved)
         if resolved != raw:
             await runtime.files.sandbox.write_file(page, resolved)
         # Replacing markers can invalidate a conflict record's exact match in the body.

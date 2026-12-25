@@ -21,7 +21,9 @@ _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)",
 _CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
 _CONFLICT_BLOCK_PARTS = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
 _CITATION_TOKEN = re.compile(r"\[\[s\d+\]\]|\[\d+\]\(viking://[^)\r\n]+\)")
+_SOURCES_SECTION = re.compile(r"\r?\n##[ \t]+Sources[ \t]*(?:\r?\n.*|\Z)", re.DOTALL)
 _ANCHOR_MARKS = frozenset("*_`~")
+_PUNCTUATION_BEFORE_SPACE = frozenset(".,;:!?，。；：！？）)]")
 _EMPTY_CONFLICTS = re.compile(
     r"<!--[ \t]*CONFLICTS_CONTENT\b[ \t]*\r?\n[ \t]*(?:\[\s*\]|\{\s*\})[ \t]*\r?\n[ \t]*-->",
     re.DOTALL,
@@ -121,6 +123,12 @@ def normalize_conflict_blocks(content: str) -> str:
     return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
 
 
+def _content_body(body: str) -> str:
+    """Return the Markdown body without YAML frontmatter or trailing Sources list."""
+    without_fm = _FRONTMATTER_RE.sub("", body, count=1)
+    return _SOURCES_SECTION.sub("", without_fm)
+
+
 def _normalize_anchor(text: str) -> tuple[str, list[int]]:
     """Return comparable text and the source index of each kept character.
 
@@ -128,7 +136,7 @@ def _normalize_anchor(text: str) -> tuple[str, list[int]]:
     carries it; whitespace and punctuation spacing are normalized for comparison only.
     """
     skipped = [(match.start(), match.end()) for match in _CITATION_TOKEN.finditer(text)]
-    characters: list[str] = []
+    chars: list[str] = []
     positions: list[int] = []
     index = cursor = 0
     while index < len(text):
@@ -136,40 +144,31 @@ def _normalize_anchor(text: str) -> tuple[str, list[int]]:
             index = skipped[cursor][1]
             cursor += 1
             continue
-        character = text[index]
-        if character in _ANCHOR_MARKS:
+        ch = text[index]
+        if ch in _ANCHOR_MARKS:
             index += 1
             continue
-        if character.isspace():
-            if characters and characters[-1] != " ":
-                characters.append(" ")
+        if ch.isspace():
+            if chars and chars[-1] != " ":
+                chars.append(" ")
                 positions.append(index)
             index += 1
             continue
-        characters.append(character)
+        if ch in _PUNCTUATION_BEFORE_SPACE and chars and chars[-1] == " ":
+            chars.pop()
+            positions.pop()
+        chars.append(ch)
         positions.append(index)
         index += 1
-    kept_chars, kept_positions = [], []
-    for position, character in enumerate(characters):
-        if (
-            character == " "
-            and position + 1 < len(characters)
-            and characters[position + 1] in ".,;:!?，。；：！？）)]"
-        ):
-            continue
-        kept_chars.append(character)
-        kept_positions.append(positions[position])
-    start, end = 0, len(kept_chars)
-    while start < end and kept_chars[start] == " ":
-        start += 1
-    while end > start and kept_chars[end - 1] == " ":
-        end -= 1
-    return "".join(kept_chars[start:end]), kept_positions[start:end]
+    if chars and chars[-1] == " ":
+        chars.pop()
+        positions.pop()
+    return "".join(chars), positions
 
 
 def _best_body_line(body: str, wanted: str) -> tuple[float, str]:
     best_ratio, best_line = 0.0, ""
-    for line in body.splitlines():
+    for line in _content_body(body).splitlines():
         candidate = line.strip()
         if not candidate:
             continue
@@ -186,17 +185,12 @@ def _conflict_anchor(body: str, match_text: str) -> str | None:
     wanted, _ = _normalize_anchor(match_text)
     if not wanted:
         return None
-    normalized, positions = _normalize_anchor(body)
+    content = _content_body(body)
+    normalized, positions = _normalize_anchor(content)
     found = normalized.find(wanted)
     if found >= 0:
-        return body[positions[found] : positions[found + len(wanted) - 1] + 1]
-    best_ratio, best_line = _best_body_line(body, wanted)
-    return best_line if best_ratio >= 0.75 else None
-
-
-def _closest_body_line(body: str, match_text: str) -> str:
-    """Return the body line closest to a conflict sentence for a validation hint."""
-    return _best_body_line(body, _normalize_anchor(match_text)[0])[1]
+        return content[positions[found] : positions[found + len(wanted) - 1] + 1]
+    return None
 
 
 def repair_conflict_anchors(text: str, *, drop_unmatched: bool = False) -> str:
@@ -260,6 +254,11 @@ def repair_conflict_anchors(text: str, *, drop_unmatched: bool = False) -> str:
     return "".join(pieces)
 
 
+def normalize_resource_markdown(text: str, *, drop_unmatched: bool = False) -> str:
+    """Repair conflict anchors and normalize empty conflict blocks in one pass."""
+    return normalize_conflict_blocks(repair_conflict_anchors(text, drop_unmatched=drop_unmatched))
+
+
 def validate_resource_markdown(path: str, content: bytes) -> str | None:
     """Return why storage refuses a resource page, or None when it stores the page as written."""
     try:
@@ -279,7 +278,7 @@ def validate_resource_markdown(path: str, content: bytes) -> str | None:
                 continue
             for record in json.loads("[" + payload + "]"):
                 if record.get("state") == "unfixed" and record["match_text"] not in body:
-                    closest = _closest_body_line(body, record["match_text"])
+                    _, closest = _best_body_line(body, _normalize_anchor(record["match_text"])[0])
                     hint = f"; closest body text: {closest[:200]}" if closest else ""
                     return (
                         f"CONFLICTS_CONTENT record {number}: match_text is not a sentence of "
@@ -372,14 +371,19 @@ def render_root_index(pages: dict[str, tuple[str, str, str]], *, by_directory: b
         f"This index lists {scope}.",
         "",
     ]
+
+    def _group_of(path: str, declared: str) -> str:
+        return (path.rpartition("/")[0] or "page") if by_directory else (declared or "page")
+
     for group in sorted(
-        {declared or "page" for declared, _, _ in pages.values()}, key=str.casefold
+        {_group_of(path, declared) for path, (declared, _, _) in pages.items()},
+        key=str.casefold,
     ):
         members = sorted(
             (
                 (path, page_title, description)
                 for path, (declared, page_title, description) in pages.items()
-                if (declared or "page") == group
+                if _group_of(path, declared) == group
             ),
             key=lambda member: (_one_line(member[1]).casefold(), member[0]),
         )
@@ -400,6 +404,7 @@ __all__ = [
     "RenderedBundle",
     "declared_frontmatter",
     "is_root_index",
+    "normalize_resource_markdown",
     "output_path_key",
     "output_title_key",
     "render_root_index",
