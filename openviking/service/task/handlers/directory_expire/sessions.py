@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 
 from openviking.core.namespace import canonical_session_root
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.scopes import (
-    ScopeStats,
+from openviking.service.task.domain import ACTIVE_TASK_STATUSES
+from openviking.service.task.handlers.directory_expire.targets import (
+    TargetStats,
     record_cleanup_failure,
 )
-from openviking.service.task.domain import ACTIVE_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking.utils.time_utils import parse_iso_datetime
@@ -82,7 +82,7 @@ class SessionCleanup:
         self,
         ctx: "RequestContext",
         cutoff_ms: int,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
         session_root = canonical_session_root(ctx)
         candidates: list[tuple[str, str, Any]] = []

@@ -11,7 +11,7 @@ from typing import Any, Dict
 @dataclass
 class DirectoryTaskMessage:
     task_id: str
-    scope: str
+    target: str
     older_than_days: int
     cutoff_ms: int
     account_id: str
@@ -25,7 +25,7 @@ class DirectoryTaskMessage:
     def from_dict(cls, payload: Dict[str, Any]) -> "DirectoryTaskMessage":
         if not isinstance(payload, dict):
             raise ValueError("directory task queue payload must be an object")
-        required = ("task_id", "scope", "account_id", "user_id")
+        required = ("task_id", "target", "account_id", "user_id")
         missing = [name for name in required if not payload.get(name)]
         if missing:
             raise ValueError(f"Missing required directory task fields: {missing}")
@@ -40,7 +40,7 @@ class DirectoryTaskMessage:
         data = {key: value for key, value in payload.items() if key in known}
         return cls(
             task_id=str(payload["task_id"]),
-            scope=str(payload["scope"]),
+            target=str(payload["target"]),
             older_than_days=older_than_days,
             cutoff_ms=cutoff_ms,
             account_id=str(payload["account_id"]),
