@@ -319,6 +319,7 @@ mod tests {
                 "processing_seconds": 1.6078941822052002,
                 "resource_id": "directory_task",
                 "meta": {
+                    "scope": "user",
                     "target": "sessions",
                     "older_than": "7d",
                     "older_than_days": 7,
@@ -326,6 +327,7 @@ mod tests {
                 },
                 "stage": "completed",
                 "result": {
+                    "scope": "user",
                     "target": "sessions",
                     "older_than_days": 7,
                     "cutoff_ms": 1796970709168u64,
