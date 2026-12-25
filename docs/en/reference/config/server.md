@@ -219,7 +219,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
 
 **Local embeddings for English and multilingual text**
 
-For English or multilingual text, you can run [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding:0.6b) locally with Ollama. OpenViking's built-in `local` provider uses `bge-small-zh-v1.5-f16` (512 dimensions), which targets Chinese text.
+OpenViking's built-in `local` provider uses `bge-small-zh-v1.5-f16` (512 dimensions), a model designed for Chinese text. To search English or multilingual text, you can run [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding:0.6b) locally with Ollama.
 
 Start Ollama on the OpenViking host and run `ollama pull qwen3-embedding:0.6b`. For a new workspace, use the following `embedding` block in `ov.conf`.
 

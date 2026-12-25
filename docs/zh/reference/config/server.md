@@ -219,7 +219,7 @@ openviking-server --config /path/to/ov.conf
 
 **英文和多语言文本的本地嵌入模型**
 
-处理英文或多语言文本时，可以在本机通过 Ollama 运行 [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding:0.6b)。OpenViking 内置的 `local` 模型 `bge-small-zh-v1.5-f16`（512 维）主要面向中文。
+OpenViking 内置的 `local` 模型 `bge-small-zh-v1.5-f16`（512 维）主要面向中文。如果要检索英文或多语言文本，可以在本机通过 Ollama 运行 [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding:0.6b)。
 
 在运行 OpenViking 的机器上启动 Ollama，执行 `ollama pull qwen3-embedding:0.6b`。新工作区可在 `ov.conf` 中使用以下 `embedding` 配置。
 
