@@ -213,6 +213,11 @@ test('mailbox health and recent mail use connector instance IDs without creating
       mail.run('email-work', 'email.list', null, NOW - 1000);
       mail.run('email-work', 'email.received', old, NOW);
       mail.run('email-news', 'email.received', old, old);
+      const future = NOW + 365 * 86_400_000;
+      mail.run('email-work', 'email.received', future, NOW - 500);
+      mail.run('email-news', 'email.list', future, old);
+      mail.run('email-news', 'email.received', NOW - 1000, old);
+      mail.run('email-idle', 'email.received', future, future);
       // A chat-backed event must not inflate the mailbox count or last activity.
       db.prepare(`INSERT INTO connector_events
         (source, connector_instance, kind, content, chat_id, create_time_ms, received_at_ms)
@@ -231,6 +236,7 @@ test('mailbox health and recent mail use connector instance IDs without creating
         ['email-idle', 'unknown', false],
       ]);
       assert.equal(body.connectors.find((item) => item.id === 'email-news').error, 'IMAP unavailable');
+      assert.equal(body.connectors.find((item) => item.id === 'email-work').error, 'legacy failure');
     }
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     const { body: status } = await get('/api/instances/alpha/status');
@@ -243,16 +249,20 @@ test('mailbox health and recent mail use connector instance IDs without creating
     assert.deepEqual(settingsChannels(runtime, { connectors: [primary, offline] }).others, [offline]);
     assert.deepEqual(settingsChannels(runtime, null).others, [{ id: 'email' }]);
     assert.equal((await get('/settings-channels.js')).status, 200);
+    assert.equal((await get('/channel-card.js')).status, 200);
+    assert.equal((await get('/dom.js')).status, 200);
     const { body: { sources, chats } } = await get('/api/instances/alpha/chats');
     assert.equal(chats.some((chat) => chat.source?.startsWith('email')), false);
     assert.equal(sources.lark.week, 5);
-    assert.deepEqual(sources['email-work'], { groups: 0, direct: 0, documents: 0, week: 2, lastAt: NOW - 1000 });
+    assert.deepEqual(sources['email-work'], { groups: 0, direct: 0, documents: 0, week: 3, lastAt: NOW - 500 });
     assert.equal(sources['email-news'].week, 0);
     assert.equal(sources['email-news'].lastAt, NOW - 8 * 86_400_000);
     assert.equal(sources['email-idle'], undefined);
   }, { onHealth: (_, response) => response.end(JSON.stringify({
     status: 'degraded', connectors: {
-      lark: { running: true }, 'email-work': { running: true }, 'email-news': { state: 'restarting', error: 'IMAP unavailable' },
+      lark: { running: true },
+      'email-work': { running: true, lastError: 'legacy failure' },
+      'email-news': { state: 'restarting', error: 'IMAP unavailable', lastError: 'stale error' },
     },
   })) });
 });
