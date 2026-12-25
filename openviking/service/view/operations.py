@@ -274,7 +274,8 @@ def check_task_record(ctx, task):
         return
     if task.task_type == DIRECTORY_EXPIRE_TASK_TYPE:
         try:
-            roots = directory_task_roots(ctx, task.meta.get("target"))
+            scope = task.meta.get("scope", "user")
+            roots = directory_task_roots(ctx, task.meta.get("target"), scope)
         except InvalidArgumentError as exc:
             raise PermissionDeniedError("Unknown directory task target") from exc
         ctx.view.require_visible(*roots)

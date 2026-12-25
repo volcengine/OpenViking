@@ -2223,6 +2223,25 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
             assert (await finish(api, task["task_id"]))["status"] == "completed"
 
 
+async def test_account_cleanup_requires_the_whole_workspace(users):
+    api, _ = users
+    args = {"older_than": "3650d", "target": "events", "scope": "account"}
+    body = {"task_type": "directory_expire", "args": args}
+
+    async def select(mounts):
+        view = {"view": {"Name": "desk", "Mounts": mounts}}
+        await api("POST", "/views", "boss", view=False, json=view)
+
+    # Every directory of the caller is included, but other users are cleaned too.
+    await select([OWN])
+    await api("POST", "/tasks/emit", "boss", json=body, status=403)
+    await select(ROOTS)
+    task = await api("POST", "/tasks/emit", "boss", json=body, status=202)
+    await finish(api, task["task_id"], user="boss")
+    await select([OWN])
+    await api("GET", "/tasks/" + task["task_id"], "boss", status=403)
+
+
 @pytest.mark.parametrize("user", ["assistant", "root"])
 async def test_task_pages_skip_hidden_tasks(users, service, user):
     api, _ = users

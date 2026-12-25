@@ -1105,6 +1105,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 label: "ov task emit --task-type directory_expire --args 'target:sessions,older_than:7d'",
                 description: "Clean only caller-owned sessions older than seven days.",
             },
+            HelpItem {
+                label: "ov task emit --task-type directory_expire --args 'scope:account,older_than:30d'",
+                description: "ADMIN only: clean expired data for active non-GLOBAL users in the account.",
+            },
         ],
         next_steps: &[
             HelpItem {
@@ -3335,6 +3339,7 @@ mod tests {
         );
         assert!(emit.contains("--task-type"));
         assert!(emit.contains("--args"));
+        assert!(emit.contains("scope:account"));
         assert!(!emit.contains("Subcommands"));
         assert!(
             !emit

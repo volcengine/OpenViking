@@ -175,6 +175,9 @@ class OpenVikingService:
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
+        self._directory_task_processor = DirectoryTaskProcessor(
+            self._fs_service, sessions=self._session_service
+        )
         self._debug_service = DebugService()
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
@@ -623,6 +626,9 @@ class OpenVikingService:
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
+        self._directory_task_processor.list_users_page = (
+            manager.list_users_page if manager is not None else None
+        )
         if self._compile_scheduler is not None:
             self._compile_scheduler.set_identity_resolver(
                 manager.resolve_identity if manager is not None else None,
@@ -639,6 +645,7 @@ class OpenVikingService:
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
+        self._directory_task_processor.list_users_page = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
             self._compile_service.lifecycle.creation_guard = None
@@ -902,11 +909,10 @@ class OpenVikingService:
             self._compile_service.configure_scheduler(self._compile_scheduler)
 
         if self._queue_manager:
+            self._directory_task_processor.set_viking_fs(self._viking_fs)
             self._queue_manager.get_queue(
                 self._queue_manager.DIRECTORY_TASK,
-                dequeue_handler=DirectoryTaskProcessor(
-                    self._fs_service, self._viking_fs, self._session_service
-                ),
+                dequeue_handler=self._directory_task_processor,
                 allow_create=True,
             )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)

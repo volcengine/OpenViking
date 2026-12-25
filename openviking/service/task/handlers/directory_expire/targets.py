@@ -25,6 +25,7 @@ from openviking_cli.utils import get_logger
 
 DIRECTORY_EXPIRE_TASK_TYPE = "directory_expire"
 DIRECTORY_TASK_RESOURCE_ID = "directory_task"
+DIRECTORY_TASK_ACCOUNT_RESOURCE_ID = "directory_task:account"
 DAY_MS = 86_400_000
 MAX_ERROR_SAMPLES = 20
 
@@ -39,6 +40,13 @@ _OLDER_THAN_RE = re.compile(r"^[1-9]\d*d$")
 logger = get_logger(__name__)
 
 IterChildDirs = Callable[[str, RequestContext], AsyncIterator[tuple[str, str]]]
+
+
+class DirectoryTaskScope(str, Enum):
+    """Ownership scope targeted by a directory maintenance task."""
+
+    USER = "user"
+    ACCOUNT = "account"
 
 
 class DirectoryTaskTarget(str, Enum):
@@ -192,6 +200,19 @@ def record_cleanup_failure(
 # ---------------------------------------------------------------------------
 
 
+def normalize_scope(scope: DirectoryTaskScope | str) -> DirectoryTaskScope:
+    if isinstance(scope, DirectoryTaskScope):
+        return scope
+    try:
+        return DirectoryTaskScope(scope)
+    except (TypeError, ValueError) as exc:
+        allowed = ", ".join(item.value for item in DirectoryTaskScope)
+        raise InvalidArgumentError(
+            f"scope must be one of: {allowed}",
+            details={"scope": str(scope)},
+        ) from exc
+
+
 def normalize_target(target: DirectoryTaskTarget | str) -> DirectoryTaskTarget:
     if isinstance(target, DirectoryTaskTarget):
         return target
@@ -217,8 +238,14 @@ def resolve_targets(target: DirectoryTaskTarget | str) -> tuple[DirectoryTaskTar
     return (normalized,)
 
 
-def directory_task_roots(ctx: RequestContext, target: DirectoryTaskTarget | str) -> list[str]:
+def directory_task_roots(
+    ctx: RequestContext,
+    target: DirectoryTaskTarget | str,
+    scope: DirectoryTaskScope | str = DirectoryTaskScope.USER,
+) -> list[str]:
     """Roots scanned by the worker, both for submission and persisted task access."""
+    if normalize_scope(scope) is DirectoryTaskScope.ACCOUNT:
+        return ["viking://"]
     return [root for item in resolve_targets(target) for root in _SCAN_ROOTS[item](ctx)]
 
 
