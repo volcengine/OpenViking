@@ -28,18 +28,18 @@ from openviking_cli.utils.config.parser_config import FeishuConfig
     "name,email,expected",
     [
         ("张三", "one@example.com", "@张三（one@example.com）"),
-        ("张三", "", "@张三（ou1）"),
-        ("", "", "@ou1"),
-        ("", "one@example.com", "@ou1（one@example.com）"),
+        ("张三", "", "@张三（ou_1）"),
+        ("", "", "@ou_1"),
+        ("", "one@example.com", "@ou_1（one@example.com）"),
         (
             " A  [B]_*\n<C>\\ ",
             " a_b@example.com ",
-            r"@A  \[B\]\_\* &lt;C&gt;\\（a\_b@example.com）",
+            r"@A  \[B\]\_\* &lt;C&gt;\\（a_b@example.com）",
         ),
     ],
 )
 def test_docx_mentions_display_rules(name, email, expected):
-    assert FeishuAccessor._format_docx_mention("ou1", name, email) == expected
+    assert FeishuAccessor._format_docx_mention("ou_1", name, email) == expected
 
 
 def _docx_mention_block(block_id, user_ids, attr="text", block_type=2):
@@ -70,6 +70,7 @@ def _docx_mention_response(employees, abnormals=()):
 
 def test_docx_mentions_parse_with_import_identity(monkeypatch):
     from lark_oapi import AccessTokenType, HttpMethod
+    from lark_oapi.api.docx.v1 import Block
 
     from openviking.parse.accessors import feishu_accessor
     from openviking.parse.accessors.feishu_retry import feishu_execution_scope
@@ -100,7 +101,7 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
                     "employee_id": user_id,
                     "name": {"name": {"default_value": "张三"}},
                     "enterprise_email": f"{user_id}@corp.example" if user_id == "ou0" else "",
-                    "email": f"{user_id}@example.com",
+                    "email": "" if user_id == "ou3" else f"{user_id}@example.com",
                 }
                 for user_id in request.body["employee_ids"]
             ],
@@ -109,9 +110,14 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
 
     request = MagicMock(side_effect=employees)
     monkeypatch.setattr(accessor, "_get_client", lambda **kwargs: SimpleNamespace(request=request))
+    board = Block({"block_id": "board", "block_type": 43, "board": {"token": "board"}})
+    monkeypatch.setattr(
+        accessor, "_read_whiteboard", lambda *args: SimpleNamespace(markdown="board text", preview=None)
+    )
     blocks = [
         _docx_mention_block("page", ["ou0"], "page", 1),
-        _docx_mention_block("body", ["ou0", "ou1", "ou2"]),
+        _docx_mention_block("body", ["ou0", "ou1", "ou2", "ou3"]),
+        board,
     ]
     monkeypatch.setattr(accessor, "_fetch_all_blocks", lambda *a, **k: blocks)
 
@@ -119,6 +125,7 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
         default_markdown, default_title = accessor._parse_docx("doc", None)
         assert default_title == "@ou0"
         assert "@ou1" in default_markdown
+        assert "board text" in default_markdown
         request.assert_not_called()
         markdown, title = accessor._parse_docx("doc", None, expand_mentions=True)
         accessor._parse_docx("doc", None, expand_mentions=True)
@@ -128,7 +135,17 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
     assert "@张三（ou1@example.com）" in markdown
     assert "@ou2" in markdown
     assert request.call_count == 2
-    assert request.call_args_list[1].args[0].body["employee_ids"] == ["ou2"]
+    assert request.call_args_list[1].args[0].body["employee_ids"] == ["ou2", "ou3"]
+
+    # A caller-supplied token has no trusted application cache identity.
+    isolated_cache = MagicMock()
+    monkeypatch.setattr(feishu_accessor, "_MENTION_LABEL_CACHE", isolated_cache)
+    monkeypatch.setattr(accessor._session, "tenant_access_token", "explicit-tenant-token")
+    with feishu_execution_scope():
+        accessor._parse_docx("doc", None, expand_mentions=True)
+    isolated_cache.get.assert_not_called()
+    isolated_cache.put.assert_not_called()
+    assert request.call_args.args[1].tenant_access_token == "explicit-tenant-token"
 
 
 @pytest.mark.parametrize("failure", ["http", "oauth"])

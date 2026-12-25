@@ -17,10 +17,12 @@ def recursive_wiki(options: dict[str, Any]) -> bool:
     return value
 
 
-def expand_mentions(options: dict[str, Any]) -> bool:
+def expand_mentions(options: dict[str, Any], *, use_understanding: bool = False) -> bool:
     value = options.get("feishu_expand_mentions", False)
     if not isinstance(value, bool):
         raise InvalidArgumentError("feishu_expand_mentions must be a boolean")
+    if value and use_understanding:
+        raise InvalidArgumentError("feishu_expand_mentions requires the internal Feishu parser")
     return value
 
 

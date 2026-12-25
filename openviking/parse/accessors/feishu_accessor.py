@@ -71,7 +71,7 @@ _FEISHU_EMPLOYEE_BATCH_SIZE = 100
 _MENTION_LABEL_CACHE_MAXSIZE = 2048
 _DEFAULT_MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 
-_MENTION_LABEL_CACHE = LRUCache[Tuple[str, str, str], str](_MENTION_LABEL_CACHE_MAXSIZE)
+_MENTION_LABEL_CACHE = LRUCache[Tuple[str, str, str, str], str](_MENTION_LABEL_CACHE_MAXSIZE)
 
 
 _FEISHU_DOC_PATH_TYPES = {
@@ -549,7 +549,9 @@ class FeishuAccessor(DataAccessor):
         """
         source_str = str(source)
         feishu_access_token = kwargs.get("feishu_access_token")
-        expand_mentions_enabled = expand_mentions(kwargs)
+        expand_mentions_enabled = expand_mentions(
+            kwargs, use_understanding=bool(kwargs.get("_feishu_use_understanding"))
+        )
         try:
             doc_type, token = self._parse_feishu_url(source_str)
             resolved_wiki = None
@@ -2918,10 +2920,11 @@ class FeishuAccessor(DataAccessor):
         labels: Dict[str, str] = {}
         pending = list(user_ids)
         cache_prefix = None
-        if not feishu_access_token:
+        session = self._session
+        if session is not None and not feishu_access_token and not session.tenant_access_token:
             try:
-                credentials = self._require_session().application_credentials()
-                cache_prefix = (self._get_config().domain, credentials.app_id)
+                credentials = session.application_credentials()
+                cache_prefix = (credentials.domain, credentials.app_id, credentials.cache_identity)
             except Exception:
                 cache_prefix = None
         if cache_prefix is not None:
@@ -3028,7 +3031,7 @@ class FeishuAccessor(DataAccessor):
                     )
                     label = self._format_docx_mention(user_id, name, email)
                     labels[user_id] = label
-                    if cache_prefix is not None and (name or email):
+                    if cache_prefix is not None and name and email:
                         _MENTION_LABEL_CACHE.put(cache_prefix + (user_id,), label)
             except Exception as exc:
                 logger.info(
@@ -3393,6 +3396,7 @@ class FeishuAccessor(DataAccessor):
         *,
         document_id: str = "",
         feishu_access_token: Optional[str] = None,
+        **_,
     ) -> str:
         token = getattr(getattr(block, "board", None), "token", None)
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
@@ -3491,9 +3495,12 @@ class FeishuAccessor(DataAccessor):
         name, email = name.strip(), email.strip()
         if not name and not email:
             return f"@{user_id}"
-        label = f"@{name or user_id}（{email or user_id}）"
-        label = html.escape(re.sub(r"[\r\n]+", " ", label), quote=False)
-        return re.sub(r"([\\`*_[\]~])", r"\\\1", label)
+        def escape(value: str) -> str:
+            value = html.escape(re.sub(r"[\r\n]+", " ", value), quote=False)
+            return re.sub(r"([\\`*[\]~])", r"\\\1", value)
+
+        display_name = re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", escape(name)) if name else user_id
+        return f"@{display_name}（{escape(email) if email else user_id}）"
 
     def _extract_text_from_elements(
         self, elements, *, mention_labels: Optional[Dict[str, str]] = None
