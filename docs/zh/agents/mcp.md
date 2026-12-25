@@ -42,6 +42,26 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 }
 ```
 
+### LM Studio 连接本机 OpenViking 服务
+
+OpenViking 在本机使用默认地址运行时，在浏览器打开 `http://127.0.0.1:1933/health`，查看返回的 `auth_mode`。
+
+如果是 `dev`，在 [LM Studio 的 `mcp.json`](https://lmstudio.ai/docs/app/mcp) 中添加下面的 `openviking` 配置。客户端通过 Streamable HTTP 连接 `/mcp`，无需 API Key。
+
+```json
+{
+  "mcpServers": {
+    "openviking": {
+      "url": "http://127.0.0.1:1933/mcp"
+    }
+  }
+}
+```
+
+如果是 `api_key`，保留本机地址，按上一个示例添加 `headers`，填入 User 或 Admin Key。
+
+连接后，在 LM Studio 中确认能看到 OpenViking 的 `search` 工具。
+
 ### Claude Code
 
 Claude Code 需要显式声明 `"type": "http"`。通过命令行添加（加 `--scope user` 全局生效）：
