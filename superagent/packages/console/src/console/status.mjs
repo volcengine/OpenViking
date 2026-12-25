@@ -130,13 +130,14 @@ function connectorStates(agent, health) {
     type === 'email' && agent.emailAccounts?.length ? agent.emailAccounts.map(({ id }) => id) : [type]);
   return ids.map((id) => {
     const state = live[id];
+    const error = state?.error ?? state?.lastError;
     return {
       id,
       primary: id === agent.channel,
       account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
-      error: state?.lastError ? clip(state.lastError, 200) : null,
+      error: error ? clip(error, 200) : null,
     };
   });
 }

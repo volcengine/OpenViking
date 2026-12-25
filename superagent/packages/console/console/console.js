@@ -2709,24 +2709,27 @@ async function renderChannelList(seq) {
   }
 }
 
-// Which bot a channel card stands for: its avatar and name on the platform where
-// the platform tells us (Lark), the instance's name elsewhere, with the channel as
-// a badge and the account the Connector reported at check.
+// Each mailbox has its own label and icon. Chat channels show the platform
+// bot (Lark) or the instance name, with the channel as a badge.
 function channelCardHead(item, displayName, lark) {
   const bot = lark?.bot ?? null;
-  const name = bot?.name || displayName || channelLabel(item.id);
-  // Only Lark tells us the bot's own name; elsewhere this is the instance's.
-  const named = bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
+  const mailbox = channelType(item.id) === 'email';
+  const label = channelLabel(item.id);
+  const name = mailbox ? label : bot?.name || displayName || label;
+  const named = mailbox || bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
   const initial = name.slice(0, 1);
-  const avatar = bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial);
+  const avatar = mailbox ? channelLogo(item.id, 'md')
+    : h('span', { class: 'bot-avatar' },
+      bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial),
+      h('span', { class: 'bot-badge', title: label }, channelLogo(item.id, 'xs')));
   const role = item.primary ? t("主渠道") : t("附加渠道");
   return [
-    h('span', { class: 'bot-avatar' }, avatar, h('span', { class: 'bot-badge', title: channelLabel(item.id) }, channelLogo(item.id, 'xs'))),
+    avatar,
     h('div', { class: 'grow' },
       h('div', { class: 'channel-card-title' },
         h('b', { title: named || name }, name),
         item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
-      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, `${channelLabel(item.id)} · ${role}`),
+      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, mailbox ? role : `${label} · ${role}`),
       item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
     stateChip(item),
   ];
@@ -2762,7 +2765,7 @@ async function renderChannel(seq, source) {
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const connector = channels.value.connectors.find((item) => item.id === source);
-  const label = CHANNEL_LABELS[source] ?? source;
+  const label = channelLabel(source);
   if (!connector) {
     show(pageHead(label, [instanceName()], h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
       h('div', { class: 'note-box' }, t("这个实例没有配置这个渠道。")));

@@ -225,6 +225,7 @@ test('mailbox health and recent mail use connector instance IDs without creating
         ['email-news', 'restarting', false],
         ['email-idle', 'unknown', false],
       ]);
+      assert.equal(body.connectors.find((item) => item.id === 'email-news').error, 'IMAP unavailable');
     }
     const { body: { sources, chats } } = await get('/api/instances/alpha/chats');
     assert.equal(chats.some((chat) => chat.source?.startsWith('email')), false);
@@ -235,7 +236,7 @@ test('mailbox health and recent mail use connector instance IDs without creating
     assert.equal(sources['email-idle'], undefined);
   }, { onHealth: (_, response) => response.end(JSON.stringify({
     status: 'degraded', connectors: {
-      lark: { running: true }, 'email-work': { running: true }, 'email-news': { state: 'restarting' },
+      lark: { running: true }, 'email-work': { running: true }, 'email-news': { state: 'restarting', error: 'IMAP unavailable' },
     },
   })) });
 });
@@ -530,6 +531,7 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
+    assert.equal((await fetch(`${server.url}brand/email.svg`)).status, 200);
     // Every runtime brand mark registered in console.js is shipped and served cleanly.
     const consoleSource = fs.readFileSync(new URL('../console/console.js', import.meta.url), 'utf8');
     const brandMapMatch = consoleSource.match(/const RUNTIME_BRANDS = new Map\(\[([\s\S]*?)\]\);/);
