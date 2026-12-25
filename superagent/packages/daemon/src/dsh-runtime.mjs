@@ -7,7 +7,7 @@ import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse, stringify } from 'yaml';
+import { isMap, isSeq, parse, parseDocument, stringify } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
@@ -254,18 +254,33 @@ export function copyHostDshConfig({ dataDir, dshHomeMode }) {
   const read = file => (fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8'), { logLevel: 'error' }) : null);
   if (dshHomeMode === DSH_HOME_SHARED || process.env.DEEPSEEK_API_KEY
     || fs.existsSync(credentials) || read(settings)?.length) return null;
-  const rows = (read(path.join(host, 'cordis.patch.yml')) ?? [])
-    .filter(row => ['llm-pi-ai', 'agent-default-model'].includes(row.id));
-  const refs = read(path.join(host, '.credentials.yaml'))?.refs ?? {};
-  // The built-in route needs no row, only its key.
+  const patch = path.join(host, 'cordis.patch.yml');
+  // Edited as a document: `parse` would turn DSH's `!!js` values into strings.
+  const document = parseDocument(fs.existsSync(patch) ? fs.readFileSync(patch, 'utf8') : '', { logLevel: 'error' });
+  if (document.errors.length || (document.contents && !isSeq(document.contents))) {
+    throw Object.assign(new Error('the host DSH patch is not a list'), { code: 'DSH_HOST_CONFIG_INVALID' });
+  }
+  const rows = (document.contents?.items ?? [])
+    .filter(row => isMap(row) && ['llm-pi-ai', 'agent-default-model'].includes(row.get('id')));
+  document.contents = document.createNode(rows);
+  // Only the keys those routes name, and the built-in route's, which needs no row.
+  const routes = document.toJS().flatMap(row => Object.values(row.config?.providers ?? {}));
+  const names = ['DEEPSEEK_API_KEY', ...routes.map(route => route?.apiKeyEnv)];
+  const refs = Object.fromEntries(Object.entries(read(path.join(host, '.credentials.yaml'))?.refs ?? {})
+    .filter(([name]) => names.includes(name)));
   if (!rows.length && !refs.DEEPSEEK_API_KEY) return null;
+  const copy = String(document);
   fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
   fs.writeFileSync(credentials, stringify({ version: 1, refs }), { mode: 0o600 });
-  fs.writeFileSync(settings, stringify(rows), { mode: 0o600 });
-  const { disabled, config } = rows.find(row => row.id === 'agent-default-model') ?? {};
+  fs.writeFileSync(settings, copy, { mode: 0o600 });
+  const row = rows.find(item => item.get('id') === 'agent-default-model' && !item.get('disabled'));
+  // A tagged value is an expression only DSH can evaluate.
+  const [provider, model, effort] = ['provider', 'model', 'reasoningEffort'].map((key) => {
+    const node = row?.getIn(['config', key], true);
+    return node?.tag ? undefined : node?.value;
+  });
   return {
-    ...(!disabled && config?.provider && config.model
-      ? { model: `${config.provider}/${config.model}`, effort: config.reasoningEffort } : {}),
+    ...(provider && model ? { model: `${provider}/${model}`, effort } : {}),
     discard: () => [credentials, settings].forEach(file => fs.rmSync(file, { force: true })),
   };
 }
