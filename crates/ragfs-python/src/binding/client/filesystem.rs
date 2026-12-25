@@ -510,6 +510,7 @@ impl RAGFSBindingClient {
                         before_context,
                         after_context,
                         max_threads,
+                        content_callbacks: &[],
                     },
                 )
                 .await

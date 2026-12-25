@@ -802,6 +802,14 @@ impl FileSystem for CachedFileSystem {
         if is_internal_cache_path(&normalized) {
             return self.backend.grep(path, pattern, options).await;
         }
+        if !options.content_callbacks.is_empty() {
+            let mut result = self.backend.grep(path, pattern, options).await?;
+            result
+                .matches
+                .retain(|entry| !is_internal_entry_path(&entry.file));
+            result.count = result.matches.len();
+            return Ok(result);
+        }
 
         let (request, query_hash) = match canonical_query_request(json!({
             "path": normalized.as_str(),
