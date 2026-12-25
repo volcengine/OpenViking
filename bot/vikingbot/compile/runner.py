@@ -15,6 +15,8 @@ from vikingbot.compile.pipeline_agent import InvalidDraft, StoredPageTool, worke
 from vikingbot.compile.renderer import validate_relative_file_path
 
 REQUEST_TIMEOUT_SECONDS = 60.0
+# A runtime may answer a decision job inside the create request by calling the model itself.
+INLINE_REPLY_TIMEOUT_SECONDS = 660.0
 CANCEL_TIMEOUT_SECONDS = 10.0
 # A remote run that never ends must not hold its worker slot for the rest of the compile.
 RUN_TIMEOUT_SECONDS = 1800.0
@@ -147,7 +149,15 @@ class HttpAgentRunner:
         self._sent[key] += 1
         async with httpx.AsyncClient(transport=self._transport) as client:
             created = await self._post(
-                "/agent/v1/runs", self._request(job, written), key=key, client=client
+                "/agent/v1/runs",
+                self._request(job, written),
+                key=key,
+                client=client,
+                timeout=(
+                    INLINE_REPLY_TIMEOUT_SECONDS
+                    if job.output is None and not job.reads
+                    else REQUEST_TIMEOUT_SECONDS
+                ),
             )
             if "status" in created and created.get("status") != "running":
                 status = created
@@ -228,7 +238,7 @@ class HttpAgentRunner:
                 headers[header] = str(connection[name])
         return headers
 
-    async def _post(self, path, body, *, key=None, client=None):
+    async def _post(self, path, body, *, key=None, client=None, timeout=REQUEST_TIMEOUT_SECONDS):
         """Post to the runtime, retrying a transport failure or a busy answer like a model request."""
         headers = self._headers()
         if key is not None:
@@ -247,7 +257,7 @@ class HttpAgentRunner:
                         self.base_url + path,
                         json=body,
                         headers=headers,
-                        timeout=REQUEST_TIMEOUT_SECONDS,
+                        timeout=timeout,
                     )
                     if response.status_code == 429 or response.status_code >= 500:
                         failure = f"HTTP {response.status_code}: {response.text[:200]}"
