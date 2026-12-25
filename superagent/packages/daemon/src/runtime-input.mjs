@@ -119,8 +119,41 @@ function parseSkillBlock(block) {
     .map((line) => ({ key: skillLineKey(line), line }));
 }
 
-export function composeTurnSkills(items, { seen = null } = {}) {
-  const lines = items.map((item) => String(item.text));
+export function renderPreferences({ line, owner, sender }, reference = null) {
+  const blocks = [];
+  if (owner) blocks.push(`<memory who="owner" type="preferences">\n${owner}\n</memory>`);
+  if (sender) blocks.push(`<memory who="sender" type="preferences">\n${sender}\n</memory>`);
+  if (!blocks.length && !reference) return '';
+  const scope = reference ? `same sender as ${reference}, reuse their sender preferences` : 'standing preferences for this line';
+  return [`[daemon preferences ${line}: ${scope}]`, ...blocks].join('\n');
+}
+
+// Only the contiguous run of one authenticated sender. Reference the line
+// with the full block, never another reference. Even an empty read (including
+// a timeout) replaces the snapshot so a restored preference is sent again.
+export function composeTurnInput(items, { seen = null, previous = null } = {}) {
+  const reports = [];
+  let preferences = previous;
+  const lines = items.map((item) => {
+    const current = item.preferences;
+    let block = '';
+    let owner = null;
+    let sender = null;
+    if (current) {
+      const prior = preferences?.revision === current.revision ? preferences : null;
+      if (current.owner !== prior?.owner) owner = current.owner;
+      const reference = current.sender && current.senderKey && current.senderKey === prior?.senderKey
+        && current.sender === prior.sender && prior.line;
+      if (!reference) sender = current.sender;
+      block = renderPreferences({ line: current.line, owner, sender }, reference);
+      preferences = { ...current, line: reference || current.line };
+    } else if (preferences) {
+      // A notice or redelivery has no authenticated preference binding.
+      preferences = { owner: preferences.owner, revision: preferences.revision };
+    }
+    if (item.onAttached) reports.push(() => item.onAttached(Boolean(owner), Boolean(sender)));
+    return [String(item.text), block, item.recall].filter(Boolean).join('\n');
+  });
   const known = new Set(seen ?? []);
   const added = [];
   const addedKeys = [];
@@ -135,17 +168,20 @@ export function composeTurnSkills(items, { seen = null } = {}) {
     }
   }
   if (added.length) lines.push(render(added));
-  return { text: lines.join('\n'), skillKeys: addedKeys };
+  return { text: lines.join('\n'), skillKeys: addedKeys, preferences, reports };
 }
 
 export function withTurnSkills(items, options = {}) {
-  return composeTurnSkills(items, options).text;
+  return composeTurnInput(items, options).text;
 }
 
-export function deliveryItem({ text, seq = null, receiptId, skills = null }) {
+export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached }) {
   const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  if (preferences) item.preferences = preferences;
+  if (recall) item.recall = recall;
+  if (onAttached) item.onAttached = onAttached;
   return typeof skills === 'string' && skills.trim() ? { ...item, skills: skills.trim() } : item;
 }
 

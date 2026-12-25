@@ -9,11 +9,10 @@ import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
 
-// What recall (ov-recall.mjs) shows after a line. The owner's preferences go
-// with every line: they are the owner's standing instructions, and whether to
-// speak at all is decided on lines that address no one. The sender's go with
-// what a person wrote. Both are cached, so a line rarely waits on OV for
-// them. The context search reads OV on the ingress path, which every later
+// What to fetch for a line. The owner's standing instructions apply even
+// when deciding whether to speak. The sender's apply to what a person wrote.
+// Both are cached. At delivery the runtime decides which blocks to repeat.
+// The context search reads OV on the ingress path, which every later
 // line waits behind, so it runs only where the agent is likely to answer:
 // direct chats, lines that @mention it, document comments, and events outside
 // chats such as mail. Pushed Skills (agents[].ovSkillRecall) go the same
@@ -343,10 +342,11 @@ export class Harness {
       if (!event.senderName) await warming;
     }
     // Bounded like the warm-up above, and never rejects.
-    const { recall, skills } = this.recall
+    let candidates;
+    const { recall, skills, preferences } = this.recall
       ? await this.recall.forEventResult(event, {
         owner, ...recallScope(event, mention),
-        report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+        report: (attached) => { candidates = attached; },
       })
       : { recall: '', skills: '' };
     if (event.chatType === 'group' && event.external == null) {
@@ -367,8 +367,16 @@ export class Harness {
       reliableCompactionEvents: this.runtime.capabilities?.reliableCompactionEvents,
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
+    const onAttached = (ownerShown, senderShown) => this.recordAttachedMemory(event, inbound.seq, {
+      ...candidates,
+      ownerFiles: ownerShown ? candidates.ownerFiles : 0,
+      senderFiles: senderShown ? candidates.senderFiles : 0,
+    });
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block, recall].filter(Boolean).join('\n'),
+      text: [line, hint, block].filter(Boolean).join('\n'),
+      ...(recall ? { recall } : {}),
+      ...(preferences ? { preferences } : {}),
+      ...(candidates ? { onAttached } : {}),
       ...(skills ? { skills } : {}),
     }),
       inputMeta(event, { owner, mention }));
