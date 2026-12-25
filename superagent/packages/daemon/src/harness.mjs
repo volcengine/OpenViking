@@ -341,14 +341,7 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
-    // Bounded like the warm-up above, and never rejects.
-    let candidates;
-    const { recall, skills, preferences } = this.recall
-      ? await this.recall.forEventResult(event, {
-        owner, ...recallScope(event, mention),
-        report: (attached) => { candidates = attached; },
-      })
-      : { recall: '', skills: '' };
+    const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
@@ -367,19 +360,45 @@ export class Harness {
       reliableCompactionEvents: this.runtime.capabilities?.reliableCompactionEvents,
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
-    const onAttached = (ownerShown, senderShown) => this.recordAttachedMemory(event, inbound.seq, {
+    this.route(eventDeliveryItem(event, inbound.seq, {
+      text: [line, hint, block].filter(Boolean).join('\n'),
+      ...memory,
+    }),
+      inputMeta(event, { owner, mention }));
+  }
+
+  async deliveryMemory(event, seq, scope) {
+    if (!this.recall) return {};
+    let candidates;
+    const { recall, skills, preferences } = await this.recall.forEventResult(event, {
+      ...scope, report: (attached) => { candidates = attached; },
+    });
+    const onAttached = (ownerShown, senderShown) => this.recordAttachedMemory(event, seq, {
       ...candidates,
       ownerFiles: ownerShown ? candidates.ownerFiles : 0,
       senderFiles: senderShown ? candidates.senderFiles : 0,
     });
-    this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block].filter(Boolean).join('\n'),
+    return {
       ...(recall ? { recall } : {}),
       ...(preferences ? { preferences } : {}),
       ...(candidates ? { onAttached } : {}),
       ...(skills ? { skills } : {}),
-    }),
-      inputMeta(event, { owner, mention }));
+    };
+  }
+
+  // The receiving runtime may never have seen these inputs. Restore standing
+  // preferences without repeating search, Skills, group padding or wake logic.
+  async resumeItem(row) {
+    const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
+    try {
+      const memory = await this.deliveryMemory(row, row.seq, {
+        owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
+      });
+      return { ...item, ...memory };
+    } catch {
+      this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
+      return item;
+    }
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
