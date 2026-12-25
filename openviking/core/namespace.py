@@ -431,6 +431,8 @@ def _actor_peer_view_user_suffix(uri: str, ctx: RequestContext) -> Optional[list
     except NamespaceShapeError:
         return None
     parts = uri_parts(uri)
+    if parts[:2] == ["buckets", "user"]:
+        parts = parts[1:]
     user_root_parts = ["user", ctx.user.user_id]
     if parts[: len(user_root_parts)] != user_root_parts:
         return None

@@ -339,19 +339,24 @@ class _AccessMixin:
         ctx: Optional[RequestContext],
         *,
         action: AclAction = AclAction.READ,
+        item_roots: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> Dict[str, bool]:
         if not isinstance(action, AclAction):
             raise TypeError(f"action must be AclAction, got {type(action).__name__}")
-        permissions = await self._permissions_many(uris, ctx)
+        permissions = await self._permissions_many(uris, ctx, item_roots=item_roots)
         return {
             uri: permission is not None and permission.allows(action)
             for uri, permission in permissions.items()
         }
 
     async def _permissions_many(
-        self, uris: Sequence[str], ctx: Optional[RequestContext]
+        self,
+        uris: Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        item_roots: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> Dict[str, AclLevel | None]:
-        """Resolve caller permissions once for both authorization and file metadata."""
+        """Resolve permissions; Item search may supply roots fetched for this account/request."""
         real_ctx = self._ctx_or_default(ctx)
         result: Dict[str, AclLevel | None] = {}
         valid: List[str] = []
@@ -403,10 +408,14 @@ class _AccessMixin:
         if shared_originals and (storage := self._get_vector_store()) is not None:
             # An unregistered file (including an old or not-yet-indexed import)
             # is not published just because a readable parent exists.
-            try:
-                roots = await storage.get_item_roots(real_ctx, list(set(shared_originals.values())))
-            except UnimplementedError:
-                roots = {}
+            roots = item_roots
+            if roots is None:
+                try:
+                    roots = await storage.get_item_roots(
+                        real_ctx, list(set(shared_originals.values()))
+                    )
+                except UnimplementedError:
+                    roots = {}
             published = {}
             for uri, parent in shared_originals.items():
                 row = roots.get(parent) or {}
@@ -418,10 +427,31 @@ class _AccessMixin:
                 permissions = await self._permissions_many(
                     list(targets.union(published.values())), real_ctx
                 )
-                for uri, parent in published.items():
-                    child = "viking://" + uri.removeprefix("viking://buckets/")
-                    if permissions[parent] is not None and permissions[child] is not None:
-                        result[uri] = AclLevel.READ
+                readable = {
+                    parent: uri
+                    for uri, parent in published.items()
+                    if permissions[parent] is not None
+                    and permissions["viking://" + uri.removeprefix("viking://buckets/")] is not None
+                }
+                # The full original also contains every parsed chapter. Resolve denied
+                # descendants in batches, not once per hit (Items can be nested).
+                if (
+                    readable
+                    and not real_ctx.bypass_acl
+                    and not has_implicit_manage(real_ctx, "viking://resources")
+                    and await self._acl_enabled(real_ctx)
+                ):
+                    parents = list(readable)
+                    for offset in range(0, len(parents), 100):
+                        async for denied in acl_manager.iter_denied_uris(
+                            parents[offset : offset + 100], real_ctx, action=AclAction.READ
+                        ):
+                            ancestor = denied
+                            while ancestor.startswith("viking://resources/"):
+                                readable.pop(ancestor, None)
+                                ancestor = ancestor.rsplit("/", 1)[0]
+                for uri in readable.values():
+                    result[uri] = AclLevel.READ
         if real_ctx.data_access is not None:
             return {
                 uri: AclLevel.READ if permission is not None else None

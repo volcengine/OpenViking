@@ -344,13 +344,17 @@ class SearchService:
         # Group hits describe matching members, not the stored original of the L0 root.
         resource_groups = [g for g in groups if context_type_for_uri(g["item_uri"]) == "resource"]
         originals: dict[str, str] = {}
+        readable: dict[str, bool] = {}
         if resource_groups:
             roots = await storage.get_item_roots(ctx, [g["item_uri"] for g in resource_groups])
             for group in resource_groups:
                 root = roots.get(group["item_uri"])
                 if root and (original := item_bucket_uri(root, group["item_id"])):
                     originals[group["item_id"]] = original
-        readable = await fs._can_access_many(list(originals.values()), ctx) if originals else {}
+            if originals:
+                readable = await fs._can_access_many(
+                    list(originals.values()), ctx, item_roots=roots
+                )
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
             ContextType.RESOURCE: [],

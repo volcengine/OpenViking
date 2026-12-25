@@ -7,13 +7,15 @@ import fnmatch
 import math
 import time
 import uuid
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Any, Dict, List, Literal, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import item_bucket_uri, original_bucket_uri
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
@@ -65,6 +67,7 @@ from openviking.storage.viking_fs._base import (
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
@@ -73,6 +76,9 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
 )
 from openviking_cli.utils.uri import VikingURI
+
+if TYPE_CHECKING:
+    from openviking.storage.viking_vector_index_backend import _PreparedVectorTransfer
 
 
 def _slice_read_text(text: str, offset: int, limit: int) -> str:
@@ -340,6 +346,21 @@ class _OpsMixin:
                 return
             raise
 
+    async def _has_original_directory(self, uri: str, ctx: RequestContext) -> bool:
+        parts = uri_parts(uri)
+        if parts[:1] != ["resources"] and not (
+            parts[:1] == ["user"] and (len(parts) <= 2 or parts[2] in {"resources", "peers"})
+        ):
+            return False
+        mirror = "viking://buckets/" + "/".join(parts)
+        try:
+            stat = await self._async_agfs.stat(self._uri_to_path(mirror, ctx=ctx), refresh=True)
+            return bool(stat["isDir"])
+        except Exception as exc:
+            if is_not_found_error(exc):
+                return False
+            raise
+
     async def rm(
         self,
         uri: str,
@@ -384,14 +405,13 @@ class _OpsMixin:
         target_uri = self._path_to_uri(path, ctx=ctx)
         await self._ensure_file_changes_allowed([target_uri], ctx, recursive=recursive)
 
+        store = None if no_vector else self._get_vector_store()
+
         async def _delete_vectors() -> int:
             """Delete the target scope without enumerating filesystem entries."""
-            vector_store = self._get_vector_store()
-            if no_vector or vector_store is None:
+            if store is None:
                 return 0
-            return await vector_store.delete_uris(
-                self._ctx_or_default(ctx), [target_uri], recursive=recursive
-            )
+            return await store.delete_uris(ctx, [target_uri], recursive=recursive)
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
@@ -401,6 +421,7 @@ class _OpsMixin:
             return {"estimated_deleted_count": estimated_count}
 
         # Check existence and determine lock strategy
+        missing = False
         try:
             stat = await self._async_agfs.stat(path)
             is_dir = stat.get("isDir", False) if isinstance(stat, dict) else False
@@ -412,11 +433,16 @@ class _OpsMixin:
                 raise
             if recursive:
                 await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
-            return await _finish_missing_delete()
+            missing = True
+            if store is None or not await self._has_original_directory(target_uri, ctx):
+                return await _finish_missing_delete()
+            # Missing semantic content can still have registered originals. Use
+            # the same subtree authorization and lease as a normal directory.
+            is_dir = True
 
         if is_dir:
             await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
-            if not recursive:
+            if not recursive and not missing:
                 raise InvalidArgumentError(
                     f"Cannot remove directory without --recursive: {uri}",
                     details={"resource": uri, "expected_flag": "recursive"},
@@ -441,17 +467,36 @@ class _OpsMixin:
             if lease_ref is None and lease is not None:
                 try:
                     await self._async_agfs.stat(path)
+                    missing = False
                 except Exception as exc:
-                    if is_not_found_error(exc):
-                        return await _finish_missing_delete()
-                    mapped = map_exception(exc, resource=uri)
-                    if mapped is not None:
-                        raise mapped from exc
-                    raise
+                    if not is_not_found_error(exc):
+                        mapped = map_exception(exc, resource=uri)
+                        if mapped is not None:
+                            raise mapped from exc
+                        raise
+                    missing = True
 
             if is_dir:
+                if not recursive and not missing:
+                    raise InvalidArgumentError(
+                        f"Cannot remove directory without --recursive: {uri}"
+                    )
                 await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
-                await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
+                if recursive:
+                    await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
+                if store is not None and await self._has_original_directory(target_uri, ctx):
+                    # Keep registrations until all exact original deletes succeed, so a
+                    # retry can finish without touching unrelated files in the mirror.
+                    async for original in store.iter_registered_originals(
+                        ctx, target_uri, recursive=recursive
+                    ):
+                        try:
+                            await self.remove_files(original, ctx=ctx)
+                        except Exception as exc:
+                            if not is_not_found_error(exc):
+                                raise
+            if missing:
+                return await _finish_missing_delete()
             estimated_count = await _delete_vectors()
             try:
                 result = await self._async_agfs.rm(
@@ -929,6 +974,102 @@ class _OpsMixin:
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
 
+    async def _relocate_item_originals(
+        self,
+        prepared: "_PreparedVectorTransfer",
+        ctx: RequestContext,
+        lease: Dict[str, Any],
+        cleanup: AsyncExitStack,
+    ) -> tuple["_PreparedVectorTransfer", AsyncExitStack | None]:
+        """Move registered files under bucket locks until the vector move commits."""
+        from openviking.storage.vector_migration import rewrite_transfer_uri
+
+        roots = {}
+        destinations = {}
+        files = {}
+        target_items: dict[str, bool] = {}
+        for row in prepared.source_records:
+            if row.get("level") != 0 or not (ids := row.get("item_uuids")):
+                continue
+            root = row["uri"]
+            target = rewrite_transfer_uri(root, prepared.source_uri, prepared.target_uri)
+            original = item_bucket_uri(row, ids[0])
+            target_items[target] = original is not None
+            if not original:
+                continue
+            if (
+                row.get("account_id") != ctx.account_id
+                or row["id"] != vector_record_id(ctx.account_id, root, 0)
+                or (root != prepared.source_uri and not root.startswith(prepared.source_uri + "/"))
+            ):
+                raise InvalidArgumentError("Invalid Item root for move")
+            try:
+                new_original = original_bucket_uri(target, original.rsplit("/", 1)[1])
+            except ValueError as exc:
+                raise InvalidArgumentError(
+                    "An Item with an original must move to a resource directory"
+                ) from exc
+            roots[root] = row
+            destinations[row["id"]] = new_original
+            files[original] = new_original
+        if target_items and prepared.affected_target_ids:
+            affected = set(prepared.affected_target_ids)
+            overlaps = [
+                target
+                for target in target_items
+                if vector_record_id(ctx.account_id, target, 0) in affected
+            ]
+            for offset in range(0, len(overlaps), 100):
+                targets = await self._get_vector_store().get_item_roots(
+                    ctx, overlaps[offset : offset + 100]
+                )
+                for target, row in targets.items():
+                    if (ids := row.get("item_uuids")) and (
+                        target_items[target] or item_bucket_uri(row, ids[0])
+                    ):
+                        raise ConflictError(
+                            "Cannot merge two Items when either has a retained original"
+                        )
+        if not files:
+            return prepared, None
+
+        # FSService authorizes the semantic move at its roots; moving raw bytes
+        # into a different ACL or private bucket also requires whole-document read.
+        readable = await self._can_access_many(
+            list(files), replace(ctx, bypass_acl=False), item_roots=roots
+        )
+        if not all(readable.get(uri) for uri in files):
+            raise PermissionDeniedError(
+                "Moving an Item original requires read access to the whole document"
+            )
+
+        paths = [
+            (self._uri_to_path(src, ctx=ctx), self._uri_to_path(dst, ctx=ctx))
+            for src, dst in files.items()
+        ]
+        bucket_lease = await self._async_agfs.pathlock_acquire_batch(
+            [{"path": path, "kind": "exact"} for pair in paths for path in pair],
+            owner_lease_ref=lease,
+        )
+        cleanup.push_async_callback(self._async_agfs.pathlock_release, bucket_lease)
+        undo = await cleanup.enter_async_context(AsyncExitStack())
+        fs_ctx = self._pathlock_fs_ctx(ctx, bucket_lease)
+        for src, dst in paths:
+            if (await self._async_agfs.stat(src, refresh=True))["isDir"]:
+                raise InvalidArgumentError("Registered Item original is not a file")
+            try:
+                await self._async_agfs.stat(dst, refresh=True)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            else:
+                raise ConflictError("Item original destination already exists")
+        for src, dst in paths:
+            await self._async_agfs.ensure_parent_dirs(dst, fs_ctx=fs_ctx)
+            await self._async_agfs.mv(src, dst, fs_ctx=fs_ctx)
+            undo.push_async_callback(self._async_agfs.mv, dst, src, fs_ctx=fs_ctx)
+        return replace(prepared, original_targets=destinations), undo
+
     async def mv(
         self,
         old_uri: str,
@@ -1002,6 +1143,9 @@ class _OpsMixin:
             )
 
         operation_id = uuid.uuid4().hex
+        cleanup = AsyncExitStack()
+        cleanup.push_async_callback(self._async_agfs.pathlock_release, lease)
+        undo_originals = None
         try:
             manifest = await self._prepare_transfer_entries(
                 old_uri, new_uri, is_dir=is_dir, move=True, ctx=ctx
@@ -1016,6 +1160,20 @@ class _OpsMixin:
                     ctx=ctx,
                     **self._dir_vector_transfer_kwargs(manifest, is_dir),
                 )
+
+                if is_dir and prepared_vectors is not None:
+                    prepared_vectors, undo_originals = await self._relocate_item_originals(
+                        prepared_vectors, ctx, lease, cleanup
+                    )
+            elif (
+                is_dir
+                and (store := self._get_vector_store()) is not None
+                and await self._has_original_directory(old_scope, ctx)
+            ):
+                async for _ in store.iter_registered_originals(ctx, old_scope, recursive=True):
+                    raise InvalidArgumentError(
+                        "An Item with an original must move to an indexed resource directory"
+                    )
 
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
@@ -1038,7 +1196,7 @@ class _OpsMixin:
                     or 0
                 )
             except Exception as transfer_error:
-                if is_not_found_error(transfer_error):
+                if undo_originals is None and is_not_found_error(transfer_error):
                     try:
                         await self._delete_from_vector_store(uris_to_move, ctx=ctx)
                     except Exception as _log_error:
@@ -1096,6 +1254,9 @@ class _OpsMixin:
                         )
                 raise
 
+            if undo_originals is not None:
+                undo_originals.pop_all()  # The target L0s now own the files.
+
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
             await self._async_agfs.rm(
                 old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
@@ -1141,7 +1302,7 @@ class _OpsMixin:
             else:
                 _invalidate_read_cache(self, old_uri, ctx)
                 _invalidate_read_cache(self, new_uri, ctx)
-            await self._async_agfs.pathlock_release(lease)
+            await cleanup.aclose()
 
     async def _copy_for_mv(
         self,

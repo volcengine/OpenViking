@@ -485,6 +485,10 @@ class ResourceProcessor:
                 if not vectorize or processing_mode == VECTORS_ONLY:
                     raise InvalidArgumentError("A new Item requires indexing its directory root")
             elif bucket_uri:
+                if ingest_options.acl_update is not None:
+                    raise InvalidArgumentError(
+                        "Cannot replace an Item original and set its ACL in the same import"
+                    )
                 existing_item = True
                 item_root = {
                     "uri": root_uri,
@@ -683,8 +687,6 @@ class ResourceProcessor:
                 )
                 if bucket_uri:
                     await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
-                    if existing_item and ingest_options.acl_update:
-                        await fs.acl_manager.apply_indexed_update(ingest_options.acl_update, ctx)
                     # Shared originals are service-written. Readers cannot access the
                     # file until the matching L0 declaration and its ACL exist.
                     write_ctx = (

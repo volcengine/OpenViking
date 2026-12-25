@@ -231,7 +231,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 - 通过[文件系统 API（`mkdir`）](filesystem.md)、[资源 API（`add_resource`）](resources.md)或[技能 API（`add_skill`）](skills.md)（默认关闭）传入 `as_item=true` 及可选字符串键值对 `item_attrs` 声明 Item 目录。重导或在可索引目录间移动时保留 `item_uuid`；移入 `viking://system` 会清理源子树声明。
 - 在 `POST /api/v1/search/find` 或 `POST /api/v1/search/search`（`mode="list"`）中传 `search_as_item=true`；搭配 `level: [2]` 匹配正文文件并归并至 `level=0` Item 根，按 `args.aggregation`（默认 `"max"` 或 `"sum"`）聚合后应用 `score_threshold`。
 - 命中的 `uri` 始终指向 Item 目录。若其根记录有关联的持久原件且调用者有读取权限，`item_extra_info.bucket_uri` 返回完整文件地址，例如 `viking://buckets/resources/books/mathbook/mathbook.pdf`。没有原件引用时省略该字段；它不是临时下载链接，也不是 `item_attrs` 过滤条件。
-- 使用 `add-resource --as-item` 导入单文件（上传或 HTTP 下载）且解析结果为目录时，系统按收到的原文件名保留原始字节，不做文本脱敏。共享原件的读取受资源 ACL 控制；个人资源的原件位于 `viking://buckets/user/{uid}/...`，按用户隔离。普通导入、目录导入和未展开的单文件不额外留存。
+- 使用 `add-resource --as-item` 导入单文件（上传或 HTTP 下载）且解析结果为目录时，系统按收到的原文件名保留原始字节，不做文本脱敏。只要有已索引章节对调用者不可读，就不返回共享原件地址，直接下载也会被拒绝；仍可检索有权读取的 Item。个人原件位于 `viking://buckets/user/{uid}/...`，按用户隔离，并遵守当前请求的 peer 可见范围。普通导入、目录导入和未展开的单文件不额外留存。
 - 须提供 `query` 或 `image_url`（不支持纯过滤），直接使用引擎分数，跳过会话上下文，且 `read_content`、`include_provenance` 与 `events_time_decay_protection` 须保持默认值。
 
 ```json

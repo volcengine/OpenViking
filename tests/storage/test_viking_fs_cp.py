@@ -222,7 +222,11 @@ def _viking_fs(monkeypatch, agfs: _CopyAGFS) -> VikingFS:
     fs._async_agfs = agfs
     fs.vector_store = None
     fs.acl_manager = None
-    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
+    monkeypatch.setattr(
+        fs,
+        "_prepare_vector_store_uris",
+        AsyncMock(return_value=SimpleNamespace(source_records=(), affected_target_ids=())),
+    )
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,

@@ -67,7 +67,11 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 | `args` | Body | object | No | `{}` | Source-specific parser/accessor options (see table below); core request fields are forbidden inside `args` |
 | `telemetry` | Body | boolean/object | No | `false` | Return operation telemetry |
 
-With `as_item=true`, importing a single uploaded or HTTP-downloaded file into an Item directory also retains its unredacted original bytes. `source_name` does not rename the original. Callers with read access can obtain its URI from `item_extra_info.bucket_uri` in [Item search](retrieval.md). Ordinary imports do not create this copy.
+With `as_item=true`, importing a single uploaded or HTTP-downloaded file into an Item directory also retains its unredacted original bytes. `source_name` does not rename the original. Callers with read access can obtain its URI from `item_extra_info.bucket_uri` in [Item search](retrieval.md). Ordinary imports do not create this copy. In `api_key` mode, a `ROOT` key cannot download Item originals, private or shared; use a tenant identity with read access.
+
+You can set an ACL on first import. When replacing an existing Item's original, change its ACL in a separate request: restrict access before the upload, or grant new readers access after the upload succeeds. A Watch on an HTTP file updates the original on refresh even when the parsed text is unchanged. Recursively deleting an Item or its parent removes only the registered originals in that semantic subtree; other bucket files are preserved.
+
+Moving or renaming an Item between resource directories (including moving its parent) preserves its `item_uuid` and original filename. The original moves with the directory, and `item_extra_info.bucket_uri` points to its new location. The caller must be able to read the whole original. If the destination original path is occupied, or two Item roots would merge and either has a retained original, the move returns `409` without overwriting it. An Item with a retained original cannot move outside a resource directory.
 
 **Source-specific `args`**
 

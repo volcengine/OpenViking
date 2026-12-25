@@ -338,6 +338,8 @@ class ResourceService:
         tag_mode: str,
     ) -> Dict[str, Any]:
         watch_kwargs = self._sanitize_watch_processor_kwargs(processor_kwargs)
+        if processor_kwargs.get("as_item"):
+            watch_kwargs["as_item"] = True
         if tags is not None or tag_mode == "clear":
             if tags is not None:
                 watch_kwargs["tags"] = tags
@@ -452,7 +454,6 @@ class ResourceService:
                         "source changes."
                     )
                 try:
-                    sanitized = self._sanitize_watch_processor_kwargs(processor_kwargs)
                     watch = await self._handle_watch_task_creation(
                         path=path,
                         to_uri=watch_to,
@@ -464,7 +465,7 @@ class ResourceService:
                         build_index=build_index,
                         summarize=summarize,
                         processing_mode=processing_mode,
-                        processor_kwargs=sanitized,
+                        processor_kwargs=processor_kwargs,
                         auth_state=watch_auth_state,
                         connector_states=connector_states,
                         source_type=source_type or self._infer_watch_source_type(path),

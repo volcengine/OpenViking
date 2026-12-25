@@ -197,6 +197,24 @@ async def test_api_key_request_keeps_normal_path(client, api_key_manager, fake_f
     assert response.status_code == 400
 
 
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://buckets/user/user/resources/books/mathbook/mathbook.pdf",
+        "viking://buckets/resources/books/mathbook/mathbook.pdf",
+    ],
+)
+async def test_root_api_key_cannot_download_item_original(client, fake_fs, uri):
+    fake_fs.files[uri] = b"original"
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"uri": uri},
+        headers={"X-API-Key": "test-root"},
+    )
+    assert response.status_code == 403, response.text
+    assert fake_fs.reads == []
+
+
 async def test_token_loses_authority_after_role_downgrade_or_user_removal(client, api_key_manager):
     token = await _mint()
     await api_key_manager.set_role("acct", "user", Role.USER)
