@@ -183,6 +183,12 @@ vikingbot chat --session my-session
 - Studio 管理的飞书会话**仅开放**绑定身份允许的 OpenViking 查询与记忆工具，禁用 Shell、本地文件、定时任务与未批准 MCP 工具。
 - 暂停连接保留历史与上下文；删除连接仅移除本地记录（不删飞书应用或群消息）；删除重建会生成新上下文。既有 `ov.conf` 渠道不会自动迁入。
 
+## 用 Langfuse 追踪一次回复 {#langfuse}
+
+追踪记录可能包含消息正文、工具参数和执行结果。要启用追踪，在 [`ov.conf` 的 `bot.langfuse` 配置](https://github.com/volcengine/OpenViking/blob/main/bot/README_CN.md#运维命令) 中将 `enabled` 设为 `true`，填入项目的 `public_key`、`secret_key` 和 `base_url`。
+
+重启 `vikingbot gateway`，确认启动日志中出现 `Langfuse: enabled`。发送一条测试消息，在 Langfuse 中查看模型调用的元数据，用其中的 `response_id` 查找这次回复涉及的工具调用。
+
 ## 常见问题
 
 | 现象 | 排查方向 |

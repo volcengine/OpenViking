@@ -11,6 +11,7 @@ description: 通过健康探针、Observer 接口、ov tui、Web Studio、请求
 | `/health`、`/ready`、`/api/v1/observer/*` | 存活与就绪状态、队列堆积、VikingDB/VLM/锁快照 | 部署验收、值班巡检 |
 | `ov tui` | `viking://` 目录树、L0/L1 摘要、正文、向量记录、图片预览 | 核对资源与向量是否真正落库 |
 | Web Studio（`/studio`） | 用量看板、审计日志、检索测试、会话浏览 | 交互式可视化排查 |
+| [Langfuse（VikingBot）](../../agents/vikingbot.md#langfuse) | 同一 `response_id` 下的模型调用和工具调用 | 回复慢时，比较模型生成和工具调用各用了多长时间 |
 | Operation `telemetry` | 单次请求耗时、Token、向量/cuVS 路由、导入阶段 | 排查单次慢请求或异常召回 |
 | `/metrics` + OTLP | 低基数时序指标、告警、Grafana 看板 | 生产监控与容量规划 |
 | `/api/v1/stats/*` | 分析型统计（记忆健康度、陈旧度、提取统计） | 定期质量评估 |
