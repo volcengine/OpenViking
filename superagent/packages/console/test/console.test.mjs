@@ -262,6 +262,29 @@ test('the overview reads usage alongside Router settings and prefers the live Ro
   } });
 });
 
+test('conversation shows held group messages as context only', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec(`
+      ALTER TABLE connector_events ADD COLUMN listen TEXT;
+      INSERT INTO connector_events (seq, content, source, listen)
+        VALUES (12, 'group update', 'lark', 'held'), (13, 'new message', 'lark', 'judge');
+      INSERT INTO activities (kind, title, inbound_seq, occurred_at_ms)
+        VALUES ('message.received', 'Received', 12, 1), ('message.received', 'Received', 13, 2);
+      UPDATE connector_events SET listen = 'held' WHERE seq = 8;
+    `);
+    db.close();
+
+    const { body } = await get('/api/instances/alpha/conversation');
+    const bySeq = new Map(body.rounds.map((round) => [round.seq, round.decision]));
+    assert.equal(bySeq.get(12), 'held');
+    assert.equal(bySeq.get(13), 'processing');
+    assert.equal(bySeq.get(5), 'silent');
+    assert.equal(bySeq.get(8), 'covered');
+    assert.equal(bySeq.get(10), 'queued');
+  });
+});
+
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
   await withConsole(async ({ get, dataDir, before }) => {
     const { body: list } = await get('/api/instances');
