@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from __future__ import annotations
 
+import asyncio
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -352,6 +353,33 @@ class RequestView:
         self.skipped: set[Grant | None] = set()
         # Recall clears the summaries of unnamed directories itself, after reranking.
         self.recalling = False
+        self._vectors: dict[tuple, Any] = {}
+        self._vector_errors: dict[tuple, Exception] = {}
+        self._vector_locks: dict[tuple, asyncio.Lock] = {}
+
+    async def embed(self, embedder, content, *, is_query=True):
+        """Embed a query once per request, for every account that shares the vector space."""
+        from openviking.config.embedding import AccountBoundEmbedder
+        from openviking.models.embedder.base import embed_compat
+
+        if isinstance(embedder, AccountBoundEmbedder):
+            owner = embedder.account_id
+            key = await embedder.provider.query_key(owner, content)
+        else:
+            owner = id(embedder)
+            key = owner, repr(content)
+        async with self._vector_locks.setdefault(key, asyncio.Lock()):
+            if key in self._vectors:
+                return self._vectors[key]
+            # A failure belongs to one account's key or quota, so other accounts still try.
+            if (owner, key) in self._vector_errors:
+                raise self._vector_errors[owner, key]
+            try:
+                self._vectors[key] = await embed_compat(embedder, content, is_query=is_query)
+            except Exception as exc:
+                self._vector_errors[owner, key] = exc
+                raise
+            return self._vectors[key]
 
     def approved(self, grant: Grant | None) -> bool:
         """Only a successful grant check may open a traversal window."""

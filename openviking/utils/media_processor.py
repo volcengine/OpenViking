@@ -360,7 +360,7 @@ class UnifiedResourceProcessor:
         is_potential_path = (
             allow_local_path_resolution and len(source) <= 1024 and "\n" not in source
         )
-        if not is_potential_path and not self._is_url(source):
+        if prepared_resource is None and not is_potential_path and not self._is_url(source):
             # Treat as raw content
             return await run_stage(
                 "parse_artifact",
@@ -430,6 +430,8 @@ class UnifiedResourceProcessor:
                     ),
                 )
                 kwargs["_feishu_resolved_type"] = preflight.doc_type
+                if not kwargs.get("source_name") and getattr(preflight, "source_name", None):
+                    kwargs["source_name"] = preflight.source_name
                 # Reuse this operation's lookup only during source preparation.
                 feishu_access_kwargs["_feishu_resolved_wiki"] = preflight.resolved_wiki
 
@@ -453,6 +455,16 @@ class UnifiedResourceProcessor:
             explicit_name = kwargs.get("resource_name") or kwargs.get("source_name")
             if explicit_name:
                 parse_kwargs["resource_name"] = _smart_stem(explicit_name)
+            checkpoint = parse_kwargs.pop("_feishu_checkpoint", None)
+            if checkpoint is not None:
+                saved, save = checkpoint
+                if saved.get("url"):
+                    parse_kwargs["understanding_response_id"] = saved["url"]
+
+                async def record(response_id):
+                    await save("url", response_id, source_name=kwargs.get("source_name"))
+
+                parse_kwargs["_response_checkpoint"] = record
             return await run_stage(
                 "parse_artifact", self._get_parser_router().parse(source, **parse_kwargs)
             )

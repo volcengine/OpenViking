@@ -761,6 +761,17 @@ pub(super) async fn dispatch(
                     args,
                     None,
                 ),
+                Some(CompileCommands::Rules {
+                    from_uris,
+                    instruction,
+                }) => (
+                    from_uris,
+                    Some("viking://~/memories/rules".to_string()),
+                    None,
+                    instruction,
+                    None,
+                    None,
+                ),
                 None => (from_uris, to, skill, instruction, args, None),
             };
             commands::compile::run(

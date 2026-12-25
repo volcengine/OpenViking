@@ -1,5 +1,4 @@
 import { isDoubleQuoteSafe, powershellArg } from "../lib/install/registrations.mjs";
-import { installSite } from "./bundle.mjs";
 
 /**
  * A path as a command the user can paste. POSIX: `~`-shortened. win32: PowerShell does not expand `~` in a
@@ -25,7 +24,13 @@ export function installCommand(platform, installSiteUrl) {
   return `& ([scriptblock]::Create((irm ${installSiteUrl}/install.ps1)))`;
 }
 
-export function uninstallCommand(ctx, harness) {
-  const base = ctx.state?.installCommand || installCommand(ctx.platform, installSite(ctx.platform));
-  return `${base} --uninstall --yes --harness ${harness}`;
+/** Names the command or dsh profile of `sel` when it is not the default one. */
+export function uninstallCommand(ctx, sel) {
+  const { platform, state } = ctx;
+  const flags = [];
+  if (sel.spec.perBin && sel.publicId === sel.id && sel.bin !== sel.id) {
+    flags.push(`--${sel.id}-bin`, /[\\/]/u.test(sel.bin) ? commandPath(platform, sel.bin) : sel.bin);
+  }
+  if (sel.id === "dsh" && state.dshProfile !== sel.spec.profiles.default) flags.push("--dsh-profile", state.dshProfile);
+  return [state.installCommand, "--uninstall --yes --harness", sel.publicId, ...flags].join(" ");
 }

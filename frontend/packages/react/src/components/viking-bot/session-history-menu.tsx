@@ -57,6 +57,19 @@ export function SessionHistoryMenu({
   const copied = status === 'copied';
   const Icon = copied ? CheckIcon : CopyIcon;
   const canRename = sessions.onRename && session.canRename !== false;
+  const copyFeedback = copied
+    ? labels.sessionIdCopied
+    : status === 'failed'
+      ? locale === 'zh-CN'
+        ? '复制失败，请重试'
+        : 'Could not copy. Try again.'
+      : undefined;
+  const rowCls = 'ov-viking-bot__history-action-row';
+  const itemCls = 'ov-viking-bot__history-action-item';
+  const closeMenu = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
   const droplist = open ? (
     <div ref={menuRef} data-ready={renderedOpen || undefined}>
       <Menu
@@ -66,18 +79,15 @@ export function SessionHistoryMenu({
           navigateListKeyboard(event, menuRef.current, {
             selector: 'button[role="menuitem"]:not(:disabled)',
             stopArrowPropagation: true,
-            onClose: () => {
-              setOpen(false);
-              triggerRef.current?.focus();
-            },
+            onClose: closeMenu,
           })
         }
       >
-        <Menu.Item key="copy" role="none">
+        <Menu.Item key="copy" role="none" className={rowCls}>
           <button
             type="button"
             role="menuitem"
-            className="ov-viking-bot__history-action-item"
+            className={itemCls}
             onClick={() => {
               keepOpenRef.current = true;
               void copy(() => copyToClipboard(session.id, onCopy));
@@ -85,15 +95,7 @@ export function SessionHistoryMenu({
           >
             <CopyFeedbackPopover
               label={labels.copySessionId}
-              feedback={
-                copied
-                  ? labels.sessionIdCopied
-                  : status === 'failed'
-                    ? locale === 'zh-CN'
-                      ? '复制失败，请重试'
-                      : 'Could not copy. Try again.'
-                    : undefined
-              }
+              feedback={copyFeedback}
               disabled={status === 'idle'}
             >
               <span className="ov-viking-bot__history-copy-icon">
@@ -104,11 +106,11 @@ export function SessionHistoryMenu({
           </button>
         </Menu.Item>
         {canRename ? (
-          <Menu.Item key="rename" role="none">
+          <Menu.Item key="rename" role="none" className={rowCls}>
             <button
               type="button"
               role="menuitem"
-              className="ov-viking-bot__history-action-item"
+              className={itemCls}
               onClick={() => {
                 setOpen(false);
                 onAction({ kind: 'rename', session });
@@ -123,12 +125,12 @@ export function SessionHistoryMenu({
           <Menu.Item
             key="remove"
             role="none"
-            className="ov-viking-bot__history-delete"
+            className={`${rowCls} ov-viking-bot__history-delete`}
           >
             <button
               type="button"
               role="menuitem"
-              className="ov-viking-bot__history-action-item ov-viking-bot__history-delete"
+              className={`${itemCls} ov-viking-bot__history-delete`}
               onClick={() => {
                 setOpen(false);
                 onAction({ kind: 'remove', session });

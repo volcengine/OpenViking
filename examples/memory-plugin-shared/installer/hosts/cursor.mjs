@@ -8,7 +8,8 @@ import { WriteBeforeConfirmError } from "../context.mjs";
 import { InstallerExit } from "../errors.mjs";
 import { pluginId } from "./claude.mjs";
 import { assembleAgentIntegration, installHostSkills, skillsPredateOwnership, uninstallHostSkills } from "../steps/agent-integration.mjs";
-import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 
 /** Seams a test may replace. */
 export const deps = {
@@ -54,6 +55,13 @@ export function createConfigHost(def) {
   const client = (sel) => sel.id;
   const label = (sel) => sel.label || harness(sel.id)?.label || sel.id;
   const integration = (ctx, sel) => ctx.paths.integration(client(sel));
+  const configs = (ctx, sel) => [...new Set(Object.values(def.configFiles(ctx, sel)).filter(Boolean))];
+
+  /** Also when only the entries are left, which still run a script that is gone. */
+  function isInstalled(ctx, sel) {
+    return ctx.platform.probe.isDirectory(integration(ctx, sel))
+      || configs(ctx, sel).some((file) => safeRead(ctx, file).includes(`agent-integrations/${client(sel)}/`));
+  }
 
   /** A failing step stops the run with exit 1, as the bash installer's set -e did. */
   async function fatalOnError(ctx, body) {
@@ -109,14 +117,24 @@ export function createConfigHost(def) {
       });
     },
 
-    async uninstall(ctx, sel) {
-      return fatalOnError(ctx, async () => {
-        def.removeConfigs(ctx, sel);
-        uninstallHostSkills(ctx, client(sel), sel.paths.skills);
-        ctx.remove(integration(ctx, sel));
-        ctx.info(def.removedMessage(ctx, sel));
-        return { status: "done" };
+    installed: async (ctx, sel) => isInstalled(ctx, sel),
+
+    planUninstall(ctx, sel) {
+      const edited = configs(ctx, sel);
+      planRemoval(ctx, sel, {
+        edited,
+        deleted: hostPlanPaths(sel.paths.skills, def.planPaths(ctx, sel), ctx.platform).filter((file) => !edited.includes(file)),
       });
+    },
+
+    /** A config file that cannot be read or written throws before the runtime its entries point at is removed. */
+    async uninstall(ctx, sel) {
+      if (!isInstalled(ctx, sel)) return { status: "skipped" };
+      def.removeConfigs(ctx, sel);
+      uninstallHostSkills(ctx, client(sel), sel.paths.skills);
+      ctx.remove(integration(ctx, sel));
+      ctx.info(def.removedMessage(ctx, sel));
+      return { status: "done" };
     },
 
     async validate(ctx, sel) {
@@ -176,7 +194,6 @@ export function createConfigHost(def) {
         next: def.next(ctx, sel),
         updates: ctx.t("re-run this installer", "重新运行本安装脚本"),
         verify: doctorCommand(ctx, client(sel)),
-        uninstall: uninstallCommand(ctx, sel.id),
       };
     },
 

@@ -181,7 +181,6 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/v1/search/recall` | 已弃用：`search` 接口 `mode="context"` 之上的轻量预设 |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | 分页查询消费过指定 Experience 的 Trajectory |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | 聚合消费过指定 Experience 的 Trajectory 结果分布 |
 
@@ -335,26 +334,28 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/gateway/admin/access` | 读取调用方权限与部署告警 |
-| GET | `/gateway/admin/guides` | 读取客户端使用的网关地址 |
-| GET | `/gateway/admin/tools` | 列出调用方可用的 OpenViking 工具 |
-| GET | `/gateway/admin/upstreams/{identifier}` | 读取单个上游 |
-| GET | `/gateway/admin/policies/{identifier}` | 读取单个上下文配置 |
-| GET | `/gateway/admin/keys/{identifier}` | 读取单个网关密钥（不含密钥本身） |
-| GET | `/gateway/admin/overview` | 读取调用方可见范围内的用量概览 |
-| GET | `/gateway/admin/logs` | 读取调用方可见的请求日志 |
-| GET | `/gateway/admin/upstreams` | 列出本账号的上游 |
-| PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | 创建/替换或删除上游 |
-| POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
-| POST | `/gateway/admin/upstreams/{identifier}/models` | 使用已保存的上游设置拉取模型 ID |
-| POST | `/gateway/admin/upstreams/import-vlm` | 把服务端 VLM 配置导入为上游（仅内嵌部署） |
-| GET | `/gateway/admin/policies` | 列出本账号的上下文配置 |
-| PUT / DELETE | `/gateway/admin/policies/{identifier}` | 创建/替换或删除上下文配置 |
-| GET / POST | `/gateway/admin/keys` | 列出可见网关密钥或签发新密钥 |
-| DELETE | `/gateway/admin/keys/{identifier}` | 吊销网关密钥 |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | 将对话改存到新的 OpenViking 会话 |
-| DELETE | `/gateway/admin/users/{user_id}/data` | admin/root：删除某个用户的网关数据 |
-| DELETE | `/gateway/admin/account/data` | root：删除整个账号的网关数据 |
+| GET | `/context/admin/access` | 读取调用方权限与部署告警 |
+| GET | `/context/admin/guides` | 读取客户端使用的网关地址 |
+| GET | `/context/admin/tools` | 列出调用方可用的 OpenViking 工具 |
+| GET | `/context/admin/upstreams/{identifier}` | 读取单个上游 |
+| GET | `/context/admin/policies/{identifier}` | 读取单个上下文配置 |
+| GET | `/context/admin/keys/{identifier}` | 读取单个网关密钥（不含密钥本身） |
+| GET | `/context/admin/overview` | 读取调用方可见范围内的用量概览 |
+| GET | `/context/admin/logs` | 读取调用方可见的请求日志 |
+| GET | `/context/admin/upstreams` | 列出本账号的上游 |
+| PUT / DELETE | `/context/admin/upstreams/{identifier}` | 创建/替换或删除上游 |
+| POST | `/context/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/context/admin/upstreams/{identifier}/models` | 使用已保存的上游设置拉取模型 ID |
+| POST | `/context/admin/upstreams/import-vlm` | 把服务端 VLM 配置导入为上游（仅内嵌部署） |
+| GET | `/context/admin/policies` | 列出本账号的上下文配置 |
+| PUT / DELETE | `/context/admin/policies/{identifier}` | 创建/替换或删除上下文配置 |
+| GET / POST | `/context/admin/keys` | 列出可见网关密钥或签发新密钥 |
+| DELETE | `/context/admin/keys/{identifier}` | 吊销网关密钥 |
+| POST | `/context/admin/keys/{identifier}/capture/reset` | 将对话改存到新的 OpenViking 会话 |
+| DELETE | `/context/admin/users/{user_id}/data` | admin/root：删除某个用户的网关数据 |
+| DELETE | `/context/admin/account/data` | root：删除整个账号的网关数据 |
+| POST | `/context/host/upstreams/test` | 供前置服务测试未保存的上游（仅 `host_routing`，无需凭证） |
+| POST | `/context/host/upstreams/models` | 供前置服务拉取未保存上游的模型 ID（仅 `host_routing`，无需凭证） |
 
 ### [Agent Runtime、Compile 与 VikingBot](agents-and-bot.md)
 

@@ -4,6 +4,7 @@
 
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import re
@@ -24,6 +25,7 @@ from fastapi import Depends
 from fastapi.routing import APIRoute
 
 from openviking.core.namespace_constants import SYSTEM_CONTEXT_QUOTAS_URI
+from openviking.models.embedder.base import EmbedResult
 from openviking.models.rerank import RerankClient
 from openviking.observability.usage_audit.runtime import (
     init_usage_audit_from_server_config,
@@ -48,7 +50,6 @@ from openviking.service.view.model import RequestView
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.vectordb_adapters.base import CollectionAdapter
 from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
-from openviking_cli.retrieve import FindResult
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
@@ -673,6 +674,30 @@ async def test_every_interface_declares_its_directories(users):
     assert not called
 
 
+async def test_message_images_come_from_the_view(users, service):
+    api, create = users
+    secret, own = "viking://resources/secret.png", "viking://user/assistant/resources/a.png"
+    bucket = "viking://buckets/user/assistant/memory"
+    ctx = RequestContext(user=UserIdentifier("team", "assistant"), role=Role.USER)
+    for uri in (secret, own):
+        await service.viking_fs.write_file_bytes(uri, b"\x89PNG\r\n\x1a\n" + uri.encode(), ctx=ctx)
+    await create([at("viking://user/assistant")])
+
+    async def send(uri, **kwargs):
+        # The image is read without the spaces around its URL.
+        for url in (uri, " " + uri, "\t" + uri + "\n"):
+            for image in ({"url": url}, url):
+                message = {"role": "user", "parts": [{"type": "image_url", "image_url": image}]}
+                await api("POST", "/sessions/s1/messages", json=message, **kwargs)
+                batch = {"messages": [message]}
+                await api("POST", "/sessions/s1/messages/batch", json=batch, **kwargs)
+
+    await send(secret, status=403)
+    assert not await service.viking_fs.exists(bucket, ctx=ctx)
+    await send(own)
+    assert await service.viking_fs.exists(bucket, ctx=ctx)
+
+
 async def test_interfaces_need_only_the_directories_they_use(users):
     api, create = users
     me = "viking://user/assistant"
@@ -1171,15 +1196,13 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
             {**context, "quotas": {"preferences": 5, "resources": 9, "skills": 5}},
         ),
         "actor": ("search", {**context, "peer_scope": "actor"}),
-        "deprecated": ("recall", {"quotas": {"preferences": 5, "resources": 9}, "min_score": 0}),
     }
 
     async def run(view=True):
         found = {}
         for name, (path, options) in searches.items():
-            body = {"query": "ViewToken", **options}
-            if path != "recall":
-                body.update(limit=50, score_threshold=-1 if "mode" not in options else 0)
+            body = {"query": "ViewToken", **options, "limit": 50}
+            body["score_threshold"] = -1 if "mode" not in options else 0
             data = await api("POST", "/search/" + path, view=view, json=body)
             assert "retrieval_errors" not in data.get("stats", {}), (name, data["stats"])
             if "entries" in data:
@@ -1323,6 +1346,111 @@ async def test_retrieval_projects_aliases_before_limiting(mixed, method):
     assert {hit["uri"] for hit in result["resources"]} == {HOME + FILE, DOCS + FILE}
 
 
+@pytest.fixture
+def embedded(service, monkeypatch):
+    """Give every stored text its own vector and record the embedded queries."""
+    queries, stored = [], []
+
+    def embed(self, text, is_query=False):
+        (queries if is_query else stored).append(text)
+        seed = "query" if is_query else str(len(stored))
+        digest = hashlib.shake_256(seed.encode()).digest(self.get_dimension())
+        return EmbedResult(dense_vector=[1 + byte / 256 for byte in digest])
+
+    monkeypatch.setattr(type(service.viking_fs.query_embedder), "embed", embed)
+    return queries
+
+
+async def make_accounts(api, count):
+    """Accounts that each share one file, and the mounts that subscribe to them."""
+    names = [f"team{i}" for i in range(count)]
+    for name in names:
+        api.keys[name] = await api.manager.create_account(name, "owner")
+        await write(api, "viking://resources/pub" + FILE, "ViewToken " + name, name)
+    source = "viking://resources/pub"
+    return names, [{"From": source, "Account": n, "To": f"{SHARED}/{n}"} for n in names]
+
+
+async def test_recall_embedding_failures_stay_with_their_input_and_account(
+    users, service, monkeypatch
+):
+    api, create = users
+    own = "viking://user/assistant/memories/events/tea.md"
+    await write(api, own, "ViewToken tea")
+    names, mounts = await make_accounts(api, 1)
+    await service.resources.wait_processed()
+    skills, memories = at("viking://agent/skills"), at("viking://user/assistant/memories")
+    await create([*mounts, skills, memories], names)
+    body = {"query": "ViewToken", "mode": "context", "score_threshold": 0}
+
+    # A text model rejects an image even after it embedded the same text for skills.
+    image = {"image_url": "https://example.com/a.png", "quotas": {"skills": 2, "resources": 2}}
+    for view in (False, True):
+        error = await api("POST", "/search/search", view=view, json={**body, **image}, status=400)
+        assert "multimodal" in error["message"]
+
+    # Another account's broken embedder fails once and leaves the owner's searches alone.
+    embedder, tried = type(service.viking_fs.query_embedder), []
+    embed = embedder.embed
+
+    def broken(self, text, is_query=False):
+        if is_query and self._account_id == names[0]:
+            tried.append(text)
+            raise RuntimeError("down")
+        return embed(self, text, is_query)
+
+    monkeypatch.setattr(embedder, "embed", broken)
+    view = RequestView(None, None)
+    outside, mine = (
+        service.viking_fs._get_embedder(
+            RequestContext(user=UserIdentifier(account, "any"), role=Role.USER)
+        )
+        for account in (names[0], "team")
+    )
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            await view.embed(outside, "q")
+    assert tried == ["q"]
+    assert (await view.embed(mine, "q")).dense_vector
+    quotas = {"resources": 2, "events": 2}
+    found = await api("POST", "/search/search", json={**body, "quotas": quotas})
+    assert own in [entry["uri"] for entry in found["entries"]]
+
+
+async def test_recall_reads_an_image_once(users, service, monkeypatch):
+    api, create = users
+    supported = "openviking.models.embedder.base.embedder_supports_multimodal"
+    monkeypatch.setattr(supported, AsyncMock(return_value=True))
+    ctx = RequestContext(user=UserIdentifier("team", "assistant"), role=Role.USER)
+    image = "viking://user/assistant/resources/a.png"
+    await service.viking_fs.write_file_bytes(image, b"\x89PNG\r\n\x1a\n", ctx=ctx)
+    await create([at("viking://user/assistant")])
+    read, reads = service.viking_fs._read_bytes, []
+
+    async def record(uri, ctx):
+        reads.append(uri)
+        return await read(uri, ctx)
+
+    monkeypatch.setattr(service.viking_fs, "_read_bytes", record)
+    quotas = {"events": 2, "entities": 2, "resources": 2}
+    body = {"query": "ViewToken", "mode": "context", "quotas": quotas}
+    await api("POST", "/search/search", json={**body, "image_url": image})
+    assert reads == [image]
+    await create([])
+    await api("POST", "/search/search", json={**body, "image_url": "ftp://a/b.png"}, status=400)
+
+
+async def test_accounts_share_one_query_embedding(users, service, embedded):
+    api, create = users
+    names, mounts = await make_accounts(api, 3)
+    await service.resources.wait_processed()
+    await create([OWN, *mounts], names)
+    for path, options in (("find", {}), ("search", {}), ("search", {"mode": "context"})):
+        embedded.clear()
+        await api("POST", "/search/" + path, json={"query": "ViewToken", **options})
+        assert embedded == ["ViewToken"], (path, options)
+
+
 @pytest.mark.parametrize("method", ["find", "search"])
 async def test_image_search_reads_any_mounted_image(users, service, monkeypatch, method):
     api, create = users
@@ -1340,11 +1468,13 @@ async def test_image_search_reads_any_mounted_image(users, service, monkeypatch,
     await create([at(HOME, Access="ro"), {"From": moved, "To": DOCS}, EXTERNAL[0]], ["work"])
     seen = []
 
-    async def record(**options):
-        seen.append(options["image_url"])
-        return FindResult(memories=[], resources=[], skills=[])
+    def record(query, image_url):
+        seen.append(image_url)
+        return "text"
 
-    monkeypatch.setattr(service.viking_fs, method, record)
+    monkeypatch.setattr(
+        "openviking.service.search.service.build_multimodal_embedding_input", record
+    )
     for target in ("viking://", HOME, SHARED + "/work"):
         for place, (source, _) in places.items():
             seen.clear()
@@ -1365,7 +1495,7 @@ async def test_image_search_reads_any_mounted_image(users, service, monkeypatch,
 @pytest.mark.parametrize("method", ["find", "search"])
 async def test_image_search_without_a_directory_finds_only_resources(mixed, monkeypatch, method):
     api, create = mixed
-    supported = "openviking.retrieve.hierarchical_retriever.embedder_supports_multimodal"
+    supported = "openviking.models.embedder.base.embedder_supports_multimodal"
     monkeypatch.setattr(supported, AsyncMock(return_value=True))
     me = at("viking://user/assistant")
     memories = {}
@@ -2024,23 +2154,25 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
         return await ls(uri, *args, **kwargs)
 
     monkeypatch.setattr(service.viking_fs, "ls", record)
-    for scope in ("events", "sessions", "temp", "all"):
+    for scope in ("events", "sessions", "temp", "memory_bucket", "all"):
         seen.clear()
         message = DirectoryTaskMessage("unused", scope, 1, 0, "team", "assistant")
         await service.fs.execute_directory_expire(message)
         scanned = {u for u in seen if not any(u.startswith(o + "/") for o in seen)}
         assert scanned == set(directory_task_roots(ctx, scope))
 
-    temp = at("viking://buckets/temp")
+    temp, images = at("viking://buckets/temp"), at("viking://buckets/user")
     for mounts, allowed in [
         ([], ()),
         ([OWN], ("events", "sessions")),
         ([temp], ("temp",)),
         ([dict(temp, Access="ro")], ()),
-        ([OWN, temp], ("events", "sessions", "temp", "all", None)),
+        ([images], ("memory_bucket",)),
+        ([OWN, temp], ("events", "sessions", "temp")),
+        ([OWN, temp, images], ("events", "sessions", "temp", "memory_bucket", "all", None)),
     ]:
         await create(mounts)
-        for scope in ("events", "sessions", "temp", "all", None):
+        for scope in ("events", "sessions", "temp", "memory_bucket", "all", None):
             args = {"older_than": "3650d", **({"scope": scope} if scope else {})}
             body = {"task_type": "directory_expire", "args": args}
             if scope not in allowed:

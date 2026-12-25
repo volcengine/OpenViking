@@ -10,7 +10,12 @@ from datetime import date
 from enum import Enum
 from typing import Any, AsyncIterator, Callable, Optional
 
-from openviking.core.namespace import canonical_session_root, canonical_user_root
+from openviking.core.namespace import (
+    BUCKET_TEMP_ROOT,
+    BUCKET_USER_ROOT,
+    canonical_session_root,
+    canonical_user_root,
+)
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import sanitize_error
@@ -23,8 +28,8 @@ DIRECTORY_TASK_RESOURCE_ID = "directory_task"
 DAY_MS = 86_400_000
 MAX_ERROR_SAMPLES = 20
 
-# Shared calendar-directory regexes used by both CalendarCleanup and
-# TempBucketCleanup when walking ``YYYY/MM/DD`` day buckets.
+# Shared calendar-directory regexes used by calendar and bucket cleanup
+# handlers when walking ``YYYY/MM/DD`` day buckets.
 YEAR_RE = re.compile(r"^\d{4}$")
 MONTH_RE = re.compile(r"^\d{2}$")
 DAY_RE = re.compile(r"^\d{2}$")
@@ -42,6 +47,7 @@ class DirectoryTaskScope(str, Enum):
     EVENTS = "events"
     SESSIONS = "sessions"
     TEMP = "temp"
+    MEMORY_BUCKET = "memory_bucket"
     ALL = "all"
 
 
@@ -52,7 +58,10 @@ _SCAN_ROOTS: dict[DirectoryTaskScope, Callable[[RequestContext], tuple[str, ...]
         f"{canonical_user_root(ctx)}/peers",
     ),
     DirectoryTaskScope.SESSIONS: lambda ctx: (canonical_session_root(ctx),),
-    DirectoryTaskScope.TEMP: lambda ctx: (f"viking://buckets/temp/{ctx.user.user_id}",),
+    DirectoryTaskScope.TEMP: lambda ctx: (f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}",),
+    DirectoryTaskScope.MEMORY_BUCKET: lambda ctx: (
+        f"{BUCKET_USER_ROOT}/{ctx.user.user_id}/memory",
+    ),
 }
 AVAILABLE_SCOPES: tuple[DirectoryTaskScope, ...] = tuple(_SCAN_ROOTS)
 

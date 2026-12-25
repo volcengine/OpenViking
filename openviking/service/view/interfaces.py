@@ -40,6 +40,8 @@ READ_WORKSPACE = Use(("viking://",), fixed=True)
 WRITE_WORKSPACE = Use(("viking://",), write=True, fixed=True)
 # Sessions use sessions, memories, peers and skills together, then run without the view.
 PERSONAL = Use(("viking://~",), write=True, fixed=True)
+# A message can also name an image, which is checked on its own.
+MESSAGES = Use(("viking://~",), write=True)
 # Whole-account or whole-instance operations never run in a view.
 NO_VIEW = None
 
@@ -67,7 +69,7 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             "filesystem": "ls tree stat attrs attrs_set_tags mkdir rm cp mv",
             "content": "read abstract overview download write batch_write set_tags"
             " batch_set_tags reindex",
-            "search": "find search recall grep glob",
+            "search": "find search grep glob",
             "resources": "copy_resource move_resource delete_resource add_resource add_skill",
             "skills": "list_skills find_skills get_skill_audit get_skill update_skill delete_skill",
             "mcps": "add_mcp mount_mcp_tool batch_mount_mcp_tools unmount_mcp_tool"
@@ -130,10 +132,11 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             "sessions": "create_session list_sessions session_history get_session"
             " update_session_config list_tool_results read_tool_result search_tool_result"
             " get_session_context get_session_archive delete_session retry_session_archive"
-            " commit_session add_message batch_add_messages",
+            " commit_session",
             "stats": "get_session_stats",
         },
     ),
+    (MESSAGES, {"sessions": "add_message batch_add_messages"}),
     (
         NO_VIEW,
         {

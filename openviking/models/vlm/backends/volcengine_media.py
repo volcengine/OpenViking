@@ -368,6 +368,7 @@ def _record_usage(
         output_details = getattr(usage, "output_tokens_details", None)
         with bind_vlm_usage_error(error):
             vlm.update_token_usage(
+                response=response,
                 model_name=vlm.model,
                 provider=vlm.provider,
                 prompt_tokens=getattr(usage, "input_tokens", None),

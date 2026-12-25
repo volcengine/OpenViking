@@ -343,6 +343,53 @@ Custom `ConsoleChatService` adapters can reuse these helpers exported from `@ope
 | readVikingBotMemoryWriteResult | Parses `remember` / `session commit` tool outputs by contract and reports write/failure/task ID/URI     | `(input: { name?; path?; output?; content?; isError?; resultStatus? }) => { written; failed?; taskId?; completedTaskId?; memoryUri? }` |
 | readVikingBotTaskReferences    | Extracts explicit task references from structured submission results (resource, skill, memory, compile) | `(operation: string, payload: unknown) => TaskReference[]`                                                                             |
 
+### Standard model protocol adapters
+
+When integrating OpenAI Responses API, Anthropic Messages API, or OpenAI Chat Completions streams, import these adapters from `@openviking/react/modules/console` to convert a `fetch` `Response`, raw `ReadableStream<Uint8Array>`, or decoded `AsyncIterable<OvStreamEvent>` directly into `VikingBotChatEvent` streams.
+
+| Function                                 | Description                                                                                             | Signature                                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| readVikingBotOpenAIResponsesEvents       | Parses OpenAI Responses API SSE streams into text, refusal, reasoning arrays, and tool calls/results    | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotAnthropicMessagesEvents     | Parses Anthropic Messages API SSE streams into text, thinking blocks, tool uses, and tool result blocks | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotOpenAIChatCompletionsEvents | Parses OpenAI Chat Completions SSE streams into text, reasoning extensions, and indexed tool calls      | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+
+- `VikingBotProtocolStreamInput`: `Response | ReadableStream<Uint8Array> | AsyncIterable<OvStreamEvent>`.
+- `VikingBotProtocolAdapterOptions`: `{ signal?: AbortSignal }`. When `signal` aborts, pending reads wake immediately, the underlying stream is released, and iteration ends quietly.
+- For `Response` inputs, HTTP errors and explicit non-`text/event-stream` content types throw an `Error` with server details. Streams that close without a terminal protocol event or `[DONE]` do not synthesize `complete`, preserving `BOT_STREAM_TRUNCATED` detection.
+
+```tsx
+import {
+  buildVikingBotMessage,
+  Console,
+  readVikingBotOpenAIResponsesEvents,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+
+const chatService: ConsoleChatService = {
+  async createSession(signal) {
+    signal.throwIfAborted();
+    return { id: crypto.randomUUID(), title: 'New session' };
+  },
+  async *stream(input, signal, onAccepted) {
+    const response = await fetch('/api/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stream: true,
+        input: buildVikingBotMessage(input.text, input.references),
+      }),
+      signal,
+    });
+    onAccepted?.();
+    yield* readVikingBotOpenAIResponsesEvents(response, { signal });
+  },
+};
+
+export function StandardProtocolConsole() {
+  return <Console chatOptions={{ service: chatService }} />;
+}
+```
+
 :::
 
 :::details Tasks and notifications

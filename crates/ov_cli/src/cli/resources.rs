@@ -100,7 +100,7 @@ pub(crate) enum ViewCommands {
     },
 }
 
-/// Manage saved configurations, inspect runs, or consolidate memories.
+/// Manage saved configurations, inspect runs, consolidate memories, or compile rules.
 #[derive(Subcommand)]
 pub(crate) enum CompileCommands {
     /// Save a persistent configuration without executing it; scheduling controls belong in --args
@@ -140,6 +140,17 @@ pub(crate) enum CompileCommands {
         /// Provider arguments as JSON
         #[arg(long, value_name = "json")]
         args: Option<String>,
+    },
+    /// Compile rules into viking://~/memories/rules from an instruction, sources, or both
+    #[group(required = true, multiple = true)]
+    Rules {
+        /// Existing text resource URI (file or directory), e.g. viking://resources/standards.
+        /// Repeat the flag or separate URIs with commas.
+        #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
+        from_uris: Vec<String>,
+        /// Rule text or instructions for updating the current user's rules
+        #[arg(long, value_name = "text")]
+        instruction: Option<String>,
     },
 }
 

@@ -78,7 +78,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 :::
 
-Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed hooks, MCP configuration, and skills; a skill you edited and an unmanaged directory of the same name are preserved. For TraeCode CLI 2.0, use `trae-cli plugin uninstall openviking-memory@openviking`; `--harness trae-cli --uninstall` removes a copy an old 1.0 plugin install left behind.
+Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed hooks, MCP configuration, and skills; a skill you edited and an unmanaged directory of the same name are preserved. For TraeCode CLI 2.0, use `--harness trae-cli`, which removes the plugin and its marketplace, plus a copy an old 1.0 plugin install left behind.
 
 ## Troubleshooting
 

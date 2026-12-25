@@ -252,16 +252,14 @@ class AccountEmbeddingProvider:
             raise ValueError("account_id is required")
         return AccountBoundEmbedder(self, account_id)
 
-    async def query_cache_key(self, account_id: str, content) -> tuple[str, str, str]:
-        """Describe a query input without borrowing the account resource."""
+    async def query_key(self, account_id: str, content) -> tuple[str, str, str]:
+        """Name the vector of a query: accounts with one embedding profile share it.
+
+        A text model drops images while preparing, so the raw content is part of the name.
+        """
         resource = await self._resource_for(account_id)
         prepared = resource.embedder.prepare_embedding_input(content)
-        from openviking.models.embedder.base import query_embed_cache_var
-
-        cache = query_embed_cache_var.get()
-        if cache is not None and cache.share_profiles:
-            return "query", resource.settings.embedding_profile, repr(prepared)
-        return account_id, resource.fingerprint, repr(prepared)
+        return resource.settings.embedding_profile, repr(content), repr(prepared)
 
     async def supports_multimodal(self, account_id: str) -> bool:
         """Report the current resource's multimodal capability without borrowing it."""
@@ -429,17 +427,11 @@ class AccountBoundEmbedder:
         self.provider = provider
         self.account_id = account_id
 
-    async def embed_compatible(self, content, *, is_query=False):
-        return await self.provider.embed(self.account_id, content, is_query=is_query)
-
-    async def query_embedding_cache_key(self, content):
-        return await self.provider.query_cache_key(self.account_id, content)
-
     async def supports_multimodal_async(self) -> bool:
         return await self.provider.supports_multimodal(self.account_id)
 
     async def embed_async(self, content, is_query=False):
-        return await self.embed_compatible(content, is_query=is_query)
+        return await self.provider.embed(self.account_id, content, is_query=is_query)
 
     def get_token_usage(self):
         return self.provider.get_token_usage(self.account_id)

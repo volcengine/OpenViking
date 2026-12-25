@@ -1,10 +1,10 @@
 ---
-description: "Manage OpenViking Gateway in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
+description: "Manage OpenViking Context API in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
 ---
 
-# Manage OpenViking Gateway in Studio
+# Manage OpenViking Context API in Studio
 
-Sign in to Studio with your OpenViking API key (none in local dev) and open **OpenViking Gateway** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
+Sign in to Studio with your OpenViking API key (none in local dev) and open **Context API** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
 
 > Setting `management_api: false` disables Studio management.
 
@@ -42,18 +42,20 @@ Each upstream speaks one API (Anthropic Messages, Chat Completions, or Responses
 
 ### Add and configure an upstream {#add-an-upstream}
 
-| Preset | Default Base URL | Special behavior |
-| --- | --- | --- |
-| **Generic** | Manual | Choose key header (`Bearer`, `api-key`, `x-api-key`) |
-| **Anthropic** | `https://api.anthropic.com` | Sends both `x-api-key` and `Bearer` |
-| **OpenAI** | `https://api.openai.com/v1` | Standard `Bearer` |
-| **DeepSeek** | `https://api.deepseek.com` (Anthropic: `…/anthropic`) | **Restore reasoning** on by default |
-| **Volcengine / BytePlus Ark** | `…/api/v3` (Anthropic: `…/api/compatible`) | Fixed `prompt_cache_key` per conversation |
+Pick a **Provider**, then a **Plan** if it has several and a **Protocol**. Studio fills in the Base URL, a name and, where the provider keeps it elsewhere, the model list URL; then paste the key from the linked API-key page. Choose **Custom** for a proxy, a self-hosted model, or a provider not listed, and enter the address yourself. To add a provider to the list, see the [provider catalog](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md).
+
+The provider also sets its family (under **Advanced settings**, where you can choose it for Custom), which decides special handling:
+
+| Provider family | Special behavior |
+| --- | --- |
+| **Generic / Anthropic / OpenAI** | None |
+| **DeepSeek** | **Restore reasoning** on by default |
+| **Volcano Engine Ark / BytePlus ModelArk** | **Restore reasoning** on by default; fixed `prompt_cache_key` per conversation |
 
 Key rules:
 - **Path joining**: Chat appends `/chat/completions`, Responses `/responses` (never auto-adds `/v1`), Anthropic `/v1/messages` (rejects trailing `/v1`). Disable **Append protocol endpoint path** for full URLs (e.g., legacy Azure deployments).
-- **Credentials**: keys and extra headers are write-only; **editing Base URL clears stored keys and headers**. Put `{api_key}` in URLs instead of raw keys.
-- **Coding Plan / subscriptions**: mark subscription keys and explicitly check **Allow this plan through the gateway** (else `403 coding_plan_disabled`). Claude subscription tokens (`sk-ant-oat…`) are always rejected.
+- **Credentials**: keys and extra headers are write-only; **editing Base URL, or setting a new Model list URL, clears stored keys and headers**, and changing the provider or Base URL resets the Model list URL. The key is sent as `Bearer`, plus `x-api-key` for Anthropic Messages, unless you change **Send the key as**. Put `{api_key}` in URLs instead of raw keys.
+- **Coding Plan / subscriptions**: coding plans are marked for you (mark other subscription keys yourself); explicitly check **Allow this plan through the gateway** (else `403 coding_plan_disabled`). Claude subscription tokens (`sk-ant-oat…`) are always rejected.
 
 ### Models, aliases, and price estimates {#models-and-prices}
 
@@ -63,6 +65,7 @@ Key rules:
 ### Routing, failover, and X-OpenViking-Upstream-URL {#routing}
 
 - **Ordering**: top-down (`priority` descending) picks the first enabled, bound upstream matching protocol and model (an empty model list shadows lower same-protocol upstreams).
+- **Unlisted models (`accept_unlisted`, API only)**: the upstream also serves models it does not list, only when no other bound upstream lists or accepts the model; failover stays among such upstreams and also covers `404`.
 - **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, or tool-loop follow-ups; subsequent turns still try the original upstream first).
 - **Per-request routing**: pass `X-OpenViking-Upstream-URL` with an exact bound Base URL (`403 upstream_url_not_allowed` otherwise). Blocked/key-missing upstreams fail requests directly without failover.
 
@@ -70,7 +73,7 @@ Key rules:
 
 - **Test & delete**: **Test** checks connectivity + a tiny billable call; bound upstreams cannot be deleted.
 - **Import from OpenViking** (embedded only): syncs `ov.conf` VLM credentials while preserving name, order, models, aliases, and failover on re-import.
-- **Default & custom**: configure `default_upstreams` (`"$VAR"` secrets) for keyless accounts; add LiteLLM, new-api, or CLIProxyAPI as *Generic* upstreams.
+- **Default & custom**: configure `default_upstreams` (`"$VAR"` secrets) for keyless accounts; add LiteLLM, new-api, or CLIProxyAPI as *Custom* upstreams.
 
 ## Context profiles {#context-profiles}
 
