@@ -47,22 +47,35 @@ def forwarding_trace():
 
     async def sending(session, ctx, params):
         record = ctx.trace_request_ctx
-        if isinstance(record, Observation) and record.main_forwarded is not True:
-            first = record.main_forwarded is False
+        if isinstance(record, Observation) and record.main_forwarded is False:
             record.main_forwarded = None
-            record.main_send_us = None
-            if first:
-                try:
-                    record.main_send_us = time.time_ns() // 1000
-                except Exception:
-                    logger.warning("Gateway send timestamp unavailable")
+            try:
+                ctx.first_send_us = time.time_ns() // 1000
+            except Exception:
+                logger.warning("Gateway send timestamp unavailable")
+
+    async def sending_body(session, ctx, params):
+        if hasattr(ctx, "first_send_us") and params.chunk:
+            ctx.body_started = True
+
+    async def disconnected(session, ctx, params):
+        # A fresh trace context belongs to each upstream. Keep the first timestamp
+        # across a peer disconnect after body dispatch, never a local write failure.
+        if isinstance(params.exception, aiohttp.ServerDisconnectedError) and getattr(
+            ctx, "body_started", False
+        ):
+            ctx.trace_request_ctx.main_send_us = ctx.first_send_us
 
     async def answered(session, ctx, params):
         record = ctx.trace_request_ctx
         if isinstance(record, Observation):
+            if hasattr(ctx, "first_send_us"):
+                record.main_send_us = ctx.first_send_us
             record.main_forwarded = True
 
     trace.on_request_headers_sent.append(sending)
+    trace.on_request_chunk_sent.append(sending_body)
+    trace.on_request_exception.append(disconnected)
     trace.on_request_end.append(answered)
     return trace
 
