@@ -19,7 +19,10 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
-from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskTarget
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskScope,
+    DirectoryTaskTarget,
+)
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
@@ -64,6 +67,10 @@ def _list_item(task: TaskRecord) -> dict:
 class DirectoryExpireTaskArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    scope: DirectoryTaskScope = Field(
+        DirectoryTaskScope.USER,
+        description="Ownership scope: user (caller only) or account (all users, ADMIN only)",
+    )
     target: DirectoryTaskTarget = Field(
         DirectoryTaskTarget.ALL,
         description="Data target to clean: events, sessions, temp, memory_bucket, or all",
@@ -118,6 +125,7 @@ async def emit_task(
         _ctx,
         target=args.target,
         older_than=args.older_than,
+        scope=args.scope,
     )
     return Response(status="ok", result=task.to_dict())
 
