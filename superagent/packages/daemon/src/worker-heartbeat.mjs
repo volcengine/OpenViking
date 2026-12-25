@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { hostPlatformId } from './platform/index.mjs';
 
 // A worker turn proves its process is alive by a durable heartbeat. A worker
 // whose process disappears with the daemon, or whose host dies, leaves a
@@ -12,6 +13,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const WORKER_HEARTBEAT_TIMEOUT_MS = 120_000;
 export const WORKER_STARTUP_GRACE_MS = 15 * 60_000;
 export const WORKER_GROUP_STOP_MS = 10_000;
+
+const hasLinuxProcessIdentity = hostPlatformId.startsWith('linux-');
 
 export function workerHeartbeatTimeoutMs(config = {}) {
   const value = config.workerHeartbeatTimeoutMs;
@@ -38,7 +41,7 @@ export function workerHeartbeatSweepMs(config = {}) {
 // return null: their stale tasks still converge, but no process is signalled
 // from an identity that cannot be verified.
 export function processIdentity(pid = process.pid) {
-  if (!Number.isInteger(pid) || pid <= 0 || process.platform !== 'linux') return null;
+  if (!hasLinuxProcessIdentity || !Number.isInteger(pid) || pid <= 0) return null;
   try {
     const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
     const start = processStat(pid)?.start;
@@ -87,7 +90,7 @@ function groupExists(pid) {
 // Zombies have already stopped executing and cannot be reaped by this daemon.
 export async function stopWorkerGroup(pid, identity, { abort } = {}) {
   abort?.throwIfAborted();
-  if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0 || !identity) return false;
+  if (!hasLinuxProcessIdentity || !Number.isInteger(pid) || pid <= 0 || !identity) return false;
   const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   if (!identity.startsWith(`${boot}:`)) return false;
   const leader = processStat(pid);
