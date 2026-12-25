@@ -1574,25 +1574,30 @@ export class Store {
   // `inboundSeq` itself. Returns the newest `limit` of them oldest-first and
   // how many there are; when fewer than `min`, earlier lines fill up to `min`.
   // Reactions, recalls and card clicks say nothing and are not counted.
-  catchUp({ scopeKey, chatId, threadId = null, inboundSeq, limit, min = 0 }) {
+  // A batch starts at `inboundSeq` and ends at its last input; its own inputs
+  // are left out. A routed reaction or recall showed no lines, so it does not
+  // count as the scope's last input.
+  catchUp({ scopeKey, chatId, threadId = null, inboundSeq, batch = [inboundSeq], limit, min = 0 }) {
     const at = this.db.prepare("SELECT seq FROM cognition_journal WHERE kind = 'inbound' AND inbound_seq = ? ORDER BY seq LIMIT 1")
-      .get(inboundSeq);
+      .get(batch.at(-1));
     const before = at ? number(at.seq) : Number.MAX_SAFE_INTEGER;
     const routed = this.db.prepare(`
       SELECT j.seq FROM connector_events e
       JOIN cognition_journal j ON j.inbound_seq = e.seq AND j.kind = 'inbound'
       WHERE e.scope_key = ? AND e.status = 'DONE' AND e.seq < ? AND e.listen IS NULL
+        AND COALESCE(e.message_type, '') NOT IN ('reaction', 'recall', 'card_action')
       ORDER BY e.seq DESC LIMIT 1
     `).get(scopeKey, inboundSeq);
     const where = `chat_id = ? AND thread_id IS ? AND seq > ? AND seq < ? AND kind IN ('inbound', 'outbound')
       AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
-      AND COALESCE(json_extract(detail_json, '$.event.message.type'), '') NOT IN ('reaction', 'recall', 'card_action')`;
+      AND COALESCE(json_extract(detail_json, '$.event.message.type'), '') NOT IN ('reaction', 'recall', 'card_action')
+      AND (kind = 'outbound' OR inbound_seq NOT IN (${batch.map(() => '?').join()}))`;
     const after = routed ? number(routed.seq) : 0;
     const total = number(this.db.prepare(`SELECT COUNT(*) AS n FROM cognition_journal WHERE ${where}`)
-      .get(chatId, threadId, after, before).n);
+      .get(chatId, threadId, after, before, ...batch).n);
     const short = total < min;
     const rows = this.db.prepare(`SELECT * FROM cognition_journal WHERE ${where} ORDER BY seq DESC LIMIT ?`)
-      .all(chatId, threadId, short ? 0 : after, before, short ? min : limit)
+      .all(chatId, threadId, short ? 0 : after, before, ...batch, short ? min : limit)
       .reverse().map(rowToCognitionJournal);
     return { rows, total };
   }

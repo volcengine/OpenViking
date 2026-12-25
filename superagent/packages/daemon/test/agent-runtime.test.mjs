@@ -1482,6 +1482,18 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     return { runtime, store, config, instances, seen, control, unstarted };
   }
 
+  it('ignores background compaction from a replaced backend', async (t) => {
+    let resets = 0;
+    const { runtime, instances } = sessionRuntime(t, { onContextCompacted: () => { resets += 1; } });
+    await runtime.start();
+    await runtime.transition({ kind: 'new-session' });
+    const [original, replacement] = instances;
+    original.options.onContextCompacted();
+    assert.equal(resets, 0);
+    replacement.options.onContextCompacted();
+    assert.equal(resets, 1);
+  });
+
   for (const [prompt, refreshPolicy] of [
     ['the prompt unchanged', undefined],
     ['a changed prompt', async (candidate) => { candidate.soulText = 'updated soul'; }],

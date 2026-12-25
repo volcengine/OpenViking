@@ -361,31 +361,66 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 // here they sit next to the line they lead up to, so whom it answers can be
 // read off them. They are history, not inputs: no event= to decide on, but a
 // message_id= to reply or react to (a held line is shown nowhere else), and each one
-// clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
-// when the chat has that many, so a busy chat still shows what led up to it.
+// clipped. On returning to a scope, pad sparse increments with older lines.
 const CONTEXT_MAX = 20;
-const CONTEXT_MIN = 5;
+const CONTEXT_IDLE_MS = 30 * 60_000;
+const CONTEXT_COLD_MIN = 5;
+const CONTEXT_RETURN_MIN = 2;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
+// How many lines a scope's block shows at least. One per harness, in delivery order.
+export class ContextPadding {
+  recent = new Map();
+  previous = null;
+
+  reset() {
+    this.recent.clear();
+    this.previous = null;
+  }
+
+  next(scope, reliableCompactionEvents, now = Date.now()) {
+    // Refresh insertion order so expiry only scans the oldest entries.
+    for (const [key, at] of this.recent) {
+      if (now - at < CONTEXT_IDLE_MS) break;
+      this.recent.delete(key);
+    }
+    const active = this.recent.delete(scope);
+    const continuous = this.previous === scope;
+    this.recent.set(scope, now);
+    this.previous = scope;
+    if (!active) return CONTEXT_COLD_MIN;
+    return continuous && reliableCompactionEvents ? 0 : CONTEXT_RETURN_MIN;
+  }
+}
+
 export function scopeContext(store, event, inboundSeq, options = {}) {
-  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
+  if (event.chatType !== 'group' || !event.chatId) {
+    if (options.padding) options.padding.previous = event.scopeKey;
+    return '';
+  }
+  const batch = (options.batch ?? [{ seq: inboundSeq, messageType: event.messageType }])
+    .filter((input) => !NOT_SAID.has(input.messageType));
+  if (batch.length === 0) return '';
   // Context only helps: a failure to read it never holds up the line.
   try {
-    return contextBlock(store, event, inboundSeq, options);
+    return contextBlock(store, event, inboundSeq, { ...options, batch });
   } catch {
     return '';
   }
 }
 
-function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false, config = null }) {
+function contextBlock(store, event, inboundSeq, {
+  isOwner = () => false, canList = false, config = null, batch, padding = null, reliableCompactionEvents = false,
+}) {
   const threadId = event.threadId ?? null;
   const { rows, total } = store.catchUp({
-    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX,
+    batch: batch.map((input) => input.seq),
+    min: padding?.next(event.scopeKey, reliableCompactionEvents) ?? CONTEXT_COLD_MIN,
   });
   let lines = rows.map((item) => contextLine(store, item, isOwner));
-  // Fewer than the floor means the whole thread is shown: open it with its root.
-  if (threadId && rows.length < CONTEXT_MIN && event.threadRootId) {
+  if (threadId && rows.length < CONTEXT_COLD_MIN && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
     if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
@@ -398,7 +433,7 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
       + (canList ? `; ${historyTool} reads the earlier ones` : '')
-    : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
+    : `the last ${lines.length} lines before ${batch.length > 1 ? 'the end of this batch' : 'it'} in this ${scope}, oldest first`;
   return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }
 

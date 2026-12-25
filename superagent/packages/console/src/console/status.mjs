@@ -37,7 +37,9 @@ export function routerSettings(reader, liveRouter = null) {
 export function contextEstimate(reader) {
   if (!reader.has('activities')) return null;
   const row = reader.get(`SELECT detail_json, occurred_at_ms FROM activities
-    WHERE kind = 'agent.turn_completed' ORDER BY id DESC LIMIT 1`);
+    WHERE kind = 'agent.turn_completed'
+      AND id > COALESCE((SELECT MAX(id) FROM activities WHERE kind = 'agent.context_compacted'), 0)
+    ORDER BY id DESC LIMIT 1`);
   if (!row) return null;
   const detail = parseJson(row.detail_json, {});
   const seq = Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs.at(-1) : null;

@@ -336,6 +336,37 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
+  async function sendGroup(env, messageId, text = '看看') {
+    env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 ' + text, mentions: [toBot] }));
+    await env.waitForCodexInput(new RegExp(messageId));
+    await env.daemon.agentRuntime.whenIdle();
+    return env.codexInput().find((entry) => entry.text.includes(messageId)).text;
+  }
+
+  it('restores group history once after a refused turn/start', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'reject-second' } });
+    try {
+      await sendGroup(env, 'om-begin', '开始');
+      assert.doesNotMatch(await sendGroup(env, 'om-budget', '预算改成三千'), /daemon context/);
+      await env.waitForReply(/temporary start failure/);
+      assert.match(await sendGroup(env, 'om-follow', '按刚才说的改'), /daemon context[\s\S]*om-begin[\s\S]*预算改成三千/);
+      assert.doesNotMatch(await sendGroup(env, 'om-next', '继续'), /om-budget|om-follow/);
+    } finally { await env.stop(); }
+  });
+
+  it('restores group history once after compaction and again after a new session', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'compact' } });
+    try {
+      await sendGroup(env, 'om-first');
+      assert.doesNotMatch(await sendGroup(env, 'om-second'), /daemon context/);
+      assert.equal(env.activities('agent.context_compacted').length, 1);
+      assert.match(await sendGroup(env, 'om-third'), /daemon context[\s\S]*om-first[\s\S]*om-second/);
+      assert.doesNotMatch(await sendGroup(env, 'om-fourth'), /daemon context/);
+      await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.match(await sendGroup(env, 'om-fifth'), /daemon context[\s\S]*om-fourth/);
+    } finally { await env.stop(); }
+  });
+
   it('batches an idle group burst into a single model turn', async () => {
     // The model decides on the burst, so no reminder shows it again.
     const env = await startMockEnv({ codex: { behavior: 'silent' } });

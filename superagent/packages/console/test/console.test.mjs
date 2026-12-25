@@ -191,6 +191,26 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
+test('idle compaction invalidates the overview and conversation estimates until the next sample', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    const add = db.prepare('INSERT INTO activities(kind,title,detail_json,occurred_at_ms) VALUES (?,?,?,?)');
+    const check = async (remaining) => {
+      for (const page of ['status', 'conversation']) {
+        const { body } = await get('/api/instances/alpha/' + page);
+        assert.equal(body.context?.remaining ?? null, remaining, page);
+      }
+    };
+    try {
+      await check(128000);
+      add.run('agent.context_compacted', '上下文已压缩', '{"runtime":"codex"}', NOW);
+      await check(null);
+      add.run('agent.turn_completed', '完成一轮', '{"runtime":"codex","inputTokens":1000,"contextWindow":8000}', NOW);
+      await check(7000);
+    } finally { db.close(); }
+  });
+});
+
 test('a read-only console serves history and disables actions even with an API key', async () => {
   await withConsole(async ({ get, post }) => {
     const headers = { authorization: 'Bearer snapshot-key' };
