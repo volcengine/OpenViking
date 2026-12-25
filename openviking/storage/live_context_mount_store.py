@@ -107,6 +107,8 @@ class LiveContextMountStore(ABC):
         mcp_name: str | None = None,
         tool_name: str | None = None,
         node_uri: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
     ) -> list[LiveContextMountRecord]: ...
 
     @abstractmethod
@@ -207,12 +209,14 @@ class SQLiteLiveContextMountStore(LiveContextMountStore):
         mcp_name: str | None = None,
         tool_name: str | None = None,
         node_uri: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
             return []
         return await run_to_completion(
             lambda: asyncio.to_thread(
-                self._list_sync, ctx, tools_roots, mcp_name, tool_name, node_uri
+                self._list_sync, ctx, tools_roots, mcp_name, tool_name, node_uri, offset, limit
             )
         )
 
@@ -223,6 +227,8 @@ class SQLiteLiveContextMountStore(LiveContextMountStore):
         mcp_name: str | None,
         tool_name: str | None,
         node_uri: str | None,
+        offset: int,
+        limit: int | None,
     ) -> list[LiveContextMountRecord]:
         if not self._database_exists():
             return []
@@ -244,11 +250,16 @@ class SQLiteLiveContextMountStore(LiveContextMountStore):
             condition, scope_parameters = self._scope(node_uri, recursive=True)
             conditions.append(f"({condition})")
             parameters.extend(scope_parameters)
+        pagination = ""
+        if limit is not None:
+            pagination = " LIMIT ? OFFSET ?"
+            parameters.extend((limit, offset))
         with self._database() as connection:
             rows = connection.execute(
                 f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes WHERE "
                 + " AND ".join(conditions)
-                + " ORDER BY mcp_name, tool_name, node_uri",
+                + " ORDER BY mcp_name, tool_name, node_uri"
+                + pagination,
                 parameters,
             ).fetchall()
         return [LiveContextMountRecord(**dict(row)) for row in rows]

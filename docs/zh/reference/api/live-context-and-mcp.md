@@ -596,6 +596,8 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-mount \
 | `tool` | Query | `string` | 否 | 全部工具 | 按工具名过滤（可独立于 `mcp` 使用） |
 | `target_uri` | Query | `string` | 否 | 全部节点 | 按实时上下文节点 URI 或目录过滤，匹配路径本身及其下级，目录末尾可带或不带 `/` |
 | `status` | Query | `string` | 否 | 全部状态 | 逗号分隔状态值（不区分大小写）：`VALID`、`REVIEW`、`INVALID`、`REMOVED`、`UNKNOWN` |
+| `offset` | Query | `integer` | 否 | 0 | 跳过前 N 条挂载记录，再检查可读权限和状态 |
+| `limit` | Query | `integer` | 否 | 100 | 最多返回的挂载数（1–1000） |
 
 **请求示例**
 
@@ -635,7 +637,7 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://r
 }
 ```
 
-**返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（按 `status` 过滤前的可读总数）、`counts`（各状态统计，不受 `status` 过滤影响），以及 `root_uris`（查询的工具根目录）。过滤条件无匹配时返回空列表；指定 MCP 已注销时仍可查询其残留挂载。常见错误：`400 INVALID_ARGUMENT`（非法状态值、服务名、工具名或 URI）。
+**返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（本页按 `status` 过滤前的可读数）、`counts`（本页各状态统计）、`next_offset`（下一页偏移量，结束时为 null；过滤后本页可能为空），以及 `root_uris`（查询的工具根目录）。过滤条件无匹配时返回空列表；指定 MCP 已注销时仍可查询其残留挂载。常见错误：`400 INVALID_ARGUMENT`（非法状态值、服务名、工具名或 URI）。
 **SDK**：Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
 
 ### 卸载实时上下文节点

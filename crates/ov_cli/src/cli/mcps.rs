@@ -137,7 +137,7 @@ pub(crate) enum McpCommands {
         #[arg(short = 'w', long)]
         wait: bool,
     },
-    /// List all live context mounts, optionally filtered by MCP server
+    /// List live context mounts, optionally filtered by MCP server
     Mounts {
         /// Filter by MCP server name; defaults to all servers
         #[arg(long = "mcp", value_name = "name")]
@@ -167,6 +167,12 @@ pub(crate) enum McpCommands {
         /// Filter by Live Context node URI or directory; defaults to all nodes in both spaces
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
+        /// Number of matching mounts to skip
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        /// Maximum mounts to return (1-1000)
+        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
     },
     /// Invoke a registered MCP tool
     Invoke {

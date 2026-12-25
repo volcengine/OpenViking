@@ -1954,6 +1954,8 @@ class MCPService:
         *,
         target_uri: str | None = None,
         status: str | None = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
         statuses = (
             None if status is None else {value.strip().upper() for value in status.split(",")}
@@ -1976,9 +1978,15 @@ class MCPService:
             raise InvalidArgumentError("Invalid MCP tool name")
 
         rows = await self._mount_store.list(
-            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name, node_uri=node_uri
+            ctx,
+            tools_roots=roots,
+            mcp_name=mcp_name,
+            tool_name=tool_name,
+            node_uri=node_uri,
+            offset=offset,
+            limit=limit,
         )
-
+        next_offset = offset + limit if len(rows) == limit else None
         rows = await self._readable_mount_rows(rows, ctx)
         tools: dict[str, dict[str, Any] | None] = {}
         errors: dict[str, str] = {}
@@ -2033,6 +2041,7 @@ class MCPService:
             "mounts": items,
             "total": len(items),
             "matched_total": len(rows),
+            "next_offset": next_offset,
             "counts": counts,
             "root_uris": list(roots),
         }

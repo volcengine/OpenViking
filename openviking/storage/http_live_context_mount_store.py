@@ -38,6 +38,8 @@ class Selection(Account):
     mcp_name: str | None
     tool_name: str | None
     node_uri: str | None
+    offset: int = 0
+    limit: int | None = None
 
 
 class Write(Account):
@@ -124,10 +126,12 @@ class HTTPLiveContextMountStore(LiveContextMountStore):
         mcp_name: str | None = None,
         tool_name: str | None = None,
         node_uri: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
             return []
-        return await self._call(
+        rows = await self._call(
             _LIST,
             Selection(
                 account_id=ctx.account_id,
@@ -135,9 +139,16 @@ class HTTPLiveContextMountStore(LiveContextMountStore):
                 mcp_name=mcp_name,
                 tool_name=tool_name,
                 node_uri=node_uri,
+                offset=offset,
+                limit=limit,
             ),
             node_uri,
         )
+        if limit is not None and len(rows) > limit:
+            raise OpenVikingError(
+                "Mount metastore exceeded the requested limit", code="PROCESSING_ERROR"
+            )
+        return rows
 
     async def upsert(self, record: LiveContextMountRecord, ctx: RequestContext) -> None:
         await self._call(_UPSERT, Write(account_id=ctx.account_id, record=record), record.node_uri)

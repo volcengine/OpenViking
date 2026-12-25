@@ -596,6 +596,8 @@ Lists readable live context mounts and computes compatibility status locally fro
 | `tool` | Query | `string` | No | All tools | Filter by tool name (usable independently of `mcp`) |
 | `target_uri` | Query | `string` | No | All nodes | Filter by live context node URI or directory; matches the path itself and descendants, with or without a trailing slash |
 | `status` | Query | `string` | No | All statuses | Comma-separated statuses (case-insensitive): `VALID`, `REVIEW`, `INVALID`, `REMOVED`, `UNKNOWN` |
+| `offset` | Query | `integer` | No | 0 | Records to skip before checking visibility and status |
+| `limit` | Query | `integer` | No | 100 | Maximum mounts to return (1–1000) |
 
 **Request**
 
@@ -635,7 +637,7 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://r
 }
 ```
 
-**Response fields**: `mounts[]` (with locally computed `status`/`reason` and vector-backed `tags`), `total` (returned count), `matched_total` (readable matches before `status` filter), `counts` (per-status totals unaffected by `status` filter), and `root_uris` (the queried tools roots). Unmatched filters return an empty list, including when the named MCP is no longer registered. Errors: `400 INVALID_ARGUMENT` (unknown status or invalid server/tool name or URI).
+**Response fields**: `mounts[]` (with locally computed `status`/`reason` and vector-backed `tags`), `total` (returned count), `matched_total` (readable matches on this page before the `status` filter), `counts` (per-status counts on this page), `next_offset` (offset to request next, or null at end; a filtered page can be empty), and `root_uris` (the queried tools roots). Unmatched filters return an empty list, including when the named MCP is no longer registered. Errors: `400 INVALID_ARGUMENT` (unknown status or invalid server/tool name or URI).
 **SDK**: Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
 
 ### Unmount Live Context Node

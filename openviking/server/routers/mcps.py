@@ -178,12 +178,13 @@ async def list_mcp_mounts(
         description="Filter by Live Context node URI or directory; defaults to all nodes in both spaces",
     ),
     status: str | None = Query(default=None, description="Comma-separated mount statuses"),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    kwargs = {"target_uri": target_uri} if target_uri is not None else {}
-    if status is not None:
-        kwargs["status"] = status
-    result = await get_service().mcps.mounts(mcp, tool, ctx, **kwargs)
+    result = await get_service().mcps.mounts(
+        mcp, tool, ctx, target_uri=target_uri, status=status, offset=offset, limit=limit
+    )
     return Response(status="ok", result=result)
 
 

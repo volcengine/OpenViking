@@ -169,7 +169,7 @@ Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see 
 | `ov mcps invoke` | `ov mcps invoke <tool-uri> [--args <json>] [--timeout-seconds <sec>]` | Invoke a registered MCP tool |
 | `ov mcps mount` | `ov mcps mount <mcp-tool-uri> <live-context-node-uri> --title <title> [--description <text>] [--timeout-seconds 60] [--args <json>] [-w/--wait]` | Mount an MCP tool as a Live Context Markdown node |
 | `ov mcps unmount` | `ov mcps unmount <live-context-node-uri> [-w/--wait]` | Remove a Live Context mount |
-| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>]` | List Live Context mounts in both spaces; `--uri` filters by node URI or directory |
+| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>] [--offset <N>] [--limit <N>]` | List Live Context mounts in both spaces; `--uri` filters by node URI or directory; defaults to offset 0 and limit 100 (maximum 1000) |
 
 ### `ov compile`
 
