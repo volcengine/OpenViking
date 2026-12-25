@@ -3900,6 +3900,22 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
   });
 
+  it('refuses a new task when a profile is disabled during model resolution', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const profile = { id: 'dev', description: 'Code', runtime: 'codex', effort: 'high' };
+    service.config.workerProfiles = [profile];
+    const { turns } = attachTasks(service, store, workspace, 'codex', {
+      models: async () => {
+        profile.enabled = false;
+        return [];
+      },
+    });
+    store.ingest(chatEvent({ messageId: 'om_disabling', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { action: 'create', trigger_ids: ['message:om_disabling'], title: 'Code', worker_profile: 'dev' };
+    await assert.rejects(call('task', input), /Worker profile changed/);
+    assert.equal(turns.length, 0);
+  });
+
   it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {
     const { service, store, workspace, connectors, logs } = setup(t, { scheduler: 'workers' });
     let traex = false;

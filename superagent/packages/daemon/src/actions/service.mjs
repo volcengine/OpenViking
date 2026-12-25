@@ -559,9 +559,10 @@ export class ActionService {
     // A profile configured here that cannot run now: the task goes to the
     // default worker, and the owner hears why (profileOutage).
     let notRun = null;
+    let unread = null;
     if (input.worker_profile) {
       profile = this.config.workerProfiles?.find((p) => p.id === input.worker_profile) ?? null;
-      const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === input.worker_profile);
+      unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === input.worker_profile);
       if (!profile && !unread) throw blocked('invalid_input', `Unknown worker profile. ${NO_ACTION}`);
       if (input.runtime !== undefined || input.model !== undefined || input.effort !== undefined) {
         throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
@@ -578,18 +579,20 @@ export class ActionService {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
     let worker = await this.resolveWorker(selection);
-    if (profile) {
-      if (!this.config.workerProfiles.includes(profile) || selection.runtime !== this.effectiveProfile(profile).runtime) {
+    if (profile && worker.problem) {
+      notRun = profileProblem(selection, worker);
+      worker = await this.resolveWorker();
+    }
+    // Check the original selection after the last lookup, including fallback.
+    const requested = profile ?? unread;
+    if (requested) {
+      const current = profile ? this.config.workerProfiles : this.config.unavailableWorkerProfiles;
+      if (requested.enabled === false || !current?.includes(requested)
+        || (profile && selection.runtime !== this.effectiveProfile(profile).runtime)) {
         throw blocked('invalid_input', 'Worker profile changed. Refresh the tool list and retry. ' + NO_ACTION);
       }
-      notRun = worker.problem ? profileProblem(selection, worker) : null;
-      this.profileOutage(profile.id, notRun);
-      if (notRun) {
-        profile = null;
-        worker = await this.resolveWorker();
-      }
-    } else if (notRun) {
-      this.profileOutage(input.worker_profile, notRun);
+      this.profileOutage(requested.id, notRun);
+      if (notRun) profile = null;
     }
     if (worker.problem) throw workerRefusal(worker);
     const { askedRuntime, runtime, model, effort } = worker;
