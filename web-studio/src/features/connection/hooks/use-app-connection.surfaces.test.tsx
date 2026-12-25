@@ -21,9 +21,9 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mocks.path,
 }))
 vi.mock('#/features/connection/lib/credential-storage', () => ({
-  flushCredentialStorage: async () => {},
   CREDENTIAL_SLOTS: ['ov_console_connection', 'ov_console_connection_profiles'],
   readCredentialStorage: (key: string) => localStorage.getItem(key),
+  flushCredentialStorage: async () => {},
   writeCredentialStorage: (
     key: string,
     value: string,
@@ -244,12 +244,34 @@ it.each(['duplicate', 'history', 'active', 'removed'])(
     } else target.connection = replacement
     localStorage.setItem(profilesKey, JSON.stringify(latest))
     localStorage.setItem(fallbackKey, JSON.stringify(replacement))
-    act(() => api.saveProfile({ ...api.profiles[index], name: 'Renamed' }))
+    await act(async () => {
+      api.saveProfile({ ...api.profiles[index], name: 'Renamed' })
+    })
     target.name = 'Renamed'
     expect(readProfiles()).toEqual(latest)
     expect(readFallback()).toEqual(replacement)
+    if (scenario === 'removed') {
+      expect(api.profiles.map((p) => p.id)).not.toContain(target.id)
+      act(() =>
+        api.saveProfile({ ...keyless, id: 'third', connection: replacement }),
+      )
+      expect(readProfiles().profiles.map((p) => p.id)).not.toContain(target.id)
+    } else expect(api.profiles[index].name).toBe('Renamed')
   },
 )
+it('persists the default name before the first catalogue write', async () => {
+  localStorage.setItem(fallbackKey, JSON.stringify(base))
+  render(tree())
+  await settled('user')
+  localStorage.removeItem(profilesKey)
+  await act(async () => {
+    api.saveProfile({ ...api.profiles[0], name: 'Renamed' })
+  })
+  expect(readProfiles().profiles[0]).toMatchObject({
+    id: 'default',
+    name: 'Renamed',
+  })
+})
 it('allows deliberately clearing a configured key', async () => {
   seed([{ ...keyless, connection: { ...base, apiKey: 'old' } }])
   render(tree())
