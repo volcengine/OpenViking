@@ -383,7 +383,7 @@ export class ContextPadding {
     this.previous = null;
   }
 
-  next(scope, now = Date.now()) {
+  next(scope, reliableCompactionEvents, now = Date.now()) {
     for (const [key, at] of this.recent) {
       if (now - at < CONTEXT_IDLE_MS) break;
       this.recent.delete(key);
@@ -393,7 +393,7 @@ export class ContextPadding {
     this.recent.set(scope, now);
     this.previous = scope;
     if (!active) return CONTEXT_COLD_MIN;
-    return continuous ? 0 : CONTEXT_RETURN_MIN;
+    return continuous && reliableCompactionEvents ? 0 : CONTEXT_RETURN_MIN;
   }
 }
 
@@ -433,13 +433,13 @@ export function scopeContext(store, event, inboundSeq, options = {}) {
 }
 
 function contextBlock(store, event, inboundSeq, {
-  min, isOwner = () => false, canList = false, config = null, batch = null, padding = null,
+  min, isOwner = () => false, canList = false, config = null, batch = null, padding = null, reliableCompactionEvents = false,
 }) {
   const { scopeKey, chatId } = event;
   const threadId = event.threadId ?? null;
   const spoken = batch?.spoken ?? !NOT_SAID.has(event.messageType);
   const skipped = padding?.deferred.get(scopeKey) ?? 0;
-  const floor = spoken ? min ?? padding?.next(scopeKey) ?? CONTEXT_COLD_MIN : 0;
+  const floor = spoken ? min ?? padding?.next(scopeKey, reliableCompactionEvents) ?? CONTEXT_COLD_MIN : 0;
   // A routed recall/reaction moves the Store cursor without displaying history.
   // Remember only the count and re-read the actual lines on the next message.
   const history = batch ?? store.catchUp({

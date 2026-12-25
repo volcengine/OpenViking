@@ -67,6 +67,7 @@ describe('runtime catalog', () => {
     assert.equal(getRuntimeDefinition('qoder').defaultModel, '');
     assert.equal(getRuntimeDefinition('qoder').ovIsolation, 'launch-args');
     assert.deepEqual(getRuntimeDefinition('qoder').capabilities, {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
       activeInput: 'steer',

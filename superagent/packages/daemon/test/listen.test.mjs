@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Store } from '../src/store.mjs';
 import { Harness } from '../src/harness.mjs';
+import { getRuntimeDefinition } from '../src/runtime-catalog.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
 import { Listen, SETTLE_MS, isGated, listenVerdict } from '../src/listen.mjs';
 import { normalizeEvent } from '../src/event.mjs';
@@ -150,7 +151,11 @@ function setup(t, { listen = {}, database = ':memory:', owner = null, options = 
   });
   harness = new Harness({
     config, store, logger, recordActivity() {},
-    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => assert.fail('the inbox takes every input') },
+    runtime: {
+      capabilities: getRuntimeDefinition('codex').capabilities,
+      snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: () => assert.fail('the inbox takes every input'),
+    },
     inbox: { usable: () => true, add: (item) => delivered.push(item), stop() {}, onAvailable() {} },
     onSlashCommand: () => {},
     isOwner: (event) => event.senderId === owner,
@@ -177,6 +182,29 @@ const msgs = (items) => items.map((item) => item.text.match(/message_id=(\S+)/)[
 const contextBlocks = (items) => items.filter((item) => item.text.includes('[daemon context')).length;
 
 describe('listen gate in the harness', () => {
+  it('uses the active runtime to decide whether consecutive messages need two history lines', async (t) => {
+    const { delivered, receive, harness } = setup(t, { listen: { '*': 'mention' } });
+    let n = 0;
+    const wake = async () => {
+      await receive(group({ messageId: `m${++n}`, content: 'Vika 看看' }));
+      assert.equal(msgs(delivered).at(-1), `m${n}`);
+      return [...delivered.at(-1).text.matchAll(/^- .*?message_id=(\S+):/gm)].map((m) => m[1]);
+    };
+    for (let i = 0; i < 5; i += 1) await wake();
+    for (const id of ['codex', 'traex', 'claude', 'pi', 'dsh', 'qoder', 'copilot', 'droid']) {
+      harness.runtime.capabilities = getRuntimeDefinition(id)?.capabilities;
+      assert.deepEqual(await wake(), [], id);
+    }
+    for (const id of ['opencode', 'agy', 'deerflow', 'unknown']) {
+      harness.runtime.capabilities = getRuntimeDefinition(id)?.capabilities;
+      harness.contextPadding.reset();
+      assert.equal((await wake()).length, 5, id);
+      assert.deepEqual(await wake(), [`m${n - 2}`, `m${n - 1}`], id);
+      for (let i = 1; i <= 3; i += 1) await receive(group({ messageId: `${id}-h${i}`, content: '讨论' }));
+      assert.deepEqual(await wake(), [`${id}-h1`, `${id}-h2`, `${id}-h3`], id);
+    }
+  });
+
   it('pads only on return or after 30 minutes, keeping held lines as increments', async (t) => {
     let clock = Date.now();
     t.mock.method(Date, 'now', () => clock);

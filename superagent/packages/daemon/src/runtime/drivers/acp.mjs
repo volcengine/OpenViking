@@ -203,7 +203,12 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
   function onTurnUpdate(turn, update) {
     const kind = update.sessionUpdate;
     if (TURN_UPDATE_KINDS.has(kind)) turn.handle.acknowledged();
-    if (kind === 'agent_thought_chunk') {
+    if (kind === 'compaction_update') {
+      // ACP updates are upserts. Ignore repeated completion patches and summary chunks.
+      if (update.status !== 'completed' || !update.compactionId || turn.compactions.has(update.compactionId)) return;
+      turn.compactions.add(update.compactionId);
+      host.contextCompacted();
+    } else if (kind === 'agent_thought_chunk') {
       host.modelWorking(true);
     } else if (kind === 'agent_message_chunk') {
       host.modelWorking(true);
@@ -284,7 +289,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     async connect() {
       const initialized = await request('initialize', {
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
         clientInfo: { name: 'ov-superagent', version: '1' },
       }, timeouts.startTimeoutMs);
       return dialect.checkAgent(initialized);
@@ -323,7 +328,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     listModels: async () => null,
 
     prompt(body, handle) {
-      link.turn = { handle, prompts: [], tools: new Map(), closingText: '', output: {} };
+      link.turn = { handle, prompts: [], tools: new Map(), compactions: new Set(), closingText: '', output: {} };
       writePrompt(body, null);
     },
 

@@ -286,6 +286,14 @@ describe('app-server driver: a turn', () => {
     assert.deepEqual(names(seen), ['acknowledged', 'ended']);
   });
 
+  it('accepts the TraeX app-server compacted notification on the current turn', async () => {
+    const { cli, seen } = await liveTurn({ createDriver: createTraexDriver });
+    seen.length = 0;
+    await cli.notify('thread/compacted', { threadId: 'old', turnId: 'turn-1' });
+    await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-1' });
+    assert.deepEqual(seen, [['contextCompacted', undefined]]);
+  });
+
   it('reports a completed compaction once, ignoring stale turns and failed items', async () => {
     const { cli, seen } = await liveTurn();
     seen.length = 0;

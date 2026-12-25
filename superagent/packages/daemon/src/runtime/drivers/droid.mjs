@@ -228,7 +228,9 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
 
   function onTurnNotification(turn, notification) {
     const kind = notification.type;
-    if (kind === 'droid_working_state_changed') {
+    if (kind === 'session_compacted') {
+      if (notification.summaryId) host.contextCompacted();
+    } else if (kind === 'droid_working_state_changed') {
       const state = notification.newState;
       host.modelWorking(state === 'thinking' || state === 'streaming_assistant_message');
       // An interrupted loop ends here; its completion, if one comes, is late.

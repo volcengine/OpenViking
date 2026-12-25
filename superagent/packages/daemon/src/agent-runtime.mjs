@@ -134,6 +134,7 @@ export class AgentRuntime {
   }
 
   get threadId() { return this.backend?.threadId ?? null; }
+  get capabilities() { return this.backend?.capabilities ?? getRuntimeDefinition(this.runtime)?.capabilities; }
   // `null` is a real value now: it means the model has no effort override. Only
   // an absent one falls back to the transport default.
   get effort() {
@@ -582,7 +583,6 @@ export class AgentRuntime {
   }
 
   _snapshot(models) {
-    const definition = getRuntimeDefinition(this.runtime);
     const state = this.state;
     const work = this.workStatus;
     const snapshot = {
@@ -593,7 +593,7 @@ export class AgentRuntime {
       model: this.model,
       resolvedModel: this.backend?.resolvedModel ?? '',
       effort: this.effort,
-      capabilities: this.backend?.capabilities ?? definition.capabilities,
+      capabilities: this.capabilities,
       queued: state.queued ?? 0,
       work: Object.freeze({
         ...work,

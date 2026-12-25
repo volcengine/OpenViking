@@ -15,7 +15,7 @@ const config = {
 };
 
 const HOST_EVENTS = [
-  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'fatal',
+  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'contextCompacted', 'fatal',
 ];
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
@@ -182,6 +182,18 @@ describe('Droid driver: sessions and settings', () => {
 });
 
 describe('Droid driver: the messages of a turn', () => {
+  it('reports the session_compacted notification only for this session', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(messages(cli)[0].request, {});
+    const event = { type: 'session_compacted', summaryId: 'summary', removedCount: 4, visibleBoundaryMessageId: null };
+    await cli.notify(event, 'other');
+    await cli.notify({ type: 'session_compacted' });
+    assert.ok(!names(seen).includes('contextCompacted'));
+    await cli.notify(event);
+    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
+  });
+
   it('a prompt is acknowledged once queued, and its turn ends at the completion naming its message, not at a stale one', async () => {
     const { driver, cli, seen, turn } = await openSession();
     driver.prompt('hello', turn);

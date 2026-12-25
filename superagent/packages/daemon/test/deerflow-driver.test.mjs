@@ -41,7 +41,7 @@ const HOST_EVENTS = [
   'interactionDeclined',
   'settingsChanged',
   'openVikingLoaded',
-  'fatal',
+  'contextCompacted', 'fatal',
 ];
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -411,6 +411,19 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
   const python = spawnSync('python3', ['--version']).status === 0;
   const bwrap = python && spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status === 0;
 
+  it('only signals a changed summary within a turn, without forwarding the summary', { skip: !python }, (t) => {
+    runBridge(t, [
+      'from types import SimpleNamespace',
+      'events = []',
+      'bridge = SimpleNamespace(rpc=SimpleNamespace(emit_event=lambda *args: events.append(args)))',
+      'turn = mod._TurnState("session", "message")',
+      'for summary in ["restored", "restored", "new summary", "new summary"]:',
+      '    event = SimpleNamespace(type="values", data={"summary_text": summary})',
+      '    mod.DeerFlowBridge._forward_stream_event(bridge, turn, event)',
+      'assert events == [("context.compacted", "session")], events',
+    ]);
+  });
+
   it('bridge copies only real attachments into the thread workspace for view_image', { skip: !python }, (t) => {
     runBridge(t, [
       'thread = {"workspace_path": os.path.join(root, "thread")}',
@@ -507,6 +520,15 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
 });
 
 describe('DeerFlow driver: turn streaming, steering, cancellation and errors', () => {
+  it('routes the bridge compaction signal for the active session only', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    const [call] = cli.calls('deerflow.turn.send');
+    await cli.next('deerflow.turn.send', { accepted: true, messageId: call.params.messageId, disposition: 'started' });
+    await cli.send(cli.event('context.compacted', {}, 'other'), cli.event('context.compacted'));
+    assert.deepEqual(seen.filter(([name]) => name === 'contextCompacted'), [['contextCompacted', undefined]]);
+  });
+
   it('streams deltas, thinking, tool calls, usage, and settles mid-turn steers in strict order', async () => {
     const { driver, cli, seen, turn, steer } = await openSession();
     driver.prompt('analyze this repo', turn);
