@@ -1073,10 +1073,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         examples: &[
             HelpItem {
                 label: "ov task emit --task-type directory_expire --args '{\"older_than\":\"1d\"}'",
-                description: "Delete expired caller-owned event and session data.",
+                description: "Delete expired caller-owned data across all targets.",
             },
             HelpItem {
-                label: "ov task emit --task-type directory_expire --args 'scope:sessions,older_than:7d'",
+                label: "ov task emit --task-type directory_expire --args 'target:sessions,older_than:7d'",
                 description: "Clean only caller-owned sessions older than seven days.",
             },
         ],

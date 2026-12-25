@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from openviking.core.namespace import BUCKET_USER_ROOT
-from openviking.service.filesystem.directory_expire.bucket import BucketCalendarCleanup
+from openviking.service.task.handlers.directory_expire.bucket import BucketCalendarCleanup
 
 if TYPE_CHECKING:
     from openviking.server.identity import RequestContext
