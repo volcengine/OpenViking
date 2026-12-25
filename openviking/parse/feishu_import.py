@@ -17,10 +17,10 @@ def recursive_wiki(options: dict[str, Any]) -> bool:
     return value
 
 
-def resolve_mention_labels(options: dict[str, Any]) -> bool:
-    value = options.get("feishu_mention_labels", False)
+def expand_mentions(options: dict[str, Any]) -> bool:
+    value = options.get("feishu_expand_mentions", False)
     if not isinstance(value, bool):
-        raise InvalidArgumentError("feishu_mention_labels must be a boolean")
+        raise InvalidArgumentError("feishu_expand_mentions must be a boolean")
     return value
 
 
@@ -42,7 +42,7 @@ class FeishuContent:
 class FeishuImportPlan:
     root: Path
     use_understanding: bool = False
-    resolve_mention_labels: bool = False
+    expand_mentions: bool = False
     source_url: str = ""
     entries: list[FeishuContent] = field(default_factory=list)
     reserved: set[Path] = field(default_factory=set)
