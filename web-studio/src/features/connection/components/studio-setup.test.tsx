@@ -520,6 +520,7 @@ it('cancels an in-flight verification without replacing the saved workspace', as
 
 it('keeps the first-use screen focused while keeping advanced fields collapsed by default', () => {
   render(<StudioSetup onComplete={vi.fn()} onCancel={vi.fn()} />)
+  expect(screen.getByText('keyHelp')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'exit' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull()
   const toggle = screen.getByRole('button', { name: 'advanced' })
