@@ -887,7 +887,7 @@ curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs" \
 }
 ```
 
-**返回字段**：返回 `202 Accepted` 与 `run_id`（`string`）。无法接受的请求返回 `4xx`，且不开始执行。
+**返回字段**：异步执行返回 `202 Accepted` 与 `run_id`（`string`）；同步完成时也可直接返回 `200 OK` 与终态状态体（与 `POST /agent/v1/runs/status` 结构一致），无需轮询。无法接受的请求返回 `4xx`，且不开始执行。
 **SDK**：Runtime 到 Agent 执行服务的内部协议（仅 HTTP）。
 
 ### 查询 Agent 运行状态

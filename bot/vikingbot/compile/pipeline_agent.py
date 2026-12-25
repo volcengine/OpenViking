@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from collections.abc import Iterable
 from copy import copy
@@ -22,6 +23,7 @@ from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON, AgentJob
 from vikingbot.compile.page_plan import document_id
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
     normalize_resource_markdown,
@@ -433,15 +435,20 @@ async def existing_targets(runtime, assignment, files) -> dict[str, str]:
             uris.append(uri)
     revisions = {}
     for uri in dict.fromkeys(uris):
+        relative = relative_uri_path(runtime.target, uri)
+        if not relative or any(part.startswith(".") for part in relative.split("/")):
+            continue
         try:
-            raw = await runtime.client.download_bytes(uri)
+            raw = await retry_rate_limited(lambda uri=uri: runtime.client.download_bytes(uri))
         except OpenVikingError as exc:
             if exc.code != "NOT_FOUND":
                 raise
             continue
-        files[f"target/{relative_uri_path(runtime.target, uri)}"] = visible_content(
-            raw.decode("utf-8"), uri=uri
-        )
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        files[f"target/{relative}"] = visible_content(text, uri=uri)
         revisions[uri] = content_hash(raw)
     return revisions
 

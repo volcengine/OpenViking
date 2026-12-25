@@ -188,16 +188,49 @@ async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
 
 def test_plan_selects_optional_routing_and_validates_strategy():
     assert [n.op for n in build_nodes(PlanProposal(contract=contract()))] == ["map", "finalize"]
-    assert [n.op for n in build_nodes(PlanProposal(contract=contract(True), consolidate=True))] == ["map", "shuffle", "reduce", "finalize"]
-    for mode, has_content, ops, against in (("independent", False, ["map", "finalize"], False), ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False), ("all", True, ["map", "shuffle", "reduce", "finalize"], True)):
-        nodes = build_nodes(proposal_from_strategy(CompileStrategy(routing_mode=mode), shard_count=2, target_has_content=has_content, skill_target=False))
-        assert [n.op for n in nodes] == ops and all(n.against_target is against for n in nodes if n.op == "shuffle")
-    for shards, has_content, ops, against in ((1, False, ["map", "finalize"], False), (2, False, ["map", "shuffle", "reduce", "finalize"], False), (1, True, ["map", "shuffle", "reduce", "finalize"], True)):
-        prop = proposal_from_strategy(CompileStrategy(routing_mode="all"), shard_count=shards, target_has_content=has_content, skill_target=True)
+    assert [n.op for n in build_nodes(PlanProposal(contract=contract(True), consolidate=True))] == [
+        "map",
+        "shuffle",
+        "reduce",
+        "finalize",
+    ]
+    for mode, has_content, ops, against in (
+        ("independent", False, ["map", "finalize"], False),
+        ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False),
+        ("all", True, ["map", "shuffle", "reduce", "finalize"], True),
+    ):
+        nodes = build_nodes(
+            proposal_from_strategy(
+                CompileStrategy(routing_mode=mode),
+                shard_count=2,
+                target_has_content=has_content,
+                skill_target=False,
+            )
+        )
+        assert [n.op for n in nodes] == ops and all(
+            n.against_target is against for n in nodes if n.op == "shuffle"
+        )
+    for shards, has_content, ops, against in (
+        (1, False, ["map", "finalize"], False),
+        (2, False, ["map", "shuffle", "reduce", "finalize"], False),
+        (1, True, ["map", "shuffle", "reduce", "finalize"], True),
+    ):
+        prop = proposal_from_strategy(
+            CompileStrategy(routing_mode="all"),
+            shard_count=shards,
+            target_has_content=has_content,
+            skill_target=True,
+        )
         nodes = build_nodes(prop)
-        assert [n.op for n in nodes] == ops and (prop.contract.routing is None or prop.contract.routing.mode == "all")
+        assert [n.op for n in nodes] == ops and (
+            prop.contract.routing is None or prop.contract.routing.mode == "all"
+        )
         assert all(n.against_target is against for n in nodes if n.op == "shuffle")
-    for fn in (lambda: Transform(instructions="x", output="records"), lambda: PlanProposal(contract=contract(), consolidate=True), lambda: CompileStrategy(summary_paths=["index.md"])):
+    for fn in (
+        lambda: Transform(instructions="x", output="records"),
+        lambda: PlanProposal(contract=contract(), consolidate=True),
+        lambda: CompileStrategy(summary_paths=["index.md"]),
+    ):
         with pytest.raises(ValidationError):
             fn()
 
@@ -257,7 +290,7 @@ async def test_plan_retries_after_an_invalid_reply(pipeline):
 
 async def test_ask_hands_a_job_to_the_runner_and_uses_its_reply(pipeline):
     await pipeline.files.sandbox.write_file("drafts/a.md", "# A\n")
-    expected = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    expected = PlanProposal(contract=contract())
 
     class Runner:
         tracks_target_reads = True
@@ -282,7 +315,7 @@ async def test_ask_hands_a_job_to_the_runner_and_uses_its_reply(pipeline):
 
 
 async def test_ask_corrects_a_reply_the_runner_left_unchecked(pipeline):
-    expected = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    expected = PlanProposal(contract=contract())
     seen = []
 
     class Runner:
@@ -1168,8 +1201,14 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
 async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_cluster_peers(
     pipeline, monkeypatch
 ):
-    c1 = TopicCluster(topic="T1", documents=["viking://resources/source/0.md", "viking://resources/source/1.md"])
-    pipeline.source_plan, pipeline.split_cluster_ids, pipeline.contract = SourcePlan(clusters=[c1]), {c1.cluster_id}, contract(True)
+    c1 = TopicCluster(
+        topic="T1", documents=["viking://resources/source/0.md", "viking://resources/source/1.md"]
+    )
+    pipeline.source_plan, pipeline.split_cluster_ids, pipeline.contract = (
+        SourcePlan(clusters=[c1]),
+        {c1.cluster_id},
+        contract(True),
+    )
     files = (
         ("drafts-0", "d1/a.md", "---\ntitle: P1\n---\n[1](viking://resources/source/0.md)\n"),
         ("drafts-1", "d2/b.md", "---\ntitle: P2\n---\n[1](viking://resources/source/0.md)\n"),
@@ -1186,21 +1225,57 @@ async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_clus
     async def fake_route(stage, system, data, schema, validate=None, **kwargs):
         by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
         short_of = {path: short for short, path in by_short.items()}
-        seen_candidates.update({by_short[i["document"]]: [by_short[c] for c in i["candidates"]] for i in data["assignments"]})
-        pairs = {drafts[0].workspace_path: [drafts[1].workspace_path], drafts[1].workspace_path: [drafts[0].workspace_path]}
-        return RouteResponse(decisions=[RouteDecision(document=i["document"], related=[short_of[p] for p in pairs.get(by_short[i["document"]], []) if p in short_of]) for i in data["assignments"]])
+        seen_candidates.update(
+            {
+                by_short[i["document"]]: [by_short[c] for c in i["candidates"]]
+                for i in data["assignments"]
+            }
+        )
+        pairs = {
+            drafts[0].workspace_path: [drafts[1].workspace_path],
+            drafts[1].workspace_path: [drafts[0].workspace_path],
+        }
+        return RouteResponse(
+            decisions=[
+                RouteDecision(
+                    document=i["document"],
+                    related=[
+                        short_of[p] for p in pairs.get(by_short[i["document"]], []) if p in short_of
+                    ],
+                )
+                for i in data["assignments"]
+            ]
+        )
 
     pipeline.ask = fake_route
     groups = await Shuffle(pipeline).run(SimpleNamespace(name="g", against_target=False), drafts)
     assert drafts[1].workspace_path in seen_candidates[drafts[0].workspace_path]
     assert drafts[2].workspace_path not in seen_candidates[drafts[1].workspace_path]
-    assert [[d.path for d in g.documents] for g in groups] == [["d1/a.md", "d2/b.md"], ["d3/c.md", "d3/c.md", "other/c.md"]]
+    assert [[d.path for d in g.documents] for g in groups] == [
+        ["d1/a.md", "d2/b.md"],
+        ["d3/c.md", "d3/c.md", "other/c.md"],
+    ]
 
     pipeline.ask = AsyncMock(side_effect=AssertionError("should not call route"))
-    assert len(await Shuffle(pipeline).run(SimpleNamespace(name="g2", against_target=False), drafts[2:])) == 1
+    assert (
+        len(
+            await Shuffle(pipeline).run(
+                SimpleNamespace(name="g2", against_target=False), drafts[2:]
+            )
+        )
+        == 1
+    )
     pipeline.split_cluster_ids = set()
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0], [0.0, 1.0]]))
-    assert len(await Shuffle(pipeline).run(SimpleNamespace(name="g3", against_target=False), drafts[:2])) == 2
+    assert (
+        len(
+            await Shuffle(pipeline).run(
+                SimpleNamespace(name="g3", against_target=False), drafts[:2]
+            )
+        )
+        == 2
+    )
+
 
 @pytest.mark.parametrize("use_marker", [True, False])
 async def test_file_worker_resolves_markers_and_allows_markerless_output(pipeline, use_marker):
@@ -1511,10 +1586,15 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
     pipeline.exec_enabled = True
     with_exec, _ = await worker_tools(pipeline, job)
     assert with_exec.has("exec")
-    await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/references/a.md", "# Ref\nRule.\n")
+    await pipeline.files.sandbox.write_file(
+        f"{pipeline.skill_dir}/references/a.md", "# Ref\nRule.\n"
+    )
     pipeline.skill_files.append("references/a.md")
     await pipeline._load_inlined_references()
-    assert pipeline.inlined_reference_paths == ["references/a.md"] and "Rule." in pipeline.inlined_references
+    assert (
+        pipeline.inlined_reference_paths == ["references/a.md"]
+        and "Rule." in pipeline.inlined_references
+    )
     await pipeline.close()
 
 
@@ -1628,22 +1708,42 @@ async def test_custom_paths_relink_and_worker_rollback(pipeline):
         "`[B](../d1/d2/b.md)`\n\n<!-- CONFLICTS_CONTENT\n"
         '{"state":"unfixed","match_text":"[B](../d1/d2/b.md) [中](../架构/认证.md) [Idx](../index.md) [X](../z.md)"}\n-->\n'
     )
-    for rel, text in (("d1/d2/a.md", a_text), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
+    for rel, text in (
+        ("d1/d2/a.md", a_text),
+        ("d1/d2/b.md", "# B\n"),
+        ("架构/认证.md", "# 认证\n"),
+    ):
         await sb.write_file(f"out-r/{rel}", text)
     docs = [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")]
     docs = await finalize.add_root_index(pipeline, docs)
     overrides = await finalize.relink_documents(pipeline, docs)
     out = overrides["out-r/d1/d2/a.md"]
-    assert "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
-    assert '"match_text": "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)"' in out
+    assert (
+        "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)" in out
+        and "`[B](../d1/d2/b.md)`" in out
+    )
+    assert (
+        '"match_text": "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)"'
+        in out
+    )
     assert await sb.read_file("out-r/d1/d2/a.md") == a_text
-    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings) and not any("index.md" in w for w in pipeline.warnings)
+    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings) and not any(
+        "index.md" in w for w in pipeline.warnings
+    )
     bundle = await finalize.run(pipeline, docs, overrides=overrides)
     assert any(uri.endswith("/d1/d2/a.md") for uri in bundle.created)
     idxs, scores = top_candidates_with_scores([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]], k=2)
     assert idxs[0] == [1, 2] and scores[0][0] > 0.99 and abs(scores[0][1]) < 1e-5
-    ctx = ToolContext(session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager)
-    w = StoredPageTool(WriteFileTool(), sb, pipeline.target, sources={1: citations.Source(1, "viking://resources/a.md", "A")}, warnings=pipeline.warnings)
+    ctx = ToolContext(
+        session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
+    )
+    w = StoredPageTool(
+        WriteFileTool(),
+        sb,
+        pipeline.target,
+        sources={1: citations.Source(1, "viking://resources/a.md", "A")},
+        warnings=pipeline.warnings,
+    )
     with pytest.raises(ValueError):
         await w.execute(ctx, path="bad.md", content="# B\n[[s99]]\n")
     with pytest.raises(FileNotFoundError):
@@ -1822,3 +1922,112 @@ async def test_ask_accepts_a_decision_the_agent_wrote_to_a_file(pipeline):
 
     decision = await pipeline.ask("page_plan", "Plan.", {}, Decision)
     assert decision.ok is True
+
+
+async def test_http_agent_runner_accepts_inline_terminal_response(pipeline):
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "text": '{"ok": true}',
+                "files": {},
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                "error": None,
+            },
+        )
+
+    pipeline.runner = HttpAgentRunner(
+        pipeline, "http://agent.test", transport=httpx.MockTransport(handler), poll_seconds=0
+    )
+
+    class Decision(BaseModel):
+        ok: bool
+
+    decision = await pipeline.ask("page_plan", "Plan.", {}, Decision)
+    assert decision.ok is True
+    assert requests == ["/agent/v1/runs"]
+    assert pipeline.usage["total_tokens"] == 15
+
+
+async def test_http_agent_runner_inline_failed_response_raises(pipeline):
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": "failed",
+                "text": None,
+                "files": {},
+                "usage": {},
+                "error": {"code": "model_error", "message": "upstream failed"},
+            },
+        )
+
+    pipeline.runner = HttpAgentRunner(
+        pipeline, "http://agent.test", transport=httpx.MockTransport(handler), poll_seconds=0
+    )
+
+    with pytest.raises(AgentRunnerError) as raised:
+        await pipeline.run_agent(output_job(pipeline))
+    assert raised.value.code == "model_error"
+
+
+async def test_ask_bounds_remote_invalid_json_retries(pipeline):
+    from vikingbot.compile.pipeline import MAX_REMOTE_ASK_ATTEMPTS
+
+    class Decision(BaseModel):
+        ok: bool
+
+    calls = []
+
+    class Runner:
+        tracks_target_reads = False
+
+        async def run(self, job, *, on_plain_text=None):
+            calls.append(job)
+            return AgentReply("not json", {})
+
+    pipeline.runner = Runner()
+    with pytest.raises(ValueError, match="no validated decision"):
+        await pipeline.ask("page_plan", "Plan.", {}, Decision)
+    assert len(calls) == MAX_REMOTE_ASK_ATTEMPTS
+
+
+async def test_existing_targets_skips_dotfiles_and_binary_and_retries_rate_limit(pipeline):
+    from vikingbot.compile.pipeline_agent import existing_targets
+
+    from openviking_cli.exceptions import OpenVikingError
+
+    attempts = {"a.md": 0}
+    target = pipeline.target
+
+    async def download_bytes(uri):
+        if uri == f"{target}/a.md":
+            attempts["a.md"] += 1
+            if attempts["a.md"] == 1:
+                raise OpenVikingError("rate limited", code="TOO_MANY_REQUESTS")
+            return b"# A\n"
+        if uri == f"{target}/img.png":
+            return b"\x89PNG\r\n\x1a\n\xff"
+        raise AssertionError(f"unexpected download: {uri}")
+
+    pipeline.client.download_bytes = download_bytes
+    files = {}
+    revisions = await existing_targets(
+        pipeline,
+        {
+            "historical_files": [
+                f"{target}/.abstract.md",
+                f"{target}/sub/.hidden.md",
+                f"{target}/img.png",
+                f"{target}/a.md",
+            ]
+        },
+        files,
+    )
+    assert list(files.keys()) == ["target/a.md"]
+    assert list(revisions.keys()) == [f"{target}/a.md"]
+    assert attempts["a.md"] == 2

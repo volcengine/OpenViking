@@ -252,11 +252,9 @@ async def test_page_planning_assigns_documents_in_batches_of_the_configured_size
         calls.append(list(data["documents"]))
         return schema.model_validate(
             {
-                "pages": [
+                "clusters": [
                     {
-                        "path": f"p{len(calls)}.md",
-                        "title": "P",
-                        "type": "concept",
+                        "topic": f"Topic {len(calls)}",
                         "documents": list(data["documents"]),
                     }
                 ]
@@ -267,7 +265,7 @@ async def test_page_planning_assigns_documents_in_batches_of_the_configured_size
         f"d{n}": {"id": f"u{n}.md", "abstract": "a", "overview": "", "head": "h", "title": "T"}
         for n in range(5)
     }
-    plan = await plan_pages(ask, documents, batch_size=2)
+    plan = await plan_clusters(ask, documents, batch_size=2)
 
     assert [len(batch) for batch in calls] == [2, 2, 1]
-    assert sorted(page.path for page in plan.pages) == ["p1.md", "p2.md", "p3.md"]
+    assert sorted(c.topic for c in plan.clusters) == ["Topic 1", "Topic 2", "Topic 3"]

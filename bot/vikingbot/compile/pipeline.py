@@ -83,6 +83,8 @@ INLINE_REFERENCES_MAX_CHARS = 80_000
 _INLINEABLE_EXTENSIONS = (".md", ".yaml", ".yml", ".json")
 # Extra chances for an agent that ends its turn without any reply.
 EMPTY_REPLY_RETRIES = 1
+# Maximum separate runs an unchecked runner (such as HttpAgentRunner) may take to answer one ask().
+MAX_REMOTE_ASK_ATTEMPTS = 4
 
 
 class Pipeline:
@@ -375,6 +377,7 @@ class Pipeline:
         )
         spent = 0
         empty_replies = 0
+        remote_attempts = 0
         while spent < job.max_iterations:
             checked = False
             reply = await self.run_agent(job, on_plain_text=check_reply)
@@ -401,6 +404,9 @@ class Pipeline:
                         result = decision
                         break
             if result is not None or checked:
+                break
+            remote_attempts += 1
+            if remote_attempts >= min(job.max_iterations, MAX_REMOTE_ASK_ATTEMPTS):
                 break
             job.messages = self.loop.context.add_assistant_message(job.messages, reply.text, [])
             job.messages.append(
@@ -497,7 +503,9 @@ class Pipeline:
                 )
             else:
                 guidance += (
-                    f"Read existing target files under {self.target} before updating them.\n"
+                    "Existing target pages assigned to this step are provided under target/ in "
+                    f"your inputs. Read any other existing target files under {self.target} "
+                    "before updating them.\n"
                 )
         inlined_block = ""
         if self.inlined_references:

@@ -887,7 +887,7 @@ curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs" \
 }
 ```
 
-**Response fields**: Returns `202 Accepted` with `run_id` (`string`). A request the service cannot accept returns `4xx` without starting the run.
+**Response fields**: Returns `202 Accepted` with `run_id` (`string`) for asynchronous runs, or `200 OK` with a terminal status body (the same shape as `POST /agent/v1/runs/status`) when a run completes synchronously without polling. A request the service cannot accept returns `4xx` without starting the run.
 **SDK**: Runtime-to-agent-runtime protocol (HTTP only).
 
 ### Get Agent Run Status

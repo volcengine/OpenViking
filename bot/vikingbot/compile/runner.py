@@ -15,6 +15,7 @@ from vikingbot.compile.pipeline_agent import InvalidDraft, StoredPageTool, worke
 from vikingbot.compile.renderer import validate_relative_file_path
 
 REQUEST_TIMEOUT_SECONDS = 60.0
+CANCEL_TIMEOUT_SECONDS = 10.0
 # A remote run that never ends must not hold its worker slot for the rest of the compile.
 RUN_TIMEOUT_SECONDS = 1800.0
 _RUN_STATES = ("running", "completed", "failed", "cancelled")
@@ -144,31 +145,47 @@ class HttpAgentRunner:
                 written[relative] = (await sandbox.read_file_bytes(entry.path)).decode("utf-8")
         key = (job.stage, job.worker, job.attempt_id)
         self._sent[key] += 1
-        created = await self._post("/agent/v1/runs", self._request(job, written), key=key)
-        run_id = created.get("run_id")
-        if not isinstance(run_id, str) or not run_id:
-            raise AgentRunnerError("invalid_response", "The created run has no run_id")
-        deadline = time.monotonic() + self.timeout_seconds
-        try:
-            status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
-            while status["status"] == "running":
-                if time.monotonic() >= deadline:
-                    await self._cancel(run_id)
-                    raise AgentRunnerError(
-                        "timeout", "The agent runtime did not finish the run in time"
+        async with httpx.AsyncClient(transport=self._transport) as client:
+            created = await self._post(
+                "/agent/v1/runs", self._request(job, written), key=key, client=client
+            )
+            if "status" in created and created.get("status") != "running":
+                status = created
+            else:
+                run_id = created.get("run_id")
+                if not isinstance(run_id, str) or not run_id:
+                    raise AgentRunnerError("invalid_response", "The created run has no run_id")
+                deadline = time.monotonic() + self.timeout_seconds
+                try:
+                    status = await self._post(
+                        "/agent/v1/runs/status", {"run_id": run_id}, client=client
                     )
-                await asyncio.sleep(self.poll_seconds)
-                status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
-        except asyncio.CancelledError:
-            await self._cancel(run_id)
-            raise
+                    while status.get("status") == "running":
+                        if time.monotonic() >= deadline:
+                            await self._cancel(run_id, client=client)
+                            raise AgentRunnerError(
+                                "timeout", "The agent runtime did not finish the run in time"
+                            )
+                        await asyncio.sleep(self.poll_seconds)
+                        status = await self._post(
+                            "/agent/v1/runs/status", {"run_id": run_id}, client=client
+                        )
+                except asyncio.CancelledError:
+                    await self._cancel(run_id, client=client)
+                    raise
         state, text, files, usage, error = self._checked(status)
         if state != "completed":
             raise AgentRunnerError(error.get("code") or state, error.get("message", ""))
         if job.output is None:
             # An agent may deliver a text-only answer as a file instead of its reply.
             return AgentReply(text=text, usage=usage, files=files)
-        tool = StoredPageTool(None, sandbox, self.pipeline.target, sources=job.cite)
+        tool = StoredPageTool(
+            None,
+            sandbox,
+            self.pipeline.target,
+            sources=job.cite,
+            warnings=self.pipeline.warnings,
+        )
         for relative, content in files.items():
             try:
                 path = f"{job.output}/{validate_relative_file_path(relative)}"
@@ -211,7 +228,7 @@ class HttpAgentRunner:
                 headers[header] = str(connection[name])
         return headers
 
-    async def _post(self, path, body, *, key=None):
+    async def _post(self, path, body, *, key=None, client=None):
         """Post to the runtime, retrying a transport failure or a busy answer like a model request."""
         headers = self._headers()
         if key is not None:
@@ -220,11 +237,13 @@ class HttpAgentRunner:
                 for part in (self.pipeline.session_key.chat_id, *key, str(self._sent[key]))
             )
         retries = self.pipeline.limits.model_retries
-        async with httpx.AsyncClient(transport=self._transport) as client:
+        owns_client = client is None
+        active_client = client or httpx.AsyncClient(transport=self._transport)
+        try:
             for attempt in range(retries + 1):
                 failure = None
                 try:
-                    response = await client.post(
+                    response = await active_client.post(
                         self.base_url + path,
                         json=body,
                         headers=headers,
@@ -239,6 +258,9 @@ class HttpAgentRunner:
                 if attempt == retries:
                     raise AgentRunnerError("unavailable", failure)
                 await asyncio.sleep(min(0.5 * 2**attempt, 8.0))
+        finally:
+            if owns_client:
+                await active_client.aclose()
         if response.status_code >= 400:
             raise AgentRunnerError(
                 "rejected", f"HTTP {response.status_code}: {response.text[:200]}"
@@ -248,18 +270,22 @@ class HttpAgentRunner:
         except ValueError:
             raise AgentRunnerError("invalid_response", "The agent runtime did not return JSON")
 
-    async def _cancel(self, run_id):
+    async def _cancel(self, run_id, *, client=None):
         """Ask the runtime to stop a run this task no longer waits for."""
+        owns_client = client is None
+        active_client = client or httpx.AsyncClient(transport=self._transport)
         try:
-            async with httpx.AsyncClient(transport=self._transport) as client:
-                await client.post(
-                    self.base_url + "/agent/v1/runs/cancel",
-                    json={"run_id": run_id},
-                    headers=self._headers(),
-                    timeout=REQUEST_TIMEOUT_SECONDS,
-                )
+            await active_client.post(
+                self.base_url + "/agent/v1/runs/cancel",
+                json={"run_id": run_id},
+                headers=self._headers(),
+                timeout=CANCEL_TIMEOUT_SECONDS,
+            )
         except httpx.HTTPError:
             pass
+        finally:
+            if owns_client:
+                await active_client.aclose()
 
     @staticmethod
     def _checked(status):

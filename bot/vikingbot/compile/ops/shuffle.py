@@ -573,12 +573,16 @@ class Shuffle:
                 "select only supplied candidate IDs and history URIs."
             )
             assignment = {"documents": descriptions, "assignments": assigned}
+            read_hint = (
+                " Use read_file (with a document's workspace_path) only for unclear cases, "
+                "and read each draft at most once."
+                if getattr(r.runner, "file_tools", True)
+                else " Read the supplied draft files only for unclear cases."
+            )
             try:
                 response = await r.ask(
                     "route",
-                    instructions
-                    + " Use read_file (with a document's workspace_path) only for unclear cases, "
-                    "and read each draft at most once.",
+                    instructions + read_hint,
                     assignment,
                     RouteResponse,
                     validate,
