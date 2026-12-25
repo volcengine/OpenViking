@@ -93,6 +93,16 @@ The daemon registers `personal_agent` MCP only for its Pi session, with `direct`
 
 Pi's `bash` has no default timeout, so one command that never ends would hold the session. A Pi session that does the work itself (a worker, or the router of the legacy or inbox scheduler) gives a command without a `timeout` 300 seconds and lets none ask for more than 3600 (a `tool_call` handler in `pi-mcp-extension.mjs`); its policy tells the model to give longer builds, test runs and installs their own `timeout`. A workers router keeps its 30-second cap ([scheduler.md](scheduler.md)).
 
+## Network and proxies
+
+On a machine that reaches the internet only through a proxy (a corporate gateway, or v2rayN / Clash with the system proxy on), SuperAgent and the runtimes it starts use it too:
+
+- Export `HTTPS_PROXY` and `HTTP_PROXY` in the shell that runs `ovsa setup` and `ovsa start`, or set them as user or system environment variables on the machine. An `ALL_PROXY` naming an `http(s)://` proxy stands for both; a `socks5://` one is ignored, since Node's fetch has no socks proxy. The launcher forwards them to every app; an instance already running keeps the environment it was started with until the next `ovsa restart` or `ovsa start`.
+- On Windows no variable is needed when the proxy client switched on the system proxy: `ovsa` reads the same WinINET setting (the server, including a per-protocol one, and the `ProxyOverride` bypass list) and uses it as if those variables were exported. Variables that are set win over the registry.
+- SuperAgent adds `NODE_USE_ENV_PROXY=1` to the apps' environment, because Node's own `fetch` reads the proxy variables only with it (Node 22.21.0 and later, 24.0.0 and later; the release runs on Node 24). An explicit `NODE_USE_ENV_PROXY=0` keeps every request direct.
+- `NO_PROXY` gains `localhost`, `127.0.0.1` and `::1`: the daemon reaches OpenViking, the console and its own readiness endpoint on loopback, and that traffic must not go through the proxy.
+- These settings belong to the host, not to `config.json`: the manifest is copied between machines and never carries them. A `socks=` entry of a Windows system proxy is ignored, since Node's fetch takes HTTP and HTTPS proxies.
+
 ## Manual Feishu setup
 
 QR-based app creation or selection in `ovsa setup` performs the following automatically. Do these yourself when writing `config.json` or manually entering App ID / App Secret; setup lists missing items it can inspect.

@@ -8,6 +8,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findExecutable, executableInvocation, normalizeEnvironment, execFile, localSocketPath, isNamedPipe } from '../src/platform/index.mjs';
+import { parseRegistryValues, proxyVariablesFromRegistry, registrySystemProxy } from '../src/platform/system-proxy.mjs';
+
+const KEY = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+
+// What `reg query <key>` prints: the key line, then one row per value.
+function regOutput(values) {
+  return [
+    '',
+    KEY,
+    ...Object.entries(values).map(([name, value]) => `    ${name}    ${/^0x/.test(value) ? 'REG_DWORD' : 'REG_SZ'}    ${value}`),
+    '',
+  ].join('\r\n');
+}
 
 test('pipe identity is stable, case insensitive and scoped to the instance directory', () => {
   const one = windows.localSocketPath('C:\\Users\\Alice\\.ov-superagent\\primary', 'actions');
@@ -169,4 +182,51 @@ test('a release bin\\pm2.cmd runs that release\'s pm2 with that release\'s Node'
   // Without the entrypoint it is still refused rather than handed to cmd.exe.
   fs.rmSync(entry);
   assert.throws(() => windows.executableInvocation(shim, args), /Unsupported Windows command shim/);
+});
+
+
+test('reads the values out of one reg query block', () => {
+  assert.deepEqual(parseRegistryValues(regOutput({ ProxyEnable: '0x1', ProxyServer: '127.0.0.1:10809', ProxyOverride: '' })), {
+    ProxyEnable: '0x1',
+    ProxyServer: '127.0.0.1:10809',
+    ProxyOverride: '',
+  });
+  assert.deepEqual(parseRegistryValues('ERROR: The system was unable to find the specified registry key.'), {});
+});
+
+test('the system proxy yields the variables an operator would export', () => {
+  // One server for both protocols.
+  assert.deepEqual(
+    proxyVariablesFromRegistry({ ProxyEnable: '0x1', ProxyServer: '127.0.0.1:10809' }),
+    { HTTP_PROXY: 'http://127.0.0.1:10809', HTTPS_PROXY: 'http://127.0.0.1:10809' },
+  );
+  // One server per protocol, the way a client that splits http and https writes it.
+  assert.deepEqual(
+    proxyVariablesFromRegistry({ ProxyEnable: '0x1', ProxyServer: 'http=127.0.0.1:10809;https=127.0.0.1:10808' }),
+    { HTTP_PROXY: 'http://127.0.0.1:10809', HTTPS_PROXY: 'http://127.0.0.1:10808' },
+  );
+  // `<local>` is WinINET's loopback and intranet; the rest of ProxyOverride is
+  // the bypass list.
+  assert.equal(
+    proxyVariablesFromRegistry({ ProxyEnable: '0x1', ProxyServer: '127.0.0.1:10809', ProxyOverride: '<local>;*.corp.example' }).NO_PROXY,
+    'localhost,127.0.0.1,::1,*.corp.example',
+  );
+});
+
+test('a switched-off or empty system proxy yields nothing, and socks is not one Node can use', () => {
+  assert.deepEqual(proxyVariablesFromRegistry({ ProxyEnable: '0x0', ProxyServer: '127.0.0.1:10809' }), {});
+  assert.deepEqual(proxyVariablesFromRegistry({ ProxyEnable: '0x0' }), {});
+  assert.deepEqual(proxyVariablesFromRegistry({ ProxyEnable: '0x1', ProxyServer: '' }), {});
+  assert.deepEqual(proxyVariablesFromRegistry({ ProxyEnable: '0x1', ProxyServer: 'socks=127.0.0.1:10808' }), {});
+  assert.deepEqual(proxyVariablesFromRegistry({}), {});
+});
+
+test('a registry it cannot read is no proxy, and only Windows has one to read', () => {
+  assert.deepEqual(
+    registrySystemProxy({ run: () => regOutput({ ProxyEnable: '0x1', ProxyServer: '127.0.0.1:10809' }) }),
+    { HTTP_PROXY: 'http://127.0.0.1:10809', HTTPS_PROXY: 'http://127.0.0.1:10809' },
+  );
+  assert.deepEqual(registrySystemProxy({ run: () => { throw new Error('ERROR: access is denied'); } }), {});
+  // The other adapters have no system proxy; the operator's variables are it.
+  assert.deepEqual(posix.systemProxyEnv(), {});
 });

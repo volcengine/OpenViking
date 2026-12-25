@@ -27,6 +27,9 @@ export const SOUL_URI = 'viking://user/probe/SOUL.md';
 const ENV_ALLOW = [
   'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'TZ',
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'all_proxy',
+  // What makes Node's own fetch read those, as deployment-config.cjs sets for
+  // the daemon.
+  'NODE_USE_ENV_PROXY',
   // Where a harness keeps its login when that is not the default under HOME.
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
   'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'TRAE_HOME',

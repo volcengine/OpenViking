@@ -71,6 +71,9 @@ describe('module boundaries', () => {
       ARK_API_KEY: 'system-only-secret',
       OV_SUPERAGENT_VOLC_SESSION_ID: 'seed-session-ref',
       SESSION_ID: 'generic-session-ref',
+      // The proxy this host's shell exports, and its own bypass list.
+      HTTPS_PROXY: 'http://127.0.0.1:10809',
+      NO_PROXY: 'corp.example',
     };
     const original = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
     Object.assign(process.env, env);
@@ -123,12 +126,21 @@ describe('module boundaries', () => {
     assert.equal(alpha.env.OV_SUPERAGENT_LOG_LEVEL, 'debug');
     assert.equal(alpha.env.OV_SUPERAGENT_DRY_RUN, 'false');
     assert.equal(alpha.env.ARK_API_KEY, 'system-only-secret');
+    // A proxy exported where ovsa runs reaches every app, with the switch
+    // Node's fetch needs and loopback kept out of it.
+    assert.equal(alpha.env.HTTPS_PROXY, 'http://127.0.0.1:10809');
+    assert.equal(alpha.env.NO_PROXY, 'corp.example,localhost,127.0.0.1,::1');
+    assert.equal(alpha.env.NODE_USE_ENV_PROXY, '1');
+    assert.equal(manifestOnlyEcosystem.apps[0].env.HTTPS_PROXY, undefined);
+    assert.equal(manifestOnlyEcosystem.apps[0].env.NODE_USE_ENV_PROXY, undefined);
     assert.equal(beta.env.OV_SUPERAGENT_LARK_PROFILE, 'cli_beta');
     assert.equal(beta.env.OV_SUPERAGENT_MODEL, 'claude:sonnet');
     assert.equal(alpha.env.OV_SUPERAGENT_OV_SKILL_RECALL, 'false');
     assert.equal(beta.env.OV_SUPERAGENT_OV_SKILL_RECALL, 'true');
     assert.equal(beta.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
     if (capabilities.console) {
+      assert.equal(consoleApp.env.HTTPS_PROXY, 'http://127.0.0.1:10809');
+      assert.equal(consoleApp.env.NODE_USE_ENV_PROXY, '1');
       assert.match(consoleApp.script, /packages[\\/]console[\\/]src[\\/]main\.mjs$/);
       // POSIX names a socket file; Windows has none, so the same install
       // directory maps to one stable named pipe the CLI derives too.

@@ -324,7 +324,7 @@ On the same 47 samples, `chat` on Ark with that model scored an average F1 of 83
 
 Setup sets these under **Other settings → Judge backend** (判定后端): the api, then the model, the address and the variable holding the key, each filled in with the api's default to keep or change; it saves a new key to `secrets.env`. With no judge, setup does not offer `smart`, `listen_set` refuses it, and `smart` in `listen.json` is an error.
 
-Each call times out after 10 seconds and is not retried. A failed call (an error, a timeout, an answer that is not one) leaves the batch as context. After about 10 minutes of failures with no success between them, the owner is told once; a success starts the count again. The daemon calls the judge directly, without `HTTP_PROXY`/`HTTPS_PROXY`: a host that reaches the API only through a proxy cannot use it.
+Each call times out after 10 seconds and is not retried. A failed call (an error, a timeout, an answer that is not one) leaves the batch as context. After about 10 minutes of failures with no success between them, the owner is told once; a success starts the count again. The daemon calls the judge through the host's proxy when there is one: `HTTPS_PROXY`/`HTTP_PROXY` (or `ALL_PROXY`) exported where `ovsa` runs, or, on Windows, the system proxy the proxy client switched on. See [Network and proxies](installation-reference.md#network-and-proxies).
 
 ### `listen.json`
 

@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   DAEMON_ENV_FIELDS,
+  DAEMON_PROXY_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
   loadSecretsFile,
@@ -34,6 +35,10 @@ const PM2_CONTROL_ENV_KEYS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
   ...DAEMON_SHELL_ENV_FIELDS,
   ...DAEMON_SECRET_ENV_FIELDS,
+  // The proxy an operator's shell exports is a fact about the host pm2 is
+  // started on; without it here the ecosystem built from this environment
+  // (and so every app) started without a proxy at all.
+  ...DAEMON_PROXY_ENV_FIELDS,
 ]);
 
 export function cleanPm2ControlEnv(source = process.env) {
