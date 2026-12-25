@@ -1,48 +1,52 @@
 ---
-description: Use a view to choose which directories an agent can see. Share only what it needs, and add material from other users or teams.
+description: Use a view to choose which directories an agent can see. Expose only what it needs, or mount material from other users or teams.
 ---
 
 # Views
 
-A **view** controls which directories an agent can see. You pick the directories, and they form a separate `viking://` tree. An agent that uses the view can access only those directories. A view doesn't copy or move data, so the agent always reads the latest content of the source directories.
+A **view** controls which directories an agent can see. You pick the directories, and OpenViking arranges them into a virtual directory tree without moving any data. An agent that uses the view can access only those directories, and always reads their latest content.
 
 Use a view to:
 
 - Keep an agent focused on one project, with everything else out of sight.
-- Let an agent consult material from a colleague or another team without changing it.
+- Let an agent consult material from another user or account without changing it.
 - Make some of your own directories read-only, so an agent can't change them by mistake.
 
 ## Prerequisites
 
 - The CLI is connected as described in the [Quickstart](../getting-started/quickstart.md).
 - The server stores account data in SQLite: `storage.meta_store.provider` is `sqlite` in the [server configuration](../reference/config/server.md). Other backends don't support views yet.
+- The server uses the `api_key` or `trusted` [authentication mode](../operate/security/authentication.md). Other modes don't support views yet.
 
 ## Example: Gather Material for a Checkout Feature
 
-Alice is on the mobile team and uses a coding agent to build the checkout feature of an app. The agent should be able to edit the project docs, and to consult the backend team's payment API docs and the designs of her colleague Bob. She creates a view called `checkout-view`:
+Alice is on the mobile team and uses a coding agent to build the checkout feature of an app. The agent should be able to edit the project docs, and to consult the designs of her colleague Bob and the backend team's payment API docs. She creates a view called `alice-view`:
 
 ```
 viking://
 └── resources/
     ├── checkout-app/       ← her team's project docs, read and write
     ├── payment-api/        ← API docs of the backend team (account backend-team), read-only
-    └── checkout-design/    ← designs from her colleague Bob (user bob), read-only
+    └── checkout-design/    ← designs from her colleague Bob (user bob, in the same account as Alice), read-only
 ```
 
 ### 1. Write the Definition
 
-List the directories in `checkout-view.json`. `From` is the source directory, and `To` is its path in the view:
+List the directories to mount in `alice-view.json`. `From` is the source directory, and `To` is its path in the view:
 
 ```json
 {
-  "Name": "checkout-view",
+  "Name": "alice-view",
   "Description": "Build the app checkout feature",
   "Mounts": [
     {
-      "From": "viking://resources/checkout-app"
+      "From": "viking://resources/checkout-app",
+      "To": "viking://resources/checkout-app",
+      "Access": "rw"
     },
     {
       "From": "viking://resources/payment-api",
+      "To": "viking://resources/payment-api",
       "Account": "backend-team"
     },
     {
@@ -58,42 +62,44 @@ List the directories in `checkout-view.json`. `From` is the source directory, an
 | `Name` | Yes | View name. Use letters, digits, `_`, `.` and `-` |
 | `Description` | No | What the view is for |
 | `Mounts[].From` | Yes | Source directory |
-| `Mounts[].To` | No | Path in the view. Defaults to `From` |
+| `Mounts[].To` | Yes | Path in the view. Can be the same as `From` |
 | `Mounts[].Account` | No | Account that owns the source directory. Defaults to your account |
 | `Mounts[].Access` | No | `ro` for read-only, `rw` for read and write. Your own directories keep their existing permissions by default. Other people's directories are always read-only |
 
 ### 2. Create the View
 
-Adding someone else's directory requires their authorization. A user in your account provides their own API key. For another account, an administrator of that account provides theirs. Suppose Alice has stored the two keys in the environment variables `BACKEND_ADMIN_KEY` and `BOB_KEY`:
+Mounting someone else's directory requires their authorization. A user in your account provides their own API key. For another account, an administrator of that account provides theirs. Suppose Alice has stored the two keys in the environment variables `BACKEND_ADMIN_KEY` and `BOB_KEY`:
 
 ```bash
-ov view create -f checkout-view.json \
-  --source-key env:BACKEND_ADMIN_KEY \
-  --source-key env:BOB_KEY
+ov view create -f alice-view.json \
+  --source-key-env BACKEND_ADMIN_KEY \
+  --source-key-env BOB_KEY
 ```
 
 The keys are used only to verify authorization when you create the view, and are not stored. The view keeps working if their owners later rotate the keys.
+
+> If a definition is invalid, the error shows where. For example, `Mounts[1].To: ...` refers to the `To` field of the second directory.
 
 ### 3. Use the View
 
 Add `--view` to a command. Paths then refer to the view's directory tree:
 
 ```bash
-ov --view checkout-view ls viking://resources
-ov --view checkout-view find "how to issue a refund" -u viking://
-ov --view checkout-view write viking://resources/checkout-app/refund-plan.md \
+ov --view alice-view ls viking://resources
+ov --view alice-view find "how to issue a refund" -u viking://
+ov --view alice-view write viking://resources/checkout-app/refund-plan.md \
   --mode create --content "Refund flow plan"
 ```
 
 `ls` lists only the three directories above, and `find` searches only those three. The new file is written to `viking://resources/checkout-app` in Alice's team. Accessing any other path, or writing to a read-only directory, returns `403 PERMISSION_DENIED`.
 
-To select a view in other clients:
+You can also select a view in these ways:
 
 | Client | How to select the view |
 | --- | --- |
-| CLI default view | Set `"view": "checkout-view"` in [`ovcli.conf`](../reference/config/client.md). You can still use `--view` to pick another view for one command |
-| HTTP and MCP | Add the header `X-OpenViking-View: checkout-view` |
-| Python SDK | `client.with_options(view="checkout-view")` |
+| CLI default view | Set `"view": "alice-view"` in [`ovcli.conf`](../reference/config/client.md). You can still use `--view` to pick another view for one command |
+| HTTP and MCP | Add the header `X-OpenViking-View: alice-view` |
+| Python SDK | `client.with_options(view="alice-view")` |
 
 ### 4. Update or Delete the View
 
@@ -101,8 +107,8 @@ Edit the definition file and run `ov view create` again to replace the whole vie
 
 ```bash
 ov view list
-ov view get checkout-view
-ov view delete checkout-view
+ov view get alice-view
+ov view delete alice-view
 ```
 
 Deleting a view doesn't delete any data in the source directories.
@@ -111,57 +117,56 @@ Deleting a view doesn't delete any data in the source directories.
 
 **Your own directories**
 
-- You can add any directory. Without `To`, it keeps its original path.
-- A directory in `resources` can move to another path under `resources`. All others must keep their original path.
-- `viking://` can't stand for every directory. List the top-level directories you need, such as `viking://user` and `viking://resources`.
+- You can mount any directory. It keeps its original path when `To` is the same as `From`.
+- A directory in `resources` can move to another path under `resources`. Directories outside `resources` must keep their original path, with the same `From` and `To`.
+- Set both `From` and `To` to `viking://` to mount all your top-level directories.
 
 **Other people's directories**
 
-- You can add `viking://user/<user_id>` of another user in your account, `viking://resources` of another account, or any subdirectory of these.
+- You can mount `viking://user/<user_id>` of another user in your account, `viking://resources` of another account, or any subdirectory of these.
 - They must go under `viking://resources/` or your own `viking://user/<user_id>/resources/`, and can't reuse the name of an existing directory.
 - Access returns `403` once the owner revokes permission, the user is deleted, or the administrator who authorized it is no longer an administrator.
 - For a directory from another account, both accounts must use compatible embedding models.
 
-If a definition is invalid, the error shows where. For example, `Mounts[1].To: ...` refers to the `To` field of the second directory.
+> A directory that moved, or that belongs to someone else, has an empty summary. The subdirectories and files inside it aren't affected.
 
 ## What Works in a View
 
-Whether a feature works depends on whether the view includes the directories it needs:
+Whether a native OpenViking feature works in a view depends on whether the view includes the directories it needs:
 
 | Feature | The view must include |
 | --- | --- |
 | Browse, read and search | The directories you access |
 | Write and edit files | The directories you change, not read-only |
 | Other file operations, such as creating directories, copying, moving, deleting, importing and snapshots | Your own directories at their original paths. Those that change can't be read-only |
-| Sessions and memory extraction | Your whole personal space `viking://user/<user_id>`, not read-only |
-| Compile | Every top-level directory, not read-only |
+| Sessions and memory extraction | Your personal space `viking://user/<user_id>`, not read-only |
+| Compile | Every top-level directory. Running and saving need them not read-only |
 
-Other features, such as skills and rules, follow the same principle. If a directory is missing, the request returns `403` and the error names it.
-
-Without a target directory, `find` and `search` cover only the part of their default scope that is in the view. To search everything in the view, specify `viking://`.
-
-### Keep Every Feature and Add Someone Else's Directory
-
-If you don't want to restrict the agent and only want to add more material, list every top-level directory:
+- Other features, such as skills and rules, follow the same principle. If a directory is missing, the request returns `403` and the error names it.
+- Without a target directory, `find` and `search` cover only the part of their default scope that is in the view.
+- If you don't want to restrict the agent and only want to add someone else's material, declare the view like this:
 
 ```json
 {
   "Name": "full-access-view",
   "Mounts": [
-    { "From": "viking://user" },
-    { "From": "viking://agent" },
-    { "From": "viking://resources" },
-    { "From": "viking://system" },
-    { "From": "viking://buckets" },
-    { "From": "viking://resources/payment-api", "Account": "backend-team" }
+    {
+      "From": "viking://",
+      "To": "viking://"
+    },
+    {
+      "From": "viking://resources/payment-api",
+      "To": "viking://resources/payment-api",
+      "Account": "backend-team"
+    }
   ]
 }
 ```
 
 ### Limitations
 
-- Endpoints that act on a whole account or server don't support views, including account administration, account backup and restore, and VikingBot. Use them with no view selected.
-- Searches in a view can't filter by tag.
+- Endpoints that can act on a whole account or server don't support views yet, including account administration, account backup and restore, and VikingBot. Use them with no view selected.
+- Searches in a view can't filter by tag yet.
 - Compile works only on your own directories. It doesn't read other people's directories in the view.
 
 ## Related Documentation

@@ -6,9 +6,9 @@ description: HTTP API reference for creating, listing, getting and deleting pers
 
 Manage the current user's views. Each view has a name, an optional description and a list of mounts.
 
-- **Storage backend**: Account storage must use SQLite. With other backends, managing or selecting a view returns `400 INVALID_ARGUMENT`.
+- **Storage backend**: Account storage must use SQLite. The authentication mode must be `api_key` or `trusted`. Otherwise, managing or selecting a view returns `400 INVALID_ARGUMENT`.
 - **Availability**: Users can manage and use only the views they create.
-- **View selection**: Send `X-OpenViking-View: checkout-view` with requests to read, write or search. An invalid name returns `400 INVALID_ARGUMENT`, and an unknown view returns `404 NOT_FOUND`. View management requests do not need this header.
+- **View selection**: Send `X-OpenViking-View: alice-view` with requests to read, write or search. An invalid name returns `400 INVALID_ARGUMENT`, and an unknown view returns `404 NOT_FOUND`. View management requests do not need this header.
 - **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). See [Views](../../features/views.md) for examples, directory rules and supported features, and the [CLI Reference](../cli/ov.md#ov-view) for commands.
 
 ## View Management
@@ -27,8 +27,8 @@ Create a view or replace a view with the same name. The server validates all mou
 | `view.Name` | Body | string | Yes | - | View name matching `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` |
 | `view.Description` | Body | string | No | `null` | Description. Accepts an explicit `null` |
 | `view.Mounts` | Body | array | Yes | - | List of mounts. `[]` creates an empty view |
-| `view.Mounts[].From` | Body | string | Yes | - | Source directory URI |
-| `view.Mounts[].To` | Body | string | No | Same as `From` | Directory URI in the view. Another user's directory must go under your own `resources` |
+| `view.Mounts[].From` | Body | string | Yes | - | Source directory URI. `viking://` means all your top-level directories and requires `To` to be `viking://` too |
+| `view.Mounts[].To` | Body | string | Yes | - | Directory URI in the view. Same as `From` to keep the original path. Another user's directory must go under your own `resources` |
 | `view.Mounts[].Account` | Body | string | No | Current account | Account containing the source directory |
 | `view.Mounts[].Access` | Body | string | No | `"inherit"`; `"ro"` for another user's directory | Access limit. `"inherit"` follows source permissions, `"ro"` allows reads only and `"rw"` requires write access at creation. Another user's directory can only be `"ro"` |
 | `source_keys` | Body | array | No | `[]` | API keys, one per source user. Checked at creation only, never stored or returned |
@@ -43,8 +43,8 @@ curl -X POST http://localhost:1933/api/v1/views \
   -H "Content-Type: application/json" \
   -d '{
     "view": {
-      "Name": "checkout-view",
-      "Mounts": [{"From": "viking://resources/checkout-app"}]
+      "Name": "alice-view",
+      "Mounts": [{"From": "viking://resources/checkout-app", "To": "viking://resources/checkout-app"}]
     }
   }'
 ```
@@ -55,7 +55,7 @@ curl -X POST http://localhost:1933/api/v1/views \
 {
   "status": "ok",
   "result": {
-    "Name": "checkout-view",
+    "Name": "alice-view",
     "Description": null,
     "Mounts": [
       {
@@ -102,7 +102,7 @@ curl -X GET http://localhost:1933/api/v1/views \
 ```json
 {
   "status": "ok",
-  "result": ["checkout-view"]
+  "result": ["alice-view"]
 }
 ```
 
@@ -124,7 +124,7 @@ Get the current user's view definition by name.
 **Request**
 
 ```bash
-curl -X GET http://localhost:1933/api/v1/views/checkout-view \
+curl -X GET http://localhost:1933/api/v1/views/alice-view \
   -H "X-API-Key: <api-key>"
 ```
 
@@ -134,7 +134,7 @@ curl -X GET http://localhost:1933/api/v1/views/checkout-view \
 {
   "status": "ok",
   "result": {
-    "Name": "checkout-view",
+    "Name": "alice-view",
     "Description": null,
     "Mounts": [
       {
@@ -166,7 +166,7 @@ Delete the current user's view definition. Source directories and files remain i
 **Request**
 
 ```bash
-curl -X DELETE http://localhost:1933/api/v1/views/checkout-view \
+curl -X DELETE http://localhost:1933/api/v1/views/alice-view \
   -H "X-API-Key: <api-key>"
 ```
 
@@ -175,7 +175,7 @@ curl -X DELETE http://localhost:1933/api/v1/views/checkout-view \
 ```json
 {
   "status": "ok",
-  "result": "checkout-view"
+  "result": "alice-view"
 }
 ```
 
