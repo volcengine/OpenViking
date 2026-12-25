@@ -524,6 +524,50 @@ class TestAddResourceArgs:
         queued_auth = resource_service._enqueue_add_resource_job.await_args.kwargs["task_auth"]
         assert queued_auth["access_token"] == "u-new"
 
+    @pytest.mark.asyncio
+    async def test_feishu_watch_resolves_display_name_for_unnamed_target(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        resource_service: ResourceService,
+        request_context: RequestContext,
+    ):
+        disable_task_tracker(monkeypatch)
+
+        async def preflight(_self, _source, *, feishu_access_token=None, **kwargs):
+            return FeishuSourcePreflight(
+                doc_type="folder",
+                token="folder_token",
+                source_name="Handbook",
+                source_format="directory",
+            )
+
+        monkeypatch.setattr(
+            "openviking.parse.accessors.feishu_accessor.FeishuAccessor.preflight_source",
+            preflight,
+        )
+        resource_service._resource_processor.process_resource = AsyncMock(
+            return_value={
+                "root_uri": "viking://resources/Handbook",
+                "_post_process": {"root_uri": "viking://resources/Handbook"},
+                "_resource_lock": None,
+            }
+        )
+
+        await resource_service.add_resource(
+            path="https://example.feishu.cn/drive/folder/folder_token",
+            ctx=request_context,
+            parent="viking://resources",
+            watch_interval=30,
+        )
+
+        process_call = resource_service._resource_processor.process_resource.await_args
+        assert process_call.kwargs["source_name"] == "Handbook"
+        task = await get_task_by_uri(
+            resource_service, "viking://resources/Handbook", request_context
+        )
+        assert task is not None
+        assert task.to_uri == "viking://resources/Handbook"
+
     def test_feishu_watch_refresh_restores_access_token_without_refresh_token(
         self,
         resource_service: ResourceService,
