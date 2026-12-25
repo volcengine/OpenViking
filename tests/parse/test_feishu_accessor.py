@@ -120,8 +120,8 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
         assert default_title == "@ou0"
         assert "@ou1" in default_markdown
         request.assert_not_called()
-        markdown, title = accessor._parse_docx("doc", None, resolve_mentions=True)
-        accessor._parse_docx("doc", None, resolve_mentions=True)
+        markdown, title = accessor._parse_docx("doc", None, resolve_mention_labels=True)
+        accessor._parse_docx("doc", None, resolve_mention_labels=True)
 
     assert title == "@张三（ou0@corp.example）"
     assert markdown.startswith(f"# {title}\n\n{title}")
@@ -156,7 +156,7 @@ def test_docx_mentions_failures_preserve_ids_and_import(monkeypatch, failure):
     resource = SimpleNamespace(cleanup=MagicMock())
 
     with feishu_token_scope(provider), feishu_execution_scope():
-        markdown, _ = accessor._parse_docx("doc", "user-token", resolve_mentions=True)
+        markdown, _ = accessor._parse_docx("doc", "user-token", resolve_mention_labels=True)
         assert check_feishu_auth(resource) is resource
 
     assert markdown == "@ou0"
@@ -1187,14 +1187,14 @@ def test_access_wiki_without_recursive_keeps_single_document_behavior(monkeypatc
 
     resource = asyncio.run(
         accessor.access(
-            "https://example.feishu.cn/wiki/wiki_token", feishu_resolve_mentions=True
+            "https://example.feishu.cn/wiki/wiki_token", feishu_mention_labels=True
         )
     )
     try:
         assert resource.path.is_file()
         assert resource.path.read_text(encoding="utf-8") == "# single"
         assert resource.meta["original_filename"] == "Single Wiki"
-        assert seen["resolve_mentions"] is True
+        assert seen["resolve_mention_labels"] is True
         recursive_root.assert_not_called()
     finally:
         resource.cleanup()
@@ -1537,7 +1537,7 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
         accessor._fetch_document(
             "https://example.feishu.cn/docx/doc_token",
             feishu_access_token="u-test",
-            resolve_mentions=True,
+            resolve_mention_labels=True,
         )
     )
     sheets = asyncio.run(accessor._fetch_document("https://example.feishu.cn/sheets/sht_token"))
@@ -1574,7 +1574,7 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
     assert legacy_doc.markdown_content == "# Legacy Doc\n\ndoc body"
     assert wiki.title == "Wiki Base"
     assert handlers["_parse_docx"].call_args.args == ("doc_token", "u-test")
-    assert handlers["_parse_docx"].call_args.kwargs["resolve_mentions"] is True
+    assert handlers["_parse_docx"].call_args.kwargs["resolve_mention_labels"] is True
     assert handlers["_parse_sheets"].call_args.args == ("sht_token", None)
     assert handlers["_parse_sheets"].call_args.kwargs["media_download_extras"] is (
         sheets.media_download_extras
