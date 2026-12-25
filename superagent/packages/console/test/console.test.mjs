@@ -241,6 +241,23 @@ test('mailbox health and recent mail use connector instance IDs without creating
   })) });
 });
 
+test('Weixin only uses an explicit nickname for display', async () => {
+  for (const nickname of [undefined, '   ', '  Example  ']) {
+    await withConsole(async ({ get, manifest }) => {
+      const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      config.agents[0].connectors = ['lark', 'weixin'];
+      fs.writeFileSync(manifest, JSON.stringify(config));
+      const { body } = await get('/api/instances/alpha/channels');
+      const weixin = body.connectors.find((item) => item.id === 'weixin');
+      assert.equal(weixin.nickname, nickname?.trim() || undefined);
+      assert.equal(weixin.account, 'bot-id');
+      assert.equal((await get('/brand/weixin.svg')).status, 200);
+    }, { onHealth: (_, response) => response.end(JSON.stringify({
+      status: 'ok', connectors: { weixin: { running: true, account: 'bot-id', nickname } },
+    })) });
+  }
+});
+
 test('idle compaction invalidates the overview and conversation estimates until the next sample', async () => {
   await withConsole(async ({ get, dataDir }) => {
     const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));

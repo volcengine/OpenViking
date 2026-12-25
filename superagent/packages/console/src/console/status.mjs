@@ -134,6 +134,9 @@ function connectorStates(agent, health) {
     return {
       id,
       primary: id === agent.channel,
+      // Weixin account IDs and profile IDs are not display names.
+      ...(id === 'weixin' && typeof state?.nickname === 'string' && state.nickname.trim()
+        ? { nickname: clip(state.nickname.trim(), 120) } : {}),
       account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,

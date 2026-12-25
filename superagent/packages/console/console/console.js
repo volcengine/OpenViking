@@ -2709,16 +2709,18 @@ async function renderChannelList(seq) {
   }
 }
 
-// Each mailbox has its own label and icon. Chat channels show the platform
+// Mailboxes and Weixin use their channel icons. Other channels show the platform
 // bot (Lark) or the instance name, with the channel as a badge.
 function channelCardHead(item, displayName, lark) {
   const bot = lark?.bot ?? null;
-  const mailbox = channelType(item.id) === 'email';
+  const weixin = item.id === 'weixin';
+  const useChannelIcon = weixin || channelType(item.id) === 'email';
   const label = channelLabel(item.id);
-  const name = mailbox ? label : bot?.name || displayName || label;
-  const named = mailbox || bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
+  const title = weixin && item.nickname ? `${label} · ${item.nickname}` : label;
+  const name = useChannelIcon ? title : bot?.name || displayName || label;
+  const named = useChannelIcon || bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
   const initial = name.slice(0, 1);
-  const avatar = mailbox ? channelLogo(item.id, 'md')
+  const avatar = useChannelIcon ? channelLogo(item.id, 'md')
     : h('span', { class: 'bot-avatar' },
       bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial),
       h('span', { class: 'bot-badge', title: label }, channelLogo(item.id, 'xs')));
@@ -2729,8 +2731,8 @@ function channelCardHead(item, displayName, lark) {
       h('div', { class: 'channel-card-title' },
         h('b', { title: named || name }, name),
         item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
-      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, mailbox ? role : `${label} · ${role}`),
-      item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
+      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, useChannelIcon ? role : `${label} · ${role}`),
+      !weixin && item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
     stateChip(item),
   ];
 }
