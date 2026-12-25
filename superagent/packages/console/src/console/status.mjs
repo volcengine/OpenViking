@@ -126,14 +126,27 @@ function routerState(health) {
 function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
   return agent.connectors.map((id) => {
-    const state = live[id];
+    let state = live[id];
+    let error = state?.lastError;
+    if (id === 'email') {
+      // Health is keyed by mailbox instance. Keep the first failing mailbox's
+      // error visible even when another mailbox is connected.
+      const mailboxes = Object.entries(live)
+        .filter(([instance, snapshot]) => instance.startsWith('email-') && snapshot)
+        .map(([, snapshot]) => snapshot);
+      if (mailboxes.length) {
+        state = mailboxes.find((snapshot) => snapshot.running) ?? mailboxes[0];
+        const failed = mailboxes.find((snapshot) => !snapshot.running && (snapshot.error || snapshot.lastError));
+        error = failed?.error || failed?.lastError;
+      }
+    }
     return {
       id,
       primary: id === agent.channel,
       account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
-      error: state?.lastError ? clip(state.lastError, 200) : null,
+      error: error ? clip(error, 200) : null,
     };
   });
 }

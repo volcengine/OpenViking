@@ -26,7 +26,8 @@ function seedDatabase(file) {
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, event_id TEXT, content TEXT NOT NULL, source TEXT NOT NULL,
       message_type TEXT, sender_type TEXT, sender_id TEXT, message_id TEXT, mentions_json TEXT NOT NULL DEFAULT '[]',
-      kind TEXT, chat_id TEXT, chat_type TEXT, thread_id TEXT, create_time_ms INTEGER, received_at_ms INTEGER);
+      kind TEXT, chat_id TEXT, chat_type TEXT, thread_id TEXT, create_time_ms INTEGER, received_at_ms INTEGER,
+      subject_type TEXT, subject_id TEXT);
     CREATE TABLE decisions (connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL, scope_key TEXT NOT NULL,
       outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL, covered_by TEXT, PRIMARY KEY (connector_instance, event_id));
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -143,10 +144,11 @@ function seedDatabase(file) {
   db.close();
 }
 
-const HEALTHY = (request, response) => {
+const HEALTHY = (request, response, extraConnectors = {}) => {
   response.writeHead(200, { 'content-type': 'application/json' });
   response.end(JSON.stringify({ status: 'degraded', activeTurns: 1, uptimeSeconds: 90,
-    connectors: { lark: { state: 'running', running: true, account: 'ou_alpha_bot' }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
+    connectors: { lark: { state: 'running', running: true, account: 'ou_alpha_bot' },
+      weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 }, ...extraConnectors } }));
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
@@ -395,8 +397,50 @@ test('report handling, outbox receipts, and input rounds use their own records',
   });
 });
 
-test('console lists every chat of a channel and shows one chat\'s messages', async () => {
-  await withConsole(async ({ get, dataDir, before }) => {
+test('console lists channel activity and shows one chat\'s messages', async () => {
+  const mailHealth = {
+    'email-secondary': { state: 'stopped', running: false, account: 'secondary@example.test' },
+    'email-primary': { state: 'running', running: true, account: 'primary@example.test' },
+  };
+  await withConsole(async ({ get, dataDir, manifest, root }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.agents[0].connectors.push('email');
+    config.agents[0].emailAccounts = Object.keys(mailHealth).map((id) => ({ id, config: path.join(root, id + '.json') }));
+    fs.writeFileSync(manifest, JSON.stringify(config));
+
+    const file = path.join(dataDir, 'superagent.sqlite3');
+    const db = new DatabaseSync(file);
+    const event = db.prepare(`INSERT INTO connector_events
+      (event_id, content, source, kind, chat_id, chat_type, subject_type, subject_id, create_time_ms, received_at_ms)
+      VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)`);
+    event.run('e-wx', 'weixin', 'message.created', 'wx-chat', 'p2p', null, null, NOW - 20_000, null);
+    event.run('e-mail', 'email', 'email.received', null, null, 'thread', 'thread-a', NOW - 10_000, null);
+    event.run('e-list', 'email', 'email.list', null, null, 'thread', 'thread-a', null, NOW - 1_000);
+    event.run('e-old', 'email', 'email.received', null, null, 'thread', 'thread-b', NOW - 8 * 86_400_000, NOW);
+    db.close();
+    const before = fs.statSync(file).mtimeMs;
+
+    const readEmailChannel = async () => {
+      const { status, body } = await get('/api/instances/alpha/channels');
+      assert.equal(status, 200);
+      return body.connectors.find(({ id }) => id === 'email');
+    };
+    assert.deepEqual(await readEmailChannel(), {
+      id: 'email', primary: false, state: 'connected', account: 'primary@example.test', retryAt: null, error: null,
+    });
+    const retryAt = new Date(NOW + 5_000).toISOString();
+    mailHealth['email-secondary'] = { state: 'restarting', running: false, account: 'secondary@example.test', retryAt, error: 'Retrying secondary' };
+    assert.equal((await readEmailChannel()).error, 'Retrying secondary');
+    mailHealth['email-primary'] = { state: 'restarting', running: false, error: 'Retrying primary' };
+    assert.deepEqual(await readEmailChannel(), {
+      id: 'email', primary: false, state: 'restarting', account: 'secondary@example.test', retryAt, error: 'Retrying secondary',
+    });
+    delete mailHealth['email-secondary'];
+    delete mailHealth['email-primary'];
+    assert.deepEqual(await readEmailChannel(), {
+      id: 'email', primary: false, state: 'unknown', account: null, retryAt: null, error: null,
+    });
+
     const list = await get('/api/instances/alpha/chats');
     assert.equal(list.status, 200);
     const group = list.body.chats.find((chat) => chat.id === 'oc_1');
@@ -407,6 +451,9 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
     assert.equal(group.preview, '发错了');
     assert.equal(group.previewFromBot, true);
     assert.deepEqual(list.body.sources.lark, { groups: 1, direct: 0, documents: 0, week: 5, lastAt: NOW - 30_000 });
+    assert.deepEqual(list.body.sources.weixin, { groups: 0, direct: 1, documents: 0, week: 1, lastAt: NOW - 20_000 });
+    assert.deepEqual(list.body.sources.email, { groups: 0, direct: 2, documents: 0, week: 2, lastAt: NOW - 1_000 });
+    assert.ok(list.body.chats.every(({ source }) => source !== 'email'));
 
     const chat = await get('/api/instances/alpha/chats/oc_1');
     assert.equal(chat.status, 200);
@@ -430,7 +477,7 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
     assert.equal((await get('/api/instances/alpha/chats/..%2Fetc')).status, 404);
     assert.equal((await get('/api/instances/alpha/chats/oc_1?before=x')).status, 400);
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
-  });
+  }, { onHealth: (request, response) => HEALTHY(request, response, mailHealth) });
 });
 
 test('console reads the activity trace, a page at a time, live after an id, and one message\'s turn', async () => {
