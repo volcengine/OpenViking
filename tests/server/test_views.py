@@ -43,7 +43,9 @@ from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.vectordb_adapters.base import CollectionAdapter
 from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.retrieval_config import RetrievalConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
+from openviking_cli.utils.uri import VikingURI
 from tests.utils.ovpack import build_ovpack_bytes
 
 pytestmark = pytest.mark.asyncio
@@ -53,11 +55,16 @@ HOME = "viking://user/assistant/resources/personal"
 DOCS = "viking://resources/docs"
 SHARED = "viking://resources/shared"
 FILE = "/notes.md"
+
+
+def at(uri, **fields):
+    """Mount a directory at its original path."""
+    return {"From": uri, "To": uri, **fields}
+
+
 SKILLS = {"op": "must", "field": "context_type", "conds": ["skill"]}
-OWN = {"From": "viking://user"}
-ROOTS = [
-    {"From": "viking://" + name} for name in ("user", "agent", "resources", "system", "buckets")
-]
+OWN = at("viking://user")
+ROOTS = [at("viking://" + name) for name in ("user", "agent", "resources", "system", "buckets")]
 EXTERNAL = [
     {"From": f"viking://user/{u}/resources/published", "To": SHARED + "/" + u, "Access": "ro"}
     for u in ("work", "shop")
@@ -148,7 +155,7 @@ async def mixed(users, service):
 async def test_definition_replacement_is_atomic_and_private(mixed, caplog):
     api, create = mixed
     old = await api("GET", "/views/desk", view=False)
-    assert old["Mounts"][0] == dict(OWN, To="viking://user", Access="inherit", Account="team")
+    assert old["Mounts"][0] == dict(OWN, Access="inherit", Account="team")
     assert await api("GET", "/views", user="shop", view=False) == []
     error = await api("GET", "/fs/ls", params={"uri": "viking://"}, user="work", status=404)
     assert error["message"] == "View not found: desk"
@@ -159,10 +166,10 @@ async def test_definition_replacement_is_atomic_and_private(mixed, caplog):
     response = await api.client.get(BASE + "/fs/ls", params={"uri": "viking://"}, headers=repeated)
     assert response.json()["result"] == await api("GET", "/fs/ls", params={"uri": "viking://"})
     for invalid in [
-        [{"From": HOME + FILE}],
-        [{"From": HOME, "unsupported": True}],
-        [OWN, {"From": HOME}],
-        [{"From": HOME}, OWN],
+        [at(HOME + FILE)],
+        [at(HOME, unsupported=True)],
+        [OWN, at(HOME)],
+        [at(HOME), OWN],
     ]:
         await create(invalid, status=400)
     await create([EXTERNAL[0]], status=403)
@@ -182,15 +189,20 @@ async def test_mount_rules_name_the_mount_and_field(mixed):
     api, create = mixed
     api.keys["remote"] = await api.manager.create_account("external", "owner")
     sources = ["work", "remote"]
-    work = {"From": EXTERNAL[0]["From"]}
-    remote = {"From": "viking://resources", "Account": "external"}
+    work = at(EXTERNAL[0]["From"])
+    remote = at("viking://resources", Account="external")
     mine = "viking://user/assistant/resources/"
     for mount, field, status in [
         ({"To": DOCS}, "From", 400),
-        ({"From": ""}, "From", 400),
-        ({"From": None}, "From", 400),
-        ({"From": HOME, "Access": None}, "Access", 400),
-        ({"From": "viking://"}, "From", 400),
+        (at(""), "From", 400),
+        (at(None), "From", 400),
+        ({"From": HOME}, "To", 400),
+        ({"From": HOME, "To": None}, "To", 400),
+        (at(HOME, Access=None), "Access", 400),
+        ({"From": "viking://", "To": DOCS}, "To", 400),
+        ({"From": HOME, "To": "viking://"}, "To", 400),
+        (at("viking://", Account="external"), "Account", 400),
+        (at("viking://"), "To", 400),
         ({"From": HOME, "To": "viking://docs"}, "To", 400),
         ({"From": "viking://user/assistant/memories", "To": DOCS}, "To", 400),
         ({"From": HOME, "To": "viking://user/work/resources/x"}, "To", 400),
@@ -204,12 +216,12 @@ async def test_mount_rules_name_the_mount_and_field(mixed):
     ]:
         error = await create([OWN, mount], sources, status=status)
         assert error["message"].startswith(f"Mounts[1].{field}: "), error
-    # To and Account set to null mean the same as leaving them out.
-    assert await create([dict(OWN, To=None, Account=None)]) == await create([OWN])
+    # Account set to null means the same as leaving it out.
+    assert await create([dict(OWN, Account=None)]) == await create([OWN])
 
     # The source account decides who owns a directory, even when both paths look alike.
     await api("POST", "/fs/mkdir", "remote", view=False, json={"uri": "viking://resources/sdk"})
-    same = {"From": "viking://resources/sdk", "Account": "external"}
+    same = at("viking://resources/sdk", Account="external")
     saved = await create([OWN, same, dict(work, To=mine + "work")], sources)
     assert [m["Access"] for m in saved["Mounts"]] == ["inherit", "ro", "ro"]
     assert saved["Mounts"][1]["To"] == "viking://resources/sdk"
@@ -248,7 +260,7 @@ async def test_a_request_never_reaches_a_recreated_owner(users, monkeypatch):
         monkeypatch.setattr("openviking.server.auth.capture_owner", capture_owner)
         await remove_user(api, "assistant")
         api.keys["next"] = await api.manager.register_user("team", "assistant")
-        body = {"view": {"Name": "desk", "Mounts": [{"From": DOCS}]}, "source_keys": []}
+        body = {"view": {"Name": "desk", "Mounts": [at(DOCS)]}, "source_keys": []}
         await api("POST", "/views", "next", view=False, json=body)
 
     await write(api, DOCS + FILE, "docs")
@@ -291,6 +303,54 @@ async def test_read_and_write_use_only_visible_paths(mixed):
     assert await api("GET", "/content/read", view=False, params={"uri": HOME + FILE}) == "updated"
 
 
+async def test_root_mount_equals_every_top_level_directory(users, service, monkeypatch):
+    api, create = users
+    root = "viking://"
+    await write(api, HOME + FILE, "one")
+    await write(api, EXTERNAL[0]["From"] + FILE, "published", "work")
+    await service.resources.wait_processed()
+    await create([])
+    stored = api.state.view_store
+
+    async def table():
+        stored.close()  # A restart loads the stored definition.
+        owner = (await api.manager.view_sources([("team", "assistant")]))["team", "assistant"][2]
+        return stored.select((owner, "desk"), "team", "assistant")
+
+    for extra in ([], [EXTERNAL[0]]):
+        for access in ("inherit", "ro"):
+            results = []
+            for mounts in ([at(root, Access=access)], [dict(r, Access=access) for r in ROOTS]):
+                saved = await create([*mounts, *extra], ["work"] if extra else ())
+                assert await api("GET", "/views/desk", view=False) == saved
+                assert saved["Mounts"][0]["From"] == mounts[0]["From"]
+                loaded = await table()
+                shown = await api("GET", "/fs/tree", params={"uri": root, "level_limit": 9})
+                results.append((loaded.mounts, loaded.children, shown))
+            assert dict(results[0][0]) == dict(results[1][0])
+            assert results[0][1:] == results[1][1:]
+    # Every directory is checked for rw, and errors count the entries of the definition.
+    for extra, message in (
+        (
+            [at("viking://resources")],
+            "Mounts[1].To: viking://resources is already used by Mounts[0]",
+        ),
+        ([OWN, at("viking://agent")], "Mounts[1].To: viking://user is already used by Mounts[0]"),
+    ):
+        assert (await create([at(root), *extra], status=400))["message"] == message
+    listed = await create([dict(r, Access="rw") for r in ROOTS], status=403)
+    error = await create([at(root, Access="rw")], status=403)
+    assert (
+        error["message"].startswith("Mounts[0].Access: ") and listed["details"]["field"] == "Access"
+    )
+    # A stored view gains the top-level directories that are added later.
+    await create([at(root), EXTERNAL[0]], ["work"])
+    monkeypatch.setattr(VikingURI, "PUBLIC_SCOPES", VikingURI.PUBLIC_SCOPES | {"library"})
+    assert root + "library" in (await table()).mounts
+    await create([at(root)])
+    assert RequestView(await table(), None).whole
+
+
 async def test_native_operations_distinguish_aliases_from_invalid_paths(mixed):
     api, create = mixed
     await create([OWN, {"From": HOME, "To": DOCS, "Access": "rw"}, EXTERNAL[0]], ["work"])
@@ -317,7 +377,7 @@ async def test_native_operations_distinguish_aliases_from_invalid_paths(mixed):
 
 async def test_scoped_mutations(mixed):
     api, create = mixed
-    await create([{"From": HOME}])
+    await create([at(HOME)])
     dest = HOME + "/archive"
     await api("POST", "/fs/mkdir", json={"uri": dest})
     await api("POST", "/fs/mv", json={"from_uri": HOME + FILE, "to_uri": dest + FILE})
@@ -421,18 +481,18 @@ async def test_interfaces_need_only_the_directories_they_use(users):
     ]
     for method, path, kwargs, needed, read_only in cases:
         for missing in needed:
-            others = [{"From": uri} for uri in needed if uri != missing]
+            others = [at(uri) for uri in needed if uri != missing]
             await create(others)
             error = await api(method, path, status=403, **kwargs)
             assert missing in error["message"], (path, error)
             if not read_only:
-                await create([*others, {"From": missing, "Access": "ro"}])
+                await create([*others, at(missing, Access="ro")])
                 await api(method, path, status=403, **kwargs)
         access = {"Access": "ro"} if read_only else {}
-        await create([{"From": uri, **access} for uri in needed])
+        await create([at(uri, **access) for uri in needed])
         await api(method, path, **kwargs)
     # Only a snapshot without a path covers every top-level directory.
-    await create([{"From": project}])
+    await create([at(project)])
     error = await api("GET", "/snapshot/log", status=403)
     assert "viking://agent" in error["message"]
     ro_roots = [dict(root, Access="ro") for root in ROOTS]
@@ -497,7 +557,7 @@ async def nested(mixed, service):
     await service.resources.wait_processed()
     mounts = [
         *ROOTS,
-        {"From": top + "sdk", "Account": "external"},
+        at(top + "sdk", Account="external"),
         dict(EXTERNAL[0], To=top + "vendor/work"),
     ]
     await create(mounts, ["work", "remote"])
@@ -566,7 +626,7 @@ async def test_grep_and_glob_accept_several_directories(nested, service):
         return result
 
     # The owner's directories give exactly the native result, whole or not, read-only or not.
-    parts = [{"From": top + "alpha", "Access": "ro"}, {"From": top + "zeta"}]
+    parts = [at(top + "alpha", Access="ro"), at(top + "zeta")]
     for view in (mounts, parts):
         await create(view, ["work", "remote"] if view is mounts else ())
         for name, body in requests:
@@ -598,7 +658,7 @@ async def test_grep_and_glob_accept_several_directories(nested, service):
         assert cut == {"matches": files[:limit], "count": min(limit, 5)}
 
     # One directory outside the view rejects the request, wherever it is named.
-    await create([{"From": top + "alpha"}])
+    await create([at(top + "alpha")])
     for uris in ([top + "alpha", top + "zeta"], [top + "zeta", top + "alpha"]):
         for name, body in requests:
             await api("POST", "/search/" + name, status=403, json={**body, "uri": uris})
@@ -724,7 +784,7 @@ async def test_nested_mount_hides_what_appears_later(nested, service, monkeypatc
     # A single-file export reads the owner's directory, including what the view hides.
     for readonly in (False, True):
         if readonly:
-            await create([{"From": top, "Access": "ro"}])
+            await create([at(top, Access="ro")])
         body = {"uri": top.rstrip("/"), "wait": True}
         response = await api.client.post(
             BASE + "/pack/export", json=body, headers={"X-API-Key": api.keys["assistant"], **SELECT}
@@ -900,12 +960,12 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
     work = SHARED + "/work"
     # Skills under viking://agent are in the skill category of recall, not in the default range.
     for mounts, roots, silent in (
-        ([{"From": docs}], (docs,), {"find skills"}),
-        ([{"From": docs}, EXTERNAL[0]], (docs, work), {"find skills"}),
+        ([at(docs)], (docs,), {"find skills"}),
+        ([at(docs), EXTERNAL[0]], (docs, work), {"find skills"}),
         ([{"From": docs, "To": SHARED + "/moved"}], (SHARED + "/moved",), {"find skills"}),
-        ([{"From": memories}], (memories,), {"find skills"}),
-        ([{"From": agent_skill}], (agent_skill,), set(searches) - {"coding", "quotas"}),
-        ([{"From": "viking://system"}], (), set(searches)),
+        ([at(memories)], (memories,), {"find skills"}),
+        ([at(agent_skill)], (agent_skill,), set(searches) - {"coding", "quotas"}),
+        ([at("viking://system")], (), set(searches)),
         ([], (), set(searches)),
     ):
         await create(mounts, ["work"] if EXTERNAL[0] in mounts else ())
@@ -938,7 +998,7 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
     await service.viking_fs.write_file(SYSTEM_CONTEXT_QUOTAS_URI, config, ctx=root)
     invalidate_retrieval_quota_config(service.viking_fs)
     body = {"query": "ViewToken", **context}
-    for mounts, root in (([{"From": docs}], docs), ([{"From": memories}], memories), ([], "")):
+    for mounts, root in (([at(docs)], docs), ([at(memories)], memories), ([], "")):
         await create(mounts)
         data = await api("POST", "/search/search", json=body)
         assert set(data["stats"]["searched"]) == set(profile), data["stats"]
@@ -948,10 +1008,10 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
 
     async with mcp_tools(api) as tool:
         for mounts, shown in (
-            ([{"From": docs}], []),
+            ([at(docs)], []),
             ([subscribed], []),
-            ([{"From": own_skill}], ["mine"]),
-            ([{"From": agent_skill + "/team"}, {"From": docs}], ["team"]),
+            ([at(own_skill)], ["mine"]),
+            ([at(agent_skill + "/team"), at(docs)], ["team"]),
             (ROOTS, ["mine", "team"]),
         ):
             await create(mounts, ["work"] if subscribed in mounts else ())
@@ -961,7 +1021,7 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
                     text
                 )
                 assert "exp-docs" not in text
-        for mounts in ([], [{"From": docs}]):
+        for mounts in ([], [at(docs)]):
             await create(mounts)
             for name, options, error in (
                 ("find", {"query": ""}, native_errors[0]),
@@ -979,7 +1039,7 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
             ("search", image),
         ):
             assert (await api("POST", "/search/" + path, json=body))["total"] == 0
-        await create([{"From": docs}])
+        await create([at(docs)])
         await tool(
             "find",
             query="ViewToken",
@@ -1057,6 +1117,7 @@ async def test_view_search_matches_native_rewrite_rerank_and_provenance(
     planner = SimpleNamespace(get_completion_async=complete)
     resolver = service.viking_fs._vlm_resolver
     monkeypatch.setattr(resolver, "get_query_planner", AsyncMock(return_value=planner))
+    monkeypatch.setattr(service.viking_fs, "retrieval_config", RetrievalConfig(enable_intent=True))
     config = SimpleNamespace(is_available=lambda: True, threshold=0.0, max_input_tokens=0)
     monkeypatch.setattr(service.viking_fs, "rerank_config", config)
     monkeypatch.setattr(RerankClient, "from_config", staticmethod(lambda _: Rerank()))
@@ -1112,8 +1173,8 @@ async def test_recall_includes_subscriptions(mixed, service, monkeypatch):
     await service.resources.wait_processed()
     note = SHARED + "/work-memories/preferences/tea.md"
     remember = {"From": "viking://user/work/memories", "To": SHARED + "/work-memories"}
-    shared = {"From": "viking://resources", "Access": "ro"}
-    skills = {"From": "viking://agent/skills", "Access": "ro"}
+    shared = at("viking://resources", Access="ro")
+    skills = at("viking://agent/skills", Access="ro")
     await create([OWN, shared, skills, *EXTERNAL, remember], ["work", "shop"])
 
     async def entries(**options):
@@ -1148,7 +1209,7 @@ async def test_recall_includes_subscriptions(mixed, service, monkeypatch):
         return await get(session_id, ctx, **kwargs)
 
     monkeypatch.setattr(service.sessions, "get", record)
-    for personal, expected in ((OWN, [None]), (dict(OWN, Access="ro"), []), ({"From": HOME}, [])):
+    for personal, expected in ((OWN, [None]), (dict(OWN, Access="ro"), []), (at(HOME), [])):
         await create([personal, shared, skills])
         assert HOME + FILE in await entries(session_id="s1", dedup_turns=1)
         assert opened == expected
@@ -1197,7 +1258,7 @@ async def test_mcp_mutations_check_the_literal_path_before_variables(users):
     api, create = users
     project = "viking://resources/project"
     await write(api, project + FILE, "original")
-    await create([{"From": project}])
+    await create([at(project)])
     async with mcp_tools(api) as tool:
         for uri, code in [
             ("viking://nosuchroot/a/{calendar:invalid}", "INVALID_URI"),
@@ -1291,7 +1352,7 @@ async def test_directory_task_access_follows_replaced_view(users):
     await api("GET", path, status=403)
     await api("POST", path + "/cancel", status=403)
     assert (await api("GET", path, view=False))["status"] == "running"
-    await create([{"From": "viking://user/assistant/sessions"}])
+    await create([at("viking://user/assistant/sessions")])
     assert (await api("GET", path))["status"] == "running"
     await api("POST", path + "/cancel")
     assert (await api("GET", path))["status"] in ("cancelling", "cancelled")
@@ -1334,15 +1395,15 @@ async def test_signed_uploads_keep_the_target_chosen_when_signing(users, service
         for folder, name in media.items():
             inside = top + "/" + folder
             for mounts in (
-                [{"From": top}, dict(EXTERNAL[0], To=inside)],
-                [{"From": top}, {"From": project, "To": inside}],
+                [at(top), dict(EXTERNAL[0], To=inside)],
+                [at(top), {"From": project, "To": inside}],
             ):
                 await create(mounts, ["work"])
                 await tool("add_resource", path="./" + name, error_code="PERMISSION_DENIED")
                 for other in media.values():
                     if other != name:
                         assert "?token=" in await tool("add_resource", path="./" + other)
-        await create([{"From": top}])
+        await create([at(top)])
         for name in media.values():
             url = link(await tool("add_resource", path="./" + name))
             assert upload_token_store.peek(url.rpartition("=")[2]).parent.startswith(top + "/")
@@ -1362,7 +1423,7 @@ async def test_signed_uploads_keep_the_target_chosen_when_signing(users, service
             assert native.rpartition("/")[2].startswith(signed.rpartition("/")[2])
 
         # A saved default and an explicit target are fixed the same way, and need no other mount.
-        await create([{"From": project}])
+        await create([at(project)])
         await default(project)
         links = [link(await tool("add_resource", path="./a.md"))]
         links.append(link(await tool("add_resource", path="./b.md", to=project + "/b")))
@@ -1373,7 +1434,7 @@ async def test_signed_uploads_keep_the_target_chosen_when_signing(users, service
         await api("DELETE", settings, view=False)
 
         skill = b"---\nname: tidy\ndescription: tidy files\n---\n# Tidy\n"
-        mine = {"From": "viking://user/assistant/skills"}
+        mine = at("viking://user/assistant/skills")
         await create([mine])
         url = link(await tool("add_skill", path="./SKILL.md"))
         token = upload_token_store.peek(url.rpartition("=")[2])
@@ -1393,7 +1454,7 @@ async def test_signed_uploads_keep_the_target_chosen_when_signing(users, service
             held.append((copy_context(), enqueue(name, *args, **kwargs)))
 
         no_split = {"path": "./whole.md", "parent": project, "args": {"parse_mode": "no_split"}}
-        await create([{"From": project}])
+        await create([at(project)])
 
         async def pending(fails):
             held.clear()
@@ -1429,16 +1490,16 @@ async def test_signed_uploads_keep_the_target_chosen_when_signing(users, service
         assert path[7:] not in {t["task_id"] for t in await api("GET", "/tasks")}
         await create(ROOTS)
         assert (await api("GET", path))["status"] == "failed"
-        await create([{"From": project}])
+        await create([at(project)])
 
         # Signing rejects a target that is read-only, subscribed, moved or missing.
-        sdk = {"From": top + "/sdk", "Account": "external"}
+        sdk = at(top + "/sdk", Account="external")
         for mounts, to in (
-            ([{"From": project, "Access": "ro"}], project),
+            ([at(project, Access="ro")], project),
             ([sdk], top + "/sdk"),
             ([{"From": project, "To": top + "/moved"}], top + "/moved"),
             ([], project),
-            ([{"From": project}], ""),
+            ([at(project)], ""),
         ):
             await create(mounts, ["remote"] if sdk in mounts else ())
             options = {"parent": to} if to else {}
@@ -1478,7 +1539,7 @@ async def test_shared_upload_needs_only_the_import_target(users, service, monkey
     temp_id = await upload(api, b"# Paper\n\nUploadToken")
     day = temp_id.removeprefix("shared_")[:8]
     bucket = f"viking://buckets/temp/assistant/{day[:4]}/{day[4:6]}/{day[6:]}"
-    await create([{"From": HOME}])
+    await create([at(HOME)])
     query = {"params": {"task_type": "add_resource"}, "view": False}
     before = await api("GET", "/tasks", **query)
     for body, status in [
@@ -1509,7 +1570,7 @@ async def test_pack_import_task_follows_its_destination(users):
     api, create = users
     project = "viking://resources/project"
     await write(api, project + FILE, "existing")
-    await create([{"From": project}])
+    await create([at(project)])
     temp_id = await upload(api, build_ovpack_bytes("pack"), "pack.ovpack")
     body = {"temp_file_id": temp_id, "parent": project, "wait": False}
     path = "/tasks/" + (await api("POST", "/pack/import", json=body))["task_id"]
@@ -1523,7 +1584,7 @@ async def test_pack_import_task_follows_its_destination(users):
     # The upload is not the target. Neither is that of a restore, which writes the whole account.
     owner = {"account_id": "team", "user_id": "assistant"}
     restore = await get_task_tracker().create("pack_restore", lease, **owner)
-    await create([{"From": "viking://buckets"}])
+    await create([at("viking://buckets")])
     assert await api("GET", "/tasks", **query) == []
     for uri in (path, "/tasks/" + restore.task_id):
         await api("GET", uri, status=403)
@@ -1555,9 +1616,9 @@ async def test_tasks_need_their_target_in_place(users):
     everything = {task.task_id for task in (*tasks, skill, unknown)}
     listed = {task.task_id for task in tasks}
     for mounts, expected in (
-        ([{"From": project, "To": "viking://resources/moved"}, {"From": other}], set()),
-        ([{"From": project, "Access": "ro"}], listed),
-        ([{"From": skills}], {skill.task_id}),
+        ([{"From": project, "To": "viking://resources/moved"}, at(other)], set()),
+        ([at(project, Access="ro")], listed),
+        ([at(skills)], {skill.task_id}),
         (ROOTS, everything),
     ):
         await create(mounts)
@@ -1565,9 +1626,9 @@ async def test_tasks_need_their_target_in_place(users):
         for task_id in everything:
             await api("GET", "/tasks/" + task_id, status=200 if task_id in expected else 403)
     path = f"/tasks/{tasks[0].task_id}/cancel"
-    await create([{"From": other}])
+    await create([at(other)])
     await api("POST", path, status=403)
-    await create([{"From": project, "Access": "ro"}])
+    await create([at(project, Access="ro")])
     await api("POST", path)
     stolen = await tracker.create("add_resource", project, account_id="team", user_id="work")
     assert stolen.task_id not in {task["task_id"] for task in await api("GET", "/tasks")}
@@ -1585,10 +1646,10 @@ async def test_watches_need_their_target_in_place(users, service):
     )
     path, body = "/watches/" + watch.task_id, {"json": {"reason": "changed"}}
     for mounts, read, write_ in (
-        ([{"From": project}], 200, 200),
-        ([{"From": project, "Access": "ro"}], 200, 403),
-        ([{"From": other}], 403, 403),
-        ([{"From": project, "To": "viking://resources/moved"}, {"From": other}], 403, 403),
+        ([at(project)], 200, 200),
+        ([at(project, Access="ro")], 200, 403),
+        ([at(other)], 403, 403),
+        ([{"From": project, "To": "viking://resources/moved"}, at(other)], 403, 403),
     ):
         await create(mounts)
         for page in ({}, {"limit": 1}):
@@ -1616,7 +1677,7 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
         scanned = {u for u in seen if not any(u.startswith(o + "/") for o in seen)}
         assert scanned == set(directory_task_roots(ctx, scope))
 
-    temp = {"From": "viking://buckets/temp"}
+    temp = at("viking://buckets/temp")
     for mounts, allowed in [
         ([], ()),
         ([OWN], ("events", "sessions")),
@@ -1643,7 +1704,7 @@ async def test_task_pages_skip_hidden_tasks(users, user):
         path = f"/admin/accounts/{account}/users"
         await api("POST", path, "root", view=False, json={"user_id": name})
         api.state.auth_plugin = DevAuthPlugin()
-    roots = [{"From": "viking://resources"}]
+    roots = [at("viking://resources")]
     body = {"view": {"Name": "desk", "Mounts": roots}}
     await api("POST", "/views", user, view=False, json=body)
     tracker = get_task_tracker()
@@ -1686,7 +1747,7 @@ async def test_search_skips_mounted_buckets(mixed):
     api, create = mixed
     temp_id = await upload(api, b"ViewToken temporary", view=False)
     assert temp_id
-    await create([{"From": HOME}, {"From": "viking://buckets/temp"}])
+    await create([at(HOME), at("viking://buckets/temp")])
     query = {"query": "ViewToken", "level": [2], "score_threshold": -1}
     for method in ("find", "search"):
         for target in ("viking://", "viking://user"):

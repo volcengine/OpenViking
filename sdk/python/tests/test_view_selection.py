@@ -97,7 +97,7 @@ def test_bad_view(view, requests):
 async def test_source_key_errors_only_expose_known_messages(
     sdk_transport, status, code, message, visible
 ):
-    view = {"Name": "E", "Mounts": [{"From": "viking://user/work"}]}
+    view = {"Name": "E", "Mounts": [{"From": "viking://user/work", "To": "viking://resources/work"}]}
 
     def reply(request):
         assert json.loads(request.content) == {"view": view, "source_keys": ["secret"]}

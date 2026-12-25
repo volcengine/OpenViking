@@ -15,6 +15,7 @@ from openviking.service.view.model import (
     MountTable,
     RequestView,
     ViewDefinition,
+    expand,
     may_be_missing,
     mount_errors,
     normalize_mount,
@@ -163,7 +164,8 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
     table = MountTable.load(result, list(grantors.values()), *owner)
     model = None
     checked = set()
-    for index, (spec, mount) in enumerate(zip(mounts, table.mounts.values(), strict=True)):
+    places = [(i, spec) for i, spec in enumerate(mounts) for _ in expand(spec.source)]
+    for (index, spec), mount in zip(places, table.mounts.values(), strict=True):
         if not mount.in_place:
             with mount_errors(index, "To"):
                 await _check_name(service.viking_fs, mount.target, native)

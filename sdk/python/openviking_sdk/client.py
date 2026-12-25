@@ -1356,7 +1356,10 @@ class AsyncHTTPClient:
     async def create_view(
         self, view: Dict[str, Any], source_keys: Optional[List[str]] = None
     ) -> Dict[str, Any]:
-        """Publish a personal view. Supply source credentials separately from the definition."""
+        """Publish a personal view. Every mount needs ``From`` and ``To``.
+
+        Supply source credentials separately from the definition.
+        """
         if isinstance(source_keys, (str, bytes)):
             raise ValueError("Supply source keys as a sequence, not a string")
         keys = list(source_keys or [])

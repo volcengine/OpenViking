@@ -42,7 +42,7 @@ def view_name(name: str) -> str:
 class MountSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     source: str = Field(alias="From", min_length=1)
-    target: str | None = Field(None, alias="To", min_length=1)
+    target: str = Field(alias="To", min_length=1)
     account: str | None = Field(None, alias="Account", min_length=1)
     access: Literal["inherit", "ro", "rw"] = Field("inherit", alias="Access")
 
@@ -70,6 +70,8 @@ def mount_errors(index: int, field: str = ""):
 
 
 def _mount_uri(uri: str, ctx: RequestContext) -> str:
+    if path_key(uri) == ROOT:
+        return ROOT
     scope = uri.removeprefix(ROOT).partition("/")[0]
     if uri.startswith(ROOT) and scope and scope not in VikingURI.PUBLIC_SCOPES | {"~"}:
         roots = ", ".join(sorted(VikingURI.PUBLIC_SCOPES))
@@ -81,8 +83,6 @@ def _mount_uri(uri: str, ctx: RequestContext) -> str:
     except ValueError as exc:
         raise InvalidURIError(uri, str(exc)) from None
     parts = uri_parts(resolved)
-    if not parts:
-        raise InvalidArgumentError("List each top-level directory instead of viking://")
     if any(is_storage_internal_name(part) for part in parts):
         raise InvalidURIError(uri, "Reserved name")
     return resolved
@@ -96,9 +96,14 @@ def source_user(spec: MountSpec, account: str, user: str) -> tuple[str, str | No
     if spec.account not in (None, account):
         return spec.account, None
     parts = uri_parts(spec.source)
-    if parts[0] == "user" and len(parts) > 1 and parts[1] != user:
+    if parts[:1] == ["user"] and len(parts) > 1 and parts[1] != user:
         return account, parts[1]
     return None
+
+
+def expand(source: str) -> list[str]:
+    """The directories a mount stands for: viking:// means every top-level directory."""
+    return [ROOT + s for s in sorted(VikingURI.PUBLIC_SCOPES)] if source == ROOT else [source]
 
 
 def normalize_mount(spec: MountSpec, ctx: RequestContext, index: int) -> MountSpec:
@@ -106,10 +111,18 @@ def normalize_mount(spec: MountSpec, ctx: RequestContext, index: int) -> MountSp
     with mount_errors(index, "From"):
         source = _mount_uri(spec.source, ctx)
     with mount_errors(index, "To"):
-        target = _mount_uri(spec.target, ctx) if spec.target else source
+        target = _mount_uri(spec.target, ctx)
     account = spec.account or ctx.account_id
     explicit = "access" in spec.model_fields_set
     spec = MountSpec(From=source, To=target, Account=account, Access=spec.access)
+    if ROOT in (source, target):
+        if source != target:
+            with mount_errors(index, "To"):
+                raise InvalidArgumentError(f"Mount {ROOT} only at {ROOT}")
+        if account != ctx.account_id:
+            with mount_errors(index, "Account"):
+                raise InvalidArgumentError(f"Only your own {ROOT} can be mounted")
+        return spec
     subscribed = source_user(spec, ctx.account_id, ctx.user.user_id)
     personal = f"{canonical_user_root(ctx)}/resources/"
     in_resources = target.startswith((f"{ROOT}resources/", personal))
@@ -134,8 +147,8 @@ def normalize_mount(spec: MountSpec, ctx: RequestContext, index: int) -> MountSp
     ):
         with mount_errors(index, "To"):
             raise InvalidArgumentError(
-                f"Omit To to keep {source} at its original path. Only resource directories "
-                f"can move, and only to viking://resources/ or {personal}"
+                f"Set To to {source} to keep the directory at its original path. Only resource "
+                f"directories can move, and only to viking://resources/ or {personal}"
             )
     return spec
 
@@ -222,18 +235,19 @@ class MountTable:
     children: Mapping[str, tuple[str, ...]]
 
     @classmethod
-    def compile(cls, name: str, mounts: list[Mount]):
+    def compile(cls, name: str, mounts: list[tuple[int, Mount]]):
+        """Build the table. Each mount carries its place in the definition for errors."""
         table: dict[str, Mount] = {}
         indexes = {}
         children: dict[str, dict[str, None]] = {ROOT: {}}
-        for index, mount in enumerate(mounts):
+        for index, mount in mounts:
             if mount.target in table:
                 with mount_errors(index, "To"):
                     raise InvalidArgumentError(
                         f"{mount.target} is already used by Mounts[{indexes[mount.target]}]"
                     )
             table[mount.target], indexes[mount.target] = mount, index
-        for index, mount in enumerate(mounts):
+        for index, mount in mounts:
             path = mount.target
             while path != ROOT:
                 child, path = path, path.rpartition("/")[0]
@@ -261,11 +275,12 @@ class MountTable:
             admin = item["account"] != account
             grants[item["account"], None if admin else item["user"]] = Grant(**item, admin=admin)
         mounts = []
-        for mount in definition["Mounts"]:
+        for index, mount in enumerate(definition["Mounts"]):
             spec = MountSpec.model_construct(source=mount["From"], account=mount["Account"])
             owner = source_user(spec, account, user)
             grant = grants[owner] if owner else None
-            mounts.append(Mount(mount["From"], mount["To"], mount["Access"], grant))
+            for source, target in zip(expand(mount["From"]), expand(mount["To"]), strict=True):
+                mounts.append((index, Mount(source, target, mount["Access"], grant)))
         return cls.compile(definition["Name"], mounts)
 
     def lookup(self, uri: str) -> Mount | None:
@@ -363,8 +378,7 @@ class RequestView:
         paths = []
         for uri in uris:
             # The whole workspace needs every top-level directory.
-            whole = path_key(uri) == ROOT
-            paths += [ROOT + s for s in sorted(VikingURI.PUBLIC_SCOPES)] if whole else [uri]
+            paths += expand(ROOT if path_key(uri) == ROOT else uri)
         missing = {path: gap for path in paths if (gap := self._gap(path, write=write))}
         if not missing:
             return
