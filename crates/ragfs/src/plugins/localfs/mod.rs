@@ -1399,7 +1399,7 @@ impl FileSystem for LocalFileSystem {
 
         Self::run_blocking_fs(move || {
             // Get file metadata
-            let metadata = if refresh {
+            let metadata = if refresh && !cfg!(windows) {
                 // Inspect the read-only handle; it closes automatically on drop.
                 fs::File::open(&local_path).and_then(|file| file.metadata())
             } else {
@@ -1770,6 +1770,30 @@ mod tests {
             std::os::unix::fs::symlink("target/file", dir.path().join("file-link")).unwrap();
             fs.remove("/file-link").await.unwrap();
             assert_eq!(fs::read(dir.path().join("target/file")).unwrap(), b"keep");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_stat_refresh_supports_directories_and_files() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+
+        let (dir, fs) = localfs();
+        for refresh in [false, true] {
+            write_file(dir.path(), "directory/file", "content");
+            let ctx = Arc::new(FsContextInner::new("tenant").with_refresh(refresh));
+            FS_CTX
+                .scope(ctx, async {
+                    assert!(fs.stat("/directory").await.unwrap().is_dir);
+                    let file = fs.stat("/directory/file").await.unwrap();
+                    assert!(!file.is_dir);
+                    assert_eq!(file.size, 7);
+                    std::fs::remove_file(dir.path().join("directory/file")).unwrap();
+                    assert!(matches!(
+                        fs.stat("/directory/file").await,
+                        Err(Error::NotFound(_))
+                    ));
+                })
+                .await;
         }
     }
 
