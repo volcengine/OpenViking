@@ -320,7 +320,11 @@ export function mergeConnectionProfiles(
   const fingerprints = new Set<string>()
   const add = (profile: ConnectionProfile) => {
     const fingerprint = connectionProfileFingerprint(profile.connection)
-    if (ids.has(profile.id) || fingerprints.has(fingerprint)) return
+    // Rotated keys can leave distinct saved profiles with the same empty key.
+    // Keep both IDs so the stored pass cannot reintroduce a pre-deletion key.
+    const keepById = !profile.connection.apiKey && storedById.has(profile.id)
+    if (ids.has(profile.id) || (!keepById && fingerprints.has(fingerprint)))
+      return
     profiles.push(profile)
     ids.add(profile.id)
     fingerprints.add(fingerprint)

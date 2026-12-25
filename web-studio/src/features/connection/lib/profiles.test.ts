@@ -407,3 +407,30 @@ it('persists removal even when only the remembered workbench identity matched', 
   )
   expect(JSON.parse(merged).profiles[0].workbenchIdentity).toBeUndefined()
 })
+
+it('keeps both profile IDs after removing rotated keys and reloading twice', () => {
+  const profiles = ['first', 'second'].map((id) => ({
+    id,
+    name: id,
+    connection: normalizeProfileConnection({
+      ...fallback,
+      userId: 'bob',
+      apiKey: id,
+    }),
+  }))
+  const original = { activeId: 'second', profiles }
+  const next = forgetUser(original, fallback, 'default', 'bob')
+  const stored = mergeConnectionProfiles(
+    JSON.stringify(original),
+    JSON.stringify(next),
+    changedProfileIds(original, next),
+  )
+  for (const raw of [stored, mergeConnectionProfiles(stored, stored, [])]) {
+    localStorage.setItem('ov_console_connection_profiles', raw)
+    const reloaded = readConnectionProfiles(fallback)
+    expect(reloaded).toEqual(next)
+    expect(
+      savedDataIdentities(reloaded.profiles, fallback).map((i) => i.userId),
+    ).toEqual(['alice'])
+  }
+})
