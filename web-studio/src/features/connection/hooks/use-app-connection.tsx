@@ -828,7 +828,7 @@ export function AppConnectionProvider({
             'data',
             signal,
             serverMode,
-          ).catch((error: unknown) => {
+          ).catch(async (error: unknown) => {
             assertCurrentConnection()
             if (
               serverMode === 'api_key' &&
@@ -836,13 +836,15 @@ export function AppConnectionProvider({
               requested.apiKey !== connection.apiKey &&
               normalizeOvClientError(error).statusCode === 401
             ) {
-              const next = forgetRejectedKey(
+              await forgetRejectedKey(
                 profilesRef.current!,
                 requested,
                 storage,
+                (next) => {
+                  profilesRef.current = next
+                  setProfileState(next)
+                },
               )
-              profilesRef.current = next
-              setProfileState(next)
             }
             throw error
           })

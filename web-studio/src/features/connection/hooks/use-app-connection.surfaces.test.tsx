@@ -277,6 +277,27 @@ it('does not overwrite a replacement saved while the rejected key was in use', a
   expect(readProfiles().profiles[1].connection.apiKey).toBe(spare.apiKey)
 })
 
+it.each([false, true])(
+  'waits for cleanup and preserves the switch error (flush fails: %s)',
+  async (fail) => {
+    await openProfiles([profile])
+    const order: unknown[] = []
+    vi.mocked(storage.flushCredentialStorage).mockImplementationOnce(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        order.push('flushed')
+        if (fail) throw new Error('quota')
+      },
+    )
+    mocks.reject.mockRejectedValueOnce(unauthorized)
+    await act(async () => {
+      await api.switchIdentity(rejected).catch((error) => order.push(error))
+    })
+    expect(order).toEqual(['flushed', unauthorized])
+    expect(api.profiles[1].connection.apiKey).toBe('')
+  },
+)
+
 it('ignores a 401 that arrives after the switch was cancelled', async () => {
   await openProfiles([profile])
   const before = localStorage.getItem(profilesKey)

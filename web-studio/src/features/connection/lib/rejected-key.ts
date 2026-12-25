@@ -43,13 +43,18 @@ function withoutRejectedKey(
     : current
 }
 
-export function forgetRejectedKey(
+export async function forgetRejectedKey(
   current: ConnectionProfiles,
   rejected: SavedDataIdentity,
-  storage: Pick<typeof Credentials, 'writeCredentialStorage'>,
+  storage: Pick<
+    typeof Credentials,
+    'writeCredentialStorage' | 'flushCredentialStorage'
+  >,
+  apply: (next: ConnectionProfiles) => void,
 ) {
   const next = withoutRejectedKey(current, rejected)
-  if (next === current) return current
+  if (next === current) return
+  apply(next)
   try {
     // Recheck the exact key against the latest slot so a replacement survives.
     storage.writeCredentialStorage(
@@ -62,8 +67,8 @@ export function forgetRejectedKey(
         return clean === latest ? stored! : JSON.stringify(clean)
       },
     )
+    await storage.flushCredentialStorage()
   } catch {
     // Storage reports the write failure. Preserve the original switch error.
   }
-  return next
 }
