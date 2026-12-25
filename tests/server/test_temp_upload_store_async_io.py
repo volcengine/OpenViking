@@ -233,8 +233,17 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
         {"user_id": "carol", "role": "user"},
         {"user_id": "global-ro", "role": "global"},
     ]
+    fs = FSService(viking_fs=vfs)
+    real_ls = fs.ls
+
+    async def flaky_sessions_ls(uri, *args, **kwargs):
+        if uri == "viking://user/bob/sessions":
+            raise RuntimeError("session root unavailable")
+        return await real_ls(uri, *args, **kwargs)
+
+    monkeypatch.setattr(fs, "ls", flaky_sessions_ls)
     processor = DirectoryTaskProcessor(
-        FSService(viking_fs=vfs),
+        fs,
         vfs,
         sessions=SimpleNamespace(delete=AsyncMock()),
         list_users_page=AsyncMock(return_value={"users": members, "total": len(members)}),
@@ -264,7 +273,9 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
 
         a_msg = DirectoryTaskMessage.from_dict({**enqueued[0], "cutoff_ms": cutoff_ms})
         a_res = await processor.execute(a_msg)
-        assert a_res["scope"] == "account" and a_res["users"] == {"scanned": 4, "failed": 0}
+        assert a_res["scope"] == "account" and a_res["users"] == {"scanned": 4, "failed": 1}
+        assert a_res["targets"]["events"]["failed"] == 0
+        assert a_res["targets"]["sessions"]["failed"] == 1
         assert a_res["targets"]["temp"]["deleted"] == 1 and a_res["targets"]["events"]["deleted"] == 1
         assert not await vfs.exists(old_b, ctx=bob) and not await vfs.exists(old_c, ctx=carol)
         assert await vfs.exists(live_a, ctx=alice)

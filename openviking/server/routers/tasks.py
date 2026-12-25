@@ -121,6 +121,14 @@ async def emit_task(
             details={"task_type": body.task_type},
         )
     args = _parse_directory_expire_args(body)
+    if (
+        args.scope is DirectoryTaskScope.ACCOUNT
+        and _ctx.role == Role.ADMIN
+        and getattr(request.app.state, "api_key_manager", None) is None
+    ):
+        raise FailedPreconditionError(
+            "Account-scoped directory_expire requires an initialized account store"
+        )
     task = await get_service().task_emitter.emit_directory_expire(
         _ctx,
         target=args.target,

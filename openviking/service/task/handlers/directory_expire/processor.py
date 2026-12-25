@@ -128,21 +128,21 @@ class DirectoryTaskProcessor(DequeueHandlerBase):
         for uid in user_ids:
             user_ctx = RequestContext(user=UserIdentifier(message.account_id, uid), role=Role.USER)
             failed_before = sum(stats_by_target[t].failed for t in targets)
-            try:
-                for target in targets:
+            for target in targets:
+                try:
                     await cleaners[target](user_ctx, message.cutoff_ms, stats_by_target[target])
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                if requested_scope is DirectoryTaskScope.USER:
+                except asyncio.CancelledError:
                     raise
-                record_cleanup_failure(
-                    stats_by_target[targets[0]],
-                    f"viking://user/{uid}",
-                    exc,
-                    scope_label="Account",
-                    kind="target",
-                )
+                except Exception as exc:
+                    if requested_scope is DirectoryTaskScope.USER:
+                        raise
+                    record_cleanup_failure(
+                        stats_by_target[target],
+                        f"viking://user/{uid}",
+                        exc,
+                        scope_label="Account",
+                        kind="target",
+                    )
             if sum(stats_by_target[t].failed for t in targets) > failed_before:
                 users_failed += 1
 
