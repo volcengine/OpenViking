@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -60,6 +60,8 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
 // (slash commands, roster warm-up, burst batching) run only on eligible events.
 // Provider decoding and outbound actions live outside this input pipeline.
 export class Harness {
+  contextPadding = new ContextPadding();
+
   constructor({
     config,
     store,
@@ -299,11 +301,12 @@ export class Harness {
     this.store.setListen(candidates.map((row) => row.seq), 'held');
     const batch = waiting.filter((row) => row.listen === 'pending').map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
     if (trigger) batch.push(trigger);
+    const inputs = batch.map((item) => item.inbound);
     let released = 0;
     for (const [index, { event, inbound, facts }] of batch.entries()) {
       if (this.isStopping()) break;
       released += this.store.setListen([inbound.seq], null);
-      await this.deliver(event, inbound, facts, { context: index === 0 });
+      await this.deliver(event, inbound, facts, index === 0 ? { batch: inputs } : { context: false });
     }
     if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
   }
@@ -325,7 +328,7 @@ export class Harness {
 
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
-  async deliver(event, inbound, { owner, mention, replyTo }, { context = true } = {}) {
+  async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });
@@ -360,6 +363,8 @@ export class Harness {
     });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
+      padding: this.contextPadding, batch,
+      reliableCompactionEvents: this.runtime.capabilities?.reliableCompactionEvents,
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {

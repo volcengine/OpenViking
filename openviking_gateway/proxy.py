@@ -124,6 +124,7 @@ async def upstream_session(config, http):
         async with aiohttp.ClientSession(
             connector=http.connector,
             connector_owner=False,
+            trace_configs=http.trace_configs,
             auto_decompress=False,
             trust_env=False,
             cookie_jar=aiohttp.DummyCookieJar(),
@@ -139,7 +140,7 @@ async def upstream_session(config, http):
             trust_env=False,
             cookie_jar=aiohttp.DummyCookieJar(),
             connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=resolver),
-            trace_configs=[trace],
+            trace_configs=[trace, *http.trace_configs],
         ) as session:
             yield session
     finally:
@@ -647,6 +648,7 @@ class ProxyRequest:
                     self.target,
                     self.config.upstream_timeout_seconds,
                     data=self.raw or None,
+                    trace_request_ctx=self.record.observation,
                     headers=self.headers,
                     allow_redirects=False,
                 )

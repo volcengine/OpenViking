@@ -16,7 +16,7 @@ from openviking.observability.events import (
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .token_sources import _usage_purpose, get_model_source_type
+from .token_sources import _usage_purpose, get_dashboard_token_source_type, get_model_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
@@ -25,6 +25,8 @@ _SUBSCRIBER = "remote_event_reporting"
 _NAMES = {
     "http.request": "http_request",
     "vlm.call": "vlm_call",
+    "vlm.usage_missing": "vlm_call",
+    "embedding.usage_missing": "embedding_call",
     "embedding.call": "embedding_call",
 }
 _FIELDS = frozenset(
@@ -181,6 +183,17 @@ def make_subscriber(reporter, config):
             "unknown",
         ):
             payload["cost_bearer"] = "unknown"
+        if name in {"vlm_call", "embedding_call"}:
+            missing = event.event_name.endswith(".usage_missing")
+            try:
+                payload.update(_model_measurement(payload, source.get("provider_usage") or {}))
+            except Exception:
+                # Preserve the legacy event even if its optional dimensions fail.
+                if missing:
+                    return
+            if missing:
+                payload.update(event_name="model_execution_usage", schema_version="2.0")
+                payload.pop("call_count", None)
         if tasks:
             for task in tasks:
                 task_event_id = (
@@ -228,3 +241,73 @@ async def stop_reporting():
             await asyncio.to_thread(reporter.close)
         except Exception:
             logger.error("Remote reporting shutdown did not finish flushing")
+
+
+def _model_measurement(row, details):
+    """Extend one existing call. Replaying it retains the same execution identity."""
+    import re
+    from datetime import datetime
+
+    from openviking.telemetry.context import get_current_telemetry_stage
+
+    def valid(n):
+        return type(n) is int and 0 <= n < 2**53
+
+    embedding = row["event_name"] == "embedding_call"
+    inputs = details.get("input", row.get("prompt_tokens"))
+    outputs = row.get("completion_tokens")
+    cache = details.get("cached")
+    input_ok = valid(inputs) and inputs == row.get("prompt_tokens")
+    if embedding and not details and row.get("error_code") != "OK" and inputs == 0:
+        input_ok = False  # Ark uses a legacy zero on an unmeasured failed attempt.
+    source = get_dashboard_token_source_type(task_type="")
+    system = source if source in {"workspace_init", "create_collection"} else None
+    purpose = row["usage_purpose"]
+    stage = get_current_telemetry_stage()
+    if embedding and stage == "embed_query":
+        purpose = "search_query"
+    elif not embedding:
+        purpose = {
+            "session_summary": "session_summary",
+            "semantic_execute": "resource_summary",
+            "memory_extract": "memory_extract",
+        }.get(stage, purpose)
+        if purpose == "compile":
+            purpose = "compile_subcall"
+    result = {
+        "execution_namespace": "ov",
+        "execution_id": row["event_id"],
+        "usage_revision": 1,
+        "scene": "embedding" if embedding else "knowledge_memory",
+        "execution_purpose": purpose,
+        "scope_type": "space"
+        if row.get("ov_account_id")
+        else ("library_system" if system else "unknown"),
+        "channel": details.get("channel", "unknown"),
+        "input_status": "complete" if input_ok else "missing",
+        "output_status": "not_applicable"
+        if embedding
+        else ("complete" if valid(outputs) else "missing"),
+        "cache_status": "not_applicable" if embedding else "missing",
+    }
+    if system:
+        result.update(actor_type="system", system_task=system)
+    if not embedding and input_ok and valid(cache) and cache <= inputs:
+        result.update(cache_status="complete", cached_input_tokens=cache)
+    model = details.get("model")
+    if row.get("provider") == "volcengine" and model == "doubao-seed-evolving":
+        result.update(model_id=model, model_id_status="reported")
+    elif (
+        row.get("provider") == "volcengine"
+        and type(model) is str
+        and not model.lower().startswith("ep-")
+        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", model)
+    ):
+        version = model.rsplit("-", 1)[1]
+        try:
+            datetime.strptime("20" + version if len(version) == 6 else version, "%Y%m%d")
+        except ValueError:
+            pass
+        else:
+            result.update(model_id=model, model_id_status="reported")
+    return result
