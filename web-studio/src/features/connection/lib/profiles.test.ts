@@ -168,7 +168,7 @@ it('restores the enabled profile and merges multi-window profile changes without
     profiles: [{ ...first, workbenchIdentity }],
   })
   const mergedUntouched = JSON.parse(
-    mergeConnectionProfiles(stored, incoming, []),
+    mergeConnectionProfiles(stored, incoming, [], new Map([[first.id, first]])),
   )
   expect(mergedUntouched.activeId).toBe('first')
   expect(mergedUntouched.profiles.map((p: { id: string }) => p.id)).toEqual([
@@ -404,6 +404,7 @@ it('persists removal even when only the remembered workbench identity matched', 
     JSON.stringify(original),
     JSON.stringify(next),
     changedProfileIds(original, next),
+    new Map([[active.id, active]]),
   )
   expect(JSON.parse(merged).profiles[0].workbenchIdentity).toBeUndefined()
 })
@@ -433,4 +434,55 @@ it('keeps both profile IDs after removing rotated keys and reloading twice', () 
       savedDataIdentities(reloaded.profiles, fallback).map((i) => i.userId),
     ).toEqual(['alice'])
   }
+})
+
+it('preserves a newer workbench selection during a local rename', () => {
+  const connection = normalizeProfileConnection(fallback)
+  const identity = { accountId: 'default', userId: 'bob', apiKey: 'old' }
+  const profile = {
+    id: 'p',
+    name: 'P',
+    connection,
+    workbenchIdentity: identity,
+  }
+  const original = { activeId: 'p', profiles: [profile] }
+  const renamed = {
+    activeId: 'p',
+    profiles: [
+      { ...profile, name: 'renamed', workbenchIdentity: { ...identity } },
+    ],
+  }
+  const latest = {
+    ...profile,
+    connection: { ...connection, apiKey: 'new-key' },
+    workbenchIdentity: { ...identity, apiKey: 'rotated' },
+  }
+  const merged = mergeConnectionProfiles(
+    JSON.stringify({ ...original, profiles: [latest] }),
+    JSON.stringify(renamed),
+    changedProfileIds(original, renamed),
+    new Map([[profile.id, profile]]),
+  )
+  expect(JSON.parse(merged).profiles).toEqual([{ ...latest, name: 'renamed' }])
+})
+
+it('does not transfer an explicit selection to a service changed in another window', () => {
+  const connection = normalizeProfileConnection(fallback)
+  const profile = { id: 'p', name: 'P', connection }
+  const selection = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
+  const latest = {
+    ...profile,
+    connection: { ...connection, baseUrl: 'https://other.test' },
+    workbenchIdentity: { ...selection, apiKey: 'other-key' },
+  }
+  const merged = mergeConnectionProfiles(
+    JSON.stringify({ activeId: 'p', profiles: [latest] }),
+    JSON.stringify({
+      activeId: 'p',
+      profiles: [{ ...profile, workbenchIdentity: selection }],
+    }),
+    [],
+    new Map([[profile.id, profile]]),
+  )
+  expect(JSON.parse(merged).profiles).toEqual([latest])
 })

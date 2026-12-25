@@ -47,7 +47,6 @@ import {
 import type { ConnectionProfiles } from '#legacy/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
-  changedProfileIds,
   connectionProfileFingerprint,
   forgetSavedUser,
   isValidConnectionUrl,
@@ -132,9 +131,9 @@ export function AppConnectionProvider({
   const storeProfiles = React.useCallback((next: ConnectionProfiles) => {
     // Persist only this window's own edits, so an unrelated save cannot roll
     // back a profile another window changed since this page loaded.
-    const changed = changedProfileIds(profilesRef.current!, next)
+    const previous = profilesRef.current!
     profilesRef.current = next
-    persistConnectionProfiles(next, changed)
+    persistConnectionProfiles(next, previous)
     setProfileState(next)
   }, [])
 

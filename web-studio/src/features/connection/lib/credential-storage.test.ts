@@ -5,8 +5,10 @@ import {
 import * as credentials from '#/features/connection/lib/credential-storage'
 import {
   forgetSavedUser,
+  persistConnectionProfiles,
   mergeConnectionProfiles,
 } from '#/features/connection/lib/profiles'
+import { restoreSurface } from '#/features/connection/lib/surface-context'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -281,3 +283,54 @@ it.each([false, true])(
     expect(saved.activeId).toBe('b')
   },
 )
+
+it('does not restore a deleted workbench identity when a stale window switches profiles', async () => {
+  const f = await fixture()
+  const connection = {
+    serviceSelection: 'opensource' as const,
+    baseUrl: 'http://studio.test',
+    accountId: 'default',
+    userId: 'alice',
+    apiKey: 'alice-key',
+    adminApiKey: 'admin-key',
+  }
+  const bob = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
+  const original = {
+    activeId: 'p',
+    profiles: [
+      { id: 'p', name: 'P', connection, workbenchIdentity: bob },
+      {
+        id: 'q',
+        name: 'Q',
+        connection: { ...connection, userId: 'carol', apiKey: 'carol-key' },
+      },
+    ],
+  }
+  const a = f.open()
+  const b = f.open()
+  await a.initialize()
+  a.write(profilesSlot, JSON.stringify(original))
+  await a.flush()
+  await b.initialize()
+  const write = vi
+    .spyOn(credentials, 'writeCredentialStorage')
+    .mockImplementation(a.write.bind(a))
+  try {
+    forgetSavedUser(original, connection, 'default', 'bob')
+    await a.flush()
+    const stale = JSON.parse(b.read(profilesSlot)!)
+    const switched = { ...stale, activeId: 'q' }
+    write.mockImplementation(b.write.bind(b))
+    persistConnectionProfiles(switched, stale)
+    await b.flush()
+  } finally {
+    write.mockRestore()
+  }
+  const reloaded = f.open()
+  await reloaded.initialize()
+  const saved = JSON.parse(reloaded.read(profilesSlot)!)
+  expect(saved.activeId).toBe('q')
+  expect(restoreSurface(saved.profiles[0], 'workbench')).toEqual(connection)
+  expect(saved.profiles[0].workbenchIdentity).toBeUndefined()
+  expect(saved.profiles[1]).toEqual(original.profiles[1])
+})

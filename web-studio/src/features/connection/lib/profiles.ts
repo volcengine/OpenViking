@@ -283,14 +283,16 @@ export function forgetSavedUser(
 
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
-  changedIds?: Iterable<string>,
+  previous?: ConnectionProfiles,
 ): void {
-  const edited = changedIds ? [...changedIds] : undefined
+  const edited = previous && changedProfileIds(previous, value)
+  const before = previous && new Map(previous.profiles.map((p) => [p.id, p]))
   try {
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
-      (stored, incoming) => mergeConnectionProfiles(stored, incoming, edited),
+      (stored, incoming) =>
+        mergeConnectionProfiles(stored, incoming, edited, before),
     )
   } catch {
     // Match the existing connection persistence in restricted browsers.
@@ -313,24 +315,35 @@ export function changedProfileIds(
   const before = new Map(previous.profiles.map((p) => [p.id, p]))
   return next.profiles.flatMap((profile) => {
     const saved = before.get(profile.id)
-    return !saved ||
-      (saved.workbenchIdentity && !profile.workbenchIdentity) ||
-      profileContentKey(saved) !== profileContentKey(profile)
+    return !saved || profileContentKey(saved) !== profileContentKey(profile)
       ? [profile.id]
       : []
   })
 }
 
+function sameService(a: ConnectionDraft, b: ConnectionDraft) {
+  return a.baseUrl === b.baseUrl && a.serviceSelection === b.serviceSelection
+}
+
+function sameSelection(a?: WorkbenchIdentity, b?: WorkbenchIdentity) {
+  return (
+    a?.accountId === b?.accountId &&
+    a?.userId === b?.userId &&
+    a?.apiKey === b?.apiKey
+  )
+}
+
 /**
  * Merges a whole-slot profile save with what another window stored meanwhile:
  * edited profiles and activeId from this window win, untouched profiles keep
- * stored credentials (preserving this window's surface hints), and deletions
+ * stored credentials and unchanged workbench selections, and deletions
  * stay deleted unless mutual deletions would empty the catalogue.
  */
 export function mergeConnectionProfiles(
   stored: string | null,
   incoming: string,
   changedIds?: Iterable<string>,
+  before?: ReadonlyMap<string, ConnectionProfile>,
 ): string {
   const next = parseProfilesRecord(incoming)
   const current = next ? parseProfilesRecord(stored) : null
@@ -358,19 +371,35 @@ export function mergeConnectionProfiles(
   for (const profile of next.profiles) {
     if (deleted.has(profile.id)) continue
     const storedProfile = storedById.get(profile.id)
-    add(
-      storedProfile && edited && !edited.has(profile.id)
-        ? {
-            ...storedProfile,
-            ...(profile.workbenchIdentity
-              ? { workbenchIdentity: profile.workbenchIdentity }
-              : {}),
-            ...(profile.managementAccountId
-              ? { managementAccountId: profile.managementAccountId }
-              : {}),
-          }
-        : profile,
-    )
+    if (!storedProfile || !edited) {
+      add(profile)
+      continue
+    }
+    const previous = before?.get(profile.id)
+    const local = edited.has(profile.id)
+    // A rename must not copy stale credentials or history from this window.
+    const renameOnly =
+      local &&
+      previous &&
+      profileContentKey({ ...previous, name: profile.name }) ===
+        profileContentKey(profile)
+    const content = local && !renameOnly ? profile : storedProfile
+    // A surface switch can change the selection independently of profile edits.
+    // Keep the latest stored selection unless this window changed it explicitly.
+    const selected = previous
+      ? !sameSelection(previous.workbenchIdentity, profile.workbenchIdentity)
+      : local
+    const selection = selected ? profile : storedProfile
+    add({
+      ...content,
+      name: renameOnly ? profile.name : content.name,
+      workbenchIdentity: sameService(selection.connection, content.connection)
+        ? selection.workbenchIdentity
+        : content.workbenchIdentity,
+      ...(profile.managementAccountId
+        ? { managementAccountId: profile.managementAccountId }
+        : {}),
+    })
   }
   for (const profile of current.profiles)
     if (!deleted.has(profile.id)) add(profile)
