@@ -463,6 +463,7 @@ class ProxyRequest:
                     self.target,
                     self.config.upstream_timeout_seconds,
                     data=self.raw or None,
+                    trace_request_ctx=self.record.observation,
                     headers=self.headers,
                     allow_redirects=False,
                 )
