@@ -864,21 +864,30 @@ export class AgentRuntime {
       if (persistPreference) await this.persistRuntimePreference?.(definition.id);
       return { runtimeChanged: false, runtime: this.runtime, model: this.model, unchanged: true };
     }
+    let copied = null;
     if (definition.id === 'dsh') {
-      try {
-        const copied = copyHostDshConfig(this.config);
-        if (copied?.model) this.store.setRuntimeSettings('dsh', { model: `${copied.provider}/${copied.model}`, effort: copied.reasoningEffort });
-      } catch (error) {
+      try { copied = copyHostDshConfig(this.config); } catch (error) {
         // A YAML error quotes the file, which may hold a key.
         this.logger.warn('dsh_host_config_copy_failed', { code: error.code });
       }
     }
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
-    const model = canonicalRuntimeModel(definition.id, requestedModel
+    // The copied default model yields to one the caller or the manifest names.
+    // It reaches the store only when the switch commits.
+    const adopted = requestedModel === undefined && copied?.model
+      && !(initial.runtime === 'dsh' && selectorNamesModel(this.config.initialModel)) ? copied : null;
+    const model = canonicalRuntimeModel(definition.id, requestedModel ?? adopted?.model
       ?? this.store.getSetting?.(`${definition.id}_model`)
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
-    return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
-      allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
+    try {
+      return await this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
+        effort: adopted?.effort,
+        allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
+    } catch (error) {
+      // Left in place, the copy would keep the next switch from adopting the model.
+      if (this.runtime !== definition.id) copied?.discard();
+      throw error;
+    }
   }
 
   async _hardSwitch(target) {
@@ -889,7 +898,7 @@ export class AgentRuntime {
     const previousRuntime = this.runtime;
     let staged = null;
     let modelFallback = null;
-    let effort;
+    let effort = target.effort;
     let previousEffort;
     let cut = null;
     try {

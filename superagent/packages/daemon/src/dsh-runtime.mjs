@@ -246,7 +246,7 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
 }
 
 // An instance with no DSH setup of its own takes the owner's model routes,
-// default model and keys from `~/.dsh`, once. Returns the default model's row.
+// default model and keys from `~/.dsh`, once. `discard` undoes the copy.
 export function copyHostDshConfig({ dataDir, dshHomeMode }) {
   const host = path.join(dshHostHome(), '.dsh');
   const settings = dshProfilePatchPath({ dataDir, dshHomeMode });
@@ -261,7 +261,12 @@ export function copyHostDshConfig({ dataDir, dshHomeMode }) {
   fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
   fs.writeFileSync(credentials, stringify({ version: 1, refs }), { mode: 0o600 });
   fs.writeFileSync(settings, stringify(rows), { mode: 0o600 });
-  return rows.find(row => row.id === 'agent-default-model')?.config ?? null;
+  const { disabled, config } = rows.find(row => row.id === 'agent-default-model') ?? {};
+  return {
+    ...(!disabled && config?.provider && config.model
+      ? { model: `${config.provider}/${config.model}`, effort: config.reasoningEffort } : {}),
+    discard: () => [credentials, settings].forEach(file => fs.rmSync(file, { force: true })),
+  };
 }
 
 export function sanitizeDshEnv(environment, {
