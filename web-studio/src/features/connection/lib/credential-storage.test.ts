@@ -321,7 +321,7 @@ it('does not restore a deleted workbench identity when a stale window switches p
     const stale = JSON.parse(b.read(profilesSlot)!)
     const switched = { ...stale, activeId: 'q' }
     write.mockImplementation(b.write.bind(b))
-    persistConnectionProfiles(switched, stale)
+    persistConnectionProfiles(switched, { current: stale })
     await b.flush()
   } finally {
     write.mockRestore()
@@ -333,4 +333,56 @@ it('does not restore a deleted workbench identity when a stale window switches p
   expect(restoreSurface(saved.profiles[0], 'workbench')).toEqual(connection)
   expect(saved.profiles[0].workbenchIdentity).toBeUndefined()
   expect(saved.profiles[1]).toEqual(original.profiles[1])
+})
+
+it('keeps a new profile key when retrying a failed encrypted save', async () => {
+  const f = await fixture()
+  const store = f.open()
+  await store.initialize()
+  const connection = {
+    serviceSelection: 'opensource' as const,
+    baseUrl: 'http://studio.test',
+    accountId: 'default',
+    userId: 'alice',
+    apiKey: 'alice-key',
+    adminApiKey: '',
+  }
+  const profile = { id: 'p', name: 'P', connection }
+  const original = { activeId: 'p', profiles: [profile] }
+  const next = {
+    ...original,
+    profiles: [
+      profile,
+      {
+        id: 'q',
+        name: 'Q',
+        connection: { ...connection, userId: 'bob', apiKey: 'bob-key' },
+      },
+    ],
+  }
+  store.write(profilesSlot, JSON.stringify(original))
+  await store.flush()
+  const write = vi
+    .spyOn(credentials, 'writeCredentialStorage')
+    .mockImplementation(store.write.bind(store))
+  const disk = vi.spyOn(f.disk, 'setItem').mockImplementationOnce(() => {
+    throw new Error('quota')
+  })
+  try {
+    const baseline = { current: original }
+    persistConnectionProfiles(next, baseline)
+    await expect(store.flush()).rejects.toThrow('quota')
+    expect(baseline.current).toBe(original)
+    persistConnectionProfiles(next, baseline)
+    await store.flush()
+    expect(baseline.current).toBe(next)
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(
+      JSON.parse(reloaded.read(profilesSlot)!).profiles[1].connection.apiKey,
+    ).toBe('bob-key')
+  } finally {
+    disk.mockRestore()
+    write.mockRestore()
+  }
 })

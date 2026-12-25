@@ -8,38 +8,45 @@ import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 
 type Service = Pick<ConnectionDraft, 'baseUrl' | 'serviceSelection'>
 
+export function sameService(a: Service, b: Service) {
+  const url = (s: Service) => s.baseUrl.trim().replace(/\/+$/, '')
+  const provider = (s: Service) =>
+    resolveConfiguredServiceProvider(s.baseUrl, s.serviceSelection)
+  return url(a) === url(b) && provider(a) === provider(b)
+}
+
+// Trusted connections assert the user ID even without a data key.
+function clearIdentity(connection: ConnectionDraft) {
+  return { ...connection, apiKey: '', userId: '' }
+}
+
 export function forgetUser(
   value: ConnectionProfiles,
   service: Service,
   accountId: string,
   userId: string,
 ): ConnectionProfiles {
-  const url = (s: Service) => s.baseUrl.trim().replace(/\/+$/, '')
-  const provider = (s: Service) =>
-    resolveConfiguredServiceProvider(s.baseUrl, s.serviceSelection)
-  const sameService = (s: Service) =>
-    url(s) === url(service) && provider(s) === provider(service)
   const matches = (identity: Pick<SavedDataIdentity, 'accountId' | 'userId'>) =>
     identity.accountId === accountId && identity.userId === userId
   // Identity history can span services. A workbench selection inherits its profile's service.
   const profiles = value.profiles.map((profile) => {
     const { connection, workbenchIdentity, identities } = profile
-    const local = sameService(connection)
-    const clearKey = local && matches(connection) && Boolean(connection.apiKey)
+    const local = sameService(connection, service)
+    const clearUser = local && matches(connection)
     const clearSelection =
       local && workbenchIdentity && matches(workbenchIdentity)
     const remaining = identities?.filter(
-      (entry) => !matches(entry) || !sameService(entry),
+      (entry) => !matches(entry) || !sameService(entry, service),
     )
     if (
-      !clearKey &&
+      !clearUser &&
       !clearSelection &&
       remaining?.length === identities?.length
     )
       return profile
     return {
       ...profile,
-      ...(clearKey ? { connection: { ...connection, apiKey: '' } } : {}),
+      ...(clearUser ? { connection: clearIdentity(connection) } : {}),
       ...(clearSelection ? { workbenchIdentity: undefined } : {}),
       ...(remaining ? { identities: remaining } : {}),
     }
@@ -71,9 +78,9 @@ export function staleCredentialFilter(
   function keys(profiles: Iterable<ConnectionProfile>) {
     const result = new Set<string>()
     for (const { connection, workbenchIdentity, identities } of profiles) {
-      if (connection.apiKey) result.add(key(connection, connection))
-      if (workbenchIdentity?.apiKey)
-        result.add(key(connection, workbenchIdentity))
+      if (connection.apiKey || connection.userId)
+        result.add(key(connection, connection))
+      if (workbenchIdentity) result.add(key(connection, workbenchIdentity))
       for (const entry of identities ?? []) result.add(key(entry, entry))
     }
     return result
@@ -86,7 +93,7 @@ export function staleCredentialFilter(
     return {
       ...profile,
       ...(removed.has(key(connection, connection))
-        ? { connection: { ...connection, apiKey: '' } }
+        ? { connection: clearIdentity(connection) }
         : {}),
       ...(workbenchIdentity && removed.has(key(connection, workbenchIdentity))
         ? { workbenchIdentity: undefined }

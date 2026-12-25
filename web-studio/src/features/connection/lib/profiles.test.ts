@@ -379,7 +379,7 @@ it('forgets all keys for the deleted user only within the affected account and s
   expect(next.profiles[0]).toEqual({ ...active, identities: keep })
   expect(next.profiles[1]).toEqual({
     ...inactive,
-    connection: { ...bob, apiKey: '' },
+    connection: { ...bob, apiKey: '', userId: '' },
     workbenchIdentity: undefined,
   })
   expect(next.profiles[2]).toEqual({ ...other, identities: [] })
@@ -512,4 +512,72 @@ it('drops removed credentials when a stale window edits the profile and remember
     'new-carol',
     'reissued',
   ])
+})
+
+it('clears a keyless trusted user on profile activation and reload', () => {
+  const connection = normalizeProfileConnection({
+    ...fallback,
+    userId: 'bob',
+    apiKey: '',
+  })
+  const profile = {
+    id: 'p',
+    name: 'P',
+    connection,
+    workbenchIdentity: connection,
+  }
+  const next = forgetUser(
+    { activeId: 'p', profiles: [profile] },
+    fallback,
+    'default',
+    'bob',
+  )
+  localStorage.setItem('ov_console_connection_profiles', JSON.stringify(next))
+  for (const state of [next, readConnectionProfiles(fallback)]) {
+    expect(state.profiles[0].connection).toEqual({ ...connection, userId: '' })
+    expect(state.profiles[0].workbenchIdentity).toBeUndefined()
+  }
+})
+
+it('preserves a concurrent data key rotation during an admin key edit', () => {
+  const connection = normalizeProfileConnection(fallback)
+  const profile = { id: 'p', name: 'P', connection }
+  const latest = {
+    ...profile,
+    connection: { ...connection, apiKey: 'rotated' },
+  }
+  const edit = {
+    ...profile,
+    connection: { ...connection, adminApiKey: 'new-admin' },
+  }
+  const merged = mergeConnectionProfiles(
+    JSON.stringify({ activeId: 'p', profiles: [latest] }),
+    JSON.stringify({ activeId: 'p', profiles: [edit] }),
+    ['p'],
+    new Map([['p', profile]]),
+  )
+  expect(JSON.parse(merged).profiles[0].connection).toEqual({
+    ...latest.connection,
+    adminApiKey: 'new-admin',
+  })
+})
+
+it('keeps a workbench switch across equivalent service URLs', () => {
+  const connection = normalizeProfileConnection(fallback)
+  const profile = { id: 'p', name: 'P', connection }
+  const latest = {
+    ...profile,
+    connection: { ...connection, baseUrl: connection.baseUrl + '/' },
+  }
+  const selection = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
+  const merged = mergeConnectionProfiles(
+    JSON.stringify({ activeId: 'p', profiles: [latest] }),
+    JSON.stringify({
+      activeId: 'p',
+      profiles: [{ ...profile, workbenchIdentity: selection }],
+    }),
+    [],
+    new Map([['p', profile]]),
+  )
+  expect(JSON.parse(merged).profiles[0].workbenchIdentity).toEqual(selection)
 })

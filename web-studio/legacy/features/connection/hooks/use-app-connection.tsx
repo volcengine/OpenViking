@@ -61,7 +61,10 @@ import type {
   ConnectionRole,
 } from '#legacy/features/connection/lib/types'
 import i18n from '#legacy/i18n'
-import { normalizeOvClientError, ovClient } from '#legacy/shared/api/ov-client/index'
+import {
+  normalizeOvClientError,
+  ovClient,
+} from '#legacy/shared/api/ov-client/index'
 import { identifyServiceProvider } from '#legacy/shared/lib/studio-service'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
@@ -128,12 +131,12 @@ export function AppConnectionProvider({
   }
 
   const [profileState, setProfileState] = React.useState(profilesRef.current!)
+  const persistedProfiles = React.useRef(profilesRef.current!)
   const storeProfiles = React.useCallback((next: ConnectionProfiles) => {
     // Persist only this window's own edits, so an unrelated save cannot roll
     // back a profile another window changed since this page loaded.
-    const previous = profilesRef.current!
     profilesRef.current = next
-    persistConnectionProfiles(next, previous)
+    persistConnectionProfiles(next, persistedProfiles)
     setProfileState(next)
   }, [])
 
@@ -728,7 +731,13 @@ export function AppConnectionProvider({
       },
       forgetDeletedUser: (service, accountId, userId) => {
         const current = profilesRef.current!
-        const next = forgetSavedUser(current, service, accountId, userId)
+        const next = forgetSavedUser(
+          current,
+          service,
+          accountId,
+          userId,
+          persistedProfiles,
+        )
         profilesRef.current = next
         setProfileState(next)
       },

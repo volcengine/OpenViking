@@ -1,5 +1,6 @@
 import {
   forgetUser,
+  sameService,
   staleCredentialFilter,
 } from '#/features/connection/lib/forget-user'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
@@ -264,6 +265,7 @@ export function forgetSavedUser(
   service: ConnectionDraft,
   accountId: string,
   userId: string,
+  baseline?: { current: ConnectionProfiles },
 ): ConnectionProfiles {
   const clean = (profiles: ConnectionProfiles) =>
     forgetUser(profiles, service, accountId, userId)
@@ -280,22 +282,32 @@ export function forgetSavedUser(
       const cleaned = clean(latest)
       return cleaned === latest ? stored : JSON.stringify(cleaned)
     },
+    () => {
+      if (baseline) baseline.current = clean(baseline.current)
+    },
   )
   return next
 }
 
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
-  previous?: ConnectionProfiles,
+  baseline?: { current: ConnectionProfiles },
 ): void {
-  const edited = previous && changedProfileIds(previous, value)
-  const before = previous && new Map(previous.profiles.map((p) => [p.id, p]))
   try {
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
-      (stored, incoming) =>
-        mergeConnectionProfiles(stored, incoming, edited, before),
+      (stored, incoming) => {
+        // Read at execution time: an earlier queued write may have failed.
+        const previous = baseline?.current
+        const edited = previous && changedProfileIds(previous, value)
+        const before =
+          previous && new Map(previous.profiles.map((p) => [p.id, p]))
+        return mergeConnectionProfiles(stored, incoming, edited, before)
+      },
+      () => {
+        if (baseline) baseline.current = value
+      },
     )
   } catch {
     // Match the existing connection persistence in restricted browsers.
@@ -324,8 +336,39 @@ export function changedProfileIds(
   })
 }
 
-function sameService(a: ConnectionDraft, b: ConnectionDraft) {
-  return a.baseUrl === b.baseUrl && a.serviceSelection === b.serviceSelection
+// A data credential belongs to its service and identity. Never move a key
+// between identities when another window changes the configured user.
+function mergeEdits(
+  previous: ConnectionProfile,
+  local: ConnectionProfile,
+  stored: ConnectionProfile,
+) {
+  const old = previous.connection
+  const next = local.connection
+  const latest = stored.connection
+  if (!sameService(old, next)) return local
+  const name = local.name === previous.name ? stored.name : local.name
+  if (!sameService(old, latest)) return { ...stored, name }
+  const data = sameSelection(old, next) ? latest : next
+  return {
+    ...local,
+    name,
+    connection: {
+      ...latest,
+      accountId: data.accountId,
+      userId: data.userId,
+      apiKey: data.apiKey,
+      adminApiKey:
+        next.adminApiKey === old.adminApiKey
+          ? latest.adminApiKey
+          : next.adminApiKey,
+    },
+    identities:
+      JSON.stringify(local.identities ?? []) ===
+      JSON.stringify(previous.identities ?? [])
+        ? stored.identities
+        : local.identities,
+  }
 }
 
 function sameSelection(a?: WorkbenchIdentity, b?: WorkbenchIdentity) {
@@ -383,13 +426,11 @@ export function mergeConnectionProfiles(
     }
     const previous = before?.get(profile.id)
     const local = edited.has(profile.id)
-    // A rename must not copy stale credentials or history from this window.
-    const renameOnly =
-      local &&
-      previous &&
-      profileContentKey({ ...previous, name: profile.name }) ===
-        profileContentKey(profile)
-    const content = local && !renameOnly ? profile : storedProfile
+    const content = !local
+      ? storedProfile
+      : previous
+        ? mergeEdits(previous, profile, storedProfile)
+        : profile
     // A surface switch can change the selection independently of profile edits.
     // Keep the latest stored selection unless this window changed it explicitly.
     const selected = previous
@@ -398,7 +439,6 @@ export function mergeConnectionProfiles(
     const selection = selected ? profile : storedProfile
     add({
       ...content,
-      name: renameOnly ? profile.name : content.name,
       workbenchIdentity: sameService(selection.connection, content.connection)
         ? selection.workbenchIdentity
         : content.workbenchIdentity,

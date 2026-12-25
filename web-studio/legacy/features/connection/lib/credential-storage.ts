@@ -161,7 +161,12 @@ export class CredentialStorage {
     return this.values.get(slot) ?? null
   }
 
-  write(slot: Slot, value: string, merge?: SlotMerger): void {
+  write(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    onSaved?: () => void,
+  ): void {
     if (!this.key) throw new Error('Credential storage not initialized')
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
@@ -169,6 +174,7 @@ export class CredentialStorage {
       .catch(() => {})
       .then(async () => {
         const saved = await this.encryptAndStore(slot, value, merge)
+        onSaved?.()
         if (this.values.get(slot) === value) this.values.set(slot, saved)
         const recovered = this.failures.delete(slot)
         if (recovered && this.failures.size === 0) this.onRecovery()
@@ -245,7 +251,8 @@ class SessionCredentialStorage {
   read(slot: Slot): string | null {
     return this.values.get(slot) ?? null
   }
-  write(slot: Slot, value: string, _merge?: SlotMerger) {
+  write(slot: Slot, value: string, _merge?: SlotMerger, onSaved?: () => void) {
+    onSaved?.()
     this.values.set(slot, value)
   }
   async flush() {}
@@ -262,7 +269,12 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
     super(values)
   }
 
-  override write(slot: Slot, value: string, merge?: SlotMerger) {
+  override write(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    onSaved?: () => void,
+  ) {
     try {
       const stored = this.disk.getItem(slot)
       // Never downgrade a slot another window already stored encrypted.
@@ -272,7 +284,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
         )
       const next = merge ? merge(stored, value) : value
       this.disk.setItem(slot, next)
-      super.write(slot, next)
+      super.write(slot, next, undefined, onSaved)
       const recovered = this.failures.delete(slot)
       if (recovered && this.failures.size === 0) reportStorageRecovery()
     } catch (error) {
@@ -343,8 +355,9 @@ export function writeCredentialStorage(
   slot: Slot,
   value: string,
   merge?: SlotMerger,
+  onSaved?: () => void,
 ): void {
-  storage!.write(slot, value, merge)
+  storage!.write(slot, value, merge, onSaved)
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()
