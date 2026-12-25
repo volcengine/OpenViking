@@ -355,7 +355,11 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
         ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
         mode=ParseMode.DEFAULT,
         allow_local_path_resolution=False,
-        processor_kwargs={"feishu_recursive": recursive, "feishu_access_token": "secret"},
+        processor_kwargs={
+            "feishu_recursive": recursive,
+            "feishu_access_token": "secret",
+            "feishu_preflight": True,
+        },
         watch_auth_state=None,
     )
     submit.assert_not_awaited()
@@ -606,7 +610,10 @@ async def test_folder_processor_routes_each_content_and_keeps_tree(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_checkpoint(monkeypatch):
+@pytest.mark.parametrize("preflight_enabled", [False, True])
+async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_checkpoint(
+    monkeypatch, preflight_enabled
+):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
     from openviking.service.resource.service import ResourceService
@@ -618,7 +625,10 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
     monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
     source = "https://example.feishu.cn/wiki/node"
     title = "产品方案 v1.2"
-    resolve = Mock(side_effect=[("file", "queued-obj", title), ("file", "worker-obj", title)])
+    resolve = Mock(
+        side_effect=([("file", "queued-obj", title)] if preflight_enabled else [])
+        + [("file", "worker-obj", title)]
+    )
     monkeypatch.setattr(FeishuAccessor, "_resolve_wiki_node", resolve)
     monkeypatch.setattr(FeishuAccessor, "_probe_document_permission", lambda *a, **k: None)
     download = Mock(return_value=(b"%PDF-1.7", "application/pdf", title))
@@ -643,13 +653,15 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         ctx=ctx,
         mode=ParseMode.DEFAULT,
         allow_local_path_resolution=False,
-        processor_kwargs={"feishu_access_token": "secret"},
+        processor_kwargs={"feishu_access_token": "secret", "feishu_preflight": preflight_enabled},
         watch_auth_state=None,
     )
-    assert plan.source_identity.source_name == title
-    assert plan.processor_args["_feishu_prepared_source"]
+    assert plan.source_identity.source_name == (title if preflight_enabled else None)
+    assert plan.processor_args[
+        "_feishu_prepared_source" if preflight_enabled else "_feishu_deferred_source"
+    ]
     assert "secret" not in str(plan.processor_args)
-    assert resolve.call_count == 1
+    assert resolve.call_count == int(preflight_enabled)
 
     async def ingest(*, path, **options):
         await processor.process(path, **options)
@@ -673,7 +685,7 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         stage_callback=AsyncMock(),
         task_auth=plan.task_auth,
     )
-    assert resolve.call_count == 2  # Enqueue and worker each resolve once.
+    assert resolve.call_count == 1 + int(preflight_enabled)
     assert download.call_args.args == ("worker-obj",)
     assert download.call_args.kwargs["feishu_access_token"] == "secret"
     api.parse.assert_awaited_once()

@@ -34,6 +34,7 @@ from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
+from .feishu_retry import call_feishu, call_feishu_async, feishu_execution_enabled, feishu_token_key
 from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
 
@@ -267,6 +268,8 @@ def _raise_from_lark_response(
             public_code = "NOT_FOUND"
         elif code == _FEISHU_LEGACY_DOC_LOGIN_REQUIRED:
             public_code = "UNAUTHENTICATED"
+        elif code in {99991400, 1061045}:
+            public_code = "RESOURCE_EXHAUSTED"
         else:
             public_code = error_code_from_http_status(http_status, default=default_code)
         message = f"Feishu {operation} failed: code={code}, msg={msg}"
@@ -1943,12 +1946,11 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
-        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+        from lark_oapi.core import exception as lark_exceptions
+        from lark_oapi.core.model import RequestOption
 
         option = self._user_request_option(feishu_access_token)
         if option is None and self._require_session().tenant_access_token:
-            from lark_oapi.core.model import RequestOption
-
             option = (
                 RequestOption.builder()
                 .tenant_access_token(self._require_session().tenant_access_token)
@@ -1956,15 +1958,43 @@ class FeishuAccessor(DataAccessor):
             )
         try:
             if option is not None:
-                return method(request, option)
-            with self._require_session().tenant_token_cache_scope():
-                return method(request)
-        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+                return call_feishu(
+                    lambda: method(request, option), request, **self._retry_options(option)
+                )
+            with self._require_session().tenant_token_cache_scope() as token:
+                option = RequestOption.builder().tenant_access_token(token).build()
+                return call_feishu(
+                    lambda: method(request, option), request, **self._retry_options()
+                )
+        except (
+            lark_exceptions.NoAuthorizationException,
+            lark_exceptions.ObtainAccessTokenException,
+        ) as exc:
             _raise_from_lark_response(
-                exc,
-                operation="obtain access token",
-                default_code="UNAUTHENTICATED",
+                exc, operation="obtain access token", default_code="UNAUTHENTICATED"
             )
+        except Exception as exc:
+            assertion_exc = getattr(lark_exceptions, "ClientAssertionException", None)
+            if assertion_exc is not None and isinstance(exc, assertion_exc):
+                raise OpenVikingError(
+                    "Failed to authenticate Feishu application", code="UNAUTHENTICATED"
+                ) from None
+            raise
+
+    def _retry_options(self, option=None) -> dict[str, Any]:
+        if not feishu_execution_enabled():
+            return {}
+        session = self._require_session()
+        config = session.context.config
+        domain = config.domain.rstrip("/")
+        if user_token := getattr(option, "user_access_token", None):
+            key = ("user", domain, feishu_token_key(user_token))
+        elif session.tenant_access_token:
+            key = ("tenant", domain, feishu_token_key(session.tenant_access_token))
+        else:
+            creds = session.application_credentials()
+            key = ("app", creds.domain.rstrip("/"), creds.app_id)
+        return {"key": key, "max_concurrent": config.max_concurrent}
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -2047,7 +2077,8 @@ class FeishuAccessor(DataAccessor):
                 option.tenant_access_token = self._require_session().tenant_access_token
                 verify(client._config, request, option)
             else:
-                with self._require_session().tenant_token_cache_scope():
+                with self._require_session().tenant_token_cache_scope() as token:
+                    option.tenant_access_token = token
                     verify(client._config, request, option)
         except (NoAuthorizationException, ObtainAccessTokenException) as exc:
             _raise_from_lark_response(
@@ -2066,31 +2097,37 @@ class FeishuAccessor(DataAccessor):
         option = await asyncio.to_thread(
             self._raw_request_option, client, request, feishu_access_token
         )
-        raw = RawResponse()
-        async with httpx.AsyncClient(timeout=client._config.timeout, follow_redirects=True) as http:
-            async with http.stream(
-                "GET",
-                _build_url(client._config.domain, request.uri, request.paths),
-                headers=_build_header(request, option),
-                params=request.queries,
-            ) as response:
-                raw.status_code = response.status_code
-                raw.headers = dict(response.headers)
-                success = 200 <= response.status_code < 300
-                length = response.headers.get("Content-Length", "")
-                if success and length.isdigit() and int(length) > max_bytes:
-                    raise _FeishuDownloadLimitError()
-                limit = max_bytes if success else 64 * 1024
-                with BytesIO() as body:
-                    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-                        if body.tell() + len(chunk) > limit:
-                            if success:
-                                raise _FeishuDownloadLimitError()
-                            body.write(chunk[: limit - body.tell()])
-                            break
-                        body.write(chunk)
-                    raw.content = body.getvalue()
-        return self._raw_api_response(raw)
+
+        async def invoke():
+            raw = RawResponse()
+            async with httpx.AsyncClient(
+                timeout=client._config.timeout, follow_redirects=True
+            ) as http:
+                async with http.stream(
+                    "GET",
+                    _build_url(client._config.domain, request.uri, request.paths),
+                    headers=_build_header(request, option),
+                    params=request.queries,
+                ) as response:
+                    raw.status_code = response.status_code
+                    raw.headers = dict(response.headers)
+                    success = 200 <= response.status_code < 300
+                    length = response.headers.get("Content-Length", "")
+                    if success and length.isdigit() and int(length) > max_bytes:
+                        raise _FeishuDownloadLimitError()
+                    limit = max_bytes if success else 64 * 1024
+                    with BytesIO() as body:
+                        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                            if body.tell() + len(chunk) > limit:
+                                if success:
+                                    raise _FeishuDownloadLimitError()
+                                body.write(chunk[: limit - body.tell()])
+                                break
+                            body.write(chunk)
+                        raw.content = body.getvalue()
+            return self._raw_api_response(raw)
+
+        return await call_feishu_async(invoke, request, **self._retry_options(option))
 
     def _call_raw_api(
         self,
@@ -2104,11 +2141,15 @@ class FeishuAccessor(DataAccessor):
         from lark_oapi.core.http import Transport
 
         option = self._raw_request_option(client, request, feishu_access_token)
-        if max_bytes is not None:
-            raw_resp = self._stream_download(client._config, request, option, max_bytes)
-        else:
-            raw_resp = Transport.execute(client._config, request, option)
-        return self._raw_api_response(raw_resp)
+
+        def invoke():
+            if max_bytes is not None:
+                raw_resp = self._stream_download(client._config, request, option, max_bytes)
+            else:
+                raw_resp = Transport.execute(client._config, request, option)
+            return self._raw_api_response(raw_resp)
+
+        return call_feishu(invoke, request, **self._retry_options(option))
 
     @classmethod
     def _raw_api_response(cls, raw_resp):

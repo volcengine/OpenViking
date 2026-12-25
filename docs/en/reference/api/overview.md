@@ -354,6 +354,8 @@ Embedded gateways share the server port; standalone gateways use their own port.
 | POST | `/context/admin/keys/{identifier}/capture/reset` | Start saving a conversation to a new session |
 | DELETE | `/context/admin/users/{user_id}/data` | Admin/root: delete a user's gateway data |
 | DELETE | `/context/admin/account/data` | Root: delete an account's gateway data |
+| POST | `/context/host/upstreams/test` | Test an unsaved upstream for the fronting service (`host_routing` only, no credential) |
+| POST | `/context/host/upstreams/models` | Fetch model IDs from an unsaved upstream (`host_routing` only, no credential) |
 
 ### [Agent Runtime, Compile & VikingBot](agents-and-bot.md)
 

@@ -226,6 +226,7 @@ class BotCompileService:
             shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
             merge_concurrency=self.config.compile.reduce_concurrency or compile_concurrency,
+            merge_batch_tokens=self.config.compile.merge_batch_tokens,
             # Writing sources and reading the target use no model capacity, so they keep
             # the service-wide limit instead of the per-task worker limit.
             io_concurrency=model_concurrency,

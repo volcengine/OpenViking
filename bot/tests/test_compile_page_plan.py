@@ -213,7 +213,8 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     runtime = SimpleNamespace(
         contract=SimpleNamespace(reduce=SimpleNamespace(instructions="merge")),
         profile=SimpleNamespace(map=["a"]),
-        limits=CompileLimits(merge_batch_size=4, merge_concurrency=1),
+        limits=CompileLimits(merge_batch_tokens=12, merge_concurrency=1),
+        files=SimpleNamespace(sandbox=SimpleNamespace(read_file=AsyncMock(return_value="x" * 12))),
         evidence={},
         status={},
         failures=["Unrelated worker failed"],

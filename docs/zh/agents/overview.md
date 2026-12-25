@@ -80,4 +80,6 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+卸载用同一个安装器，加上 `--uninstall` 即可（`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`）：它会预先勾选已安装 OpenViking 的 Agent，列出将移除的内容，确认后执行。各 Agent 页面给出了无需交互的卸载命令。
+
 Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。

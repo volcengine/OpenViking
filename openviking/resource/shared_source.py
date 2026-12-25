@@ -4,10 +4,10 @@
 
 Unlike :mod:`openviking.resource.staged_source`, a shared upload already lives in
 durable VikingFS storage (``viking://buckets/temp/...``) with its own TTL cleanup, so
-the SOURCE phase does not copy it into a task-owned temp bundle. The API only
-validates and records a reference; the worker downloads the content once into a
-worker-local file for parsing. Ownership of the shared object stays with the
-upload store's TTL policy — the task never deletes it as its own temp.
+the SOURCE phase does not copy it into a task-owned temp bundle. Content is
+materialized only when needed: by the API for Understanding upload, or by the
+worker for native parsing. Ownership of the shared object stays with the upload
+store's TTL policy — the task never deletes it as its own temp.
 """
 
 import asyncio
@@ -111,13 +111,47 @@ class SharedSource:
         )
 
 
+async def shared_source_extension(
+    shared: SharedSource, *, viking_fs: Any, source_name: str | None = None
+) -> str:
+    """Resolve the upload's effective suffix, probing only ambiguous .ts content."""
+    from openviking.parse.parsers.constants import MPEG_TS_EXTENSION_ALIAS
+    from openviking.parse.parsers.media.utils import MPEG_TS_PROBE_BYTES, is_mpeg_ts
+
+    extension = (Path(source_name).suffix if source_name else "") or (
+        Path(shared.original_filename).suffix
+        if shared.original_filename
+        else shared.file_ext or ".tmp"
+    )
+    extension = extension.lower()
+    if extension != ".ts":
+        return extension
+    marker = shared.meta.get("is_mpeg_ts")
+    if type(marker) is bool:
+        return MPEG_TS_EXTENSION_ALIAS if marker else extension
+    owner_ctx = RequestContext(
+        user=UserIdentifier(shared.account_id, shared.user_id), role=Role.USER
+    )
+    count = int(shared.meta.get("chunk_count") or 0)
+    probe = bytearray()
+    for index in range(count or 1):
+        uri = f"{shared.content_uri}/{index}" if count else shared.content_uri
+        # Shared objects may be encrypted: read one storage block, then keep
+        # only the header needed by the existing MPEG-TS detector.
+        chunk = await viking_fs.read_file_bytes(uri, ctx=owner_ctx)
+        probe.extend(chunk[: MPEG_TS_PROBE_BYTES - len(probe)])
+        if len(probe) >= MPEG_TS_PROBE_BYTES:
+            break
+    return MPEG_TS_EXTENSION_ALIAS if is_mpeg_ts(bytes(probe)) else extension
+
+
 async def materialize_shared_source(
     shared: "SharedSource",
     *,
     viking_fs: Any,
     ctx: RequestContext,
 ) -> LocalResource:
-    """Download a shared upload into a worker-local file for parsing.
+    """Download a shared upload into a temporary local file for consumption.
 
     The shared object is owned by the upload store's TTL policy, so the returned
     resource only cleans up the worker-local copy. A missing or expired object

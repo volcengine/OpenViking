@@ -36,6 +36,6 @@ test("the --uninstall picker has its own title", async () => {
   const ctx = createContext({ platform, ui, io: { stdout: { write() {} }, stderr: { write() {} }, color: false }, knownLocations: knownLocationsFor(platform) });
   const options = { ...defaultOptions(), uninstall: true };
   const state = initialState(ctx, options);
-  await selectHarnesses(ctx, state, options);
+  await selectHarnesses(ctx, state, options, async () => [{ id: "cursor", publicId: "cursor", bin: null }]);
   assert.equal(shown.title, "Select the AI tools to uninstall OpenViking from");
 });
