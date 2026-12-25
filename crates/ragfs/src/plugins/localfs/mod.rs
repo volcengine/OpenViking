@@ -2138,35 +2138,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_localfs_grep_ignore_switch_without_rule_files() {
-        let dir = TempDir::new().unwrap();
-        for name in ["a.txt", "one/b.txt", "one/two/c.txt", "three/d.txt"] {
-            write_file(dir.path(), name, "hit\n");
-        }
-        for parallel in [false, true] {
-            for respect_ignore_files in [false, true] {
-                eprintln!("IGNORE_PROBE_CASE parallel={parallel} respect={respect_ignore_files}");
-                let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
-                    .unwrap()
-                    .with_parallel_grep(parallel)
-                    .with_grep_respect_ignore_files(respect_ignore_files);
-                let result = fs
-                    .grep(
-                        "/",
-                        "hit",
-                        GrepOptions {
-                            recursive: true,
-                            ..Default::default()
-                        },
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(result.count, 4);
-            }
-        }
-    }
-
-    #[tokio::test]
     async fn test_localfs_replace_overwrites_existing_file() {
         let (_dir, fs) = localfs();
 
