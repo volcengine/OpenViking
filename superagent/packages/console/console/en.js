@@ -951,6 +951,8 @@ export default {
   "渠道": "Channel",
   "工具": "Tool",
   "不回复": "No reply",
+  "未唤醒": "Router not woken",
+  "仅作上下文": "Context only",
   "输入": "Input",
   "输出": "Output",
   "错误": "Error",
