@@ -4,7 +4,7 @@
  * The non-exportable key lives in IndexedDB; plaintext only lives in memory.
  * Same-origin code can still ask Web Crypto to decrypt with that key.
  */
-import { cleanSlot, recoverSlot } from '#/features/connection/lib/forget-user'
+import { cleanSlot, recoverSlots } from '#/features/connection/lib/forget-user'
 
 export const CREDENTIAL_SLOTS = [
   'ov_console_connection',
@@ -156,7 +156,7 @@ export class CredentialStorage {
         )
         this.values.set(slot, migrated)
       }
-    for (const [slot, raw] of this.values) recoverSlot(this, slot, raw)
+    recoverSlots(this, this.values)
   }
 
   read(slot: Slot): string | null {
@@ -308,7 +308,7 @@ function unencryptedStorage(): SessionCredentialStorage {
     if (entries.some(([, raw]) => raw && isEncrypted(raw)))
       return new SessionCredentialStorage(values)
     const plain = new PlaintextCredentialStorage(disk, values)
-    for (const [slot, raw] of values) recoverSlot(plain, slot, raw)
+    recoverSlots(plain, values)
     return plain
   } catch {
     return new SessionCredentialStorage()

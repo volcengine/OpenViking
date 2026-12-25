@@ -10,11 +10,11 @@ export function deletionStatus(
     (result?.user_id !== undefined && result.user_id !== userId)
   )
     return
-  if (result?.deleted === true) return 'deleted'
+  if (result?.deleted === true) return { status: 'deleted' as const }
   if (
     result?.status === 'deleting' &&
     typeof result.task_id === 'string' &&
     result.task_id.trim()
   )
-    return 'deleting'
+    return { status: 'deleting' as const, taskId: result.task_id.trim() }
 }

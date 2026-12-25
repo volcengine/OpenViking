@@ -1,3 +1,4 @@
+import { userRevision } from '#/features/connection/lib/forget-user'
 import { ErrorMessage } from '#legacy/shared/components/error-message'
 import { showErrorToast } from '#legacy/shared/lib/error-toast'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -266,17 +267,13 @@ export function UserManagementPanel() {
     mutationFn: async (user: AdminUser) => {
       if (protectsControlKey(user))
         throw new Error(t('management.cannotRemoveCurrentIdentity'))
-      const status = await removeAdminUser(
-        adminConnection,
-        user.accountId,
-        user.userId,
-      )
-      if (!status)
-        throw new Error(
-          t('toast.userDeletionUnconfirmed', { user: user.userId }),
-        )
-      forgetDeletedUser(connection, user.accountId, user.userId)
-      return status
+      const { accountId, userId } = user
+      const previous = userRevision({ ...connection, accountId, userId })
+      const result = await removeAdminUser(adminConnection, accountId, userId)
+      if (!result)
+        throw new Error(t('toast.userDeletionUnconfirmed', { user: userId }))
+      forgetDeletedUser(connection, accountId, userId, { ...result, previous })
+      return result.status
     },
     onError: (error) => showErrorToast(error),
     onSuccess: async (status, user) => {

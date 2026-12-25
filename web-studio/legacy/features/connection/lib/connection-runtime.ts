@@ -1,3 +1,4 @@
+import type { Deletion } from '#/features/connection/lib/forget-user'
 import { createConnectionHealthHeaders } from '#legacy/features/connection/lib/auth'
 import {
   readCredentialStorage,
@@ -51,6 +52,7 @@ export type AppConnectionContextValue = {
     service: ConnectionDraft,
     accountId: string,
     userId: string,
+    event?: Deletion,
   ) => void
   deleteProfile: (id: string) => void
   clearGeneratedCredential: () => void

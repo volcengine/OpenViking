@@ -1,3 +1,4 @@
+import { revokeUser } from '#/features/connection/lib/forget-user'
 import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
@@ -234,10 +235,17 @@ describe('saved identities across encrypted writes', () => {
   const alice = { id: 'a', name: 'A', connection }
   const other = { id: 'b', name: 'B', connection: bob }
   const original = { activeId: 'a', profiles: [alice] }
-  const write = (store: CredentialStorage, value: unknown) => {
+  const write = (store: CredentialStorage, value: unknown) =>
     store.write(profilesSlot, JSON.stringify(value))
-    return store.flush()
+  const carol = { ...bob, userId: 'carol', apiKey: 'carol-key' }
+  const peer = { ...other, connection: carol }
+  const active = { ...connection, adminApiKey: bob.apiKey }
+  const shared = {
+    ...original,
+    profiles: [{ ...alice, connection: active, identities: [bob] }],
   }
+  const serialized = JSON.stringify(active)
+
   it('keeps a valid key reused after deleting only a local profile', () => {
     const old = { ...original, profiles: [alice, other] }
     const latest = { ...original, deletedIds: ['b'] }
@@ -265,13 +273,12 @@ describe('saved identities across encrypted writes', () => {
   })
   it('rechecks a deletion that happens while encrypting a fallback', async () => {
     const { a } = await windows(original)
-    const { revokeUser } = await import('#/features/connection/lib/forget-user')
     const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
     const spy = vi
       .spyOn(crypto.subtle, 'encrypt')
       .mockImplementationOnce(async (...args) => {
         const data = await encrypt(...args)
-        await revokeUser(connection)()
+        revokeUser(connection)
         return data
       })
     a.write(connectionSlot, JSON.stringify(connection))
@@ -318,10 +325,15 @@ describe('saved identities across encrypted writes', () => {
         fallback: JSON.parse(store.read(connectionSlot) ?? 'null'),
       }
     }
-    function fail() {
-      vi.spyOn(disk, 'setItem').mockImplementationOnce(() => {
-        throw new Error('quota')
-      })
+    function fail(failed: string = profilesSlot) {
+      const set = disk.setItem
+      const spy = vi
+        .spyOn(disk, 'setItem')
+        .mockImplementation((slot, value) => {
+          if (slot !== failed) return set(slot, value)
+          spy.mockRestore()
+          throw new Error('quota')
+        })
     }
     return { a, b, reload, fail }
   }
@@ -334,8 +346,6 @@ describe('saved identities across encrypted writes', () => {
       }
       const { a, b, reload } = await windows(local)
       const rotated = { ...connection, apiKey: 'new', adminApiKey: 'new-admin' }
-      const carol = { ...bob, userId: 'carol', apiKey: 'carol-key' }
-      const peer = { ...other, connection: carol }
       const latest = {
         ...alice,
         connection: rotated,
@@ -359,28 +369,34 @@ describe('saved identities across encrypted writes', () => {
       )
     },
   )
-  it.each([true, false])(
-    'clears a shared Admin key from the fallback (history visible here: %s)',
-    async (visible) => {
-      const active = { ...connection, adminApiKey: bob.apiKey }
-      const local = {
-        ...original,
-        profiles: [{ ...alice, connection: active, identities: [bob] }],
-      }
-      const initial = visible ? local : original
-      const { a, b, reload } = await windows(initial)
-      b.write(connectionSlot, JSON.stringify(active))
-      await write(b, local)
+  it.each([
+    'local history',
+    'peer history',
+    'interrupted',
+    'stale write',
+    'startup',
+  ])('clears the encrypted fallback Admin key with %s', async (mode) => {
+    const initial = mode === 'peer history' ? original : shared
+    const { a, b, fail, reload } = await windows(initial)
+    if (mode.endsWith('history')) {
+      await b.write(connectionSlot, serialized)
+      await write(b, shared)
+    } else await a.write(connectionSlot, serialized)
+    if (mode === 'startup') revokeUser(bob)
+    else {
+      if (mode === 'interrupted') fail(connectionSlot)
       forgetSavedUser(initial, connection, 'team', 'bob')
-      await a.flush()
-      expect((await reload()).fallback).toEqual({ ...active, adminApiKey: '' })
-    },
-  )
-  it('does not restore a deleted workbench user on a stale profile switch', async () => {
-    const peer = {
-      ...other,
-      connection: { ...bob, userId: 'carol', apiKey: 'carol-key' },
+      if (mode === 'interrupted')
+        await expect(a.flush()).rejects.toThrow('quota')
+      else await a.flush()
+      if (mode === 'stale write') await b.write(connectionSlot, serialized)
     }
+    const expected = { ...active, adminApiKey: '' }
+    expect((await reload()).fallback).toEqual(expected)
+    vi.stubGlobal('localStorage', memoryStorage())
+    expect((await reload()).fallback).toEqual(expected)
+  })
+  it('does not restore a deleted workbench user on a stale profile switch', async () => {
     const stale = {
       ...original,
       profiles: [{ ...alice, workbenchIdentity: bob }, peer],

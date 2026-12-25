@@ -354,34 +354,35 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
   flushCredentialStorage: async () => {},
 }))
 
+const connection = normalizeProfileConnection(fallback)
+const profile = { id: 'p', name: 'P', connection }
+const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
+const record = (p: ConnectionProfile) => ({ activeId: p.id, profiles: [p] })
+const removeBob = (...profiles: ConnectionProfile[]) =>
+  forgetUser({ activeId: profiles[0].id, profiles }, fallback, 'default', 'bob')
 it('forgets all keys for the deleted user only within the affected account and service', () => {
-  const bob = { ...fallback, userId: 'bob', apiKey: 'old-key' }
   const rotated = { ...bob, baseUrl: bob.baseUrl + '/', apiKey: 'new-key' }
-  const otherAccount = { ...bob, accountId: 'another' }
-  const otherServer = { ...bob, baseUrl: bob.baseUrl + '/another' }
-  const otherProvider = { ...bob, serviceSelection: 'volcengine' as const }
-  const keep = [fallback, otherAccount, otherServer, otherProvider]
+  const server = { ...bob, baseUrl: bob.baseUrl + '/another' }
+  const keep = [
+    fallback,
+    { ...bob, accountId: 'another' },
+    server,
+    { ...bob, serviceSelection: 'volcengine' as const },
+  ]
   const active = {
+    ...profile,
     id: 'a',
-    name: 'Active',
     connection: fallback,
     identities: [bob, ...keep, rotated],
   }
   const inactive = {
+    ...profile,
     id: 'b',
-    name: 'Second',
     connection: bob,
     workbenchIdentity: bob,
   }
-  const other = {
-    id: 'c',
-    name: 'Other',
-    connection: otherServer,
-    workbenchIdentity: bob,
-    identities: [bob],
-  }
-  const original = { activeId: 'a', profiles: [active, inactive, other] }
-  const next = forgetUser(original, fallback, 'default', 'bob')
+  const other = { ...inactive, id: 'c', connection: server, identities: [bob] }
+  const next = removeBob(active, inactive, other)
   expect(next.profiles[0]).toEqual({ ...active, identities: keep })
   expect(next.profiles[1]).toEqual({
     ...inactive,
@@ -399,19 +400,14 @@ it('forgets all keys for the deleted user only within the affected account and s
 })
 it('persists removal of a workbench-only identity', () => {
   const active = { ...profile, workbenchIdentity: bob }
-  const original = { activeId: 'p', profiles: [active] }
-  const [clean] = forgetUser(original, fallback, 'default', 'bob').profiles
+  const [clean] = removeBob(active).profiles
   expect(saveAgainst(active, clean, active).workbenchIdentity).toBeUndefined()
 })
 it('keeps both profile IDs after removing rotated keys and reloading twice', () => {
   const profiles = ['first', 'second'].map((id) => ({
+    ...profile,
     id,
-    name: id,
-    connection: normalizeProfileConnection({
-      ...fallback,
-      userId: 'bob',
-      apiKey: id,
-    }),
+    connection: { ...bob, apiKey: id },
   }))
   const original = { activeId: 'second', profiles }
   const next = forgetUser(original, fallback, 'default', 'bob')
@@ -430,15 +426,11 @@ it('keeps both profile IDs after removing rotated keys and reloading twice', () 
   }
 })
 
-const connection = normalizeProfileConnection(fallback)
-const profile = { id: 'p', name: 'P', connection }
-const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
 function saveAgainst(
   latest: ConnectionProfile,
   edit: ConnectionProfile,
   original: ConnectionProfile = profile,
 ) {
-  const record = (p: ConnectionProfile) => ({ activeId: p.id, profiles: [p] })
   const merged = mergeConnectionProfiles(
     JSON.stringify(record(latest)),
     JSON.stringify(record(edit)),
@@ -450,8 +442,8 @@ function saveAgainst(
 
 it.each(['rotation', 'deletion'])(
   'preserves independent edits and the other tab’s data after %s',
-  async (change) => {
-    if (change === 'deletion') await revokeUser(connection)()
+  (change) => {
+    if (change === 'deletion') revokeUser(connection)
     const latest = {
       ...profile,
       connection:
@@ -498,7 +490,7 @@ it.each([
 
 it('rejects a removed key in all slots while retaining new and reissued keys', () => {
   const carol = { ...connection, userId: 'carol', apiKey: 'new-carol' }
-  void revokeUser(bob)()
+  revokeUser(bob)
   const reissued = {
     ...bob,
     apiKey: 'reissued',
@@ -525,21 +517,16 @@ it('rejects a removed key in all slots while retaining new and reissued keys', (
 it('clears a keyless trusted user on activation and reload', () => {
   const trusted = { ...bob, apiKey: '' }
   const active = { ...profile, connection: trusted, workbenchIdentity: trusted }
-  const next = forgetUser(
-    { activeId: 'p', profiles: [active] },
-    fallback,
-    'default',
-    'bob',
-  )
+  const next = removeBob(active)
   localStorage.setItem('ov_console_connection_profiles', JSON.stringify(next))
   expect(readConnectionProfiles(fallback)).toEqual(next)
   expect(next.profiles[0].connection).toEqual({ ...trusted, userId: '' })
   expect(next.profiles[0].workbenchIdentity).toBeUndefined()
 })
 
-it('recognizes equivalent deletion scopes without crossing deployment paths', async () => {
+it('recognizes equivalent deletion scopes without crossing deployment paths', () => {
   const user = { ...bob, baseUrl: 'https://studio.test/OV' }
-  await revokeUser(user)()
+  revokeUser(user)
   const revision = (baseUrl: string) => userRevision({ ...user, baseUrl })
   expect(userRevision(user)).toBeTruthy()
   expect(revision('https://STUDIO.test:443/OV/')).toBe(userRevision(user))
@@ -549,8 +536,8 @@ it('recognizes equivalent deletion scopes without crossing deployment paths', as
 
 it.each(['current', 'workbench', 'history'])(
   'removes the Admin key shared with a deleted %s identity',
-  async (source) => {
-    await revokeUser(bob)()
+  (source) => {
+    revokeUser(bob)
     const current = source === 'current'
     const saved = cleanProfile({
       ...profile,
@@ -562,3 +549,63 @@ it.each(['current', 'workbench', 'history'])(
     expect(saved.connection.apiKey).toBe(current ? '' : connection.apiKey)
   },
 )
+
+it('removes a shared Admin key across profiles only on the same service', () => {
+  const active = { ...connection, adminApiKey: bob.apiKey }
+  const records = [
+    active,
+    { ...active, baseUrl: active.baseUrl + '/elsewhere' },
+  ].map((c, i) => ({ ...profile, id: String(i), connection: c }))
+  const owner = { ...profile, workbenchIdentity: bob }
+  const saved = removeBob(...records, owner)
+  expect(saved.profiles.map((p) => p.connection.adminApiKey)).toEqual([
+    '',
+    bob.apiKey,
+    connection.adminApiKey,
+  ])
+})
+it('keeps a peer’s reissued key when an older tab switches to Carol', () => {
+  const old = { ...profile, identities: [bob] }
+  revokeUser(bob)
+  const fresh = { ...bob, apiKey: 'reissued', userRevision: userRevision(bob) }
+  const carol = { ...connection, userId: 'carol', apiKey: 'carol' }
+  const edit = updateActiveProfile(
+    { activeId: profile.id, profiles: [old] },
+    carol,
+    true,
+  ).profiles[0]
+  const saved = saveAgainst({ ...profile, identities: [fresh] }, edit, old)
+  expect(saved.identities?.map((i) => i.apiKey).sort()).toEqual([
+    connection.apiKey,
+    'reissued',
+  ])
+})
+it('filters a stale menu without waiting for the tab to reload', () => {
+  const cached = [{ ...profile, identities: [bob] }]
+  revokeUser(bob)
+  expect(savedDataIdentities(cached, connection).map((i) => i.userId)).toEqual([
+    'alice',
+  ])
+})
+it('ignores repeated and out-of-order acknowledgements after re-verification', () => {
+  const event = { taskId: 'one', previous: undefined }
+  revokeUser(bob, event)
+  const first = userRevision(bob)
+  revokeUser(bob, { ...event, previous: first })
+  expect(userRevision(bob)).toBe(first)
+  revokeUser(bob, { taskId: 'two', previous: first })
+  const fresh = { ...bob, userRevision: userRevision(bob), apiKey: 'fresh' }
+  expect(fresh.userRevision).not.toBe(first)
+  revokeUser(bob, event)
+  expect(cleanProfile({ ...profile, connection: fresh }).connection).toEqual(
+    fresh,
+  )
+})
+
+it('removes only the history entry explicitly dropped here', () => {
+  const before = { ...profile, identities: [bob] }
+  const newer = { ...bob, apiKey: 'rotated' }
+  const latest = { ...profile, identities: [bob, newer] }
+  const saved = saveAgainst(latest, { ...profile, identities: [] }, before)
+  expect(saved.identities?.map((i) => i.apiKey)).toEqual(['rotated'])
+})

@@ -1,6 +1,7 @@
 import * as storage from '#legacy/features/connection/lib/credential-storage'
 import {
   userCleanup,
+  stale,
   cleanProfile,
   mergeProfile,
 } from '#/features/connection/lib/forget-user'
@@ -90,6 +91,7 @@ function uniqueDataIdentities(values: readonly unknown[]): SavedDataIdentity[] {
       normalized.accountId,
       normalized.userId,
       normalized.apiKey,
+      normalized.userRevision,
     ])
     if (seen.has(key)) return []
     seen.add(key)
@@ -115,6 +117,7 @@ export function savedDataIdentities(
     ]),
   ]).filter(
     (identity) =>
+      !stale(identity, identity) &&
       identity.baseUrl.replace(/\/+$/, '') === url &&
       identity.serviceSelection === provider,
   )

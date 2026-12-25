@@ -110,8 +110,11 @@ describe('removeAdminUser', () => {
     data: { status: 'ok', result },
   })
   it.each([
-    [{ status: 'deleting', task_id: 'task' }, 'deleting'],
-    [{ deleted: true }, 'deleted'],
+    [
+      { status: 'deleting', task_id: 'task' },
+      { status: 'deleting', taskId: 'task' },
+    ],
+    [{ deleted: true }, { status: 'deleted' }],
     [{ status: 'deleting' }, undefined],
     [{ status: 'deleting', task_id: 'task', user_id: 'other' }, undefined],
     [{ deleted: false }, undefined],
@@ -121,11 +124,11 @@ describe('removeAdminUser', () => {
       getMock.mockReset()
       deleteMock.mockResolvedValueOnce({
         ...ok(result),
-        status: expected === 'deleted' ? 200 : 202,
+        status: expected?.status === 'deleted' ? 200 : 202,
       })
-      await expect(removeAdminUser(connection, 'default', 'bob')).resolves.toBe(
-        expected,
-      )
+      await expect(
+        removeAdminUser(connection, 'default', 'bob'),
+      ).resolves.toEqual(expected)
       expect(getMock).not.toHaveBeenCalled()
     },
   )

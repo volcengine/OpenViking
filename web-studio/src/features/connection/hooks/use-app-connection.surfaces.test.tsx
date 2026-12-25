@@ -1,3 +1,4 @@
+import { revokeUser } from '#/features/connection/lib/forget-user'
 // @vitest-environment jsdom
 import {
   AppConnectionProvider,
@@ -110,6 +111,8 @@ function seed(extra: ConnectionProfiles['profiles'] = [], connection = base) {
   )
 }
 const bob = { accountId: 'b', userId: 'bob', apiKey: 'bob-key' }
+const cleared = { apiKey: '', userId: '', adminApiKey: 'root' }
+const catalog = () => localStorage.getItem('ov_console_connection_profiles')
 async function openAdmin() {
   seed()
   mocks.path = '/admin/users'
@@ -121,7 +124,6 @@ it.each(['delete', 'rename'])(
   'preserves another window’s fallback on %s',
   async (action) => {
     await openAdmin()
-    const { revokeUser } = await import('#/features/connection/lib/forget-user')
     const newer = JSON.stringify({
       ...base,
       userId: 'carol',
@@ -131,7 +133,7 @@ it.each(['delete', 'rename'])(
     act(() => {
       if (action === 'delete') api.forgetDeletedUser(base, 'a', 'alice')
       else {
-        void revokeUser(base)()
+        revokeUser(base)
         api.saveProfile({ ...api.profiles[0], name: 'renamed' })
       }
     })
@@ -155,7 +157,6 @@ it.each([true, false])(
       if (!rendered) await select()
       finish(base, 'b', 'bob')
     })
-    const cleared = { apiKey: '', userId: '', adminApiKey: 'root' }
     expect(api.connection).toMatchObject(cleared)
     expect(ovClient.getConnection()).toMatchObject(cleared)
     expect(
@@ -165,9 +166,7 @@ it.each([true, false])(
     view.rerender(tree())
     await waitFor(() => expect(api.serverMode).toBe('api_key'))
     expect(api.connection.userId).not.toBe('bob')
-    expect(
-      localStorage.getItem('ov_console_connection_profiles'),
-    ).not.toContain('bob-key')
+    expect(catalog()).not.toContain('bob-key')
   },
 )
 it.each([true, false])(
@@ -352,9 +351,7 @@ it('rejects a late health response for a deleted identity', async () => {
   release()
   await expect(pending).rejects.toThrow()
   expect(api.connection.userId).toBe('alice')
-  expect(localStorage.getItem('ov_console_connection_profiles')).not.toContain(
-    'bob-key',
-  )
+  expect(catalog()).not.toContain('bob-key')
 })
 
 it('saves a newly verified identity after deletion without restoring the former key', async () => {
@@ -362,7 +359,20 @@ it('saves a newly verified identity after deletion without restoring the former 
   act(() => api.forgetDeletedUser(base, 'b', 'bob'))
   await act(() => api.switchIdentity(bob))
   expect(api.connection.userId).toBe('bob')
-  expect(localStorage.getItem('ov_console_connection_profiles')).toContain(
-    'bob-key',
-  )
+  expect(catalog()).toContain('bob-key')
+})
+
+it('drops an active data user when another tab posts a deletion marker', async () => {
+  await openAdmin()
+  revokeUser(base)
+  const key = Object.keys(localStorage).find((k) =>
+    k.startsWith('ov_deleted_user_'),
+  )!
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }),
+    )
+  })
+  expect(api.connection).toMatchObject(cleared)
+  expect(ovClient.getConnection().apiKey).toBe('')
 })

@@ -310,7 +310,7 @@ it('retries the failed marker independently of server deletion', async () => {
     .mockImplementationOnce(() => {
       throw new Error('quota')
     })
-  forgetSavedUser(profiles, connection, 'team', 'alice', undefined, retry)
+  forgetSavedUser(profiles, connection, 'team', 'alice', retry)
   await vi.waitFor(() => expect(retry).toHaveBeenCalledOnce())
   const key = set.mock.calls[0][0]
   expect(localStorage.getItem(key)).toBeNull()
@@ -318,3 +318,46 @@ it('retries the failed marker independently of server deletion', async () => {
   expect(localStorage.getItem(key)).toBeTruthy()
   expect(key).not.toContain('alice')
 })
+
+it.each(['startup', 'stale write', 'reverse startup', 'reverse delete'])(
+  'clears a shared Admin key on HTTP after %s',
+  async (mode) => {
+    vi.stubGlobal('crypto', {})
+    const data = {
+      ...connection,
+      userId: 'bob',
+      apiKey: 'other',
+      adminApiKey: connection.apiKey,
+    }
+    const slot = 'ov_console_connection'
+    const reverse = mode.startsWith('reverse')
+    const saved = reverse
+      ? {
+          ...profiles,
+          profiles: [{ ...profiles.profiles[0], connection: data }],
+        }
+      : profiles
+    const key = slot + '_profiles'
+    localStorage.setItem(slot, JSON.stringify(reverse ? connection : data))
+    localStorage.setItem(key, JSON.stringify(saved))
+    const api = await start()
+    if (mode.endsWith('startup')) {
+      const { revokeUser } =
+        await import('#/features/connection/lib/forget-user')
+      revokeUser(connection)
+    } else {
+      const { forgetSavedUser } = await import('./profiles')
+      const next = forgetSavedUser(saved, connection, 'team', 'alice')
+      await api.flushCredentialStorage()
+      if (reverse) expect(next.profiles[0].connection.adminApiKey).toBe('')
+      else api.writeCredentialStorage(slot, JSON.stringify(data))
+    }
+    vi.resetModules()
+    await start()
+    const cleaned = reverse
+      ? JSON.parse(localStorage.getItem(key)!).profiles[0].connection
+      : JSON.parse(localStorage.getItem(slot)!)
+    expect(cleaned).toEqual({ ...data, adminApiKey: '' })
+    expect(JSON.stringify(localStorage)).not.toContain(connection.apiKey)
+  },
+)

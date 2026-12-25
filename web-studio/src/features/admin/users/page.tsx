@@ -1,3 +1,4 @@
+import { userRevision } from '#/features/connection/lib/forget-user'
 import { UserApiKeyCell } from './components/user-api-key-cell'
 import { UserSpaceSwitcher } from '#/features/connection/components/user-space-switcher'
 import {
@@ -291,17 +292,13 @@ export function UserManagementPanel({
     mutationFn: async (user: AdminUser) => {
       if (protectsControlKey(user))
         throw new Error(t('management.cannotRemoveCurrentIdentity'))
-      const status = await removeAdminUser(
-        adminConnection,
-        user.accountId,
-        user.userId,
-      )
-      if (!status)
-        throw new Error(
-          t('toast.userDeletionUnconfirmed', { user: user.userId }),
-        )
-      forgetDeletedUser(connection, user.accountId, user.userId)
-      return status
+      const { accountId, userId } = user
+      const previous = userRevision({ ...connection, accountId, userId })
+      const result = await removeAdminUser(adminConnection, accountId, userId)
+      if (!result)
+        throw new Error(t('toast.userDeletionUnconfirmed', { user: userId }))
+      forgetDeletedUser(connection, accountId, userId, { ...result, previous })
+      return result.status
     },
     onError: (error) => showErrorToast(error),
     onSuccess: async (status, user) => {

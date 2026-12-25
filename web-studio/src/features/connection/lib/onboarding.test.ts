@@ -250,7 +250,7 @@ describe('verification', () => {
     expect(get.mock.calls[1][0].query.uri).toBe('viking://~/')
   })
   it('accepts the same User ID resolved in a different account after deletion', async () => {
-    await revokeUser(draft)()
+    revokeUser(draft)
     const identity = { account_id: 'another', user_id: draft.userId }
     get
       .mockResolvedValueOnce({ data: { auth_mode: 'api_key', ...identity } })

@@ -6,6 +6,7 @@ import { createRandomUuid } from '#/shared/lib/browser-crypto'
 import type {
   ConnectionProfile,
   ConnectionProfiles,
+  SavedDataIdentity,
 } from '#/features/connection/lib/profiles'
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
@@ -32,98 +33,97 @@ function sameService(a: Service, b: Service) {
 
 type Target = Service & Identity
 
-// One independent version per deleted identity. No API keys or account names
-// in the marker. Never evict a version while an old tab may still exist.
-function marker(service: Service, id: Identity) {
-  const scope = JSON.stringify([
-    ...serviceKey(service),
-    String(id.accountId).trim(),
-    String(id.userId).trim(),
-  ])
+export type Deletion = { taskId?: string; previous?: string }
+const prefix = 'ov_deleted_'
+// Only failed writes need an in-memory copy. Retry against the original version.
+const pending = new Map<string, { value: string; previous?: string }>()
+function marker(service: Service, id: Identity | string) {
+  const credential = typeof id === 'string'
+  const scope = credential
+    ? [id]
+    : [String(id.accountId).trim(), String(id.userId).trim()]
+  const data = JSON.stringify([...serviceKey(service), ...scope])
   return (
-    'ov_deleted_user_' + bytesToHex(sha256(new TextEncoder().encode(scope)))
+    prefix +
+    (credential ? 'key_' : 'user_') +
+    bytesToHex(sha256(new TextEncoder().encode(data)))
   )
 }
-const pending = new Map<string, string>()
-function revisionOf(service: Service | undefined, id: Identity | undefined) {
-  if (!id?.userId || !id.accountId || typeof service?.baseUrl !== 'string')
-    return
-  const key = marker(service, id)
-  return pending.get(key) ?? readMarker(key)
-}
-function readMarker(key: string) {
+function read(key: string) {
   try {
-    return localStorage.getItem(key) ?? undefined
+    return pending.get(key)?.value ?? localStorage.getItem(key) ?? undefined
   } catch {
-    return undefined
+    return pending.get(key)?.value
   }
 }
-export function revokeUser(target: Target) {
-  const key = marker(target, target)
-  const previous = readMarker(key)
-  const revision = createRandomUuid()
-  pending.set(key, revision)
-  return async () => {
-    if (pending.get(key) !== revision) return
-    // A retry must not overwrite a more recent deletion in another tab.
+function write(key: string, value: string, previous?: string) {
+  try {
     if ((localStorage.getItem(key) ?? undefined) === previous)
-      localStorage.setItem(key, revision)
+      localStorage.setItem(key, value)
     pending.delete(key)
+  } catch {
+    pending.set(key, { value, previous })
   }
 }
-
 export function userRevision(connection: Target) {
-  return revisionOf(connection, connection)
+  return read(marker(connection, connection))
 }
-
-function stale(service: Service, id: Identity) {
-  const revision = revisionOf(service, id)
+// Repeated acknowledgements for one task must not invalidate a reissued key.
+export function revokeUser(target: Target, event?: Deletion) {
+  const key = marker(target, target)
+  const previous = read(key)
+  const revision = event?.taskId || createRandomUuid()
+  if (event && (previous !== event.previous || previous === revision)) return
+  write(key, revision, pending.has(key) ? pending.get(key)?.previous : previous)
+}
+export function stale(service: Service | undefined, id: Identity | undefined) {
+  if (!id?.userId || !id.accountId || typeof service?.baseUrl !== 'string')
+    return false
+  const revision = read(marker(service, id))
   return !!revision && revision !== id.userRevision
 }
-// Account Admin setup can copy a User key into both credential fields.
-// Require a matching key and service before clearing a separate Admin field.
-function revokedAdmin(
-  connection: ConnectionDraft,
-  profiles: readonly ConnectionProfile[],
-) {
-  const key = connection.adminApiKey
-  if (!key) return false
-  const owns = (service: Service, id?: Identity) =>
-    id?.apiKey === key && stale(service, id) && sameService(service, connection)
-  return profiles.some((p) => {
-    if (!validProfile(p)) return false
-    const { connection: data, workbenchIdentity, identities } = p
-    return (
-      owns(data, data) ||
-      owns(data, workbenchIdentity) ||
-      (Array.isArray(identities) && identities.some((i) => owns(i, i)))
-    )
-  })
+// A deleted data key may also be used for management in another profile.
+// Keep only a service-scoped digest so a later fallback write can recognize it.
+function rememberKey(service: Service, id?: Identity) {
+  if (!id?.apiKey || typeof id.apiKey !== 'string' || !stale(service, id))
+    return
+  const key = marker(service, id.apiKey)
+  if (!read(key)) write(key, '1')
 }
-
-export function cleanConnection(
-  connection: ConnectionDraft,
-  profiles: readonly ConnectionProfile[] = [],
-) {
+function revokedAdmin(c: ConnectionDraft) {
+  return (
+    !!c.adminApiKey &&
+    typeof c.baseUrl === 'string' &&
+    !!read(marker(c, c.adminApiKey))
+  )
+}
+export function cleanConnection(connection: ConnectionDraft) {
   const clear = stale(connection, connection)
-  const key = connection.adminApiKey
   const clearAdmin =
-    (clear && key === connection.apiKey) || revokedAdmin(connection, profiles)
+    (clear && connection.adminApiKey === connection.apiKey) ||
+    revokedAdmin(connection)
   if (!clear && !clearAdmin) return connection
   return {
     ...connection,
     ...(clear ? { userId: '', apiKey: '', userRevision: undefined } : {}),
-    adminApiKey: clearAdmin ? '' : key,
+    adminApiKey: clearAdmin ? '' : connection.adminApiKey,
   }
 }
 // Slot reads also see malformed or pre-upgrade JSON.
 function validProfile(profile: Partial<ConnectionProfile> | null) {
   return typeof profile?.connection?.baseUrl === 'string'
 }
-export function cleanProfile(profile: ConnectionProfile) {
+function indexProfile(p: ConnectionProfile) {
+  if (!validProfile(p)) return
+  rememberKey(p.connection, p.connection)
+  rememberKey(p.connection, p.workbenchIdentity)
+  if (Array.isArray(p.identities))
+    for (const id of p.identities) rememberKey(id, id)
+}
+function filterProfile(profile: ConnectionProfile) {
   if (!validProfile(profile)) return profile
   const { connection, workbenchIdentity, identities } = profile
-  const cleaned = cleanConnection(connection, [profile])
+  const cleaned = cleanConnection(connection)
   const reset = workbenchIdentity && stale(connection, workbenchIdentity)
   const remaining = Array.isArray(identities)
     ? identities.filter((i) => !stale(i, i))
@@ -141,27 +141,28 @@ export function cleanProfile(profile: ConnectionProfile) {
     identities: remaining,
   }
 }
-function cleanProfiles(
-  value: ConnectionProfiles,
-  removed: ConnectionProfile[] = [],
-) {
-  const count = removed.length
-  const profiles = value.profiles.map((profile) => {
-    const next = cleanProfile(profile)
-    // The ordered fallback write may need a peer's original Admin identity.
-    if (next !== profile) removed.push(profile)
-    return next
-  })
-  return removed.length === count ? value : { ...value, profiles }
+export function cleanProfile(profile: ConnectionProfile) {
+  indexProfile(profile)
+  return filterProfile(profile)
+}
+export function cleanProfiles(value: ConnectionProfiles) {
+  value.profiles.forEach(indexProfile)
+  const profiles = value.profiles.map(filterProfile)
+  return profiles.some((p, i) => p !== value.profiles[i])
+    ? { ...value, profiles }
+    : value
+}
+export function watchDeletions(refresh: () => void) {
+  const listener = (e: StorageEvent) => {
+    if (e.key?.startsWith(prefix)) refresh()
+  }
+  window.addEventListener('storage', listener)
+  return () => window.removeEventListener('storage', listener)
 }
 
 // Apply to both serialized slots. Keep an unrelated newer fallback instead
 // of replacing it with an empty connection from an older tab.
-export function cleanSlot(
-  raw: string,
-  stored?: string | null,
-  context?: ConnectionProfile[],
-): string {
+export function cleanSlot(raw: string, stored?: string | null): string {
   let value
   try {
     value = JSON.parse(raw)
@@ -170,10 +171,11 @@ export function cleanSlot(
   }
   if (!value || typeof value !== 'object') return raw
   if (Array.isArray(value.profiles)) {
-    const next = cleanProfiles(value, context)
+    const next = cleanProfiles(value)
     return next === value ? raw : JSON.stringify(next)
   }
-  const next = cleanConnection(value, context)
+  rememberKey(value, value)
+  const next = cleanConnection(value)
   if (next === value) return raw
   if (stored && stored !== raw) return cleanSlot(stored)
   return JSON.stringify(next)
@@ -181,25 +183,35 @@ export function cleanSlot(
 
 // Each Studio owns a storage instance. Retry local writes only, never DELETE.
 type Slot = (typeof Store.CREDENTIAL_SLOTS)[number]
-export function recoverSlot(
+export function recoverSlots(
   store: {
     write: (slot: Slot, value: string, merge: Store.SlotMerger) => void
   },
-  slot: Slot,
-  raw: string,
+  values: Map<Slot, string>,
 ) {
-  const clean = cleanSlot(raw)
-  if (clean !== raw)
-    try {
-      store.write(slot, clean, (latest) => cleanSlot(latest ?? clean))
-    } catch {
-      /* reported by storage */
-    }
+  // Either slot can contain the only evidence for an Admin key in the other.
+  const fallback = values.get(slots[1])
+  if (fallback) cleanSlot(fallback)
+  for (const slot of slots) {
+    const raw = values.get(slot)
+    if (!raw) continue
+    const clean = cleanSlot(raw)
+    if (clean !== raw)
+      try {
+        store.write(slot, clean, (latest) => cleanSlot(latest ?? clean))
+      } catch {
+        /* storage reports errors */
+      }
+  }
 }
+const slots = [
+  'ov_console_connection_profiles',
+  'ov_console_connection',
+] as const
 
 type StorageApi = Pick<
   typeof Store,
-  'readCredentialStorage' | 'writeCredentialStorage' | 'flushCredentialStorage'
+  'readCredentialStorage' | 'writeCredentialStorage'
 >
 export function userCleanup(store: StorageApi) {
   return function forgetSavedUser(
@@ -207,30 +219,36 @@ export function userCleanup(store: StorageApi) {
     service: ConnectionDraft,
     accountId: string,
     userId: string,
-    baseline?: { current: ConnectionProfiles },
     onFailure?: (retry: () => void) => void,
+    event?: Deletion,
   ) {
-    const commit = revokeUser({ ...service, accountId, userId })
-    const known: ConnectionProfile[] = []
-    const next = cleanProfiles(current, known)
-    if (baseline) baseline.current = cleanProfiles(baseline.current)
-    async function retry() {
-      // Start both writes even when plaintext storage throws synchronously.
-      const save = async (slot: Slot, fallback: string) => {
-        const raw = store.readCredentialStorage(slot) ?? fallback
-        const clean = (latest: string | null) =>
-          cleanSlot(latest ?? raw, undefined, known)
-        await store.writeCredentialStorage(slot, clean(raw), clean)
-      }
-      const results = await Promise.allSettled([
-        commit(),
-        save('ov_console_connection_profiles', JSON.stringify(next)),
-        save('ov_console_connection', '{}'),
-        store.flushCredentialStorage(),
-      ])
-      if (results.some((r) => r.status === 'rejected')) onFailure?.(retry)
+    revokeUser({ ...service, accountId, userId }, event)
+    // Reading the fallback indexes its revoked key before filtering the catalogue.
+    try {
+      store.readCredentialStorage(slots[1])
+    } catch {
+      /* save reports failures below */
     }
-    void retry()
+    const next = cleanProfiles(current)
+    async function save() {
+      const results = await Promise.allSettled(
+        slots.map(async (slot) => {
+          const raw =
+            store.readCredentialStorage(slot) ??
+            (slot === slots[0] ? JSON.stringify(next) : '{}')
+          await store.writeCredentialStorage(slot, cleanSlot(raw), (latest) =>
+            cleanSlot(latest ?? raw),
+          )
+        }),
+      )
+      if (pending.size || results.some((r) => r.status === 'rejected'))
+        onFailure?.(() => {
+          for (const [key, { value, previous }] of pending)
+            write(key, value, previous)
+          return save()
+        })
+    }
+    void save()
     return next
   }
 }
@@ -246,6 +264,32 @@ function sameUser(a?: Identity, b?: Identity) {
 
 export function sameDataConnection(a: ConnectionDraft, b: ConnectionDraft) {
   return sameService(a, b) && sameUser(a, b)
+}
+
+function historyKey(i: SavedDataIdentity) {
+  return JSON.stringify([
+    ...serviceKey(i),
+    i.accountId,
+    i.userId,
+    i.apiKey,
+    i.userRevision,
+  ])
+}
+// Only apply local additions and removals. A peer may have reissued the
+// same user's key since this tab read its original history.
+function mergeHistory(
+  local: ConnectionProfile,
+  stored: ConnectionProfile,
+  previous?: ConnectionProfile,
+) {
+  const keys = (items: SavedDataIdentity[] = []) =>
+    new Map(items.map((i) => [historyKey(i), i]))
+  const before = keys(previous?.identities)
+  const after = keys(local.identities)
+  const result = keys(stored.identities)
+  for (const k of before.keys()) if (!after.has(k)) result.delete(k)
+  for (const [k, i] of after) if (!before.has(k)) result.set(k, i)
+  return [...result.values()]
 }
 
 // Keep the stored credentials when only the name, Admin key or surface changed.
@@ -270,19 +314,16 @@ export function mergeProfile(
     !sameUser(previous?.workbenchIdentity, local.workbenchIdentity)
   const data = dataChanged ? next : stored.connection
   const adminApiKey =
-    edited &&
-    next.adminApiKey !== old?.adminApiKey &&
-    !revokedAdmin(next, [local])
+    edited && next.adminApiKey !== old?.adminApiKey && !revokedAdmin(next)
       ? next.adminApiKey
       : stored.connection.adminApiKey
-  const historyChanged =
-    editData &&
-    JSON.stringify(previous?.identities ?? []) !==
-      JSON.stringify(local.identities ?? [])
+  const historyChanged = editData && (local.identities || previous?.identities)
   return {
     ...stored,
     name: edited && previous?.name !== local.name ? local.name : stored.name,
-    identities: historyChanged ? local.identities : stored.identities,
+    identities: historyChanged
+      ? mergeHistory(local, stored, previous)
+      : stored.identities,
     connection: { ...data, adminApiKey },
     workbenchIdentity:
       dataChanged || selectionChanged

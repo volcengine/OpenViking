@@ -1,4 +1,4 @@
-import { toast } from 'sonner'
+import { useUserCleanup } from '#/features/connection/hooks/use-user-cleanup'
 import {
   cleanConnection,
   userRevision,
@@ -207,25 +207,23 @@ export function AppConnectionProvider({
         : { ...profile, connection: rawConnection }
     return restoreSurface(remembered, studioMode)
   }, [changingSurface, rawConnection, profileState, surface, studioMode])
-  const connection = React.useMemo(() => cleanConnection(restored), [restored])
-  // Deletion can finish through an old callback, even between a client
-  // identity switch and the React render that commits it.
-  const live = React.useRef<{
-    connection: ConnectionDraft
-    serverMode: ServerMode
-    studioMode: typeof studioMode
-  } | null>(null)
-  const cleanedConnection = React.useRef<ConnectionDraft | null>(null)
-  React.useLayoutEffect(() => {
-    live.current = { connection, serverMode, studioMode }
-    return () => {
-      live.current = null
-    }
-  }, [connection, serverMode, studioMode])
-  const setConnection = React.useCallback((next: ConnectionDraft) => {
-    if (live.current) live.current.connection = next
-    setRawConnection(next)
-  }, [])
+  const { connection, handledConnection, setConnection, forgetDeletedUser } =
+    useUserCleanup(
+      restored,
+      setRawConnection,
+      profilesRef,
+      persistedProfiles,
+      setProfileState,
+      forgetSavedUser,
+      (cleaned) => {
+        connectionGenerationRef.current += 1
+        connectionRevisionRef.current += 1
+        applyConnection(cleaned, serverMode, studioMode)
+        queryClient.clear()
+        setGeneratedCredential(null)
+      },
+      i18n.t,
+    )
 
   React.useLayoutEffect(() => {
     if (!changingSurface) return
@@ -243,9 +241,9 @@ export function AppConnectionProvider({
         return { ...remembered, connection }
       }),
     }
-    if (connection === restored && connection !== cleanedConnection.current)
+    if (connection === restored && connection !== handledConnection.current)
       persistConnection(connection)
-    else cleanedConnection.current = connection
+    handledConnection.current = connection
     storeProfiles(next)
     setConnection(connection)
     setSurface({ profileId: profileState.activeId, mode: studioMode })
@@ -336,8 +334,8 @@ export function AppConnectionProvider({
   })
 
   React.useEffect(() => {
-    // Deletion already merged both slots with their latest stored values.
-    if (connection !== restored || connection === cleanedConnection.current)
+    // Explicit switches and deletions have already persisted both slots.
+    if (connection !== restored || connection === handledConnection.current)
       return
     persistConnection(connection)
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
@@ -683,17 +681,15 @@ export function AppConnectionProvider({
         serverMode,
         studioMode,
       )
-      if (preserveIdentity) {
-        storeProfiles(activateIdentityProfile(profilesRef.current!, normalized))
-      } else if (rememberIdentity) {
-        storeProfiles(
-          updateActiveProfile(profilesRef.current!, normalized, true),
-        )
-      }
+      const current = profilesRef.current!
+      const updated = preserveIdentity
+        ? activateIdentityProfile(current, normalized)
+        : updateActiveProfile(current, normalized, rememberIdentity)
+      handledConnection.current = normalized
       storeProfiles({
-        ...profilesRef.current!,
-        profiles: profilesRef.current!.profiles.map((profile) =>
-          profile.id === profilesRef.current!.activeId
+        ...updated,
+        profiles: updated.profiles.map((profile) =>
+          profile.id === updated.activeId
             ? rememberSurface(
                 profile,
                 normalized,
@@ -733,9 +729,9 @@ export function AppConnectionProvider({
       profileEntryPending.current = true
       connectionGenerationRef.current += 1
       // Apply the new credentials before any new route effects can issue requests.
-      const cleaned = cleanConnection(next, profilesRef.current!.profiles)
+      const cleaned = cleanConnection(next)
       if (cleaned !== next) {
-        cleanedConnection.current = cleaned
+        handledConnection.current = cleaned
         applyConnection(cleaned, 'checking', studioMode)
       }
       const normalized =
@@ -789,34 +785,7 @@ export function AppConnectionProvider({
         storeProfiles({ ...current, activeId: id })
         activateConnection(profile.connection)
       },
-      forgetDeletedUser: (service, accountId, userId) => {
-        const current = profilesRef.current!
-        const next = forgetSavedUser(
-          current,
-          service,
-          accountId,
-          userId,
-          persistedProfiles,
-          (retry) =>
-            toast.error(i18n.t('studio:credentialStorage.cleanupError'), {
-              duration: Infinity,
-              action: { label: i18n.t('studio:retry'), onClick: retry },
-            }),
-        )
-        profilesRef.current = next
-        setProfileState(next)
-        const active = live.current
-        if (!active) return
-        const cleaned = cleanConnection(active.connection, current.profiles)
-        if (cleaned === active.connection) return
-        connectionGenerationRef.current += 1
-        connectionRevisionRef.current += 1
-        cleanedConnection.current = cleaned
-        applyConnection(cleaned, active.serverMode, active.studioMode)
-        queryClient.clear()
-        setGeneratedCredential(null)
-        setConnection(cleaned)
-      },
+      forgetDeletedUser,
       deleteProfile: (id) => {
         const current = profilesRef.current!
         if (id === current.activeId) return
@@ -967,6 +936,7 @@ export function AppConnectionProvider({
   }, [
     connection,
     profileState,
+    forgetDeletedUser,
     storeProfiles,
     connectionRole,
     generatedCredential,
