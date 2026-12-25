@@ -14,7 +14,8 @@ import {
   sharedSteps,
   validationResult,
 } from "./opencode.mjs";
-import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 import { runRegistration } from "../host-shell.mjs";
 
 const PLUGIN_ID = "openviking-memory";
@@ -24,22 +25,24 @@ export function kimiPluginRoot(platform, kimiHome) {
   return platform.path.join(kimiHome, "plugins", "managed", PLUGIN_ID);
 }
 
-/** "yes", "no" or "invalid". A managed directory counts as installed even with an unreadable registry. */
+const registryPath = (platform, kimiHome) => platform.path.join(kimiHome, "plugins", "installed.json");
+
+/** "yes", "no", or "invalid" for an unreadable registry that names the plugin. A managed directory counts as installed. */
 export function kimiInstallState(ctx, kimiHome) {
   if (ctx.exists(kimiPluginRoot(ctx.platform, kimiHome))) return "yes";
-  const text = ctx.readText(ctx.platform.path.join(kimiHome, "plugins", "installed.json"));
+  const text = ctx.readText(registryPath(ctx.platform, kimiHome));
   if (text === null) return "no";
   try {
     const value = JSON.parse(text);
     return Array.isArray(value.plugins) && value.plugins.some((plugin) => plugin?.id === PLUGIN_ID) ? "yes" : "no";
   } catch {
-    return "invalid";
+    return text.includes(PLUGIN_ID) ? "invalid" : "no";
   }
 }
 
 function switchedOff(ctx, kimiHome) {
   try {
-    const plugins = JSON.parse(ctx.readText(ctx.platform.path.join(kimiHome, "plugins", "installed.json")) || "{}").plugins || [];
+    const plugins = JSON.parse(ctx.readText(registryPath(ctx.platform, kimiHome)) || "{}").plugins || [];
     return plugins.some((plugin) => plugin?.id === PLUGIN_ID && plugin.enabled === false);
   } catch {
     return false;
@@ -62,6 +65,7 @@ export function kimiRegistrations(platform, manifest, pluginRoot) {
 
 export function createKimicodeHost(deps = sharedSteps) {
   const persistedDir = (ctx) => ctx.platform.path.join(ctx.paths.integration("kimicode"), "lib", "install");
+  const isInstalled = (ctx, sel) => kimiInstallState(ctx, sel.paths.home) !== "no" || ctx.exists(ctx.paths.integration("kimicode"));
 
   return {
     ids: ["kimicode"],
@@ -89,7 +93,7 @@ export function createKimicodeHost(deps = sharedSteps) {
           if (!name.endsWith(".mjs")) ctx.remove(p.join(hostDir, name));
         }
 
-        // Kept outside the plugin for the uninstall, swapped in whole so a failed install leaves the previous one.
+        // Kept outside the plugin for the validation and older uninstallers, swapped in whole so a failed install leaves the previous one.
         const staged = `${persisted}.tmp.${process.pid}`;
         ctx.remove(staged);
         ctx.mkdir(staged);
@@ -121,28 +125,31 @@ export function createKimicodeHost(deps = sharedSteps) {
       return { status: "done" };
     },
 
+    installed: async (ctx, sel) => isInstalled(ctx, sel),
+
+    planUninstall(ctx, sel) {
+      planRemoval(ctx, sel, {
+        edited: [registryPath(ctx.platform, sel.paths.home)],
+        deleted: [kimiPluginRoot(ctx.platform, sel.paths.home), ctx.paths.integration("kimicode")],
+      });
+    },
+
     async uninstall(ctx, sel) {
+      if (!isInstalled(ctx, sel)) return { status: "skipped" };
       const kimiHome = sel.paths.home;
       const state = kimiInstallState(ctx, kimiHome);
       if (state === "invalid") {
-        ctx.error(ctx.t("Kimi Code plugin registry is invalid; refusing to overwrite it.", "Kimi Code 插件注册表无效，拒绝覆盖。"));
-        return { status: "failed", fatal: true };
+        const file = ctx.platform.shortPath(registryPath(ctx.platform, kimiHome));
+        return { status: "failed", manual: ctx.t(`${file} is not valid JSON; fix it and run the uninstall again.`, `${file} 不是有效的 JSON，请修复后重新运行卸载。`) };
       }
       if (state === "yes") {
-        const helper = ctx.platform.path.join(persistedDir(ctx), "kimicode-plugin.mjs");
-        if (!ctx.exists(helper)) {
-          ctx.error(ctx.t("Kimi Code uninstall runtime is missing.", "Kimi Code 卸载运行时缺失。"));
-          return { status: "failed", fatal: true };
-        }
-        const result = await ctx.runNode(helper, ["remove", kimiHome]);
+        const result = await ctx.runNode(installLibFile("kimicode-plugin.mjs"), ["remove", kimiHome]);
         if (result.status !== 0) {
-          // The helper stays so the uninstall can simply run again.
           if (isBusyOutput(ctx.platform, result.stderr)) {
-            ctx.notDone(quitAndRerun(ctx, "Kimi Code", kimiPluginRoot(ctx.platform, kimiHome), { uninstall: true }));
-            return { status: "failed" };
+            return { status: "failed", manual: quitAndRerun(ctx, "Kimi Code", kimiPluginRoot(ctx.platform, kimiHome), { uninstall: true }) };
           }
           ctx.stderr(result.stderr || "kimicode-plugin.mjs remove failed\n");
-          return { status: "failed", fatal: true };
+          return { status: "failed" };
         }
       }
       ctx.remove(ctx.paths.integration("kimicode"));
@@ -203,7 +210,6 @@ export function createKimicodeHost(deps = sharedSteps) {
         next: ctx.t("start a new session (not /reload)", "新建会话（不要用 /reload）"),
         updates: rerunText(ctx),
         verify: nodeCommand(ctx.platform, doctor),
-        uninstall: uninstallCommand(ctx, "kimicode"),
       };
     },
 

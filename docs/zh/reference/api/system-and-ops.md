@@ -209,7 +209,17 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 `POST /api/v1/tasks/emit` · 权限：`用户 / 管理员`（非 dev 模式下需租户身份）
 
-为当前认证用户创建持久化的单次 `directory_expire` 任务。任务只作用于当前用户自己的目录，不接受目标账号或目标用户参数。非 dev 模式下，ROOT API key 和不带租户身份的 trusted 请求会被拒绝。`events` 覆盖本人及本人 peer 的事件 memory 日历目录（`YYYY/MM/DD`）；只删除日期完整早于 cutoff 日期的日期目录，cutoff 当天整日保留。`sessions` 覆盖本人的整会话目录（包括 `history` 下的归档），以 best-effort 方式清理且不持外层会话树锁。`temp` 覆盖本人的 `viking://buckets/temp/{user_id}` 日桶；清理整日目录，仍被活跃 OVPack 任务引用的日期保留。temp 默认 TTL 为 2d；`older_than` 最小仍为 1d。每次 shared temp 上传成功后，会通过用户 temp 目录下的标记文件，每 UTC 日最多自动触发一次 `temp` scope 清理，避免日内重复扫描。`all` 展开为当前已实现的全部 scope。
+为当前认证用户创建持久化的单次 `directory_expire` 任务。任务只作用于当前用户自己的目录，不接受目标账号或目标用户参数。非 dev 模式下，ROOT API key 和不带租户身份的 trusted 请求会被拒绝。
+
+各 `scope` 的覆盖范围与清理规则如下：
+
+| `scope` | 覆盖范围 | 清理规则 |
+|---|---|---|
+| `events` | 本人及本人 peer 的事件 memory 日历目录（`YYYY/MM/DD`） | 只删除日期完整早于 cutoff 日期的日期目录，cutoff 当天整日保留 |
+| `sessions` | 本人的整会话目录（包括 `history` 下的归档） | 以 best-effort 方式清理，且不持外层会话树锁 |
+| `temp` | 本人的 `viking://buckets/temp/{user_id}` 日桶 | 清理整日目录，仍被活跃 OVPack 任务引用的日期保留；默认 TTL 为 2d，`older_than` 最小仍为 1d；每次 shared temp 上传成功后，会通过用户 temp 目录下的标记文件，每 UTC 日最多自动触发一次 `temp` scope 清理，避免日内重复扫描 |
+| `memory_bucket` | 本人的 `viking://buckets/user/{user_id}/memory` 日桶（多模态记忆图片） | 仅清理日期完整早于 cutoff 日期的日目录，不设置自动过期检查，由本任务统一处理 |
+| `all` | 当前已实现的全部 scope | 展开为当前已实现的全部 scope |
 
 `older_than` 仅接受正整数天（例如 `1d`）；提交时固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建调度器。完成后通过 `result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`（有失败时包含最多 20 条 `errors`）。进度查询和取消复用任务 API。CLI：`ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`。
 
@@ -224,7 +234,7 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `scope` | string | 否 | `all` | 清理范围：`events`、`sessions`、`temp` 或 `all` |
+| `scope` | string | 否 | `all` | 清理范围：`events`、`sessions`、`temp`、`memory_bucket` 或 `all` |
 | `older_than` | string | 是 | — | 正整数天，格式为 `Nd`，例如 `1d` |
 
 **请求示例**

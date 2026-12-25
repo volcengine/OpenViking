@@ -1,10 +1,12 @@
 ---
-description: Give any API-key model client OpenViking memory, built-in memory tools, conversation saving, and secret sealing through OpenViking Gateway.
+description: Give any API-key model client OpenViking memory, built-in memory tools, conversation saving, and secret sealing through OpenViking Context API.
 ---
 
-# OpenViking Gateway
+# OpenViking Context API
 
-OpenViking Gateway is a model API proxy (Beta). Point any client's base URL at the gateway and swap in a gateway key to add **automatic recall**, **built-in OpenViking tools**, **conversation saving**, and **long-conversation compaction** — with no plugin or code changes.
+OpenViking Context API is a model API proxy. Point any client's base URL at the gateway and swap in a gateway key to add **automatic recall**, **built-in OpenViking tools**, **conversation saving**, and **long-conversation compaction** — with no plugin or code changes.
+
+> Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same. The address prefix changed from `/gateway` to `/context`; `/gateway` will be removed soon, so please switch to `/context`.
 
 > Separate from `vikingbot gateway` (which connects chat platforms). Interactive walkthrough: [openviking.ai/gateway](https://openviking.ai/gateway).
 
@@ -28,12 +30,12 @@ Within an OpenViking account, **upstreams** and **context profiles** are shared 
 
 ## Architecture and turn lifecycle {#how-it-works}
 
-![OpenViking Gateway embedded and standalone architectures](/gateway/architecture.en.svg)
+![OpenViking Context API embedded and standalone architectures](/gateway/architecture.en.svg)
 
-- **Deployment forms**: **embedded** in `openviking-server` (default `127.0.0.1:1933/gateway`) or **standalone** via `openviking-gateway` (default `127.0.0.1:1935/gateway`). Every route lives under `/gateway`.
+- **Deployment forms**: **embedded** in `openviking-server` (default `127.0.0.1:1933/context`) or **standalone** via `openviking-gateway` (default `127.0.0.1:1935/context`). Every route lives under `/context`.
 - **Storage & failover**: memories live in OpenViking; gateway config and replay state default to local SQLite (shared Redis for multi-replica). If OpenViking is unreachable, model calls proceed without memory and backfill after recovery.
 
-![One turn through OpenViking Gateway: recognize, replay, recall, forward, and save](/gateway/one-turn.en.svg)
+![One turn through OpenViking Context API: recognize, replay, recall, forward, and save](/gateway/one-turn.en.svg)
 
 Every request runs five steps: **Recognize conversation → Replay earlier injections → Recall on new user messages → Forward upstream → Save finished turn**.
 
@@ -60,7 +62,7 @@ The gateway stores injected memory and tool blocks and replays them byte-for-byt
 
 ## Gateway or agent plugin? {#gateway-or-plugin}
 
-| Aspect | OpenViking Gateway | Native [Agent plugin](../overview.md) |
+| Aspect | OpenViking Context API | Native [Agent plugin](../overview.md) |
 | --- | --- | --- |
 | Clients | Any base-URL/API-key client (not Cursor/TRAE) | Coding agents & frameworks (incl. Cursor/TRAE, subscriptions) |
 | Tools | Executed inside gateway without per-call prompts | Executed in agent with host permission prompts |
@@ -78,13 +80,13 @@ Prerequisite: a working OpenViking server (see [Quickstart](../../getting-starte
 ### Local server (dev mode) {#local-server}
 
 1. Run `openviking-server init` and enable the embedded gateway (or add `{"gateway": {"enabled": true}}` to `ov.conf`), then restart.
-2. Open `http://127.0.0.1:1933/studio/` → **OpenViking Gateway** (auto-imports `ov.conf` VLM as an upstream and creates `default` profile).
+2. Open `http://127.0.0.1:1933/studio/` → **Context API** (auto-imports `ov.conf` VLM as an upstream and creates `default` profile).
 3. Click **Get a key** on **Overview** and copy the `ovgw_…` key (shown once).
 
 ### Remote server (API keys) {#remote-server}
 
 1. Run `openviking-server init` for remote binding with gateway enabled (optionally generate a `ovgm_…` management key to lock edits) and restart.
-2. Sign in to `https://ov.example.com/studio/` with your OpenViking API key → **OpenViking Gateway**.
+2. Sign in to `https://ov.example.com/studio/` with your OpenViking API key → **Context API**.
 3. Add and **Test** an upstream → create a recommended profile → issue a `ovgw_…` key.
 
 ### Send a test request and verify memory {#verify-memory}
@@ -92,7 +94,7 @@ Prerequisite: a working OpenViking server (see [Quickstart](../../getting-starte
 > Tip: use a test profile with **Commit when idle for** set to `30` s (default 1,800 s) for immediate memory verification.
 
 ```bash
-export GATEWAY_URL=http://127.0.0.1:1933/gateway
+export GATEWAY_URL=http://127.0.0.1:1933/context
 export GATEWAY_KEY='ovgw_...'
 
 curl -s "$GATEWAY_URL/v1/chat/completions" \
@@ -117,13 +119,13 @@ Every gateway key calls OpenViking as its bound user; `tenancy: key` isolates ea
 ### Request logs, providers, and access control {#access-and-logs}
 
 - **Metadata-only logs**: record timing, tokens, status, and counts — **never** message text, memory text, or keys (`stdout` writes plain JSON).
-- **Header stripping**: all `X-OpenViking-*` headers, client credentials, and cookies are stripped before forwarding; strip query strings from proxy logs for `/gateway/uploads` and `/gateway/downloads`.
-- **Boundaries**: management keys edit upstreams/profiles only; account admins can issue keys for account members; enable `trusted_host_headers: true` only behind a trusted fronting proxy.
+- **Header stripping**: all `X-OpenViking-*` headers, client credentials, and cookies are stripped before forwarding; strip query strings from proxy logs for `/context/uploads` and `/context/downloads`.
+- **Boundaries**: management keys edit upstreams/profiles only; account admins can issue keys for account members; enable `trusted_host_headers: true` or [`host_routing: true`](operations.md#host-routing) only behind a trusted fronting proxy; limit upstreams to public HTTPS addresses with [`upstream_egress: public`](operations.md#upstream-egress).
 
 ### Retention, deletion, and backups {#retention-and-backups}
 
 - **Default retention**: conversation state & OpenViking key records `session_ttl_seconds` (1 day, auto-renewed while active); logs 30 days (`log_retention_days`); Responses routing 30 days (`response_ttl_seconds`).
-- **Deletion**: revoking a key keeps data; delete gateway data via Studio **Keys → Delete user's gateway data** or `DELETE /gateway/admin/users/{user_id}/data` (OpenViking data untouched).
+- **Deletion**: revoking a key keeps data; delete gateway data via Studio **Keys → Delete user's gateway data** or `DELETE /context/admin/users/{user_id}/data` (OpenViking data untouched).
 - **Backups**: back up `storage_path` (or Redis AOF) **with** the encryption root key (losing `kernel` causes one cache miss; losing the root key makes both stores unreadable).
 
 ## Secret sealing {#seal-secrets}

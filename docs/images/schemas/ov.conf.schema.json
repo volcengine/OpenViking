@@ -56,6 +56,10 @@
           "$ref": "#/$defs/AGFSCacheFSConfig",
           "description": "CacheFS configuration."
         },
+        "content_cache": {
+          "$ref": "#/$defs/AGFSContentCacheConfig",
+          "description": "Process-local file-content cache configuration."
+        },
         "coordination": {
           "$ref": "#/$defs/AGFSCoordinationConfig",
           "description": "Native coordination for leader leases and revisions; defaults to memory."
@@ -169,6 +173,40 @@
         }
       },
       "title": "AGFSConfig",
+      "type": "object"
+    },
+    "AGFSContentCacheConfig": {
+      "description": "Process-local cache for complete text bodies read through VikingFS.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Cache complete text-body reads in memory. Disabled by default because the cache is process-local and must not span independently writable replicas.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_entries": {
+          "default": 4096,
+          "description": "Maximum number of cached text bodies.",
+          "exclusiveMinimum": 0,
+          "title": "Max Entries",
+          "type": "integer"
+        },
+        "max_entry_bytes": {
+          "default": 262144,
+          "description": "Maximum UTF-8 body size eligible for caching.",
+          "exclusiveMinimum": 0,
+          "title": "Max Entry Bytes",
+          "type": "integer"
+        },
+        "ttl_seconds": {
+          "default": 600.0,
+          "description": "Lifetime of a cached text body in seconds.",
+          "exclusiveMinimum": 0,
+          "title": "Ttl Seconds",
+          "type": "number"
+        }
+      },
+      "title": "AGFSContentCacheConfig",
       "type": "object"
     },
     "AGFSCoordinationConfig": {
@@ -949,6 +987,11 @@
           "title": "Health Interval Seconds",
           "type": "number"
         },
+        "host_routing": {
+          "default": false,
+          "title": "Host Routing",
+          "type": "boolean"
+        },
         "log_retention_days": {
           "default": 30,
           "minimum": 1,
@@ -1108,6 +1151,22 @@
           "default": false,
           "title": "Trusted Host Headers",
           "type": "boolean"
+        },
+        "upstream_egress": {
+          "default": "any",
+          "enum": [
+            "any",
+            "public"
+          ],
+          "title": "Upstream Egress",
+          "type": "string"
+        },
+        "upstream_egress_exempt_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Upstream Egress Exempt Hosts",
+          "type": "array"
         },
         "upstream_timeout_seconds": {
           "default": 600,
@@ -1996,6 +2055,11 @@
           "default": "utf-8",
           "title": "Encoding",
           "type": "string"
+        },
+        "max_concurrent": {
+          "default": 4,
+          "title": "Max Concurrent",
+          "type": "integer"
         },
         "max_content_length": {
           "default": 100000,
@@ -3447,7 +3511,7 @@
       "properties": {
         "async_read_pool_size": {
           "default": 64,
-          "description": "Maximum async dense-read connections per adapter, independent of synchronous connections. Zero selects the default of 64.",
+          "description": "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. Shared by dense queries and stateless reads such as point get. Zero selects the default of 64.",
           "minimum": 0,
           "title": "Async Read Pool Size",
           "type": "integer"
@@ -3461,7 +3525,7 @@
         },
         "connection_pool_max_size": {
           "default": 64,
-          "description": "Maximum synchronous connections per adapter, including reserved writes.",
+          "description": "Maximum general-purpose async connections per adapter, including reserved writes.",
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"
@@ -3474,7 +3538,7 @@
         },
         "connection_pool_write_size": {
           "default": 0,
-          "description": "Connections reserved for writes from the synchronous pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
+          "description": "Connections reserved for writes from the general-purpose pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
           "minimum": 0,
           "title": "Connection Pool Write Size",
           "type": "integer"
@@ -3829,6 +3893,11 @@
           ],
           "default": null,
           "title": "Tool Total Tokens"
+        },
+        "tools_read_only": {
+          "default": false,
+          "title": "Tools Read Only",
+          "type": "boolean"
         },
         "window_hard_ratio": {
           "default": 0.85,
@@ -4678,6 +4747,11 @@
     "Upstream": {
       "additionalProperties": false,
       "properties": {
+        "accept_unlisted": {
+          "default": false,
+          "title": "Accept Unlisted",
+          "type": "boolean"
+        },
         "aliases": {
           "additionalProperties": {
             "type": "string"
@@ -4775,6 +4849,18 @@
           },
           "title": "Models",
           "type": "array"
+        },
+        "models_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Models Url"
         },
         "name": {
           "title": "Name",

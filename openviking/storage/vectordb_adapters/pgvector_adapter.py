@@ -9,12 +9,15 @@ remain full precision; flat search supports dimensions above the HNSW limit.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
 import re
 import threading
 import uuid
+from copy import deepcopy
+from dataclasses import replace
 from typing import Literal, cast
 
 from openviking.observability.log_safety import short_hash
@@ -31,12 +34,7 @@ from openviking_cli.utils.config.vectordb_config import (
 
 from .opengauss.catalog import _create_collection_table, _ensure_meta_table, _load_collection_meta
 from .opengauss.collection import OpenGaussCollection, _PgIndex
-from .opengauss.connection import (
-    _import_psycopg2,
-    _PooledConnectionProxy,
-    _ReadWriteConnectionProxy,
-    read_operation,
-)
+from .opengauss.connection import read_operation
 from .opengauss.retrieval import _validate_search_parameters
 from .opengauss.sql import (
     _META_TABLE,
@@ -82,10 +80,10 @@ def _require_stored_nonzero_capability(cursor, extension_schema: str) -> None:
             )
         except Exception as error:
             if (
-                getattr(error, "pgcode", None) == "22023"
-                and getattr(getattr(error, "diag", None), "message_primary", None)
-                == "ov_filtered_knn: invalid stored nonzero expression"
-            ):
+                getattr(error, "sqlstate", None) or getattr(error, "pgcode", None)
+            ) == "22023" and getattr(
+                getattr(error, "diag", None), "message_primary", None
+            ) == "ov_filtered_knn: invalid stored nonzero expression":
                 return
             raise
         raise FailedPreconditionError(
@@ -97,12 +95,141 @@ def _require_stored_nonzero_capability(cursor, extension_schema: str) -> None:
         cursor.execute("RELEASE SAVEPOINT ov_nonzero_capability")
 
 
+class _WriteSchemaChanged(FailedPreconditionError):
+    """The transaction rolled back; encode the original input again."""
+
+
+class _WriteColumns(dict):
+    """Only JSONB needs a different encoder; keep actual OIDs for DDL checks."""
+
+    def __init__(self, signature):
+        self.signature = signature
+        super().__init__((name, "jsonb" if oid == 3802 else "") for name, oid in signature[1:])
+
+    def compatible_with(self, signature):
+        added = dict(signature[1:]).keys() - self.keys()
+        return set(self.signature[1:]).issubset(signature[1:]) and not added.intersection(
+            {"content", "_ov_content_empty", "sparse_vector", "vector"}
+        )
+
+
+def _write_signature(cursor):
+    return tuple((col.name, col.type_code) for col in cursor.description)
+
+
 class PgvectorCollection(OpenGaussCollection):
     """SQL collection with native pgvector or ByteDance enhanced dense search."""
 
     _search_implementation: Literal["native", "enhanced"]
     _filtered_knn_schema: str | None
     _filtered_knn_options: FilteredKnnOptions
+
+    _write_columns: _WriteColumns | None = None
+    _write_rowtype: int | None = None
+    _replaced = False
+
+    def _read_upsert_columns(self):
+        table = _quote_identifier(self._name)
+        cursor = self._cursor()
+        try:
+            cursor.execute(
+                f'SELECT meta_json, NULL::{table}, (NULL::{table}).* FROM "{_META_TABLE}" '
+                "WHERE table_name = %s",
+                (self._name,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise FailedPreconditionError("pgvector collection no longer exists")
+            meta = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+            columns = _WriteColumns(_write_signature(cursor)[1:])
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
+        self._check_write_generation(columns.signature)
+        self._write_rowtype = columns.signature[0][1]
+        # A peer can add an application-level date_time field whose physical
+        # type alone doesn't identify its encoder. Refresh logical fields too.
+        self._adopt_metadata(meta)
+        self._write_columns = columns
+        return columns
+
+    def _adopt_metadata_locked(self, meta):
+        if self._meta.get("Fields") != meta.get("Fields"):
+            self._write_columns = None
+        super()._adopt_metadata_locked(meta)
+
+    def _check_write_generation(self, signature):
+        if self._replaced or self._write_rowtype not in (None, signature[0][1]):
+            self._replaced = True
+            raise FailedPreconditionError("pgvector collection was replaced; prepare a new write")
+
+    def _upsert_column_types(self, data_list):
+        columns = self._write_columns
+        if columns is None or any(
+            key not in columns and key not in {"id", "_id", "content", "vector"}
+            for record in data_list
+            for key in record
+        ):
+            return self._read_upsert_columns()
+        return columns
+
+    def _execute_first_upsert_update(self, cursor, statement, params, prepared, table):
+        # Typed NULLs send only the descriptor, never the vector or row payload.
+        # Even UPDATE 0 returns a descriptor and holds a relation lock through
+        # INSERT, sparse maintenance and commit. One check covers the batch.
+        cursor.execute(f"{statement} RETURNING NULL::{table}, (NULL::{table}).*", params)
+        signature = _write_signature(cursor)
+        old = prepared.column_types.signature
+        if signature != old:
+            self._check_write_generation(signature)
+            self._write_columns = None
+            # An additive ordinary column doesn't change already encoded input
+            # (including a prepared ACL write). Physical content/sparse flags do.
+            if not prepared.column_types.compatible_with(signature):
+                raise _WriteSchemaChanged("pgvector write schema changed; prepare again")
+
+    def upsert_prepared_data(self, prepared, fields=None):
+        if prepared.collection is self and fields and fields.keys() - prepared.all_columns:
+            # ACL overlay fields may have been added by a peer since prepare.
+            columns = self._read_upsert_columns()
+            if not prepared.column_types.compatible_with(columns.signature):
+                raise _WriteSchemaChanged("pgvector write schema changed; prepare again")
+            prepared = replace(prepared, all_columns=frozenset(columns), column_types=columns)
+        try:
+            return super().upsert_prepared_data(prepared, fields)
+        except Exception as exc:
+            # A removed or retyped column can fail at parse/bind time before
+            # RETURNING is available. Retry only a verified schema mismatch.
+            if getattr(exc, "sqlstate", None) not in {"42703", "42804", "22P02"}:
+                raise
+            if self._read_upsert_columns().signature == prepared.column_types.signature:
+                raise
+            raise _WriteSchemaChanged("pgvector write schema changed; prepare again") from exc
+
+    @staticmethod
+    def _make_lock(conn):
+        if conn is None:  # Dense reader uses only SQL builders.
+            return OpenGaussCollection._make_lock(conn)
+        from .pgvector_operations import CollectionWriteLock
+
+        return CollectionWriteLock(conn.runtime)
+
+    def _upsert_lock(self, records):
+        # Single-row sparse postings are derived from the same locked base row
+        # in this transaction. Full backfills and batches retain exclusivity.
+        if len(records) == 1 and not self._pending_indexes:
+            return self._lock.for_record(records[0][0])
+        return self._lock
+
+    def _materialize_pending_indexes(self):
+        if self._pending_indexes:
+            # The data transaction has already released its stripe. Recheck
+            # pending state under the collection lock before issuing DDL.
+            with self._lock:
+                super()._materialize_pending_indexes()
 
     def _row_to_dict(self, row, columns):
         record = super()._row_to_dict(row, columns)
@@ -371,7 +498,7 @@ class PgvectorCollection(OpenGaussCollection):
                 fetch=True,
             )
         except Exception as error:
-            if getattr(error, "pgcode", None) == "42P01":
+            if (getattr(error, "sqlstate", None) or getattr(error, "pgcode", None)) == "42P01":
                 return
             raise
         for name, value in rows:
@@ -464,7 +591,10 @@ class PgvectorCollection(OpenGaussCollection):
     def upsert_data(self, data_list, ttl=0):
         if ttl:
             raise NotImplementedError("pgvector TTL writes are not supported")
-        return super().upsert_data(data_list, ttl=0)
+        try:
+            return super().upsert_data(data_list, ttl=0)
+        except _WriteSchemaChanged:
+            return super().upsert_data(data_list, ttl=0)
 
     def _dense_vector_guard(self, op):
         # pgvector does not index cosine zero vectors. Exact fallback must use
@@ -620,6 +750,8 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         config: PgvectorConfig,
         index_name="default",
         distance_metric="cosine",
+        *,
+        defer_open=False,
     ):
         CollectionAdapter.__init__(self, _validate_identifier(collection_name), index_name)
         self._config = config
@@ -633,15 +765,127 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         self._parallel_workers = 0
         self._retrieval_config = {"candidate_limit": config.candidate_limit}
         self._sparse_weight = 0.0
-        self._load_lock = threading.RLock()
-        self._connect()
+        self._async_read_cache_lock = threading.Lock()
+        self._async_read_cache_generation = 0
+        self._connect(defer_open=defer_open)
 
     def make_async_reader(self):
         from .pgvector_async import AsyncDenseReader
 
         return AsyncDenseReader(self, self._async_connection_kwargs)
 
-    def _connect(self):
+    async def async_upsert(self, data):
+        from sqlalchemy.util.concurrency import greenlet_spawn
+
+        async def write():
+            count = 1 if isinstance(data, dict) else len(data)
+            if count == 1:
+                return await greenlet_spawn(self.upsert, data)
+            collection = await greenlet_spawn(self.get_collection)
+            batches = self._normalized_upsert_batches(data)
+
+            def prepare():
+                batch = next(batches)
+                return batch, collection.prepare_upsert_data(batch)
+
+            ids = []
+            while len(ids) < count:
+                batch, encoded = await asyncio.to_thread(prepare)
+                try:
+                    await greenlet_spawn(collection.upsert_prepared_data, encoded, {})
+                except _WriteSchemaChanged:
+                    encoded = await asyncio.to_thread(collection.prepare_upsert_data, batch)
+                    await greenlet_spawn(collection.upsert_prepared_data, encoded, {})
+                ids.extend(row["id"] for row in batch)
+            return ids
+
+        return await self._conn.run_on_runtime(write)
+
+    def prepare_upsert(self, data):
+        # 保存规范化后的输入；编码结果可能已丢弃当时还不存在的列。
+        record = deepcopy(self._normalize_record_for_write(data))
+        return self.get_collection().prepare_upsert_data([record]), record
+
+    def upsert_prepared(self, prepared, acl_fields):
+        encoded, record = prepared
+        try:
+            return super().upsert_prepared(encoded, acl_fields)
+        except _WriteSchemaChanged:
+            refreshed = encoded.collection.prepare_upsert_data([record])
+            return super().upsert_prepared(refreshed, acl_fields)
+
+    async def async_get(self, ids, *, output_fields=None):
+        if not ids:
+            return []
+
+        async def fetch():
+            raw = getattr(self, "_loaded_raw", None)
+            if self._collection is None or raw is None or raw._replaced:
+                from sqlalchemy.util.concurrency import greenlet_spawn
+
+                await greenlet_spawn(self.get_collection)
+                raw = self._loaded_raw
+            pool = await self._conn.async_read_pool()
+            connection = await pool.getconn()
+            try:
+                return raw, await self._native_get(
+                    raw, connection, ids, output_fields=output_fields
+                )
+            finally:
+                await pool.putconn(connection)
+
+        raw, batches = await self._conn.run_on_runtime(fetch)
+
+        def decode():
+            records = []
+            for columns, rows in batches:
+                for row in rows:
+                    record = raw._row_to_dict(row, columns)
+                    record["id"] = record.pop("id", None)
+                    records.append(self._normalize_record_for_read(record))
+            return records
+
+        return await asyncio.to_thread(decode) if len(ids) > 1 else decode()
+
+    async def _native_get(self, raw, connection, ids, *, output_fields=None):
+        if output_fields is None:
+            select_columns = "*"
+        elif len(output_fields) == 0:
+            select_columns = _quote_identifier("id")
+        else:
+            physical_columns = set()
+            if "content" in output_fields:
+                async with connection.cursor() as cursor:
+                    await cursor.execute(*raw._all_columns_query())
+                    physical_columns = {row[0] for row in await cursor.fetchall()}
+            select_columns = raw._select_output_columns(
+                output_fields, physical_columns=physical_columns
+            )
+
+        batch_size = self._DATA_BATCH_SIZE or len(ids)
+        batches = []
+        for start in range(0, len(ids), batch_size):
+            str_keys = [str(key) for key in ids[start : start + batch_size]]
+            placeholders = ", ".join(["%s"] * len(str_keys))
+            sql = f'SELECT {select_columns} FROM "{raw._name}" WHERE id IN ({placeholders})'
+            async with connection.cursor() as cursor:
+                await cursor.execute(sql, str_keys)
+                batches.append(
+                    (
+                        [description.name for description in cursor.description],
+                        await cursor.fetchall(),
+                    )
+                )
+
+        return batches
+
+    async def aclose(self):
+        # The collection holds metadata; only the adapter owns pool leases.
+        CollectionAdapter.close(self)
+        if self._conn is not None:
+            await self._conn.runtime.run(self._conn.aclose)
+
+    def _connect(self, *, defer_open=False):
         if PGVECTOR_SPLIT_CONNECTION_FIELDS & self._config.model_fields_set:
             connection_kwargs = {
                 "host": self._config.host,
@@ -656,84 +900,45 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             if not dsn:
                 raise ValueError(f"Set PostgreSQL DSN environment variable {self._config.dsn_env}")
             connection_kwargs = {"dsn": dsn}
+        from .pgvector_async import _dense_runtime
+
         try:
-            driver = _import_psycopg2()
+            from .pgvector_operations import AsyncOperations, OperationLock
         except ImportError as error:
             raise ImportError(
                 'Install the PostgreSQL driver: pip install "openviking[pgvector]"'
             ) from error
-        pools = []
-        self._pool = None
-        self._conn = None
+
+        self._async_connection_kwargs = connection_kwargs
         self._filtered_knn_schema = None
+        self._load_lock = OperationLock(_dense_runtime)
+        self._conn = AsyncOperations(
+            _dense_runtime, connection_kwargs, self._config, self._initialize_catalog
+        )
+        if not defer_open:
+            from openviking_cli.utils.async_utils import run_async
 
-        def create_pool(minimum, maximum):
-            pool = driver.pool.ThreadedConnectionPool(
-                minimum,
-                maximum,
-                connect_timeout=10,
-                options="-c client_encoding=UTF8 -c search_path=public",
-                **connection_kwargs,
-            )
-            # minconn also caps retained idle connections. Keep healthy connections
-            # even when a smaller startup minimum is explicitly configured.
-            pool.minconn = pool.maxconn
-            pools.append(pool)
-            return pool
+            run_async(_dense_runtime.run(self._conn.open))
 
+    def _initialize_catalog(self):
+        cursor = self._conn.cursor()
         try:
-            minimum = self._config.connection_pool_min_size
-            maximum = self._config.connection_pool_max_size
-            self._async_connection_kwargs = connection_kwargs.copy()
-            write_size = self._config.connection_pool_write_size
-            if write_size:
-                # Each pool needs one connection; min/max apply across synchronous pools.
-                minimum = max(minimum, 2)
-                write_min = max(1, minimum * write_size // maximum)
-                read_pool = create_pool(minimum - write_min, maximum - write_size)
-                self._pool = create_pool(write_min, write_size)
-                self._conn = _ReadWriteConnectionProxy(
-                    _PooledConnectionProxy(read_pool), _PooledConnectionProxy(self._pool)
-                )
-            else:
-                self._pool = create_pool(minimum, maximum)
-                self._conn = _PooledConnectionProxy(self._pool)
-            cursor = self._conn.cursor()
-            try:
-                cursor.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
-                version = cursor.fetchone()
-                if version is None:
-                    raise RuntimeError(
-                        "Install pgvector and CREATE EXTENSION vector in this database"
-                    )
-                release = re.match(r"^(\d+)\.(\d+)\.(\d+)", version[0])
-                if not release or tuple(map(int, release.groups())) < (0, 8, 0):
-                    raise RuntimeError("OpenViking requires pgvector >= 0.8.0")
-                if self._config.search_implementation == "enhanced":
-                    self._filtered_knn_schema = self._discover_filtered_knn(cursor)
-                cursor.execute(
-                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                    ("openviking.pgvector.catalog",),
-                )
-                _ensure_meta_table(self._conn)
-            finally:
-                cursor.close()
-        except Exception:
-            try:
-                if self._conn is not None:
-                    self._conn.close()
-                else:
-                    for pool in pools:
-                        try:
-                            pool.closeall()
-                        except Exception:
-                            logger.exception("Failed to close pgvector pool during initialization")
-            except Exception:
-                logger.exception("Failed to close pgvector connection during initialization")
-            finally:
-                self._conn = None
-                self._pool = None
-            raise
+            cursor.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+            version = cursor.fetchone()
+            if version is None:
+                raise RuntimeError("Install pgvector and CREATE EXTENSION vector in this database")
+            release = re.match(r"^(\d+)\.(\d+)\.(\d+)", version[0])
+            if not release or tuple(map(int, release.groups())) < (0, 8, 0):
+                raise RuntimeError("OpenViking requires pgvector >= 0.8.0")
+            if self._config.search_implementation == "enhanced":
+                self._filtered_knn_schema = self._discover_filtered_knn(cursor)
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("openviking.pgvector.catalog",),
+            )
+            _ensure_meta_table(self._conn)
+        finally:
+            cursor.close()
 
     def _discover_filtered_knn(self, cursor):
         # Exact signatures and extension dependency certify a capability, not
@@ -779,7 +984,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         )
 
     @classmethod
-    def from_config(cls, config):
+    def from_config(cls, config, *, defer_open=False):
         if config.pgvector is None:
             raise ValueError("pgvector configuration is required")
         adapter = cls(
@@ -787,6 +992,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             config.pgvector,
             config.index_name or "default",
             config.distance_metric,
+            defer_open=defer_open,
         )
         adapter._sparse_weight = config.sparse_weight
         return adapter
@@ -814,7 +1020,9 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
     def _load_existing_collection_if_needed(self, *, require_index=True):
         with self._load_lock:
             if self._collection is not None:
-                return
+                if not self._loaded_raw._replaced:
+                    return
+                self._collection = None
             meta = _load_collection_meta(self._conn, self._collection_name)
             if meta is None:
                 return
@@ -828,10 +1036,24 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             self._validate_index_meta(index)
             self._collection = wrapped
 
+    def async_read_cache_generation(self) -> int:
+        with self._async_read_cache_lock:
+            return self._async_read_cache_generation
+
+    def _invalidate_async_read_cache(self) -> None:
+        # Readers hold validated SQL builders, not open transactions. Bumping the
+        # generation makes the next query reload the catalog; a query already in
+        # flight may still finish against the dropped table.
+        with self._async_read_cache_lock:
+            self._async_read_cache_generation += 1
+
     def drop_collection(self) -> bool:
         with self._load_lock:
             self._load_existing_collection_if_needed(require_index=False)
-            return super().drop_collection()
+            dropped = super().drop_collection()
+        if dropped:
+            self._invalidate_async_read_cache()
+        return dropped
 
     def create_collection(self, name, schema, *, distance, sparse_weight, index_name):
         # Session lock survives the catalog helper commits. Keeping this cursor
@@ -887,6 +1109,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         # Search settings can change without rebuilding the physical index.
         if self._index_name in raw._indexes:
             raw._indexes[self._index_name]["search_params"] = dict(self._search_params)
+        self._loaded_raw = raw
         return Collection(raw)
 
     def _create_backend_collection(self, meta):

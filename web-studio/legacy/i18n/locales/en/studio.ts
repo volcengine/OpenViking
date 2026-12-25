@@ -226,9 +226,9 @@ const studio = {
         'This service uses trusted authentication. Configure its Root API Key in connection settings, then select an Account and User ID without a User API Key.',
     },
     gatewayAuthMode: {
-      title: 'Gateway requires API key authentication',
+      title: 'Context API requires API key authentication',
       description:
-        'Connect to an open-source service in API key mode using a verified management key. Trusted mode is not supported by Gateway user binding.',
+        'Connect to an open-source service in API key mode using a verified management key. Trusted mode is not supported by Context API user binding.',
     },
     checking: {
       title: 'Checking availability',

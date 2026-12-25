@@ -24,7 +24,7 @@ irm https://openviking.ai/install.ps1 | iex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-It installs into the npm `dsh`'s `web` profile; pass `--dsh-profile <name>` for another one. On macOS and Windows it also offers DeepSeek Harness Desktop as a separate harness, `dsh-desktop` (see [DeepSeek Harness Desktop](#deepseek-harness-desktop)).
+It installs into the npm `dsh`'s `web` profile; pass `--dsh-profile <name>` for another one. On macOS and Windows it also offers DeepSeek Harness Desktop as a separate harness, `dsh-desktop` (see [DeepSeek Harness Desktop](#deepseek-harness-desktop)). To uninstall, run it with `--uninstall --harness dsh` or `--uninstall --harness dsh-desktop`.
 
 Or add the package to a profile directly:
 

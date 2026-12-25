@@ -38,7 +38,7 @@ from vikingbot.compile.pipeline_agent import (
     resolve_output_citations,
     worker_tools,
 )
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume
+from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import (
     CompileProfile,
     Contract,
@@ -52,7 +52,7 @@ from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
     validate_resource_markdown,
 )
-from vikingbot.compile.results import Document, Group, RouteResponse
+from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -127,6 +127,7 @@ async def pipeline(tmp_path, monkeypatch):
     client = SimpleNamespace(
         stat=AsyncMock(side_effect=NotFoundError("file")),
         list_resources=AsyncMock(return_value=[]),
+        tree=AsyncMock(return_value=[]),
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
@@ -180,6 +181,18 @@ async def pipeline(tmp_path, monkeypatch):
 @pytest.fixture
 def agent_loop(pipeline):
     return pipeline.loop, pipeline.session_key, pipeline.loop.sandbox_manager
+
+
+async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
+    path = "cloud/app/type/topic.md"
+    uri = f"{pipeline.target}/{path}"
+    pipeline.client.tree.return_value = [{"uri": uri}]
+
+    paths = await pipeline.existing_target_paths()
+
+    assert paths == {path: uri}
+    pipeline.client.tree.assert_awaited_once()
+    assert pipeline.client.tree.call_args.kwargs["level_limit"] >= path.count("/") + 1
 
 
 def test_plan_selects_optional_routing_and_has_no_record_configuration():
@@ -295,7 +308,7 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
             [LLMResponse("Done", finish_reason="length")] * (2 if ending == "truncated" else 0)
             + ([] if ending == "truncated" else [LLMResponse("Done", finish_reason="stop")])
         )
-    attempts = MAX_JOB_ATTEMPTS if ending == "budget" else 1
+    attempts = 2 if ending == "budget" else 1
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies * attempts)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
     refs = [f"{index:064x}" for index in range(138)]
@@ -707,10 +720,12 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     task = SimpleNamespace(status="running", meta={}, result=None)
     service = compile_service_for_test(pipeline, task)
     await service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
-    assert task.status == "completed" and task.result.completion_status == "partial"
-    assert task.result.warnings == [
-        "Sources not cited by any page: viking://resources/source/one.md"
-    ]
+    assert task.status == "completed" and task.result.completion_status is None
+    assert task.result.warnings == []
+
+    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
+    pipeline.check_citations(["# Topic\n"])
+    assert pipeline.warnings == ["Sources not cited by any page: viking://resources/source/one.md"]
 
 
 def test_relative_source_links_require_unique_match_and_marker_skills_stay_strict(pipeline):
@@ -1017,12 +1032,13 @@ async def test_reduce_failure_keeps_map_drafts_out_of_final_outputs(pipeline):
     pipeline.evidence["input"] = {"uri": "viking://resources/source/a.md"}
     pipeline.status["input"] = "prepared"
     pipeline.generate = AsyncMock(side_effect=ValueError("Failed after writing partial Markdown"))
+    await pipeline.files.sandbox.write_file("map/topic.md", "# Draft")
     from vikingbot.compile.ops import reduce
 
     outputs = await reduce.run(
         pipeline,
         parse_plan(MERGE, pipeline.contract)[2],
-        [Group("topic", [Document("topic.md", "map/topic.md", ["input"])])],
+        [Group("all", [Document("topic.md", "map/topic.md", ["input"])])],
     )
     assert outputs == [] and pipeline.status["input"] == "failed"
     assert pipeline.failures
@@ -1044,7 +1060,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     first = Document(names[0], "first.md")
     alias = Document(names[1], "alias.md")
     merged = Document("merged.md", "merged.md")
-    for doc in [unrelated, first, alias, merged]:
+    for doc in [*docs, unrelated, first, alias, merged]:
         await pipeline.files.sandbox.write_file(doc.workspace_path, "# Facts\n\nPreserved.")
     results = (
         [[first], [alias], [merged]] if collision == "other_worker" else [[first, alias], [merged]]
@@ -1054,7 +1070,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     outputs = await reduce_op.resolve_files(pipeline, [*docs, unrelated])
     assert pipeline.generate.await_count == len(results)
     # A collision is resolved from the drafts, so its worker gets no sources to open.
-    assert all("inputs" not in call.args[2] for call in worker.await_args_list)
+    assert all("reserved_paths" not in call.args[2] for call in worker.await_args_list)
     assert outputs == (
         [unrelated, first, merged] if collision == "other_worker" else [unrelated, merged]
     )
@@ -1284,7 +1300,11 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if "session-id" in request.args:
             assert assignment["instruction"] == request.instruction
         items = assignment["assignments"]
-        return LLMResponse(json.dumps({"decisions": [{"document": i["document"]} for i in items]}))
+        decisions = [RouteDecision(document=i["document"]) for i in items]
+        for item, decision in zip(items, decisions, strict=True):
+            if "/output/b" in decision.document:
+                decision.related = [path for path in item["candidates"] if "/output/b" in path]
+        return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
@@ -1313,6 +1333,8 @@ async def test_complex_resume_across_map_and_reduce_failures(
         )
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
+        if stage == "map" and name == "b.md":
+            await runtime.files.sandbox.write_file(f"{root}/b~notes.md", f"# B\n\n{citations}\n")
         return root, name, {}
 
     client = pipeline.client
@@ -1404,7 +1426,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
 
     await pipeline.prepare_skill()
     await pipeline.prepare_skill()  # a second call reuses the task's Skill
-    first, reader = await worker_tools(pipeline, "out", {}, {})
+    first, reader = await worker_tools(pipeline, "out", {}, {}, stage="map")
 
     # One activation, one confirmation and one download for the whole task, not per worker.
     assert pipeline.client.get_skill.await_count == 2
@@ -1415,7 +1437,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    with_exec, _ = await worker_tools(pipeline, "out", {}, {})
+    with_exec, _ = await worker_tools(pipeline, "out", {}, {}, stage="map")
     assert with_exec.has("exec")
     await pipeline.close()
 

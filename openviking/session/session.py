@@ -70,6 +70,7 @@ from openviking.session.extraction_batch import (
 from openviking.session.memory.constants import (
     AGENT_EVOLUTION_MEMORY_TYPES,
 )
+from openviking.session.memory.image_bucket import persist_message_images
 from openviking.session.memory.memory_updater import MemoryUpdateError
 from openviking.session.memory.utils.language import resolve_output_language_from_conversation
 from openviking.session.memory_policy import MemoryPolicy
@@ -1087,6 +1088,15 @@ class Session:
                 group, self._tool_output_externalization_config
             )
             messages.extend(group)
+        # Persist image bytes into the per-user memory bucket before the
+        # messages are appended, and rewrite each ImagePart to the resulting
+        # viking:// URI so large data URIs never land in context/archives.
+        await persist_message_images(
+            messages,
+            viking_fs=self._viking_fs,
+            ctx=self.ctx,
+            logger=logger,
+        )
         await self._append_messages_authoritatively(messages)
         return messages
 
@@ -2646,6 +2656,15 @@ class Session:
                         else ""
                     )
                     extraction_messages = await self._tool_outputs.hydrate_for_extraction(messages)
+                    # HTTP images were already attempted at add time; do not
+                    # re-download failed external URLs during extraction.
+                    await persist_message_images(
+                        extraction_messages,
+                        viking_fs=self._viking_fs,
+                        ctx=self.ctx,
+                        logger=logger,
+                        allow_http=False,
+                    )
                     usage_events_extracted = len(
                         await self._run_usage_reporting(
                             task_id=task_id,

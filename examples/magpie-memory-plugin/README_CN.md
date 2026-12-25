@@ -33,7 +33,7 @@ magpie plugin add ./examples/magpie-memory-plugin
 
 `npm pack` 会自动生成共享模块。源码目录与 npm 安装的工具前缀可能不同。
 直接添加整个 OpenViking 仓库不会选中这个插件子目录。服务端需支持 MCP 和会话
-自动提交策略（OpenViking 0.4.14 或更新版本），无需启用 OV Gateway。
+自动提交策略（OpenViking 0.4.14 或更新版本），无需启用 OpenViking 上下文 API。
 
 ## 连接和开关
 
@@ -136,7 +136,7 @@ token 阈值。Magpie 没有会话结束事件。提交只表示安排了抽取�
 
 ## 原生插件归属与 Library 工具
 
-与 OV Gateway 一样，请求中出现完整、非空的原生插件上下文块时，Magpie 避让自动
+与 OpenViking 上下文 API 一样，请求中出现完整、非空的原生插件上下文块时，Magpie 避让自动
 召回与采集。标签名单由共享库提供：`openviking-context`、`relevant-memories`、
 `relevant-memory`、`memory-context`。自己的 `source="magpie-recall"` 块、代码围栏、
 引用、行内例子、不完整标签和 assistant/tool 输出不算归属信号。未引用且格式完全
