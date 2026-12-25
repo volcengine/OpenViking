@@ -49,6 +49,7 @@ import {
   activateIdentityProfile,
   changedProfileIds,
   connectionProfileFingerprint,
+  forgetRejectedKey,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
@@ -801,7 +802,20 @@ export function AppConnectionProvider({
             'data',
             signal,
             serverMode,
-          )
+          ).catch((error: unknown) => {
+            assertCurrentConnection()
+            if (
+              serverMode === 'api_key' &&
+              requested.apiKey &&
+              requested.apiKey !== connection.apiKey &&
+              normalizeOvClientError(error).statusCode === 401
+            ) {
+              const next = forgetRejectedKey(profilesRef.current!, requested)
+              profilesRef.current = next
+              setProfileState(next)
+            }
+            throw error
+          })
           assertCurrentConnection()
           const verifiedIdentity = resolveSwitchedIdentity(
             requested,
