@@ -263,7 +263,7 @@ def check_task_record(ctx, task):
     if getattr(ctx, "view", None) is None:
         return
     from openviking.core.namespace import canonical_session_uri
-    from openviking.service.filesystem.directory_expire.scopes import (
+    from openviking.service.task.handlers.directory_expire.targets import (
         DIRECTORY_EXPIRE_TASK_TYPE,
         directory_task_roots,
     )
@@ -274,9 +274,9 @@ def check_task_record(ctx, task):
         return
     if task.task_type == DIRECTORY_EXPIRE_TASK_TYPE:
         try:
-            roots = directory_task_roots(ctx, task.meta.get("scope"))
+            roots = directory_task_roots(ctx, task.meta.get("target"))
         except InvalidArgumentError as exc:
-            raise PermissionDeniedError("Unknown directory task scope") from exc
+            raise PermissionDeniedError("Unknown directory task target") from exc
         ctx.view.require_visible(*roots)
         return
     # An import without a resolved target records its parent directory.

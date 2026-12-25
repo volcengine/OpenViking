@@ -17,9 +17,9 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskTarget
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.view.operations import check_task_record, task_visible
@@ -69,9 +69,9 @@ def _list_item(task: TaskRecord) -> dict:
 class DirectoryExpireTaskArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    scope: DirectoryTaskScope = Field(
-        DirectoryTaskScope.ALL,
-        description="Data area to clean: events, sessions, temp, memory_bucket, or all",
+    target: DirectoryTaskTarget = Field(
+        DirectoryTaskTarget.ALL,
+        description="Data target to clean: events, sessions, temp, memory_bucket, or all",
     )
     older_than: str = Field(
         ...,
@@ -119,9 +119,9 @@ async def emit_task(
             details={"task_type": body.task_type},
         )
     args = _parse_directory_expire_args(body)
-    task = await get_service().fs.emit_directory_expire(
+    task = await get_service().task_emitter.emit_directory_expire(
         _ctx,
-        scope=args.scope,
+        target=args.target,
         older_than=args.older_than,
     )
     return Response(status="ok", result=task.to_dict())

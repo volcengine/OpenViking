@@ -14,11 +14,21 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
-from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
-from openviking.service.filesystem.directory_expire.scopes import ScopeStats
-from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.filesystem.service import FSService
+from openviking.service.task import emit as task_emit_module
+from openviking.service.task.emit import TaskEmitter
+from openviking.service.task.handlers.directory_expire.calendar import CalendarCleanup
+from openviking.service.task.handlers.directory_expire.memory import MemoryBucketCleanup
+from openviking.service.task.handlers.directory_expire.message import DirectoryTaskMessage
+from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
+from openviking.service.task.handlers.directory_expire.targets import (
+    DIRECTORY_TASK_RESOURCE_ID,
+    DirectoryTaskTarget,
+    TargetStats,
+)
+from openviking.service.task.handlers.directory_expire.temp import TempBucketCleanup
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
@@ -194,14 +204,34 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
     live = "viking://buckets/temp/alice/2026/12/21/up-live"
     await vfs.write_file(f"{old}/content", "old", ctx=ctx)
     await vfs.write_file(f"{live}/content", "live", ctx=ctx)
-    cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
-    stats = ScopeStats()
 
-    await TempBucketCleanup(vfs).clean(ctx, cutoff_ms, stats)
+    enqueued: list[dict] = []
+    set_task_tracker(TaskTracker(store=FileTaskWorkStore(vfs._async_agfs)))
+    monkeypatch.setattr(
+        task_emit_module,
+        "get_queue_manager",
+        lambda: SimpleNamespace(
+            DIRECTORY_TASK="DirectoryTask",
+            enqueue=AsyncMock(side_effect=lambda _q, payload: enqueued.append(payload)),
+        ),
+    )
+    try:
+        task = await TaskEmitter(vfs).emit_directory_expire(
+            ctx, target=DirectoryTaskTarget.TEMP, older_than="1d"
+        )
+        assert task.resource_id == DIRECTORY_TASK_RESOURCE_ID
+        assert task.meta["target"] == "temp"
+        assert enqueued[-1]["target"] == "temp"
 
-    assert stats.deleted == 1
-    assert not await vfs.exists(old, ctx=ctx)
-    assert await vfs.exists(live, ctx=ctx)
+        cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
+        msg = DirectoryTaskMessage.from_dict({**enqueued[-1], "cutoff_ms": cutoff_ms})
+        res = await DirectoryTaskProcessor(FSService(viking_fs=vfs), vfs).execute(msg)
+        assert res["target"] == "temp"
+        assert res["targets"]["temp"]["deleted"] == 1
+        assert not await vfs.exists(old, ctx=ctx)
+        assert await vfs.exists(live, ctx=ctx)
+    finally:
+        set_task_tracker(None)
 
 
 @pytest.mark.asyncio
@@ -266,7 +296,7 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
     live_lease = await vfs.pathlock_tree(live_days[0], ctx=ctx)
     lock_batch = AsyncMock(wraps=vfs.async_agfs.pathlock_acquire_batch)
     monkeypatch.setattr(vfs.async_agfs, "pathlock_acquire_batch", lock_batch)
-    stats = ScopeStats()
+    stats = TargetStats()
     cutoff_ms = int(datetime.fromisoformat(cutoff).timestamp() * 1000)
 
     try:
@@ -317,7 +347,7 @@ async def test_upload_triggers_cleanup_once_per_day(
         async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
             files.pop(uri, None)
 
-    service = SimpleNamespace(fs=SimpleNamespace(emit_directory_expire=AsyncMock()))
+    service = SimpleNamespace(task_emitter=SimpleNamespace(emit_directory_expire=AsyncMock()))
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
     monkeypatch.setattr(temp_upload_store, "get_service_or_none", lambda: service)
     store = temp_upload_store.TempUploadStore(
@@ -328,8 +358,9 @@ async def test_upload_triggers_cleanup_once_per_day(
     await store._maybe_trigger_temp_cleanup(ctx)
     await store._maybe_trigger_temp_cleanup(ctx)
 
-    service.fs.emit_directory_expire.assert_awaited_once()
-    kwargs = service.fs.emit_directory_expire.await_args.kwargs
+    service.task_emitter.emit_directory_expire.assert_awaited_once()
+    kwargs = service.task_emitter.emit_directory_expire.await_args.kwargs
+    assert kwargs["target"] == DirectoryTaskTarget.TEMP
     assert kwargs["older_than"] == "2d"
     marker = f"viking://buckets/temp/alice/{temp_upload_store._TEMP_TTL_MARKER}"
     assert files[marker] == time.strftime("%Y%m%d", time.gmtime())

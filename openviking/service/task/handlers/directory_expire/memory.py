@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openviking.service.filesystem.directory_expire.bucket import BucketCalendarCleanup
-from openviking.service.filesystem.directory_expire.scopes import (
-    DirectoryTaskScope,
+from openviking.service.task.handlers.directory_expire.bucket import BucketCalendarCleanup
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskTarget,
     directory_task_roots,
 )
 
@@ -22,5 +22,5 @@ class MemoryBucketCleanup(BucketCalendarCleanup):
     _scope_label = "Memory bucket"
 
     def _root_uri(self, ctx: "RequestContext") -> str:
-        (root,) = directory_task_roots(ctx, DirectoryTaskScope.MEMORY_BUCKET)
+        (root,) = directory_task_roots(ctx, DirectoryTaskTarget.MEMORY_BUCKET)
         return root

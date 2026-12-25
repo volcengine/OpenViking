@@ -283,10 +283,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>Local data root directory</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8"><code>storage.agfs</code></td>
+      <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
       <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>grep_respect_ignore_files</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>Read ignore rules during ordinary LocalFS grep. Both <code>local</code> and <code>local_to_nas</code> respect ignore rules by default and treat <code>null</code> as <code>true</code>. Set <code>false</code> to skip probes and include files excluded by <code>.ignore</code>, <code>.gitignore</code> or Git exclude rules. Hidden-file filtering, scope, depth and access checks still apply.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>content_cache</code></td>

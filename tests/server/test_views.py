@@ -42,8 +42,9 @@ from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import upload_token_store
 from openviking.service.compile.service import CompileAPIClient
 from openviking.service.compile.targets import new_record, new_run
-from openviking.service.filesystem.directory_expire.message import DirectoryTaskMessage
-from openviking.service.filesystem.directory_expire.scopes import directory_task_roots
+from openviking.service.task.handlers.directory_expire.message import DirectoryTaskMessage
+from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
+from openviking.service.task.handlers.directory_expire.targets import directory_task_roots
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.view.management import capture_owner
 from openviking.service.view.model import RequestView
@@ -1844,7 +1845,7 @@ async def test_directory_task_access_follows_replaced_view(users):
     owner = {"account_id": "team", "user_id": "assistant"}
     tracker = get_task_tracker()
     task = await tracker.create(
-        "directory_expire", "directory_task", meta={"scope": "sessions"}, **owner
+        "directory_expire", "directory_task", meta={"target": "sessions"}, **owner
     )
     await tracker.start(task.task_id, **owner)
     path = "/tasks/" + task.task_id
@@ -2170,12 +2171,13 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
         return await ls(uri, *args, **kwargs)
 
     monkeypatch.setattr(service.viking_fs, "ls", record)
-    for scope in ("events", "sessions", "temp", "memory_bucket", "all"):
+    processor = DirectoryTaskProcessor(service.fs, service.viking_fs, service.sessions)
+    for target in ("events", "sessions", "temp", "memory_bucket", "all"):
         seen.clear()
-        message = DirectoryTaskMessage("unused", scope, 1, 0, "team", "assistant")
-        await service.fs.execute_directory_expire(message)
+        message = DirectoryTaskMessage("unused", target, 1, 0, "team", "assistant")
+        await processor.execute(message)
         scanned = {u for u in seen if not any(u.startswith(o + "/") for o in seen)}
-        assert scanned == set(directory_task_roots(ctx, scope))
+        assert scanned == set(directory_task_roots(ctx, target))
 
     temp, images = at("viking://buckets/temp"), at("viking://buckets/user")
     for mounts, allowed in [
@@ -2188,10 +2190,10 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
         ([OWN, temp, images], ("events", "sessions", "temp", "memory_bucket", "all", None)),
     ]:
         await create(mounts)
-        for scope in ("events", "sessions", "temp", "memory_bucket", "all", None):
-            args = {"older_than": "3650d", **({"scope": scope} if scope else {})}
+        for target in ("events", "sessions", "temp", "memory_bucket", "all", None):
+            args = {"older_than": "3650d", **({"target": target} if target else {})}
             body = {"task_type": "directory_expire", "args": args}
-            if scope not in allowed:
+            if target not in allowed:
                 await api("POST", "/tasks/emit", json=body, status=403)
                 continue
             task = await api("POST", "/tasks/emit", json=body, status=202)
@@ -2217,7 +2219,7 @@ async def test_task_pages_skip_hidden_tasks(users, service, user):
         target = "viking://resources/project" if visible else "viking://agent/private"
         task = await tracker.create("add_resource", target, **owner)
         shown += [task.task_id] * visible
-        await tracker.create("directory_expire", "directory_task", meta={"scope": "temp"}, **owner)
+        await tracker.create("directory_expire", "directory_task", meta={"target": "temp"}, **owner)
     shown.reverse()
     assert [t["task_id"] for t in await api("GET", "/tasks", user, params={"limit": 2})] == shown[
         :2

@@ -9,13 +9,13 @@ from datetime import timezone
 from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.scopes import (
-    DirectoryTaskScope,
-    ScopeStats,
+from openviking.service.task.domain import ACTIVE_TASK_STATUSES
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskTarget,
+    TargetStats,
     directory_task_roots,
     record_cleanup_failure,
 )
-from openviking.service.task.domain import ACTIVE_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking.utils.time_utils import parse_iso_datetime
@@ -83,9 +83,9 @@ class SessionCleanup:
         self,
         ctx: "RequestContext",
         cutoff_ms: int,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
-        (session_root,) = directory_task_roots(ctx, DirectoryTaskScope.SESSIONS)
+        (session_root,) = directory_task_roots(ctx, DirectoryTaskTarget.SESSIONS)
         candidates: list[tuple[str, str, Any]] = []
         async for session_id, session_uri, entry_mod_time in self._iter_session_entries(
             session_root, ctx
