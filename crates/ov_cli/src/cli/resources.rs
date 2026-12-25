@@ -77,14 +77,14 @@ pub(crate) enum AclCommands {
 
 #[derive(Subcommand)]
 pub(crate) enum ViewCommands {
-    /// Create or replace a personal view from a JSON definition
+    /// Create or replace a personal view from a JSON definition. Every mount needs From and To
     Create {
         /// Path to the JSON view definition file
         #[arg(short, long, value_name = "path")]
         file: PathBuf,
-        /// Read a source key from env:NAME or one stdin line (-). Repeat per source user.
-        #[arg(long = "source-key", value_name = "REFERENCE")]
-        source_keys: Vec<String>,
+        /// Read a source user's API key from an environment variable. Repeat per source user
+        #[arg(long, value_name = "env")]
+        source_key_env: Vec<String>,
     },
     /// List personal views
     List,

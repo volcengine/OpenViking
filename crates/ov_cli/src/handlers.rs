@@ -2260,8 +2260,18 @@ pub async fn handle_view(action: crate::cli::ViewCommands, mut ctx: CliContext) 
     ctx.config.view = None;
     let client = ctx.get_client();
     match action {
-        crate::cli::ViewCommands::Create { file, source_keys } => {
-            commands::view::create(&client, file, source_keys, ctx.output_format, ctx.compact).await
+        crate::cli::ViewCommands::Create {
+            file,
+            source_key_env,
+        } => {
+            commands::view::create(
+                &client,
+                file,
+                source_key_env,
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
         }
         crate::cli::ViewCommands::List => {
             commands::view::list(&client, ctx.output_format, ctx.compact).await

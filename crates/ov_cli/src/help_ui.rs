@@ -432,6 +432,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Create or replace a view from a definition.",
             },
             HelpItem {
+                label: "ov view create -f desk.json --source-key-env WORK_KEY",
+                description: "Mount another user's directory with their API key.",
+            },
+            HelpItem {
                 label: "ov view get desk",
                 description: "Show one view definition.",
             },

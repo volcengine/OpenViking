@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -58,15 +59,16 @@ def test_cli_views(tmp_path, recorder):
         "OPENVIKING_CLI_CONFIG_FILE": str(config),
         "OPENVIKING_LANG": "en",
         "SOURCE": first,
+        "SOURCE_2": second,
+        "EMPTY": " ",
     }
 
-    def run(*args, reject=False, server_error=False):
+    def run(*args, output="json", reject=False, server_error=False):
         before = len(requests)
         proc = subprocess.run(
-            [binary, "-o", "json", *args],
+            [binary, "-o", output, *args],
             cwd=tmp_path,
             env=env,
-            input=second + "\n",
             text=True,
             capture_output=True,
             timeout=12,
@@ -84,11 +86,25 @@ def test_cli_views(tmp_path, recorder):
         return requests[-1]
 
     (tmp_path / "spec.json").write_text(json.dumps({"Name": "E", "Mounts": []}))
-    keys = ("--source-key", "env:SOURCE", "--source-key", "-")
+    keys = ("--source-key-env", "SOURCE", "--source-key-env", "SOURCE_2")
     path, headers, body = run("view", "create", "-f", "spec.json", *keys)
     assert path == "/api/v1/views" and "X-OpenViking-View" not in headers
     assert body["view"] == {"Name": "E", "Mounts": []}
     assert all(a == b for a, b in zip(body["source_keys"], (first, second), strict=True))
+
+    # `--source-key-env $NAME` passes the key itself, so no error repeats the argument.
+    for name, output in product(("MISSING", "EMPTY", first), ("json", "table")):
+        create = ("view", "create", "--source-key-env")
+        error = run(*create, name, "-f", "spec.json", output=output, reject=True)
+        assert "Missing source key environment variable" in error and name not in error
+        for broken in ((name,), (name, "-f"), (name, "-f", "spec.json", "--unknown", name)):
+            assert name not in run(*create, *broken, output=output, reject=True)
+        old = ("view", "create", "-f", "spec.json", "--source-key", name)
+        assert name not in run(*old, output=output, reject=True)
+        for early in (("view", "--source-key-env", name), ("--source-key-env", name, "view")):
+            assert name not in run(*early, "create", output=output, reject=True)
+    # Other commands still show what was typed.
+    assert "shown" in run("ls", "--source-key", "shown", output="table", reject=True)
 
     # A definition is JSON only. The error names neither the file's content nor the parser's message.
     (tmp_path / "spec.yaml").write_text(f"Name: E\nDescription: {first}\nMounts: []\n")
@@ -96,7 +112,7 @@ def test_cli_views(tmp_path, recorder):
         "view", "create", "-f", "spec.yaml", reject=True
     )
 
-    mounts = [{"From": "viking://user/work"}]
+    mounts = [{"From": "viking://user/work", "To": "viking://resources/work"}]
     (tmp_path / "spec.json").write_text(json.dumps({"Name": "E", "Mounts": mounts}))
     rejected = "Mounts[0].To: Mount another user's directory under viking://resources/"
     for status, code, message, visible in [

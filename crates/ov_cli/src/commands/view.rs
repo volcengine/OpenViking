@@ -26,29 +26,23 @@ pub(crate) fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_key(reference: &str) -> Result<String> {
-    let value = if reference == "-" {
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line)?;
-        line
-    } else if let Some(name) = reference.strip_prefix("env:") {
-        std::env::var(name)
-            .map_err(|_| Error::Client("Missing source key environment variable".into()))?
-    } else {
-        return Err(Error::Client(
-            "Use --source-key env:NAME or --source-key -".into(),
-        ));
-    };
-    if value.trim().is_empty() {
-        return Err(Error::Client("Empty source key".into()));
-    }
-    Ok(value.trim().to_owned())
+fn read_key(name: &str) -> Result<String> {
+    // Never echo the argument: `--source-key-env $NAME` passes the key itself.
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            Error::Client(
+                "Missing source key environment variable. Pass its name, without $".into(),
+            )
+        })
 }
 
 pub async fn create(
     client: &HttpClient,
     file: PathBuf,
-    source_keys: Vec<String>,
+    source_key_env: Vec<String>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -57,9 +51,9 @@ pub async fn create(
     let view: Value = serde_json::from_slice(&data)
         .map_err(|_| Error::Parse("Expected a JSON view definition".into()))?;
     validate_name(view.get("Name").and_then(Value::as_str).unwrap_or_default())?;
-    let keys = source_keys
+    let keys = source_key_env
         .iter()
-        .map(|key| read_key(key))
+        .map(|name| read_key(name))
         .collect::<Result<Vec<_>>>()?;
     let body = json!({"view": view, "source_keys": keys});
     let response = client.post::<_, Value>(VIEWS_PATH, &body).await;
