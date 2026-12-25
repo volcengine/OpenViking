@@ -38,8 +38,9 @@ DEFAULT_REDUCE_INSTRUCTIONS = (
 )
 
 DECLARED_ROUTING = (
-    "Group drafts that cover the same subject or belong in the same output file. "
-    "Keep drafts about different subjects apart."
+    "Group drafts only when they cover the same subject, entity, or business object and "
+    "belong in the same output file. Keep drafts about different pages apart even if they "
+    "share general terms or belong to the same broad category."
 )
 
 DEFAULT_SUMMARY_INSTRUCTIONS = (

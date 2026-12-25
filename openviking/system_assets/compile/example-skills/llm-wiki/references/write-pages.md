@@ -4,9 +4,12 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-The assignment's `topics` groups related source documents in this shard when present. Read all assigned sources and decide which pages to write: one page per distinct subject and kind of knowledge a reader would look up on its own. Name each page `<type>/<name>.md` with a short lowercase hyphenated file name (for example `concept/data-retention.md`), unless the Skill specifies a different directory layout. A topic whose documents span several shards is written from this shard's sources here; the pipeline merges drafts about the same subject.
+The assignment's `topics` groups related source documents in this shard when present. Read all assigned sources and aggregate them into cohesive pages: a page usually gathers several source documents about the same product, system, feature area, or reusable concept. Name each page after its subject, not after one source document's task, using `<type>/<name>.md` with a short lowercase hyphenated file name (for example `entity/editor-x.md` or `concept/data-retention.md`), unless the Skill specifies a different directory layout. A topic whose documents span several shards is written from this shard's sources here; the pipeline merges drafts about the same subject.
 
-A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
+- **Aggregate by subject, not per article**: Documents about different tasks, settings, limitations, or feature requests of the same product or feature area share one `entity` page organized into sections (for example, "Editor X: Adding an Accordion" and "Editor X: Changing a Section Background" both belong on `entity/editor-x.md`, not on separate `method/` pages).
+- **Avoid splitting one subject into parallel `entity` and `method` pages**: When a product or feature area already has an `entity` page, fold its core workflows, prerequisites, limits, and troubleshooting into sections of that `entity` page instead of duplicating them in a separate `method/` page.
+- **Reserve `method` and `concept` for standalone subjects**: Create a `method` page only for a transferable cross-product procedure or end-to-end workflow that readers look up independently of a single product. Create a `concept` page only for a reusable idea or mechanism that stands on its own (not product-specific feature requests or isolated UI settings).
+- A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 
 | Type | A reader finds |
 | --- | --- |

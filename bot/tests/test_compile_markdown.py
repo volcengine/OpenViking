@@ -505,8 +505,9 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0]] * 3))
 
     async def ask(stage, system, data, schema, validate, **kwargs):
+        by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
         item = data["assignments"][0]
-        if fail_all or item["document"] == docs[0].workspace_path:
+        if fail_all or by_short[item["document"]] == docs[0].workspace_path:
             raise ValueError("route: Return exactly one decision per assigned document")
         response = RouteResponse(
             decisions=[{"document": item["document"], "related": item["candidates"]}]
@@ -1111,13 +1112,25 @@ async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_clus
     seen_candidates = {}
 
     async def fake_route(stage, system, data, schema, validate=None, **kwargs):
-        seen_candidates.update({i["document"]: i["candidates"] for i in data["assignments"]})
+        by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
+        seen_candidates.update(
+            {
+                by_short[i["document"]]: [by_short[c] for c in i["candidates"]]
+                for i in data["assignments"]
+            }
+        )
         # Route only links a <-> b; the two d3/c.md drafts still merge deterministically by path.
         a_id, b_id = drafts[0].workspace_path, drafts[1].workspace_path
         pairs = {a_id: [b_id], b_id: [a_id]}
+        short_of = {path: short for short, path in by_short.items()}
         return RouteResponse(
             decisions=[
-                RouteDecision(document=i["document"], related=pairs.get(i["document"], []))
+                RouteDecision(
+                    document=i["document"],
+                    related=[
+                        short_of[p] for p in pairs.get(by_short[i["document"]], []) if p in short_of
+                    ],
+                )
                 for i in data["assignments"]
             ]
         )
@@ -1314,10 +1327,13 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if "session-id" in request.args:
             assert assignment["instruction"] == request.instruction
         items = assignment["assignments"]
+        by_short = {d["document"]: d["workspace_path"] for d in assignment["documents"]}
         decisions = [RouteDecision(document=i["document"]) for i in items]
         for item, decision in zip(items, decisions, strict=True):
-            if "/output/b" in decision.document:
-                decision.related = [path for path in item["candidates"] if "/output/b" in path]
+            if "/output/b" in by_short[decision.document]:
+                decision.related = [
+                    cid for cid in item["candidates"] if "/output/b" in by_short[cid]
+                ]
         return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
@@ -1348,7 +1364,9 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
         if stage == "map" and name == "b.md":
-            await runtime.files.sandbox.write_file(f"{root}/b~notes.md", f"# B\n\n{citations}\n")
+            await runtime.files.sandbox.write_file(
+                f"{root}/b~notes.md", f"# {name}\n\n{citations}\n"
+            )
         return root, name, {}
 
     client = pipeline.client
@@ -1614,3 +1632,134 @@ async def test_worker_rollback_and_citation_checks(pipeline):
             await w.execute(ctx, path="drop.md", content=unanchored)
     await w.execute(ctx, path="drop.md", content=unanchored)
     assert any("Dropped unanchored conflict records" in msg for msg in pipeline.warnings)
+
+
+async def test_shuffle_forced_links_merge_three_or_more_same_title_drafts(pipeline, monkeypatch):
+    """Three or more drafts sharing one H1 title must stay in a single clique even if routing fails."""
+    pipeline.contract = contract(True)
+    drafts = [
+        Document("过磅单.md", "__compile_staging__/drafts/drafts-0/output/过磅单.md"),
+        Document("bills/过磅单.md", "__compile_staging__/drafts/drafts-1/output/bills/过磅单.md"),
+        Document("other/过磅单.md", "__compile_staging__/drafts/drafts-2/output/other/过磅单.md"),
+        Document("entity/other.md", "__compile_staging__/drafts/drafts-2/output/entity/other.md"),
+    ]
+    for doc, body in zip(
+        drafts,
+        [
+            "# 过磅单（需求摘要）\n\nPart 1.\n",
+            "# 过磅单（需求摘要）\n\nPart 2.\n",
+            "# 过磅单（需求摘要）\n\nPart 3.\n",
+            "# Unrelated Topic\n\nOther.\n",
+        ],
+        strict=True,
+    ):
+        await pipeline.files.sandbox.write_file(doc.workspace_path, body)
+    monkeypatch.setattr(
+        Shuffle,
+        "vectors",
+        AsyncMock(return_value=[[1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [0.0, 1.0]]),
+    )
+    pipeline.ask = AsyncMock(side_effect=ValueError("route failed"))
+    groups = await Shuffle(pipeline).run(SimpleNamespace(name="g", against_target=False), drafts)
+    grouped_paths = sorted(sorted(d.path for d in g.documents) for g in groups)
+    assert grouped_paths == [["bills/过磅单.md", "other/过磅单.md", "过磅单.md"], ["entity/other.md"]]
+
+
+async def test_shuffle_excludes_same_shard_siblings_and_skips_unsplit_low_sim_routing(
+    pipeline, monkeypatch
+):
+    """Same-shard siblings are not routed together; unsplit low-similarity clusters skip LLM route."""
+    from vikingbot.compile.page_plan import SourcePlan, TopicCluster
+
+    pipeline.contract = contract(True)
+    c_alpha = TopicCluster(topic="Alpha", documents=["a1.md", "a2.md"])
+    c_beta = TopicCluster(topic="Beta", documents=["b1.md"])
+    pipeline.source_plan = SourcePlan(clusters=[c_alpha, c_beta])
+    pipeline.split_cluster_ids = set()
+    drafts = [
+        Document("method/a1.md", "__compile_staging__/drafts/drafts-0/output/method/a1.md"),
+        Document("method/a2.md", "__compile_staging__/drafts/drafts-0/output/method/a2.md"),
+        Document("entity/beta.md", "__compile_staging__/drafts/drafts-1/output/entity/beta.md"),
+    ]
+    for doc, title in zip(drafts, ["Alpha One", "Alpha Two", "Beta"], strict=True):
+        await pipeline.files.sandbox.write_file(doc.workspace_path, f"# {title}\n\nBody.\n")
+    # Same-shard siblings have identical vectors [1, 0], cross-shard Beta is orthogonal [0, 1].
+    monkeypatch.setattr(
+        Shuffle,
+        "vectors",
+        AsyncMock(return_value=[[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]]),
+    )
+    pipeline.ask = AsyncMock(side_effect=AssertionError("should skip route for unsplit low-sim"))
+    groups = await Shuffle(pipeline).run(SimpleNamespace(name="g", against_target=False), drafts)
+    assert len(groups) == 3
+    pipeline.ask.assert_not_called()
+
+    # High cross-shard similarity still triggers route, and same-shard siblings stay excluded.
+    monkeypatch.setattr(
+        Shuffle,
+        "vectors",
+        AsyncMock(return_value=[[1.0, 0.0], [1.0, 0.0], [0.99, 0.14]]),
+    )
+    seen_candidates: dict[str, list[str]] = {}
+
+    async def route_check(stage, system, data, schema, validate=None, **kwargs):
+        by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
+        for item in data["assignments"]:
+            seen_candidates[by_short[item["document"]]] = [by_short[c] for c in item["candidates"]]
+        return RouteResponse(
+            decisions=[RouteDecision(document=item["document"]) for item in data["assignments"]]
+        )
+
+    pipeline.ask = route_check
+    await Shuffle(pipeline).run(SimpleNamespace(name="g2", against_target=False), drafts)
+    assert drafts[1].workspace_path not in seen_candidates[drafts[0].workspace_path]
+    assert drafts[2].workspace_path in seen_candidates[drafts[0].workspace_path]
+
+
+async def test_reduce_splits_batches_exceeding_max_docs_per_merge(pipeline, monkeypatch):
+    """A group with more drafts than MAX_DOCS_PER_MERGE merges in batches even under the token cap."""
+    from vikingbot.compile.ops import reduce as reduce_op
+
+    pipeline.contract = contract(True)
+    count = reduce_op.MAX_DOCS_PER_MERGE + 2
+    docs = [
+        Document(f"p{i}.md", f"__compile_staging__/drafts/drafts-{i}/output/p{i}.md", [f"r{i}"])
+        for i in range(count)
+    ]
+    for doc in docs:
+        await pipeline.files.sandbox.write_file(doc.workspace_path, "# Tiny\n\nShort.\n")
+    batch_sizes: list[int] = []
+
+    async def fake_generate(worker, instructions, data, source_refs, *, stage):
+        batch_sizes.append(len(data["documents"]))
+        out_path = f"__compile_staging__/drafts/{worker}/output/merged.md"
+        await pipeline.files.sandbox.write_file(out_path, "# Merged\n\nCombined.\n")
+        return [Document("merged.md", out_path, list(source_refs))]
+
+    monkeypatch.setattr(pipeline, "generate", fake_generate)
+    node = build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))[2]
+    outputs = await reduce_op.run(pipeline, node, [Group("big", docs)])
+    assert len(outputs) == 1
+    assert batch_sizes == [reduce_op.MAX_DOCS_PER_MERGE, 2, 2]
+
+
+async def test_pipeline_inlines_small_skill_references_and_skips_oversized(pipeline):
+    """Small Skill references/*.md are inlined into worker prompts; oversized ones fall back."""
+    from vikingbot.compile.pipeline import INLINE_REFERENCES_MAX_CHARS
+
+    sb = pipeline.files.sandbox
+    pipeline.skill_dir = ".remote-skill/test-skill"
+    pipeline.skill_files = ["references/a.md", "references/b.md", "scripts/helper.py"]
+    await sb.write_file(f"{pipeline.skill_dir}/references/a.md", "# Ref A\nRule A.\n")
+    await sb.write_file(f"{pipeline.skill_dir}/references/b.md", "# Ref B\nRule B.\n")
+    await pipeline._load_inlined_references()
+    assert pipeline.inlined_reference_paths == ["references/a.md", "references/b.md"]
+    assert "### Skill reference: references/a.md" in pipeline.inlined_references
+    assert "Rule B." in pipeline.inlined_references
+
+    await sb.write_file(
+        f"{pipeline.skill_dir}/references/b.md", "X" * (INLINE_REFERENCES_MAX_CHARS + 10)
+    )
+    await pipeline._load_inlined_references()
+    assert pipeline.inlined_reference_paths == []
+    assert pipeline.inlined_references == ""

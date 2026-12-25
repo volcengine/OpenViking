@@ -78,6 +78,9 @@ from vikingbot.compile.renderer import (
 )
 from vikingbot.compile.results import Document, Source
 
+# Total character budget for auto-inlining Skill references/*.md into the shared worker prompt.
+INLINE_REFERENCES_MAX_CHARS = 24_000
+
 
 class Pipeline:
     """Task-owned file workflow, reusing the authenticated client, sandbox and provider limits.
@@ -124,6 +127,8 @@ class Pipeline:
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
         self.skill_files: list[str] = []
+        self.inlined_references: str = ""
+        self.inlined_reference_paths: list[str] = []
         self.contract: Contract | None = None
         self.timestamp, self.time_unix = None, None
         self.source_plan: SourcePlan | None = None
@@ -170,6 +175,39 @@ class Pipeline:
             )
         except Exception:  # noqa: BLE001 - listing skill files is advisory
             self.skill_files = []
+        await self._load_inlined_references()
+
+    async def _load_inlined_references(self) -> None:
+        """Inline small references/*.md files once so workers skip repeated read_file turns."""
+        self.inlined_references = ""
+        self.inlined_reference_paths = []
+        if not self.skill_dir or not self.skill_files:
+            return
+        candidates = [
+            path
+            for path in self.skill_files
+            if path.startswith("references/") and path.lower().endswith(".md")
+        ]
+        if not candidates:
+            return
+        prefix = self.skill_dir.rstrip("/") + "/"
+        loaded: list[tuple[str, str]] = []
+        total_chars = 0
+        for path in candidates:
+            try:
+                content = (await self.files.sandbox.read_file(prefix + path)).strip()
+            except Exception:  # noqa: BLE001 - inlining is an optimization; fall back to read_file
+                return
+            total_chars += len(content)
+            if total_chars > INLINE_REFERENCES_MAX_CHARS:
+                return
+            if content:
+                loaded.append((path, content))
+        if loaded:
+            self.inlined_reference_paths = [path for path, _ in loaded]
+            self.inlined_references = "\n\n".join(
+                f"### Skill reference: {path}\n{content}" for path, content in loaded
+            )
 
     async def close(self) -> None:
         """Release what the task-level Skill context holds."""
@@ -405,8 +443,16 @@ class Pipeline:
             f"{self.skill_dir}/references/checklist.md with read_file. Do not look for them "
             "elsewhere, and never copy one into the output directory.\n"
         )
-        if self.skill_files:
-            guidance += f"Available Skill files: {', '.join(self.skill_files)}.\n"
+        inlined_set = set(self.inlined_reference_paths)
+        remaining_skill_files = [path for path in self.skill_files if path not in inlined_set]
+        if remaining_skill_files:
+            guidance += f"Available Skill files: {', '.join(remaining_skill_files)}.\n"
+        if self.inlined_reference_paths:
+            guidance += (
+                "The following Skill reference files are already provided in full below; "
+                "do not call read_file on them: "
+                f"{', '.join(self.inlined_reference_paths)}.\n"
+            )
         draft_only = data.get("draft_only") and not self.skill_target
         if "summary_inventory" in data:
             guidance += "Work only from the wiki inventory in the assignment.\n"
@@ -423,7 +469,9 @@ class Pipeline:
             "detail, citations, numbers, conditions, exceptions and applicability. Do not invent facts. "
             "Each worker handles part of the task; do not claim unseen materials were processed.\n"
             f"{guidance}"
-            f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
+            f"Skill:\n{self.skill_body}\n"
+            + (f"\nSkill references:\n{self.inlined_references}\n" if self.inlined_references else "")
+            + f"User instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
         if self.contract and self.contract.summary and stage != "summary":
