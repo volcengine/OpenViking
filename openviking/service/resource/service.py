@@ -889,16 +889,12 @@ class ResourceService:
             legacy_backend = normalize_parser_backend(queued_args.pop("parser_backend", None))
             feishu_prepared = queued_args.pop("_feishu_prepared_source", False)
             feishu_deferred = queued_args.pop("_feishu_deferred_source", False)
-            route_shared_file = (
-                msg.shared_source is not None
-                and normalize_parse_mode(msg.parse_mode) is ParseMode.DEFAULT
-            )
             parser_backend = legacy_backend or (
                 ParserBackend.UNDERSTANDING
                 if msg.understanding_response_id is not None
                 or msg.understanding_file_id is not None
                 else None
-                if feishu_prepared or feishu_deferred or route_shared_file
+                if feishu_prepared or feishu_deferred
                 else ParserBackend.INTERNAL
             )
             internal_kwargs: Dict[str, Any] = {"parser_backend": parser_backend}
@@ -998,10 +994,6 @@ class ResourceService:
 
                 internal_kwargs[PREPARED_FILE_ID_ARG] = msg.understanding_file_id
             try:
-                if route_shared_file and prepared_resource is not None:
-                    UnifiedResourceProcessor._set_resolved_identity(
-                        prepared_resource, msg.source_name
-                    )
                 async with feishu_auth_scope(
                     self._connector,
                     path=msg.path,
@@ -1049,8 +1041,6 @@ class ResourceService:
                         **internal_kwargs,
                     )
             except BaseException:
-                if route_shared_file and prepared_resource is not None:
-                    prepared_resource.cleanup()
                 if msg.cleanup_empty_target_on_failure and resource_lock is not None:
                     await self._cleanup_reserved_target_if_empty(
                         root_uri=msg.root_uri,
@@ -1178,9 +1168,8 @@ class ResourceService:
         skip_parsing = mode is ParseMode.NONE
         if skip_parsing:
             source_name = processor_kwargs.get("resource_name") or source_name
-        # A shared upload is already durable; reference it directly instead of
-        # downloading + re-staging a second copy. Its identity comes from the
-        # validated upload meta, so no accessor preflight is needed.
+        # Keep durable shared references for native parsing. Only an upload
+        # selected for Understanding needs an API-local copy and a file_id.
         if shared_source is not None:
             queued_args = {
                 key: value
@@ -1200,7 +1189,7 @@ class ResourceService:
                 )
                 resolved_name = f"{doc_name}.{doc_type}"
                 source_format = content_type if content_type != "text" else doc_type
-            return _SourcePlan(
+            plan = _SourcePlan(
                 path=path,
                 source_identity=_ResourceSourceInfo(
                     source_name=resolved_name,
@@ -1211,6 +1200,54 @@ class ResourceService:
                 task_auth={},
                 shared_source=shared_source,
             )
+            backend = normalize_parser_backend(processor_kwargs.get("parser_backend"))
+            if mode is not ParseMode.DEFAULT or backend is ParserBackend.INTERNAL:
+                if mode is ParseMode.NO_SPLIT:
+                    queued_args["parser_backend"] = ParserBackend.INTERNAL.value
+                return plan
+            extension = (Path(source_name).suffix if source_name else "") or (
+                Path(shared_source.original_filename).suffix
+                if shared_source.original_filename
+                else shared_source.file_ext or ".tmp"
+            )
+            forced = backend is ParserBackend.UNDERSTANDING
+            matches = self._resource_processor.should_use_understanding_api
+            if not forced and not (
+                matches(f"resource{extension}")
+                or (extension.lower() == ".ts" and matches(f"resource.{MPEG_TS_EXTENSION_ALIAS}"))
+            ):
+                return plan
+            from openviking.resource.shared_source import (
+                materialize_shared_source,
+                shared_source_extension,
+            )
+
+            extension = await shared_source_extension(
+                shared_source, viking_fs=self._viking_fs, source_name=source_name
+            )
+            queued_args["resolved_extension"] = extension
+            plan.source_identity.source_format = (
+                "video" if extension == MPEG_TS_EXTENSION_ALIAS else extension.lstrip(".") or "file"
+            )
+            if not forced and not matches(f"resource.{extension.lstrip('.')}"):
+                return plan
+            prepared = await materialize_shared_source(
+                shared_source, viking_fs=self._viking_fs, ctx=ctx
+            )
+            try:
+                prepared.meta["resolved_extension"] = extension
+                prepared.meta["resolved_name"] = resolved_name
+                await asyncio.to_thread(
+                    UnifiedResourceProcessor._reject_empty_resource, prepared, resolved_name
+                )
+                _, plan.source_identity = self._prepared_source_info(prepared, path, resolved_name)
+                plan.understanding_file_id = (
+                    await self._resource_processor.upload_understanding_file(prepared, ctx=ctx)
+                )
+                plan.shared_source = None
+                return plan
+            finally:
+                prepared.cleanup()
 
         git_source = is_git_repo_url(path)
         feishu_source = FeishuAccessor._is_feishu_url(path)
