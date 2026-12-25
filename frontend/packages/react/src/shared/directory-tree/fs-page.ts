@@ -3,7 +3,10 @@ import { bindingOf } from '../monitoring/client.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { FsEntry } from './types.js';
-import { isSystemUri, normalizeResourceUri } from '../resource-uri.js';
+import {
+  isFileOnlyNamespaceUri,
+  normalizeResourceUri,
+} from '../resource-uri.js';
 import type { UserRootMode } from './user-root-context.js';
 
 /** 一次取多少个子节点。One page of children. */
@@ -63,18 +66,19 @@ export async function loadPage(
       query: {
         uri,
         output: 'agent',
-        // `include_tags` 让服务端读向量库里的检索标签。`viking://system` 是 FILE_ONLY
-        // 命名空间，写入不进向量库，对它传这个参数会被判为非法，整个列表请求失败而
-        // 不是返回空标签。跳过它也不损失能力：编译目标不允许落在 system 下，那里的
-        // 条目不可能带看板判定用的 `compile_target` / `has_conflict` 标签。
+        // `include_tags` 让服务端读向量库里的检索标签。FILE_ONLY 命名空间
+        // （system、buckets、upload、temp、queue）不写向量库，对它传这个参数会被判
+        // 为非法，整个列表请求失败而不是返回空标签。跳过它也不损失能力：这些命名
+        // 空间里没有索引，条目不可能带看板判定用的 `compile_target` /
+        // `has_conflict` 标签。
         //
         // `include_tags` makes the server read retrieval tags from the vector store.
-        // `viking://system` is a FILE_ONLY namespace that never writes there, so the
-        // parameter is rejected as invalid and the whole listing fails instead of
-        // returning no tags. Skipping it loses nothing: compile targets may not live
-        // under system, so its entries cannot carry the `compile_target` /
+        // FILE_ONLY namespaces (system, buckets, upload, temp, queue) never write
+        // there, so the parameter is rejected as invalid and the whole listing fails
+        // instead of returning no tags. Skipping it loses nothing: with no index in
+        // these namespaces, their entries cannot carry the `compile_target` /
         // `has_conflict` tags the dashboards look for.
-        include_tags: isSystemUri(uri) ? undefined : true,
+        include_tags: isFileOnlyNamespaceUri(uri) ? undefined : true,
         node_limit: PAGE_SIZE,
         offset,
         // 不传 `show_all_hidden`：默认列表已排除 `.abstract.md` / `.overview.md`

@@ -15,7 +15,7 @@ import type {
   FilePreviewLabels,
   FilePreviewTab,
 } from '../../components/file-preview/index.js';
-import { isSystemUri } from '../../shared/resource-uri.js';
+import { isFileOnlyNamespaceUri } from '../../shared/resource-uri.js';
 import type { FileTreeLabels } from '../../components/file-tree/index.js';
 import type { FileBrowserLabels } from './types.js';
 
@@ -89,7 +89,12 @@ export function withDirectoryEmptyLabel(
   labels: FilePreviewLabels | undefined,
   text: ResolvedLabels,
 ): FilePreviewLabels | undefined {
-  if (tab?.kind === 'directory' && isSystemUri(tab.key)) {
+  // 没有摘要的目录（FILE_ONLY 命名空间）正文为空，提示去选中里面的文件，
+  // 而不是让宿主以为目录内容丢了。
+  //
+  // A directory without summaries (a FILE_ONLY namespace) has an empty body, so
+  // point at picking one of its files instead of leaving the body unexplained.
+  if (tab?.kind === 'directory' && isFileOnlyNamespaceUri(tab.key)) {
     return { ...labels, fileEmpty: text.systemDirectory };
   }
   return labels;

@@ -2,8 +2,8 @@ import { directoryIcon, fileTypeIcon } from './fs-icon.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import { nameFromUri } from '../../shared/directory-tree/rows.js';
 import { decodePathLabel } from '../../shared/path-label.js';
-import { isSystemUri } from '../../shared/resource-uri.js';
-import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
+import { isFileOnlyNamespaceUri } from '../../shared/resource-uri.js';
+import { toPlainDirectoryTab } from './fs-plain-directory-tab.js';
 
 /**
  * 加载中占位页签：只带 key 与文件名，`loading` 让组件渲染加载态而不是「空文件」。
@@ -15,9 +15,14 @@ export function loadingTab(
   resourceType: 'directory' | 'file' | 'unknown',
 ): FilePreviewTab {
   const isDirectory = resourceType === 'directory';
-  if (isDirectory && isSystemUri(uri))
+  // FILE_ONLY 命名空间的目录不会有摘要，加载中也直接给无摘要页签，避免先渲染
+  // 两个空的 L0/L1 再换成单级页签。
+  //
+  // A FILE_ONLY directory never gets summaries, so the loading tab already has the
+  // single summary-less level instead of flashing two empty L0/L1 levels first.
+  if (isDirectory && isFileOnlyNamespaceUri(uri))
     return {
-      ...toSystemDirectoryTab(uri),
+      ...toPlainDirectoryTab(uri),
       loading: true,
     };
   const name = nameFromUri(uri);
