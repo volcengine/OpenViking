@@ -57,7 +57,11 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
-from vikingbot.compile.runner import AgentRunnerError, HttpAgentRunner
+from vikingbot.compile.runner import (
+    INLINE_REPLY_TIMEOUT_SECONDS,
+    AgentRunnerError,
+    HttpAgentRunner,
+)
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -1928,7 +1932,7 @@ async def test_http_agent_runner_accepts_inline_terminal_response(pipeline):
     requests = []
 
     def handler(request):
-        requests.append(request.url.path)
+        requests.append((request.url.path, request.extensions["timeout"]["read"]))
         return httpx.Response(
             200,
             json={
@@ -1949,7 +1953,8 @@ async def test_http_agent_runner_accepts_inline_terminal_response(pipeline):
 
     decision = await pipeline.ask("page_plan", "Plan.", {}, Decision)
     assert decision.ok is True
-    assert requests == ["/agent/v1/runs"]
+    # The model's answer arrives inside the create request, which waits for it.
+    assert requests == [("/agent/v1/runs", INLINE_REPLY_TIMEOUT_SECONDS)]
     assert pipeline.usage["total_tokens"] == 15
 
 
