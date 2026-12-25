@@ -352,9 +352,13 @@ export class OpenVikingClient {
     });
   }
   /** Remove an MCP server and its tool catalog. */
-  removeMCP(name: string, targetUri?: string): Promise<JsonObject> {
+  removeMCP(
+    name: string,
+    targetUri?: string,
+    options: { unmount?: boolean } = {},
+  ): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/mcps/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: targetUri, unmount: options.unmount },
     });
   }
   /** List registered MCP servers. */

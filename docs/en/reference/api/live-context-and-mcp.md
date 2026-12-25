@@ -374,7 +374,7 @@ curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2
 ```
 
 **Response fields**: `name`, `root_uri`, `removed`; `unmounted` is included when `unmount=true`. Errors: `404 NOT_FOUND`, `403 PERMISSION_DENIED`, `409 CONFLICT`.
-**SDK**: Python `client.remove_mcp(name, target_uri=..., unmount=True)` · TypeScript `client.removeMCP(name, targetUri)` (without cascade removal) · Go `client.RemoveMCP(ctx, name, &RemoveMCPOptions{TargetURI: targetURI, Unmount: true})`
+**SDK**: Python `client.remove_mcp(name, target_uri=..., unmount=True)` · TypeScript `client.removeMCP(name, targetUri, { unmount: true })` · Go `client.RemoveMCP(ctx, name, &RemoveMCPOptions{TargetURI: targetURI, Unmount: true})`
 
 ## Tool Discovery & Invocation
 

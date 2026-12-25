@@ -91,6 +91,31 @@ describe("OpenVikingClient", () => {
     expect(result).toEqual(page);
   });
 
+  it.each([false, true])(
+    "removeMCP enables cascade only on request (%s)",
+    async (cascade) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(ok({ removed: true }));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const uri = "viking://agent/tools";
+      if (cascade) {
+        await client.removeMCP("weather", uri, { unmount: true });
+      } else {
+        await client.removeMCP("weather", uri);
+      }
+      const [url, init] = fetcher.mock.calls[0]!;
+      const request = new URL(String(url));
+      expect(init?.method).toBe("DELETE");
+      expect(request.pathname).toBe("/api/v1/mcps/weather");
+      expect(request.searchParams.get("target_uri")).toBe(uri);
+      expect(request.searchParams.get("unmount")).toBe(cascade ? "true" : null);
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -992,7 +1017,10 @@ describe("OpenVikingClient", () => {
         const pathname = new URL(String(input)).pathname;
         if (pathname === "/api/v1/pack/export")
           return new Response(
-            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            JSON.stringify({
+              status: "ok",
+              result: { task_id: "t1", status: "accepted" },
+            }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         if (pathname === "/api/v1/tasks/t1")
@@ -1064,7 +1092,11 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+      for (const badName of [
+        "../docs.ovpack",
+        "/etc/passwd",
+        "sub/part-0001.ovpack",
+      ]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({

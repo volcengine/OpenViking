@@ -374,7 +374,7 @@ curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2
 ```
 
 **返回字段说明**：`name`、`root_uri`、`removed`；启用 `unmount=true` 时包含已卸载节点数量 `unmounted`。常见错误：`404 NOT_FOUND`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
-**SDK**：Python `client.remove_mcp(name, target_uri=..., unmount=True)` · TypeScript `client.removeMCP(name, targetUri)`（不支持级联删除） · Go `client.RemoveMCP(ctx, name, &RemoveMCPOptions{TargetURI: targetURI, Unmount: true})`
+**SDK**：Python `client.remove_mcp(name, target_uri=..., unmount=True)` · TypeScript `client.removeMCP(name, targetUri, { unmount: true })` · Go `client.RemoveMCP(ctx, name, &RemoveMCPOptions{TargetURI: targetURI, Unmount: true})`
 
 ## 工具发现与调用
 
