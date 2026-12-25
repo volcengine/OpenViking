@@ -483,14 +483,6 @@ impl FileSystem for EncryptionWrappedFS {
         if options.node_limit == Some(0) {
             return Ok(GrepResult::new());
         }
-        if options.candidate_pattern.is_some() {
-            let mut decrypt_callbacks = vec![decrypt];
-            decrypt_callbacks.extend_from_slice(options.candidate_decrypt);
-            return self.inner.grep(path, pattern, GrepOptions {
-                candidate_decrypt: &decrypt_callbacks,
-                ..options
-            }).await;
-        }
         let mut callbacks: Vec<GrepContentCallback> = Vec::with_capacity(options.content_callbacks.len() + 1);
         callbacks.push(decrypt);
         callbacks.extend(options.content_callbacks.iter().cloned());

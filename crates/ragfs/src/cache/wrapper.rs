@@ -803,7 +803,7 @@ impl FileSystem for CachedFileSystem {
             return self.backend.grep(path, pattern, options).await;
         }
         // A temporarily unreadable candidate must not cache an empty grep result.
-        if options.skip_read_errors || !options.content_callbacks.is_empty() {
+        if crate::core::grep::is_candidate_scan() || !options.content_callbacks.is_empty() {
             let mut result = self.backend.grep(path, pattern, options).await?;
             result
                 .matches

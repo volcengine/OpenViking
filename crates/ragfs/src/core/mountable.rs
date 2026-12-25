@@ -1176,7 +1176,7 @@ impl FileSystem for MountableFS {
     ) -> Result<GrepResult> {
         // Route grep to the mounted plugin so plugin-specific implementations can take effect.
         // Plugins without an override use the trait's default implementation.
-        let Some((mount_info, rel_path)) = options.read_or_skip(self.find_mount(path).await)? else {
+        let Some((mount_info, rel_path)) = super::grep::read_or_skip(self.find_mount(path).await)? else {
             return Ok(GrepResult::new());
         };
 
@@ -2533,12 +2533,12 @@ mod tests {
         std::fs::write(root.path().join("sub/hidden.md"), "hit outside candidates").unwrap();
         std::fs::write(root.path().join("first.md"), "hit local").unwrap();
         std::fs::write(root.path().join("last.md"), "hit skipped").unwrap();
-        fs.write("/local/remote/next.md", "before\rhit remote\u{2028}hit extra".as_bytes(), 0, WriteFlag::Create)
+        fs.write("/local/remote/next.md", b"before\nhit remote\nhit extra", 0, WriteFlag::Create)
             .await.unwrap();
 
         let candidates = ["/local/sub", "/local/first.md", "/local/remote/next.md", "/local/last.md"]
             .map(str::to_owned);
-        let out = fs.grep_files(&candidates, r"^hit.*$|\n", GrepOptions {
+        let out = fs.grep_files(&candidates, r"^hit.*$", GrepOptions {
             node_limit: Some(2), ..GrepOptions::default()
         }).await.unwrap();
         assert_eq!(out.files_scanned, 3);
@@ -2547,6 +2547,35 @@ mod tests {
         assert_eq!(out.result.matches[1].file, "/local/remote/next.md");
         assert_eq!(out.result.matches[1].content, "hit remote");
         assert_eq!(out.result.matches[1].line, 2);
+    }
+
+    #[tokio::test]
+    async fn grep_files_local_uses_native_line_matching() {
+        use crate::plugins::LocalFSPlugin;
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        let root = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        let candidates = ["/local/a.md", "/local/b.md"].map(str::to_owned);
+        std::fs::write(root.path().join("a.md"), "before\rhit\u{2028}after").unwrap();
+        std::fs::write(root.path().join("b.md"), "before\nhit\nafter").unwrap();
+
+        for max_threads in [1, 2] {
+            let options = GrepOptions {
+                max_threads: Some(max_threads), before_context: 1, after_context: 1,
+                ..GrepOptions::default()
+            };
+            let out = fs.clone().grep_files(&candidates, "^hit$", options).await.unwrap();
+            assert_eq!(out.files_scanned, 2);
+            assert_eq!(out.result.count, 1);
+            let hit = &out.result.matches[0];
+            assert_eq!(hit.file, candidates[1]);
+            assert_eq!(hit.line, 2);
+            assert_eq!(hit.before_context.as_ref().unwrap()[0].content, "before");
+            assert_eq!(hit.after_context.as_ref().unwrap()[0].content, "after");
+            assert!(fs.clone().grep_files(&candidates, r"^hit$|\n", options).await.is_err());
+        }
     }
 
     #[tokio::test]
@@ -2569,7 +2598,7 @@ mod tests {
         mount_local_for_candidate_grep(&fs, "/local/other", other.path(), true).await;
         FS_CTX.scope(Arc::new(FsContextInner::new("tenant")), async {
             let candidates = ["/local/a.md".to_owned(), "/local/other/b.md".to_owned()];
-            let text = "before\r\nhit\u{2029}after";
+            let text = "before\r\nhit\nafter";
             for path in &candidates {
                 fs.write(path, text.as_bytes(), 0, WriteFlag::Create).await.unwrap();
             }
@@ -2586,7 +2615,7 @@ mod tests {
                 assert_eq!(*started, 2, "both scans should run concurrently");
                 Ok(content)
             });
-            let out = fs.clone().grep_files(&candidates, r"^hit$|\n", GrepOptions {
+            let out = fs.clone().grep_files(&candidates, "^hit$", GrepOptions {
                 node_limit: Some(1), max_threads: Some(2),
                 before_context: 1, after_context: 1,
                 content_callbacks: &[callback], ..GrepOptions::default()

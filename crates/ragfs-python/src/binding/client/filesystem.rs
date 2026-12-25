@@ -515,9 +515,6 @@ impl RAGFSBindingClient {
                         level_limit: level_limit_usize,
                         max_threads,
                         content_callbacks: &[],
-                        skip_read_errors: false,
-                        candidate_pattern: None,
-                        candidate_decrypt: &[],
                     },
                 )
                 .await

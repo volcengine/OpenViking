@@ -34,7 +34,9 @@ use crate::core::filesystem::{
     grep_file_content, relative_depth, relative_match_file, sort_directory_entries,
 };
 use crate::core::glob::PreparedGlob;
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
+use crate::core::grep::{
+    candidate_matcher, default_grep_concurrency, read_or_skip, GrepLineCollector, GrepThreadReservation,
+};
 use crate::core::types::GrepContextLine;
 use crate::core::{
     ConfigParameter, Error, FileInfo, FileSystem, GlobEntry, GlobPage, GrepMatch, GrepOptions,
@@ -459,7 +461,7 @@ impl S3FileSystem {
                             options.after_context,
                         )
                         .await;
-                        options.read_or_skip(read)?.unwrap_or_default()
+                        read_or_skip(read)?.unwrap_or_default()
                     } else {
                         grep_file_content(self, base_path, &path, re, options, remaining).await?
                     };
@@ -974,9 +976,6 @@ impl FileSystem for S3FileSystem {
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        if let Some(matcher) = options.candidate_pattern {
-            return crate::core::filesystem::grep_candidate_file(self, path, matcher, options).await;
-        }
         let normalized = Self::normalize_path(path);
         let normalized_exclude = options.exclude_path.map(Self::normalize_path);
         let normalized_options = GrepOptions {
@@ -993,16 +992,21 @@ impl FileSystem for S3FileSystem {
             return Ok(GrepResult::new());
         }
 
-        let Some(info) = options.read_or_skip(self.stat(&normalized).await)? else {
+        let Some(info) = read_or_skip(self.stat(&normalized).await)? else {
             return Ok(GrepResult::new());
         };
 
-        let re = if options.case_insensitive {
-            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
-        } else {
-            RegexMatcher::new_line_matcher(pattern)
-        }
-        .map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?;
+        let re = match candidate_matcher(pattern, options.case_insensitive) {
+            Some(matcher) => matcher,
+            None => {
+                let matcher = if options.case_insensitive {
+                    RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+                } else {
+                    RegexMatcher::new_line_matcher(pattern)
+                };
+                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?
+            }
+        };
 
         if is_excluded(&normalized) {
             return Ok(GrepResult::new());
@@ -1660,7 +1664,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_s3_grep_files_skips_failed_reads_but_not_callbacks() {
+    async fn test_s3_grep_files_skips_failed_reads_and_callbacks() {
         let (fs, _) = read_fixture("prefix").await;
         let fs = Arc::new(fs);
         let paths = ["/denied".to_owned(), "/file".to_owned()];
@@ -1670,13 +1674,23 @@ mod tests {
         assert_eq!(out.result.matches.len(), 1);
         assert_eq!(out.result.matches[0].file, "/file");
 
-        let fail: crate::core::types::GrepContentCallback =
-            Arc::new(|_, _| Err(Error::PermissionDenied("callback failed".into())));
-        let result = fs.grep_files(&paths, "abc", GrepOptions {
+        let fail: crate::core::types::GrepContentCallback = Arc::new(|path, content| {
+            if path == "/file" {
+                return Err(Error::PermissionDenied("callback failed".into()));
+            }
+            Ok(content)
+        });
+        let options = GrepOptions {
             content_callbacks: &[fail],
             ..GrepOptions::default()
-        }).await;
-        assert!(matches!(result, Err(Error::PermissionDenied(message)) if message == "callback failed"));
+        };
+        assert!(matches!(fs.grep("/file", "abc", options).await,
+            Err(Error::PermissionDenied(message)) if message == "callback failed"));
+        let paths = ["/denied", "/file", "/both"].map(str::to_owned);
+        let out = fs.grep_files(&paths, "abc|file", options).await.unwrap();
+        assert_eq!(out.files_scanned, 3);
+        assert_eq!(out.result.matches.len(), 1);
+        assert_eq!(out.result.matches[0].file, "/both");
     }
 
     /// Verify the HTTP default depth needs one flat LIST for 100 shallow directories.

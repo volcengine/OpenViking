@@ -3,14 +3,48 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use regex::Regex;
+use grep_regex::RegexMatcher;
 
 use crate::plugins::LocalFileSystem;
 
 use super::errors::{Error, Result};
-use super::filesystem::{compile_grep_regex, is_excluded_path, is_internal_grep_name, FileSystem};
+use super::filesystem::{is_excluded_path, is_internal_grep_name, FileSystem};
 use super::mountable::MountableFS;
-use super::types::{GrepContentCallback, GrepContextLine, GrepFilesResult, GrepMatch, GrepOptions, GrepResult};
+use super::types::{
+    GrepContentCallback, GrepContextLine, GrepFilesResult, GrepMatch, GrepOptions, GrepResult,
+};
+
+tokio::task_local! {
+    // Keep batch policy across mounted wrappers without exposing it in GrepOptions.
+    pub(crate) static CANDIDATE_SCAN: bool;
+    static CANDIDATE_MATCHER: (String, bool, RegexMatcher);
+}
+
+/// Reuse the serial batch matcher only for the pattern and options it was built for.
+pub(crate) fn candidate_matcher(pattern: &str, case_insensitive: bool) -> Option<RegexMatcher> {
+    CANDIDATE_MATCHER
+        .try_with(|(source, ignore_case, matcher)| {
+            (source == pattern && *ignore_case == case_insensitive).then(|| matcher.clone())
+        })
+        .ok()
+        .flatten()
+}
+
+pub(crate) fn is_candidate_scan() -> bool {
+    CANDIDATE_SCAN.try_get().unwrap_or(false)
+}
+
+/// Apply the batch policy only to file reads and content transformations.
+pub(crate) fn read_or_skip<T>(result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if is_candidate_scan() => {
+            tracing::debug!(%error, "candidate grep could not load file content");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
 
 #[derive(Default)]
 struct GrepExecutionState {
@@ -131,8 +165,8 @@ pub(crate) async fn grep_files<F: FileSystem + ?Sized>(
     if limit == 0 {
         return Ok(GrepFilesResult::default());
     }
-    let matcher = compile_grep_regex(pattern, options.case_insensitive)?;
-
+    // Validate before any candidate can be skipped for a read failure.
+    let matcher = LocalFileSystem::grep_line_matcher(pattern, options.case_insensitive)?;
     let paths: Vec<_> = paths
         .iter()
         .filter(|path| {
@@ -149,7 +183,6 @@ pub(crate) async fn grep_files<F: FileSystem + ?Sized>(
         recursive: false,
         exclude_path: None,
         level_limit: Some(0),
-        skip_read_errors: true,
         before_context: if options.files_with_matches { 0 } else { options.before_context },
         after_context: if options.files_with_matches { 0 } else { options.after_context },
         ..options
@@ -166,24 +199,28 @@ pub(crate) async fn grep_files<F: FileSystem + ?Sized>(
         }
     }
 
-    let execution = GrepExecution::new(limit, options.files_with_matches);
-    for path in paths {
-        let Some(remaining) = execution.begin() else {
-            break;
-        };
-        let result = fs
-            .grep(path, pattern, GrepOptions {
-                node_limit: Some(remaining),
-                candidate_pattern: Some(&matcher),
-                ..options
-            })
-            .await
-            .map(|result| candidate_matches(path, result.matches));
-        if !execution.complete(result) {
-            break;
-        }
-    }
-    execution.finish()
+    CANDIDATE_MATCHER
+        .scope((pattern.to_owned(), options.case_insensitive, matcher), async {
+            let execution = GrepExecution::new(limit, options.files_with_matches);
+            for path in paths {
+                let Some(remaining) = execution.begin() else {
+                    break;
+                };
+                let grep = fs.grep(path, pattern, GrepOptions {
+                    node_limit: Some(remaining),
+                    ..options
+                });
+                let result = CANDIDATE_SCAN
+                    .scope(true, grep)
+                    .await
+                    .map(|result| candidate_matches(path, result.matches));
+                if !execution.complete(result) {
+                    break;
+                }
+            }
+            execution.finish()
+        })
+        .await
 }
 
 fn candidate_matches(path: &str, mut matches: Vec<GrepMatch>) -> Vec<GrepMatch> {
@@ -195,7 +232,7 @@ fn candidate_matches(path: &str, mut matches: Vec<GrepMatch>) -> Vec<GrepMatch> 
 
 async fn grep_local_candidates(
     paths: Vec<LocalGrepCandidate>,
-    matcher: Regex,
+    matcher: RegexMatcher,
     options: GrepOptions<'_>,
     requested: usize,
     limit: usize,
@@ -206,33 +243,48 @@ async fn grep_local_candidates(
     let options = GrepOptions {
         content_callbacks: &[],
         exclude_path: None,
-        candidate_pattern: None,
-        candidate_decrypt: &[],
         ..options
     };
     // Workers open local files directly; they do not submit I/O to the blocking pool.
     tokio::task::spawn_blocking(move || {
         let _reservation = reservation;
         let execution = GrepExecution::new(limit, options.files_with_matches);
-        let work = || {
+        let work = || CANDIDATE_SCAN.sync_scope(true, || {
             let matcher = matcher.clone();
+            let mut searcher = None;
             while let Some(index) = execution.claim(paths.len()) {
                 let path = &paths[index];
                 if !execution.process(|remaining| {
+                    let merged_callbacks;
+                    let callbacks = if path.decrypt_callbacks.is_empty() {
+                        callbacks.as_slice()
+                    } else {
+                        // Match EncryptionWrappedFS: decrypt before caller transformations.
+                        merged_callbacks = path
+                            .decrypt_callbacks
+                            .iter()
+                            .chain(&callbacks)
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        merged_callbacks.as_slice()
+                    };
                     LocalFileSystem::grep_candidate_path(
-                        &path.actual, &path.relative, &path.input, &matcher,
+                        &mut searcher,
+                        &matcher,
+                        &path.actual,
+                        &path.relative,
                         GrepOptions {
-                            content_callbacks: &callbacks,
-                            candidate_decrypt: &path.decrypt_callbacks,
+                            content_callbacks: callbacks,
                             ..options
                         },
                         remaining,
                     )
+                    .map(|matches| candidate_matches(&path.input, matches))
                 }) {
                     break;
                 }
             }
-        };
+        });
         std::thread::scope(|scope| {
             for _ in 1..threads {
                 if let Err(error) = std::thread::Builder::new().spawn_scoped(scope, &work) {
