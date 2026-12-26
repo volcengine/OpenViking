@@ -1252,7 +1252,7 @@ function ShouldYouUseOpenViking() {
         en: <>For current managed-service prices, see the Volcengine <A href={LINKS.billing}>pricing page</A>.</>,
       })}</p>
 
-      <H3>{t({ zh: '什么时候你不需要它', en: "When you don't need it" })}</H3>
+      <H3>{t({ zh: '什么时候你不需要它', en: "When you don’t need it" })}</H3>
 
       <Ul>
         <Li>{t({

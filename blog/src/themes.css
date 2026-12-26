@@ -6,9 +6,9 @@
 @import "./fonts.css";
 
 :root {
-  --font-body: 'IBM Plex Sans', 'LXGW Neo XiHei Screen Full', system-ui, sans-serif;
-  --font-display: 'Source Serif 4', 'Noto Serif SC', Georgia, serif;
-  --font-mono: 'OV Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-body: 'Inter', 'Inter Fallback', 'Noto Sans SC', sans-serif;
+  --font-display: 'Halant', 'Halant Fallback', 'Noto Sans SC', serif;
+  --font-mono: 'Paper Mono', 'OV Code', monospace;
 }
 
 /* ===========================================================
@@ -72,7 +72,7 @@ button { font: inherit; color: inherit; }
   vertical-align: baseline;
 }
 
-.b-code { font-family: var(--th-font-mono); font-size: 0.88em; padding: 2px 6px; background: var(--th-bg-2); border: 1px solid var(--th-line); border-radius: 4px; }
+.b-code { font-family: var(--th-font-mono); font-size: 0.875em; padding: 2px 6px; background: var(--th-bg-2); border: 1px solid var(--th-line); border-radius: 4px; }
 .b-kbd { font-family: var(--th-font-mono); font-size: 0.82em; padding: 2px 8px; border: 1px solid var(--th-line); border-bottom-width: 2px; border-radius: 4px; background: var(--th-bg-2); }
 
 .b-a { color: var(--th-accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; }
@@ -94,8 +94,8 @@ button { font: inherit; color: inherit; }
 .b-pre__lang { text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.6; }
 .b-pre__lang::before { content: attr(data-lang); }
 .b-pre__body { display: flex; align-items: flex-start; overflow-x: auto; font-family: var(--th-font-mono); font-size: 13.5px; line-height: 1.48; tab-size: 2; }
-/* Show operators as typed: === and => must not merge into ligatures. */
-.b-pre__body, .b-code, .runtime-io-demo__code { font-variant-ligatures: none; }
+/* Show operators as typed, and keep 0 distinct from O. */
+.b-pre, .b-code, .b-kbd, .runtime-io-demo__code { font-variant-ligatures: none; font-variant-numeric: slashed-zero; }
 .b-pre__gutter { flex: 0 0 auto; padding: 14px 0 14px 14px; color: var(--th-mute); opacity: 0.5; user-select: none; text-align: right; }
 .b-pre__ln { display: block; min-width: 2ch; line-height: inherit; }
 .b-pre__code { flex: 1 0 auto; margin: 0; padding: 14px; overflow: visible; font: inherit; line-height: inherit; tab-size: inherit; }
@@ -646,14 +646,14 @@ html[lang="zh"] .b-card__excerpt {
 /* The index deck is one short sentence; keep its two lines even. */
 html[lang="zh"] .b-hero__lede { text-wrap: balance; }
 
-/* Noto Serif SC ships in bold only; bring the Latin serif up to its weight. */
+/* Chinese titles are set in Noto Sans SC; one step heavier than Latin titles. */
 html[lang="zh"] :is(.b-h, .b-hero__title, .b-post__title, .b-card__title, .b-post__navcard__title, .b-pull) {
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0;
 }
 
 html[lang="zh"] :is(.b-h2, .b-h3) { line-height: 1.4; }
-html[lang="zh"] .b-post__title { line-height: 1.25; }
+html[lang="zh"] .b-post__title { font-size: max(min(8vw, 31px), min(4.2vw, 56px)); line-height: 1.25; }
 
 /* Wide tracking is a Latin small-caps device; CJK labels only need a little. */
 html[lang="zh"] :is(.b-eyebrow, .b-hero__eyebrow, .b-hero__meta, .b-post__eyebrow, .b-post__times, .b-post__navcard__dir, .b-card__meta, .b-callout__label, .b-footer) {

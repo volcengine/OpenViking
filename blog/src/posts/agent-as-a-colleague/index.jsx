@@ -273,7 +273,7 @@ export default {
   Component: AgentAsAColleaguePost,
   meta: {
     title: {
-      en: "From Assistant to Colleague: Building Multi-User Agents with OpenViking's Peer Mode",
+      en: "From Assistant to Colleague: Building Multi-User Agents with OpenViking’s Peer Mode",
       zh: '从助手到同事：基于 OpenViking Peer Mode 构建多用户 Agent',
     },
     description: {

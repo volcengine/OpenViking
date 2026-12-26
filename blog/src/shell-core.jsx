@@ -69,6 +69,7 @@ export const LANGS = [
 export const SHELL_STRINGS = {
   en: {
     siteName: 'OpenViking Blog',
+    fontLicenses: 'Font licenses',
     siteSub: 'Engineering notes',
     indexEyebrow: '2026',
     indexTitle: 'Blog in Public.',
@@ -107,6 +108,7 @@ export const SHELL_STRINGS = {
   },
   zh: {
     siteName: 'OpenViking 博客',
+    fontLicenses: '字体许可',
     siteSub: '技术笔记',
     indexEyebrow: '2026',
     indexTitle: '感受 AI',
