@@ -319,8 +319,7 @@ class TestConvertLocalBookmarks:
 
     @pytest.mark.asyncio
     async def test_actual_text_restores_font_heading_and_section_filename(self, tmp_path):
-        # Four distinct headings avoid the repeated-header filter. Keep each
-        # section large enough to be saved as its own Markdown file.
+        # Keep each section large enough to be saved as its own Markdown file.
         def page(title: bytes) -> bytes:
             body = b"T* (additional notes about local pdf parsing and storage) Tj " * 12
             return b"BT /F1 18 Tf 20 TL 50 750 Td " + title + b" /F1 10 Tf " + body + b"ET"
@@ -565,6 +564,32 @@ class TestConvertLocalBookmarks:
 
         assert [page.close_count for page in pages] == [1, 1]
         assert [page.flush_count for page in pages] == [1, 1]
+
+    @pytest.mark.parametrize(
+        ("titles", "expected"),
+        [
+            (["Setup"], ["# Setup"]),
+            (["Setup\nSetup"], ["# Setup", "# Setup"]),
+            (["Setup", "Notes"], ["# Setup", "# Notes"]),
+            (["Guide", "Notes", "Guide"], ["# Notes"]),
+            (["Guide", "Setup", "Notes", "Guide"], ["# Setup", "# Notes"]),
+        ],
+    )
+    def test_font_heading_filter_requires_repetition_across_pages(self, tmp_path, titles, expected):
+        path = tmp_path / "short.pdf"
+
+        def page(title):
+            lines = " T* ".join(f"({line}) Tj" for line in title.splitlines())
+            return (
+                f"BT /F1 18 Tf 20 TL 50 750 Td {lines} /F1 10 Tf T* "
+                "(The body contains more text than the heading.) Tj ET"
+            ).encode("ascii")
+
+        write_pdf_streams(path, *(page(title) for title in titles))
+
+        markdown, _ = PDFParser()._convert_local_sync(path, storage=MagicMock())
+
+        assert [line for line in markdown.splitlines() if line.startswith("# ")] == expected
 
     def test_convert_local_places_font_headings_on_their_pages_and_closes_pages(self):
         parser = PDFParser()
