@@ -3207,19 +3207,23 @@ class Session:
             raise ValueError("token_budget must be greater than or equal to 0")
 
         context = await self._collect_session_context_components()
-        latest_archive = context["latest_archive"]
-        include_latest_overview = bool(
-            latest_archive and latest_archive["overview_tokens"] < token_budget
-        )
-        latest_archive_tokens = latest_archive["overview_tokens"] if include_latest_overview else 0
-        merged_messages = context["messages"]
         budgeted = await asyncio.to_thread(
             fit_active_messages_to_budget,
-            merged_messages,
-            token_budget=token_budget - latest_archive_tokens,
+            context["messages"],
+            token_budget=token_budget,
         )
         merged_messages = budgeted.messages
         message_tokens = budgeted.estimated_tokens
+
+        latest_archive = context["latest_archive"]
+        include_latest_overview = bool(
+            latest_archive
+            # Preserve the strict whole-budget boundary when there are no message tokens.
+            and latest_archive["overview_tokens"] < token_budget
+            and latest_archive["overview_tokens"] <= token_budget - message_tokens
+        )
+        latest_archive_tokens = latest_archive["overview_tokens"] if include_latest_overview else 0
+
         if budgeted.dropped_message_ids or budgeted.truncated_message_ids:
             logger.debug(
                 "session context budget applied session_hash=%s budget=%s dropped=%d truncated=%d",

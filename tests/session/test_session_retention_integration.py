@@ -113,6 +113,36 @@ async def test_two_pending_archives_are_visible_independent_of_commit_count(
     assert context["latest_archive_overview"] == ""
 
 
+async def test_session_context_prioritizes_pending_and_live_messages(client):
+    session = client(session_id="context_priority_test")
+    await session.ensure_exists()
+    overview = "Plan the report for Friday afternoon now"
+    await _write_archive(
+        session,
+        1,
+        [_text_message("u1", "user", "Plan the report")],
+        overview=overview,
+        done={"starting_message_id": "u1", "ending_message_id": "u1"},
+    )
+    pending = _text_message("a1", "assistant", "Friday afternoon")
+    await _write_archive(session, 2, [pending])
+    live = _text_message("u2", "user", "Move it to Monday please")
+    session.messages.append(live)
+
+    # The two messages together and the overview each cost ten tokens.
+    for budget in (10, 11, 19, 20):
+        context = await session.get_session_context(token_budget=budget)
+
+        assert [m["parts"][0]["text"] for m in context["messages"]] == [
+            pending.content,
+            live.content,
+        ]
+        assert context["latest_archive_overview"] == (overview if budget == 20 else "")
+        assert context["stats"]["activeTokens"] == 10
+        assert context["stats"]["archiveTokens"] == (10 if budget == 20 else 0)
+        assert context["estimatedTokens"] == (20 if budget == 20 else 10)
+
+
 async def test_session_context_enforces_hard_budget_without_mutating_archive_raw(
     client,
     monkeypatch,
