@@ -225,17 +225,22 @@ class TestRewriteRelativeLinks:
         kb = self._make_tree(tmp_path)
         big = kb / "目录甲" / "目录乙" / "目录丙" / "big.md"
         big.write_text(
-            "# Target ##\n\n" + "A" * 1200 + "\n\n# Other\n\n" + "B" * 1200,
+            "# Target ##\n\n## Shared\n\n"
+            + "A" * 1200
+            + "\n\n# Other\n\n## Shared\n\n"
+            + "B" * 1200,
             encoding="utf-8",
         )
         out = await self._rewrite(
             self._parser(),
             kb,
             "[found](./目录甲/目录乙/目录丙/big.md#target) "
+            "[shared](./目录甲/目录乙/目录丙/big.md#shared) "
             "[missing](./目录甲/目录乙/目录丙/big.md#不存在的章节)",
         )
         assert out == (
             "[found](../目录甲/目录乙/目录丙/big/Target.md#target) "
+            "[shared](../目录甲/目录乙/目录丙/big/) "
             "[missing](../目录甲/目录乙/目录丙/big/)"
         )
 
