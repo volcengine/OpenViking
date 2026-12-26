@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import dataclasses
+import hmac
 import json
 import os
 import shlex
@@ -84,12 +85,18 @@ from openviking.server.local_input_guard import (
     is_remote_resource_source,
     looks_like_local_path,
 )
+from openviking.server.mcp_read_pagination import (
+    build_bounded_read_page,
+    compute_content_version,
+    decode_read_cursor,
+)
 from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.routers.search import context_only_fields_error, resolve_search_filter
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
 from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
+from openviking.service.mcp.service import MCPService
 from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
@@ -102,6 +109,7 @@ from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import validate_event_time_decay_request
 from openviking_cli.exceptions import (
+    FailedPreconditionError,
     InvalidArgumentError,
     InvalidURIError,
     NotFoundError,
@@ -1081,6 +1089,103 @@ def _mcp_download_hint(uri: str) -> str:
     )
 
 
+_READ_MAX_TOKENS_DESCRIPTION = (
+    "Optional per-call token budget enabling bounded JSON page mode for a single stored "
+    "text file. Measured by OpenViking's built-in text token estimator (not a "
+    "model-specific tokenizer) over the entire serialized JSON page returned to the model "
+    "(uri, escaped content, version, has_more, next_cursor). Cannot be combined with "
+    "offset/limit, multiple uris, media files, or Live Context evaluation."
+)
+_READ_CURSOR_DESCRIPTION = (
+    "Opaque version-bound continuation cursor from a previous bounded read page's "
+    "next_cursor. Requires max_tokens and the same uri and raw mode."
+)
+
+
+async def _read_bounded_page(
+    uri_list: list[str],
+    *,
+    offset: int,
+    limit: int,
+    raw: bool,
+    max_tokens: Optional[int],
+    cursor: Optional[str],
+    service: Any,
+    ctx: RequestContext,
+) -> str:
+    if cursor is not None and max_tokens is None:
+        raise InvalidArgumentError("cursor requires max_tokens")
+    if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1:
+        raise InvalidArgumentError("max_tokens must be a positive integer")
+    if offset != 0 or limit != -1:
+        raise InvalidArgumentError(
+            "max_tokens and cursor cannot be combined with line-based offset or limit"
+        )
+    if len(uri_list) != 1:
+        raise InvalidArgumentError(
+            "Bounded read pagination supports only a single file URI"
+        )
+
+    requested_uri = uri_list[0]
+    canonical_uri = _resolve_mcp_workspace_uri(requested_uri, ctx)
+    if (
+        _is_mcp_image_uri(canonical_uri)
+        or _is_mcp_audio_uri(canonical_uri)
+        or _is_mcp_video_uri(canonical_uri)
+    ):
+        raise InvalidArgumentError(
+            f"Bounded read pagination only supports text files, not media URI {requested_uri}"
+        )
+
+    cursor_data = (
+        decode_read_cursor(cursor, canonical_uri=canonical_uri, raw=raw, ctx=ctx)
+        if cursor is not None
+        else None
+    )
+
+    read_text = service.fs.read if raw else service.fs.read_visible
+    try:
+        content = await read_text(canonical_uri, ctx=ctx, offset=0, limit=-1)
+    except OpenVikingError as exc:
+        if is_binary_read_error(exc):
+            raise InvalidArgumentError(
+                binary_file_read_error(requested_uri, hint=_mcp_download_hint(requested_uri))
+            ) from exc
+        raise
+
+    if not raw and MCPService.is_live_context_node(content):
+        raise InvalidArgumentError(
+            "Bounded read pagination is not supported for Live Context evaluation; "
+            "omit max_tokens to evaluate the node, or pass raw=true to paginate its stored "
+            "definition."
+        )
+
+    version = compute_content_version(content)
+    if cursor_data is not None and (
+        not hmac.compare_digest(cursor_data.version, version)
+        or cursor_data.offset > len(content)
+    ):
+        raise FailedPreconditionError(
+            f"Content changed while paginating {canonical_uri}; "
+            "restart the read without cursor.",
+            details={
+                "uri": canonical_uri,
+                "expected_version": cursor_data.version,
+                "current_version": version,
+            },
+        )
+
+    return build_bounded_read_page(
+        canonical_uri=canonical_uri,
+        text=content,
+        max_tokens=max_tokens,
+        offset=cursor_data.offset if cursor_data is not None else 0,
+        version=version,
+        raw=raw,
+        ctx=ctx,
+    )
+
+
 @_mcp_error_results(structured_output=False)
 @mcp.tool(annotations=_LIVE_CONTEXT_READ_TOOL_ANNOTATIONS, structured_output=False)
 async def read(
@@ -1095,8 +1200,16 @@ async def read(
     offset: int = 0,
     limit: int = -1,
     raw: bool = False,
+    max_tokens: Annotated[
+        Optional[int],
+        Field(ge=1, description=_READ_MAX_TOKENS_DESCRIPTION),
+    ] = None,
+    cursor: Annotated[
+        Optional[str],
+        Field(description=_READ_CURSOR_DESCRIPTION),
+    ] = None,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead.
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit, or opt-in token-bounded JSON pagination via max_tokens (measured by OpenViking's built-in text token estimator over the serialized JSON page) and cursor for lossless, version-checked continuation of a single stored text file. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead.
 
     Never open Privacy files to obtain a field reference. Use `ov privacy reference` if the CLI is available."""
     import asyncio
@@ -1116,6 +1229,17 @@ async def read(
 
     service = get_service()
     ctx = _get_ctx()
+    if max_tokens is not None or cursor is not None:
+        return await _read_bounded_page(
+            uri_list,
+            offset=offset,
+            limit=limit,
+            raw=raw,
+            max_tokens=max_tokens,
+            cursor=cursor,
+            service=service,
+            ctx=ctx,
+        )
     semaphore = asyncio.Semaphore(10)
 
     async def _preflight_one(

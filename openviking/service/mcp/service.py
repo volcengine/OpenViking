@@ -1931,6 +1931,14 @@ class MCPService:
             )
         return tool_uri, arguments, timeout_seconds
 
+    @classmethod
+    def is_live_context_node(cls, content: str) -> bool:
+        """Return True when ``content`` declares an OpenViking Live Context node."""
+        try:
+            return cls._parse_live_context_node(content) is not None
+        except InvalidArgumentError:
+            return True
+
     async def invoke_live_context(
         self,
         content: str,
