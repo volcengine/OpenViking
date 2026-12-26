@@ -113,7 +113,16 @@ class CollectionWriteLock:
         return self._stripes[hash(record_id) % len(self._stripes)]
 
     def acquire(self):
-        _wait(self.runtime, self._acquire_all(getcurrent()))
+        owner = getcurrent()
+        if self.runtime.in_runtime_loop():
+            _wait(self.runtime, self._acquire_all(owner))
+        else:
+            # 同步调用的加锁和解锁是两个 runtime 操作；期间即使建池失败也要保活。
+            async def acquire():
+                await self._acquire_all(owner)
+                await self.runtime.acquire()
+
+            _wait(self.runtime, acquire())
         return True
 
     def __enter__(self):
@@ -136,12 +145,17 @@ class CollectionWriteLock:
 
     def release(self):
         owner = getcurrent()
-
-        async def release():
+        if self.runtime.in_runtime_loop():
             for stripe in reversed(self._stripes):
                 stripe.drop(owner)
+        else:
 
-        _wait(self.runtime, release())
+            async def release():
+                for stripe in reversed(self._stripes):
+                    stripe.drop(owner)
+                await self.runtime.release()
+
+            _wait(self.runtime, release())
 
 
 @dataclass
