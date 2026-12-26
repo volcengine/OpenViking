@@ -368,6 +368,34 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
 }
 
 #[test]
+fn cli_expands_only_viking_uri_arguments() {
+    for (input, expected) in [
+        ("~/memories/soul.md", "viking://~/memories/soul.md"),
+        ("resources/", "viking://resources/"),
+        ("user", "viking://user"),
+        ("system/config", "viking://system/config"),
+        ("viking://agent/tools", "viking://agent/tools"),
+        ("https://example.com", "https://example.com"),
+        ("resources-old/a", "resources-old/a"),
+        ("~alice/a", "~alice/a"),
+    ] {
+        let cli = Cli::try_parse_from(["ov", "read", input]).unwrap();
+        let Commands::Read { uri, .. } = cli.command else {
+            panic!("expected read command");
+        };
+        assert_eq!(uri, expected);
+    }
+
+    let cli =
+        Cli::try_parse_from(["ov", "write", "agent/a", "--from-file", "resources/a"]).unwrap();
+    let Commands::Write { uri, from_file, .. } = cli.command else {
+        panic!("expected write command");
+    };
+    assert_eq!(uri, "viking://agent/a");
+    assert_eq!(from_file.as_deref(), Some("resources/a"));
+}
+
+#[test]
 fn cli_read_line_ranges() {
     for (args, expected_offset, expected_limit) in [
         (vec![], 0, -1),

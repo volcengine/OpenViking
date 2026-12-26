@@ -121,6 +121,14 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     )
 }
 
+/// Expand only URI arguments. The server resolves the caller's ~ alias and validates the path.
+fn parse_viking_uri(value: &str) -> Result<String, std::convert::Infallible> {
+    match value.split('/').next() {
+        Some("~" | "resources" | "user" | "agent" | "system") => Ok(format!("viking://{value}")),
+        _ => Ok(value.to_owned()),
+    }
+}
+
 /// Whether --to addresses the caller's rules root; the server re-validates it.
 pub(crate) fn is_rules_target(to: &str) -> bool {
     let Some(path) = to.trim().trim_end_matches('/').strip_prefix("viking://") else {
@@ -417,7 +425,7 @@ pub(crate) enum Commands {
     #[command(alias = "list")]
     Ls {
         /// Viking URI to list (default: viking://)
-        #[arg(default_value = "viking://", value_name = "uri")]
+        #[arg(default_value = "viking://", value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Simple path output (just paths, no table)
         #[arg(short, long, help_heading = "Common options")]
@@ -528,7 +536,7 @@ pub(crate) enum Commands {
     /// [Data] Get directory tree
     Tree {
         /// Viking URI to get tree for
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Maximum returned abstract length
         #[arg(
@@ -636,7 +644,7 @@ pub(crate) enum Commands {
     /// [Data] Create directory
     Mkdir {
         /// Directory URI to create
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Initial directory description
         #[arg(long, value_name = "text", help_heading = "Common options")]
@@ -661,7 +669,7 @@ pub(crate) enum Commands {
     #[command(alias = "del", alias = "delete")]
     Rm {
         /// Viking URI to remove
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Remove recursively
         #[arg(short, long, help_heading = "Common options")]
@@ -673,10 +681,10 @@ pub(crate) enum Commands {
     /// [Data] Copy a file or directory
     Cp {
         /// Source URI
-        #[arg(value_name = "source")]
+        #[arg(value_name = "source", value_parser = parse_viking_uri)]
         from_uri: String,
         /// Target URI
-        #[arg(value_name = "target")]
+        #[arg(value_name = "target", value_parser = parse_viking_uri)]
         to_uri: String,
         /// Copy a directory recursively
         #[arg(short, long, help_heading = "Common options")]
@@ -686,16 +694,16 @@ pub(crate) enum Commands {
     #[command(alias = "rename")]
     Mv {
         /// Source URI
-        #[arg(value_name = "from-uri")]
+        #[arg(value_name = "from-uri", value_parser = parse_viking_uri)]
         from_uri: String,
         /// Target URI
-        #[arg(value_name = "to-uri")]
+        #[arg(value_name = "to-uri", value_parser = parse_viking_uri)]
         to_uri: String,
     },
     /// [Data] Get resource metadata
     Stat {
         /// Viking URI to get metadata for
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
     },
     /// [Data] Get logical extended attributes
@@ -711,7 +719,7 @@ pub(crate) enum Commands {
     /// [Data] Read file content (Level 2)
     Read {
         /// Viking URI
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Starting line offset (0-indexed)
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(i64).range(0..), help_heading = "Common options")]
@@ -726,19 +734,19 @@ pub(crate) enum Commands {
     /// [Data] Read a directory L0 summary or a file index abstract
     Abstract {
         /// File or directory URI
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
     },
     /// [Data] Read overview content (Level 1)
     Overview {
         /// Directory URI
-        #[arg(value_name = "directory-uri")]
+        #[arg(value_name = "directory-uri", value_parser = parse_viking_uri)]
         uri: String,
     },
     /// [Data] Write text content to an existing file
     Write {
         /// Viking URI
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Content to write
         #[arg(
@@ -800,6 +808,7 @@ pub(crate) enum Commands {
     #[command(hide = true)]
     SetTags {
         /// Viking URI
+        #[arg(value_parser = parse_viking_uri)]
         uri: String,
         /// Comma-separated k=v tags, e.g. env=prod,team=search
         #[arg(long = "tags", value_delimiter = ',')]
@@ -814,7 +823,7 @@ pub(crate) enum Commands {
     /// [Data] Download file to local path (supports binaries/images)
     Get {
         /// Viking URI
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Local path (must not exist yet)
         #[arg(value_name = "local-path")]
@@ -1426,7 +1435,7 @@ pub(crate) enum Commands {
     /// [Admin] Reindex semantic/vector artifacts for a URI
     Reindex {
         /// Viking URI
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = parse_viking_uri)]
         uri: String,
         /// Reindex mode: vectors_only rebuilds vectors; semantic_and_vectors regenerates semantic artifacts, then vectors
         #[arg(

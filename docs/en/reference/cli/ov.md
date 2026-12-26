@@ -73,6 +73,8 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ### Directory, File, and Content Commands
 
+In the commands below, URI arguments can omit `viking://` when the first path segment is `~`, `resources`, `user`, `agent`, or `system`. For example, `ov ls resources/` lists `viking://resources/`. Quote the path in `ov read '~/memories/soul.md'` so the shell leaves `~` for the server to resolve. Local paths such as `--from-file` values are unchanged.
+
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
 | `ov ls` (`list`) | `ov ls [uri]` (default `viking://`) `[-s/--simple] [-r/--recursive] [-a/--all] [-n/--node-limit 256] [--offset 0] [--limit <n>] [--sort-by name\|mtime] [--sort-order asc\|desc] [--include-abstract[=bool]] [--include-overview[=bool]] [-l/--abs-limit 256] [--overview-limit 4000] [-f/--fields <FIELDS>] [--tags k=v,...]` | List directory entries (`FIELDS`: `name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview`) |
