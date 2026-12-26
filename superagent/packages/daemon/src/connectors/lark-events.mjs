@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { isLarkLocale, localeValues } from '../lark-locales.mjs';
 import { larkTimestampMs } from '../lark-time.mjs';
 import { normalizeEvent } from '../event.mjs';
 import { eventMessage } from './protocol.mjs';
@@ -104,16 +105,6 @@ const AGENT_VISIBLE_MESSAGE_TYPES = new Set([
 ]);
 const IMAGE_KEY = /^img_[A-Za-z0-9_-]{8,}$/;
 
-// A card can carry its text in up to 16 languages, and the client shows the
-// one its own language asks for. The message JSON keeps them all, so one
-// locale is read, once: English first, then Chinese, then whatever the card
-// lists first. Reading every copy would put the same sentence in the prompt
-// two or three times, in languages the reader never chose.
-const LOCALES = new Set([
-  'zh_cn', 'zh_hk', 'zh_tw', 'en_us', 'ja_jp', 'id_id', 'vi_vn', 'th_th',
-  'pt_br', 'es_es', 'ko_kr', 'de_de', 'fr_fr', 'it_it', 'ru_ru', 'ms_my',
-]);
-const LOCALE_PRIORITY = ['en', 'zh'];
 // A field translated per language beside the field it translates
 // (局部多语言): that field keeps the default text and stays the one read.
 const LOCAL_I18N = { i18n_content: 'content', i18n_default_value: 'default_value' };
@@ -125,21 +116,12 @@ const GLOBAL_I18N = {
   i18n: 'content', i18n_header: 'header', i18n_elements: 'elements', i18n_text_tag_list: 'text_tag_list',
 };
 
-function localeRank(locale) {
-  const rank = LOCALE_PRIORITY.indexOf(String(locale).toLowerCase().split('_')[0]);
-  return rank === -1 ? LOCALE_PRIORITY.length : rank;
-}
-
 // Reads the first language of a locale-keyed map ({en_us: ..., zh_cn: ...})
 // that actually yields text, into `output`. A block of its own may hold
 // nothing readable (a divider, an empty array), and then the language after
 // it is read instead, rather than nothing standing in for it.
 function readLocale(map, output, mediaKeys, depth) {
-  if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
-  const filled = Object.entries(map).filter(([locale]) => LOCALES.has(locale.toLowerCase()));
-  // The sort is stable, so locales of one rank keep the card's own order.
-  filled.sort(([left], [right]) => localeRank(left) - localeRank(right));
-  for (const [, text] of filled) {
+  for (const text of localeValues(map)) {
     const scratch = [];
     collectText(text, scratch, mediaKeys, depth + 1);
     if (scratch.length === 0) continue;
@@ -151,10 +133,7 @@ function readLocale(map, output, mediaKeys, depth) {
 
 // The image of an i18n_img_key map in the language the card text is read in.
 function cardImageKey(map) {
-  if (!map || typeof map !== 'object' || Array.isArray(map)) return undefined;
-  return Object.entries(map)
-    .filter(([locale, key]) => LOCALES.has(locale.toLowerCase()) && typeof key === 'string' && IMAGE_KEY.test(key))
-    .sort(([left], [right]) => localeRank(left) - localeRank(right))[0]?.[1];
+  return localeValues(map).find((key) => typeof key === 'string' && IMAGE_KEY.test(key));
 }
 
 function parseJson(value) {
@@ -247,7 +226,7 @@ function collectText(value, output, mediaKeys = new Set(), depth = 0) {
   const visited = new Set();
   // A multi-language post carries its whole body under a locale key
   // ({zh_cn: {...}, en_us: {...}}), so it is read through the same rule.
-  if (Object.keys(value).every((key) => LOCALES.has(key.toLowerCase()))) {
+  if (Object.keys(value).every(isLarkLocale)) {
     readLocale(value, output, mediaKeys, depth);
     return;
   }
