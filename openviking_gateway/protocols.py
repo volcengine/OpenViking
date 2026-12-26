@@ -529,8 +529,9 @@ def usage_of(value: dict, excludes_cache: bool = False) -> dict:
         ("input_tokens", "prompt_tokens") if excludes_cache else ("prompt_tokens", "input_tokens")
     )
     input_tokens = usage.get(own) or usage.get(other) or 0
-    # A total below its own cache counted the cache apart, as older relays do too.
-    if excludes_cache or input_tokens < cached + written:
+    # Anthropic's input_tokens excludes cache, but a relay's fallback prompt_tokens
+    # includes it unless the total is smaller than the cache itself.
+    if (excludes_cache and usage.get("input_tokens")) or input_tokens < cached + written:
         input_tokens += cached + written
     return {
         "input_tokens": input_tokens,
