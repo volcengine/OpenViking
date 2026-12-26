@@ -12,6 +12,7 @@ import yaml
 class SkillLoader:
     """Load and parse SKILL.md files."""
 
+    _PRESERVED_FIELDS = ("metadata", "disable-model-invocation", "user-invocable")
     FRONTMATTER_PATTERN = re.compile(r"^---\s*\n(.*?)\n---\s*\n(.*)$", re.DOTALL)
 
     @staticmethod
@@ -95,8 +96,9 @@ class SkillLoader:
             "allowed_tools_declared": allowed_tools_declared,
             "tags": meta.get("tags", []),
         }
-        if "metadata" in meta:
-            skill["metadata"] = meta["metadata"]
+        for key in cls._PRESERVED_FIELDS:
+            if key in meta:
+                skill[key] = meta[key]
         return skill
 
     @classmethod
@@ -127,8 +129,9 @@ class SkillLoader:
         tags = skill_dict.get("tags") or []
         if tags:
             frontmatter["tags"] = tags
-        if "metadata" in skill_dict:
-            frontmatter["metadata"] = skill_dict["metadata"]
+        for key in cls._PRESERVED_FIELDS:
+            if key in skill_dict:
+                frontmatter[key] = skill_dict[key]
 
         yaml_str = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
 
