@@ -56,6 +56,7 @@ import {
   AlertDialogTitle,
 } from '#/shared/ui/alert-dialog'
 import { Badge } from '#/shared/ui/badge'
+import { McpServerHint } from '#/shared/components/mcp-server-hint'
 import { Button } from '#/shared/ui/button'
 import {
   Dialog,
@@ -1655,6 +1656,7 @@ function ActionDialog({
                   <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">
                     {selectedTool.uri}
                   </p>
+                  <McpServerHint uri={selectedTool.uri} />
                 </div>
               )}
 
