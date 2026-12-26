@@ -5273,6 +5273,25 @@
             "fallback_deprecated": false
           }
         },
+        "context_window": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared total context window for this credential. A request that exceeds it may try a later credential with a larger declared window.",
+          "title": "Context Window",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
         "cost_bearer": {
           "anyOf": [
             {

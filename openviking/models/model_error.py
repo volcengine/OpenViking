@@ -83,6 +83,7 @@ _CODE_KINDS = {
     "MODELACCOUNTTOTALTOKENRATELIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
     # Request shape and model capabilities.
     "CONTEXTLENGTHEXCEEDED": ModelErrorKind.INPUT_TOO_LARGE,
+    "EXCEEDCONTEXTSIZEERROR": ModelErrorKind.INPUT_TOO_LARGE,
     "INPUTTEXTEXCEEDSLIMIT": ModelErrorKind.INPUT_TOO_LARGE,
     "CONTENTTOOLARGE": ModelErrorKind.INPUT_TOO_LARGE,
     "CONTENTFILTER": ModelErrorKind.CONTENT_SAFETY,
@@ -236,6 +237,15 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
         if kind is None and _status_code(error) == 400 and _body(error).get("code") == 20015:
             # SiliconFlow reports oversized inputs as HTTP 400 with integer code 20015 (#4676).
             kind = ModelErrorKind.INPUT_TOO_LARGE
+        if kind is None and _status_code(error) == 400:
+            # llama.cpp may omit its structured context-overflow type.
+            message = _body(error).get("message")
+            if isinstance(message, str) and re.fullmatch(
+                r"request \(\d+ tokens\) exceeds the available context size "
+                r"\(\d+ tokens\), try increasing it",
+                message,
+            ):
+                kind = ModelErrorKind.INPUT_TOO_LARGE
         if kind is None and _status_code(error) == 500:
             # llama.cpp reports inputs above its physical batch capacity as
             # HTTP 500 without a business code. Retrying the same input cannot help.
