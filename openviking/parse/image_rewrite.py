@@ -10,7 +10,9 @@ images themselves are stored next to the markdown file referencing them).
 
 import json
 import re
+from bisect import bisect_right
 from collections.abc import Callable
+from operator import itemgetter
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 from urllib.parse import unquote
@@ -70,7 +72,7 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
         file_mappings: Dict[str, str] = {}
         md_dir = md_path.parent.resolve()
         for pos, original_ref in refs:
-            if any(start <= pos < end for start, end in protected):
+            if _is_protected(pos, protected):
                 continue
 
             ref = original_ref.strip()
@@ -153,8 +155,8 @@ def _inline_code_ranges(line: str):
             i = j
 
 
-def _protected_ranges(content: str):
-    """Compute character ranges that must not be rewritten.
+def _protected_ranges(content: str) -> list[tuple[int, int]]:
+    """Compute sorted, non-overlapping character ranges that must not be rewritten.
 
     Covers fenced code blocks, indented code blocks and inline code spans so
     that Markdown image examples inside code are left untouched.
@@ -235,6 +237,12 @@ def _protected_ranges(content: str):
         prev_blank = is_blank
 
     return ranges
+
+
+def _is_protected(pos: int, ranges: list[tuple[int, int]]) -> bool:
+    """Only the last range starting at or before pos can contain it."""
+    index = bisect_right(ranges, pos, key=itemgetter(0)) - 1
+    return index >= 0 and pos < ranges[index][1]
 
 
 async def _discover_mappings(
@@ -442,9 +450,7 @@ def rewrite_image_targets(
     def replace_target(match: re.Match) -> str:
         nonlocal rewrite_count
         path = match.group(2)
-        if is_remote_image_target(path) or any(
-            start <= match.start() < end for start, end in protected
-        ):
+        if is_remote_image_target(path) or _is_protected(match.start(), protected):
             return match.group(0)
         target = resolve_target(path)
         if target is None:

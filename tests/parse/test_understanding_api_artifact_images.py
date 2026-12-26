@@ -70,13 +70,14 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
         "\n".join(
             [
                 f"![image]({png_ref})",
-                f'<img src="{jpg_ref}">',
+                f'`<img src="{jpg_ref}">`<img src="{jpg_ref}">',
                 "![remote](https://example.com/a.png)",
                 "![missing](missing.png)",
                 "![outside](%2e%2e/secret.png)",
                 "![invalid](bad%FF.png)",
                 "```markdown",
                 f"![example]({png_ref})",
+                f"![only in code](./{png_ref})",
                 "```",
             ]
         ),
@@ -110,6 +111,7 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
         assert f"![image](viking://resources/doc/{stored_png})" in rewritten
         assert f'<img src="viking://resources/doc/{stored_jpg}">' in rewritten
     assert f"![example]({png_ref})" in rewritten
+    assert f'`<img src="{jpg_ref}">`' in rewritten
     rendered = BeautifulSoup(MarkdownIt("commonmark").render(rewritten), "html.parser")
     images = rendered.find_all("img")
     assert len(images) == 6  # Two rewritten and four unchanged refs; the fenced example is text.
