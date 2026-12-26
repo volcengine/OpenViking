@@ -12,7 +12,6 @@ import {
   buildPath, postPath, estimateReadingMinutes, getInitialLang, readPersistedPreferences,
   sharedThemeToBlogTheme, blogThemeToSharedTheme, writeCookiePreferences,
 } from './shell-core';
-import { VikingBotWidget } from './vikingbot-widget';
 import { trackPageView } from './track';
 
 /* ---------- topbar ---------- */
@@ -382,7 +381,6 @@ export function BlogShell({ router, lang, preference = 'auto', theme, onLang = (
         ? <IndexView lang={lang} t={t} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} />
         : <PostView slug={router.route.slug} lang={lang} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} t={t} />}
       <Footer S={S} showFontLicenses={!missing} />
-      {!missing && <VikingBotWidget lang={lang} />}
     </div>
   );
 }
