@@ -384,3 +384,34 @@ def test_refusal_provider_output_is_rejected():
             )
             == ""
         )
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b'<svg xmlns="http://www.w3.org/2000/svg"></svg>', True),
+        (b"<svg/>", True),
+        (b"\xef\xbb\xbf<svg></svg>", True),
+        (b"  \n\t<svg></svg>", True),
+        (b'<?xml version="1.0" encoding="UTF-8"?><svg></svg>', True),
+        (b"<!-- generated --><svg></svg>", True),
+        (b'<?xml version="1.0"?><!-- generated --><svg></svg>', True),
+        (
+            b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+            b'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg></svg>',
+            True,
+        ),
+        (b"<!DOCTYPE svg [<!ENTITY x 'y'>]><svg></svg>", True),
+        (
+            b'<?xml version="1.0"?><!-- ' + b"x" * 300 + b" --><svg></svg>",
+            True,
+        ),
+        (b"<html><svg></svg></html>", False),
+        (b"<html><body><svg></svg></body></html>", False),
+        (b"<svgfoo></svgfoo>", False),
+        (b"\x89PNG\r\n\x1a\n", False),
+        (b"", False),
+    ],
+)
+def test_is_svg_detection(data, expected):
+    assert media_utils._is_svg(data) is expected
