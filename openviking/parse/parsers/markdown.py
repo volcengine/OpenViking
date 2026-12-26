@@ -25,7 +25,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 from urllib.parse import quote, unquote
 
 import yaml
@@ -931,9 +931,8 @@ class MarkdownParser(BaseParser):
                         continue
 
                     # Normalize whitespace to underscores and deduplicate
-                    filename = normalize_storage_path_segments(resolved_path.name)
-                    unique_filename = self._deduplicate_filename(filename, used_names)
-                    used_names.add(unique_filename)
+                    filename = Path(normalize_storage_path_segments(resolved_path.name))
+                    unique_filename = self._reserve_name(filename.stem, filename.suffix, used_names)
 
                     # Write next to the markdown file
                     viking_path = f"{md_dir}/{unique_filename}"
@@ -1067,30 +1066,15 @@ class MarkdownParser(BaseParser):
         return is_valid_image(image_bytes, source_path)
 
     @staticmethod
-    def _deduplicate_filename(filename: str, used_names: set[str]) -> str:
-        """
-        Generate a unique filename by appending _1, _2, etc. when collision occurs.
-
-        Args:
-            filename: Original filename
-            used_names: Set of already used filenames
-
-        Returns:
-            Unique filename
-        """
-        if filename not in used_names:
-            return filename
-
-        path_obj = Path(filename)
-        stem = path_obj.stem
-        suffix = path_obj.suffix
+    def _reserve_name(stem: str, suffix: str, used_names: set[str]) -> str:
+        """Reserve a sibling name, numbering duplicates before the explicit file suffix."""
+        name = f"{stem}{suffix}"
         counter = 1
-
-        while True:
-            new_filename = f"{stem}_{counter}{suffix}"
-            if new_filename not in used_names:
-                return new_filename
+        while name in used_names:
+            name = f"{stem}_{counter}{suffix}"
             counter += 1
+        used_names.add(name)
+        return name
 
     def _sanitize_for_path(self, text: str, max_length: int = 50) -> str:
         safe = re.sub(
@@ -1513,6 +1497,12 @@ class MarkdownParser(BaseParser):
 
         pending = []
         buffered_section = None
+        used_names: set[str] = set()
+
+        def reserve_path(stem: str, suffix: str) -> str:
+            # Reserve final names after merging, scoped to this sibling group.
+            name = self._reserve_name(stem, suffix, used_names)
+            return f"{parent_dir}/{name}"
 
         async def flush_buffered() -> None:
             nonlocal buffered_section
@@ -1521,7 +1511,7 @@ class MarkdownParser(BaseParser):
                     ops,
                     content,
                     headings,
-                    parent_dir,
+                    reserve_path,
                     buffered_section,
                     max_size,
                     min_size,
@@ -1536,7 +1526,7 @@ class MarkdownParser(BaseParser):
             if chars < min_size:
                 if pending and sum(t for _, _, t in pending) + chars > max_size:
                     await flush_buffered()
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
                 pending.append((name, content_text, chars))
                 continue
@@ -1547,7 +1537,7 @@ class MarkdownParser(BaseParser):
                 # Try merge with pending
                 if self._can_merge(pending, chars, max_size, has_children):
                     pending.append((name, content_text, chars))
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
                     continue
 
@@ -1556,7 +1546,7 @@ class MarkdownParser(BaseParser):
                     sec = self._merge_pending_into_next_section(pending, sec)
                     pending = []
                 else:
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
             else:
                 await flush_buffered()
@@ -1583,7 +1573,7 @@ class MarkdownParser(BaseParser):
                 pending = []
             else:
                 await flush_buffered()
-                await self._save_merged(ops, parent_dir, pending)
+                await self._save_merged(ops, reserve_path, pending)
                 pending = []
 
         await flush_buffered()
@@ -1639,7 +1629,7 @@ class MarkdownParser(BaseParser):
         ops: List[_LayoutOp],
         content: str,
         headings: List[Tuple[int, int, str, int]],
-        parent_dir: str,
+        reserve_path: Callable[[str, str], str],
         section: Dict[str, Any],
         max_size: int,
         min_size: int,
@@ -1650,11 +1640,11 @@ class MarkdownParser(BaseParser):
 
         # Fits in one file (character budget)
         if len(content_text) <= max_size:
-            ops.append(_LayoutOp("write", f"{parent_dir}/{name}.md", content_text))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content_text))
             return
 
         # Create directory and handle children or split
-        section_dir = f"{parent_dir}/{name}"
+        section_dir = reserve_path(name, "")
         ops.append(_LayoutOp("mkdir", section_dir, exist_ok=True))
 
         if has_children:
@@ -1719,8 +1709,7 @@ class MarkdownParser(BaseParser):
         count = len(names)
         max_len = self.MAX_MERGED_FILENAME_LENGTH
 
-        # Build a content-aware hash from ALL section names AND indices to guarantee
-        # uniqueness even when different merge groups share the same heading names.
+        # Groups with identical titles and character counts can still share a hash.
         full_key = "_".join(f"{n}:{i}" for n, _, i in sections)
         hash_suffix = hashlib.sha256(full_key.encode()).hexdigest()[:8]
 
@@ -1741,7 +1730,10 @@ class MarkdownParser(BaseParser):
         return name or "merged"
 
     async def _save_merged(
-        self, ops: List[_LayoutOp], parent_dir: str, sections: List[Tuple[str, str, int]]
+        self,
+        ops: List[_LayoutOp],
+        reserve_path: Callable[[str, str], str],
+        sections: List[Tuple[str, str, int]],
     ) -> None:
         """Plan merged sections as a single file with smart naming into ``ops``.
 
@@ -1756,9 +1748,9 @@ class MarkdownParser(BaseParser):
             max_size = self.config.max_section_chars
             parts = self._smart_split_content(content, max_size)
             for i, part in enumerate(parts, 1):
-                ops.append(_LayoutOp("write", f"{parent_dir}/{name}_{i}.md", part))
+                ops.append(_LayoutOp("write", reserve_path(f"{name}_{i}", ".md"), part))
         else:
-            ops.append(_LayoutOp("write", f"{parent_dir}/{name}.md", content))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content))
 
     def _get_section_info(
         self,

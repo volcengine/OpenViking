@@ -7,8 +7,6 @@ import time
 from typing import Optional
 
 from openviking.core.retrieval_types import SearchType
-from openviking.models.embedder.base import embed_compat
-from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
 from openviking.retrieve.retrieval_stats import get_stats_collector
 from openviking.retrieve.skill_results import SkillResultResolver, candidate_key, pagination_key
@@ -35,6 +33,8 @@ class SkillPackageRetriever(HierarchicalRetriever):
         level: Optional[list[int]] = None,
         scope_dsl=None,
         search_type: SearchType = "semantic",
+        query_vector: Optional[list[float]] = None,
+        sparse_query_vector: Optional[dict[str, float]] = None,
     ) -> QueryResult:
         started = time.monotonic()
         telemetry = get_current_telemetry()
@@ -45,14 +45,6 @@ class SkillPackageRetriever(HierarchicalRetriever):
 
         # Package search never reranks, so only an explicit threshold filters vector scores.
         threshold = self._resolve_threshold(score_threshold)
-        query_vector = sparse_vector = None
-        if search_type == "semantic" and self.embedder:
-            with (
-                telemetry.measure("search.embed_query"),
-                bind_dashboard_token_source_type("skill_search"),
-            ):
-                embedded = await embed_compat(self.embedder, query.query, is_query=True)
-                query_vector, sparse_vector = embedded.dense_vector, embedded.sparse_vector
 
         page_size = max(limit, self.MIN_PAGE_SIZE)
         offset = 0
@@ -74,7 +66,7 @@ class SkillPackageRetriever(HierarchicalRetriever):
                 else:
                     page = await proxy.search_in_tenant(
                         query_vector=query_vector,
-                        sparse_query_vector=sparse_vector,
+                        sparse_query_vector=sparse_query_vector,
                         context_type="skill",
                         target_directories=target_dirs,
                         extra_filter=scope_dsl,

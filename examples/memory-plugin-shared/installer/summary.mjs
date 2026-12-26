@@ -1,4 +1,4 @@
-import { ALIASES, CLI_PACKAGE } from "./catalog.mjs";
+import { uninstallCommand } from "./self-copy.mjs";
 
 // The order the bash installer printed next steps in.
 export const NEXT_STEPS_ORDER = Object.freeze([
@@ -26,26 +26,10 @@ export function nextStepLines(t, step, { bold = "", reset = "" } = {}) {
   return lines;
 }
 
-/**
- * --uninstall leaves the hosts whose catalog entry says `uninstall: "printed"` alone: it says so and prints the
- * Uninstall line the install summary gives for each (the CLI's from catalog data, as nothing was installed in this run).
- */
-export async function printManualUninstalls(ctx, selections, moduleFor) {
-  const { t } = ctx;
-  const lines = [];
-  for (const given of selections) {
-    if (given.spec.uninstall !== "printed") continue;
-    // TraeCode CLI 2.0: the uninstall removed its legacy hooks, not the Codex-format plugin, which its CLI removes.
-    const sel = given.publicId === "trae-cli" && !given.bin
-      ? { ...given, bin: ALIASES["trae-cli"].bins.find((bin) => ctx.hasCli(bin)) || ALIASES["trae-cli"].defaultBin }
-      : given;
-    const step = await moduleFor(sel).nextSteps(ctx, sel);
-    const command = step?.uninstall || (sel.id === "cli" ? `npm uninstall -g ${CLI_PACKAGE}` : "");
-    lines.push(`${step?.title || sel.label}: ${command || t(`${sel.label} was not found on this computer.`, `这台电脑上未找到 ${sel.label}。`)}`);
-  }
-  if (!lines.length) return;
-  ctx.warn(t("The installer does not remove these; uninstall them yourself with:", "以下工具不由安装程序卸载，请自行运行："));
-  for (const line of lines) ctx.stdout(`      ${line}\n`);
+/** `failed`: [{sel, manual}] for the hosts the uninstall could not finish; without `manual` the way on is to run it again. */
+export function printManualUninstalls(ctx, failed) {
+  ctx.warn(ctx.t("Not removed; finish these yourself:", "以下未能卸载，请手动完成："));
+  for (const { sel, manual } of failed) ctx.stdout(`      ${sel.label}: ${manual || uninstallCommand(ctx, sel)}\n`);
 }
 
 export function printSummary(ctx, run) {

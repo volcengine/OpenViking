@@ -224,6 +224,7 @@ class TestRequireConfig:
 def test_runtime_concurrency_uses_scope_specific_defaults():
     config = OpenVikingConfig.from_dict({})
 
+    assert config.queue_workers.idle_poll_interval_seconds == 0.2
     assert config.queue_workers.external_parse.max_concurrent == 4
     assert config.queue_workers.add_resource.max_concurrent == 4
     assert config.queue_workers.reindex.max_concurrent == 4
@@ -244,6 +245,7 @@ def test_runtime_concurrency_accepts_separate_values():
     config = OpenVikingConfig.from_dict(
         {
             "queue_workers": {
+                "idle_poll_interval_seconds": 5,
                 "external_parse": {"max_concurrent": 9},
                 "add_resource": {"max_concurrent": 7},
                 "reindex": {"max_concurrent": 6},
@@ -253,6 +255,7 @@ def test_runtime_concurrency_accepts_separate_values():
         }
     )
 
+    assert config.queue_workers.idle_poll_interval_seconds == 5
     assert config.queue_workers.external_parse.max_concurrent == 9
     assert config.queue_workers.add_resource.max_concurrent == 7
     assert config.queue_workers.reindex.max_concurrent == 6
@@ -268,6 +271,12 @@ def test_queue_worker_concurrency_rejects_non_positive_value(value):
         QueueWorkersConfig(reindex={"max_concurrent": value})
 
     assert exc_info.value.errors()[0]["type"] == "greater_than"
+
+
+@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
+def test_queue_worker_idle_interval_requires_a_positive_finite_number(value):
+    with pytest.raises(ValueError, match="idle_poll_interval_seconds"):
+        QueueWorkersConfig(idle_poll_interval_seconds=value)
 
 
 def test_parser_and_compile_api_validation():

@@ -84,3 +84,5 @@ def test_maps_http_status_to_openviking_error(http_status, error_code):
     assert exc.code == error_code
     assert exc.details["feishu_code"] == 123
     assert exc.details["http_status"] == http_status
+    for code in (99991400, 1061045):
+        assert _raised_error(_fake_response(code=code, msg="limit", http_status=400)).code == "RESOURCE_EXHAUSTED"

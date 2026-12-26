@@ -170,9 +170,16 @@ async def test_stat_optionally_skips_count_and_reports_lock(
     count = AsyncMock(return_value=2)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
+    public_stat = AsyncMock(wraps=viking_fs.stat)
+    monkeypatch.setattr(viking_fs, "stat", public_stat)
     default = await service.stat(uri, request_context)
     with_count = await service.stat(uri, request_context, extra_fields=("count",))
     with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
+    public_stat.assert_awaited_with(
+        uri, ctx=request_context, extra_fields=("locked",), refresh=False
+    )
+    await service.stat(uri, request_context, refresh=refresh)
+    public_stat.assert_awaited_with(uri, ctx=request_context, extra_fields=None, refresh=refresh)
 
     assert "count" not in default
     assert "isLocked" not in default

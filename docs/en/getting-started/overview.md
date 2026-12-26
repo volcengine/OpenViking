@@ -42,7 +42,7 @@ Every item is addressed by a `viking://` URI. Read directly when you know the pa
 | **CLI & Web Studio** | Terminal operations in [CLI Setup](cli.md) (`ov`), and visual browsing, retrieval inspection, and task monitoring in [Web Studio](studio.md). |
 | **Existing Agent** | Adding shared context and memory to coding agents and frameworks. Capture, commit, and recall behavior varies by plugin. See [Agent Onboarding](../agents/onboarding.md) and [Agent Integrations](../agents/overview.md). |
 | **VikingBot** | Built-in agent for Q&A and tool tasks; used directly in the [Quickstart](quickstart.md). |
-| **Gateway** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [Gateway Overview](../agents/gateway/overview.md). |
+| **Context API** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [OpenViking Context API](../agents/gateway/overview.md). |
 | **SDK / HTTP** | Controlling ingestion, retrieval, sessions, and administration from your own application. See [API Overview](../reference/api/overview.md). |
 
 ## Deployment Modes

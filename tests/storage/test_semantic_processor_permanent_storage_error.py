@@ -220,7 +220,11 @@ async def test_malformed_resources_do_not_pause_following_valid_work(semantic_en
 @pytest.mark.asyncio
 async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env, monkeypatch):
     env = semantic_env
-    sleep = AsyncMock()
+
+    async def wait_before_enqueue(delay):
+        env.retry_queue.enqueue.assert_not_awaited()
+
+    sleep = AsyncMock(side_effect=wait_before_enqueue)
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.asyncio.sleep", sleep)
     msg = env.message()
     breaker = CircuitBreaker(failure_threshold=1)
@@ -230,12 +234,12 @@ async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env
     result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
 
     assert result.outcome is ProcessOutcome.REQUEUED
-    env.retry_queue.enqueue.assert_awaited_once_with(msg)
+    env.retry_queue.enqueue.assert_awaited_once_with(msg, deduplicate_memory=False)
     requeued = env.retry_queue.enqueue.call_args.args[0]
     assert requeued.id == msg.id
     assert requeued.failure_requeue_count == 0
     breaker.check()
-    sleep.assert_not_awaited()
+    sleep.assert_awaited_once_with(1.0)
 
 
 @pytest.mark.asyncio

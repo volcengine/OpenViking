@@ -132,6 +132,7 @@ def test_agfs_local_to_nas_enables_parallel_plugin_params(tmp_path):
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert localfs_config["parallel_grep"] is True
     assert localfs_config["parallel_stat"] is True
+    assert localfs_config["grep_respect_ignore_files"] is True
 
 
 def test_agfs_local_backend_keeps_parallel_plugin_params_disabled_by_default(tmp_path):
@@ -144,6 +145,22 @@ def test_agfs_local_backend_keeps_parallel_plugin_params_disabled_by_default(tmp
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert "parallel_grep" not in localfs_config
     assert "parallel_stat" not in localfs_config
+    assert localfs_config["grep_respect_ignore_files"] is True
+
+
+@pytest.mark.parametrize("backend", ["local", "local_to_nas"])
+@pytest.mark.parametrize("respect", [True, False])
+def test_agfs_grep_ignore_override_is_forwarded(backend, respect, tmp_path):
+    config = AGFSConfig(backend=backend, grep_respect_ignore_files=respect)
+    plugins = _generate_plugin_config(config, tmp_path)
+    assert plugins["localfs"]["config"]["grep_respect_ignore_files"] is respect
+
+
+@pytest.mark.parametrize("backend", ["local", "local_to_nas"])
+def test_agfs_null_grep_ignore_respects_rules(backend, tmp_path):
+    config = AGFSConfig(backend=backend, grep_respect_ignore_files=None)
+    plugins = _generate_plugin_config(config, tmp_path)
+    assert plugins["localfs"]["config"]["grep_respect_ignore_files"] is True
 
 
 def test_agfs_s3_normalize_encoding_chars_defaults_to_target_set():

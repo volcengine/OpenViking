@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from .app import create_app
 from .client import VikingClient, VikingError
-from .config import MOUNT_PATH, StandaloneGatewayConfig
+from .config import MOUNT_PATHS, StandaloneGatewayConfig
 from .management import request_credential
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def build_encryptor(config: StandaloneGatewayConfig):
 
 
 def create_standalone_app(config: StandaloneGatewayConfig, studio_dir=None):
-    """Mount the gateway at ``MOUNT_PATH``; Studio, /health and the OV proxy stay at the root."""
+    """Mount the gateway at ``MOUNT_PATHS``; Studio, /health and the OV proxy stay at the root."""
     gateway = create_app(
         config, openviking_url=config.openviking_url, encryptor=build_encryptor(config)
     )
@@ -167,5 +167,6 @@ def create_standalone_app(config: StandaloneGatewayConfig, studio_dir=None):
                 raise HTTPException(404)
             return FileResponse(root / "index.html")
 
-    app.mount(MOUNT_PATH, gateway)
+    for mount_path in MOUNT_PATHS:
+        app.mount(mount_path, gateway)
     return app

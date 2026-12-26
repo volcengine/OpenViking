@@ -23,6 +23,7 @@ from openviking.models.network import (
     create_optional_sync_httpx_client,
 )
 from openviking.observability.context import get_root_observability_context
+from openviking.observability.provider_usage import failure_facts, missing_usage
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.model_retry import extract_metric_error_code
@@ -39,6 +40,7 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
     """Report Ark usage consistently for dense, sparse and hybrid embedders."""
     usage = getattr(response, "usage", None)
     if not usage:
+        missing_usage(embedder, response, duration_seconds=duration_seconds, embedding=True)
         return
 
     def _usage_value(key: str, default: int = 0) -> int:
@@ -59,6 +61,7 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
 
     # Update token tracker
     embedder.update_token_usage(
+        response=response,
         model_name=embedder.model_name,
         provider="volcengine",
         prompt_tokens=prompt_tokens,
@@ -73,6 +76,7 @@ def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: E
         root_context = get_root_observability_context()
         EmbeddingEventDataSource.record_call(
             provider="volcengine",
+            provider_usage=failure_facts(embedder),
             model_name=str(embedder.model_name),
             duration_seconds=max(float(duration_seconds), 0.0),
             prompt_tokens=0,

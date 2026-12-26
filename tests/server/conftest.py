@@ -77,7 +77,9 @@ def _install_fake_vlm(monkeypatch):
             return '{"values": {"api_key": "secret-xyz", "base_url": "https://example.com"}}'
         return "# Test Summary\n\nFake summary for testing.\n\n## Details\nTest content."
 
-    async def _fake_get_vision_completion(self, prompt, images, thinking=False):
+    async def _fake_get_vision_completion(
+        self, prompt="", images=None, messages=None, thinking=False
+    ):
         return "Fake image description for testing."
 
     monkeypatch.setattr(VLMConfig, "is_available", lambda self: True)

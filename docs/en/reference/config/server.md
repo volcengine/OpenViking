@@ -283,10 +283,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>Local data root directory</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8"><code>storage.agfs</code></td>
+      <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
       <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>grep_respect_ignore_files</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>Read ignore rules during ordinary LocalFS grep. Both <code>local</code> and <code>local_to_nas</code> respect ignore rules by default and treat <code>null</code> as <code>true</code>. Set <code>false</code> to skip probes and include files excluded by <code>.ignore</code>, <code>.gitignore</code> or Git exclude rules. Hidden-file filtering, scope, depth and access checks still apply.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>content_cache</code></td>
@@ -365,7 +370,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>requires default</small></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">—</td>
-      <td><code>"redis"</code> or <code>"dynamic"</code> (<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> require <code>"redis"</code>)</td>
+      <td><code>"redis"</code> or <code>"dynamic"</code> (<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> / <code>redis_postgres</code> require <code>"redis"</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>params.mode</code> / <code>endpoints</code></td>
@@ -504,6 +509,24 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 
 > See [Authentication](../../operate/security/authentication.md) for auth modes and account SQL schemas, and [Self-Hosted Deployment](../../operate/deployment/self-hosted.md) for multi-replica and split-role topologies.
 
+### Redis-backed PostgreSQL account cache
+
+Install `openviking[postgres]` and apply `openviking/server/account_stores/sql/postgres/init.sql` to PostgreSQL. Set `server.account_store` as below, with no `storage.meta_store` entry. Define the named instance under `cache.instances` with provider `"redis"`.
+
+```json
+{
+  "provider": "redis_postgres",
+  "params": {
+    "postgres": {"host": "127.0.0.1", "port": 5432, "user": "openviking", "database": "openviking"},
+    "cache": {"instance": "accountstore"}
+  }
+}
+```
+
+Both `redis_postgres` and `redis_mysql` expire account cache entries 60 seconds after they are written to Redis by default. Set `params.cache.ttl_seconds` to a positive integer to override that value. If you previously relied on the cache instance's `default_ttl_seconds` for `redis_mysql`, set the same value in `params.cache.ttl_seconds` to preserve it.
+
+The database remains the source of truth. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
+
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
 ```json
@@ -521,17 +544,18 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     "session_auto_commit": { "enabled": false, "idle_backend": "local" }
   },
   "queue_workers": {
+    "idle_poll_interval_seconds": 0.2,
     "add_resource": { "max_concurrent": 4 },
     "external_parse": { "max_concurrent": 4 },
     "reindex": { "max_concurrent": 4 },
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
+  "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn", "max_concurrent": 4 },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
     "directory": { "preserve_structure": true, "max_depth": 10, "max_concurrent": 4 },
-    "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
     "anydoc": { "enabled": true }
   }
 }
@@ -586,10 +610,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td><code>service_name</code>, <code>cache.instance</code> (Redis <code>default_ttl_seconds: 0</code>), <code>publisher_separate_process: true</code>, <code>session_consumer_concurrency: 8</code></td>
     </tr>
     <tr>
-      <td class="ov-group"><code>queue_workers</code></td>
+      <td class="ov-group" rowspan="2"><code>queue_workers</code></td>
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code> (ext <code>10</code>)</td>
       <td><code>add_resource</code>, <code>external_parse</code>, <code>reindex</code>, <code>session_commit</code>, <code>external_task</code> (requires restart)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
+      <td class="ov-def"><code>0.2</code></td>
+      <td>Idle polling interval in seconds for all queues when no message can be claimed; jittered by ±10% across processes (requires restart). Saturated concurrent workers resume fetching when a delivery completes; otherwise they retain the polling wait. Native retries wait one second before returning to the queue; Semantic replacements after ordinary lock conflicts wait one second before publication. Circuit-breaker and handoff-recovery delays retain their existing rules.</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>

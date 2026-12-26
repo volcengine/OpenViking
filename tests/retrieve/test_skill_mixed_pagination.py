@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever, RetrieverMode
-from openviking.storage.viking_fs._semantic import _SemanticMixin
+from openviking.service.search.service import SearchService
 from openviking_cli.retrieve.types import TypedQuery
 from tests.retrieve.test_skill_package_results import SKILLS, PagedStore, ctx, row
 
@@ -20,12 +20,12 @@ async def test_general_search_preserves_multiple_hits_from_one_skill(route):
     store = PagedStore(records)
     if route == "filter":
         fs = SimpleNamespace(_get_vector_store=lambda: store, _ensure_retrieval_scope=AsyncMock())
-        result = await _SemanticMixin._find_by_filter(
-            fs, {"op": "must", "field": "search_tags", "conds": ["team=x"]}, ctx(), [], 2
+        result = await SearchService(fs)._find_by_filter(
+            {"op": "must", "field": "search_tags", "conds": ["team=x"]}, ctx(), [], 2
         )
         matches = result.skills
     else:
-        result = await HierarchicalRetriever(store, None).retrieve(
+        result = await HierarchicalRetriever(store).retrieve(
             TypedQuery("hello", None, ""),
             ctx(),
             limit=2,

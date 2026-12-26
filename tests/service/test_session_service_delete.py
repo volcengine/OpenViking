@@ -105,8 +105,8 @@ async def test_delete_failure_does_not_unregister_expiry(session_storage):
     "current_mtime, should_delete", [(1500, False), (500, True), (None, False)]
 )
 async def test_expiry_rechecks_directory_time_for_legacy_sessions(current_mtime, should_delete):
-    from openviking.service.filesystem.directory_expire.scopes import ScopeStats
-    from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+    from openviking.service.task.handlers.directory_expire.sessions import SessionCleanup
+    from openviking.service.task.handlers.directory_expire.targets import TargetStats
 
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role("user"))
     uri = canonical_session_uri(ctx, "legacy")
@@ -121,7 +121,7 @@ async def test_expiry_rechecks_directory_time_for_legacy_sessions(current_mtime,
     storage = Mock(read_file=AsyncMock(side_effect=FileNotFoundError), stat_raw=stat)
     sessions = Mock(delete=AsyncMock())
     tracker = Mock(list_tasks=AsyncMock(return_value=[]))
-    stats = ScopeStats()
+    stats = TargetStats()
 
     await SessionCleanup(fs, storage, sessions, tracker=tracker).clean(ctx, 1_000_000, stats)
 
