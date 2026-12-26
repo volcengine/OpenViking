@@ -81,6 +81,12 @@ test("capture uses one flow cursor and configures server commit policy once", as
   await captureResponse({ status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: assistant().content }] }] },
     { ...codex.ctx, success: true }, f.cfg);
   assert.deepEqual(texts(f.writes.slice(4)), [question, assistant().content]);
+  // Pure Paseo machine notifications neither block first-turn capture binding nor reach the session.
+  const notifBody = "Agent 11111111 (Build 🎉) finished.";
+  const paseoNotif = { role: "user", content: `${notifBody}\n\n<paseo-message kind="agent-notification" message-id="n1" length="${notifBody.length}"/>` };
+  const paseo = await f.request(body([paseoNotif, user()]), f.context({ protocol: "chat", session: "paseo-cap" }));
+  await captureResponse(reply(), { ...paseo.ctx, success: true }, f.cfg);
+  assert.deepEqual(texts(f.writes.slice(6)), [question, assistant().content]);
   assert.equal(f.calls.filter((call) => call.path.endsWith("/commit")).length, 0);
 });
 
