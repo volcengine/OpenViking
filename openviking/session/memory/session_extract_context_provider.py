@@ -844,7 +844,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         # 为 overview 读取创建一个基本的 tool_ctx
 
         # 在每个之前 ls 的目录内执行 search（替换原来的 ls操作）
-        files_to_read_from_search = []  # 收集需要读取的文件（eager_prefetch 模式）
+        search_candidates: list[str] = []
+        search_limit = max(5, self._prefetch_search_topn)
 
         # 批量 search：所有目录一次搜索
         if ls_dirs:
@@ -852,21 +853,18 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             search_query = self._build_prefetch_search_query()
             if not search_query:
                 search_query = "conversation"
-            search_uris = await self.search_files(
+            search_candidates = await self.search_files(
                 query=search_query,
                 search_uris=dir_list,
-                limit=max(5, self._prefetch_search_topn),
+                limit=search_limit,
             )
-            result_value = search_uris
-            if self._eager_prefetch:
-                files_to_read_from_search.extend(search_uris)
 
             add_tool_call_pair_to_messages(
                 messages=pre_fetch_messages,
                 call_id=call_id_seq,
                 tool_name="search",
                 params={"query": "[Keywords]", "search_uri": dir_list},
-                result=result_value,
+                result=search_candidates,
             )
             call_id_seq += 1
 
@@ -879,16 +877,29 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             )
 
         # eager_prefetch 模式：读取搜索结果 top-N
+        eager_read_attempts = 0
+        first_eager_read_call_id = call_id_seq
         if self._eager_prefetch:
-            topn_files = files_to_read_from_search[: self._prefetch_search_topn]
+            topn_files = search_candidates[: self._prefetch_search_topn]
             for file_uri in topn_files:
                 if not file_uri:
                     continue
+                eager_read_attempts += 1
                 call_id_seq = await self._append_structured_read_result(
                     messages=pre_fetch_messages,
                     call_id=call_id_seq,
                     file_uri=file_uri,
                 )
+
+        if ls_dirs:
+            logger.debug(
+                "memory prefetch search_limit=%d candidate_count=%d "
+                "eager_read_attempts=%d eager_read_results=%d",
+                search_limit,
+                len(search_candidates),
+                eager_read_attempts,
+                call_id_seq - first_eager_read_call_id,
+            )
 
         return pre_fetch_messages
 
