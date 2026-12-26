@@ -132,6 +132,17 @@ function currentBranch(branchOrGetter) {
   return Array.isArray(branchOrGetter) ? branchOrGetter : [];
 }
 
+async function resolveBranch(branchOrGetter) {
+  try {
+    const value = typeof branchOrGetter === "function"
+      ? await branchOrGetter()
+      : await branchOrGetter;
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
 function flattenValue(value) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(flattenValue).filter(Boolean).join("");
@@ -644,7 +655,7 @@ export class TakeoverCore {
     // One snapshot is frozen, synced and counted, so the archive and
     // keep_recent_count describe the same entries even if pi appends more
     // while this commit is in flight.
-    const snapshot = currentBranch(branch);
+    const snapshot = await resolveBranch(branch);
     const frozen = this.freezeBoundary(snapshot);
     if (!frozen) {
       this.log("takeover: no advanceable boundary; commit skipped");
@@ -766,7 +777,7 @@ export class TakeoverCore {
     // A branch switch or a pi compaction during the wait can take the frozen
     // prefix out of the active context; the advance is then abandoned, never
     // moved somewhere else.
-    if (!pending.nativeCompaction && !this.inActiveContext(branch, pending.coveredThroughEntryId)) {
+    if (!pending.nativeCompaction && !(await this.inActiveContext(branch, pending.coveredThroughEntryId))) {
       this.pendingArchive = null;
       this.persist();
       this.log("takeover: frozen boundary no longer in history; advance abandoned");
@@ -808,8 +819,8 @@ export class TakeoverCore {
   }
 
   /** Move the boundary to a summarized archive, re-checking the frozen prefix first. */
-  advanceTo(branch, frozen, overview) {
-    if (!this.inActiveContext(branch, frozen.coveredThroughEntryId)) {
+  async advanceTo(branch, frozen, overview) {
+    if (!(await this.inActiveContext(branch, frozen.coveredThroughEntryId))) {
       this.pendingArchive = null;
       this.persist();
       this.log("takeover: frozen boundary no longer in history; advance abandoned");
@@ -841,9 +852,9 @@ export class TakeoverCore {
     return false;
   }
 
-  inActiveContext(branch, entryId) {
+  async inActiveContext(branch, entryId) {
     if (!entryId) return false;
-    return projectContextEntries(currentBranch(branch)).some((entry) => entry?.id === entryId);
+    return projectContextEntries(await resolveBranch(branch)).some((entry) => entry?.id === entryId);
   }
 
   deadlineFrom(deadline) {
@@ -933,7 +944,7 @@ export class TakeoverCore {
       // Sync the latest branch first; native compaction archives all captured
       // history (keepRecentCount 0) and hands pi its own firstKeptEntryId, so
       // the summary and the retained tail may overlap.
-      if (!(await this.confirmDelivery(currentBranch(branch), until))) return undefined;
+      if (!(await this.confirmDelivery(await resolveBranch(branch), until))) return undefined;
       if (preparation.signal?.aborted) return undefined;
 
       const left = this.remaining(until);
