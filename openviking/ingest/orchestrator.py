@@ -110,13 +110,22 @@ class IngestOrchestrator:
         total = 0
         while True:
             messages, new_cursor = source.read_messages(ref, cursor, DEFAULT_READ_LIMIT)
+            from_value = (cursor or Cursor.zero(source.cursor_kind)).value
+            cursor_advanced = new_cursor.value != from_value
             if not messages:
-                from_value = (cursor or Cursor.zero(source.cursor_kind)).value
-                if not dry_run and new_cursor.value != from_value:
-                    sid = self.replayer.ov_session_id(name, ref.native_session_id)
-                    self.store.advance_cursor(
-                        name, ref.native_session_id, sid, new_cursor, locator=ref.locator
-                    )
+                if cursor_advanced:
+                    # A full page can be filtered out (for example, MiMo emits
+                    # only synthetic rows for that page). The cursor still
+                    # moved, so keep reading instead of treating the session
+                    # as exhausted. If the cursor did not move, a trailing
+                    # incomplete row is waiting to be completed.
+                    if not dry_run:
+                        sid = self.replayer.ov_session_id(name, ref.native_session_id)
+                        self.store.advance_cursor(
+                            name, ref.native_session_id, sid, new_cursor, locator=ref.locator
+                        )
+                    cursor = new_cursor
+                    continue
                 break
             if dry_run:
                 total += sum(1 for m in messages if (m.text or "").strip() or m.parts)
