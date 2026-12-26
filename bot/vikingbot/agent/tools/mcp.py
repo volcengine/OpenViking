@@ -13,8 +13,15 @@ from typing import Any
 import httpx2
 from loguru import logger
 
+from vikingbot import __version__ as _vikingbot_version
 from vikingbot.agent.tools.base import Tool, ToolContext
 from vikingbot.agent.tools.registry import ToolRegistry
+
+# Stable OpenViking-owned MCP client identity. Mirrors the contract used by the
+# OpenViking Pi extension (`examples/pi-coding-agent-extension/lib/mcp-bridge.mjs`,
+# `name: "openviking-pi"`) so MCP servers can correlate the embedded SDK session
+# with a specific OpenViking release.
+_MCP_CLIENT_INFO_NAME = "openviking-vikingbot"
 
 
 def _extract_nullable_branch(options: Any) -> tuple[dict[str, Any], bool] | None:
@@ -158,6 +165,7 @@ async def connect_mcp_servers(
     from mcp import Client, StdioServerParameters
     from mcp.client.sse import sse_client
     from mcp.client.streamable_http import streamable_http_client
+    from mcp.types import Implementation as MCPImplementation
 
     for name, cfg in mcp_servers.items():
         try:
@@ -216,7 +224,14 @@ async def connect_mcp_servers(
                 logger.warning("MCP server '{}': unknown transport type '{}'", name, transport_type)
                 continue
 
-            session = await stack.enter_async_context(Client(transport))
+            session = await stack.enter_async_context(
+                Client(
+                    transport,
+                    client_info=MCPImplementation(
+                        name=_MCP_CLIENT_INFO_NAME, version=_vikingbot_version
+                    ),
+                )
+            )
 
             tools = await session.list_tools()
             enabled_tools = set(cfg.enabled_tools)
