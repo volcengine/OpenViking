@@ -15,7 +15,7 @@ const EMPTY_SCHEMA = Object.freeze({ type: 'object', additionalProperties: false
 // outbox. `content` lists the message bodies an action accepts; `idempotent`
 // means the provider honours the idempotency key, so an UNCERTAIN attempt may
 // be retried with the same key; `interim: false` refuses interim messages
-// there. `conversations` narrows an action for targets in
+// there; `voice: true` takes a voice for one message. `conversations` narrows an action for targets in
 // one type of conversation (null: not there at all). `queries` are read-only
 // operations.
 const LARK_CONTENT = ['markdown', 'file', 'file_key', 'sticker', 'card'];
@@ -97,6 +97,22 @@ const MANIFESTS = Object.freeze({
       'message.retract': {},
     },
     queries: ['chat.list', 'chat.messages', 'message.search', 'thread.messages', 'message.media', 'message.versions'],
+    auth_schema: EMPTY_SCHEMA,
+    config_schema: EMPTY_SCHEMA,
+  }),
+  // A Feishu/Lark meeting: a message sent to it is spoken. What was not said is
+  // reported as not sent; interim messages would only talk over people.
+  'lark-meeting': connectorManifest({
+    name: 'lark-meeting',
+    version: 'meeting-realtime-v1',
+    capabilities: ['events', 'actions'],
+    actions: {
+      'message.send': { content: ['markdown'], interim: false, voice: true },
+      'message.reply': { content: ['markdown'], interim: false },
+    },
+    queries: [],
+    // A head count, then up to 20 s of waiting for a gap to speak in.
+    operation_timeouts_ms: { 'message.send': 45_000, 'message.reply': 45_000 },
     auth_schema: EMPTY_SCHEMA,
     config_schema: EMPTY_SCHEMA,
   }),

@@ -49,7 +49,9 @@ function appendTail(current, chunk, limit = 8_000) {
 // (an email instance is `email-<name>`). `type` picks the worker's client.
 export function connectorInstances(config) {
   const external = new Map((config.externalConnectors ?? []).map((item) => [item.id, item]));
-  return config.connectors.flatMap((type) => {
+  // The voice of the Lark bot in meetings is a process of its own, with its own
+  // chats, that agents[].meetingVoice adds next to the lark Connector.
+  return [...config.connectors, ...(config.meetingVoice ? ['lark-meeting'] : [])].flatMap((type) => {
     if (type === 'email') {
       return (config.emailAccounts ?? []).map(({ id, configFile }) => ({ id, type, emailConfigFile: configFile }));
     }
@@ -85,12 +87,13 @@ export function childConfig(config, instance) {
     } : {}),
     weixinLongPollTimeoutMs: config.weixinLongPollTimeoutMs,
     // Slack shows a mention of the bot as this name, the one the prompt knows.
-    agentName: instance.type === 'slack' ? config.agentName ?? null : null,
+    agentName: ['slack', 'lark-meeting'].includes(instance.type) ? config.agentName ?? null : null,
     emailConfigFile: instance.emailConfigFile ?? null,
     // The Lark Connector of the instance that stores meeting notes.
     meetingNotes: instance.type === 'lark' && Boolean(config.meetingNotes),
     // A bot-only Lark bot has no user login to tell its owner by.
-    larkOwnerOpenId: instance.type === 'lark' ? config.larkOwnerOpenId ?? null : null,
+    larkOwnerOpenId: ['lark', 'lark-meeting'].includes(instance.type) ? config.larkOwnerOpenId ?? null : null,
+    meetingVoice: instance.type === 'lark-meeting' ? config.meetingVoice : null,
     // How a voice message gets its length, and what to do when the audio cannot
     // become one (see agent/lark-message-formats.md).
     larkVoiceExactDuration: instance.type === 'lark' ? Boolean(config.larkVoiceExactDuration) : false,
@@ -238,7 +241,7 @@ export class ConnectorProcess {
       if (message.ok) pending.resolve(message.result);
       else {
         const error = new Error(message.error || `connector ${this.id} request failed`);
-        if (this.type === 'lark' && message.code === 'message_recalled') error.code = message.code;
+        if ({ lark: 'message_recalled', 'lark-meeting': 'not_sent' }[this.type] === message.code) error.code = message.code;
         pending.reject(error);
       }
       return;

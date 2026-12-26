@@ -995,6 +995,24 @@ test('the owner\'s privacy consent is validated, and pinned in the daemon env on
   }
 });
 
+test('meeting voice is opt-in for a Feishu/Lark instance', () => {
+  const load = (change) => {
+    const manifest = validManifest();
+    Object.assign(manifest.agents[1], change);
+    return withManifest(manifest, (manifestPath) => {
+      const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_MEETING_VOICE_JSON: 'stale' };
+      applyDeploymentAgentEnv(env, loadDeploymentManifest(env), 'beta');
+      return env.OV_SUPERAGENT_MEETING_VOICE_JSON;
+    });
+  };
+  assert.equal(load({}), undefined);
+  assert.equal(load({ meetingVoice: false }), undefined);
+  assert.equal(load({ meetingVoice: true }), '{}');
+  assert.deepEqual(JSON.parse(load({ meetingVoice: { speaker: 'v', aliases: ['Burn'] } })), { speaker: 'v', aliases: ['Burn'] });
+  assert.throws(() => load({ meetingVoice: { aliases: 'Burn' } }), /meetingVoice\.aliases must be an array/);
+  assert.throws(() => load({ meetingVoice: true, channel: 'weixin', connectors: ['weixin'], profile: undefined }), /meetingVoice requires the lark connector/);
+});
+
 test('meeting notes are opt-in for one Feishu/Lark instance at most, and always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].meetingNotes = true;

@@ -18,7 +18,7 @@ import { isCompactTools } from './actions/tools.mjs';
 export const DEFAULT_PROMPT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'agent');
 
 // Connector sections, in the order they are assembled.
-const CONNECTOR_SECTIONS = Object.freeze(['lark', 'slack', 'weixin', 'telegram', 'qq', 'onebot', 'dingtalk', 'email']);
+const CONNECTOR_SECTIONS = Object.freeze(['lark', 'slack', 'weixin', 'telegram', 'qq', 'onebot', 'dingtalk', 'email', 'lark-meeting']);
 
 function promptDir(config) {
   return config?.promptDir || DEFAULT_PROMPT_DIR;
@@ -259,7 +259,7 @@ function joinSections(parts) {
 
 // Policy tests and tools pass partial configs; a running daemon always lists its connectors.
 function connectorsOf(config) {
-  return config.connectors ?? ['lark'];
+  return [...(config.connectors ?? ['lark']), ...(config.meetingVoice ? ['lark-meeting'] : [])];
 }
 
 function connectorSections(config) {

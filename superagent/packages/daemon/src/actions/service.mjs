@@ -901,6 +901,7 @@ export class ActionService {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       taskProgress: Boolean(this.tasks?.progress),
+      voice: this.connectors.manifests().some(([, manifest]) => manifest.actions['message.send']?.voice),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
       supportedActions,
@@ -1787,7 +1788,8 @@ export class ActionService {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
     } catch (error) {
       // A rejection on retry cannot rule out delivery on an earlier timeout.
-      const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
+      const rejected = reservation.attempt === 1 && ((action === 'message.reply' && error?.code === 'message_recalled')
+        || error?.code === 'not_sent');
       if (rejected) caller.trace.rejected = true;
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
@@ -1856,7 +1858,12 @@ export class ActionService {
       conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
+    if (input.voice && !spec.voice) throw blocked('invalid_input', `voice is only for a chat whose messages are spoken; omit it here. ${NO_ACTION}`);
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
+    if (input.voice) {
+      content.payload = { ...content.payload, voice: input.voice };
+      content.canonical = [...content.canonical, 'voice', input.voice];
+    }
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.send',

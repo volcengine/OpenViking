@@ -221,6 +221,12 @@ const TASK_IDS = {
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
 };
 
+// Offered only where a Connector speaks its messages (`voice` in its manifest).
+const VOICE = {
+  voice: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$',
+    description: 'Only for source=lark-meeting: the Volcengine voice id that speaks this one message. Leave it out for the configured voice.' },
+};
+
 export const TOOLS = [
   {
     name: 'send_message',
@@ -234,6 +240,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
     workersInput: TASK_IDS,
+    voiceInput: VOICE,
     annotations: WRITE,
   },
   {
@@ -1066,7 +1073,7 @@ function rewriteCompactSchemaText(text) {
 }
 
 export function toolDefinition(tool, {
-  larkMessageAccess = 'owner', workers = false, taskProgress = false,
+  larkMessageAccess = 'owner', workers = false, taskProgress = false, voice = false,
   workerChoice = null, workerProfiles = [], supportedActions = null, compact = false,
 } = {}) {
   const botOnly = larkMessageAccess === 'bot';
@@ -1083,6 +1090,7 @@ export function toolDefinition(tool, {
       description: 'Select one approved profile by task fit. Omit for the default worker.',
     } } : {}),
     ...(workers ? tool.workersInput : {}),
+    ...(voice ? tool.voiceInput : {}),
     ...(progress ? tool.progressInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? {

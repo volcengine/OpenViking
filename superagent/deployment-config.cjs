@@ -110,6 +110,8 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'DASHSCOPE_API_KEY',
   // A listen judge at a provider that has no variable of its own here.
   'LISTEN_JUDGE_API_KEY',
+  // Volcengine speech, for agents[].meetingVoice.
+  'OV_SUPERAGENT_VOLC_SPEECH_API_KEY',
   // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
   // OpenRouter) instead of the Anthropic login: the URL travels with its token.
   'ANTHROPIC_BASE_URL',
@@ -153,6 +155,7 @@ const AGENT_FIELDS = Object.freeze([
   'dshSkillRoots',
   'dwsAuthMode',
   'meetingNotes',
+  'meetingVoice',
   'emailAccounts',
   'privacyConsent',
   'listenJudge',
@@ -388,7 +391,7 @@ const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram',
 const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
 // Internal event sources. `timer` is how a reminder is delivered; an external
 // program must not take that name and inherit its exemptions.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
+const RESERVED_CONNECTOR_IDS = Object.freeze(['timer', 'lark-meeting']);
 const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 // The operator's rules for one external IM. The path is checked here so a typo
@@ -559,6 +562,8 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const meetingVoice = manifestMeetingVoice(value.meetingVoice, `${label}.meetingVoice`, ignored);
+  if (meetingVoice && !connectors.includes('lark')) throw new Error(`${label}.meetingVoice requires the lark connector`);
   const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
@@ -625,6 +630,7 @@ function parseAgent(value, index, ignored) {
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
+    meetingVoice,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
     listenJudge,
@@ -670,6 +676,25 @@ function manifestListenJudge(value, label, ignored) {
   const body = value.body ?? api.body;
   return Object.freeze({
     api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
+  });
+}
+
+// The bot listens and speaks in Feishu/Lark meetings: `true`, or an object with
+// a voice, other spellings speech recognition gives the bot's name, and words it
+// should know.
+function manifestMeetingVoice(value, label, ignored) {
+  if (value === undefined || value === null || value === false) return null;
+  if (value === true) return Object.freeze({});
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be a boolean or an object`);
+  ignoreUnknownFields(value, ['speaker', 'aliases', 'hotwords'], `${label}.`, ignored);
+  const words = (field) => {
+    if (value[field] === undefined) return {};
+    if (!Array.isArray(value[field]) || value[field].length > 50) throw new Error(`${label}.${field} must be an array of at most 50 words`);
+    return { [field]: value[field].map((word, index) => manifestString(word, `${label}.${field}[${index}]`, { maxLength: 64 })) };
+  };
+  return Object.freeze({
+    ...(value.speaker === undefined ? {} : { speaker: manifestString(value.speaker, `${label}.speaker`, { maxLength: 128 }) }),
+    ...words('aliases'), ...words('hotwords'),
   });
 }
 
@@ -946,6 +971,8 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   } else delete env.OV_SUPERAGENT_DSH_VERSION;
   // Set or removed, so another instance's judge never leaks in. The key itself
   // comes from the process environment (applyDeploymentDaemonEnv).
+  if (agent.meetingVoice) env.OV_SUPERAGENT_MEETING_VOICE_JSON = JSON.stringify(agent.meetingVoice);
+  else delete env.OV_SUPERAGENT_MEETING_VOICE_JSON;
   if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
   else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;

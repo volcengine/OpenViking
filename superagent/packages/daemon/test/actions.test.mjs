@@ -507,6 +507,29 @@ describe('agent tools', () => {
     assert.equal(connectors.calls.length, 1);
   });
 
+  it('records what was not said in a meeting as failed, not as maybe delivered', async (t) => {
+    const connectors = fakeConnectors({ ids: ['lark-meeting'], run: () => {
+      throw Object.assign(new Error('Not said: there was no gap to say it in'), { code: 'not_sent' });
+    } });
+    const { store, call, inbound } = setup(t, { connectors });
+    inbound({ source: 'lark-meeting', messageId: 'm1:owner:1', chatId: 'm1:owner' });
+    await assert.rejects(call('send_message', { chat_id: 'm1:owner', source: 'lark-meeting', decision_id: 'message:m1:owner:1', markdown: '好' }),
+      { code: 'not_sent' });
+    assert.deepEqual(store.stats().outbox, { FAILED: 1 });
+  });
+
+  it('takes a voice for one message only where messages are spoken', async (t) => {
+    const { service, connectors, call, inbound } = setup(t, { ids: ['lark', 'lark-meeting'] });
+    const send = (tools) => tools.find((tool) => tool.name === 'send_message').inputSchema.properties;
+    assert.ok(send(service.tools()).voice);
+    assert.equal(send(setup(t).service.tools()).voice, undefined);
+    inbound({ source: 'lark-meeting', messageId: 'm1:owner:1', chatId: 'm1:owner' });
+    await call('send_message', { chat_id: 'm1:owner', source: 'lark-meeting', decision_id: 'message:m1:owner:1', markdown: '好', voice: 'v1' });
+    assert.equal(connectors.calls.at(-1).input.content.voice, 'v1');
+    inbound({ messageId: 'om_voice12345', chatId: 'oc_voice12345' });
+    await assert.rejects(call('send_message', { chat_id: 'oc_voice12345', decision_id: 'message:om_voice12345', markdown: '好', voice: 'v1' }), { code: 'invalid_input' });
+  });
+
   it('keeps the first Lark reply uncertain if a retry finds the target withdrawn', async (t) => {
     const replies = [
       { code: 1, stdout: '', stderr: 'connection lost 230011' },
