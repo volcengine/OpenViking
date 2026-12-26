@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { cardJournalText } from './card-text.mjs';
 import { preparePrivateDirectory } from '../private-temp.mjs';
 import { readWorkspaceFile } from '../workspace-file.mjs';
 import { LARK_STICKER_KEY, isLarkStickerKey } from '../lark.mjs';
@@ -62,7 +63,7 @@ function freezeCardImages(card, images, { workspace, tempDir }) {
     const json = validateCard(card);
     return { type: 'card', payload: { type: 'card', card: JSON.parse(json), card_images: assets },
       canonical: ['card', json, assets.map(({ alias, digest }) => [alias, digest])],
-      summary: '[interactive card with images]', cleanup };
+      summary: '[interactive card with images]', journalText: cardJournalText(card), cleanup };
   } catch (error) { cleanup(); throw error; }
 }
 
@@ -147,5 +148,6 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars }) {
   const json = validateCard(value);
   if (input.card_images !== undefined) return freezeCardImages(value, input.card_images, { workspace, tempDir });
   checkCardImageTemplate(value, []);
-  return { type: 'card', payload: { type: 'card', card: value }, canonical: ['card', json], summary: '[interactive card]', cleanup: none };
+  return { type: 'card', payload: { type: 'card', card: value }, canonical: ['card', json],
+    summary: '[interactive card]', journalText: cardJournalText(value), cleanup: none };
 }

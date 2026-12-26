@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ActionService } from '../src/actions/service.mjs';
+import { fakeConnectors } from './action-fixture.mjs';
 import { Store } from '../src/store.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -194,6 +196,41 @@ test('commits only above the pending threshold and keeps no local commit state',
   append('three');
   await service.checkpoint(epoch);
   assert.equal(client.commits, 2);
+});
+
+test('a delivered card reaches OV once as readable assistant text, without callback or layout data', async (t) => {
+  const { store, epoch, client, service } = setup(t);
+  const connectors = fakeConnectors();
+  const actions = new ActionService({ store, connectors, config: { profile: 'test', maxReplyChars: 1000 }, logger });
+  const messageId = 'om_cardtest12345';
+  store.ingest(chatEvent({ messageId, chatId: 'oc_cardtest12345' }));
+  const card = { schema: '2.0', header: { title: { tag: 'plain_text', content: 'Results' } }, body: { elements: [
+    { tag: 'markdown', content: 'Passed [report](https://example.org/report)' },
+    { tag: 'collapsible_panel', header: { title: { tag: 'plain_text', content: 'Details' } }, elements: [
+      { tag: 'table', columns: [
+        { name: 'label', display_name: 'Test', data_type: 'lark_md' },
+        { name: 'count', display_name: 'Failures', data_type: 'number' },
+      ], rows: [{ hidden: 'private', count: 0, label: 'Assembly' }] },
+    ] },
+    { tag: 'button', text: { tag: 'plain_text', content: 'Run' }, value: { content: 'private' } },
+  ] } };
+  const reply = () => actions.call('reply_message', { message_id: messageId, decision_id: 'message:' + messageId,
+    card }, { authority: 'owner' });
+  await reply();
+  await reply();
+  assert.equal(client.commits, 0);
+  client.pending = 24_000;
+  await service.checkpoint(epoch);
+  await service.checkpoint(epoch);
+  assert.equal(client.commits, 1);
+  assert.equal(connectors.calls.length, 1);
+  assert.equal(client.messages.length, 2);
+  const answer = client.messages[1];
+  assert.equal(answer.role, 'assistant');
+  assert.ok(answer.content.endsWith('[interactive card] Results ⏎ Passed [report](https://example.org/report) ⏎ Details ⏎ Test | Failures ⏎ Assembly | 0'));
+  assert.doesNotMatch(answer.content, /private|collapsible_panel|data_type/);
+  assert.ok(cognitionHistoryPrefix(store, epoch, store.cognitionJournalHead(epoch)).text.includes(answer.content));
+  assert.equal(store.db.prepare('SELECT summary FROM outbox').get().summary, '[interactive card]');
 });
 
 test('an unsettled delivery holds the cursor but not the history', async (t) => {

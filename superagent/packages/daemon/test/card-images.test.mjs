@@ -108,6 +108,30 @@ for (const tool of ['send_message', 'reply_message', 'notify_owner']) {
   });
 }
 
+test('an uncertain image card stays a placeholder until a successful retry fills its single journal row', async (t) => {
+  const f = fixture(t, { failSend: 1 });
+  const content = { card: { elements: [image('cover'), { tag: 'div', text: { tag: 'lark_md', content: 'Verified' } }] },
+    card_images: { cover: 'a.png' } };
+  const history = () => f.store.cognitionJournal().filter((row) => row.kind === 'outbound').map((row) => row.text);
+  await assert.rejects(f.send(content), /ambiguous send failure/);
+  assert.deepEqual(history(), ['[interactive card with images]']);
+  await f.send(content);
+  assert.deepEqual(history(), ['[interactive card] Verified']);
+});
+
+test('card history keeps one translation, bounds Unicode text and falls back for image-only cards', () => {
+  const history = (card) => resolveContent({ card }, {}).journalText;
+  assert.equal(history({ elements: [{ tag: 'img', img_key: 'img_private123' }] }), null);
+  const brief = history({ elements: [{ tag: 'markdown', content: 'default' }], i18n_elements: {
+    en_us: [{ tag: 'hr' }], zh_cn: [{ tag: 'column_set', columns: [{ elements: [
+      { tag: 'markdown', content: '完成', i18n_content: { en_us: 'done' } },
+    ] }] }],
+  } });
+  assert.equal(brief, '[interactive card] 完成');
+  assert.equal(history({ elements: [{ tag: 'markdown', content: '🌱'.repeat(4100) }] }),
+    '[interactive card] ' + '🌱'.repeat(3999) + '…');
+});
+
 test('multiple aliases and repeated img_key nodes deduplicate by content, not by filename', async (t) => {
   const f = fixture(t);
   await f.send({ card: card('a', 'b', 'same', 'a'), card_images: { same: 'copy.png', b: 'b.gif', a: 'a.png' } });
