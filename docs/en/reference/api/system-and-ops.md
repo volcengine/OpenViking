@@ -42,6 +42,8 @@ curl "http://localhost:1933/health?profile=1"
 **Response fields**: `status` (`"ok"`), `healthy` (`boolean`), `version` (`string`), `auth_mode` (`"dev"` / `"api_key"` / `"trusted"`), optional `root_api_key_required` (`true` in `trusted` mode), resolved identity (`account_id`, `user_id`, `role`), and optional `profile` (`string[]`). Does not wrap payload in `result`. Returns `401 UNAUTHENTICATED` when supplied credentials are invalid.
 **SDK**: Python `client.health()` · TypeScript `client.health()` · Go `client.Health(ctx)`
 
+These helpers report a boolean health result (Go also returns an error). To read the server version, auth mode, or resolved identity, use the top-level fields of the HTTP response. Supply credentials when checking which account and user the server resolves.
+
 ### Readiness Probe
 
 `GET /ready` · Auth: `None`
