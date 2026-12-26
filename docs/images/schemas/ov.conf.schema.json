@@ -4065,7 +4065,7 @@
       "type": "object"
     },
     "RerankConfig": {
-      "description": "Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, and Jev (TypeSafe) providers.",
+      "description": "Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, Jev (TypeSafe), and Gemini Decisions providers.",
       "properties": {
         "ak": {
           "anyOf": [
@@ -4103,7 +4103,7 @@
             }
           ],
           "default": null,
-          "description": "API key for Cohere, OpenAI-compatible, or Jev providers",
+          "description": "API key for Cohere, OpenAI-compatible, Jev, or Gemini providers",
           "title": "Api Key"
         },
         "api_url": {
@@ -4190,7 +4190,7 @@
             }
           ],
           "default": null,
-          "description": "Model name for OpenAI-compatible, LiteLLM, or Jev providers",
+          "description": "Model name for OpenAI-compatible, LiteLLM, Jev, or Gemini providers",
           "title": "Model"
         },
         "model_name": {
@@ -4215,7 +4215,7 @@
             }
           ],
           "default": null,
-          "description": "Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+          "description": "Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', 'jev', or 'gemini'. Auto-detected from config if omitted.",
           "title": "Provider"
         },
         "region": {
