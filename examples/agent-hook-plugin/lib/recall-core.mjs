@@ -487,7 +487,7 @@ async function fetchServerAssembledRecall(fetchJSON, cfg, query, options = {}) {
  * Server-assembled context via `POST /api/v1/search/search` (`mode="context"`).
  * Returns the injection block, "" when there was nothing relevant, or null
  * when server-side context assembly was unavailable.
- * A validation error is returned as { error }.
+ * Validation errors and empty results with retrieval errors carry an error.
  */
 export async function buildServerAssembledBlock(fetchJSON, cfg, query, options = {}) {
   const result = await fetchServerAssembledRecall(fetchJSON, cfg, query, options);
@@ -609,11 +609,25 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
   return { text: fallback, entries };
 }
 
+async function finalizeServerRecall(assembled, cfg, query, options, log) {
+  const { text, entries } = await finalizeRecall(assembled, cfg, query, options, log);
+  const errors = assembled.stats?.retrieval_errors;
+  if (Array.isArray(errors) && errors.length) {
+    log("recall_context_degraded", { retrievalErrors: errors.length });
+    if (!text) {
+      return {
+        stage: "retrieval_failed",
+        error: "OpenViking auto recall returned no context after retrieval errors",
+      };
+    }
+  }
+  return { block: text ? wrapContext(text) : "", entries };
+}
+
 async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
-  const { text, entries } = await finalizeRecall(assembled, cfg, query, options, log);
-  return { block: text ? wrapContext(text) : "", entries };
+  return finalizeServerRecall(assembled, cfg, query, options, log);
 }
 
 /**
@@ -666,7 +680,11 @@ export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = 
   if (legacy.error) return { ...toDetailedRecall(primary.block ? primary : legacy), error: legacy.error };
   if (!legacy.block) return toDetailedRecall(primary);
   log("recall_legacy_peer_hit", { legacyPeerId });
-  if (!primary.block) return toDetailedRecall(legacy);
+  if (!primary.block) {
+    return primary.error
+      ? { ...toDetailedRecall(legacy), error: primary.error }
+      : toDetailedRecall(legacy);
+  }
 
   const parts = [unwrapContextBody(primary.block), unwrapContextBody(legacy.block)].filter(Boolean);
   if (parts.length < 2) {
@@ -751,7 +769,9 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
     actorPeerId,
     log,
   });
-  if (serverBlock?.error) return { ...emptyRecall("request_rejected"), error: serverBlock.error };
+  if (serverBlock?.error) {
+    return { ...emptyRecall(serverBlock.stage ?? "request_rejected"), error: serverBlock.error };
+  }
   if (serverBlock !== null) {
     if (!serverBlock.block) return emptyRecall("no_results");
     // The server rendered one budgeted unit, so nothing here degraded to a
