@@ -318,9 +318,9 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 
 ### Cancel Task
 
-`POST /api/v1/tasks/{task_id}/cancel` · Auth: `Task owner (ROOT denied)`
+`POST /api/v1/tasks/{task_id}/cancel` · Auth: `Task owner / ROOT`
 
-Requests cooperative cancellation for `add_resource`, `add_skill`, `compile`, `session_commit`, `admin_reindex`, `snapshot_restore_reindex`, or `directory_expire`. Immediately settles pending/`Inline` work and blocks new QueueFS messages without rolling back completed writes; idempotent on `cancelling` and `cancelled`.
+Requests cooperative cancellation for `add_resource`, `add_skill`, `compile`, `session_commit`, `admin_reindex`, `snapshot_restore_reindex`, or `directory_expire`. Only the task's owner can cancel it; `ROOT` identities can cancel any task that exists. Immediately settles pending/`Inline` work and blocks new QueueFS messages without rolling back completed writes; idempotent on `cancelling` and `cancelled`.
 
 **Parameters**
 
@@ -352,7 +352,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 }
 ```
 
-**Response fields**: Returns `status: "cancelled"` immediately when no work remains, or `"cancelling"` while remote queue work settles (workers poll cancellation every 30s; continue polling `GET /api/v1/tasks/{task_id}`). Errors: `403 PERMISSION_DENIED` for `ROOT`, `404 NOT_FOUND` if missing/expired/other user, `412 FAILED_PRECONDITION` if unsupported task type or already `completed`/`failed`.
+**Response fields**: Returns `status: "cancelled"` immediately when no work remains, or `"cancelling"` while remote queue work settles (workers poll cancellation every 30s; continue polling `GET /api/v1/tasks/{task_id}`). Errors: `404 NOT_FOUND` if missing/expired/other user (an unknown or expired task ID also returns `404` for `ROOT`), `412 FAILED_PRECONDITION` if unsupported task type or already `completed`/`failed`.
 **SDK**: Python `client.cancel_task(task_id)` · TypeScript `client.cancelTask(taskId)` · Go `client.CancelTask(ctx, taskID)`
 
 ### List Tasks

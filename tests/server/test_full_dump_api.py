@@ -209,7 +209,8 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
                 headers={"X-OpenViking-Account": "other", "X-OpenViking-User": "admin"},
             )
         ).status_code == 404
-        assert (await client.post(f"{task_path}/cancel")).status_code == 403
+        # ROOT may cancel any existing task; this one has already completed.
+        assert (await client.post(f"{task_path}/cancel")).status_code == 412
         # Control-plane ROOT fallback must never expose ordinary tenant tasks.
         ordinary = await tracker.create("pack_export", account_id="acct", user_id="admin")
         assert (await client.get(f"/api/v1/tasks/{ordinary.task_id}")).status_code == 404
