@@ -3,13 +3,22 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileValues, workerDefaultsChange, workerEfforts } from '../console/worker-profiles.js';
+import { profileRuntimeChoice, profileValues, workerDefaultsChange, workerEfforts } from '../console/worker-profiles.js';
 
 const defaults = {
   router: { runtime: 'codex', model: 'router-model', effort: 'high' },
   runtime: '', revision: 'before', fallback: 'off', slots: 6, reservedSlots: 0, taskChoice: 'off',
   overrides: { codex: { model: '', effort: 'medium' }, pi: { model: 'other-model', effort: '' } },
 };
+
+test('only new or copied profiles need a runtime choice when the default cannot run Workers', () => {
+  const inherited = { runtime: 'inherit' };
+  assert.equal(profileRuntimeChoice({}, null, true), 'inherit');
+  assert.equal(profileRuntimeChoice({}, null, false), '');
+  assert.equal(profileRuntimeChoice(inherited, null, false), '');
+  assert.equal(profileRuntimeChoice(inherited, inherited, false), 'inherit');
+  assert.equal(profileRuntimeChoice({ runtime: 'pi' }, null, false), 'pi');
+});
 
 test('worker efforts use case-insensitive catalog ids and only unambiguous provider aliases', () => {
   const def = { efforts: ['low', 'high'] };

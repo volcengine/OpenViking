@@ -1496,7 +1496,7 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
   }, { jobs, apiKey: 'console-test-key' });
 });
 
-async function withWorkerConsole(callback) {
+async function withWorkerConsole(callback, routerRuntime = 'codex') {
   const apiKey = crypto.randomUUID();
   const headers = { authorization: 'Bearer ' + apiKey };
   const base = '/api/instances/alpha';
@@ -1504,7 +1504,7 @@ async function withWorkerConsole(callback) {
     const config = { dataDir, instanceId: 'alpha', manifestPath: manifest, host: '127.0.0.1', port: 0,
       scheduler: 'workers', workerSlots: 3, workerReservedSlots: 1, workerProfiles: [], taskWorkerChoice: true };
     const logger = { info() {}, warn() {}, error() {} };
-    const snapshot = { runtime: 'codex', model: 'gpt-6-astra', effort: 'high', models: [], revision: 1 };
+    const snapshot = { runtime: routerRuntime, model: 'gpt-6-astra', effort: 'high', models: [], revision: 1 };
     const meta = new Map();
     const workerSettings = new WorkerSettings({ config, router: () => snapshot, store: {
       getSetting: (key) => meta.get(key), setSetting: (key, value) => meta.set(key, value),
@@ -1518,9 +1518,18 @@ async function withWorkerConsole(callback) {
       const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
       value.agents[0].port = daemon.address().port;
       fs.writeFileSync(manifest, JSON.stringify(value));
-      await callback({ config, server, apiKey, workerSettings,
-        read: async (path) => (await get(base + path, headers)).body,
-        save: (path, body) => post(base + path, body) });
+      // Exercise a real, non-empty catalog that omits the Router's custom model.
+      fs.writeFileSync(path.join(dataDir, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'listed' }] }));
+      const previousHome = process.env.CODEX_HOME;
+      process.env.CODEX_HOME = dataDir;
+      try {
+        await callback({ config, server, apiKey, workerSettings,
+          read: async (path) => (await get(base + path, headers)).body,
+          save: (path, body) => post(base + path, body) });
+      } finally {
+        if (previousHome === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = previousHome;
+      }
     } finally { await new Promise((resolve) => daemon.close(resolve)); }
   }, { apiKey, fetchImpl: async (url, init) => String(url).endsWith('/health')
     ? Response.json({ status: 'ok', activeTurns: 0, connectors: {}, runtimes: { codex: { available: true } } })
@@ -1533,6 +1542,7 @@ test('worker editor shares card settings and updates live profiles across the au
     const changes = { expected: state.revision, runtime: '', model: '', effort: 'medium', slots: 4,
       reservedSlots: 0, fallback: 'off', taskChoice: 'off' };
     assert.equal((await save('/worker', { ...changes, slots: 0 })).status, 400);
+    assert.equal((await save('/worker', { ...changes, model: state.router.model })).status, 400);
     assert.equal((await save('/worker', changes)).status, 200);
     assert.equal(workerSettings.modelFor('codex').effort, 'medium');
     assert.deepEqual(workerSettings.slotOverrides(), { slots: 4, reservedSlots: 0 });
@@ -1555,6 +1565,20 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal((await write([profile])).status, 200);
     assert.deepEqual(rawAgent().workerProfiles, [profile]);
   });
+});
+
+test('a non-worker default requires an explicit runtime for new active profiles', async () => {
+  await withWorkerConsole(async ({ read, save }) => {
+    const route = '/worker-profiles';
+    const { revision: expected } = await read(route);
+    const profile = { id: 'review', description: 'Review', runtime: 'inherit' };
+    const write = (item) => save(route, { expected, profiles: [item] });
+    const result = await write(profile);
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, 'worker_runtime_unsupported');
+    assert.equal((await read(route)).revision, expected);
+    assert.equal((await write({ ...profile, runtime: 'codex' })).status, 200);
+  }, 'copilot');
 });
 
 test('an incompatible inherited profile does not block unrelated edits or disabling', async () => {

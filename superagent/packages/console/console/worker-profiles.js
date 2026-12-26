@@ -318,6 +318,13 @@ export function workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, run
   return { panel, sync };
 }
 
+// An existing profile can still be edited or disabled if its default stops
+// supporting Workers. A new profile (including a copy) needs a valid choice.
+export function profileRuntimeChoice(profile, original, canInherit) {
+  const runtime = profile.runtime ?? 'inherit';
+  return runtime === 'inherit' && !original && !canInherit ? '' : runtime;
+}
+
 // A pinned role inherits defaults for its own runtime, even when the preferred
 // Worker runs elsewhere. Never borrow a model from a different runtime.
 export function profileValues(profile, preferred, overrides, router) {
@@ -513,10 +520,15 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
     const enabled = createSelect({ label: t("状态"), value: profile.enabled === false ? 'off' : 'on',
       options: [['on', t("启用")], ['off', t("停用")]] });
     const baseRuntime = state.runtime || state.router.runtime;
+    const canInherit = runtimes.some((item) => item.id === baseRuntime);
+    const unsupportedRuntime = t("默认 Runtime 不支持 Worker，请单独选择 Runtime。");
+    const runtimeHint = t("{0} 不支持 Worker，请单独选择 Runtime。", runtimeLabel(baseRuntime));
     const runtime = createSelect({
-      label: 'Runtime', value: defaults ? state.runtime : profile.runtime ?? 'inherit',
+      label: 'Runtime', value: defaults ? state.runtime : profileRuntimeChoice(profile, original, canInherit),
+      placeholder: t("请选择 Runtime"),
       options: [defaults ? ['', t("跟随 Router") + ' · ' + runtimeLabel(state.router.runtime)]
-        : ['inherit', t("跟随 Worker") + ' · ' + runtimeLabel(baseRuntime)], ...runtimes.map(runtimeOption)],
+        : ['inherit', t("跟随 Worker") + ' · ' + runtimeLabel(baseRuntime),
+          canInherit ? {} : { disabled: true, hint: runtimeHint }], ...runtimes.map(runtimeOption)],
       iconFor: (id) => runtimeIcon(id === 'inherit' ? baseRuntime : id || state.router.runtime),
       onChange: syncModel,
     });
@@ -535,8 +547,18 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
     } });
     async function syncModel() {
       const request = ++seq;
-      const target = runtime.value === 'inherit' ? baseRuntime : runtime.value || state.router.runtime;
+      const target = defaults ? runtime.value || state.router.runtime
+        : runtime.value === 'inherit' ? baseRuntime : runtime.value;
       const def = runtimes.find((item) => item.id === target);
+      if (!defaults) {
+        const missing = !runtime.value;
+        runtime.trigger.setAttribute('aria-invalid', String(missing));
+        submit.disabled = missing;
+        if (missing) {
+          feedback.className = 'router-change-feedback bad';
+          feedback.textContent = runtimeHint;
+        } else if ([runtimeHint, unsupportedRuntime].includes(feedback.textContent)) feedback.textContent = '';
+      }
       const own = state.overrides[target] ?? {};
       const saved = defaults ? (reset ? {} : own) : (runtime.value === profile.runtime ? profile : {});
       const follows = target === state.router.runtime;
@@ -569,6 +591,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
           || (!invalidEffort && feedback.textContent === t("请选择可用的推理档位。"))) feedback.textContent = '';
       };
       refreshChoices(saved.effort || '');
+      if (!def) return;
       try {
         const result = await client.workerModels(target);
         if (seq !== request || !slot.isConnected) return;
@@ -689,6 +712,13 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         ? !reset && runtime.value === state.runtime && model === own?.model && effort.value === own?.effort
         : runtime.value === 'inherit' && (enabled.value === 'off' || (original?.runtime === 'inherit'
           && original.enabled !== false && model === (original.model ?? '') && effort.value === (original.effort ?? '')));
+      if (!defaults && (!runtime.value || (runtime.value === 'inherit' && !canInherit && !keepSelection))) {
+        fields.querySelector('.role-expand[aria-pressed="true"]')?.click();
+        feedback.className = 'router-change-feedback bad';
+        feedback.textContent = runtimeHint;
+        runtime.trigger.focus();
+        return;
+      }
       if ((invalidModel || invalidEffort) && !keepSelection) {
         const more = fields.querySelector('details.worker-more');
         if (more) more.open = true;
@@ -748,6 +778,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         const messages = {
           invalid_worker_settings: t("请检查模型、推理档位和并发数。"),
           worker_profile_in_use: t("有未结束的任务正在使用此 Profile，请先停用。"),
+          worker_runtime_unsupported: unsupportedRuntime,
           invalid_worker_profiles: t("请检查 ID 是否重复、职责是否为空、模型和技能是否有效，以及配置总量是否超过 32 KiB。"),
           worker_profile_files: t("无法加载指令文件或技能，请检查本机文件和技能名称。"),
           local_profile_path: t("新增本机文件路径请修改 config.json。"),

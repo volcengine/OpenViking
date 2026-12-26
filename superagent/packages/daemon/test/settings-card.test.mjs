@@ -448,6 +448,10 @@ describe('the models a task\'s worker may be asked onto', () => {
       { id: 'gpt-6-astra', efforts: ['low', 'ultra'] },
       { id: 'gpt-5.6-sol', efforts: ['medium'] },
     ]);
+    // Changing CODEX_HOME must not reuse the previous catalog within its TTL.
+    process.env.CODEX_HOME = path.join(home, 'empty');
+    fs.mkdirSync(process.env.CODEX_HOME);
+    assert.equal(await workerModels('codex'), null);
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);

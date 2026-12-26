@@ -35,6 +35,8 @@ export default {
   "启用": "Enable",
   "停用": "Disable",
   "{0}（不支持）": "{0} (unsupported)",
+  "请选择 Runtime": "Choose a runtime",
+  "默认 Runtime 不支持 Worker，请单独选择 Runtime。": "The default runtime cannot run Workers. Choose a Worker runtime.",
   "请选择可用的推理档位。": "Choose a supported reasoning effort.",
   "实例默认": "Instance default",
   "恢复默认": "Restore defaults",

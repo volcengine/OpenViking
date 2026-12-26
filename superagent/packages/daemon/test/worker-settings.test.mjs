@@ -87,6 +87,21 @@ describe('console Worker defaults', () => {
     }
   });
 
+  it('accepts an off-catalog Router model only while inherited, including after a runtime switch', async () => {
+    const router = { runtime: 'codex', model: 'private-router', effort: 'high' };
+    const { save, read, settings } = await request(async () => [{ id: 'listed', efforts: ['low'] }], router);
+    const change = async (patch) => save({ ...patch, expected: (await read()).revision });
+    assert.equal((await change({ effort: 'medium' })).status, 200);
+    assert.equal(settings.modelFor('codex').model, router.model);
+    assert.equal((await change({ model: router.model, effort: 'medium' })).status, 400);
+    assert.equal((await change({ model: 'listed', effort: 'low' })).status, 200);
+    assert.equal((await change({ model: '', effort: 'low' })).status, 200);
+    assert.equal((await change({ runtime: 'pi' })).status, 200);
+    assert.equal((await change({ runtime: '', effort: 'low' })).status, 200);
+    assert.deepEqual(settings.own('codex'), { model: '', effort: 'low' });
+    assert.equal((await change({ effort: 'bogus' })).status, 400);
+  });
+
   it('allows unrelated slot changes after the inherited Router effort changes', async () => {
     const router = { runtime: 'codex', model: 'base', effort: 'low' };
     const { read, save } = await request(async () => [{ id: 'limited', efforts: ['low'] }], router);

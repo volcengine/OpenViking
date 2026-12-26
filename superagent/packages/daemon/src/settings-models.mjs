@@ -153,6 +153,7 @@ async function discover(runtime, config, { hidden = false } = {}) {
 
 function cacheKey(runtime, config = {}, prefix = '') {
   const head = prefix ? `${prefix}:${runtime}` : runtime;
+  if (runtime === 'codex') return `${head}:${process.env.CODEX_HOME || ''}`;
   if (runtime === 'opencode') return `${head}:${config.opencodeBin || ''}`;
   if (runtime === 'agy') return `${head}:${config.agyBin || ''}`;
   if (runtime === 'traex') return `${head}:${config.traexBin || ''}`;

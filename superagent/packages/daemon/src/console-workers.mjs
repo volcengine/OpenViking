@@ -44,7 +44,9 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
     const catalog = await modelsFor(target, settings.config);
     if (defaults(settings, generation).revision !== state.revision) return failure('router_settings_changed');
     const entry = listedModel(catalog ?? [], effectiveModel);
-    if (catalog?.length && !entry) return failure('invalid_worker_settings', 400);
+    // A Router may use a private model missing from the Worker catalog.
+    // Require membership only for explicit IDs, but honor known effort limits for both.
+    if (model && catalog?.length && !entry) return failure('invalid_worker_settings', 400);
     if (effectiveEffort && entry?.efforts?.length && !entry.efforts.includes(effectiveEffort)) {
       return failure('invalid_worker_settings', 400);
     }
@@ -93,9 +95,13 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
           const prior = previous.get(profile.id);
           if (prior?.runtime === 'inherit' && prior.enabled !== false
             && prior.model === profile.model && prior.effort === profile.effort) continue;
+          if (!isWorkerRuntime(preferred)) refuse('worker_runtime_unsupported', 400);
           validateWorkerProfiles([{ ...profile, runtime: preferred }]);
         }
-      } catch { refuse('invalid_worker_profiles', 400); }
+      } catch (error) {
+        if (error.response) throw error;
+        refuse('invalid_worker_profiles', 400);
+      }
       for (const profile of profiles) {
         const prior = previous.get(profile.id);
         if ((profile.instructionsFile && profile.instructionsFile !== prior?.instructionsFile)
