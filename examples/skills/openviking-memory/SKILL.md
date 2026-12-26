@@ -1,17 +1,13 @@
 ---
 name: openviking-memory
 description: >
-  Work with OpenViking, this agent's persistent context database (memories,
-  resources, and skills). Use it whenever the user refers to earlier sessions or shared history
-  ("like last time", "what did we decide"), asks to remember or forget
-  something, shares files, URLs, or repos worth keeping, or when the task needs
-  context this session does not have — even if nobody says "memory" or "context".
-  Also use it when the user asks where memories are stored: per project, per folder, or shared between repositories.
-  Covers choosing between context search, find, list search, and grep, reading viking://
-  URIs, and when (not) to write. Also use it when a message or file holds an
-  {{ov_privacy:…}} reference or says OpenViking replaced a secret with one: it
-  covers using saved credentials without reading them (`ov privacy run`), and
-  naming or rotating them.
+  Work with OpenViking, the persistent context database (memories, resources,
+  skills). Use when the user refers to earlier sessions or shared history ("like
+  last time", "what did we decide"), asks to remember or forget something,
+  shares files/URLs/repos worth keeping, or needs context this session lacks —
+  even if nobody says "memory". Also covers storage locations,
+  search/find/list/grep, viking:// URIs, when (not) to write, and saved
+  credentials referenced by {{ov_privacy:…}} (`ov privacy run`).
 version: 2026.11.1
 ---
 
