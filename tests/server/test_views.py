@@ -15,12 +15,13 @@ import pytest_asyncio
 from fastapi import Depends
 from fastapi.routing import APIRoute
 
+from openviking.config.vector import resolve_account_vector_settings
 from openviking.core.global_policy import parse_global_policy
 from openviking.models.embedder.base import EmbedResult
 from openviking.models.rerank import RerankClient
 from openviking.server.app import create_app
 from openviking.server.auth import get_request_context
-from openviking.server.auth.plugins import ApiKeyAuthPlugin
+from openviking.server.auth.plugins import ApiKeyAuthPlugin, TrustedAuthPlugin
 from openviking.server.config import ServerConfig
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
@@ -31,6 +32,8 @@ from openviking.service.task.tracker import get_task_tracker
 from openviking.service.view.model import MountTable, RequestView
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 
 pytestmark = pytest.mark.asyncio
 BASE = "/api/v1"
@@ -118,6 +121,11 @@ async def test_definitions_are_private_and_replaced_atomically(mixed, caplog, tm
     old = await api("GET", "/views/desk", view=False)
     assert old["Mounts"][0] == dict(OWN, Access="inherit", Account="team")
     await read(api, HOME + FILE, user="work", status=404)
+    # MCP reports a view that does not exist in its own error format.
+    headers = {"X-API-Key": api.keys["work"], "X-OpenViking-View": "desk"}
+    missing = await api.client.post("/mcp", headers=headers, json={})
+    assert (missing.status_code, missing.json()["jsonrpc"]) == (404, "2.0")
+    assert missing.json()["error"]["message"] == "View not found: desk"
     await create([SUBSCRIBED], status=403)
     assert await api("GET", "/views/desk", view=False) == old
     stored = b"".join(file.read_bytes() for file in tmp_path.glob("accounts.db*"))
@@ -150,6 +158,35 @@ async def test_a_recreated_user_is_a_different_one(mixed):
         await read(api, file, status=403 if user == "work" else 401)
         api.keys[user] = await api.manager.register_user("team", user)
         await read(api, file, status=403 if user == "work" else 404)
+
+
+async def test_a_new_trusted_user_can_use_views_after_registration(service, tmp_path):
+    store = {"provider": "sqlite", "params": {"path": str(tmp_path / "accounts.db")}}
+    key = secrets.token_hex(20)
+    config = ServerConfig(auth_mode="trusted", root_api_key=key, account_store=store)
+    app = create_app(config=config, service=service)
+    set_service(service)
+    app.state.auth_plugin = plugin = TrustedAuthPlugin()
+    await plugin.initialize(app, service, config)
+    caller = {"X-API-Key": key, "X-OpenViking-Account": "team", "X-OpenViking-User": "new"}
+    body = {"view": {"Name": "desk", "Mounts": ROOTS}}
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+
+        async def create(status):
+            reply = await client.post(BASE + "/views", headers=caller, json=body)
+            assert reply.status_code == status, reply.text
+            return status == 200 or reply.json()["error"]["message"]
+
+        assert "Retry" in await create(403)
+        await plugin.flush_trusted_identities()
+        await create(200)
+        # A user who is being deleted is not told to wait.
+        owner = {"owner_account_id": "team", "owner_user_id": "new"}
+        await app.state.api_key_manager.begin_deletion("team", "new", task_id="gone", **owner)
+        assert "deletion" in await create(412)
+    app.state.view_store.close()
+    await plugin.shutdown()
 
 
 async def test_read_and_write_use_only_visible_paths(mixed):
@@ -376,6 +413,26 @@ async def test_a_glob_pattern_is_checked_like_without_a_view(users, monkeypatch)
         "\\alpha",
     ):
         assert await glob(pattern + FILE, True) == await glob(pattern + FILE, False)
+
+
+async def test_accounts_with_their_own_key_share_a_model():
+    def profile(own=None, **model):
+        dense = {"provider": "openai", "model": "m", "api_key": "k", "dimension": 1536, **model}
+        cluster = SimpleNamespace(
+            embedding=EmbeddingConfig(dense=dense),
+            storage=SimpleNamespace(vectordb=VectorDBBackendConfig(backend="local")),
+        )
+        account = SimpleNamespace(embedding=own, vectordb=None)
+        return resolve_account_vector_settings(account, cluster).embedding_profile
+
+    def own(*providers, model="m"):
+        keys = [{"provider": name, "api_key": f"own{i}"} for i, name in enumerate(providers)]
+        return {"dense": {"model": model, "dimension": 1536, "credentials": keys}}
+
+    assert profile() == profile(own("openai")) == profile(own("openai", "openai"))
+    different = [own("openai", model="n"), own("volcengine")]
+    different.append(own("openai", "volcengine"))
+    assert len({profile(), profile(dimension=512), *map(profile, different)}) == 5
 
 
 async def test_limited_search_stops_once_the_page_is_full(mixed, service, monkeypatch):

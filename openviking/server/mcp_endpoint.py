@@ -85,6 +85,7 @@ from openviking.server.local_input_guard import (
     is_remote_resource_source,
     looks_like_local_path,
 )
+from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS
 from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.routers.search import context_only_fields_error, resolve_search_filter
 from openviking.server.skill_ingest import install_skills
@@ -223,12 +224,13 @@ class _IdentityASGIMiddleware:
                 actor_peer_id=actor_peer_id,
                 api_key=_extract_api_key(x_api_key, authorization),
             )
-        except (UnauthenticatedError, PermissionDeniedError, InvalidArgumentError) as exc:
-            status = (
-                401
-                if isinstance(exc, UnauthenticatedError)
-                else (403 if isinstance(exc, PermissionDeniedError) else 400)
-            )
+        except (
+            UnauthenticatedError,
+            PermissionDeniedError,
+            NotFoundError,
+            InvalidArgumentError,
+        ) as exc:
+            status = ERROR_CODE_TO_HTTP_STATUS.get(exc.code, 400)
             headers: dict[str, str] = {}
             # When OAuth is enabled and the request is unauthenticated, advertise
             # the OAuth 2.0 protected resource metadata so MCP clients (Claude.ai,

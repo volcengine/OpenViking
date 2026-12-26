@@ -231,13 +231,13 @@ def resolve_account_vector_settings(account: Any, cluster: Any) -> VectorRuntime
             identity[mode] = {
                 "provider": section._effective_provider(),
                 "model": section.model,
-                "credentials": [
-                    {
-                        "provider": credential.provider or section.provider,
-                        "model": credential.model or section.model,
-                    }
-                    for credential in section.credentials
-                ],
+                # A section without credentials is its own single one.
+                "credentials": list(
+                    dict.fromkeys(
+                        (credential.provider or section.provider, credential.model or section.model)
+                        for credential in section.credentials or [section]
+                    )
+                ),
                 "dimension": section.get_effective_dimension(),
                 "input": section.input,
                 "query_param": section.query_param,

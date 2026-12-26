@@ -245,6 +245,10 @@ class TrustedAuthPlugin(AuthPlugin):
             await self._queue_trusted_identity(
                 effective_account_id, effective_user_id, snapshot=snapshot
             )
+            request.state.registration_pending = any(
+                effective_user_id in queue.get(effective_account_id, ())
+                for queue in (self._pending, self._in_flight)
+            )
         return identity
 
     def validate_config(self, config) -> None:
@@ -290,9 +294,7 @@ class TrustedAuthPlugin(AuthPlugin):
         request: Request,
     ) -> bool:
         """Return whether this trusted request's identity should be batch registered."""
-        from openviking.service.view.management import view_request
-
-        return self._flush_interval_seconds > 0 and not view_request(request)
+        return self._flush_interval_seconds > 0
 
     async def _queue_trusted_identity(
         self,

@@ -55,6 +55,8 @@ async def _owner(request, account, user) -> int:
     source = account, user
     snapshot = (await request.app.state.api_key_manager.view_sources([source]))[source]
     if not snapshot:
+        if getattr(request.state, "registration_pending", False):
+            raise PermissionDeniedError("This user is not registered yet. Retry in a few minutes")
         raise PermissionDeniedError("View owner unavailable")
     return snapshot[2]
 

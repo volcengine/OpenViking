@@ -839,6 +839,9 @@ class AsyncHTTPClient:
             exception = exc_class(message)
         if details is not None:
             exception.details.update(details)
+        if message.startswith("Mounts["):
+            # Creating a view names the mount and field. Some exceptions build their own text.
+            exception.message, exception.args = message, (message,)
         raise exception
 
     def _zip_directory(self, dir_path: str) -> str:
