@@ -1794,21 +1794,6 @@ class FSService:
         )
         return await write()
 
-    async def _directory_has_compile_tag(self, uri: str, ctx: RequestContext) -> bool:
-        """Test visible directory nodes for the output tag without requiring a unique index record."""
-        store = self._ensure_initialized()._get_vector_store()
-        if store is None:
-            raise NotInitializedError("Vector store")
-        records, _ = await store.scroll(
-            filter=And(
-                [Eq("uri", uri), In("level", [0, 1]), Eq("search_tags", "compile_target=true")]
-            ),
-            limit=1,
-            output_fields=["uri"],
-            ctx=ctx,
-        )
-        return bool(records)
-
     async def _snapshot_write(
         self,
         uris: List[str],
@@ -1937,30 +1922,56 @@ class FSService:
         namespace = classify_uri(uri)
         boundary = (namespace.content_index or 0) + 1
         parts = list(namespace.parts[:-1])
+        ancestors: list[str] = []
         while len(parts) >= boundary:
-            parent = "viking://" + "/".join(parts)
-            if await self._directory_has_compile_tag(parent, ctx):
-                raise InvalidArgumentError(
-                    "Parent directory is already a Compile target. Choose another directory."
-                )
+            ancestors.append("viking://" + "/".join(parts))
             parts.pop()
         store = self._ensure_initialized()._get_vector_store()
         if store is None:
             raise NotInitializedError("Vector store")
-        records, _ = await store.scroll(
-            filter=And(
-                [
-                    PathScope("uri", uri, depth=-1),
-                    RawDSL({"op": "must_not", "field": "uri", "conds": [uri], "para": "-d=0"}),
-                    In("level", [0, 1]),
-                    Eq("search_tags", "compile_target=true"),
-                ]
-            ),
-            limit=1,
-            output_fields=["uri"],
-            ctx=ctx,
+
+        async def _has_tagged_ancestor() -> bool:
+            if not ancestors:
+                return False
+            uri_filter = (
+                Eq("uri", ancestors[0])
+                if len(ancestors) == 1
+                else Or([Eq("uri", parent) for parent in ancestors])
+            )
+            records, _ = await store.scroll(
+                filter=And(
+                    [uri_filter, In("level", [0, 1]), Eq("search_tags", "compile_target=true")]
+                ),
+                limit=1,
+                output_fields=["uri"],
+                ctx=ctx,
+            )
+            return bool(records)
+
+        async def _has_tagged_descendant() -> bool:
+            records, _ = await store.scroll(
+                filter=And(
+                    [
+                        PathScope("uri", uri, depth=-1),
+                        RawDSL({"op": "must_not", "field": "uri", "conds": [uri], "para": "-d=0"}),
+                        In("level", [0, 1]),
+                        Eq("search_tags", "compile_target=true"),
+                    ]
+                ),
+                limit=1,
+                output_fields=["uri"],
+                ctx=ctx,
+            )
+            return bool(records)
+
+        ancestor_tagged, descendant_tagged = await asyncio.gather(
+            _has_tagged_ancestor(), _has_tagged_descendant()
         )
-        if records:
+        if ancestor_tagged:
+            raise InvalidArgumentError(
+                "Parent directory is already a Compile target. Choose another directory."
+            )
+        if descendant_tagged:
             raise InvalidArgumentError(
                 "Child directory is already a Compile target. Choose another directory."
             )
@@ -2017,6 +2028,7 @@ class FSService:
                     conflict_type="compile_target_busy",
                 ) from exc
             await self._validate_compile_target_nesting(uri, ctx)
+            created = False
             try:
                 stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
@@ -2032,8 +2044,15 @@ class FSService:
                             raise
                         await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                         stat = {"isDir": True}
+                        created = True
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile target must be a directory: {uri}")
+            if not created:
+                records = await self._directory_index_records(uri, ctx)
+                if any(record["level"] == 0 for record in records) and all(
+                    "compile_target=true" in (record.get("search_tags") or []) for record in records
+                ):
+                    return {"directory_count": 1}
             return await self._enqueue_compile_target_tag(uri, ctx, guard)
         finally:
             await guard.close()

@@ -31,7 +31,6 @@ def snapshot_service():
         mkdir=AsyncMock(),
     )
     service = FSService(viking_fs=vfs)
-    service._directory_has_compile_tag = AsyncMock(return_value=False)
     ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
     return service, vfs, ctx
 
@@ -118,7 +117,6 @@ async def test_file_restore_rechecks_commit_under_content_lock(
         assert result == {"uri": uri, "snapshot_id": "b" * 40, "result": "created"}
         write.assert_awaited_once()
         assert vfs.commit.await_args.kwargs["lease_ref"] == {"owner": "restore"}
-    service._directory_has_compile_tag.assert_not_awaited()
 
 
 async def test_file_restore_dry_run_does_not_write(snapshot_service):
@@ -170,6 +168,17 @@ async def test_ensure_compile_target_preserves_existing_directory(snapshot_servi
     else:
         await service.ensure_compile_target(uri, ctx)
         service._enqueue_compile_target_tag.assert_awaited_once_with(uri, ctx, ANY)
+        if kind == "directory":
+            vfs._get_vector_store().scroll.side_effect = [
+                ([], None),
+                ([], None),
+                (
+                    [{"id": "l0", "uri": uri, "level": 0, "search_tags": ["compile_target=true"]}],
+                    None,
+                ),
+            ]
+            assert await service.ensure_compile_target(uri, ctx) == {"directory_count": 1}
+            assert service._enqueue_compile_target_tag.await_count == 1
     service.finalize_compile_directories.assert_not_awaited()
     assert vfs.mkdir.await_count == (kind == "missing")
     vfs.commit.assert_not_awaited()
@@ -198,7 +207,6 @@ async def test_compile_target_nesting_uses_directory_tags(
     try:
         await store.create_collection("context", CollectionSchemas.context_collection("context", 4))
         vfs._get_vector_store = lambda: store
-        del service._directory_has_compile_tag
         await store._upsert_many_raw(
             [
                 {
@@ -229,7 +237,6 @@ async def test_compile_target_nesting_uses_directory_tags(
 @pytest.mark.parametrize("successful_queries", [0, 1])
 async def test_compile_target_query_failure_prevents_writes(snapshot_service, successful_queries):
     service, vfs, ctx = snapshot_service
-    del service._directory_has_compile_tag
     store = vfs._get_vector_store()
     store.scroll.side_effect = [([], None)] * successful_queries + [OSError("index unavailable")]
 

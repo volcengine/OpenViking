@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
 import re
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -1468,12 +1470,29 @@ class CompileService:
                 "Compile --from rejects viking://resources and viking://user. Use a "
                 "subdirectory such as viking://resources/test or viking://user/default/resources."
             )
-        for uri in request.from_:
-            if uri in reuse_sources:
-                continue
-            try:
-                stat = await self._fs.stat(uri, ctx)
-            except NotFoundError as exc:
+        sources_to_check = [uri for uri in request.from_ if uri not in reuse_sources]
+        probes: list[Awaitable[Any]] = [self._fs.stat(uri, ctx) for uri in sources_to_check]
+        if not reuse_skill:
+            probes.extend(
+                (
+                    self._fs.stat(request.skill, ctx),
+                    self._fs.stat(f"{request.skill}/SKILL.md", ctx),
+                )
+            )
+        if not reuse_target:
+            probes.extend(
+                (
+                    self._fs.ensure_write_access(request.to, ctx),
+                    self._fs.stat(request.to, ctx),
+                )
+            )
+        if not probes:
+            return request
+
+        results = iter(await asyncio.gather(*probes, return_exceptions=True))
+        for uri in sources_to_check:
+            stat = next(results)
+            if isinstance(stat, NotFoundError):
                 raise NotFoundError(
                     uri,
                     "compile source directory",
@@ -1481,25 +1500,33 @@ class CompileService:
                         "The source directory is not found. "
                         "Update the Compile configuration's source directories before retrying."
                     ),
-                ) from exc
+                ) from stat
+            if isinstance(stat, BaseException):
+                raise stat
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
         if not reuse_skill:
-            skill_stat = await self._fs.stat(request.skill, ctx)
+            skill_stat = next(results)
+            skill_file = next(results)
+            if isinstance(skill_stat, BaseException):
+                raise skill_stat
             if not skill_stat.get("isDir"):
                 raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx)
+            if isinstance(skill_file, BaseException):
+                raise skill_file
             if skill_file.get("isDir"):
                 raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
         if not reuse_target:
-            await self._fs.ensure_write_access(request.to, ctx)
-            try:
-                target_stat = await self._fs.stat(request.to, ctx)
-            except NotFoundError:
+            write_access = next(results)
+            target_stat = next(results)
+            if isinstance(write_access, BaseException):
+                raise write_access
+            if isinstance(target_stat, NotFoundError):
                 pass
-            else:
-                if not target_stat.get("isDir"):
-                    raise InvalidArgumentError("Compile target must be a directory")
+            elif isinstance(target_stat, BaseException):
+                raise target_stat
+            elif not target_stat.get("isDir"):
+                raise InvalidArgumentError("Compile target must be a directory")
         return request
 
     @staticmethod
