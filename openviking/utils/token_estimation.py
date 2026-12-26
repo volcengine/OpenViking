@@ -6,32 +6,37 @@
 from __future__ import annotations
 
 
-def _char_token_units(code_point: int) -> int:
-    """Return quarter-token weight: ordinary BMP=1, CJK=6, other astral=8."""
-    if 0x4E00 <= code_point <= 0x9FFF:
-        return 6
-    if code_point < 0x1100:
-        return 1
-    if (
-        code_point <= 0x11FF
-        or 0x3000 <= code_point <= 0x30FF
-        or 0x3130 <= code_point <= 0x318F
-        or 0x31F0 <= code_point <= 0x31FF
-        or 0x3400 <= code_point <= 0x4DBF
-        or 0xAC00 <= code_point <= 0xD7AF
-        or 0xF900 <= code_point <= 0xFAFF
-        or 0xFF00 <= code_point <= 0xFFEF
-        or 0x20000 <= code_point <= 0x2EBEF
+def _build_token_unit_table() -> bytes:
+    """Map each Unicode code point to its weight in quarter-token units."""
+    units = bytearray(b"\x01") * 0x10000
+    units.extend(b"\x08" * (0x110000 - 0x10000))
+    for start, end in (
+        (0x1100, 0x11FF),
+        (0x3000, 0x30FF),
+        (0x3130, 0x318F),
+        (0x31F0, 0x31FF),
+        (0x3400, 0x4DBF),
+        (0x4E00, 0x9FFF),
+        (0xAC00, 0xD7AF),
+        (0xF900, 0xFAFF),
+        (0xFF00, 0xFFEF),
+        (0x20000, 0x2EBEF),
     ):
-        return 6
-    return 8 if code_point > 0xFFFF else 1
+        units[start : end + 1] = b"\x06" * (end - start + 1)
+    return bytes(units)
+
+
+_TOKEN_UNIT_TABLE = _build_token_unit_table()
 
 
 def estimate_text_token_units(text: str | None) -> int:
     """Return additive quarter-token units for ``text``."""
     if not text:
         return 0
-    return len(text) if text.isascii() else sum(_char_token_units(ord(c)) for c in text)
+    if text.isascii():
+        return len(text)
+    # Translation maps each character to a code point equal to its weight.
+    return sum(map(ord, text.translate(_TOKEN_UNIT_TABLE)))
 
 
 def estimate_text_tokens(text: str | None) -> int:
@@ -49,7 +54,7 @@ def fit_prefix_length(text: str, max_tokens: int, *, reverse: bool = False) -> i
         return len(segment)
     units = count = 0
     for char in reversed(segment) if reverse else segment:
-        weight = _char_token_units(ord(char))
+        weight = _TOKEN_UNIT_TABLE[ord(char)]
         if units + weight > max_units:
             break
         units += weight
