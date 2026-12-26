@@ -3208,11 +3208,13 @@ class Session:
 
         context = await self._collect_session_context_components()
         latest_archive = context["latest_archive"]
+        merged_messages = context["messages"]
+        # Reserve room for active messages only when there are any.
+        overview_budget = token_budget - 1 if merged_messages else token_budget
         include_latest_overview = bool(
-            latest_archive and latest_archive["overview_tokens"] < token_budget
+            latest_archive and latest_archive["overview_tokens"] <= overview_budget
         )
         latest_archive_tokens = latest_archive["overview_tokens"] if include_latest_overview else 0
-        merged_messages = context["messages"]
         budgeted = await asyncio.to_thread(
             fit_active_messages_to_budget,
             merged_messages,
