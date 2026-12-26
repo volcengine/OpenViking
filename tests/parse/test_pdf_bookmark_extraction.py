@@ -89,6 +89,7 @@ class _FakeImagePage:
     def __init__(self, *, width: int = 100, height: int = 200, image_bytes: bytes = b"png-bytes"):
         self.width = width
         self.height = height
+        self.bbox = (0, 0, width, height)
         self.crop_calls = []
         self.cropped_page = _FakeCroppedPage(_FakeRenderedImage(image_bytes))
 
@@ -656,6 +657,18 @@ class TestExtractImages:
         )
 
         assert page.crop_calls == [(0, 0, page.width, page.height)]
+
+    @pytest.mark.parametrize("left", [150, -150])
+    def test_extract_image_on_page_with_offset_origin(self, left):
+        page = _FakeImagePage()
+        page.bbox = (left, 0, left + page.width, page.height)
+
+        data = self.parser._extract_image_from_page(
+            page, {"x0": left + 20, "top": 40, "x1": left + 60, "bottom": 80}
+        )
+
+        assert data == b"png-bytes"
+        assert page.crop_calls == [(left + 20, 40, left + 60, 80)]
 
     def test_extract_image_returns_none_for_zero_area_bbox(self):
         page = _FakeImagePage()
