@@ -41,7 +41,7 @@ check(process.execPath, '--check', [
   'packages/daemon/src/dsh-bridge/*.mjs', 'packages/daemon/src/dsh-host/*.mjs',
   'packages/daemon/src/platform/*.mjs',
   'packages/daemon/src/actions/*.mjs', 'packages/daemon/src/connectors/*.mjs',
-  'packages/daemon/src/extensions/*.mjs', 'packages/daemon/src/meeting/*.mjs',
+  'packages/daemon/src/extensions/*.mjs', 'packages/daemon/src/meeting/*.mjs', 'packages/daemon/src/lark-meeting/*.mjs',
   'packages/daemon/src/qq/*.mjs', 'packages/daemon/src/telegram/*.mjs',
   'packages/daemon/src/slack/*.mjs', 'packages/daemon/src/onebot/*.mjs', 'packages/daemon/src/weixin/*.mjs',
   'packages/daemon/src/email/*.mjs', 'packages/daemon/scripts/*.mjs',

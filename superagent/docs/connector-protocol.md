@@ -268,6 +268,11 @@ by scanning the owner's meetings every 15 minutes. Nothing of it becomes a
 protocol EVENT or reaches the Core; the Core's `read_meeting_note` tool reads
 the stored notes.
 
+The internal `lark-meeting` Connector (`agents[].meetingVoice`) speaks a
+`message.send` in the meeting its `chat_id` names. It succeeds once the message
+is audible; an error with the code `not_sent` says nobody heard any of it, and
+the outbox records FAILED instead of UNCERTAIN.
+
 An optional `instance=` is included when it differs from
 `source=`. Tag values percent-encode whitespace, brackets and `%`, so an id
 copied from a tag decodes back to the exact id. Untrusted content is

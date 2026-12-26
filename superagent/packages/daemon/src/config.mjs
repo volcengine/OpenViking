@@ -117,7 +117,7 @@ function jsonStringArrayEnv(name, fallback = []) {
 const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
 // Internal event sources. `timer` is how a reminder is delivered.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
+const RESERVED_CONNECTOR_IDS = Object.freeze(['timer', 'lark-meeting']);
 const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 function readablePromptFile(filePath, label) {
@@ -193,6 +193,17 @@ function listenJudgeEnv() {
   const apiKey = (process.env[apiKeyEnv] ?? '').trim();
   if (!apiKey) throw new Error(`listenJudge needs ${apiKeyEnv}: set it in secrets.env or the environment`);
   return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
+}
+
+// agents[].meetingVoice, as the manifest loader passes it, with the speech key
+// from the process environment, where secrets.env puts it. null when off.
+function meetingVoiceEnv(connectors) {
+  const raw = process.env.OV_SUPERAGENT_MEETING_VOICE_JSON;
+  if (!raw || !connectors.includes('lark')) return null;
+  const { speaker = '', aliases = [], hotwords = [] } = JSON.parse(raw);
+  const apiKey = (process.env.OV_SUPERAGENT_VOLC_SPEECH_API_KEY ?? '').trim();
+  if (!apiKey) throw new Error('meetingVoice needs OV_SUPERAGENT_VOLC_SPEECH_API_KEY: set it in secrets.env or the environment');
+  return Object.freeze({ apiKey, speaker, aliases, hotwords });
 }
 
 function assertLoopbackHost(host) {
@@ -350,6 +361,7 @@ export function getConfig() {
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
     connectors: Object.freeze(connectors),
+    meetingVoice: meetingVoiceEnv(connectors),
     externalConnectors,
     connectorWorkerPath: path.join(sourceDir, 'connectors', 'worker.mjs'),
     actionSocketPath: localSocketPath(dataDir),

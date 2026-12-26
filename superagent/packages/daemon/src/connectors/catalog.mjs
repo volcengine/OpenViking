@@ -100,6 +100,22 @@ const MANIFESTS = Object.freeze({
     auth_schema: EMPTY_SCHEMA,
     config_schema: EMPTY_SCHEMA,
   }),
+  // A Feishu/Lark meeting: a message sent to it is spoken. What was not said is
+  // reported as not sent; interim messages would only talk over people.
+  'lark-meeting': connectorManifest({
+    name: 'lark-meeting',
+    version: 'meeting-realtime-v1',
+    capabilities: ['events', 'actions'],
+    actions: {
+      'message.send': { content: ['markdown'], interim: false },
+      'message.reply': { content: ['markdown'], interim: false },
+    },
+    queries: [],
+    // A head count, then up to 20 s of waiting for a gap to speak in.
+    operation_timeouts_ms: { 'message.send': 45_000, 'message.reply': 45_000 },
+    auth_schema: EMPTY_SCHEMA,
+    config_schema: EMPTY_SCHEMA,
+  }),
   weixin: connectorManifest({
     name: 'weixin',
     version: `openclaw-weixin-protocol/${WEIXIN_CHANNEL_VERSION}`,

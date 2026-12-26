@@ -507,6 +507,17 @@ describe('agent tools', () => {
     assert.equal(connectors.calls.length, 1);
   });
 
+  it('records what was not said in a meeting as failed, not as maybe delivered', async (t) => {
+    const connectors = fakeConnectors({ ids: ['lark-meeting'], run: () => {
+      throw Object.assign(new Error('Not said: there was no gap to say it in'), { code: 'not_sent' });
+    } });
+    const { store, call, inbound } = setup(t, { connectors });
+    inbound({ source: 'lark-meeting', messageId: 'm1:owner:1', chatId: 'm1:owner' });
+    await assert.rejects(call('send_message', { chat_id: 'm1:owner', source: 'lark-meeting', decision_id: 'message:m1:owner:1', markdown: '好' }),
+      { code: 'not_sent' });
+    assert.deepEqual(store.stats().outbox, { FAILED: 1 });
+  });
+
   it('keeps the first Lark reply uncertain if a retry finds the target withdrawn', async (t) => {
     const replies = [
       { code: 1, stdout: '', stderr: 'connection lost 230011' },
