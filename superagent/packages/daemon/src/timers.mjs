@@ -3,6 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isCompactTools } from './actions/tools.mjs';
+import { safeError } from './logger.mjs';
 
 const TIMER_ID_PREFIX = 'tm_';
 export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
@@ -598,6 +599,10 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
   };
 }
 
+// How long storage may keep failing before the owner is told, once per outage:
+// until it recovers no timer fires.
+const STORAGE_STUCK_MS = 10 * 60_000;
+
 export class TimerConnector {
   constructor({
     repository,
@@ -608,7 +613,12 @@ export class TimerConnector {
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
     autoStart = true,
+    onStuck = null,
+    stuckAfterMs = STORAGE_STUCK_MS,
   }) {
+    this.onStuck = onStuck;
+    this.stuckAfterMs = stuckAfterMs;
+    this.outage = null;
     this.repository = repository;
     this.submitEvent = submitEvent;
     this.now = now;
@@ -641,14 +651,41 @@ export class TimerConnector {
     this.timer.unref?.();
   }
 
+  wakeForChange() {
+    if (!this.repository.needsRefresh) {
+      // A tool can recover storage without leaving any work for tick().
+      this.outage = null;
+      return this.wake();
+    }
+    // A failed tool refresh must not bring an existing retry forward.
+    if (this.timer === null && !this.running) this.wake(this.idlePollMs);
+  }
+
+  async notifyStuck(outage) {
+    try {
+      outage.notice = await this.onStuck({ since: outage.since }) ? 'settled' : null;
+    } catch (error) {
+      outage.notice = null;
+      this.logger?.warn?.('timer_storage_notice_failed', { error: safeError(error) });
+    }
+  }
+
   async tick() {
     if (this.running || this.stopped) return;
     this.running = true;
     let retryDelayMs = 0;
     try {
       while (!this.stopped && await this.fireDueOnce()) {}
-    } catch {
-      this.logger?.warn?.('timer_storage_failed', { retryInMs: this.idlePollMs });
+      this.outage = null;
+    } catch (error) {
+      const outage = this.outage ??= { since: this.now(), notice: null };
+      this.logger?.warn?.('timer_storage_failed', {
+        retryInMs: this.idlePollMs, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error),
+      });
+      if (this.onStuck && !outage.notice && this.now() - outage.since >= this.stuckAfterMs) {
+        outage.notice = 'sending';
+        void this.notifyStuck(outage);
+      }
       retryDelayMs = this.idlePollMs;
     } finally {
       this.running = false;

@@ -30,7 +30,7 @@ function split(text, max = 6000) {
 
 export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} } = {}) {
   const state = {
-    files: new Map(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
+    files: new Map(), directories: new Set(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
     errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
     abstracts: new Map(), overviews: new Map(),
     listings: new Map(), sessions: new Map(), skills: [],
@@ -67,6 +67,36 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
       if (body.mode === 'create' && state.files.has(target)) return reply(409, 'already exists');
       state.files.set(target, body.content);
       return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
+    }
+    if (route === 'POST /api/v1/fs/mkdir') {
+      if (state.directories.has(canonical(body.uri))) return reply(409, 'already exists');
+      state.directories.add(canonical(body.uri));
+      return reply(200, { uri: canonical(body.uri) });
+    }
+    if (route === 'POST /api/v1/content/batch-write') {
+      const refuse = (message) => {
+        response.writeHead(409, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ status: 'error', error: { code: 'CONFLICT', message } }));
+      };
+      // Refused with the body, before storage: how a caller tells a server
+      // that knows the conditions.
+      if (body.operations.some((operation) => operation.if_absent && operation.expected_sha256)) {
+        return reply(400, 'if_absent cannot be combined with expected_sha256');
+      }
+      const root = canonical(body.root_uri);
+      if (!state.directories.has(root) && ![...state.files.keys()].some((key) => key.startsWith(`${root}/`))) {
+        response.writeHead(404, { 'content-type': 'application/json' });
+        return response.end(JSON.stringify({ status: 'error', error: { code: 'NOT_FOUND', message: 'File not found' } }));
+      }
+      const operations = body.operations.map((operation) => ({ ...operation, uri: canonical(operation.uri) }));
+      for (const operation of operations) {
+        const stored = state.files.get(operation.uri);
+        if (operation.if_absent && stored !== undefined) return refuse('Target already exists');
+        if (operation.expected_sha256 && (stored === undefined
+          || crypto.createHash('sha256').update(stored).digest('hex') !== operation.expected_sha256)) return refuse('Content revision changed');
+      }
+      for (const operation of operations) state.files.set(operation.uri, operation.content);
+      return reply(200, { root_uri: canonical(body.root_uri), semantic_status: 'deferred', vector_status: 'deferred' });
     }
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
       return reply(200, state.searchResult);
