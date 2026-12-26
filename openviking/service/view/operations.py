@@ -252,7 +252,7 @@ def task_visible(ctx, task):
     return True
 
 
-def check_task_record(ctx, task):
+def check_task_record(ctx, task, *, write=False):
     """Authorize persisted targets using the task owner and the current view."""
     if getattr(ctx, "view", None) is None:
         return
@@ -264,7 +264,7 @@ def check_task_record(ctx, task):
 
     if (task.account_id, task.user_id) != (ctx.account_id, ctx.user.user_id):
         raise PermissionDeniedError("Task belongs to another identity")
-    if ctx.view.complete:
+    if ctx.view.whole if write else ctx.view.complete:
         return
     if task.task_type == DIRECTORY_EXPIRE_TASK_TYPE:
         try:
@@ -272,7 +272,7 @@ def check_task_record(ctx, task):
             roots = directory_task_roots(ctx, task.meta.get("target"), scope)
         except InvalidArgumentError as exc:
             raise PermissionDeniedError("Unknown directory task target") from exc
-        ctx.view.require(*roots)
+        ctx.view.require(*roots, write=write, record=task.task_id)
         return
     # An import without a resolved target records its parent directory.
     uri = task.resource_id or task.meta.get("parent")
@@ -288,7 +288,7 @@ def check_task_record(ctx, task):
         uri = task.meta.get("parent")
     # Older records may name no target. Only the whole workspace covers those.
     known = isinstance(uri, str) and uri.startswith(ROOT)
-    ctx.view.require(uri if known else ROOT)
+    ctx.view.require(uri if known else ROOT, write=write, record=task.task_id)
 
 
 async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):

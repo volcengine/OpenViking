@@ -340,14 +340,14 @@ class RequestContext:
                 "Use a client without a selected view"
             )
 
-    def native_for(self, *uris: str, write: bool = True) -> RequestContext:
+    def native_for(self, *uris: str, write: bool = True, record: str = "") -> RequestContext:
         """Delegate a validated operation, including its derived storage and index work.
 
         It runs on the owner's own files. Subscriptions inside a directory are not included.
         """
         if self.view is None:
             return self
-        self.view.require(*uris, write=write)
+        self.view.require(*uris, write=write, record=record)
         return replace(self, view=None)
 
     def visible_entries(self, uri: str) -> list[str]:

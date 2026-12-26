@@ -495,6 +495,44 @@ async def test_tasks_need_their_target_in_place(users):
         assert {task["task_id"] for task in await api("GET", "/tasks")} == set(ids[:count])
         for place, task_id in enumerate(ids):
             await api("GET", "/tasks/" + task_id, status=200 if place < count else 403)
+    # Cancelling a task needs write access to its target.
+    for mounts in ([at(project, Access="ro")], [dict(root, Access="ro") for root in ROOTS]):
+        await create(mounts)
+        for task_id in ids[:3]:
+            await api("POST", f"/tasks/{task_id}/cancel", status=403)
+    await create([at(project)])
+    await api("POST", f"/tasks/{ids[0]}/cancel")
+
+
+async def test_a_record_does_not_tell_its_hidden_path(users, service):
+    api, create = users
+    secret, public = "viking://resources/secret", "viking://resources/public"
+    owner = {"account_id": "team", "user_id": "assistant"}
+    watch = await service.watch_manager.create_task("https://a.test/a.md", to_uri=secret, **owner)
+    task = await get_task_tracker().create("add_resource", secret + "/a", **owner)
+    pack = await get_task_tracker().create("pack_export", secret, **owner)
+    parts = ("", "/manifest", "/parts/1")
+    for uri in (secret, public):
+        await write(api, uri + FILE, "one")
+    for mounts in ([at(public)], [at(public), {"From": secret, "To": DOCS}]):
+        await create(mounts)
+        for method, path, record in (
+            ("GET", f"/watches/{watch.task_id}", watch),
+            ("GET", f"/watches/{watch.task_id}?to_uri={public}", watch),
+            ("DELETE", f"/watches/{watch.task_id}", watch),
+            ("GET", f"/tasks/{task.task_id}", task),
+            ("POST", f"/tasks/{task.task_id}/cancel", task),
+            *(("GET", f"/pack/download/{pack.task_id}{part}", pack) for part in parts),
+        ):
+            error = await api(method, path, status=403)
+            assert error["details"]["resource"] == record.task_id
+            assert "viking://" not in json.dumps(error)
+    # A path from the request itself can be named.
+    error = await api("GET", f"/watches?to_uri={secret}", status=403)
+    assert secret in error["message"]
+    await create([at(secret), at(public)])
+    for query, status in (("", 200), (f"?to_uri={secret}", 200), (f"?to_uri={public}", 400)):
+        await api("GET", f"/watches/{watch.task_id}{query}", status=status)
 
 
 async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):

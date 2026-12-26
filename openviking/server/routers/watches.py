@@ -140,11 +140,11 @@ async def _resolve_task(
     # used elsewhere in OpenViking.
     if task is None:
         raise NotFoundError(task_id or to_uri or "", "watch_task")
+    _check_watch_target(task, ctx, write=write)
     if task_id and to_uri and task.to_uri != to_uri:
         raise InvalidArgumentError(
             f"task_id {task_id} maps to to_uri={task.to_uri!r}, not {to_uri!r}"
         )
-    _check_watch_target(task, ctx, write=write)
     return task
 
 
@@ -275,7 +275,7 @@ def _check_watch_target(target: WatchTask, ctx: RequestContext, *, write: bool) 
         # The stored destination, not the optional query cross-check, is authoritative.
         if not target.to_uri:
             raise PermissionDeniedError("Watch has no fixed destination")
-        ctx.native_for(target.to_uri, write=write)
+        ctx.view.require(target.to_uri, write=write, record=target.task_id)
 
 
 async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestContext):

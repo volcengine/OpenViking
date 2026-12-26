@@ -552,7 +552,7 @@ class PackTasks(DequeueHandlerBase):
         if task.task_type == "pack_backup" and ctx.role not in {Role.ROOT, Role.ADMIN}:
             raise PermissionDeniedError("OVPack backups require ROOT or ADMIN role")
         # Check the original target at download time, then read the private artifact.
-        ctx = ctx.native_for(task.resource_id or "viking://", write=False)
+        ctx = ctx.native_for(task.resource_id or "viking://", write=False, record=task_id)
         if task.status != TaskStatus.COMPLETED or not task.result:
             raise FailedPreconditionError("OVPack archive is available after the task completes.")
         if time.time() >= task.updated_at + tracker.TTL_COMPLETED:

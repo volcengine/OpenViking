@@ -437,11 +437,14 @@ class RequestView:
         paths = [path for uri in uris for path in expand(ROOT if path_key(uri) == ROOT else uri)]
         return {path: gap for path in paths if (gap := self._gap(path, write=write))}
 
-    def require(self, *uris: str, write: bool = False):
+    def require(self, *uris: str, write: bool = False, record: str = ""):
         """Require the owner's directories at their original paths. Name every missing one."""
         missing = self._gaps(uris, write=write)
         if not missing:
             return
+        if record:
+            # The request named only this record, so do not reveal its paths.
+            raise PermissionDeniedError("Not available in the selected view", resource=record)
         first, reason = next(iter(missing.items()))
         if len(missing) > 1:
             reason = "The selected view needs these directories at their original paths"

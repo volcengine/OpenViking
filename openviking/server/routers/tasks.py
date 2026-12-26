@@ -198,7 +198,7 @@ async def cancel_task(
     if existing is not None and existing.task_type in FULL_DUMP_TASK_TYPES:
         raise OpenVikingError("Task not found or expired", code="NOT_FOUND")
     if existing is not None:
-        check_task_record(_ctx, existing)
+        check_task_record(_ctx, existing, write=True)
     try:
         task = await tracker.cancel(
             task_id,
