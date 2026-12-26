@@ -188,11 +188,27 @@ class AccountVectorConfigResolver:
 
     def __init__(self, manager):
         self._manager = manager
+        self._cluster_profile = None, ""
 
     async def resolve(self, account_id: str) -> VectorRuntimeSettings:
         if not account_id:
             raise ValueError("account_id is required for vector configuration")
         return await self._manager.resolve_account(account_id, vector_settings_from_view)
+
+    async def embedding_profile(self, account_id: str) -> str:
+        """The profile of `resolve`. Accounts that override nothing share the cluster's."""
+
+        def read(view):
+            if view.account.embedding is not None or view.account.vectordb is not None:
+                return vector_settings_from_view(view).embedding_profile
+            # A published config is never changed in place, so its profile stays valid.
+            config, profile = self._cluster_profile
+            if config is not view.cluster:
+                profile = vector_settings_from_view(view).embedding_profile
+                self._cluster_profile = view.cluster, profile
+            return profile
+
+        return await self._manager.resolve_account(account_id, read)
 
     async def resolve_restore(
         self, account_id: str, settings: dict, *, creating: bool = False

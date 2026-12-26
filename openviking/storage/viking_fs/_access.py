@@ -528,15 +528,25 @@ class _AccessMixin:
                 )
 
     async def _ensure_retrieval_scope(
-        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+        self,
+        target: str | Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        acl_enabled: Optional[bool] = None,
     ) -> None:
+        """Require READ on every target.
+
+        A view checks many readers of one account. It passes the switch that it read for that
+        account in the same request, which only saves the lookup below. Access is still checked.
+        """
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
         if not uris:
             return
         for uri in uris:
             self._safe_uri_parts(uri)
         real_ctx = self._ctx_or_default(ctx)
-        acl_enabled = await self._acl_enabled(real_ctx)
+        if acl_enabled is None:
+            acl_enabled = await self._acl_enabled(real_ctx)
         checked = [uri for uri in uris if not (acl_enabled and is_acl_uri(uri))]
         if not checked:
             return

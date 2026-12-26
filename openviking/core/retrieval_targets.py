@@ -33,6 +33,8 @@ class ReaderDirectories:
     """
 
     branches: tuple[tuple[RequestContext, list[str], list[str]], ...]
+    # The ACL switch of every account, read once for the whole request.
+    acl_enabled: dict[str, bool]
     planned_query: TypedQuery | None = None
 
     @property

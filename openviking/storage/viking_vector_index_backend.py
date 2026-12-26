@@ -1536,7 +1536,7 @@ class VikingVectorIndexBackend:
         adapter = (await self.get_account_backend(account_id))._adapter
         if adapter is not self._shared_adapter or not adapter.supports_cross_account_query:
             return None
-        return (await self._resolve_vector_settings(account_id)).embedding_profile
+        return await self._vector_config_resolver.embedding_profile(account_id)
 
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
@@ -2469,14 +2469,9 @@ class VikingVectorIndexBackend:
         events_time_decay_protection: Optional[str] = None,
         request_now: Optional[datetime] = None,
     ) -> List[Dict[str, Any]]:
-        accounts = {}
-        if isinstance(target_directories, ReaderDirectories):
-            accounts = target_directories.accounts
-        merged = len(accounts) > 1
-        if merged:
-            acl_enabled = {name: await self._acl_enabled(c) for name, c in accounts.items()}
-        else:
-            acl_enabled = await self._acl_enabled(ctx)
+        readers = isinstance(target_directories, ReaderDirectories)
+        merged = readers and len(target_directories.accounts) > 1
+        acl_enabled = not readers and await self._acl_enabled(ctx)
         scope_filter = self._build_scope_filter(
             ctx=ctx,
             context_type=context_type,
@@ -2484,6 +2479,7 @@ class VikingVectorIndexBackend:
             extra_filter=extra_filter,
             level=level,
             acl_enabled=acl_enabled,
+            merged=merged,
         )
         if events_time_decay_protection is not None:
             parse_duration_ms(
@@ -4181,23 +4177,21 @@ class VikingVectorIndexBackend:
         extra_filter: Optional[FilterExpr | Dict[str, Any]],
         level: Optional[List[int]] = None,
         *,
-        acl_enabled: bool | Mapping[str, bool],
+        acl_enabled: bool,
+        merged: bool = False,
     ) -> Optional[FilterExpr]:
-        """Limit a query to what the reader may see.
-
-        ``acl_enabled`` maps each account to its own switch when several share the query.
-        """
         if isinstance(target_directories, ReaderDirectories):
-            switches = (
-                acl_enabled if isinstance(acl_enabled, Mapping) else {ctx.account_id: acl_enabled}
-            )
             branches = []
             for source_ctx, paths, hidden in target_directories.branches:
                 account_id = source_ctx.account_id
-                if account_id not in switches or not paths or not all(paths):
+                if not (merged or account_id == ctx.account_id) or not paths or not all(paths):
                     raise InvalidArgumentError("Invalid retrieval scope")
                 branch = self._build_scope_filter(
-                    source_ctx, None, paths, None, acl_enabled=switches[account_id]
+                    source_ctx,
+                    None,
+                    paths,
+                    None,
+                    acl_enabled=target_directories.acl_enabled[account_id],
                 )
                 # Exclude here, not after ranking, so hidden paths take no result slots.
                 # SQL backends match a subtree only when a condition has a single path.
@@ -4207,11 +4201,11 @@ class VikingVectorIndexBackend:
                 ]
                 if outside:
                     branch = And([branch, *outside])
-                if len(switches) > 1:
+                if merged:
                     branch = And([Eq("account_id", account_id), branch])
                 branches.append(branch)
             scope = Or(branches)
-            if len(switches) == 1:
+            if not merged:
                 # A partitioned store reads the account only outside the OR.
                 scope = And([Eq("account_id", ctx.account_id), scope])
             return build_scope_filter(

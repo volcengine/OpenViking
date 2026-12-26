@@ -136,6 +136,9 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         # A moved directory may show what an inner mount hides at the original path.
         readers.setdefault((mount.grant, mount.in_place), []).append((mount, path))
 
+    async def acl_enabled(reader):
+        return await ctx.view.once(reader.account_id, fs._acl_enabled, reader)
+
     async def prepare(routes):
         mount, path = routes[0]
         sources = {}
@@ -150,7 +153,10 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
             if full_default and all(m.in_place for m, _ in routes):
                 target = ""
             resolved = resolve_retrieval_targets(target, source_ctx)
-            await fs._ensure_retrieval_scope(resolved.target_directories, source_ctx)
+            acl = await acl_enabled(source_ctx)
+            await fs._ensure_retrieval_scope(
+                resolved.target_directories, source_ctx, acl_enabled=acl
+            )
         except (PermissionDeniedError, NotFoundError):
             if mount.grant:
                 ctx.view.skipped.add(mount.grant)
@@ -193,11 +199,11 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         best = [{} for _ in queries]
         details = [None for _ in queries]
         searched = []
-        groups = {}
+        store, groups = fs._get_vector_store(), {}
         for key, branches in accounts.items():
             shared = None
             if mergeable and all(reader.role != Role.GLOBAL for reader, *_ in branches):
-                shared = await fs._get_vector_store().shared_query_key(key[0])
+                shared = await ctx.view.once(key[0], store.shared_query_key, key[0])
             groups.setdefault((shared, None if shared else key[0], key[1]), []).append(key)
         calls, results, answers = [], [], {}
         for keys in groups.values():
@@ -208,11 +214,12 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                 (c, resolved.target_directories, inside)
                 for c, _, resolved, _, inside in branches
             )
+            combined = len(branches) > 1 or rerank or any(queries) or inside
+            acl = {reader.account_id: await acl_enabled(reader) for reader, *_ in branches}
             for query in queries:
-                combined = len(branches) > 1 or rerank or query or inside
-                combined = ReaderDirectories(directories, query) if combined else None
+                scope = ReaderDirectories(directories, acl, query) if combined else None
                 calls.append(
-                    dict(opts, ctx=source_ctx, target_uri=target, reader_directories=combined)
+                    dict(opts, ctx=source_ctx, target_uri=target, reader_directories=scope)
                 )
         for start in range(0, len(calls), WINDOW_SIZE):
             # Queries run side by side. The first account that fails decides the error.

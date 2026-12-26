@@ -359,9 +359,17 @@ class RequestView:
         self.skipped: set[Grant | None] = set()
         # Recall clears the summaries of unnamed directories itself, after reranking.
         self.recalling = False
+        self._settings: dict[tuple, Any] = {}
         self._vectors: dict[tuple, Any] = {}
         self._vector_errors: dict[tuple, Exception] = {}
         self._vector_locks: dict[tuple, asyncio.Lock] = {}
+
+    async def once(self, account: str, read, *args):
+        """Read a setting of one account only once in this request."""
+        key = account, read.__name__
+        if key not in self._settings:
+            self._settings[key] = await read(*args)
+        return self._settings[key]
 
     async def embed(self, embedder, content, *, is_query=True):
         """Embed a query once per request, for every account that shares the vector space."""
