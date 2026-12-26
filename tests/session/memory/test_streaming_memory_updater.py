@@ -1977,6 +1977,60 @@ async def test_failed_merge_group_waits_for_other_group_to_finish(
 
 
 @pytest.mark.asyncio
+async def test_close_during_append_only_phase_prevents_group_batcher_resurrection(monkeypatch):
+    append_started = asyncio.Event()
+    release_append = asyncio.Event()
+
+    async def apply_append_only(self, request):
+        append_started.set()
+        await release_append.wait()
+        return StreamingMemoryUpdateResult(
+            operations=request.operations,
+            apply_result=MemoryUpdateResult(),
+            request_count=1,
+        )
+
+    monkeypatch.setattr(StreamingMemoryUpdater, "_apply_append_only_request_now", apply_append_only)
+    updater = StreamingMemoryUpdater(
+        registry=_registry(),
+        config=StreamingMemoryUpdaterConfig(
+            max_operations_per_update=8,
+            max_wait_seconds=60.0,
+            timer_check_interval_seconds=1.0,
+        ),
+    )
+    request = MemoryUpdateRequest(
+        operations=ResolvedOperations(
+            upsert_operations=[
+                _case_op("fast_case"),
+                _note_op("self_note"),
+                _peer_note_op("peer_note", "web-visitor-alice"),
+            ],
+            delete_file_contents=[],
+            errors=[],
+        ),
+        messages=[],
+        ctx=_ctx(),
+    )
+    submit = asyncio.create_task(updater.submit(request))
+    try:
+        await asyncio.wait_for(append_started.wait(), 1)
+        await asyncio.wait_for(updater.close(), 1)
+        assert updater.closed is True
+        assert updater._group_batchers == {}
+
+        release_append.set()
+        with pytest.raises(RuntimeError, match="StreamingMemoryUpdater is closed"):
+            await asyncio.wait_for(submit, 1)
+        assert updater._group_batchers == {}
+        assert await updater.get_buffered_operation_count() == 0
+    finally:
+        release_append.set()
+        await asyncio.gather(submit, return_exceptions=True)
+        await updater.close()
+
+
+@pytest.mark.asyncio
 async def test_streaming_memory_updater_applies_cross_group_links_after_all_groups(monkeypatch):
     fs = PathlockedInMemoryVikingFS({})
     fs.search = AsyncMock(return_value=[])
