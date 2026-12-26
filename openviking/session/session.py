@@ -3402,6 +3402,21 @@ class Session:
             "messages": merged_messages,
         }
 
+    async def _has_queued_archive_work(self, archive_uri: str) -> bool:
+        """Check whether SessionCommit queue still holds an unacknowledged message for an archive."""
+        from openviking.storage.queuefs import QueueManager, get_queue_manager
+
+        try:
+            queue = get_queue_manager().get_queue(QueueManager.SESSION_COMMIT)
+            if queue is None:
+                return False
+            queue_items = await queue.snapshot()
+        except Exception:
+            return False
+        return any(
+            self._queue_payload(item).get("archive_uri") == archive_uri for item in queue_items
+        )
+
     async def _can_run_archive(self, archive_index: int) -> bool:
         """Resolve an orphaned direct predecessor before this Archive runs."""
         if archive_index <= 1 or not self._viking_fs:
@@ -3415,19 +3430,20 @@ class Session:
 
         meta = await self._archives.read_meta(predecessor_uri)
         phase1 = meta.get("phase1")
-        if not isinstance(phase1, dict) or not phase1:
-            return False
-        if phase1.get("status") != "ready":
+        has_phase1 = isinstance(phase1, dict) and bool(phase1)
+        if has_phase1 and phase1.get("status") != "ready":
             return not await self._ensure_phase1_ready(predecessor_uri)
 
-        task_id = self._archive_owner_task_id(meta)
-        if not task_id:
-            return False
+        task_id = self._archive_owner_task_id(meta) if has_phase1 else ""
 
         from openviking.service.task.tracker import get_task_tracker
 
-        tracker = get_task_tracker()
-        if await tracker.has_work(str(task_id)):
+        tracker = get_task_tracker() if task_id else None
+        if task_id:
+            assert tracker is not None
+            if await tracker.has_work(str(task_id)):
+                return False
+        elif await self._has_queued_archive_work(predecessor_uri):
             return False
 
         # A ready archive can still be between Task creation and QueueFS
@@ -3448,7 +3464,13 @@ class Session:
             return False
 
         try:
-            if await tracker.has_work(str(task_id)):
+            if await self._archives.terminal_state(predecessor_uri) != "pending":
+                return True
+            if task_id:
+                assert tracker is not None
+                if await tracker.has_work(str(task_id)):
+                    return False
+            elif await self._has_queued_archive_work(predecessor_uri):
                 return False
 
             error = "Session commit queue work is missing"
@@ -3457,12 +3479,13 @@ class Session:
                 stage="queue_missing",
                 error=error,
             )
-            await tracker.fail(
-                str(task_id),
-                error,
-                account_id=self.ctx.account_id,
-                user_id=self.ctx.user.user_id,
-            )
+            if task_id and tracker is not None:
+                await tracker.fail(
+                    str(task_id),
+                    error,
+                    account_id=self.ctx.account_id,
+                    user_id=self.ctx.user.user_id,
+                )
             logger.info(
                 "orphaned session archive skipped uri=%s",
                 safe_uri_for_log(predecessor_uri),
