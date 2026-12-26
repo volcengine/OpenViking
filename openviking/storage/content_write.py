@@ -2264,10 +2264,8 @@ class ContentWriteCoordinator:
                 defer_vector_hydration=True,
             )
 
-<<<<<<< HEAD
             if is_new_file:
                 await ensure_resource_parent_directories(self._viking_fs, uri, ctx=ctx)
-=======
             short = (
                 short
                 and prepared.canonical_detail
@@ -2278,7 +2276,6 @@ class ContentWriteCoordinator:
                 short = not await self._vikingdb.get_strict(
                     [vector_record_id(ctx.account_id, uri, 2)], ctx=ctx
                 )
->>>>>>> d549b103e (perf(storage): shorten content write lock during indexing)
             await self._commit_content(
                 [uri],
                 lease,

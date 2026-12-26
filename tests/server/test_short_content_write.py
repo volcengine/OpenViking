@@ -59,7 +59,7 @@ async def test_model_wait_does_not_lock_next_write(
     if first_wait:
         assert result["vector_status"] == "skipped"
     else:
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         task = await asyncio.wait_for(
             get_task_tracker().wait(result["task_id"], account_id="default", user_id="default"), 10
@@ -228,7 +228,7 @@ async def test_tag_update_during_vector_commit(enabled, client, service, monkeyp
 
 @pytest.mark.parametrize("short_enabled", [False, True])
 async def test_hot_document_burst(enabled, client, service, monkeypatch, short_enabled):
-    from openviking.service.task_tracker import get_task_tracker
+    from openviking.service.task.tracker import get_task_tracker
 
     monkeypatch.setattr(
         get_openviking_config().semantic, "short_lock_content_replace", short_enabled

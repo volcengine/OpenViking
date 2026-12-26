@@ -14,7 +14,7 @@ from openviking.metrics.datasources.resource import ResourceIngestionEventDataSo
 from openviking.parse.parsers.media.utils import get_media_type
 from openviking.parse.parsers.upload_utils import is_text_file
 from openviking.prompts import get_manager
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.index_action import IndexAction
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
