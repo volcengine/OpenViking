@@ -235,6 +235,7 @@
 | key        | 层级的唯一标识，用于切换与受控状态             | `string`                        | 必填   |
 | label      | 层级切换页签显示的内容，例如「L0 摘要」        | `ReactNode`                     | 必填   |
 | source     | 该层级的正文来源，与文件页签的 `source` 相同   | `FilePreviewSource`             | 必填   |
+| body       | 自定义层级正文，路径仍取自 source              | `ReactNode`                     | -      |
 | emptyLabel | 覆盖正文为空时的默认提示。                     | `string`                        | -      |
 | resources  | 该层级的伴随资源，省略时使用页签的 `resources` | `readonly FileViewerResource[]` | -      |
 

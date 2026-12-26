@@ -375,6 +375,8 @@ export interface FilePreviewDirectoryTab extends FilePreviewTabBase {
  * 目录的一级摘要。One summary level of a directory.
  */
 export interface FilePreviewDirectoryLevel {
+  /** Custom level body. The source still supplies the breadcrumb path. */
+  body?: ReactNode;
   /** Overrides the empty body label for this directory level. */
   emptyLabel?: string;
   /**

@@ -117,15 +117,18 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
 
   // Inline Markdown summaries have both modes before the new viewer reports them.
   // Keep their toolbar mounted when directory levels swap viewers.
-  const availableViewModes =
-    viewModes ??
-    (directory.source?.fileType === 'markdown' && directory.source.content
-      ? ['preview', 'source']
-      : undefined);
+  const hasCustomBody = directory.activeLevel?.body != null;
+  const availableViewModes = hasCustomBody
+    ? undefined
+    : (viewModes ??
+      (directory.source?.fileType === 'markdown' && directory.source.content
+        ? ['preview', 'source']
+        : undefined));
   // 只有该格式同时声明了预览与源码才可切换：图片、音视频、PDF 没有源码视图。
   // Switchable only when the adapter declares both; images, media and PDFs have
   // no source view.
   const canSwitchView =
+    !hasCustomBody &&
     Boolean(fileTab || directoryTab) &&
     !(fileTab && mediaKind(fileTab.source)) &&
     Boolean(
@@ -158,7 +161,9 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
   const currentPath = directory.source?.path ?? fileTab?.source.path;
   // 目录的正文取当前那一级：复制正文要复制用户正在看的那一份。
   // A directory's body is its active level: copy-content copies what is on screen.
-  const currentSource = directory.source ?? fileTab?.source;
+  const currentSource = hasCustomBody
+    ? undefined
+    : (directory.source ?? fileTab?.source);
 
   const actionContext = useFilePreviewActionsContext({
     activeTab,

@@ -1,3 +1,4 @@
+import { listingRow } from '../../shared/directory-tree/rows.js';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { FileBrowserActions } from './file-browser-state-types.js';
 import { dashboardKey } from './dashboard-model.js';
@@ -15,7 +16,7 @@ export function useFileBrowserResourceActions({
     dashboards,
     current,
   },
-  tree: { rows, open: openTree, cancelReveal, reveal, toggleExpand },
+  tree: { dirs, rows, open: openTree, cancelReveal, reveal, toggleExpand },
   treeActions,
   requestUri,
   openResource,
@@ -34,8 +35,10 @@ export function useFileBrowserResourceActions({
   const notifySelect = useStableCallback(
     (row: Parameters<FileBrowserActions['select']>[0]) => onSelect?.(row),
   );
-  const findCurrentRow = useStableCallback((id: string) =>
-    rows.find((row) => row.id === id),
+  const findCurrentRow = useStableCallback((id: string, listingUri?: string) =>
+    listingUri
+      ? listingRow(dirs[listingUri], id)
+      : rows.find((row) => row.id === id),
   );
   const openConfirmedDashboard = useStableCallback((uri: string) => {
     if (dashboards.has(uri) || current?.uri === uri) {
@@ -119,7 +122,7 @@ export function useFileBrowserResourceActions({
   );
   return useMemo<FileBrowserActions>(
     () => ({
-      select: async (row) => {
+      select: async (row, listingUri) => {
         if (row.disabled || row.selectable === false) {
           return;
         }
@@ -132,7 +135,9 @@ export function useFileBrowserResourceActions({
         }
 
         const target =
-          leave === true ? row : (await leave) && findCurrentRow(row.id);
+          leave === true
+            ? row
+            : (await leave) && findCurrentRow(row.id, listingUri);
         if (
           !mounted.current ||
           sequence !== navigationSequence.current ||
