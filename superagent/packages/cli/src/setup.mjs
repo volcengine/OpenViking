@@ -335,9 +335,9 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     // its role (newListenLevel); `listenWas` is what an existing one had.
     listen: listen ?? newListenLevel(ROLE_PRESETS[0]),
     listenWas: listen,
-    // agents[].listenJudge as the manifest holds it, and a key for it this run
+    // The saved API or runtime judge and a key, if any, this run
     // saves to secrets.env with the instance ({ name, value }).
-    judge: current?.listenJudge ?? null,
+    judge: savedJudge(current),
     judgeKey: null,
     larkApp: null,
     // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs).
@@ -751,7 +751,12 @@ const JUDGE_CHOICES = () => [
     hint: t('任意普通小模型，让它回答要不要处理；默认用火山方舟，也能换成任何兼容 OpenAI chat 接口的服务',
       'an ordinary small model, answering wake or not; Volcengine Ark to start with, or any chat completions endpoint and model') },
 ];
-const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('没配', 'none'));
+const savedJudge = agent => agent?.listenJudgeRuntime ?? agent?.listenJudge ?? null;
+function judgeShown(judge) {
+  if (!judge) return t('没配', 'none');
+  if (judge.source === 'router') return t('跟随 Router', 'Follow Router');
+  return `${judge.source ?? judge.api} · ${judge.model}`;
+}
 
 // Whether listen.json, with `listen` as its "*", would still be valid without
 // a judge: an error message, or null.
@@ -2304,8 +2309,12 @@ async function setupFlow({
     Object.assign(agent, state.switches);
     // The default listen level is saved in listen.json instead.
     delete agent.groupAddressedOnly;
-    if (state.judge) agent.listenJudge = state.judge;
-    else delete agent.listenJudge;
+    // Keep a console-selected runtime across unrelated setup edits. Replacing
+    // or removing it must never leave two active sources in the manifest.
+    delete agent.listenJudge;
+    delete agent.listenJudgeRuntime;
+    if (state.judge?.source) agent.listenJudgeRuntime = state.judge;
+    else if (state.judge) agent.listenJudge = state.judge;
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
     // keeps what the instance has, set here or by hand. Without the field the
@@ -2560,7 +2569,7 @@ async function setupFlow({
   if (state.listen !== state.listenWas || current?.groupAddressedOnly !== undefined) {
     try {
       updateListenFile(listenPath(state.dataDir), (value) => { value['*'] = state.listen; },
-        { judge: Boolean(current?.listenJudge || state.judge) });
+        { judge: Boolean(savedJudge(current) || state.judge) });
     } catch (error) {
       throw new Error(`${error.message}: ${listenPath(state.dataDir)}`);
     }
@@ -2802,8 +2811,8 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     const arrow = `${listenLabel(state.listenWas)} → ${listenLabel(state.listen)}`;
     changes.push(`${LISTEN_SETTING().label}${t('：', ': ')}${arrow}`);
   }
-  if (JSON.stringify(before.listenJudge ?? null) !== JSON.stringify(after.listenJudge ?? null)) {
-    changes.push(`${JUDGE_SETTING().label}${t('：', ': ')}${judgeShown(before.listenJudge)} → ${judgeShown(after.listenJudge)}`);
+  if (JSON.stringify(savedJudge(before)) !== JSON.stringify(savedJudge(after))) {
+    changes.push(`${JUDGE_SETTING().label}${t('：', ': ')}${judgeShown(savedJudge(before))} → ${judgeShown(savedJudge(after))}`);
   }
   if (state?.judgeKey) changes.push(t(`把 ${state.judgeKey.name} 写入 secrets.env`, `Save ${state.judgeKey.name} to secrets.env`));
   for (const { key, label } of SWITCHES()) {

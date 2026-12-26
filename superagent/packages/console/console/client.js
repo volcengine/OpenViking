@@ -404,6 +404,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
+        governance: () => get(`${base}/governance`),
+        saveGovernance: (change) => get(`${base}/governance`, undefined, change),
         workerProfiles: () => get(`${base}/worker-profiles`),
         updateWorkerProfiles: (change) => get(`${base}/worker-profiles`, undefined, change),
         routerControls: () => get(`${base}/router`),

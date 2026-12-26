@@ -61,6 +61,7 @@ const OUTPUT_CONTRACT = `Reply with a single JSON object and nothing else:
 {"verdict": "notify" | "ignore", "reason": "one short sentence, at most 200 characters"}
 "notify" means YES (wake the agent), "ignore" means NO.`;
 
+export const JUDGE_INSTRUCTIONS = [JUDGE_RULES, SECURITY].join('\n\n');
 const CHAT_SYSTEM = `${JUDGE_RULES}\n\n${SECURITY}\n\n${OUTPUT_CONTRACT}`;
 
 // The judgement APIs (systemone, decisions) answer several yes/no questions
@@ -243,7 +244,7 @@ export function createJudge(config, { fetch = globalThis.fetch, timeoutMs = 10_0
       let raw;
       try {
         response = await fetch(url, {
-          method: 'POST',
+          method: 'POST', redirect: 'error',
           headers: {
             authorization: `Bearer ${config.apiKey}`,
             'content-type': 'application/json',
@@ -263,7 +264,8 @@ export function createJudge(config, { fetch = globalThis.fetch, timeoutMs = 10_0
       try { answer = JSON.parse(raw); } catch { throw new Error('malformed answer'); }
       return adapter.parse(answer);
     } catch (error) {
-      throw new Error(`${label}: ${error.message}`);
+      const message = String(error.message);
+      throw new Error(label + ': ' + (config.apiKey ? message.replaceAll(config.apiKey, '[redacted]') : message));
     } finally {
       clearTimeout(timer);
     }

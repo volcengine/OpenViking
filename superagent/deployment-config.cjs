@@ -156,6 +156,7 @@ const AGENT_FIELDS = Object.freeze([
   'emailAccounts',
   'privacyConsent',
   'listenJudge',
+  'listenJudgeRuntime',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
@@ -559,7 +560,10 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
-  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
+  const localJudge = value.listenJudgeRuntime;
+  if (value.listenJudge != null && localJudge != null) throw new Error('Ambiguous listen judge source');
+  const listenJudge = localJudge != null ? parseRuntimeJudge(localJudge)
+    : manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -639,6 +643,19 @@ function listenJudgeUrlProblem(value, api) {
   try { url = new URL(value); } catch {}
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
   return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
+// A runtime decision needs no endpoint or secret. Keep the existing API schema separate.
+function parseRuntimeJudge(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_judge');
+  const keys = Object.keys(value);
+  if (value.source === 'router' && keys.length === 1) return Object.freeze({ source: 'router' });
+  if (!['codex', 'copilot', 'pi'].includes(value.source) || keys.some(k => !['source', 'model', 'effort'].includes(k))
+      || typeof value.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,255}$/.test(value.model)
+      || (value.effort != null && (typeof value.effort !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value.effort)))) {
+    throw new Error('invalid_judge');
+  }
+  return Object.freeze({ source: value.source, model: value.model, ...(value.effort ? { effort: value.effort } : {}) });
 }
 
 // With each api's defaults applied, which is what the daemon receives.
@@ -980,6 +997,7 @@ module.exports = {
   BUILTIN_CONNECTORS,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
+  parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
   PRIVACY_CAPABILITIES,
   PRIVACY_CONSENT_VERSION,

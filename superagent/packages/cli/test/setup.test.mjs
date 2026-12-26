@@ -1115,6 +1115,21 @@ test('a chat judge starts on Ark; another address and key variable can be named,
   assert.doesNotMatch(h.written(), /写入 secrets\.env\n/);
 });
 
+test('setup keeps a console runtime judge when enabling smart and clears it when switching to an API', async (t) => {
+  const keep = harness(t, ['2', '10', '4', '2', '7', '11']);
+  const before = existing(keep, { listenJudgeRuntime: { source: 'router' } });
+  assert.equal(await setupCommand(keep.options), 0);
+  assert.deepEqual(keep.manifest().agents, [before]);
+  assert.match(keep.written(), /判断用的小模型：跟随 Router/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'smart' });
+
+  const swap = harness(t, ['2', '10', '5', '2', '', '', '', 'example-key', '7', '11']);
+  const { listenJudgeRuntime, ...rest } = existing(swap, { listenJudgeRuntime: { source: 'codex', model: 'example-v1' } });
+  assert.equal(await setupCommand(swap.options), 0);
+  assert.deepEqual(swap.manifest().agents, [{ ...rest, listenJudge: { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' } }]);
+  assert.match(swap.written(), /codex · example-v1 → systemone/);
+});
+
 test('removing the judge moves a smart default back, and is refused while listen.json still uses smart elsewhere', async (t) => {
   const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', threshold: 0.7 };
   //                    change  other  judge  none  done  save

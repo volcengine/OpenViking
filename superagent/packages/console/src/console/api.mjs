@@ -26,7 +26,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter, stopTask } from './router.mjs';
+import { callGovernance, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
@@ -164,6 +164,7 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
+const GOVERNANCE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/governance$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
@@ -274,6 +275,15 @@ export function createConsoleApi({
         }
       }
       throw new ApiError(404, 'not_found');
+    }
+    const governanceId = GOVERNANCE.exec(url.pathname)?.[1];
+    if (governanceId) {
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      const agent = found(listInstances(env).find(item => item.id === governanceId), 'instance_not_found');
+      if (method === 'GET') return callGovernance(agent, fetchImpl);
+      if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callGovernance(agent, fetchImpl, body);
     }
     const profileId = PROFILES.exec(url.pathname)?.[1];
     if (profileId) {

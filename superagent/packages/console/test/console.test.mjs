@@ -15,7 +15,9 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
-import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
+import { Governance } from '../../daemon/src/governance.mjs';
+import { ListenFile } from '../../daemon/src/listen-config.mjs';
+import { createConsoleRouter, CONSOLE_GOVERNANCE_PATH, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
 import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
 const NOW = Date.now();
@@ -1381,6 +1383,55 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
     assert.match(localPreview.text, /AI counterpart/);
     assert.deepEqual(reads, []);
   }, { fetchImpl });
+});
+
+test('authenticated console saves a persona in the live daemon and rejects stale revisions', async () => {
+  const apiKey = 'console-test-key';
+  const route = '/api/instances/alpha/governance';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { info() {}, warn() {}, error() {} };
+    const config = { dataDir, manifestPath: manifest, host: '127.0.0.1', port: 0, instanceId: 'alpha',
+      agentName: 'Alpha', soulUri: OV_SOUL_URI, soulText: 'Old', workerSlots: 3, workerReservedSlots: 1 };
+    const listenFile = new ListenFile({ file: path.join(dataDir, 'listen.json') });
+    const governance = new Governance({
+      config, listenFile, logger, actions: { routerToolBudget: { limit: 6 } },
+      async reloadSoulWhenIdle() { governance.load(config); },
+    });
+    const daemon = await startHttpApi({
+      config, logger, store: {},
+      consoleRouter: createConsoleRouter({ config, logger, governance, ready: () => true }),
+    });
+    try {
+      const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      const { port } = daemon.address();
+      deployment.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(deployment));
+      governance.start();
+      assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_GOVERNANCE_PATH}`)).status, 403);
+      assert.equal((await get(route)).status, 401);
+      const headers = { authorization: `Bearer ${apiKey}` };
+      const { body: initial } = await get(route, headers);
+      assert.equal(initial.status, 'unconfigured');
+      const change = { ...initial, expected: initial.revision, role: 'Review changes', mode: 'form',
+        internalAccess: 'delegate', whitelist: ['oc_team'] };
+      assert.equal((await post(route, change)).status, 200);
+      await governance.pending;
+      const { body: saved } = await get(route, headers);
+      assert.equal(saved.status, 'applied');
+      assert.equal(saved.soulMarkdown, config.soulText);
+      assert.match(config.soulText, /Review changes/);
+      assert.equal(saved.effective.internalAccess, 'delegate');
+      assert.deepEqual(saved.whitelist, ['oc_team']);
+      assert.equal((await post(route, change)).status, 409);
+    } finally {
+      governance.stop();
+      await new Promise(resolve => daemon.close(resolve));
+    }
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get(route)).status, 403);
+    assert.equal((await post(route)).status, 403);
+  });
 });
 
 test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {
