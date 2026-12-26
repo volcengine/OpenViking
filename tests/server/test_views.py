@@ -168,7 +168,12 @@ async def test_read_and_write_use_only_visible_paths(mixed):
     body = {"uri": DOCS + FILE, "content": "updated", "wait": True}
     assert (await api("POST", "/content/write", json=body))["uri"] == DOCS + FILE
     await api("POST", "/content/write", json=dict(body, uri=work + FILE), status=403)
-    # Deleting needs the original path.
+    # Deleting needs the original path, so no listing offers more than writing.
+    await create([{"From": HOME, "To": DOCS}, SUBSCRIBED], ["work"])
+    for path, access in ((DOCS, "write"), (DOCS + FILE, "write"), (work + FILE, "read")):
+        assert (await api("GET", "/fs/stat", params={"uri": path}))["access"] == access
+    rows = await api("GET", "/fs/ls", params={"uri": DOCS})
+    assert [row["access"] for row in rows] == ["write"]
     for path in (DOCS, DOCS + FILE, work + FILE):
         await api("DELETE", "/fs", params={"uri": path}, status=403)
     assert await read(api, HOME + FILE, view=False) == "updated"
@@ -204,6 +209,65 @@ async def test_a_subscriber_never_reads_the_private_values_of_a_source(users, se
         assert await raw("viking://user/work" + path, "work", **page) == "SECRET_1\n"
     # The notice below a skill lists values that the text does not use.
     assert "SECRET_2" in await raw("viking://user/work" + files[0], "work")
+
+
+async def test_a_moved_summary_is_written_like_one_without_a_view(users, service):
+    api, create = users
+    plain, source, moved = (f"viking://resources/{name}" for name in ("plain", "源", "c d"))
+    for top in (plain, source):
+        await write(api, top + "/sub" + FILE, "one")
+    await service.resources.wait_processed()
+    await create([{"From": source, "To": moved, "Access": "rw"}])
+
+    async def save(top, name, content, mode="replace"):
+        """Write as the reader of this directory. Return the status and what is stored."""
+        content = content.replace("TOP", top.replace(" ", "%20"))
+        body = {"uri": top + name, "content": content, "mode": mode, "wait": True}
+        headers = {"X-API-Key": api.keys["assistant"], **(SELECT if top == moved else {})}
+        reply = await api.client.post(BASE + "/content/write", json=body, headers=headers)
+        stored = source if top == moved else top
+        text = await read(api, stored + name, view=False)
+        return reply.status_code, text.replace(stored, "TOP")
+
+    for name in ("/sub/.overview.md", "/sub/.abstract.md"):
+        first, statuses = {}, []
+        for top in (plain, moved):
+            first[top] = await read(api, top + name, view=top == moved)
+        assert "源" not in first[moved]
+        for mode, change in (
+            ("replace", lambda head, text: text),
+            ("replace", lambda head, text: head + "[a](TOP/sub/a.md)"),
+            ("append", lambda head, text: head + "More TOP/sub"),
+            ("append", lambda head, text: "  Only a body TOP/sub"),
+            ("replace", lambda head, text: head + "---\nRule\n---\nTOP"),
+            ("replace", lambda head, text: "---\nnot closed"),
+            ("replace", lambda head, text: text.replace("/sub/\n", "/other/\n", 1)),
+            ("replace", lambda head, text: text.replace("entries: 1", "entries: 2")),
+            # Someone else wrote after this text was read.
+            ("replace", lambda head, text: None),
+            ("replace", lambda head, text: "TOP/sub"),
+        ):
+            results = []
+            for top in (plain, moved):
+                text = await read(api, top + name, view=top == moved)
+                content = change(text.split("\n---\n\n", 1)[0] + "\n---\n\n", text)
+                results.append(await save(top, name, content or first[top], mode))
+            assert results[0] == results[1]
+            statuses.append(results[0][0])
+        # Only the first edit of an abstract changes its metadata.
+        stale = 400 if "abstract" in name else 200
+        assert statuses == [200, 200, 200, 200, 200, 400, 400, 400, stale, 200]
+    # A format error quotes the text of the request, not the source.
+    for line in ("TOP/sub/another/folder/: x: y", "[TOP/sub/"):
+        text = f"---\ndirectory: {line}\n---\n\nhi".replace("TOP", moved)
+        body = {"uri": moved + "/sub/.overview.md", "content": text}
+        error = await api("POST", "/content/write", json=body, status=400)
+        assert "YAML" in error["message"] and "源" not in json.dumps(error, ensure_ascii=False)
+    # An ordinary file keeps every character.
+    text = f"{moved}/sub viking://resources/c%20d/sub"
+    body = {"uri": moved + "/sub" + FILE, "content": text, "wait": True}
+    await api("POST", "/content/write", json=body)
+    assert await read(api, source + "/sub" + FILE, view=False) == text
 
 
 async def test_every_interface_declares_its_directories(users):

@@ -119,7 +119,7 @@ def project(entry, mount: Mount, *, display_root=None):
     if not mount.native and result.get("access") in {"read", "write", "manage"}:
         if mount.grant or mount.access == "ro":
             result["access"] = "read"
-        elif mount.access == "rw" and result["access"] == "manage":
+        elif result["access"] == "manage":
             result["access"] = "write"
     if entry.get("uri"):
         result["uri"] = mount.project(entry["uri"], display_root=display_root)
@@ -211,6 +211,21 @@ async def write(service, native, ctx, *, uri, **options):
     bound = await ctx.view.bind(uri, ctx, write=True)
     if options["acl"] is not None:
         ctx.native_for(uri)
+    if is_abstract_overview_uri(bound.uri) and not bound.mount.in_place:
+        from openviking.storage.content_write import ContentWriteCoordinator
+
+        source, target, content = bound.mount.source, bound.mount.target, options["content"]
+        # Report a format error before the text names the source.
+        ContentWriteCoordinator._prepare_abstract_overview_content(
+            uri=uri, current_raw=content, requested_raw=content, mode="replace"
+        )
+        content = rewrite_viking_uri_references(content, target, source)
+        # Links are encoded, but stored metadata is not. The write compares it under its lock.
+        options["content"] = re.sub(
+            r"(?ms)\A---\r?\n.*?^---\r?$",
+            lambda head: re.sub(r"viking://[^\s'\"]+", lambda uri: unquote(uri[0]), head[0]),
+            content,
+        )
     result = await native(uri=bound.uri, ctx=bound.ctx, **options)
     return result if bound.mount.native else project(result, bound.mount)
 
