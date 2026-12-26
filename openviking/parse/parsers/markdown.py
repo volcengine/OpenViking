@@ -63,7 +63,8 @@ _MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
 # Inline `(dest[ "title"])` (group 1) with fallback for untitled paths with spaces (group 2).
 _MD_TARGET_RE = re.compile(
     r"\([ \t]*(<[^<>\r\n]*>|(?:[^\s()\\]|\\.|\([^\s()\\]*\))+)"
-    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'))?[ \t]*\)"""
+    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^()\\\r\n])*\)))?"""
+    r"[ \t]*\)"
     r"|\(([^)\r\n]+)\)"
 )
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
