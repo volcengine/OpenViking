@@ -1250,6 +1250,7 @@ class FSService:
         limit: int = -1,
         *,
         with_meta: bool = False,
+        restore: bool = True,
     ) -> str | ReadResult:
         """Read content with opt-in stored metadata and optional Privacy restoration."""
         uri = await self._resolve_uri(uri, ctx)
@@ -1257,7 +1258,8 @@ class FSService:
         resolved_uri, content, meta = await self._read_content(uri, ctx, with_meta=with_meta)
         scope = PrivacySanitizer.scope_from_uri(resolved_uri, ctx)
         if (
-            self._privacy_config_service is not None
+            restore
+            and self._privacy_config_service is not None
             and ctx.data_access is None
             and scope is not None
             and (await self._privacy_config_service.get_settings(ctx)).restore

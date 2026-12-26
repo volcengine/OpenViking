@@ -173,6 +173,38 @@ async def test_read_and_write_use_only_visible_paths(mixed):
     assert await read(api, HOME + FILE, view=False) == "updated"
 
 
+async def test_a_subscriber_never_reads_the_private_values_of_a_source(users, service):
+    api, create = users
+    ctx = RequestContext(user=UserIdentifier("team", "work"), role=Role.USER)
+    values = {"password": "SECRET_1", "unused": "SECRET_2"}
+    for category, target in (("credential", "db"), ("skill", "tool")):
+        await service.privacy_configs.upsert(ctx, category, target, values)
+    text = "---\nname: tool\ndescription: d\n---\nTop\n"
+    text += "{{ov_privacy:work:viking://~/privacy/credential/db#/values/password}}\nEnd\n"
+    mounts, files = [], ("/skills/tool/SKILL.md", "/skills/tool/more.md")
+    files += ("/sessions/s1/tool-results/t1/output.txt",)
+    for path in files:
+        await service.viking_fs.write_file("viking://user/work" + path, text, ctx=ctx)
+    for name in ("skills", "sessions"):
+        mounts.append({"From": "viking://user/work/" + name, "To": f"{SHARED}/{name}"})
+
+    async def raw(uri, user="assistant", **options):
+        params = {"uri": uri, "raw": True, **options}
+        return await api("GET", "/content/read", user, params=params)
+
+    await create(mounts, ["work"])
+    await create([OWN], user="work")
+    for path in files:
+        for options in ({}, {"with_meta": True}):
+            assert await raw(SHARED + path, **options) == text
+            assert "SECRET_1" in await raw("viking://user/work" + path, "work", **options)
+        page = {"offset": 5, "limit": 1}
+        assert await raw(SHARED + path, **page) == text.splitlines(keepends=True)[5]
+        assert await raw("viking://user/work" + path, "work", **page) == "SECRET_1\n"
+    # The notice below a skill lists values that the text does not use.
+    assert "SECRET_2" in await raw("viking://user/work" + files[0], "work")
+
+
 async def test_every_interface_declares_its_directories(users):
     from openviking.server.mcp_endpoint import _mcp_ctx, mcp
     from openviking.service.view.interfaces import INTERFACES, endpoint_name
