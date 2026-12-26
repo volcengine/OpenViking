@@ -25,6 +25,29 @@ from openviking_cli.exceptions import (
 from openviking_cli.session.user_id import UserIdentifier
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["replace", "append", "create"])
+@pytest.mark.parametrize(
+    ("relative", "normalized_relative"),
+    [("a b.md", "a_b.md"), ("nested folder/note.md", "nested_folder/note.md")],
+)
+async def test_write_rejects_redirecting_a_whitespace_target(
+    service, mode, relative, normalized_relative
+):
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    base = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
+    requested = f"{base}/{relative}"
+    normalized = f"{base}/{normalized_relative}"
+    await service.viking_fs.write_file(requested, "Original preference", ctx=ctx)
+    await service.viking_fs.write_file(normalized, "Separate preference", ctx=ctx)
+
+    with pytest.raises(InvalidArgumentError, match="would change the write target"):
+        await service.fs.write(requested, "Updated preference", ctx, mode=mode)
+
+    assert await service.viking_fs.read_file(requested, ctx=ctx) == "Original preference"
+    assert await service.viking_fs.read_file(normalized, ctx=ctx) == "Separate preference"
+
+
 async def test_global_write_indexes_shared_file_with_conflict_tags(service):
     ctx = RequestContext(user=service.user, role=Role.GLOBAL)
     parent = "viking://resources/team/deployment"

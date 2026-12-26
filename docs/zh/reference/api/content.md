@@ -200,7 +200,7 @@ Content-Disposition: attachment; filename*=UTF-8''logo.png
 
 **契约规则**：
 - **CAS（`expected_timestamp_version`）**：版本不一致或文件缺失会在落盘正文、快照或任务前返回 `409 CONFLICT`，`details` 含 `{"conflict_type": "timestamp_version_mismatch", "expected_timestamp_version": ..., "actual_timestamp_version": ...}`（缺失或不可用时为 `null`）。拒绝字符串、布尔、浮点与负数；目录目标在 CAS 前返回 `400 INVALID_ARGUMENT`。
-- **目标与扩展名**：自动创建缺失父目录。新建文件仅允许文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`）。已安装 Skill（含 `resources/` 与 `memories/`）须通过[Skills API](skills.md)修改。已存在的 `.abstract.md`/`.overview.md` 可修改正文（仅提交正文保留 OKF 元数据，提交完整 OKF 须与存量一致；仅重建目录 L0/L1 向量），不能通过公共 API 新建。
+- **目标与扩展名**：自动创建缺失父目录。新建文件仅允许文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`）。已安装 Skill（含 `resources/` 与 `memories/`）须通过[Skills API](skills.md)修改。已存在的 `.abstract.md`/`.overview.md` 可修改正文（仅提交正文保留 OKF 元数据，提交完整 OKF 须与存量一致；仅重建目录 L0/L1 向量），不能通过公共 API 新建。如果 URI 中的空白会被归一化为另一个写入目标（例如 `a b.md` 变为 `a_b.md`），会在修改任何内容前返回 `INVALID_ARGUMENT`；请先重命名文件或明确指定目标。MCP `edit` 也遵循这一规则。
 - **任务与延迟处理**：仅 `wait=false` 且 `defer_processing=false` 时创建持久任务并返回 `task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询）。`defer_processing=true` 禁止组合生效的 `tags`/`acl` 更新或 `resolve_conflicts=true`。只保存文件的命名空间（`viking://system/`）返回 `"skipped"` 且不支持 `reindex()`。正文提交后若索引失败，已写入正文仍可读。
 
 **请求示例**

@@ -1645,6 +1645,7 @@ async def write(
       Markdown file in replace mode (including its create alias); defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
+    - A URI whose whitespace would change the storage target is rejected; rename the file or choose the intended target explicitly.
     - expected_timestamp_version: require a nonnegative integer version from HTTP
       read(with_meta=true), ov read --with-meta, or an SDK versioned read.
       Checked under the write lock; a mismatch fails without writing. Omit or use
