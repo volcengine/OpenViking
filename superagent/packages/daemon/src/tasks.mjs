@@ -1207,12 +1207,14 @@ export class TaskManager {
     this.db.prepare('UPDATE tasks SET status = ?, updated_at_ms = ?, ended_at_ms = ? WHERE id = ?')
       .run(status, this.now(), ENDED.has(status) ? this.now() : null, taskId);
     if (ENDED.has(status)) this.endRound(this.get(taskId), status);
+    else if (status === 'waiting') this.onReceiptEnd?.();
   }
 
   endRound(task, outcome) {
     if (!task) return;
     this.db.prepare('UPDATE task_rounds SET ended_at_ms = ?, outcome = ? WHERE task_id = ? AND round = ?')
       .run(this.now(), outcome, task.id, task.round ?? 1);
+    this.onReceiptEnd?.();
   }
 
   touch(taskId) {

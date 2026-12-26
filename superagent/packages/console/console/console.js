@@ -1,3 +1,4 @@
+import { receiptPanel } from './lark-receipts.js';
 import { toolCallLabel } from './tool-operation.js';
 import { createTraceDebug, isTurnActivity } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
@@ -2792,6 +2793,7 @@ async function renderChannel(seq, source) {
       h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, t("会话读取失败：{0}", errorText(chats.reason))) : null,
     profile,
+    isLark ? receiptPanel(api()) : null,
     h('section', { class: 'panel panel-gap' },
       h('div', { class: 'panel-toolbar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
       list, foot));

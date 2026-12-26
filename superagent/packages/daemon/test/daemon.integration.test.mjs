@@ -273,6 +273,43 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
+  it('applies Lark receipt switches to the next accepted message without a restart', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
+    try {
+      const calls = [];
+      const connectors = env.daemon.actions.connectors;
+      const invoke = connectors.invoke.bind(connectors);
+      connectors.invoke = (connector, action, input) => {
+        if (action === 'message.react' || action === 'message.reaction.delete') {
+          calls.push([action, input.message_id]);
+          return { reaction_id: 'rx-' + input.message_id };
+        }
+        return invoke(connector, action, input);
+      };
+      const configure = group => fs.writeFileSync(path.join(env.config.dataDir, 'lark-receipts.json'),
+        JSON.stringify({ enabled: true, p2p: true, group, autoRemove: true, textFallback: true }));
+      configure(false);
+      env.receive(textMessage({ messageId: 'om-private', text: '请计算 37 × 46' }));
+      await env.waitForCodexInput(/om-private/);
+      await env.waitFor(() => calls.length === 2);
+      const groupMessage = messageId => textMessage({ messageId, chatId: 'oc-group', chatType: 'group',
+        text: '@_user_1 请计算 37 × 46', mentions: [toBot] });
+      env.receive(groupMessage('om-disabled'));
+      await env.waitForCodexInput(/om-disabled/);
+      configure(true);
+      env.receive(groupMessage('om-enabled'));
+      await env.waitForCodexInput(/om-enabled/);
+      await env.waitFor(() => calls.length === 4);
+      assert.deepEqual(calls, [
+        ['message.react', 'om-private'], ['message.reaction.delete', 'om-private'],
+        ['message.react', 'om-enabled'], ['message.reaction.delete', 'om-enabled'],
+      ]);
+      assert.deepEqual(env.replies(), []);
+    } finally {
+      await env.stop();
+    }
+  });
+
   it('persists a raw event and steers the formatted line into the codex app-server', async () => {
     // The model decides on the input, so no reminder shows it again.
     const env = await startMockEnv({ codex: { behavior: 'silent' } });

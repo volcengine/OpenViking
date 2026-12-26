@@ -389,10 +389,12 @@ export class PersonalAgentDaemon {
       this.agentRuntime = new AgentRuntime(this.config, this.store, this.logger.child({ component: 'agent-runtime' }), {
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
+        onAcceptedInputs: items => this.actions.receipts.accept(items),
         onTurnFailed: (info) => {
           // Routing advanced the history cursor even if the CLI refused the prompt.
           this.harness?.contextPadding.reset();
           this.actions.resetLoopGuard();
+          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
           // A turn that held only interim updates leaves nobody waiting: no
@@ -405,6 +407,7 @@ export class PersonalAgentDaemon {
         },
         onTurnSucceeded: (info) => {
           this.actions.resetLoopGuard();
+          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: true });
           this.failurePolicy.onTurnSucceeded(info);
@@ -412,6 +415,7 @@ export class PersonalAgentDaemon {
         },
         onTurnAbandoned: (info) => {
           this.actions.resetLoopGuard();
+          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
         },
@@ -419,6 +423,7 @@ export class PersonalAgentDaemon {
         // and left undecided comes back once (on any instance).
         onTurnStopped: (info) => {
           this.actions.resetLoopGuard();
+          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
           this.decisionPolicy?.onTurnStopped(info);

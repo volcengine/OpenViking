@@ -2052,3 +2052,27 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
   });
 });
+
+test('Lark receipts are per instance, validated, authenticated and protected against stale writes', async () => {
+  const route = '/api/instances/alpha/channels/lark/receipts';
+  const apiKey = 'receipt-test-key';
+  const headers = { authorization: 'Bearer ' + apiKey };
+  await withConsole(async ({ get, post, dataDir }) => {
+    assert.equal((await get(route)).status, 401);
+    const expected = { enabled: false, p2p: true, group: true, autoRemove: true, textFallback: true };
+    assert.deepEqual((await get(route, headers)).body, { writable: true, settings: expected });
+    const settings = { ...expected, enabled: true, group: false };
+    for (const invalid of [{}, { ...settings, p2p: 'false' }, { ...settings, unexpected: true }]) {
+      assert.equal((await post(route, { settings: invalid, expected })).status, 400);
+    }
+    assert.equal((await post(route, { settings, expected })).status, 200);
+    assert.equal((await post(route, { settings: expected, expected })).status, 409);
+    assert.deepEqual((await get(route, headers)).body.settings, settings);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'lark-receipts.json'), 'utf8')), settings);
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    const { body } = await get(route);
+    assert.equal(body.writable, false);
+    assert.equal((await post(route, { settings: body.settings, expected: body.settings })).status, 403);
+  });
+});

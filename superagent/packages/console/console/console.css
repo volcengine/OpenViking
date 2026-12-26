@@ -7076,3 +7076,18 @@ html.kbd-nav .task-artifact-link:focus-visible {
   .th-drawer-shell { height: auto; min-height: 100%; }
   .th-drawer-body { flex: 1 0 auto; overflow-y: visible; }
 }
+
+/* Lark acknowledgements live on the channel page. */
+.lark-receipts { padding: 16px 20px; }
+.lark-receipts label { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.lark-receipts strong { font-weight: 600; font-size: var(--type-body); }
+.lark-receipts > label strong { font-size: 16px; }
+.lark-receipts small, .lark-receipts [role=status] { display: block; font-size: var(--type-label); color: var(--muted); line-height: 1.55; margin-top: 4px; }
+.lark-receipts [role=status] { margin-top: 12px; }
+.receipt-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(310px, 45%)), 1fr)); gap: 14px 36px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.lark-receipts input[role=switch] { appearance: none; flex: none; width: 36px; height: 21px; border-radius: 12px; background: var(--line-strong); margin: 0; padding: 3px; cursor: pointer; border: 0; }
+.lark-receipts input[role=switch]::before { display: block; content: ""; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.lark-receipts input[role=switch]:checked { background: var(--blue); }
+.lark-receipts input[role=switch]:checked::before { transform: translateX(15px); }
+.lark-receipts input[role=switch]:disabled { opacity: .42; cursor: default; }
+.lark-receipts input[role=switch]:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }

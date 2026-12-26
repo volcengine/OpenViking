@@ -709,3 +709,96 @@ test('a restart drops what the router had not taken up and keeps the request\'s 
   assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
   assert.equal(s.round(id).progress_sent, 1);
 });
+
+function receiptFixture(t, chatType, { send, content = 'please calculate 37 × 46' } = {}) {
+  const s = setup(t, {
+    eventFields: { chatType, external: false, senderId: 'ou_owner', content },
+    connectorSend: send ?? ((_, action) => action === 'message.react' ? { reaction_id: 'rx' } : { message_id: 'om_sent' }),
+  });
+  s.service.config.dataDir = s.service.config.workspace;
+  s.connectors.mentionTarget = () => 'me';
+  return s;
+}
+
+const receiptDefaults = { enabled: true, p2p: true, group: true, autoRemove: true, textFallback: true };
+function setReceipts(s, overrides) {
+  fs.writeFileSync(path.join(s.service.config.dataDir, 'lark-receipts.json'), JSON.stringify({ ...receiptDefaults, ...overrides }));
+}
+async function admitReceipt(s) {
+  s.service.receipts.accept([{ seq: s.accepted.seq }]);
+  await settle();
+}
+const actions = s => s.connectors.calls.map(call => call.action);
+for (const chatType of ['p2p', 'group']) {
+  test('Lark receipt: ' + chatType + ' uses the current switches, once, and clears on answer', async t => {
+    const s = receiptFixture(t, chatType);
+    for (const options of [{ enabled: false }, { [chatType]: false }]) {
+      setReceipts(s, options);
+      await admitReceipt(s);
+      assert.deepEqual(actions(s), []);
+    }
+    setReceipts(s, { [chatType === 'p2p' ? 'group' : 'p2p']: false });
+    await admitReceipt(s);
+    await admitReceipt(s);
+    assert.deepEqual(actions(s), ['message.react']);
+    assert.equal(s.connectors.calls[0].input.emoji_type, 'OnIt');
+    await s.call('reply_message', { message_id: s.accepted.messageId, decision_id: s.accepted.eventId, markdown: '1702', reply_in_thread: true });
+    await settle();
+    assert.deepEqual(actions(s), ['message.react', 'message.reply', 'message.reaction.delete']);
+  });
+  test('Lark receipt: ' + chatType + ' keep on completion and never send fallback on success', async t => {
+    const s = receiptFixture(t, chatType);
+    setReceipts(s, { autoRemove: false });
+    await admitReceipt(s);
+    s.service.receipts.finish([s.accepted.seq]);
+    await s.service.close();
+    assert.deepEqual(actions(s), ['message.react']);
+  });
+}
+test('Lark receipt: fallback only on rejection when enabled', async t => {
+  for (const [textFallback, reason, count] of [[true, 'rejected', 1], [false, 'rejected', 0], [true, 'timed out', 0],
+    [true, 'ECONNRESET', 0], [true, 'withdrawn (230011)', 0]]) {
+    const s = receiptFixture(t, 'p2p', { send: (_, action) => {
+      if (action === 'message.react') throw new Error(reason);
+      return { message_id: 'om_reply' };
+    } });
+    setReceipts(s, { textFallback });
+    await admitReceipt(s);
+    assert.equal(s.replies().length, count);
+  }
+});
+test('Lark receipt: no group acknowledgement for passive, private or quiet messages', async t => {
+  for (const [mention, content] of [['other', 'hello'], ['me', '私聊回复'], ['me', '无需确认']]) {
+    const s = receiptFixture(t, 'group', { content });
+    s.connectors.mentionTarget = () => mention;
+    setReceipts(s, {});
+    await admitReceipt(s);
+    assert.deepEqual(actions(s), []);
+  }
+});
+
+test('Lark receipt: default off and malformed settings do not block answering', async t => {
+  const s = receiptFixture(t, 'p2p');
+  await admitReceipt(s);
+  setReceipts(s, { enabled: 'false' });
+  await admitReceipt(s);
+  await s.call('reply_message', { message_id: s.accepted.messageId, decision_id: s.accepted.eventId, markdown: '1702', reply_in_thread: true });
+  assert.deepEqual(actions(s), ['message.reply']);
+});
+test('Lark receipt: late reaction and worker handoff both clean up once', async t => {
+  for (const late of [true, false]) {
+    let resolve;
+    const s = receiptFixture(t, 'p2p', { send: (_, action) => action === 'message.react' && late
+      ? new Promise(done => { resolve = done; }) : { reaction_id: 'rx' } });
+    setReceipts(s, {});
+    await admitReceipt(s);
+    const id = late ? null : await s.start();
+    s.service.receipts.finish([s.accepted.seq]);
+    await settle();
+    assert.deepEqual(actions(s), ['message.react']);
+    if (late) resolve({ reaction_id: 'rx' });
+    else s.tasks.stop(id);
+    await settle();
+    assert.deepEqual(actions(s), ['message.react', 'message.reaction.delete']);
+  }
+});

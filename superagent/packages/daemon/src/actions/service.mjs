@@ -12,6 +12,7 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
+import { LarkReceipts } from './lark-receipts.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
@@ -338,6 +339,7 @@ export class ActionService {
     // runtime exists; null under the legacy scheduler.
     this.inbox = null;
     this.tasks = null;
+    this.receipts = new LarkReceipts(this);
   }
 
   attachInbox(inbox) {
@@ -355,6 +357,7 @@ export class ActionService {
     modelFor = () => null, models = async () => null, taskChoice = null,
   } = {}) {
     this.tasks = tasks;
+    tasks.onReceiptEnd = () => queueMicrotask(() => this.receipts.sweep());
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
@@ -1205,6 +1208,7 @@ export class ActionService {
   // A removal a turn's end started is forgotten from temporaryReactions at once,
   // so it is waited for here: the Connectors stop right after.
   async close() {
+    await this.receipts.close();
     await this.clearTemporaryReactions('shutdown');
     await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
   }
@@ -1793,6 +1797,7 @@ export class ActionService {
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
+    if (final && caller.authority) this.receipts.finish([inboundSeq, ...(caller.covers ?? []).map(row => row.seq)]);
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.

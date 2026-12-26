@@ -12,6 +12,7 @@
 // instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
+import { readReceipts, saveReceipts, validReceipts } from '../../../daemon/src/lark-receipt-settings.mjs';
 import { createChannelFlows, FlowError } from './channel-flow.mjs';
 import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
@@ -251,6 +252,18 @@ export function createConsoleApi({
     }
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) {
       return setupRoute(url, { method, body, setup, writable, channelFlows, instanceCreator });
+    }
+    const receiptId = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels\/lark\/receipts$/.exec(url.pathname)?.[1];
+    if (receiptId) {
+      const agent = found(listInstances(env).find(item => item.id === receiptId), 'instance_not_found');
+      if (!agent.connectors.includes('lark')) throw new ApiError(404, 'channel_not_found');
+      if (method === 'GET') return { writable, settings: readReceipts(agent.dataDir) };
+      if (method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (!validReceipts(body?.settings) || !validReceipts(body?.expected)) throw new ApiError(400, 'invalid_body');
+      const settings = saveReceipts(agent.dataDir, body.settings, body.expected);
+      if (!settings) throw new ApiError(409, 'receipts_changed');
+      return { writable, settings };
     }
     const chMatch = CHANNEL_WRITE.exec(url.pathname);
     if (chMatch && (chMatch[2] || method === 'POST')) {
