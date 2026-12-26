@@ -7,10 +7,37 @@ import tempfile
 import zipfile
 from email.parser import BytesParser
 from email.policy import default
+from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
 from openviking_sdk import AsyncHTTPClient, SyncHTTPClient
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["https://", "http://", "git@", "git://", "ssh://", "tos://"])
+async def test_remote_sources_skip_local_path_checks(sdk_transport, prefix):
+    source = prefix + "example.com/data?signature=" + "a" * 5000
+    requests = []
+
+    def handle(request):
+        requests.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"status": "ok", "result": {}})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    await client.initialize()
+    try:
+        with patch.object(Path, "stat", side_effect=AssertionError("unexpected local probe")):
+            await client.add_resource(source)
+            await client.rule_compile(options={"sources": [source, {"path": source}]})
+    finally:
+        await client.close()
+
+    assert [path for path, _ in requests] == ["/api/v1/resources", "/api/v1/compile"]
+    assert requests[0][1]["path"] == source
+    assert requests[1][1]["from"] == [{"path": source}, {"path": source}]
 
 
 def test_directory_import_removes_partial_zip(tmp_path, monkeypatch):

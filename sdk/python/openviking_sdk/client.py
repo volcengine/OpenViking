@@ -119,6 +119,7 @@ ERROR_CODE_TO_EXCEPTION = {
 
 GATEWAY_MARKER_HEADER = "X-VikingBot-Gateway"
 GATEWAY_TOKEN_HEADER = "X-Gateway-Token"
+_REMOTE_RESOURCE_PREFIXES = ("http://", "https://", "git@", "ssh://", "git://", "tos://")
 _SESSION_CONFIG_UNSET = object()
 _OptionsT = TypeVar("_OptionsT", bound=Mapping[str, Any])
 
@@ -890,7 +891,11 @@ class AsyncHTTPClient:
         )
 
         path_obj = Path(path)
-        if not add_type and path_obj.exists():
+        if (
+            not add_type
+            and not os.fspath(path).startswith(_REMOTE_RESOURCE_PREFIXES)
+            and path_obj.exists()
+        ):
             if path_obj.is_dir():
                 request_data["source_name"] = path_obj.name
                 zip_path = self._zip_directory(path)
@@ -2237,9 +2242,13 @@ class AsyncHTTPClient:
                             str(normalized[target_field])
                         )
                 path_value = normalized.get("path")
-                if isinstance(path_value, str):
+                if (
+                    isinstance(path_value, str)
+                    and not normalized.get("add_type")
+                    and not path_value.startswith(_REMOTE_RESOURCE_PREFIXES)
+                ):
                     local_path = Path(path_value).expanduser()
-                    if local_path.exists() and not normalized.get("add_type"):
+                    if local_path.exists():
                         normalized.pop("path")
                         normalized.setdefault("source_name", local_path.name)
                         if local_path.is_dir():
@@ -2258,6 +2267,9 @@ class AsyncHTTPClient:
             value = os.fspath(source)
             if value.startswith("viking://"):
                 sources.append({"resource_uri": VikingURI.normalize(value)})
+                continue
+            if value.startswith(_REMOTE_RESOURCE_PREFIXES):
+                sources.append({"path": value})
                 continue
             path = Path(value).expanduser()
             if path.is_dir():
