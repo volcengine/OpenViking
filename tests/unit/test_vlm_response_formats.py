@@ -83,6 +83,25 @@ def test_build_vlm_response_from_str_with_tools(vlm_type, config):
     assert response.usage == {}
 
 
+def test_build_vlm_response_coalesces_null_usage_fields():
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="ok", tool_calls=None),
+                finish_reason="stop",
+            )
+        ],
+        usage=SimpleNamespace(prompt_tokens=None, completion_tokens=None, total_tokens=None),
+    )
+    result = OpenAIVLM({"provider": "openai", "model": "gpt-5.6-terra"})._build_vlm_response(
+        response, has_tools=True
+    )
+
+    assert result.usage["prompt_tokens"] == 0
+    assert result.usage["completion_tokens"] == 0
+    assert result.usage["total_tokens"] == 0
+
+
 @pytest.mark.parametrize(
     ("vlm_type", "config"),
     [
