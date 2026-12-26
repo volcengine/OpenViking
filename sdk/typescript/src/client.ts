@@ -1128,6 +1128,7 @@ export class OpenVikingClient {
           turn_id: message.turnId,
           message_kind: message.messageKind,
           source_message_ids: message.sourceMessageIds,
+          interrupted: message.interrupted,
           telemetry: message.telemetry,
         }),
       },
@@ -1172,6 +1173,7 @@ export class OpenVikingClient {
                 turn_id: message.turnId,
                 message_kind: message.messageKind,
                 source_message_ids: message.sourceMessageIds,
+                interrupted: message.interrupted,
               });
             }),
             telemetry: normalizedOptions.telemetry,

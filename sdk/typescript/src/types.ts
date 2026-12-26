@@ -386,6 +386,7 @@ export interface Message {
   messageKind?:
     "user_query" | "assistant_step" | "tool_transport" | "checkpoint";
   sourceMessageIds?: string[];
+  interrupted?: boolean;
   telemetry?: unknown;
 }
 /** Session creation options. */
