@@ -68,6 +68,12 @@ async def test_frontmatter_is_kept_when_config_omits_the_option() -> None:
     ("document", "expected_body", "expected_frontmatter"),
     [
         pytest.param(
+            "---\ntitle: Guide\n---  \nstatus: visible\n---\nNext\n",
+            "status: visible\n---\nNext\n",
+            {"title": "Guide"},
+            id="closing-spaces-before-body-rule",
+        ),
+        pytest.param(
             DOCUMENT, BODY, {"id": "stuck-pr-watch", "name": "PR watch"}, id="yaml-mapping"
         ),
         pytest.param(
@@ -109,11 +115,19 @@ async def test_only_valid_frontmatter_is_removed_when_explicitly_requested(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    ("newline", "padding"),
+    [("\n", ""), ("\r\n", ""), ("\r\n", " \t")],
+    ids=["lf", "crlf", "padded"],
+)
 @pytest.mark.parametrize("extract_frontmatter", [False, True], ids=["keep", "remove"])
-async def test_frontmatter_title_and_body(newline: str, extract_frontmatter: bool) -> None:
+async def test_frontmatter_title_and_body(
+    newline: str, padding: str, extract_frontmatter: bool
+) -> None:
     body = "# Guide\n\nbody text\n".replace("\n", newline)
-    document = "---\ntitle: Release Notes\nowner: team\n---\n".replace("\n", newline) + body
+    document = newline.join(
+        [f"---{padding}", "title: Release Notes", "owner: team", f"---{padding}", body]
+    )
 
     layout = await MarkdownParser(extract_frontmatter=extract_frontmatter)._compute_layout(
         document, "viking://temp/test", source_path="/tmp/notes.md"
