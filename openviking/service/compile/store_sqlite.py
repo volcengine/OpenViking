@@ -99,3 +99,7 @@ class SQLiteCompileStore(SQLCompileStore):
                     await connection.execute(
                         text(f"ALTER TABLE {self._runs.name} ADD COLUMN token_usage JSON")
                     )
+                if "model_id" not in run_columns:
+                    await connection.execute(
+                        text(f"ALTER TABLE {self._runs.name} ADD COLUMN model_id TEXT")
+                    )

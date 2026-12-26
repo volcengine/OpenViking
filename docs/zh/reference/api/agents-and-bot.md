@@ -367,6 +367,7 @@ curl "http://localhost:1933/api/v1/compile/runs?compile_name=research-summary&li
           "start_snapshot": "snap_001",
           "finish_snapshot": "snap_002",
           "skill_snapshot_id": null,
+          "model_id": "deepseek-v4-1-flash-261017",
           "token_usage": {
             "input_tokens": 12000,
             "output_tokens": 3000,
@@ -442,6 +443,8 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
 ```
 
 **返回字段**：`meta.trigger`（`initial` / `manual` / `scheduled`）、`meta.mode`（`full` / `incremental`）、`base_snapshot`、`start_snapshot`、`finish_snapshot`、`skill_snapshot_id`（`null`，Compile 不对 Skill 建快照，历史运行保留原值）及可选 `noop_reason`（`empty_sources` / `no_changes`，同时 `result.completion_status` 为 `"noop"`）。失败或取消会将 `to` 回滚至 `start_snapshot` 且不推进基线。保留策略：按 `compile_name` 保留最近 15 天或最近 15 次完整成功运行（始终保留最新增量基线与进行中运行）；每 5 分钟清理未被引用的 Compile 自动快照（一次性任务仅回收自身创建的快照；用户手动快照永不删除）。不存在或已清理返回 `404 NOT_FOUND`。
+
+**模型标识** 运行结束时，内核将 Runtime 最近一次返回的非空模型 ID 或接入点 ID 保存到 `meta.model_id`。失败和取消的运行也可包含此字段。未采集到标识的运行和历史记录省略该字段，`params.args` 保留请求原值。
 
 **Token 用量**：运行记录的 `meta.token_usage` 为可选字段，记录本次运行累计的输入 Token（`input_tokens`）、输出 Token（`output_tokens`）、缓存读取 Token（`cache_read_input_tokens`）和缓存创建 Token（`cache_creation_input_tokens`）。失败或取消的运行也可能包含用量。历史记录或未采集到用量的运行可缺少该字段，模型未返回的单项统计可能为 `0`。
 
@@ -772,7 +775,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/status" \
 }
 ```
 
-**返回字段**：`status`（`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`）、`stage`（`string`）、`error`（`null`、字符串或 `{"code": "...", "message": "..."}`）、`meta`（`object`）与 `result`（`object | null`）。可选字段 [`meta.token_usage`](#查询单次-compile-运行) 表示累计 Token 用量。
+**返回字段**：`status`（`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`）、`stage`（`string`）、`error`（`null`、字符串或 `{"code": "...", "message": "..."}`）、`meta`（`object`）与 `result`（`object | null`）。可选字段 [`meta.token_usage`](#查询单次-compile-运行) 表示累计 Token 用量。Runtime 可在 `meta.model_id` 中返回当前会话的模型 ID 或接入点 ID。
 **SDK**：服务端到 Runtime 内部协议（仅 HTTP）。
 
 ### 取消 Runtime 任务

@@ -675,12 +675,25 @@ class ExternalTaskService:
                     task = await tracker.get(task_id, account_id=account_id, user_id=user_id)
                     if task is not None:
                         try:
-                            await self._provider(task.task_type).on_cancel(
+                            cancellation = await self._provider(task.task_type).on_cancel(
                                 task,
                                 external_task_id=session_id,
                                 failure=failure,
                                 **self._session_request(task, auth),
                             )
+                            meta = cancellation.snapshot.meta or {}
+                            measured = {
+                                key: meta[key]
+                                for key in ("token_usage", "model_id")
+                                if meta.get(key)
+                            }
+                            if measured:
+                                await tracker.patch_task(
+                                    task_id,
+                                    TaskPatch(meta=measured),
+                                    account_id=account_id,
+                                    user_id=user_id,
+                                )
                         except ExternalTaskError as exc:
                             if isinstance(exc, CompileDependencyFailure) and exc.http_status == 404:
                                 await self._record_dependency_failure(
@@ -858,13 +871,11 @@ class ExternalTaskService:
                 "failed",
                 "cancelled",
             }:
-                # Keep the last measured usage when a failure overrides cancellation.
-                usage = (snapshot.meta or {}).get("token_usage")
-                snapshot = cancellation.terminal_snapshot
-                if task.task_type == "compile" and usage:
-                    snapshot = replace(
-                        snapshot, meta={**(snapshot.meta or {}), "token_usage": usage}
-                    )
+                # Terminal metadata wins on duplicate keys.
+                terminal = cancellation.terminal_snapshot
+                if snapshot.meta:
+                    terminal = replace(terminal, meta={**snapshot.meta, **(terminal.meta or {})})
+                snapshot = terminal
             if await self._apply_snapshot(
                 snapshot,
                 task_id=task_id,

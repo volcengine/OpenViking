@@ -51,6 +51,7 @@ _RUN_META = (
     "skill_snapshot_id",
     "noop_reason",
     "token_usage",
+    "model_id",
 )
 _CONFIG_COLUMNS = {key: (key,) for key in sorted(STATE_FIELDS)}
 _CONFIG_COLUMNS.update(
@@ -100,7 +101,9 @@ def _decode(row, fields, keys) -> dict:
             } or None
         elif key == "meta":
             result[key] = {
-                name: row[name] for name in names if name != "token_usage" or row[name] is not None
+                name: row[name]
+                for name in names
+                if name not in ("token_usage", "model_id") or row[name] is not None
             }
         else:
             result[key] = row[names[0]]

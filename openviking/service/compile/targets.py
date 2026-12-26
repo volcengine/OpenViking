@@ -901,9 +901,19 @@ def _executor_user_id(task: Any) -> str:
     return connection.get("executor_user_id") or task.user_id
 
 
-def _run_token_usage(task: TaskRecord, snapshot: ExternalTaskSnapshot) -> dict | None:
-    """Use the Task's counters when the final snapshot omits usage."""
-    return (snapshot.meta or {}).get("token_usage") or task.meta.get("token_usage")
+def _run_runtime_meta(
+    task: TaskRecord, snapshot: ExternalTaskSnapshot | None = None
+) -> dict[str, Any]:
+    """Use Task values for usage or model ID missing from the snapshot."""
+    meta = snapshot.meta if snapshot and snapshot.meta else {}
+    result = {}
+    if usage := meta.get("token_usage") or task.meta.get("token_usage"):
+        result["token_usage"] = usage
+    for model_id in (meta.get("model_id"), task.meta.get("model_id")):
+        if isinstance(model_id, str) and model_id.strip():
+            result["model_id"] = model_id.strip()
+            break
+    return result
 
 
 def new_run(task: Any, executor_user_id: str | None = None) -> dict:
@@ -1074,12 +1084,12 @@ class CompileLifecycle:
             return
         scope = (task.account_id, self._owner_user_id(task), name, task.task_id)
         changes = {"status": "failed", "finished_at": time.time(), "error": message}
-        if usage := task.meta.get("token_usage"):
+        if measured := _run_runtime_meta(task):
             # Replacing metadata must preserve snapshot references.
             run = await self.get_run(*scope)
             if run is None:
                 return
-            changes["meta"] = {**run["meta"], "token_usage": usage}
+            changes["meta"] = {**run["meta"], **measured}
         await self._store.update_run(*scope, changes, expected={"status": "running"})
 
     async def cancel_queued_run(self, task: TaskRecord) -> None:
@@ -1820,8 +1830,7 @@ class CompileLifecycle:
                 "start_snapshot": run["meta"]["start_snapshot"],
             }
             run.update(status="failed", result=result, error=message, finished_at=time.time())
-            if usage := _run_token_usage(task, snapshot):
-                run["meta"]["token_usage"] = usage
+            run["meta"].update(_run_runtime_meta(task, snapshot))
             run["error"] = sanitize_error(message)
             if not missing or not await self._store.create_run(*scope[:3], run):
                 await self._save_run(task, run)
@@ -1883,7 +1892,7 @@ class CompileLifecycle:
         target = task.meta["request"]["to"]
         meta = run["meta"]
         # Finalization can replace the Runtime snapshot.
-        usage = _run_token_usage(task, snapshot)
+        measured = _run_runtime_meta(task, snapshot)
         if (
             not task.has_compile_dependency_failure()
             and await get_task_tracker().is_cancellation_requested(
@@ -2034,8 +2043,7 @@ class CompileLifecycle:
         # and compensate a baseline whose checkpoint write was interrupted.
         await self._finish_progress(task, run)
         run["finished_at"] = time.time()
-        if usage:
-            run["meta"]["token_usage"] = usage
+        run["meta"].update(measured)
         await self._save_run(task, run)
         await self._save_checkpoint(
             task,

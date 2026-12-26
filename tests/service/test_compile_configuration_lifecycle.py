@@ -1094,7 +1094,7 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
         await connection.run_sync(tables[2].metadata.create_all)
         for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
             await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
-        for column in ("noop_reason", "token_usage"):
+        for column in ("noop_reason", "token_usage", "model_id"):
             await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
@@ -1118,12 +1118,12 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
     assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_status"] == "completed"
     runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
     assert runs[0]["meta"]["noop_reason"] == "empty_sources"
-    assert "token_usage" not in runs[0]["meta"]
-    usage = {"input_tokens": 19, "output_tokens": 0}
-    runs[0]["meta"]["token_usage"] = usage
+    measured = {"token_usage": {"input_tokens": 19, "output_tokens": 0}, "model_id": "ep-sqlite"}
+    assert measured.keys().isdisjoint(runs[0]["meta"])
+    runs[0]["meta"].update(measured)
     await store.update_run("acme", "alice", "wiki", task.task_id, runs[0], replace=True)
     saved = await lifecycle.get_run("acme", "alice", "wiki", task.task_id)
-    assert saved["meta"]["token_usage"] == usage
+    assert measured.items() <= saved["meta"].items()
     await store.close()
 
 
@@ -2164,9 +2164,11 @@ async def test_prepared_finalization_replays_with_empty_auth(setup, registered, 
     task.auth = {}
     cache = {"cache_read_input_tokens": 4, "cache_creation_input_tokens": 0}
     previous = {"input_tokens": 8, "output_tokens": 1, **cache}
-    task.meta["token_usage"] = previous
+    task.meta.update(token_usage=previous, model_id="ep-running")
     latest = {**previous, "output_tokens": 3}
     meta = None if status == "cancelled" else {"token_usage": latest}
+    if status == "completed":
+        meta["model_id"] = "ep-final"
     terminal = ExternalTaskSnapshot(status=status, meta=meta)
 
     result = await setup.lifecycle.on_finish(task, terminal)
@@ -2175,6 +2177,7 @@ async def test_prepared_finalization_replays_with_empty_auth(setup, registered, 
     run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
     assert run["status"] == status and run["finished_at"] is not None
     assert run["meta"]["token_usage"] == (previous if status == "cancelled" else latest)
+    assert run["meta"]["model_id"] == ("ep-final" if status == "completed" else "ep-running")
 
     restarted = CompileLifecycle(setup.store, setup.fs)
     result = await restarted.on_finish(task, ExternalTaskSnapshot(status=status))

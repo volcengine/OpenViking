@@ -895,7 +895,7 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 @pytest.mark.parametrize(
     ("role", "runtime_failure"),
     [(role, None) for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
-    + [(Role.USER, ("cancel", 424))]
+    + [(Role.USER, (method, 424)) for method in ("get", "cancel")]
     + [(Role.USER, (method, 404)) for method in ("create", "get", "cancel")],
 )
 async def test_configuration_runs_full_isolation_and_failure_recovery(
@@ -1051,6 +1051,10 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
 
     preserved = await service.fs.read(f"{TARGET}/page.md", ctx)
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "another update", ctx=ctx)
+    cancel_meta = {"token_usage": {"input_tokens": 31}, "model_id": "ep-test"}
+    if runtime_failure == ("get", 424):
+        cancelled = CompileSessionStatus(status="cancelled", stage="cancelled", meta=cancel_meta)
+        runtime.cancel = AsyncMock(return_value=cancelled)
     runtime.status = "failed"
     failed = await execute({"compile_name": compile_name}, "compile-failed-execution")
     assert failed.status == "failed"
@@ -1068,6 +1072,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
         assert failed_run["status"] == "failed"
         reason = f"HTTP {runtime_failure[1]}"
         assert reason in failed.error and reason in failed_run["error"]
+        if runtime_failure == ("get", 424):
+            runtime.cancel.assert_awaited_once()
+            assert cancel_meta.items() <= failed_run["meta"].items()
         runtime.status, runtime.get.side_effect = "completed", None
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")
         successor = await execute({"compile_name": compile_name}, "compile-after-runtime-failure")

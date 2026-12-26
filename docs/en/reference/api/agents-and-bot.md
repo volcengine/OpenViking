@@ -367,6 +367,7 @@ curl "http://localhost:1933/api/v1/compile/runs?compile_name=research-summary&li
           "start_snapshot": "snap_001",
           "finish_snapshot": "snap_002",
           "skill_snapshot_id": null,
+          "model_id": "deepseek-v4-1-flash-261017",
           "token_usage": {
             "input_tokens": 12000,
             "output_tokens": 3000,
@@ -442,6 +443,8 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
 ```
 
 **Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` for new runs because Compile does not snapshot Skills, with saved values retained for older runs), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
+
+**Model ID** When a run ends, the kernel saves the last nonempty model or endpoint ID reported by the Runtime in `meta.model_id`. Failed and cancelled runs can also include this field. Runs without a recorded ID omit it. The original `params.args` remain unchanged.
 
 **Token usage**: The optional `meta.token_usage` object records cumulative counts for the run, including input tokens (`input_tokens`), output tokens (`output_tokens`), cache reads (`cache_read_input_tokens`), and cache writes (`cache_creation_input_tokens`). Failed or cancelled runs may also include usage. Older runs and runs without usage data may omit this object. Individual counts may be `0` when the model does not report them.
 
@@ -772,7 +775,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/status" \
 }
 ```
 
-**Response fields**: `status` (`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`), `stage` (`string`), `error` (`null`, string, or `{"code": "...", "message": "..."}`), `meta` (`object`), and `result` (`object | null`). Optional [`meta.token_usage`](#get-compile-run) shows cumulative token counts.
+**Response fields**: `status` (`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`), `stage` (`string`), `error` (`null`, string, or `{"code": "...", "message": "..."}`), `meta` (`object`), and `result` (`object | null`). Optional [`meta.token_usage`](#get-compile-run) shows cumulative token counts. The Runtime can report the session’s model or endpoint ID in `meta.model_id`.
 **SDK**: Server-to-Runtime protocol (HTTP only).
 
 ### Cancel Runtime Task

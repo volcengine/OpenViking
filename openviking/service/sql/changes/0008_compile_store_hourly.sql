@@ -5,6 +5,7 @@ ALTER TABLE `ov_compile_configs`
     ADD COLUMN `last_task_id` VARCHAR(68) CHARACTER SET ascii COLLATE ascii_bin NULL,
     ADD COLUMN `last_task_status` VARCHAR(16) NULL;
 
--- If the configuration columns already exist, apply only this statement.
+-- Omit any ADD COLUMN clause for an existing run column.
 ALTER TABLE `ov_compile_runs`
-    ADD COLUMN `token_usage` JSON NULL;
+    ADD COLUMN `token_usage` JSON NULL,
+    ADD COLUMN `model_id` TEXT NULL;
