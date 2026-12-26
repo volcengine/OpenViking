@@ -385,9 +385,9 @@ def _required_file_uris(
         uri = gradient.target_uri
         if uri and uri not in uris:
             uris.append(uri)
-        superseded = _find_superseded_policy(_gradient_supersedes(gradient), policy_set)
-        if superseded is not None and superseded.uri not in uris:
-            uris.append(superseded.uri)
+        for policy in _find_superseded_policies(_gradient_supersedes(gradient), policy_set):
+            if policy.uri not in uris:
+                uris.append(policy.uri)
     return uris
 
 
@@ -609,11 +609,10 @@ def _superseded_policies_for_gradients(
     policies: list[Policy] = []
     seen: set[str] = set()
     for gradient in gradients:
-        policy = _find_superseded_policy(_gradient_supersedes(gradient), policy_set)
-        if policy is None or policy.uri in seen:
-            continue
-        seen.add(policy.uri)
-        policies.append(policy)
+        for policy in _find_superseded_policies(_gradient_supersedes(gradient), policy_set):
+            if policy.uri not in seen:
+                seen.add(policy.uri)
+                policies.append(policy)
     return policies
 
 
@@ -794,8 +793,7 @@ def _gradient_source_keys(
         add("name", fields.get("experience_name") or fields.get("name"))
         add("content", getattr(before_file, "content", ""))
 
-    superseded_policy = _find_superseded_policy(_gradient_supersedes(gradient), policy_set)
-    if superseded_policy is not None:
+    for superseded_policy in _find_superseded_policies(_gradient_supersedes(gradient), policy_set):
         add("uri", superseded_policy.uri)
         add("name", superseded_policy.name)
         add("content", superseded_policy.content)
@@ -807,8 +805,11 @@ def _superseded_source_trajectory_links(
     gradient: SemanticGradient,
     policy_set: PolicySet,
 ) -> list[StoredLink]:
-    superseded_policy = _find_superseded_policy(_gradient_supersedes(gradient), policy_set)
-    return _source_trajectory_links_from_experience(superseded_policy)
+    return [
+        link
+        for policy in _find_superseded_policies(_gradient_supersedes(gradient), policy_set)
+        for link in _source_trajectory_links_from_experience(policy)
+    ]
 
 
 def _upsert_output_count(operations: Any, *, memory_type: str) -> int:
@@ -884,7 +885,7 @@ def _gradient_supersedes(gradient: SemanticGradient) -> Any:
     return (gradient.after_file.extra_fields or {}).get("supersedes")
 
 
-def _find_superseded_policy(supersedes: Any, policy_set: PolicySet) -> Policy | None:
+def _find_superseded_policies(supersedes: Any, policy_set: PolicySet) -> list[Policy]:
     names: list[str]
     if isinstance(supersedes, str):
         names = [supersedes]
@@ -892,8 +893,10 @@ def _find_superseded_policy(supersedes: Any, policy_set: PolicySet) -> Policy | 
         names = [str(item) for item in supersedes]
     else:
         names = []
-    for name in names:
+    matches = []
+    for name in dict.fromkeys(names):
         for policy in policy_set.policies:
             if policy.name == name:
-                return policy
-    return None
+                matches.append(policy)
+                break
+    return matches
