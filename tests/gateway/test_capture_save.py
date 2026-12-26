@@ -92,6 +92,39 @@ async def test_turn_is_written_when_its_reply_ends_it(setup_kernel, credential, 
     assert list(viking.sessions) == [state["ov_session"]]
 
 
+async def test_anthropic_reply_cut_by_max_tokens_is_saved(setup_kernel, credential, policy):
+    kernel, _, viking, _ = setup_kernel
+    policy.update(recall=False)
+    request = await kernel.prepare(
+        {
+            "model": "model",
+            "max_tokens": 1024,
+            "messages": [{"role": "user", "content": "first"}],
+        },
+        "anthropic",
+        {"x-openviking-session": "max-tokens"},
+        credential,
+        {"id": "upstream"},
+        policy,
+    )
+    response = ResponseCapture("anthropic")
+    response.nonstream(
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "partial answer"}],
+            "stop_reason": "max_tokens",
+            "usage": {"input_tokens": 10, "output_tokens": 1024},
+        }
+    )
+
+    assert response.complete and not response.handoff
+    await kernel.completed(request, credential, response)
+    assert await kernel.save(request, credential, response) == 2
+    assert texts(viking) == [["first", "partial answer"]]
+
+
 async def settled(kernel):
     """Let the commits a turn started finish."""
     while kernel.capture.tasks:
