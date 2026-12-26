@@ -15,6 +15,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -2491,7 +2492,9 @@ class Session:
         *,
         batches: list[tuple[str, Optional[set[str]], ExtractionMessageBatch]],
         archive_uri: str,
-        extract_batch: Callable[[List[Message], Optional[set[str]]], Awaitable[Any]],
+        extract_batch: Callable[
+            [List[Message], Optional[set[str]], Optional[Dict[str, Any]]], Awaitable[Any]
+        ],
         record_batch: Callable[
             [str, str, List[Message], Callable[[], Awaitable[Any]]],
             Awaitable[Any],
@@ -2507,61 +2510,25 @@ class Session:
         )
         contexts: List[Any] = []
         skills: List[Dict[str, Any]] = []
-        memory_diffs: List[Dict[str, Any]] = []
-        previous_diff_raw = ""
-        if self._viking_fs:
-            try:
-                previous_diff_raw = await self._viking_fs.read_file(
-                    f"{archive_uri}/memory_diff.json",
-                    ctx=self.ctx,
-                )
-                previous_diff = json.loads(previous_diff_raw or "{}")
-                if isinstance(previous_diff, dict):
-                    memory_diffs.append(previous_diff)
-            except Exception as exc:
-                if not _is_storage_not_found(exc):
-                    raise
-                previous_diff_raw = ""
 
         for batch_number, (step, types, batch) in enumerate(batches, start=1):
             batch_messages = list(batch.messages)
-
-            async def _extract_and_merge(
-                batch_messages: List[Message] = batch_messages,
-                types: Optional[set[str]] = types,
-            ) -> Any:
-                nonlocal previous_diff_raw
-                result = await extract_batch(batch_messages, types)
-                if not self._viking_fs:
-                    return result
+            # Keep the same prior snapshot across retries of this batch.
+            previous_diff = None
+            if self._viking_fs:
                 try:
-                    current_diff_raw = await self._viking_fs.read_file(
-                        f"{archive_uri}/memory_diff.json",
-                        ctx=self.ctx,
+                    raw = await self._viking_fs.read_file(
+                        f"{archive_uri}/memory_diff.json", ctx=self.ctx
                     )
-                    if current_diff_raw != previous_diff_raw:
-                        current_diff = json.loads(current_diff_raw or "{}")
-                        if isinstance(current_diff, dict):
-                            memory_diffs.append(current_diff)
-                            await self._session_compressor._write_final_memory_diff(
-                                archive_uri=archive_uri,
-                                ctx=self.ctx,
-                                memory_diffs=memory_diffs,
-                            )
-                            previous_diff_raw = await self._viking_fs.read_file(
-                                f"{archive_uri}/memory_diff.json",
-                                ctx=self.ctx,
-                            )
+                    previous_diff = json.loads(raw or "{}")
                 except Exception as exc:
                     if not _is_storage_not_found(exc):
                         raise
-                return result
-
             result = await record_batch(
                 f"{step}_memory_extraction_batch_{batch_number}",
                 step,
                 batch_messages,
-                _extract_and_merge,
+                partial(extract_batch, batch_messages, types, previous_diff),
             )
             if isinstance(result, dict):
                 contexts.extend(result.get("contexts", []))
@@ -2868,6 +2835,7 @@ class Session:
                             async def _extract_batch(
                                 batch_messages: List[Message],
                                 memory_types: Optional[set[str]],
+                                previous_diff: Optional[Dict[str, Any]] = None,
                             ) -> Any:
                                 return await self._session_compressor.extract_long_term_memories(
                                     messages=batch_messages,
@@ -2878,6 +2846,7 @@ class Session:
                                     latest_archive_overview=latest_archive_overview,
                                     archive_uri=archive_uri,
                                     allowed_memory_types=memory_types,
+                                    previous_memory_diff=previous_diff,
                                     agent_evolution_enabled=agent_evolution_enabled,
                                     allow_self_memory=self_memory_enabled,
                                     peer_memory_enabled=peer_memory_enabled,

@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -640,7 +641,7 @@ async def test_long_term_memory_batches_follow_the_planned_limit():
     messages = [_message("u1"), _message("u2"), _message("u3")]
     recorded_batches = []
 
-    async def extract(batch, memory_types):
+    async def extract(batch, memory_types, previous_diff):
         return [batch[0].id]
 
     async def record(operation_name, step, batch, fn):
@@ -666,3 +667,53 @@ async def test_long_term_memory_batches_follow_the_planned_limit():
         ["u3"],
     ]
     assert all(step == "long_term" for _, step, _ in recorded_batches)
+
+
+@pytest.mark.asyncio
+async def test_resumed_batch_preserves_completed_operations_on_first_write(monkeypatch):
+    archive = "viking://user/default/sessions/s1/history/archive_001"
+    persisted = {"operations": {"adds": [{"uri": "a"}]}}
+
+    async def write_file(*, uri, content, ctx):
+        nonlocal persisted
+        assert uri == f"{archive}/memory_diff.json"
+        persisted = json.loads(content)
+        raise InterruptedError("stopped after publication")
+
+    fs = AsyncMock()
+    fs.read_file.return_value = json.dumps(persisted)
+    fs.write_file.side_effect = write_file
+    monkeypatch.setattr("openviking.session.compressor_v3.get_viking_fs", lambda: fs)
+    compressor = SessionCompressorV3(vikingdb=None)
+    session = Session(viking_fs=fs, session_compressor=compressor)
+    result = SimpleNamespace(
+        contexts=[], cases=[], memory_diff={"operations": {"adds": [{"uri": "b"}]}}
+    )
+    monkeypatch.setattr(compressor, "_extract_user_memories", AsyncMock(return_value=result))
+
+    async def extract(batch, types, previous_diff):
+        return await compressor.extract_long_term_memories(
+            batch,
+            ctx=session.ctx,
+            archive_uri=archive,
+            allowed_memory_types=types,
+            previous_memory_diff=previous_diff,
+            strict_extract_errors=True,
+        )
+
+    async def record(operation_name, step, batch, fn):
+        return await fn()
+
+    with pytest.raises(InterruptedError, match="stopped after publication"):
+        await session._extract_long_term_memories_with_batching(
+            batches=compressor.plan_long_term_extraction(
+                [_message("a"), _message("b")],
+                ExtractionBatchLimits(max_messages=1),
+                allowed_memory_types={"events"},
+                completed_memory_steps={"long_term": {"a"}},
+            ),
+            archive_uri=archive,
+            extract_batch=extract,
+            record_batch=record,
+        )
+    assert persisted["operations"]["adds"] == [{"uri": "a"}, {"uri": "b"}]
