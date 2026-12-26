@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 from starlette.responses import PlainTextResponse
 
+from openviking.core.skill_loader import SkillLoader
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import patch_user_config
@@ -324,6 +325,30 @@ async def test_generic_mutation_apis_cannot_bypass_skill_history(client):
     )
     assert restored.status_code == 400
     assert "use the Skill API" in restored.json()["error"]["message"]
+
+
+async def test_skills_api_preserves_host_invocation_flags(client):
+    endpoint = "/api/v1/skills/manual-review"
+    for method, url, manual in [("POST", "/api/v1/skills", True), ("PUT", endpoint, False)]:
+        definition = f"""---
+name: manual-review
+description: Review a change
+disable-model-invocation: {str(manual).lower()}
+user-invocable: true
+metadata:
+  requires:
+    skills: [review-guide]
+---
+Read review-guide before starting.
+"""
+        response = await client.request(method, url, json={"data": definition, "wait": True})
+        assert response.status_code == 200, response.text
+        shown = await client.get(endpoint, params={"level": 2})
+        assert shown.status_code == 200, shown.text
+        stored = SkillLoader.parse(shown.json()["result"]["content"])
+        assert stored["disable-model-invocation"] is manual
+        assert stored["user-invocable"] is True
+        assert stored["metadata"]["requires"]["skills"] == ["review-guide"]
 
 
 async def test_skills_api_update_requires_matching_name(client):
