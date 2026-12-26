@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 const root = new URL(
   '../packages/react/src/client/monitoring/',
@@ -64,10 +65,11 @@ const code = (text) =>
   String(Array.isArray(text) ? text.join(' | ') : text).replaceAll('|', '\\|') +
   '`';
 for (const lang of ['zh', 'en']) {
-  const path = new URL(
+  const url = new URL(
     `../docs/docs/${lang}/guide/monitoring-events.mdx`,
     import.meta.url,
   );
+  const path = fileURLToPath(url);
   const original = await readFile(path, 'utf8');
   const parts = Object.entries(groups).map(([key, titles]) => {
     const rows = catalog
@@ -112,11 +114,11 @@ for (const lang of ['zh', 'en']) {
       parts.join('\n\n') +
       '\n\n' +
       original.slice(last),
-    { ...(await resolveConfig(path.pathname)), filepath: path.pathname },
+    { ...(await resolveConfig(path)), filepath: path },
   );
   if (next !== original) {
     if (process.argv.includes('--check')) {
-      console.error(`Stale monitoring catalogue: ${path.pathname}`);
+      console.error(`Stale monitoring catalogue: ${path}`);
       process.exitCode = 1;
     } else await writeFile(path, next);
   }
