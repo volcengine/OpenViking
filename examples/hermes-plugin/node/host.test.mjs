@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import host from "./host.mjs";
 import { decode } from "./decode.mjs";
 import { turnMessages } from "./shared/flow/capture.mjs";
@@ -16,6 +21,21 @@ test("host preserves native session and scopes reads without directory inference
   assert.equal(host.read("prompt", { ...payload, recall_scope: "shared" }).peer, "");
   assert.equal(host.read("prompt", { ...payload, recall_scope: undefined }).peer, "");
   assert.equal(host.read("start", { ...payload, resumed: "compact" }).resumed, "compact");
+});
+
+test("CLI Git peers use the normalized origin only and respect recall scope", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "hermes-git-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const resolvePeer = () => execFileSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url)), "gitPeer"], {
+    input: JSON.stringify({ cwd }), encoding: "utf8",
+  }).trim();
+  assert.equal(resolvePeer(), "");
+  mkdirSync(join(cwd, ".git"));
+  writeFileSync(join(cwd, ".git", "config"), '[remote "origin"]\n  url = git@Git.Example:Team/Project.git\n');
+  const peer = resolvePeer();
+  assert.equal(peer, "git.example-team-project");
+  assert.equal(host.read("prompt", { cli_peer: peer, recall_scope: "peer" }).peer, peer);
+  assert.equal(host.read("prompt", { cli_peer: peer, recall_scope: "shared" }).peer, "");
 });
 
 test("non-primary contexts keep recall but skip every write boundary", () => {
