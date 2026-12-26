@@ -2751,6 +2751,110 @@ async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
 
 
 @pytest.mark.asyncio
+async def test_openviking_memory_commit_encodes_windows_unsafe_session_id(monkeypatch):
+    from vikingbot.utils.session_paths import is_windows_safe_path_component
+
+    tool = VikingMemoryCommitTool()
+    calls = []
+
+    class _FakeClient:
+        admin_user_id = "default"
+
+        async def commit(self, session_id, messages, peer_id=None):
+            calls.append((session_id, messages, peer_id))
+            return {"commit": {"archived": False}}
+
+    async def _fake_get_client(_tool_context):
+        return _FakeClient()
+
+    monkeypatch.setattr(tool, "_get_client", _fake_get_client)
+
+    session_key = SessionKey(
+        type="cli",
+        channel_id="default",
+        chat_id="9305179d148b7cdf25c33fa2:vikingbot-web-6a19b734-35dc-4d76-95f7-3bda872daf37",
+    )
+    tool_context = SimpleNamespace(
+        workspace_id="workspace",
+        sender_id="alice",
+        session_key=session_key,
+        openviking_connection=None,
+    )
+
+    result = await tool.execute(
+        tool_context,
+        messages=[{"role": "user", "content": "remember this"}],
+    )
+
+    payload = json.loads(result)
+    assert payload["status"] == "success"
+    committed_session_id = payload["memory_commit_session_id"]
+    assert payload["session_id"] == committed_session_id
+    assert payload["source_session_id"] == session_key.safe_name()
+    assert ":" not in committed_session_id
+    assert "%3A" in committed_session_id
+    assert is_windows_safe_path_component(committed_session_id)
+    assert calls == [
+        (
+            committed_session_id,
+            [{"role": "user", "content": "remember this"}],
+            "alice",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_compact_hook_user_mode_encodes_windows_unsafe_session_id(monkeypatch):
+    from vikingbot.hooks.builtins import openviking_hooks as hooks_module
+    from vikingbot.utils.session_paths import is_windows_safe_path_component
+
+    monkeypatch.setattr(hooks_module, "load_config", lambda: _make_config("user"))
+
+    class _FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def session_owner_user_id(self):
+            return None
+
+        async def commit(self, session_id, messages, user_id=None):
+            self.calls.append((session_id, user_id, len(messages)))
+            return {"success": "committed"}
+
+    fake_client = _FakeClient()
+    hook = OpenVikingCompactHook()
+
+    async def _fake_get_client(_workspace_id):
+        return fake_client
+
+    monkeypatch.setattr(hook, "_get_client", _fake_get_client)
+
+    session_key = SessionKey(
+        type="cli",
+        channel_id="default",
+        chat_id="9305179d148b7cdf25c33fa2:vikingbot-web-6a19b734-35dc-4d76-95f7-3bda872daf37",
+    )
+    context = HookContext(
+        event_type="message.compact",
+        workspace_id="ws",
+        session_key=session_key,
+    )
+    session = SimpleNamespace(
+        messages=[{"sender_id": "u1", "role": "user", "content": "hello"}],
+    )
+
+    result = await hook.execute(context, session=session)
+
+    assert result["success"] is True
+    assert len(fake_client.calls) == 1
+    committed_session_id = fake_client.calls[0][0]
+    assert committed_session_id == make_openviking_storage_session_id(session_key.safe_name())
+    assert ":" not in committed_session_id
+    assert "%3A" in committed_session_id
+    assert is_windows_safe_path_component(committed_session_id)
+
+
+@pytest.mark.asyncio
 async def test_openviking_hook_clients_are_cached_by_workspace(monkeypatch):
     openviking_hooks_module._global_clients.clear()
     created_workspace_ids = []

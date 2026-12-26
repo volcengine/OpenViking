@@ -531,20 +531,44 @@ fn extract_profile_lines(value: &serde_json::Value) -> Vec<serde_json::Value> {
 }
 
 fn url_encode(s: &str) -> String {
-    // Simple URL encoding for session IDs
-    s.replace('/', "%2F")
-        .replace(':', "%3A")
-        .replace(' ', "%20")
+    // RFC 3986 path-segment percent-encoding so literal `%` (e.g. `%3A` in
+    // portable session IDs) and reserved characters survive server decoding.
+    use std::fmt::Write as _;
+
+    let mut encoded = String::with_capacity(s.len());
+    for byte in s.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            let _ = write!(&mut encoded, "%{byte:02X}");
+        }
+    }
+    encoded
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         create_session_body, event_tags_body, parse_messages, render_session_get_for_table,
-        session_config_body,
+        session_config_body, url_encode,
     };
     use crate::error::Error;
     use serde_json::json;
+
+    #[test]
+    fn url_encode_escapes_percent_and_reserved_path_chars() {
+        // Portable Windows-safe session IDs contain literal `%3A` and `~<hash>`;
+        // `%` must be encoded to `%25` so the server does not decode `%3A` back to `:`.
+        assert_eq!(
+            url_encode(
+                "cli__default__9305179d148b7cdf25c33fa2%3Avikingbot-web-1~0123456789abcdef"
+            ),
+            "cli__default__9305179d148b7cdf25c33fa2%253Avikingbot-web-1~0123456789abcdef"
+        );
+        assert_eq!(url_encode("a:b/c d?e#f&g"), "a%3Ab%2Fc%20d%3Fe%23f%26g");
+        assert_eq!(url_encode("AZaz09-_.~"), "AZaz09-_.~");
+        assert_eq!(url_encode("会话"), "%E4%BC%9A%E8%AF%9D");
+    }
 
     #[test]
     fn parse_messages_reports_invalid_array_item_as_command_error() {

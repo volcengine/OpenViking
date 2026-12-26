@@ -12,9 +12,11 @@ from vikingbot.openviking_mount.session_state import (
     get_openviking_session_id,
     get_openviking_state,
     get_unsynced_messages,
+    make_openviking_storage_session_id,
     parse_local_index,
 )
 from vikingbot.utils.helpers import cal_str_tokens
+from vikingbot.utils.session_paths import is_windows_safe_path_component
 
 from ...session import Session
 from ..base import Hook, HookContext
@@ -190,7 +192,12 @@ class OpenVikingCompactHook(Hook):
 
     async def execute(self, context: HookContext, **kwargs) -> Any:
         vikingbot_session: Session = kwargs.get("session", {})
-        session_id = context.session_key.safe_name()
+        raw_session_id = context.session_key.safe_name()
+        session_id = (
+            raw_session_id
+            if is_windows_safe_path_component(raw_session_id)
+            else make_openviking_storage_session_id(raw_session_id)
+        )
         config = context.config or load_config()
         ov_config = config.ov_server
         if not str(getattr(ov_config, "server_url", "") or "").strip():
