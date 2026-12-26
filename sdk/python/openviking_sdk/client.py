@@ -91,7 +91,7 @@ from .options import (
     UpdateSkillOptions,
     WriteOptions,
 )
-from .read_result import ReadResult
+from .read_result import ReadMeta, ReadResult
 from .uploads import zip_directory
 
 ERROR_CODE_TO_EXCEPTION = {
@@ -175,7 +175,10 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
         raise
 
 
-def _normalize_image_input(image: Any) -> str | list[str] | None:
+_NormalizedImage = Optional[Union[str, List["_NormalizedImage"]]]
+
+
+def _normalize_image_input(image: Any) -> _NormalizedImage:
     if image is None:
         return None
     if isinstance(image, list):
@@ -237,7 +240,7 @@ class Session:
             kwargs["peer_id"] = peer_id
         return await self._client.add_message(self.session_id, **kwargs)
 
-    async def batch_add_messages(self, messages: list[dict]) -> Dict[str, Any]:
+    async def batch_add_messages(self, messages: list[Message]) -> Dict[str, Any]:
         return await self._client.batch_add_messages(self.session_id, messages)
 
     async def commit(
@@ -287,7 +290,7 @@ class SyncSession:
             kwargs["peer_id"] = peer_id
         return self._client.add_message(self.session_id, **kwargs)
 
-    def batch_add_messages(self, messages: list[dict]) -> Dict[str, Any]:
+    def batch_add_messages(self, messages: list[Message]) -> Dict[str, Any]:
         return self._client.batch_add_messages(self.session_id, messages)
 
     def commit(
@@ -861,7 +864,7 @@ class AsyncHTTPClient:
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[AddResourceOptions] = None,
     ) -> Dict[str, Any]:
-        option_values = dict(_normalize_timeout_options(timeout, options) or {})
+        option_values: Dict[str, Any] = dict(_normalize_timeout_options(timeout, options) or {})
         add_type = option_values.get("add_type")
         if add_type is not None:
             add_type = add_type.strip() or None
@@ -937,7 +940,7 @@ class AsyncHTTPClient:
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[AddSkillOptions] = None,
     ) -> Dict[str, Any]:
-        option_values = dict(_normalize_timeout_options(timeout, options) or {})
+        option_values: Dict[str, Any] = dict(_normalize_timeout_options(timeout, options) or {})
         if "target_uri" in option_values:
             option_values["target_uri"] = VikingURI.normalize(option_values["target_uri"])
         request_data = self._build_options_payload(
@@ -1048,7 +1051,7 @@ class AsyncHTTPClient:
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[UpdateSkillOptions] = None,
     ) -> Dict[str, Any]:
-        option_values = dict(_normalize_timeout_options(timeout, options) or {})
+        option_values: Dict[str, Any] = dict(_normalize_timeout_options(timeout, options) or {})
         if "target_uri" in option_values:
             option_values["target_uri"] = VikingURI.normalize(option_values["target_uri"])
         request_data = self._build_options_payload(
@@ -1370,8 +1373,6 @@ class AsyncHTTPClient:
         reason: Optional[str] = None,
         instruction: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if not task_id and not to_uri:
-            raise ValueError("Either task_id or to_uri is required")
         payload: Dict[str, Any] = {}
         if watch_interval is not None:
             payload["watch_interval"] = watch_interval
@@ -1389,6 +1390,8 @@ class AsyncHTTPClient:
                 "PATCH", f"/api/v1/watches/{task_id}", params=params, json=payload
             )
         else:
+            if not to_uri:
+                raise ValueError("Either task_id or to_uri is required")
             response = await self._request(
                 "PATCH",
                 "/api/v1/watches",
@@ -1400,14 +1403,14 @@ class AsyncHTTPClient:
     async def delete_watch(
         self, task_id: Optional[str] = None, *, to_uri: Optional[str] = None
     ) -> Dict[str, Any]:
-        if not task_id and not to_uri:
-            raise ValueError("Either task_id or to_uri is required")
         if task_id:
             params = {}
             if to_uri is not None:
                 params["to_uri"] = VikingURI.normalize(to_uri)
             response = await self._request("DELETE", f"/api/v1/watches/{task_id}", params=params)
         else:
+            if not to_uri:
+                raise ValueError("Either task_id or to_uri is required")
             response = await self._request(
                 "DELETE", "/api/v1/watches", params={"to_uri": VikingURI.normalize(to_uri)}
             )
@@ -1416,8 +1419,6 @@ class AsyncHTTPClient:
     async def trigger_watch(
         self, task_id: Optional[str] = None, *, to_uri: Optional[str] = None
     ) -> Dict[str, Any]:
-        if not task_id and not to_uri:
-            raise ValueError("Either task_id or to_uri is required")
         if task_id:
             params = {}
             if to_uri is not None:
@@ -1426,6 +1427,8 @@ class AsyncHTTPClient:
                 "POST", f"/api/v1/watches/{task_id}/trigger", params=params
             )
         else:
+            if not to_uri:
+                raise ValueError("Either task_id or to_uri is required")
             response = await self._request(
                 "POST", "/api/v1/watches/trigger", params={"to_uri": VikingURI.normalize(to_uri)}
             )
@@ -1651,7 +1654,7 @@ class AsyncHTTPClient:
         as_item: bool = False,
         item_attrs: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
-        payload = {"uri": VikingURI.normalize(uri)}
+        payload: Dict[str, Any] = {"uri": VikingURI.normalize(uri)}
         if description is not None:
             payload["description"] = description
         if acl is not None:
@@ -1728,13 +1731,13 @@ class AsyncHTTPClient:
             "/api/v1/content/read",
             params=params,
         )
+        if not with_meta:
+            return self._handle_response(response)
         data = self._handle_response_data(response)
-        if with_meta:
-            return ReadResult(
-                content=data["result"],
-                meta=data.get("meta") or {"timestamp_version": None},
-            )
-        return data.get("result")
+        return ReadResult(
+            content=data["result"],
+            meta=data.get("meta") or ReadMeta(timestamp_version=None),
+        )
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         """Read the exact UTF-8 content stored for a file, including hidden metadata."""
@@ -2027,7 +2030,7 @@ class AsyncHTTPClient:
         files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
-        request_json = {
+        request_json: Dict[str, Any] = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,

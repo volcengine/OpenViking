@@ -13,6 +13,7 @@ from openviking_sdk import (
     ContextPart,
     ImagePart,
     Message,
+    ReadResult,
     SyncHTTPClient,
     TextPart,
     ToolPart,
@@ -342,7 +343,10 @@ def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
     assert request_ids == ["sync-request", None]
 
 
-def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sdk_transport):
+@pytest.mark.parametrize("via_session", [False, True])
+def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(
+    sdk_transport, via_session
+):
     messages: list[Message] = [
         {
             "role": "user",
@@ -363,7 +367,10 @@ def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sd
     client = SyncHTTPClient(url="http://localhost:1933")
     client.initialize()
     try:
-        assert client.batch_add_messages("thread#message", messages) == result
+        if via_session:
+            assert client.session("thread#message").batch_add_messages(messages) == result
+        else:
+            assert client.batch_add_messages("thread#message", messages) == result
     finally:
         client.close()
 
@@ -956,6 +963,29 @@ async def test_set_tags_clear_omits_tags_from_sdk_request():
 
 
 @pytest.mark.asyncio
+async def test_read_preserves_plain_text_and_optional_metadata(sdk_transport):
+    def handle(request):
+        params = request.url.params
+        known = params.get("with_meta") and params["uri"].endswith("new.md")
+        meta = {"timestamp_version": 123} if known else None
+        return httpx.Response(200, json={"status": "ok", "result": "hello", "meta": meta})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    await client.initialize()
+    try:
+        assert await client.read("/resources/new.md") == "hello"
+        assert await client.read("/resources/new.md", with_meta=True) == ReadResult(
+            "hello", {"timestamp_version": 123}
+        )
+        assert await client.read("/resources/old.md", with_meta=True) == ReadResult(
+            "hello", {"timestamp_version": None}
+        )
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_record_id_passthrough_is_limited_to_stat_and_read():
     record_id = "0123456789abcdef0123456789abcdef"
     client = AsyncHTTPClient(url="http://localhost:1933")
@@ -1084,6 +1114,14 @@ async def test_batch_write_serializes_processing_mode_and_operation_metadata():
     assert payload["operations"][0]["tags"] == ["team=search"]
     assert payload["operations"][0]["tag_mode"] == "append"
     assert payload["operations"][0]["acl"] == {"acl_mode": "restricted", "entries": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["update_watch", "delete_watch", "trigger_watch"])
+async def test_watch_requires_a_task_or_target_before_sending(method):
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    with pytest.raises(ValueError, match="Either task_id or to_uri is required"):
+        await getattr(client, method)()
 
 
 @pytest.mark.asyncio

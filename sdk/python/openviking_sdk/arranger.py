@@ -430,7 +430,7 @@ class _ContextArrangerBase:
         if dry_run:
             return ContextApplyResult(plan=plan, prune=prune, dry_run=True, applied=())
 
-        applied = []
+        applied: list[ContextChange] = []
         mount_changes = []
         mounts: list[MCPToolMount] = []
         for change in plan.changes:
