@@ -69,6 +69,7 @@ If the plugin does not seem to activate, set `OPENVIKING_DEBUG=1` and check `~/.
 
 Claude Code has every event the plugin uses: session start, prompt, turn end, before compaction, session end, subagent stop and tool calls. Capture, commits, recall and the offline queue work as described in the [Capability Reference](plugin-development.md).
 
+- When local recall compression is enabled, the plugin runs `claude -p` with an empty, strict MCP configuration. It adds `--restricted` only if `claude --help` lists that option. The plugin caches this check for seven days.
 - **Subagents:** each subagent is captured into its own session, `cc-<id>__subagent-<agent_id>`, when it stops. See [Subagents](plugin-development.md#subagents).
 - **Status command:** `/openviking-memory:ov` shows the plugin's status.
 - **Statusline:** an OpenViking indicator beneath the input box shows connection, recall, capture and session state. See [STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md).
