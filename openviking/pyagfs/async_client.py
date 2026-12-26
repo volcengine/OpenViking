@@ -123,6 +123,7 @@ class AsyncAGFSClient:
         with self._mutation_observers_lock:
             observers = self._mutation_observers.setdefault(client_id, [])
             live: list[_MutationObserverEntry] = []
+            registered = False
             for entry in observers:
                 existing_wrapper = entry[0]()
                 existing_owner = entry[1]() if entry[1] is not None else None
@@ -134,9 +135,9 @@ class AsyncAGFSClient:
                 if (owner is None and entry[1] is None) or (
                     owner is not None and existing_owner is owner
                 ):
-                    self._mutation_observers[client_id] = live
-                    return
-            live.append((wrapper_ref, owner_ref, function))
+                    registered = True
+            if not registered:
+                live.append((wrapper_ref, owner_ref, function))
             self._mutation_observers[client_id] = live
 
     @classmethod

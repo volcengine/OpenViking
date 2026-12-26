@@ -857,6 +857,22 @@ async def test_async_agfs_observer_covers_write_rm_cp_and_mv(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_duplicate_registration_keeps_other_shared_caches_subscribed():
+    fs, _ = _make_observed_fs()
+    cache = ReadContentCache(enabled=True)
+    fs._async_agfs.add_mutation_observer(cache.observe_mutation)
+    fs._async_agfs.add_mutation_observer(fs._read_cache.observe_mutation)
+
+    path = "/local/default/user/alice/memories/profile.md"
+    fs._read_cache.put(path, "old")
+    cache.put(path, "old")
+    await fs._async_agfs.write(path, b"new")
+
+    assert fs._read_cache.get(path) is None
+    assert cache.get(path) is None
+
+
+@pytest.mark.asyncio
 async def test_compile_state_store_direct_write_invalidates_body_cache():
     fs, _ = _make_observed_fs()
     path = "/local/default/_system/compile/tasks/alice/example/state.json"
