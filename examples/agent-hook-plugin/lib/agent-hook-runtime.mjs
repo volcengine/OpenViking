@@ -296,7 +296,7 @@ export async function addAgentMessages(fetchJSON, sessionId, payloads, peerId = 
   const stamped = peerId
     ? payloads.map((payload) => (payload.peer_id ? payload : { ...payload, peer_id: peerId }))
     : payloads;
-  return sendSessionMessages(fetchJSON, sessionId, stamped, { enqueueOnRetryable: options.queue !== false, pendingDir: options.pendingDir });
+  return sendSessionMessages(fetchJSON, sessionId, stamped, { enqueueOnRetryable: options.queue !== false, pendingDir: options.pendingDir, queueOnly: options.queueOnly, createdAfter: options.createdAfter });
 }
 
 export async function commitAgentSession(fetchJSON, sessionId, log = () => {}, payload = {}, options = {}) {

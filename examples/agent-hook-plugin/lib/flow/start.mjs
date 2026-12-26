@@ -92,7 +92,7 @@ export async function sessionStart(ctx) {
     };
     await writeHookState(host.id, ctx.stateKey, next, ctx.cfg);
     // Replay is a write, so it stays behind the capture switch; the queue waits on disk.
-    if (isCaptureEnabled(ctx.cfg)) {
+    if (isCaptureEnabled(ctx.cfg) && host.facts?.replayOnStart !== false) {
       await replayAgentPending(ctx.fetchJSON, log, { limit: host.facts?.replayLimit, pendingDir: ctx.cfg.pendingDir })
         .catch((error) => logError("pending", error));
     }
