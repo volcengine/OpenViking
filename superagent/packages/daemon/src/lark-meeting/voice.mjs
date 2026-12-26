@@ -171,7 +171,8 @@ export class MeetingVoice {
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
-  say(text, withinMs) {
+  // `speaker` is a voice for this text alone.
+  say(text, withinMs, speaker = this.speech.speaker) {
     const audible = Promise.withResolvers();
     const turn = { expired: false };
     const timer = setTimeout(() => {
@@ -180,7 +181,7 @@ export class MeetingVoice {
       audible.reject(notSent('there was no gap to say it in'));
     }, withinMs);
     const started = () => { clearTimeout(timer); audible.resolve(); };
-    this.tail = this.tail.then(() => this.speak(text, turn, started)).catch((error) => {
+    this.tail = this.tail.then(() => this.speak(text, turn, started, speaker)).catch((error) => {
       if (error.name !== 'AbortError') this.logger.warn('meeting_speech_failed', { error });
       audible.reject(error.code === 'not_sent' ? error : notSent(`speech failed (${error.message})`));
     }).finally(() => clearTimeout(timer));
@@ -197,7 +198,7 @@ export class MeetingVoice {
     return !turn.expired;
   }
 
-  async speak(text, turn, started) {
+  async speak(text, turn, started, speaker) {
     const sentences = splitSentences(speakable(text));
     if (!sentences.length) throw notSent('there is nothing to read out in it');
     if (!await this.gap(turn)) return;
@@ -207,7 +208,7 @@ export class MeetingVoice {
     this.speaking = { control, audible: false };
     const clips = [];
     const clip = (index) => {
-      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], { ...this.speech, signal }));
+      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], { ...this.speech, speaker, signal }));
       return clips[index];
     };
     let due = 0;

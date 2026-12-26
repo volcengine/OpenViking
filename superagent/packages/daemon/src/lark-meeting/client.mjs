@@ -151,12 +151,12 @@ class Call {
     });
   }
 
-  async say(side, text) {
+  async say(side, text, voice) {
     if (side === 'owner') {
       await this.count();
       if (!this.room.private) throw notSent('the owner is not alone in the meeting any more');
     }
-    await this.voice.say(text, SPEAK_WITHIN_MS);
+    await this.voice.say(text, SPEAK_WITHIN_MS, voice);
   }
 }
 
@@ -249,7 +249,7 @@ export class LarkMeetingClient {
     }
     const call = this.calls.get(meeting);
     if (!call) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(side, text);
+    await call.say(side, text, content?.voice);
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }

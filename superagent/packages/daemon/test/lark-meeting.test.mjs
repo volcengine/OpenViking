@@ -15,18 +15,25 @@ import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 function voice(t, { seconds = 0.2 } = {}) {
-  const log = { sent: [], frames: 0, clears: 0, said: [], fed: [] };
+  const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
-    speech: {}, logger,
+    speech: { speaker: 'default' }, logger,
     play: () => { log.frames += 1; }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
-    async* synthesizer(text) { log.said.push(text); yield Buffer.alloc(seconds * 48_000); },
+    async* synthesizer(text, { speaker }) { log.said.push(text); log.speakers.push(speaker); yield Buffer.alloc(seconds * 48_000); },
   });
   it.setSpeakable(true);
   t.after(() => it.close());
   return { it, log, hear: (kind, text) => hear(kind, text) };
 }
+
+test('a voice holds for the message that names it', async (t) => {
+  const { it, log } = voice(t);
+  await it.say('换个声音', 2_000, 'other');
+  await it.say('换回来了', 2_000);
+  assert.deepEqual(log.speakers, ['other', 'default']);
+});
 
 test('sentences said without a pause are one message', async (t) => {
   const { log, hear } = voice(t);

@@ -15,7 +15,7 @@ const EMPTY_SCHEMA = Object.freeze({ type: 'object', additionalProperties: false
 // outbox. `content` lists the message bodies an action accepts; `idempotent`
 // means the provider honours the idempotency key, so an UNCERTAIN attempt may
 // be retried with the same key; `interim: false` refuses interim messages
-// there. `conversations` narrows an action for targets in
+// there; `voice: true` takes a voice for one message. `conversations` narrows an action for targets in
 // one type of conversation (null: not there at all). `queries` are read-only
 // operations.
 const LARK_CONTENT = ['markdown', 'file', 'file_key', 'sticker', 'card'];
@@ -107,7 +107,7 @@ const MANIFESTS = Object.freeze({
     version: 'meeting-realtime-v1',
     capabilities: ['events', 'actions'],
     actions: {
-      'message.send': { content: ['markdown'], interim: false },
+      'message.send': { content: ['markdown'], interim: false, voice: true },
       'message.reply': { content: ['markdown'], interim: false },
     },
     queries: [],
