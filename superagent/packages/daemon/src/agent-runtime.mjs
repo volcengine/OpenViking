@@ -84,7 +84,6 @@ export class AgentRuntime {
     this.config = config;
     this.store = store;
     this.logger = logger;
-    this.onAcceptedInputs = options.onAcceptedInputs ?? null;
     this.onTurnFailed = options.onTurnFailed ?? null;
     this.onTurnSucceeded = options.onTurnSucceeded ?? null;
     this.onTurnAbandoned = options.onTurnAbandoned ?? null;
@@ -316,9 +315,7 @@ export class AgentRuntime {
     if (this.admissionHolds.size > 0) return { accepted: false, reason: 'switching' };
     if (this.pendingTransitions > 0) return { accepted: false, reason: 'switching' };
     if (!this.backend) return { accepted: false, reason: 'not-started' };
-    const result = this._deliver(items, { admission });
-    if (result?.accepted === true) this.onAcceptedInputs?.(items);
-    return result;
+    return this._deliver(items, { admission });
   }
 
   // The admission checks are submit()'s; a transition that hands inputs on

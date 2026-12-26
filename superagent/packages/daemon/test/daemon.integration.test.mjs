@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
-import { initializeLarkReceipts } from '../src/lark-receipt-settings.mjs';
+import { initializeLarkReceipts, readReceipts, saveReceipts } from '../src/lark-receipt-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { Harness } from '../src/harness.mjs';
 import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
@@ -274,8 +274,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
-  it('applies Lark receipt switches to the next accepted message without a restart', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'silent' } });
+  it('only acknowledges Router-selected work and hot reloads Feishu settings', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
     try {
       const calls = [];
       const connectors = env.daemon.actions.connectors;
@@ -287,31 +287,25 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
         }
         return invoke(connector, action, input);
       };
-      const configure = group => fs.writeFileSync(path.join(env.config.dataDir, 'lark-receipts.json'),
-        JSON.stringify({ enabled: true, p2p: true, group, autoRemove: true, textFallback: true }));
       initializeLarkReceipts(env.config.dataDir);
-      env.receive(textMessage({ messageId: 'om-private', text: '请计算 37 × 46' }));
-      await env.waitForCodexInput(/om-private/);
-      await env.waitFor(() => calls.length === 2);
-      const groupMessage = messageId => textMessage({ messageId, chatId: 'oc-group', chatType: 'group',
-        text: '@_user_1 请计算 37 × 46', mentions: [toBot] });
-      env.receive(groupMessage('om-default'));
-      await env.waitForCodexInput(/om-default/);
+      await env.waitFor(() => env.daemon.actions.receiptSettings?.enabled);
+      env.receive(textMessage({ messageId: 'om-thanks', text: '谢谢' }));
+      await env.waitForCodexInput(/om-thanks/);
+      assert.deepEqual(calls, []);
+      for (const [name, group] of [['private', true], ['disabled', false], ['enabled', true]]) {
+        const expected = readReceipts(env.config.dataDir);
+        saveReceipts(env.config.dataDir, { ...expected, group }, expected);
+        await env.waitFor(() => env.daemon.actions.receiptSettings.group === group);
+        const chat = name === 'private' ? {} : { chatId: 'oc-group', chatType: 'group', mentions: [toBot] };
+        env.receive(textMessage({ ...chat, messageId: 'om-' + name, senderId: 'ou_mockOwner12345',
+          text: (name === 'private' ? '' : '@_user_1 ') + 'TASK check only ' + name }));
+        await env.waitFor(() => env.replies().some(args => args.some(value => value.includes('om-' + name))), 20_000);
+      }
       await env.waitFor(() => calls.length === 4);
-      configure(false);
-      initializeLarkReceipts(env.config.dataDir);
-      env.receive(groupMessage('om-disabled'));
-      await env.waitForCodexInput(/om-disabled/);
-      configure(true);
-      env.receive(groupMessage('om-enabled'));
-      await env.waitForCodexInput(/om-enabled/);
-      await env.waitFor(() => calls.length === 6);
       assert.deepEqual(calls, [
         ['message.react', 'om-private'], ['message.reaction.delete', 'om-private'],
-        ['message.react', 'om-default'], ['message.reaction.delete', 'om-default'],
         ['message.react', 'om-enabled'], ['message.reaction.delete', 'om-enabled'],
       ]);
-      assert.deepEqual(env.replies(), []);
     } finally {
       await env.stop();
     }

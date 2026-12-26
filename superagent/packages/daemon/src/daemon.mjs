@@ -27,6 +27,7 @@ import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
+import { receiptHint } from './actions/lark-receipts.mjs';
 import { ActionService } from './actions/service.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
@@ -389,12 +390,10 @@ export class PersonalAgentDaemon {
       this.agentRuntime = new AgentRuntime(this.config, this.store, this.logger.child({ component: 'agent-runtime' }), {
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
-        onAcceptedInputs: items => this.actions.receipts.accept(items),
         onTurnFailed: (info) => {
           // Routing advanced the history cursor even if the CLI refused the prompt.
           this.harness?.contextPadding.reset();
           this.actions.resetLoopGuard();
-          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
           // A turn that held only interim updates leaves nobody waiting: no
@@ -407,7 +406,6 @@ export class PersonalAgentDaemon {
         },
         onTurnSucceeded: (info) => {
           this.actions.resetLoopGuard();
-          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: true });
           this.failurePolicy.onTurnSucceeded(info);
@@ -415,7 +413,6 @@ export class PersonalAgentDaemon {
         },
         onTurnAbandoned: (info) => {
           this.actions.resetLoopGuard();
-          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
         },
@@ -423,7 +420,6 @@ export class PersonalAgentDaemon {
         // and left undecided comes back once (on any instance).
         onTurnStopped: (info) => {
           this.actions.resetLoopGuard();
-          this.actions.receipts.finish(info?.inboundSeqs);
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
           this.decisionPolicy?.onTurnStopped(info);
@@ -565,7 +561,8 @@ export class PersonalAgentDaemon {
         inbox: this.inbox,
         // Lines that may belong to a task, and the onboarding guide on the
         // owner's direct lines while it is open.
-        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
+        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options),
+          receiptHint(this.actions, event)]
           .filter(Boolean).join('\n'),
         config: this.config,
         store: this.store,

@@ -365,6 +365,9 @@ test('conversation shows held group messages as context only', async () => {
       INSERT INTO activities (kind, title, inbound_seq, occurred_at_ms)
         VALUES ('message.received', 'Received', 12, 1), ('message.received', 'Received', 13, 2);
       UPDATE connector_events SET listen = 'held' WHERE seq = 8;
+      INSERT INTO activities (kind, title, inbound_seq, occurred_at_ms)
+        VALUES ('delivery.receipt', 'OnIt', 13, 3), ('delivery.receipt', 'Acknowledged', 5, 4),
+          ('delivery.receipt', 'OnIt', 11, 5);
     `);
     db.close();
 
@@ -372,6 +375,7 @@ test('conversation shows held group messages as context only', async () => {
     const bySeq = new Map(body.rounds.map((round) => [round.seq, round.decision]));
     assert.equal(bySeq.get(12), 'held');
     assert.equal(bySeq.get(13), 'processing');
+    assert.equal(bySeq.get(11), 'unrecorded');
     assert.equal(bySeq.get(5), 'silent');
     assert.equal(bySeq.get(8), 'covered');
     assert.equal(bySeq.get(10), 'queued');

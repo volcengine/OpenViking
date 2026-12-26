@@ -57,3 +57,23 @@ export function saveReceipts(dir, settings, expected) {
   }
   return readReceipts(dir);
 }
+
+// The console replaces the file atomically. Watch its directory so a rename
+// does not leave a watcher attached to the old inode. No I/O on message intake.
+export function watchReceipts(dir, update) {
+  if (!dir) return;
+  const refresh = () => {
+    try { update(readReceipts(dir)); } catch { update(legacy); }
+  };
+  try {
+    const watcher = fs.watch(dir, { persistent: false }, (_, name) => {
+      if (!name || name === path.basename(file(dir))) refresh();
+    });
+    watcher.on('error', () => update(legacy));
+    refresh();
+    return watcher;
+  } catch {
+    // A missing or unwatchable directory must not prevent normal replies.
+    update(legacy);
+  }
+}

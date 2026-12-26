@@ -1,120 +1,103 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { readReceipts } from '../lark-receipt-settings.mjs';
 import { resolveReplyTarget } from '../runtime-input.mjs';
 
-// An automatic receipt acknowledges admission, never a decision or a final answer.
-// Track each message separately, including two requests in the same chat.
-export class LarkReceipts {
-  constructor(service) {
-    this.service = service;
-    this.pending = new Map();
-    this.work = new Set();
-  }
+export function eligibleReceipt(service, e) {
+  if (e?.source !== 'lark' || e.kind !== 'message.created' || e.senderType !== 'user'
+      || !e.conversationKey || !e.messageId || e.data?.context_only || e.listen === 'held'
+      || e.replyRoute?.action !== 'message.reply' || e.replyRoute.input?.message_id !== e.messageId) return false;
+  const settings = service.receiptSettings;
+  if (!settings?.enabled || !settings[e.chatType]) return false;
+  return e.chatType === 'p2p' || (e.chatType === 'group' &&
+    (['me', 'mixed'].includes(service.connectors.mentionTarget?.(e)) || resolveReplyTarget(service.store, e)?.kind === 'me'));
+}
 
-  accept(items) {
-    for (const { seq } of items) {
-      if (seq == null || this.pending.has(seq)) continue;
-      const work = this.send(seq).catch(error => {
-        this.service.logger.warn('receipt_skipped', { seq, code: error.code ?? 'unavailable' });
-      });
-      this.work.add(work);
-      void work.finally(() => this.work.delete(work));
-    }
-  }
+// Only the Router chooses to take work. A message reaching the inbox, by
+// itself, is never a reason to react or to infer intent from its words.
+export function receiptHint(service, event) {
+  if (!eligibleReceipt(service, event)) return '';
+  return '[daemon] Feishu working receipts enabled. For work you take on yourself that warrants acknowledgement, '
+    + 'use react_to_message with temporary=true and OnIt once instead of acknowledgement text. '
+    + 'Creating or routing owner work handles that receipt for you. Set acknowledge=false for quiet work. '
+    + 'Respect silence, privacy and any request to skip acknowledgement.';
+}
 
-  eligible(seq) {
-    const { store, connectors } = this.service;
-    const e = store.inboundBySeq(seq);
-    if (!e || e.source !== 'lark' || e.status !== 'DONE' || e.kind !== 'message.created'
-        || e.senderType !== 'user' || !['p2p', 'group'].includes(e.chatType) || !e.conversationKey
-        || e.data?.context_only || e.listen === 'held' || !e.messageId || e.replyRoute?.action !== 'message.reply'
-        || e.replyRoute.input?.message_id !== e.messageId || store.decisionOutcome(seq)) return;
-    const text = typeof e.content === 'string' ? e.content : e.content?.text ?? '';
-    if (/不用表情|不要加?表情|免打扰|静默|勿回|别回|(?:无需|不用|不要|不必)(?:回复|回执|表情|确认|进度)|(?:只|仅)(?:回复|返回|输出|给)|no (?:reply|reaction|acknowledg|updates)|do not (?:reply|send)|silent|only\b/i.test(text)) return;
-    if (e.chatType === 'group' && (/私聊|私下|私信|不要在群|别在群|privately|direct message/i.test(text)
-        || (!['me', 'mixed'].includes(connectors.mentionTarget?.(e)) && resolveReplyTarget(store, e)?.kind !== 'me'))) return;
-    if (store.db.prepare("SELECT 1 FROM outbox WHERE inbound_seq=? AND action IN ('message.reply','message.send')").get(seq)) return;
-    return e;
-  }
-
-  async send(seq) {
-    const s = this.service;
-    const settings = readReceipts(s.config.dataDir);
-    if (!settings.enabled) return;
-    const e = this.eligible(seq);
-    if (!e || !settings[e.chatType]) return;
-    if (s.store.db.prepare("SELECT 1 FROM outbox WHERE inbound_seq=? AND action='message.react'").get(seq)) return;
-    const { connectorInstance: connector, messageId, chatId, conversationKey: convKey } = e;
-    const scope = { chatId, threadId: e.threadId ?? null, convKey };
-    const base = { connector, scope, inboundSeq: seq, final: false };
-    const entry = { active: true };
-    this.pending.set(seq, entry);
+// Automatic task receipts and Router temporary reactions share one key and
+// the ActionService temporaryReactions registry. An advancing decision fence
+// must never change the key for the same target message.
+export async function workingReceipt(service, event, caller, fence = null) {
+  const { seq, connectorInstance: connector, messageId, chatId, conversationKey: scope } = event;
+  const settings = service.receiptSettings;
+  const current = service.temporaryReactions.get(seq);
+  if (current) return { duplicate: true, pending: !current.reactionId };
+  const spec = service.actionSpec(connector, 'message.react', chatId);
+  if (!spec || spec.approval) return { skipped: true };
+  const token = { connector, messageId, scope, seq };
+  service.temporaryReactions.set(seq, token);
+  const base = {
+    connector, fence, inboundSeq: seq, final: false,
+    scope: { chatId, threadId: event.threadId ?? null, convKey: scope },
+    metadata: { acknowledgement: true },
+  };
+  try {
+    let result;
     try {
-      const spec = s.actionSpec(connector, 'message.react', chatId);
-      if (!spec || spec.approval) return;
-      const caller = { trace: { tool: 'lark_receipt' } };
-      const ref = [connector, e.eventId];
-      let result;
-      try {
-        result = await s.deliver({
-          ...base, caller, action: 'message.react', input: { message_id: messageId, emoji_type: 'OnIt' },
-          key: s.key(null, 'reaction', connector, ref, ref, messageId, 'OnIt', true),
-          metadata: { acknowledgement: true, temporary: settings.autoRemove }, summary: '[reaction OnIt]',
-        });
-      } catch (error) {
-        // A policy veto, timeout or lost connection must not trigger a second delivery.
-        if (!caller.trace.invoked || /timed? ?out|timeout|uncertain|recalled|withdrawn|230011|ECONNRESET|socket hang up/i.test(error.message)) throw error;
-      }
-      if (result) {
-        if (result.dry_run || result.duplicate || !settings.autoRemove || !result.reaction_id) return;
-        entry.token = { connector, messageId, scope: convKey, reactionId: result.reaction_id, outboxId: result.outbox_id };
-        this.sweep();
-        return;
-      }
-      if (!settings.textFallback || !entry.active) return;
-      const latest = readReceipts(s.config.dataDir);
-      if (!latest.enabled || !latest[e.chatType] || !latest.textFallback || this.eligible(seq)?.messageId !== messageId) return;
-      const reply = s.actionSpec(connector, 'message.reply', chatId);
-      const inThread = Boolean(e.threadId || e.threadRootId);
-      const text = '已收到，正在处理这项请求。';
-      if (!reply?.content?.includes('markdown') || reply.approval || reply.interim === false || (inThread && !reply.thread)
-          || text.length > Math.min(s.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return;
-      await s.deliver({
-        ...base, caller: { trace: { tool: 'lark_receipt' } }, action: 'message.reply',
-        input: { message_id: messageId, content: { type: 'markdown', text }, reply_in_thread: inThread },
-        key: s.key(null, 'lark-receipt', connector, seq), summary: text, metadata: { interim: true, acknowledgement: true },
+      result = await service.deliver({
+        ...base, caller, action: 'message.react', input: { message_id: messageId, emoji_type: 'OnIt' },
+        key: service.key(null, 'working-receipt', connector, messageId), summary: '[reaction OnIt]',
       });
-    } finally {
-      if (!entry.token) this.pending.delete(seq);
+    } catch (error) {
+      // A structured, definite rejection is the only safe reason to send text.
+      if (!caller.trace.invoked) throw error;
+      if (!caller.trace.rejected || error.code !== 'reaction_rejected') {
+        return { skipped: true, status: 'UNCERTAIN' };
+      }
+      if (!settings.textFallback || !service.receiptSettings?.textFallback || !eligibleReceipt(service, event)
+          || service.temporaryReactions.get(seq) !== token || service.store.decisionOutcome(seq) === 'delivered') {
+        return { skipped: true };
+      }
+      const reply = service.actionSpec(connector, 'message.reply', chatId);
+      const inThread = Boolean(event.threadId || event.threadRootId);
+      if (!reply?.content?.includes('markdown') || reply.approval || reply.interim === false || (inThread && !reply.thread)) {
+        return { skipped: true };
+      }
+      const content = typeof event.content === 'string' ? event.content : event.content?.text ?? '';
+      const text = /\p{Script=Han}/u.test(content) ? '已收到，正在处理。' : 'Got it, I’m working on it.';
+      if (text.length > Math.min(service.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return { skipped: true };
+      const fallback = await service.deliver({
+        ...base, caller, action: 'message.reply', summary: text,
+        input: { message_id: messageId, content: { type: 'markdown', text }, reply_in_thread: inThread },
+        key: service.key(null, 'working-receipt-text', connector, messageId),
+      });
+      return { ...fallback, fallback: true };
     }
-  }
-
-  finish(seqs = []) {
-    for (const seq of seqs) {
-      const entry = this.pending.get(seq);
-      if (entry) entry.active = false;
+    if (settings.autoRemove && result.reaction_id && !result.duplicate && !result.dry_run) {
+      token.reactionId = result.reaction_id;
+      token.outboxId = result.outbox_id;
+      if (service.temporaryReactions.get(seq) !== token) await service.deleteTemporaryReaction(token, scope, 'late');
     }
-    this.sweep();
+    return result;
+  } finally {
+    if (!token.reactionId && service.temporaryReactions.get(seq) === token) service.temporaryReactions.delete(seq);
   }
+}
 
-  // A worker can outlive its router turn. A late reaction can also arrive
-  // after both ended, so sweep again when the connector returns its ID.
-  sweep(force = false) {
-    const { tasks } = this.service;
-    for (const [seq, { active, token }] of this.pending) {
-      if (!token || (active && !force)) continue;
-      if (!force && tasks?.db.prepare(`SELECT 1 FROM task_rounds r JOIN tasks t ON t.id=r.task_id AND t.round=r.round
-        WHERE r.origin_seq=? AND t.status IN ('queued','running') LIMIT 1`).get(seq)) continue;
-      this.pending.delete(seq);
-      void this.service.deleteTemporaryReaction(token, token.scope, force ? 'shutdown' : 'turn_end');
-    }
+export function acknowledgeTask(service, task, rows, input) {
+  if (input.acknowledge === false) return ' Keep the request free of acknowledgements.';
+  if (!service.receiptSettings?.enabled || service.tasks.reportsToOwner(task)) return '';
+  let handled = false;
+  for (const row of rows) {
+    const event = service.store.inboundBySeq(row.seq);
+    if (!eligibleReceipt(service, event) || event.status !== 'DONE') continue;
+    handled = true;
+    if (service.store.decisionOutcome(row.seq) || service.store.db.prepare(
+      "SELECT 1 FROM outbox WHERE inbound_seq=? AND action IN ('message.reply','message.send','message.react') LIMIT 1"
+    ).get(row.seq)) continue;
+    const work = workingReceipt(service, event, { trace: { tool: 'task_receipt' } })
+      .catch(error => service.logger.warn('receipt_skipped', { seq: row.seq, code: error.code ?? 'unavailable' }));
+    service.receiptWork.add(work);
+    void work.finally(() => service.receiptWork.delete(work));
   }
-
-  async close() {
-    for (const entry of this.pending.values()) entry.active = false;
-    await Promise.allSettled([...this.work]);
-    this.sweep(true);
-  }
+  return handled ? ' Feishu handles the working receipt. Do not send another acknowledgement.' : '';
 }

@@ -8,11 +8,11 @@ export function receiptPanel(client) {
   const panel = h('section', { class: 'panel panel-gap lark-receipts', 'aria-label': t("自动表情回执") });
   const status = h('span', { role: 'status', class: 'muted' });
   const fields = [
-    ['enabled', t("自动表情回执"), t("收到请求时在原消息上添加 OnIt。关闭后，系统不再自动发送表情或文字回执。")],
+    ['enabled', t("自动表情回执"), t("接手需要等待的请求时，在原消息上添加 OnIt。关闭后不再自动确认，助手仍可按人设主动确认。")],
     ['p2p', t("私聊"), t("在飞书单聊中确认收到请求。")],
     ['group', t("群聊"), t("仅回应允许介入的群消息，原有群聊权限和旁听规则仍然生效。")],
     ['autoRemove', t("完成后移除表情"), t("关闭后，已添加的回执会保留在原消息上。")],
-    ['textFallback', t("失败时用文字确认"), t("仅在表情发送失败且会话允许时发送一次简短确认。")],
+    ['textFallback', t("失败时用文字确认"), t("仅在飞书明确拒绝表情权限且允许回复时发送一次。发送结果不确定时不补发。")],
   ];
   const controls = new Map();
   let saved, writable, busy = true;

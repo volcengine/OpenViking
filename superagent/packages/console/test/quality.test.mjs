@@ -338,6 +338,9 @@ test('direct mentions distinguish blocked replies, absent decisions, silence and
     UPDATE decisions SET covered_by='event7' WHERE seq=6;
     ALTER TABLE outbox ADD COLUMN caller;
     INSERT INTO outbox VALUES (1,5,'message.reply','SENT',150,'agent');
+    -- Neither an automatic reaction nor its text fallback answers a mention.
+    INSERT INTO outbox VALUES (2,1,'message.react','SENT',151,'receipt'),
+      (3,2,'message.reply','SENT',152,'receipt'), (4,3,'message.react','SENT',153,'receipt');
     UPDATE connector_events SET conv_key='other' WHERE seq=2;
     UPDATE connector_events SET received_at_ms=999999 WHERE seq=8;
   `);
@@ -703,6 +706,7 @@ test('feedback uses recorded recipients before legacy text and shows gaps in add
   add(2,'agent.turn_started',null,{input:'[chat=a event=event2 mention=me]'});
   add(5,'agent.turn_started',null,{input:'[chat=a event=event5 mention=other] body mention=me'});
   add(6,'agent.turn_started',null,{input:'[chat=a event=event6 mention=me]'});
+  db.close();
   const data = await qualityReader({start:1,end:100000})(agent,1);
   assert.deepEqual(data.coverage.address,{recorded:4,legacy:2,unknown:1});
   assert.deepEqual(data.rows.filter(r=>r.flags.complaint).map(r=>[r.seq,r.addressSource]),

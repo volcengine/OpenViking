@@ -331,6 +331,7 @@ export const TOOLS = [
     title: 'Hand a request to a worker',
     description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request.',
     inputSchema: schema({
+      acknowledge: { type: 'boolean', description: 'Set false for quiet requests or when no Feishu working receipt should be sent.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
@@ -355,6 +356,7 @@ export const TOOLS = [
     description: 'Give input lines to a task. role owner: it changes, narrows, corrects or adds a condition to the work that task is doing, or answers its question; its worker sees it while it works. After the task reported, more work on what it delivered (a change, fix or re-run of its pull request, branch or document) is owner too, and reopens it for a new round in its own session and directory. role context: background for a task still at work. A request for another result (another question or answer, a review, a document, or a fix or change of something else), even in the same thread or about the same subject, is a new task: task_create, with follows when it builds on this one. A stopped task takes nothing.',
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
+      acknowledge: { type: 'boolean', description: 'Set false for quiet requests or when no Feishu working receipt should be sent.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
       role: { type: 'string', enum: ['owner', 'context'] },
       decision_instance: DECISION_INSTANCE,
@@ -384,6 +386,7 @@ export const TOOLS = [
     inputSchema: schema({
       action: { type: 'string', enum: ['create', 'route', 'stop'] },
       task_id: { ...TASK_ID, description: 'route/stop: target task id from task_list or [daemon tasks].' },
+      acknowledge: { type: 'boolean', description: 'Set false for quiet requests or when no Feishu working receipt should be sent.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'create/route: event= values of the input lines (create: oldest first, origin first).' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'create: short title in the request\'s language.' },
@@ -407,12 +410,12 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['trigger_ids', 'title'],
-        allowed: ['action', 'trigger_ids', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
+        allowed: ['action', 'trigger_ids', 'acknowledge', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
         ignored: ['decision_id'],
       },
       route: {
         required: ['task_id', 'trigger_ids', 'role'],
-        allowed: ['action', 'task_id', 'trigger_ids', 'role', 'decision_instance'],
+        allowed: ['action', 'task_id', 'trigger_ids', 'acknowledge', 'role', 'decision_instance'],
         ignored: ['decision_id'],
       },
       stop: {

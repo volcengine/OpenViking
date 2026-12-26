@@ -1,13 +1,13 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
   "自动表情回执": "Automatic reactions",
-  "收到请求时在原消息上添加 OnIt。关闭后，系统不再自动发送表情或文字回执。": "Add OnIt to the original request. Turn off to stop automatic reactions and text acknowledgements.",
+  "接手需要等待的请求时，在原消息上添加 OnIt。关闭后不再自动确认，助手仍可按人设主动确认。": "Use OnIt for work that takes time. When off, the assistant can still acknowledge requests according to its Soul.",
   "在飞书单聊中确认收到请求。": "Acknowledge requests in Lark direct messages.",
   "仅回应允许介入的群消息，原有群聊权限和旁听规则仍然生效。": "Only acknowledge eligible group requests. Group permissions and listening rules still apply.",
   "完成后移除表情": "Remove when finished",
   "关闭后，已添加的回执会保留在原消息上。": "Turn off to leave reactions on the original messages.",
   "失败时用文字确认": "Text fallback",
-  "仅在表情发送失败且会话允许时发送一次简短确认。": "Send one short acknowledgement if the reaction fails and the chat permits it.",
+  "仅在飞书明确拒绝表情权限且允许回复时发送一次。发送结果不确定时不补发。": "Send one confirmation only if Feishu explicitly denies reaction permission and replies are allowed. Skip uncertain sends.",
   "更改自动保存，对新消息生效": "Changes save automatically and apply to new messages",
   "读取设置失败": "Could not load settings",
   "已保存，对新消息生效": "Saved for new messages",
