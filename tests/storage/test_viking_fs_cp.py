@@ -524,8 +524,9 @@ async def test_transfer_stops_before_vector_write_when_agfs_copy_fails(
 
 
 @pytest.mark.asyncio
-async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
-    agfs = _CopyAGFS()
+@pytest.mark.parametrize("target_existed", [False, True])
+async def test_cp_only_removes_new_target_file_when_vector_copy_fails(monkeypatch, target_existed):
+    agfs = _CopyAGFS(target_exists=target_existed)
     fs = _viking_fs(monkeypatch, agfs)
     monkeypatch.setattr(
         fs,
@@ -541,10 +542,11 @@ async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
             ctx=_ctx(),
         )
 
-    assert any(
+    removed = any(
         event[0:3] == ("rm", "/local/acct/resources/target.md", False) for event in agfs.events
     )
-    assert not agfs.target_exists
+    assert removed == (not target_existed)
+    assert agfs.target_exists is target_existed
 
 
 @pytest.mark.asyncio

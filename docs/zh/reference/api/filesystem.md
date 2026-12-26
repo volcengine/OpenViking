@@ -402,6 +402,8 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 
 **返回字段**：`vectors` 汇报向量改写统计；`semantic_status` 为 `"queued"`（异步刷新目标父目录 L0/L1）或 `"failed"`（附 `semantic_error`，不回滚已完成的复制）。常见错误：`400 INVALID_ARGUMENT`（复制目录未传 `recursive=true`、类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
+复制单个文件时，如果内容复制成功但向量复制失败，`cp` 会返回错误并尝试删除本次新建的目标文件。原先就存在的目标文件会保留新复制的内容，覆盖前的内容不会恢复。
+
 **SDK**：Python `—` · TypeScript `—` · Go `—`
 
 ### 移动或重命名

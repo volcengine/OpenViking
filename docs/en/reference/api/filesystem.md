@@ -402,6 +402,8 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 
 **Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
+For a single file, if copying vectors fails after the content was copied, `cp` reports the error and tries to remove a newly created destination. A pre-existing destination keeps the newly copied content. The previous content is not restored.
+
 **SDK**: Python `—` · TypeScript `—` · Go `—`
 
 ### Move Entry
