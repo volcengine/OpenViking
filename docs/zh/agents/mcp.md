@@ -136,7 +136,7 @@ Save — you are the only thing that saves
 | `download` | 返回单文件的短时单次 `curl` 下载链接（支持任意文件类型，不支持目录） | `uri` |
 | `list` | 列出目录条目并附带已有摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | 缩进展示递归目录树（单层列表用 `list`，按名匹配用 `glob`） | `uri`, `level_limit`（3）, `node_limit`（1000）, `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
-| `remember` | 向一次性会话提交消息触发后台长期记忆提取，立即返回 `task_id` | `messages`（`[{role, content}]`） |
+| `remember` | 向一次性会话提交消息触发后台用户级记忆提取，立即返回 `task_id` | `messages`（`[{role, content}]`） |
 | `write` | 在 `viking://resources`、`viking://user` 或 `viking://agent` 下创建/覆盖/追加文本（维护 skill 请用 `add_skill`，用户 `skills/` 子树拒绝写入） | `uri`, `content`, `mode`（`replace`/`append`/`create`）, `wait`, `acl` |
 | `edit` | 对已有 `viking://` 文件执行精确字符串替换（未找到或歧义时保持原文件不变） | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | 直接导入远程 URL，或为本地文件返回单次签名上传 URL | `path`, `temp_file_id`, `description`, `watch_interval`（分钟）, `processing_mode`（`semantic_and_vectors` 或 `vectors_only`）, `to`, `parent`, `tags`/`tag_mode`, `args`（如 `parse_mode`、飞书 token）, `acl` |
@@ -154,6 +154,7 @@ Save — you are the only thing that saves
 - `processing_mode="vectors_only"` 跳过 VLM 语义理解（不生成/刷新 `.abstract.md` 与 `.overview.md`），仅向量化当前文件。
 - `add_resource` 传入 `watch_interval > 0` 仍可创建 Watch；管理已有 Watch 请使用 `ov task watch` 或[资源与 Watch API](../reference/api/resources.md)。
 - 飞书/Lark 未传 `args.feishu_access_token` 时保持应用/tenant token 行为并支持 watch；一次性用户 token 导入只传 `args.feishu_access_token`；用户 token watch 还须传入 `args.feishu_refresh_token`，并使用服务端应用凭据（或请求级 `feishu_app_id`/`feishu_app_secret`，须与用户 token 签发应用一致）。
+- 插件或其他会话采集接入如需保留消息的项目归属，请使用[会话 API](../reference/api/sessions.md)：调用 `add_message()` 时为每条消息显式传入 `peer_id`，再调用 `commit_session()` 提交会话。会话的 `memory_policy` 决定允许写入哪些记忆目标，默认策略仍允许写入用户级记忆；Peer 集合与用户隔离的关系详见[共享与隔离边界](../concepts/multi-tenant-and-access.md#共享与隔离边界)。
 
 ## 关键工具工作流
 

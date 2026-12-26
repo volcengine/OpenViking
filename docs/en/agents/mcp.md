@@ -134,7 +134,7 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 | `download` | Return a short-lived single-use `curl` URL for the original bytes of a single file (any type; directories unsupported) | `uri` |
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | Indented recursive directory tree (use `list` for one level, `glob` for patterns) | `uri`, `level_limit` (3), `node_limit` (1000), `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
-| `remember` | Submit messages to a one-shot session for background long-term memory extraction; returns `task_id` immediately | `messages` (`[{role, content}]`) |
+| `remember` | Submit messages to a one-shot session for background user-level memory extraction; returns `task_id` immediately | `messages` (`[{role, content}]`) |
 | `write` | Create, overwrite, or append text under `viking://resources`, `viking://user`, or `viking://agent` (use `add_skill` for skills; `skills/` under user is refused) | `uri`, `content`, `mode` (`replace`/`append`/`create`), `wait`, `acl` |
 | `edit` | Replace an exact string in an existing `viking://` file (fails without modifying if missing or ambiguous) | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | Ingest a remote URL directly or return a one-shot upload URL for a local file | `path`, `temp_file_id`, `description`, `watch_interval` (minutes), `processing_mode` (`semantic_and_vectors` or `vectors_only`), `to`, `parent`, `tags` / `tag_mode`, `args` (e.g. `parse_mode`, Feishu tokens), `acl` |
@@ -152,6 +152,7 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 - `processing_mode="vectors_only"` skips VLM semantic generation (`.abstract.md` / `.overview.md`) and only vectorizes current files.
 - `add_resource` still creates a Watch when `watch_interval > 0`; manage existing watches via `ov task watch` or [Resources & Watches API](../reference/api/resources.md).
 - Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (or request-level `feishu_app_id`/`feishu_app_secret` matching the issuing app).
+- To preserve project attribution in a plugin or other session capture integration, use the [Sessions API](../reference/api/sessions.md): pass an explicit `peer_id` for each message in `add_message()`, then call `commit_session()`. The session's `memory_policy` controls which memory write targets are enabled, and the default policy still allows user-level writes. See [Multi-Tenant & Access Control](../concepts/multi-tenant-and-access.md) for sharing and isolation boundaries.
 
 ## Key Tool Workflows
 
