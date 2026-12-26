@@ -48,8 +48,9 @@ OPENVIKING_CLI_CONFIG_FILE=./ov-b.conf ov find "关键结论" --uri viking://res
 
 ## 迁移实时上下文节点
 
-`ov export` 原样保存节点文件，并将挂载记录写入 `_ovpack/live_context_nodes.jsonl`，与账号 backup/restore 共用格式及完整性校验。只导出目录内实际归档文件对应的记录，不包含孤立记录。分片包的元数据放在第一片，计入分片大小预算。
+`ov export` 原样保存节点文件，并将挂载记录写入 `_ovpack/live_context_nodes.jsonl`，与账号 backup/restore 共用格式及完整性校验。只导出目录内实际归档文件对应、且引用当前用户私有工具或共享 agent 工具的记录，不包含孤立记录。引用其他用户私有工具的节点仅导出可读文件，回导时不恢复其挂载关系；账号 `backup` 仍保存全部用户的挂载记录。分片包的元数据放在第一片，计入分片大小预算。
 工具 URI 不会自动改写，MCP 注册和凭据也不会随包迁移；执行节点前需在目标环境注册相应 MCP。
+没有实际导出的挂载记录时，`export` 不生成该 JSONL 文件，也不声明 `backup_files`，保持普通包与旧版 OVPack v3 的兼容性。包含挂载记录的包需要使用支持该元数据格式的服务端导入。
 
 单文件和分片 `ov import` 都会在写入前校验 JSONL 记录及其与归档文件的对应关系，再将节点 URI 映射到实际目标路径。`user_id`、`created_at`、`input_revision`、参数及节点配置保持原样。导入导出不连接远端 MCP，也不刷新工具版本；私有工具引用必须属于当前导入用户，也允许引用共享 agent 工具。
 导入后可通过 `ov mcps mounts` 查看可用性，执行时校验工具与参数。没有 JSONL 元数据的旧包按普通文件导入，不再从文件头重建挂载记录；迁移挂载关系需从源端重新导出。

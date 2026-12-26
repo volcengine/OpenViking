@@ -48,8 +48,9 @@ Import structured trees into their matching parent (e.g. `viking://user/alice/me
 
 ## Migrate Live Context Nodes
 
-`ov export` preserves node files unchanged and saves their mount records in `_ovpack/live_context_nodes.jsonl`, using the same format and integrity checks as account backup/restore. Only records for files in the exported subtree are included; orphaned records are omitted. Bundles store this metadata in the first part and count it against the part size limit.
+`ov export` preserves node files unchanged and saves their mount records in `_ovpack/live_context_nodes.jsonl`, using the same format and integrity checks as account backup/restore. Only records for archived files referencing the exporting user's private tools or shared agent tools are included; orphaned records are omitted. Readable nodes referencing another user's private tools are exported as files without their bindings, so import does not restore those bindings. Account `backup` still includes all users' mount records. Bundles store this metadata in the first part and count it against the part size limit.
 Tool URIs are not rewritten, and MCP registrations and credentials are not migrated. Register the referenced MCPs in the target environment before executing nodes.
+When no mount records are exported, `export` omits both the JSONL file and `backup_files`, preserving ordinary-package compatibility with older OVPack v3 servers. Packages containing mount records require a server that supports this metadata format.
 
 Single-file and multi-part `ov import` validate the JSONL records and their correspondence to archived files before writing, then map node URIs to the destination paths. They preserve `user_id`, `created_at`, `input_revision`, arguments, and node settings. Export/import do not contact MCP servers or refresh tool revisions. Private tool references must belong to the importing user; shared agent tools are also allowed.
 Inspect availability with `ov mcps mounts`; execution validates tools and arguments. Archives without JSONL metadata import as ordinary files: mount records are not reconstructed from frontmatter. Re-export from the source to migrate bindings.

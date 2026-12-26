@@ -18,6 +18,7 @@ from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable,
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.namespace import (
+    canonical_user_root,
     content_owner_context_for_uri,
     context_type_for_uri,
     is_session_uri,
@@ -1046,7 +1047,13 @@ async def export_ovpack(
         _iter_tree_entries(viking_fs, uri, ctx),
         max_single_file_bytes=max_single_file_bytes,
     )
-    backup_files = await _export_mount_files(viking_fs, uri, ctx, mount_store, entries=entries)
+    records = await _export_mount_records(uri, ctx, mount_store)
+    mount_data = serialize_mounts(
+        records[entry["uri"]]
+        for entry in entries
+        if not entry.get("isDir") and entry["uri"] in records
+    )
+    backup_files = {LIVE_CONTEXT_PATH: mount_data} if mount_data else None
     await _write_single_archive(
         viking_fs,
         uri,
@@ -1074,33 +1081,47 @@ async def _snapshot_mount_records(
     return {record.node_uri: record for record in records}
 
 
-async def _export_mount_files(
-    viking_fs,
+async def _export_mount_records(
     root_uri: str,
     ctx: RequestContext,
     store: LiveContextMountStore | None,
-    *,
-    entries: list[dict[str, Any]] | None = None,
-) -> dict[str, bytes]:
-    records = await _snapshot_mount_records(store, ctx) or {}
-    selected = []
-    if any(uri.startswith(root_uri.rstrip("/") + "/") for uri in records):
-        # Use the same permission-filtered traversal as the archive. Bundles keep
-        # streaming file entries; only matching bindings are retained in memory.
-        if entries is None:
-            async for entry in _iter_tree_entries(viking_fs, root_uri, ctx):
-                if not entry.get("isDir") and entry["uri"] in records:
-                    selected.append(records[entry["uri"]])
-        else:
-            selected = [
-                records[entry["uri"]]
-                for entry in entries
-                if not entry.get("isDir") and entry["uri"] in records
-            ]
-    return {LIVE_CONTEXT_PATH: serialize_mounts(selected)}
+) -> dict[str, LiveContextMountRecord]:
+    records = {}
+    if store is not None:
+        async with store.lock(ctx):
+            rows = await store.list(
+                ctx,
+                tools_roots=(f"{canonical_user_root(ctx)}/tools", "viking://agent/tools"),
+                node_uri=root_uri,
+            )
+        records = {record.node_uri: record for record in rows}
+    return records
 
 
-def _prepare_import_files(
+async def _bundle_export_entries(
+    viking_fs, root_uri: str, ctx: RequestContext, store: LiveContextMountStore | None
+) -> tuple[AsyncIterator[dict[str, Any]], dict[str, bytes] | None]:
+    records = await _export_mount_records(root_uri, ctx, store)
+    entry_stream = _iter_tree_entries(viking_fs, root_uri, ctx)
+    if not records:
+        return entry_stream, None
+
+    entries = [entry async for entry in entry_stream]
+    mount_data = serialize_mounts(
+        records[entry["uri"]]
+        for entry in entries
+        if not entry.get("isDir") and entry["uri"] in records
+    )
+    backup_files = {LIVE_CONTEXT_PATH: mount_data} if mount_data else None
+
+    async def replay() -> AsyncIterator[dict[str, Any]]:
+        for entry in entries:
+            yield entry
+
+    return replay(), backup_files
+
+
+async def _prepare_import_files(
     import_files: ImportFiles | None,
     files: dict[str, bytes] | None,
     manifest: dict[str, Any],
@@ -1108,7 +1129,7 @@ def _prepare_import_files(
     file_paths: set[str],
 ) -> None:
     if import_files is not None:
-        import_files.prepare(
+        await import_files.prepare(
             files or {},
             source_root=manifest_root_uri(manifest),
             target_root=root_uri,
@@ -1546,12 +1567,12 @@ async def export_ovpack_bundle(
     uri = strip_uri_trailing_slash(uri)
     validate_export_source_uri(uri)
     base_name = leaf_name(uri) or "export"
-    backup_files = await _export_mount_files(viking_fs, uri, ctx, mount_store)
+    entries, backup_files = await _bundle_export_entries(viking_fs, uri, ctx, mount_store)
     return await _write_bundle_archive(
         viking_fs,
         uri,
         base_name,
-        _iter_tree_entries(viking_fs, uri, ctx),
+        entries,
         ctx,
         vector_store,
         vector_config_resolver,
@@ -1821,7 +1842,7 @@ async def import_ovpack(
                 ctx=ctx,
             )
 
-        _prepare_import_files(
+        await _prepare_import_files(
             import_files,
             read_backup_files(zf, base_name, manifest),
             manifest,
@@ -2246,7 +2267,9 @@ async def import_ovpack_bundle(
             if part_index == 1:
                 with zipfile.ZipFile(paths[part_index], "r") as zf:
                     backup_files = read_backup_files(zf, base_name, part_manifest)
-        _prepare_import_files(import_files, backup_files, bundle_manifest, root_uri, file_paths)
+        await _prepare_import_files(
+            import_files, backup_files, bundle_manifest, root_uri, file_paths
+        )
 
         if parent != "viking://" and not target_exists:
             await _ensure_parent_exists(viking_fs, parent, ctx)

@@ -16,7 +16,7 @@ class FileImportHandler(ABC):
     metadata_path: str
 
     @abstractmethod
-    def prepare(
+    async def prepare(
         self,
         data: bytes | None,
         *,
@@ -28,6 +28,7 @@ class FileImportHandler(ABC):
 
         data is None when this type is absent from the archive. file_paths
         contains every archived file path relative to source_root, across parts.
+        Read existing destination metadata here rather than for every file.
         """
 
     @abstractmethod
@@ -51,7 +52,7 @@ class ImportFiles:
                 raise ValueError(f"Duplicate OVPack import handler: {path}")
             self.handlers[path] = handler
 
-    def prepare(
+    async def prepare(
         self,
         files: dict[str, bytes],
         *,
@@ -65,7 +66,7 @@ class ImportFiles:
                 f"Unsupported OVPack import metadata: {', '.join(sorted(unsupported))}"
             )
         for path, handler in self.handlers.items():
-            handler.prepare(
+            await handler.prepare(
                 files.get(path),
                 source_root=source_root,
                 target_root=target_root,

@@ -32,8 +32,9 @@ class LiveContextImport(FileImportHandler):
         self.fs = fs
         self.ctx = ctx
         self.records: dict[str, LiveContextMountRecord] = {}
+        self.previous: dict[str, LiveContextMountRecord] = {}
 
-    def prepare(
+    async def prepare(
         self,
         data: bytes | None,
         *,
@@ -63,44 +64,59 @@ class LiveContextImport(FileImportHandler):
                 ) from exc
             prepared[record.node_uri] = record
         self.records = prepared
+        if self.store is not None:
+            async with self.store.lock(self.ctx):
+                rows = await self.store.list(
+                    self.ctx,
+                    tools_roots=("viking://user", "viking://agent/tools"),
+                    node_uri=target_root,
+                )
+            self.previous = {row.node_uri: row for row in rows}
 
     @asynccontextmanager
     async def writing(self, uri: str) -> AsyncIterator[None]:
-        if self.store is None:
+        previous = self.previous.get(uri)
+        record = self.records.get(uri)
+        if self.store is None or record == previous:
             yield
+            self.previous.pop(uri, None)
             return
         store = self.store
         async with store.lock(self.ctx):
-            previous = await store.get(uri, self.ctx)
-            record = self.records.get(uri)
             try:
-                await store.remove(uri, self.ctx, recursive=False)
-                if record is not None:
-                    await store.upsert(record, self.ctx)
+                await self._replace_record(uri, previous, record)
                 yield
             except (Exception, asyncio.CancelledError):
 
                 async def restore() -> None:
-                    await store.remove(uri, self.ctx, recursive=False)
-                    if previous is not None:
-                        await store.upsert(previous, self.ctx)
+                    await self._replace_record(uri, record, previous)
 
                 await run_to_completion(restore)
                 raise
+            self.previous.pop(uri, None)
+
+    async def _replace_record(
+        self,
+        uri: str,
+        previous: LiveContextMountRecord | None,
+        record: LiveContextMountRecord | None,
+    ) -> None:
+        # Upsert preserves the creator, so ownership changes require replacement.
+        assert self.store is not None
+        if previous is not None and (record is None or previous.user_id != record.user_id):
+            await self.store.remove(uri, self.ctx, recursive=False)
+        if record is not None:
+            await self.store.upsert(record, self.ctx)
 
     async def finish(self, root_uri: str) -> None:
         if self.store is None:
             return
         store = self.store
         async with store.lock(self.ctx):
-            rows = await store.snapshot(self.ctx)
-            for row in rows:
-                if (
-                    row.node_uri == root_uri or row.node_uri.startswith(root_uri.rstrip("/") + "/")
-                ) and row.node_uri not in self.records:
-                    try:
-                        stat = await self.fs.stat_raw(row.node_uri, ctx=self.ctx)
-                    except (NotFoundError, FileNotFoundError):
-                        stat = None
-                    if stat is None or stat["isDir"]:
-                        await store.remove(row.node_uri, self.ctx, recursive=False)
+            for row in self.previous.values():
+                try:
+                    stat = await self.fs.stat_raw(row.node_uri, ctx=self.ctx)
+                except (NotFoundError, FileNotFoundError):
+                    stat = None
+                if stat is None or stat["isDir"]:
+                    await store.remove(row.node_uri, self.ctx, recursive=False)
