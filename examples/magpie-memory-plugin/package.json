@@ -22,7 +22,8 @@
       "mcpEnabled": true,
       "recallContextTimeoutMs": 2000,
       "gatewayTimeoutMs": 3000,
-      "nativeAgents": []
+      "nativeAgents": [],
+      "allowedGatewayKeyIds": []
     },
     "agent": "./models/openviking.agent.js",
     "summary": {

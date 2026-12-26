@@ -87,6 +87,10 @@ export function loadConfig(env = process.env, options = {}) {
   if (!Array.isArray(nativeAgents) || nativeAgents.some((agent) => typeof agent !== "string" || !agent.trim())) {
     throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
   }
+  const allowedGatewayKeyIds = options.allowedGatewayKeyIds ?? scoped?.allowedGatewayKeyIds ?? [];
+  if (!Array.isArray(allowedGatewayKeyIds) || allowedGatewayKeyIds.some((id) => typeof id !== "string" || !id.trim())) {
+    throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
+  }
   const captureWithoutSession = options.captureWithoutSession ?? scoped?.captureWithoutSession ?? file.plugin?.captureWithoutSession;
   if (captureWithoutSession != null && typeof captureWithoutSession !== "boolean") {
     throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
@@ -125,6 +129,7 @@ export function loadConfig(env = process.env, options = {}) {
     // Requests from the model adapter already belong to OV / VikingBot.
     // Never recall or capture their own processing through the memory gateway.
     nativeAgents: [...new Set([...nativeAgents, "openviking-models"])],
+    allowedGatewayKeyIds: [...new Set(allowedGatewayKeyIds.map((id) => id.trim()))],
   };
   for (const knob of KNOBS.filter((knob) => knob.sendOnlyWhenConfigured)) {
     config[`${knob.name}Configured`] = configured.has(knob.name);
