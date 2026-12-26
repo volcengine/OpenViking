@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { groupAccess } from './governance-policy.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -160,12 +161,13 @@ export class Harness {
       });
       return;
     }
-    const filterReason = deterministicFilter(event, this.config);
+    const access = groupAccess(this.config.governance, event);
+    const filterReason = deterministicFilter(event, this.config) ?? (access === 'observe_only' ? 'governance_observe_only' : null);
     const mention = this.mentionTarget(event);
     // Only eligible, replyable messages can invoke local slash commands: a
     // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason ? null : commandCandidate(event, { mention });
+    const commandText = filterReason || access === 'external_redacted' ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
@@ -205,6 +207,7 @@ export class Harness {
       });
       return;
     }
+    if (access === 'observe_only') return;
     if (event.source === 'lark' && event.chatId) this.onInboundChat?.(event.chatId);
     if (command) {
       this.logger.info('event_slash_command', {
@@ -368,7 +371,7 @@ export class Harness {
   }
 
   async deliveryMemory(event, seq, scope) {
-    if (!this.recall) return {};
+    if (!this.recall || groupAccess(this.config.governance, event) === 'external_redacted') return {};
     let candidates;
     const { recall, skills, preferences } = await this.recall.forEventResult(event, {
       ...scope, report: (attached) => { candidates = attached; },

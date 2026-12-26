@@ -31,6 +31,7 @@ import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
 import { settingsChannels } from './settings-channels.js';
+import { createGovernancePage } from './governance.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -2454,6 +2455,26 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   return panel;
 }
 
+let governancePage = null;
+function leaveGovernance() {
+  if (!governancePage) return true;
+  if (!governancePage.canLeave()) return false;
+  clearPageRefresh();
+  return true;
+}
+
+function renderGovernance() {
+  const link = document.querySelector('.nav a[data-page="governance"]');
+  link?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const editor = createGovernancePage({ client: api(), errorText, runtimeUI: { runtimeLabel, runtimeIcon } });
+  governancePage = editor;
+  state.cleanup = () => {
+    editor.dispose();
+    governancePage = null;
+  };
+  show(pageHead(t("人设与群聊"), [instanceName()], editor.actions), editor.panel);
+}
+
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
@@ -4136,6 +4157,7 @@ function consoleAuthOffHint() {
 
 function renderSystemSettings() {
   const changeLanguage = (next) => {
+    if (!leaveGovernance()) return renderSystemSettings();
     setLanguage(next);
     labelShell();
     if (document.querySelector('#source-picker .select-trigger')) renderSourcePicker();
@@ -4228,6 +4250,7 @@ const PAGES = localized(() => ({
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
+  governance: [t("人设与群聊"), renderGovernance],
   logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance, api().logs)],
   settings: [t("实例设置"), renderSettings],
   instances: [t("新建实例"), () => instanceNewPage.render()],
@@ -4307,6 +4330,10 @@ async function render() {
 }
 
 function route() {
+  if (!leaveGovernance()) {
+    history.replaceState(history.state, '', '#/governance');
+    return;
+  }
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const query = new URLSearchParams(location.hash.split('?')[1]);
   if (page === 'router-review' && rest.length) {
@@ -4570,7 +4597,7 @@ function closePicker({ focus = false } = {}) {
 }
 function pickInstance(id) {
   closePicker({ focus: true });
-  if (id === state.instance) return;
+  if (id === state.instance || !leaveGovernance()) return;
   state.instance = id;
   storage.setItem(instanceStore(), id);
   renderPicker();
@@ -4828,6 +4855,10 @@ function openSourceManager(trigger) {
 }
 
 async function changeSource(id, { resetRoute = true } = {}) {
+  if (!leaveGovernance()) {
+    renderSourcePicker();
+    return;
+  }
   const request = ++sourceState.request;
   sourceState.id = id;
   sourceState.pending = true;

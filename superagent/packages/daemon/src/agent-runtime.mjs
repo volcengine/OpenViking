@@ -689,7 +689,7 @@ export class AgentRuntime {
         const config = { ...this.config };
         await this.refreshPolicy?.(config, { keepLastOnError: true });
         if (this.stopping) throw new Error('agent runtime stopped during session transition');
-        if (config.soulText === this.config.soulText && config.soulUri === this.config.soulUri) {
+        if (config.soulText === this.config.soulText && config.soulUri === this.config.soulUri && config.agentName === this.config.agentName) {
           return { ok: true, kind: request.kind, runtime: this.runtime, unchanged: true };
         }
         const threadId = await this._replaceSession({ config, catchUp: true });
@@ -1264,6 +1264,7 @@ export class AgentRuntime {
 
     this.config.soulText = config.soulText;
     this.config.soulUri = config.soulUri;
+    this.config.agentName = config.agentName;
     this.config.soulMissing = config.soulMissing;
     // A fresh native session has no loop stops of its own.
     this.loopStops = [];

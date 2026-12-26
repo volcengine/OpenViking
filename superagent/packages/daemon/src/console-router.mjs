@@ -13,21 +13,22 @@ export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
+export const CONSOLE_GOVERNANCE_PATH = '/api/console/governance';
 const COMMANDS = new Set(['runtime', 'model', 'effort']);
 
-async function readRequest(request) {
+async function readRequest(request, limit = 4096) {
   if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return null;
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 4096) return null;
+    if (size > limit) return null;
     chunks.push(chunk);
   }
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -61,6 +62,12 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_GOVERNANCE_PATH) {
+      if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
+      if (request.method === 'GET') return governance.handle();
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      return governance.handle(await readRequest(request, 64 * 1024));
+    }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
     if (stopTaskId) {
       if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };

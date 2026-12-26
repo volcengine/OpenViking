@@ -48,7 +48,11 @@ Under `smart`, messages without direct or keyword signals wait for a quiet windo
 
 Each quiet, unmatched batch makes one small-model call carrying up to the newest 50 waiting lines, 10 prior context lines, the agent and owner names, the first paragraph of `SOUL.md`, open task titles, and the group's `focus`.
 
-Configure a judge backend before selecting `smart` (under **Other settings → Judge backend** in setup, or `agents[].listenJudge` in `config.json`). Volcengine Ark System One is a good default:
+Enable `ovsa console auth` on the instance host, sign in, and open **Persona & chats**. Click **Configure judge** to follow the Router, choose an available Codex, Copilot or Pi model independently, or configure a custom API. Saving the judge leaves the group wake level unchanged. To enable `smart`, select **Listen and help as needed** and click **Save and reload**. Persona changes wait for the current turn to finish. Per-chat overrides still take precedence.
+
+The first page save switches to the instance’s local `SOUL.md`, preserves the original OpenViking file and activates Feishu group permissions. For an internal group to delegate tasks, add it to the allowlist and enable delegation. Unlisted internal groups and groups of unknown membership are listen-only. External groups cannot delegate tasks.
+
+You can also configure an API under **Other settings → Judge backend** in `ovsa setup` or in `agents[].listenJudge` in `config.json`. This example uses Volcengine Ark System One.
 
 ```json
 {
