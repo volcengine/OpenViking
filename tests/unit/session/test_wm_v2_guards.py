@@ -380,6 +380,69 @@ class TestMergeWmSections:
         for section in WM_SEVEN_SECTIONS:
             assert f"## {section}" in result
 
+    def test_body_subheading_survives_keep_round(self):
+        """A ``## `` subheading inside a section body must not become a section."""
+        old = _make_wm(current_state="- A")
+        ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        ops["Current State"] = {"op": "UPDATE", "content": "- A\n## Notes\n- C"}
+        first = wm.merge_wm_sections(old, ops)
+        assert "## Notes" in first
+
+        keep_ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        second = wm.merge_wm_sections(first, keep_ops)
+        assert "## Notes" in second
+        assert "- C" in second
+        parsed = wm.parse_wm_sections(second)
+        assert parsed["## Current State"] == "- A\n## Notes\n- C"
+
+    @pytest.mark.parametrize("fence", ["```", "~~~", "````"])
+    def test_fenced_canonical_header_survives_keep_round(self, fence):
+        """Canonical section headers inside fenced code blocks stay in the body."""
+        body = (
+            "- Build completed.\n"
+            f"{fence}markdown\n"
+            "## Open Issues\n"
+            "- Example issue\n"
+            f"{fence}\n"
+            "- Retain this state."
+        )
+        old = _make_wm(current_state="- Initial", open_issues="- Real issue")
+        ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        ops["Current State"] = {"op": "UPDATE", "content": body}
+        first = wm.merge_wm_sections(old, ops)
+
+        keep_ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        second = wm.merge_wm_sections(first, keep_ops)
+        parsed = wm.parse_wm_sections(second)
+        assert parsed["## Current State"] == body
+        assert parsed["## Open Issues"] == "- Real issue"
+
+    def test_inline_backticks_do_not_open_fence(self):
+        """A line with closing backticks in its info string is not a code fence."""
+        old = _make_wm(current_state="- A", open_issues="- Real issue")
+        body = "```inline```\n"
+        ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        ops["Current State"] = {"op": "UPDATE", "content": body}
+        merged = wm.merge_wm_sections(old, ops)
+        parsed = wm.parse_wm_sections(merged)
+        assert parsed["## Current State"] == "```inline```"
+        assert parsed["## Open Issues"] == "- Real issue"
+
+    def test_unclosed_fence_does_not_swallow_following_sections(self):
+        """An unclosed fence must not duplicate later canonical sections on KEEP."""
+        body = "- Build completed.\n```bash\nmake test"
+        old = _make_wm(current_state="- Initial", open_issues="- Real issue")
+        ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        ops["Current State"] = {"op": "UPDATE", "content": body}
+        merged = wm.merge_wm_sections(old, ops)
+        keep_ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        for _ in range(3):
+            merged = wm.merge_wm_sections(merged, keep_ops)
+            assert merged.count("## Open Issues") == 1
+        parsed = wm.parse_wm_sections(merged)
+        assert parsed["## Current State"] == body
+        assert parsed["## Open Issues"] == "- Real issue"
+
 
 # =======================================================================
 # _wm_recover_ops_from_raw
