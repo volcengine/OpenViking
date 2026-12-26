@@ -1,0 +1,12 @@
+{"type": "user", "message": {"role": "user", "content": "Q1"}}
+{"type": "api-request-blob", "message": {"role": "user", "content": "Q1"}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A1"}]}}
+{"type": "user", "message": {"role": "user", "content": "Q2"}}
+{"type": "api-request-blob", "message": {"role": "user", "content": "Q2"}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A2"}]}}
+{"type": "user", "message": {"role": "user", "content": "Q3"}}
+{"type": "api-request-blob", "message": {"role": "user", "content": "Q3"}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A3"}]}}
+{"type": "user", "message": {"role": "user", "content": "Q4"}}
+{"type": "api-request-blob", "message": {"role": "user", "content": "Q4"}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A4"}]}}

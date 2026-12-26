@@ -7,7 +7,8 @@
     }
   },
   "cursor": {
-    "capturedTurnCount": 7
+    "capturedTurnCount": 7,
+    "turnScheme": 2
   },
   "messages": [
     {
