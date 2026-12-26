@@ -260,6 +260,38 @@ describe('AddResourceForm watch options', () => {
     })
   })
 
+  it('submits the Feishu download limit in bytes', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddResourceForm initialMode="remote" />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'remoteUrl' }), {
+      target: { value: 'https://example.feishu.cn/docx/doc-token' },
+    })
+    fireEvent.change(screen.getByLabelText('feishu.maxDownloadGb'), {
+      target: { value: '3' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'startProcessing' }))
+
+    expect(uploadMocks.startRemote).toHaveBeenCalledWith({
+      commonBody: expect.objectContaining({
+        args: {
+          feishu_max_download_bytes: 3 * 1024 * 1024 * 1024,
+        },
+      }),
+      onAccepted: undefined,
+      onCompleted: undefined,
+      onFailed: undefined,
+      url: 'https://example.feishu.cn/docx/doc-token',
+    })
+  })
+
   it('submits Git commit and HTTPS credentials', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

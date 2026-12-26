@@ -11,6 +11,7 @@ export type FeishuAuthMode = 'app' | 'user'
 export type FeishuResourceOptionsValue = {
   accessToken: string
   authMode: FeishuAuthMode
+  maxDownloadGb: string
   refreshToken: string
 }
 
@@ -118,6 +119,27 @@ export function FeishuResourceOptions({
           </p>
         </div>
       ) : null}
+
+      <div className="grid gap-2 border-t border-border/50 pt-3">
+        <Label htmlFor="add-resource-feishu-max-download-gb">
+          {t('feishu.maxDownloadGb')}
+        </Label>
+        <Input
+          id="add-resource-feishu-max-download-gb"
+          type="number"
+          min="0"
+          step="0.5"
+          value={value.maxDownloadGb}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...value, maxDownloadGb: event.target.value })
+          }
+          placeholder={t('feishu.maxDownloadGb.placeholder')}
+        />
+        <p className="text-xs text-muted-foreground">
+          {t('feishu.maxDownloadGb.hint')}
+        </p>
+      </div>
     </div>
   )
 }

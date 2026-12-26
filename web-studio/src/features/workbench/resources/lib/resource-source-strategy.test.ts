@@ -10,6 +10,7 @@ const DEFAULT_STATE: RemoteSourceOptionState = {
   feishu: {
     accessToken: '',
     authMode: 'app',
+    maxDownloadGb: '',
     refreshToken: '',
   },
   git: {
@@ -50,6 +51,7 @@ describe('remote resource source strategy', () => {
       feishu: {
         accessToken: 'u-token',
         authMode: 'user',
+        maxDownloadGb: '',
         refreshToken: 'r-token',
       },
       watchEnabled: true,
@@ -61,6 +63,33 @@ describe('remote resource source strategy', () => {
         feishu_refresh_token: 'r-token',
       },
     })
+  })
+
+  it('converts the Feishu download limit from GB to bytes', () => {
+    const state: RemoteSourceOptionState = {
+      ...DEFAULT_STATE,
+      feishu: {
+        ...DEFAULT_STATE.feishu,
+        maxDownloadGb: '3',
+      },
+    }
+
+    expect(buildRemoteSourceRequestOptions('feishu', state)).toEqual({
+      args: {
+        feishu_max_download_bytes: 3 * 1024 * 1024 * 1024,
+      },
+    })
+  })
+
+  it('omits the Feishu download limit when it is empty or invalid', () => {
+    for (const maxDownloadGb of ['', '0', '-1', 'abc']) {
+      const state: RemoteSourceOptionState = {
+        ...DEFAULT_STATE,
+        feishu: { ...DEFAULT_STATE.feishu, maxDownloadGb },
+      }
+
+      expect(buildRemoteSourceRequestOptions('feishu', state)).toEqual({})
+    }
   })
 
   it('forwards recursive web limits for server validation', () => {

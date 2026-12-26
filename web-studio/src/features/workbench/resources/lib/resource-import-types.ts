@@ -18,6 +18,7 @@ export type ResourceImportArgs = Record<string, unknown> & {
   depth?: number
   exclude_paths?: string[]
   feishu_access_token?: string
+  feishu_max_download_bytes?: number
   feishu_refresh_token?: string
   include_paths?: string[]
   max_pages?: number

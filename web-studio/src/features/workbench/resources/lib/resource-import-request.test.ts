@@ -28,7 +28,12 @@ const BASE_FORM_STATE: ResourceImportFormState = {
   reason: '',
   remoteResourceKind: 'unknown',
   sourceOptionState: {
-    feishu: { accessToken: '', authMode: 'app', refreshToken: '' },
+    feishu: {
+      accessToken: '',
+      authMode: 'app',
+      maxDownloadGb: '',
+      refreshToken: '',
+    },
     git: {
       authMode: 'public',
       refMode: 'branch',
