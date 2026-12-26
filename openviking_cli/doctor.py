@@ -26,6 +26,7 @@ from openviking.server.config import (
 from openviking_cli.utils.config.config_loader import expand_config_environment, resolve_config_path
 from openviking_cli.utils.config.consts import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.ovcli_config import load_ovcli_config
+from openviking_cli.utils.config.vectordb_config import requires_native_vector_engine
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 CheckStatus = Literal["pass", "warn", "fail"]
@@ -151,6 +152,18 @@ def check_python() -> tuple[bool, str, Optional[str]]:
 
 def check_native_engine() -> tuple[bool, str, Optional[str]]:
     """Check if the native vector engine (PersistStore) is available."""
+    config_path = _find_config()
+    config = _load_config_json(config_path) if config_path is not None else None
+    storage = config.get("storage") if isinstance(config, dict) else None
+    vectordb = storage.get("vectordb") if isinstance(storage, dict) else None
+    backend = vectordb.get("backend") if isinstance(vectordb, dict) else None
+
+    # Skip only when the shared backend capability table explicitly says the
+    # native engine is unnecessary. Unknown and custom adapters stay
+    # conservative because their dependency cannot be inferred from a name.
+    if requires_native_vector_engine(backend) is False:
+        return True, f"not required for vectordb backend={backend}", None
+
     try:
         from openviking.storage.vectordb.engine import (
             AVAILABLE_ENGINE_VARIANTS,
