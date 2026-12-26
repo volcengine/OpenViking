@@ -38,12 +38,12 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
   const own = state.overrides[target];
   const changed = reset === true || runtime !== state.runtime || model !== own?.model || effort !== own?.effort;
   const router = target === state.router.runtime ? state.router : null;
-  const effectiveModel = model || (router?.model === target ? '' : router?.model);
+  const effectiveModel = model || (router?.model && router.model !== target ? router.model : router?.resolvedModel);
   const effectiveEffort = effort || router?.effort;
-  if (changed && (model || effort) && effectiveModel) {
+  if (changed && (model || effort)) {
     const catalog = await modelsFor(target, settings.config);
     if (defaults(settings, generation).revision !== state.revision) return failure('router_settings_changed');
-    const entry = listedModel(catalog ?? [], effectiveModel);
+    const entry = effectiveModel ? listedModel(catalog ?? [], effectiveModel) : catalog?.find((item) => item.isDefault);
     // A Router may use a private model missing from the Worker catalog.
     // Require membership only for explicit IDs, but honor known effort limits for both.
     if (model && catalog?.length && !entry) return failure('invalid_worker_settings', 400);

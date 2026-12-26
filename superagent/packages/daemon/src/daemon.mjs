@@ -472,7 +472,12 @@ export class PersonalAgentDaemon {
       // The workers scheduler: tasks the router hands to worker sessions on
       // its own runtime. Their reports come back through the inbox.
       if (this.config.scheduler === 'workers') {
-        const router = () => ({ runtime: this.agentRuntime.runtime, model: this.agentRuntime.model, effort: this.agentRuntime.effort });
+        const router = () => {
+          const { runtime, model, effort } = this.agentRuntime;
+          const resolvedModel = !model || model === runtime ? resolveRouterModel(this.agentRuntime.snapshot()).resolvedModel : '';
+          return { runtime, model, effort, resolvedModel };
+        };
+        const modelsFor = (id) => workerModels(id, this.config);
         const executor = new WorkerExecutor({
           config: this.config,
           logger: this.logger.child({ component: 'worker' }),
@@ -493,7 +498,7 @@ export class PersonalAgentDaemon {
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
         this.tasks = new TaskManager({
-          runtimes: this.workerSettings,
+          runtimes: this.workerSettings, modelsFor,
           // agents[].taskProgress: workers' interim results, gated here and
           // sent as the router words them (extensions/task-progress.mjs).
           progress: this.config.taskProgressEnabled ? new TaskProgress({
@@ -522,7 +527,7 @@ export class PersonalAgentDaemon {
           supports: (id) => executor.supports(id),
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
-          models: (id) => workerModels(id, this.config),
+          models: modelsFor,
           taskChoice: () => this.workerSettings.taskChoice(),
         });
         // The onboarding scan nobody started, half an hour on.

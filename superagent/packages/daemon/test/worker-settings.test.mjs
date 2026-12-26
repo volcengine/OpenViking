@@ -102,6 +102,26 @@ describe('console Worker defaults', () => {
     }
   });
 
+  it('checks inherited effort against the effective Router default without pinning it', async () => {
+    const catalog = [
+      { id: 'other', efforts: ['high'] },
+      { id: 'limited', efforts: ['low'], isDefault: true },
+    ];
+    for (const router of [
+      { runtime: 'pi', model: 'pi', resolvedModel: 'limited' },
+      { runtime: 'codex', model: '', resolvedModel: 'limited' },
+      { runtime: 'codex', model: '' },
+    ]) {
+      const { save, read, state, settings } = await request(async () => catalog, router);
+      assert.equal((await save({ effort: 'high' })).status, 400);
+      assert.deepEqual(await read(), state);
+      assert.equal((await save({ effort: 'low' })).status, 200);
+      assert.deepEqual(settings.own(router.runtime), { model: '', effort: 'low' });
+    }
+    const { save } = await request(async () => catalog, { runtime: 'codex', model: '', resolvedModel: 'other' });
+    assert.equal((await save({ effort: 'high' })).status, 200);
+  });
+
   it('accepts an off-catalog Router model only while inherited, including after a runtime switch', async () => {
     const router = { runtime: 'codex', model: 'private-router', effort: 'high' };
     const { save, read, settings } = await request(async () => [{ id: 'listed', efforts: ['low'] }], router);
