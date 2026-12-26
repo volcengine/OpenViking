@@ -1,3 +1,4 @@
+import { cleanupRetry, forgetUser } from '#/features/connection/lib/forget-user'
 import { configureManagementCredentials } from '#/shared/api/management-credentials'
 import { adminSpaceCredentialQuery } from '#/features/connection/lib/admin-space-credential'
 import {
@@ -33,6 +34,7 @@ import {
   normalizeConnectionDraft,
   persistConnection,
   readInitialConnection,
+  readStoredConnection,
   resolveConnectionRoleProbeState,
   resolveSwitchedIdentity,
   shouldRedirectToLoginOnApiError,
@@ -143,9 +145,15 @@ export function AppConnectionProvider({
     setProfileState(next)
   }, [])
 
-  const [rawConnection, setConnection] = React.useState<ConnectionDraft>(
+  const [rawConnection, setRawConnection] = React.useState<ConnectionDraft>(
     initialConnectionRef.current,
   )
+  // DELETE can finish after a switch, even before React renders the new user.
+  const live = React.useRef(rawConnection)
+  const setConnection = React.useCallback((next: ConnectionDraft) => {
+    live.current = next
+    setRawConnection(next)
+  }, [])
   const [connectionRole, setConnectionRole] =
     React.useState<ConnectionRole>('unknown')
   const [isConnectionRoleLoading, setConnectionRoleLoading] = React.useState(
@@ -312,11 +320,14 @@ export function AppConnectionProvider({
     openConnectionSettings()
   })
 
+  // Deletion already persisted both slots against their latest contents.
+  const cleanedConnection = React.useRef<ConnectionDraft | null>(null)
   React.useEffect(() => {
+    if (connection === cleanedConnection.current) {
+      cleanedConnection.current = null
+      return
+    }
     persistConnection(connection)
-  }, [connection])
-
-  React.useEffect(() => {
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
   }, [connection, storeProfiles])
 
@@ -752,6 +763,26 @@ export function AppConnectionProvider({
         if (!profile || id === current.activeId) return
         storeProfiles({ ...current, activeId: id })
         activateConnection(profile.connection)
+      },
+      forgetDeletedUser: (target) => {
+        // Invalidate any in-flight switch and cached pre-deletion health probe.
+        connectionRevisionRef.current++
+        resetServerHealthCache()
+        const current = profilesRef.current!
+        const fallback = readStoredConnection()
+        const next = forgetUser(current, live.current, fallback, target)
+        void next.persist(storage, cleanupRetry(i18n))
+        if (next.catalog !== current) {
+          profilesRef.current = next.catalog
+          setProfileState(next.catalog)
+        }
+        if (next.active !== live.current) {
+          connectionGenerationRef.current++
+          queryClient.clear()
+          setGeneratedCredential(null)
+          cleanedConnection.current = next.active
+          setConnection(next.active)
+        }
       },
       deleteProfile: (id) => {
         const current = profilesRef.current!

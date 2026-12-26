@@ -3,7 +3,7 @@ import {
   AppConnectionProvider,
   useAppConnection,
 } from '#/features/connection/hooks/use-app-connection'
-import { OvClientError } from '#/shared/api/ov-client/index'
+import { OvClientError, ovClient } from '#/shared/api/ov-client/index'
 import { savedDataIdentities } from '#/features/connection/lib/profiles'
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import * as storage from '#/features/connection/lib/credential-storage'
@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   path: '/home',
+  gate: undefined as Promise<void> | undefined,
   navigate: vi.fn(),
   reject: vi.fn(),
   requests: [] as { path: string; key?: string }[],
@@ -22,6 +23,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mocks.path,
 }))
 vi.mock('#/features/connection/lib/credential-storage', () => ({
+  CREDENTIAL_SLOTS: ['ov_console_connection', 'ov_console_connection_profiles'],
   readCredentialStorage: (key: string) => localStorage.getItem(key),
   flushCredentialStorage: vi.fn(async () => {}),
   writeCredentialStorage: (
@@ -44,6 +46,7 @@ vi.mock('#/features/connection/lib/health', async (original) => ({
     const key = headers['X-API-Key']
     if (key === 'old') await mocks.reject()
     mocks.requests.push({ path: mocks.path, key })
+    if (key === 'bob-key') await mocks.gate
     return {
       status: 'ok',
       version: 'test',
@@ -95,6 +98,7 @@ beforeEach(() => {
   mocks.navigate.mockReset()
   mocks.reject.mockReset()
   mocks.requests = []
+  mocks.gate = undefined
   localStorage.clear()
 })
 afterEach(() => {
@@ -120,6 +124,41 @@ function seed(
     }),
   )
 }
+const bob = { accountId: 'b', userId: 'bob', apiKey: 'bob-key' }
+const cleared = { apiKey: '', userId: '', adminApiKey: 'root' }
+const catalog = () => localStorage.getItem(profilesKey)
+async function openAdmin() {
+  seed()
+  mocks.path = '/admin/users'
+  const view = render(tree())
+  await settled('root')
+  return view
+}
+it.each([true, false])(
+  'cleans the live identity even if the switch has rendered: %s',
+  async (rendered) => {
+    const view = await openAdmin()
+    const finish = api.forgetDeletedUser
+    const select = () => api.switchIdentity(bob)
+    if (rendered) {
+      await act(select)
+      await settled('root')
+      expect(api.connection.userId).toBe('bob')
+    }
+    await act(async () => {
+      if (!rendered) await select()
+      finish({ ...base, ...bob })
+    })
+    expect(api.connection).toMatchObject(cleared)
+    expect(ovClient.getConnection()).toMatchObject(cleared)
+    expect(readFallback()).toMatchObject(cleared)
+    mocks.path = '/home'
+    view.rerender(tree())
+    await waitFor(() => expect(api.serverMode).toBe('api_key'))
+    expect(api.connection.userId).not.toBe('bob')
+    expect(catalog()).not.toContain('bob-key')
+  },
+)
 it('keeps a user workspace while Root manages another Account and restores both surfaces after reload', async () => {
   seed()
   const view = render(tree())
@@ -529,5 +568,65 @@ it.each(['root', 'admin-a'])(
     view.rerender(tree())
     await settled('user')
     expect(api.connection).toMatchObject({ ...original, adminApiKey: key })
+  },
+)
+
+it('rejects a late health response for a deleted identity', async () => {
+  await openAdmin()
+  let release!: () => void
+  mocks.gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const pending = api.switchIdentity(bob)
+  await waitFor(() =>
+    expect(mocks.requests.some((r) => r.key === 'bob-key')).toBe(true),
+  )
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
+  release()
+  await expect(pending).rejects.toThrow()
+  expect(api.connection.userId).toBe('alice')
+  expect(catalog()).not.toContain('bob-key')
+})
+
+it('saves a newly verified identity after deletion without restoring the former key', async () => {
+  await openAdmin()
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
+  await act(() => api.switchIdentity(bob))
+  expect(api.connection.userId).toBe('bob')
+  expect(catalog()).toContain('bob-key')
+})
+
+it('persists removal of a workbench-only user without switching the active profile', async () => {
+  const connection = { ...base, adminApiKey: 'other' }
+  await openProfiles([{ ...keyless, connection, workbenchIdentity: bob }])
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
+  expect(api.connection).toMatchObject(base)
+  expect(readProfiles().profiles[1].workbenchIdentity).toBeUndefined()
+})
+
+it.each([false, true])(
+  'preserves identities saved in another window during deletion (active target: %s)',
+  async (active) => {
+    const target = { ...base, ...bob }
+    const carol = { ...base, userId: 'carol', apiKey: 'carol-key' }
+    const local = active ? target : base
+    const other = active ? carol : target
+    seed([], local, [target])
+    mocks.path = '/admin/users'
+    render(tree())
+    await settled('root')
+    seed([], other, [carol, target])
+    localStorage.setItem(fallbackKey, JSON.stringify(other))
+    vi.spyOn(storage, 'readCredentialStorage').mockReturnValueOnce(
+      JSON.stringify(local),
+    )
+    act(() => api.forgetDeletedUser(target))
+    vi.restoreAllMocks()
+    expect.soft(readFallback()).toMatchObject(active ? carol : cleared)
+    expect.soft(readProfiles().profiles[0]).toMatchObject({
+      connection: active ? carol : cleared,
+      identities: [{ apiKey: carol.apiKey }],
+    })
+    expect(catalog()).not.toContain(bob.apiKey)
   },
 )

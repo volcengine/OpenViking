@@ -34,6 +34,8 @@ import { toast } from 'sonner'
 import { UserPagination } from '#/features/admin/users/components/user-pagination'
 import { useUserGroupMemberships } from '#/features/admin/users/lib/use-user-group-memberships'
 import { useUserList } from '#/features/admin/users/lib/use-user-list'
+import { controlKeyGuard } from '#/shared/api/user-deletion'
+import { readServerIdentity } from '#/features/connection/lib/health'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { resolveStudioManagementCapabilities } from '#/features/connection/lib/studio-permissions'
 import type {
@@ -138,10 +140,12 @@ export function UserManagementPanel({
   const {
     connection,
     connectionRole,
+    serverHealth,
     isConnectionRoleLoading,
     setGeneratedCredential,
     serverMode,
     switchIdentity,
+    forgetDeletedUser,
     profiles = [],
     activeProfileId,
   } = useAppConnection()
@@ -273,13 +277,29 @@ export function UserManagementPanel({
     },
   })
 
+  const protectsControlKey = controlKeyGuard(
+    serverMode === 'api_key' && connectionRole === 'admin',
+    readServerIdentity(serverHealth ?? {}),
+  )
   const removeUser = useMutation({
-    mutationFn: (user: AdminUser) =>
-      removeAdminUser(adminConnection, user.accountId, user.userId),
+    mutationFn: async (user: AdminUser) => {
+      if (protectsControlKey(user))
+        throw new Error(t('management.cannotRemoveCurrentIdentity'))
+      const { accountId, userId } = user
+      const status = await removeAdminUser(adminConnection, accountId, userId)
+      if (!status)
+        throw new Error(t('toast.userDeletionUnconfirmed', { user: userId }))
+      forgetDeletedUser({ ...connection, accountId, userId })
+      return status
+    },
     onError: (error) => showErrorToast(error),
-    onSuccess: async (_, user) => {
+    onSuccess: async (status, user) => {
       setPendingRemoveUser(null)
-      toast.success(t('toast.userRemoved', { user: user.userId }))
+      toast.success(
+        t(status === 'deleting' ? 'toast.userDeleting' : 'toast.userRemoved', {
+          user: user.userId,
+        }),
+      )
       await queryClient.invalidateQueries({ queryKey: ['managed-users'] })
     },
   })
@@ -445,9 +465,11 @@ export function UserManagementPanel({
                     const isLastManager =
                       (user.role === 'admin' || user.role === 'root') &&
                       managerCount <= 1
+                    const protectedIdentity =
+                      isCurrentIdentity || protectsControlKey(user)
                     const removeDisabled =
-                      isCurrentIdentity || isLastManager || removeUser.isPending
-                    const removeDisabledReason = isCurrentIdentity
+                      protectedIdentity || isLastManager || removeUser.isPending
+                    const removeDisabledReason = protectedIdentity
                       ? t('management.cannotRemoveCurrentIdentity')
                       : isLastManager
                         ? t('management.cannotRemoveLastManager')
