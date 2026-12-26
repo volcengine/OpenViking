@@ -25,8 +25,8 @@ func (c *Client) AddResource(ctx context.Context, path string, opts *AddResource
 		"directly_upload_media": boolValue(opts.DirectlyUploadMedia, true),
 		"watch_interval":        opts.WatchInterval,
 	}
-	setString(payload, "to", opts.To)
-	setString(payload, "parent", opts.Parent)
+	setString(payload, "to", normalizeOptionalURI(opts.To))
+	setString(payload, "parent", normalizeOptionalURI(opts.Parent))
 	if opts.CreateParent != nil {
 		payload["create_parent"] = *opts.CreateParent
 	}
