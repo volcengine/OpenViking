@@ -118,12 +118,12 @@ describe('the daemon reads DSH from the environment only', { concurrency: false 
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_START_TIMEOUT_MS/);
   });
 
-  it('defaults to four isolated skill roots without host roots and accepts an empty shared selection', () => {
+  it('defaults to the shared home with its four skill roots and accepts an empty selection', () => {
     setEnv('OV_SUPERAGENT_DSH_HOME_MODE', undefined);
     setEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', undefined);
-    assert.equal(getConfig().dshHomeMode, 'isolated');
+    assert.equal(getConfig().dshHomeMode, 'shared');
     assert.deepEqual([...getConfig().dshSkillRoots], [
-      'workspace-dsh', 'project-agents', 'data-dsh', 'data-agents',
+      'workspace-dsh', 'project-agents', 'host-agents', 'host-dsh',
     ]);
     setEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'shared');
     setEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', '[]');
@@ -196,13 +196,13 @@ describe('how the DSH variables travel through deployment', () => {
     const manifest = validManifest();
     withManifest(manifest, (manifestPath) => {
       const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
-      assert.equal(deployment.agents[0].dshHomeMode, 'isolated');
+      assert.equal(deployment.agents[0].dshHomeMode, 'shared');
       assert.deepEqual([...deployment.agents[0].dshSkillRoots], [
-        'workspace-dsh', 'project-agents', 'data-dsh', 'data-agents',
+        'workspace-dsh', 'project-agents', 'host-agents', 'host-dsh',
       ]);
       const env = {};
       applyDeploymentAgentEnv(env, deployment);
-      assert.equal(env.OV_SUPERAGENT_DSH_HOME_MODE, 'isolated');
+      assert.equal(env.OV_SUPERAGENT_DSH_HOME_MODE, 'shared');
       assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_DSH_SKILL_ROOTS), [...deployment.agents[0].dshSkillRoots]);
     });
     manifest.agents[0].dshHomeMode = 'shared';

@@ -824,6 +824,7 @@ function fixture(t, { state = null } = {}) {
       workspace: path.join(home, 'workspace', 'primary'),
       ovConfig: path.join(home, 'ov', 'primary.json'),
       model: 'dsh',
+      dshHomeMode: 'isolated',
     }],
   }, null, 2)}\n`);
   const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-dsh-'));

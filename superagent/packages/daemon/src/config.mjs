@@ -12,7 +12,7 @@ import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
-import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
+import { agentDshHomeMode, defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
@@ -294,7 +294,8 @@ export function getConfig() {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
   const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
-  const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
+  const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE',
+    agentDshHomeMode({ dshSkillRoots: jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', []) }), ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
   if (dshSkillRoots.some(root => !allowedDshSkillRoots.has(root)) || new Set(dshSkillRoots).size !== dshSkillRoots.length) {

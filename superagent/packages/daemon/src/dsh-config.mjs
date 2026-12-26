@@ -33,6 +33,13 @@ export function dshAgentsHomePath({ dataDir, mode = DSH_HOME_ISOLATED, homeDir =
   return path.join(dataDir, 'dsh', 'agents');
 }
 
+// The mode of a manifest agent, raw or validated. One that states none shares
+// `~/.dsh`, unless it pins a managed DSH or lists a root only its own home has.
+export function agentDshHomeMode({ dshHomeMode: mode, dshVersion, dshSkillRoots } = {}) {
+  return mode ?? (dshVersion || (Array.isArray(dshSkillRoots) && dshSkillRoots.some(id => /^data-/.test(id)))
+    ? DSH_HOME_ISOLATED : DSH_HOME_SHARED);
+}
+
 export const DSH_SKILL_ROOTS = Object.freeze([
   Object.freeze({ id: 'workspace-dsh', modes: DSH_HOME_MODES }),
   Object.freeze({ id: 'project-agents', modes: DSH_HOME_MODES }),

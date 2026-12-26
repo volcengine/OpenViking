@@ -3,14 +3,16 @@
 
 import { addInputUsage } from './runtime/usage.mjs';
 import { dshHost } from './dsh-host/manager.mjs';
+import { dshDefaultModel } from './dsh-runtime.mjs';
 import { turnFailure } from './runtime-input.mjs';
 
 // WorkerExecutor owns a logical channel; the instance owns the DSH host.
 export async function dshWorkerCommand({ config, task, prompt, authority, model, effort, policy, scratch }) {
+  const own = model ? null : dshDefaultModel(config);
   const host = await dshHost(config).prepare();
   return host.issue({ role: 'worker', owner: `task:${task.id}`, policy, cwd: task.workdir,
     socketPath: config.actionSocketPath, authority }, scratch,
-  { prompt, model, effort, sessionId: task.native_session || null });
+  { prompt, model: model || own?.model, effort: effort || own?.effort, sessionId: task.native_session || null });
 }
 
 export function dshWorkerReader() {
