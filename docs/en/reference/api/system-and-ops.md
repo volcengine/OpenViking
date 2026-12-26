@@ -366,7 +366,7 @@ Lists visible background tasks ordered newest-first, with optional filtering and
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `task_type` | Query | string | No | `null` | Filter by task type (e.g. `session_commit`, `add_resource`, `compile`) |
-| `status` | Query | string | No | `null` | Filter by status (`pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled`) |
+| `status` | Query | string | No | `null` | Filter by status (`pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled`). Use `active` to match `pending`, `running`, and `cancelling`. |
 | `resource_id` | Query | string | No | `null` | Filter by target URI or session ID |
 | `include_internal` | Query | boolean | No | `false` | Include internal Connector (`add_resource`) and Compile (`compile_target_tag`) tasks |
 | `limit` | Query | integer | No | `50` | Max tasks per page (`1`–`200`) |

@@ -10,6 +10,7 @@ import json
 import math
 from typing import Any, Collection
 
+from openviking.service.task.domain import ACTIVE_TASK_STATUSES
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -66,7 +67,10 @@ def matches(
 ) -> bool:
     if task_type and task.get("task_type") != task_type:
         return False
-    if status and task.get("status") != status:
+    if status == "active":
+        if task.get("status") not in ACTIVE_TASK_STATUSES:
+            return False
+    elif status and task.get("status") != status:
         return False
     if statuses is not None and task.get("status") not in statuses:
         return False
