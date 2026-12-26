@@ -12,20 +12,24 @@ from typing import Optional
 
 from fastapi import Request
 
+from openviking.config.binding import has_valid_cluster_resources, validate_cluster_resources
 from openviking.core.identifiers import (
     validate_account_id,
-    validate_identifier_length,
+    validate_identifier_part,
     validate_user_id,
 )
+from openviking.server.account_stores.file import validate_file_account_id
+from openviking.server.account_stores.models import TrustedAuthSnapshot
 from openviking.server.api_keys import APIKeyManager
-from openviking.server.api_keys.legacy import validate_file_account_id
 from openviking.server.auth.plugin import AuthPlugin
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking_cli.exceptions import InvalidArgumentError, UnauthenticatedError
 from openviking_cli.utils import get_logger
+from openviking_cli.utils.config import get_openviking_config
 
 _TRUSTED_ROLE_HEADER = "X-OpenViking-Role"
+_TRUSTED_GROUPS_HEADER = "X-OpenViking-Groups"
 _TRUSTED_ASSERTABLE_ROLES = {
     Role.USER: Role.USER,
     Role.ADMIN: Role.ADMIN,
@@ -84,6 +88,24 @@ def _asserted_role_from_header(request: Request, *, allow_assertion: bool) -> Op
     if role not in _TRUSTED_ASSERTABLE_ROLES:
         raise InvalidArgumentError(f"{_TRUSTED_ROLE_HEADER} must be one of: user, admin.")
     return _TRUSTED_ASSERTABLE_ROLES[role]
+
+
+def _group_ids_from_header(request: Request) -> tuple[str, ...]:
+    raw_groups = request.headers.get(_TRUSTED_GROUPS_HEADER)
+    if raw_groups is None:
+        return ()
+    group_ids: list[str] = []
+    seen: set[str] = set()
+    for raw_group_id in raw_groups.split(","):
+        group_id = raw_group_id.strip()
+        if not group_id:
+            continue
+        if error := validate_identifier_part(group_id, "group_id"):
+            raise InvalidArgumentError(error)
+        if group_id not in seen:
+            group_ids.append(group_id)
+            seen.add(group_id)
+    return tuple(group_ids)
 
 
 class TrustedAuthPlugin(AuthPlugin):
@@ -150,7 +172,21 @@ class TrustedAuthPlugin(AuthPlugin):
         # parameters such as ``account_id`` identify the managed resource, so
         # they must not be mistaken for a partial caller identity.
         is_admin_path = _is_trusted_admin_path(request.url.path)
-        if is_admin_path:
+        # Key-only probes and full-dump reads use control-plane identity. Requests with
+        # tenant identity keep reporting the asserted/resolved data-plane role.
+        is_control_probe = (
+            (
+                request.url.path == "/health"
+                or request.url.path == "/api/v1/tasks"
+                or request.url.path.startswith("/api/v1/tasks/")
+                or request.url.path.startswith("/api/v1/pack/download/")
+            )
+            and request.url.path.rstrip("/") != "/api/v1/tasks/emit"
+            and not effective_account_id
+            and not effective_user_id
+            and asserted_role is None
+        )
+        if is_admin_path or is_control_probe:
             return ResolvedIdentity(
                 role=Role.ROOT,
                 account_id=effective_account_id or "trusted",
@@ -167,52 +203,77 @@ class TrustedAuthPlugin(AuthPlugin):
                 "Trusted mode requests must include " + " and ".join(missing_fields) + "."
             )
 
+        assert effective_account_id is not None and effective_user_id is not None
         _validate_trusted_identity(effective_account_id, effective_user_id)
+
+        group_ids = _group_ids_from_header(request)
+        auto_register = self.should_auto_register_trusted_identity(request)
+        snapshot = None
+        # Fully asserted identities need only the context's deletion check when
+        # registration is disabled. Empty groups still require the local fallback.
+        if self._api_key_manager is not None and (
+            asserted_role is None or not group_ids or auto_register
+        ):
+            snapshot = await self._api_key_manager.get_trusted_auth_snapshot(
+                effective_account_id, effective_user_id
+            )
+            request.state.trusted_auth_snapshot = snapshot
 
         local_role = None
         if asserted_role is not None:
             trusted_role = asserted_role
         else:
-            if self._api_key_manager and effective_account_id and effective_user_id:
-                local_role = await self._api_key_manager.get_registered_user_role(
-                    effective_account_id, effective_user_id
-                )
+            if snapshot is not None and snapshot["user"] is not None:
+                try:
+                    local_role = Role.parse(snapshot["user"]["role"])
+                    if local_role == Role.ROOT:
+                        raise ValueError("ROOT is not an account role")
+                except (KeyError, ValueError):
+                    raise UnauthenticatedError(
+                        "Registered account identity has an invalid role"
+                    ) from None
             trusted_role = local_role or Role.USER
 
         identity = ResolvedIdentity(
             role=trusted_role,
             account_id=effective_account_id,
             user_id=effective_user_id,
+            group_ids=group_ids,
         )
-        if (
-            self.should_auto_register_trusted_identity(request)
-            and not is_admin_path
-            and effective_account_id
-            and effective_user_id
-        ):
-            await self._queue_trusted_identity(effective_account_id, effective_user_id)
+        if auto_register and not is_admin_path and effective_account_id and effective_user_id:
+            await self._queue_trusted_identity(
+                effective_account_id, effective_user_id, snapshot=snapshot
+            )
         return identity
 
     def validate_config(self, config) -> None:
         if config.root_api_key and config.root_api_key.strip():
             return
-        logger.error(
+        print(
             "Cannot start OpenViking: trusted mode requires a non-empty server.root_api_key, "
             "including on localhost. Set server.root_api_key in the server's ov.conf and "
-            "restart. Configure clients and Web Studio to use the same key."
+            "restart. Configure clients and Web Studio to use the same key.",
+            file=sys.stderr,
+            flush=True,
         )
         sys.exit(1)
 
     async def initialize(self, app, service, config) -> None:
+        cluster_config = get_openviking_config()
         manager = build_api_key_manager(
             root_key=config.root_api_key,
             viking_fs=service.viking_fs,
             api_key_hashing_enabled=config.api_key_hashing_enabled,
             service_name=app.state.service_name,
+            workspace=cluster_config.storage.workspace,
             account_store_provider=config.account_store.provider,
             account_store_params=config.account_store.params,
             account_store_watch_enabled=config.api_key_watch_enabled,
             account_store_watch_interval_seconds=config.api_key_watch_interval_seconds,
+            bootstrap_default_account=(
+                config.account_store.bootstrap_default_account
+                and has_valid_cluster_resources(cluster_config)
+            ),
             issue_user_keys=False,
         )
         await manager.load()
@@ -230,15 +291,25 @@ class TrustedAuthPlugin(AuthPlugin):
         """Return whether this trusted request's identity should be batch registered."""
         return self._flush_interval_seconds > 0
 
-    async def _queue_trusted_identity(self, account_id: str, user_id: str) -> None:
+    async def _queue_trusted_identity(
+        self,
+        account_id: str,
+        user_id: str,
+        *,
+        snapshot: TrustedAuthSnapshot | None = None,
+    ) -> None:
+        """Queue account_id/user_id after validating new users; return None."""
         manager = self._api_key_manager
-        if manager is not None:
+        if snapshot is not None:
+            if snapshot["deletion"] is not None or snapshot["user"] is not None:
+                return
+        elif manager is not None:
             if await manager.get_deletion(account_id, user_id) is not None:
                 return
             if await manager.get_user(account_id, user_id) is not None:
                 return
-        if length_error := validate_identifier_length(user_id, "user_id"):
-            raise InvalidArgumentError(length_error)
+        if len(user_id) > 64:
+            raise InvalidArgumentError("user_id must not exceed 64 characters.")
         if user_id in self._in_flight.get(account_id, set()):
             return
         if user_id in self._pending.get(account_id, set()):
@@ -250,10 +321,9 @@ class TrustedAuthPlugin(AuthPlugin):
             if manager is None or await manager.get_account(account_id) is None:
                 raise
         if self._pending_count + self._in_flight_count >= self._pending_max_size:
-            logger.warning(
-                "Trusted identity registration queue is full; dropping %s/%s",
-                account_id,
-                user_id,
+            logger.info(
+                "Trusted identity registration queue is full; skipping identity",
+                extra={"queue_depth": self._pending_count + self._in_flight_count},
             )
             return
         self._pending.setdefault(account_id, set()).add(user_id)
@@ -272,6 +342,10 @@ class TrustedAuthPlugin(AuthPlugin):
         self._pending_count = 0
         self._in_flight = batch
         try:
+            for account_id in batch:
+                if await self._api_key_manager.get_account(account_id) is None:
+                    validate_cluster_resources(get_openviking_config())
+                    break
             await self._api_key_manager.ensure_trusted_identities(batch)
         except BaseException as exc:
             pending_after_failure = self._pending
@@ -281,7 +355,10 @@ class TrustedAuthPlugin(AuthPlugin):
             self._pending_count += self._in_flight_count
             if not isinstance(exc, Exception):
                 raise
-            logger.warning("Trusted identity batch registration failed; will retry", exc_info=True)
+            logger.info(
+                "Trusted identity batch registration failed; will retry",
+                extra={"error_type": type(exc).__name__, "total": self._in_flight_count},
+            )
         finally:
             self._in_flight = {}
             self._in_flight_count = 0

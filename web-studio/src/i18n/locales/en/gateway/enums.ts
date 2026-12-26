@@ -33,8 +33,10 @@ const enums = {
   captureStatus: {
     active: 'On',
     disabled: 'Off',
+    failed: 'Failed',
     retrying: 'Retrying',
     paused: 'Paused',
+    lost: 'Lost',
   },
   captureReason: {
     history_changed:
@@ -47,11 +49,18 @@ const enums = {
     delivery_recovered: 'Saving works again',
     delivery_failed: 'Saving to OpenViking failed',
     invalid_archive_id: 'OpenViking returned an unexpected archive',
+    gateway_key_missing: "The key's record was missing",
+    stage_failed: "A finished turn couldn't be queued for saving",
+    save_timeout: 'Saving to OpenViking timed out',
+    save_failed: 'Saving to OpenViking failed',
+    delivered: 'Saved to OpenViking',
+    committed: 'Committed in OpenViking',
   },
   recallReason: {
     recalled: 'Memory added',
     empty: 'Nothing relevant found',
     disabled: 'Recall is off or the budget is used up',
+    budget: 'Too little budget left to add memory',
     recall_timeout: 'Recall timed out',
   },
   toolSkipReason: {
@@ -80,6 +89,10 @@ const enums = {
   },
   openviking: {
     unavailable: "OpenViking is unreachable or didn't answer in time",
+    timeout: "OpenViking didn't answer in time",
+    circuitOpen:
+      'OpenViking stopped answering for this account, so it was skipped for now',
+    budgetExhausted: 'The time allowed for OpenViking calls ran out',
     unauthorized: 'OpenViking rejected the key. It may be wrong or revoked.',
     httpStatus: 'OpenViking returned HTTP {{status}}',
     errorCode: 'OpenViking reported error {{code}}',
@@ -155,6 +168,13 @@ const enums = {
       explanation:
         "The streamed reply couldn't be read, so it wasn't saved to OpenViking. The client wasn't affected.",
       action: 'No action needed unless it happens often.',
+    },
+    compaction_failed: {
+      label: 'Compaction failed',
+      explanation:
+        'Compaction did not shrink the context enough. Usually the summary failed, or was skipped after a recent failure, so the full history was sent.',
+      action:
+        'See the reason in the request details. The gateway tries again 60 seconds after a failure.',
     },
     revocation_check_unavailable: {
       label: 'Key not verified',

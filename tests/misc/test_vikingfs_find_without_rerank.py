@@ -1,17 +1,17 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Regression tests for VikingFS.find retrieval behavior."""
+"""SearchService image retrieval scope contract."""
 
 import contextvars
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from openviking.models.embedder.base import EmbedResult
-from openviking.retrieve.hierarchical_retriever import RetrieverMode
 from openviking.server.identity import RequestContext, Role
+from openviking.service.search.service import SearchService
 from openviking.storage.viking_fs import VikingFS
-from openviking_cli.retrieve.types import ContextType, MatchedContext, QueryResult
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -36,84 +36,6 @@ def _make_viking_fs() -> VikingFS:
 
 
 @pytest.mark.asyncio
-async def test_find_works_without_rerank_config(monkeypatch) -> None:
-    fs = _make_viking_fs()
-    request_ctx = _ctx()
-    captured = {}
-
-    class FakeRetriever:
-        def __init__(self, storage, embedder, rerank_config):
-            captured["storage"] = storage
-            captured["embedder"] = embedder
-            captured["rerank_config"] = rerank_config
-
-        async def retrieve(
-            self,
-            typed_query,
-            ctx,
-            limit,
-            mode,
-            score_threshold,
-            scope_dsl,
-            level,
-            events_time_decay_protection=None,
-            request_now=None,
-            search_type="semantic",
-            has_explicit_target=None,
-        ):
-            captured["typed_query"] = typed_query
-            captured["ctx"] = ctx
-            captured["limit"] = limit
-            captured["mode"] = mode
-            captured["score_threshold"] = score_threshold
-            captured["scope_dsl"] = scope_dsl
-            captured["level"] = level
-            captured["search_type"] = search_type
-            return QueryResult(
-                query=typed_query,
-                matched_contexts=[
-                    MatchedContext(
-                        uri="viking://resources/docs/guide.md",
-                        context_type=ContextType.RESOURCE,
-                        score=0.9,
-                    )
-                ],
-                searched_directories=["viking://resources/docs"],
-            )
-
-    monkeypatch.setattr(
-        "openviking.retrieve.hierarchical_retriever.HierarchicalRetriever",
-        FakeRetriever,
-    )
-
-    result = await fs.find(
-        "guide",
-        target_uri="viking://resources/docs",
-        limit=3,
-        score_threshold=0.2,
-        filter={"category": "doc"},
-        ctx=request_ctx,
-    )
-
-    assert result.total == 1
-    assert [ctx.uri for ctx in result.resources] == ["viking://resources/docs/guide.md"]
-    assert captured["storage"] is fs.vector_store
-    assert captured["embedder"] is fs.query_embedder
-    assert captured["rerank_config"] is None
-    assert captured["typed_query"].query == "guide"
-    assert captured["typed_query"].context_type is None
-    assert captured["typed_query"].target_directories == ["viking://resources/docs"]
-    assert captured["ctx"] == fs._ctx_or_default.return_value
-    assert captured["limit"] == 3
-    assert captured["mode"] == RetrieverMode.QUICK
-    assert captured["score_threshold"] == 0.2
-    assert captured["scope_dsl"] == {"category": "doc"}
-    assert captured["level"] is None
-    assert captured["search_type"] == "semantic"
-    fs._ensure_access.assert_called_once_with("viking://resources/docs", request_ctx)
-
-
-@pytest.mark.asyncio
 async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch) -> None:
     fs = _make_viking_fs()
     fs.abstract = AsyncMock(return_value="")
@@ -132,8 +54,9 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
         MagicMock(return_value=proxy),
     )
     images = ["data:image/png;base64,YQ==", "data:image/png;base64,Yg=="]
+    service = SearchService(fs)
 
-    found = await fs.find("", image_url=images, ctx=_ctx())
+    found = await service.find("", image_url=images, ctx=_ctx())
     assert [hit.uri for hit in found.resources] == ["viking://resources/cat.png"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] == "resource"
     fs.query_embedder.embed_async.assert_awaited_once_with(
@@ -144,7 +67,7 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
         is_query=True,
     )
 
-    searched = await fs.search("", image_url=images, ctx=_ctx())
+    searched = await service.search("", image_url=images, ctx=_ctx())
     assert [hit.uri for hit in searched.resources] == ["viking://resources/cat.png"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] == "resource"
 
@@ -152,7 +75,7 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
     proxy.search_in_tenant.return_value = [
         {"uri": "viking://user/user1/memories/cat.md", "context_type": "memory", "_score": 0.9}
     ]
-    found = await fs.find(
+    found = await service.find(
         "", image_url=images, target_uri="viking://user/user1/memories", ctx=_ctx()
     )
     assert [hit.uri for hit in found.memories] == ["viking://user/user1/memories/cat.md"]
@@ -162,41 +85,38 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
     ]
 
     scope = {"op": "must", "field": "context_type", "conds": ["memory"]}
-    searched = await fs.search("cat", image_url=images, filter=scope, ctx=_ctx())
+    searched = await service.search("cat", image_url=images, filter=scope, ctx=_ctx())
     assert [hit.uri for hit in searched.memories] == ["viking://user/user1/memories/cat.md"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] is None
     assert proxy.search_in_tenant.call_args.kwargs["extra_filter"] == scope
 
+    # Duplicate TypedQuery texts in SearchService.search embed once and reuse the vector.
+    from openviking_cli.retrieve import ContextType, QueryPlan, TypedQuery
 
-@pytest.mark.asyncio
-async def test_find_uses_quick_mode_with_rerank_config(monkeypatch) -> None:
-    fs = _make_viking_fs()
-    fs.rerank_config = MagicMock(name="rerank_config")
-    captured = {}
-
-    class FakeRetriever:
-        def __init__(self, storage, embedder, rerank_config):
-            captured["rerank_config"] = rerank_config
-
-        async def retrieve(self, typed_query, **kwargs):
-            captured["mode"] = kwargs.get("mode")
-            return QueryResult(
-                query=typed_query,
-                matched_contexts=[],
-                searched_directories=["viking://resources/docs"],
-            )
-
+    mem_uri, res_uri = "viking://user/user1/memories/events/a.md", "viking://resources/b.md"
+    fs.query_embedder.embed_async.reset_mock()
+    proxy.search_in_tenant.side_effect = [
+        [{"uri": mem_uri, "context_type": "memory", "_score": 0.9}],
+        [{"uri": res_uri, "context_type": "resource", "_score": 0.8}],
+    ]
+    fs._vlm_resolver = MagicMock(get_query_planner=AsyncMock(return_value=object()))
+    plan = QueryPlan(
+        [
+            TypedQuery("release", ContextType.MEMORY, ""),
+            TypedQuery("release", ContextType.RESOURCE, ""),
+        ],
+        "",
+        "",
+    )
     monkeypatch.setattr(
-        "openviking.retrieve.hierarchical_retriever.HierarchicalRetriever",
-        FakeRetriever,
+        "openviking.retrieve.intent_analyzer.IntentAnalyzer.analyze", AsyncMock(return_value=plan)
     )
-
-    result = await fs.find(
-        "guide",
-        target_uri="viking://resources/docs",
-        ctx=_ctx(),
+    session = SimpleNamespace(
+        get_context_for_search=AsyncMock(return_value={"latest_archive_overview": "rel"})
     )
-
-    assert result.total == 0
-    assert captured["rerank_config"] is fs.rerank_config
-    assert captured["mode"] == RetrieverMode.QUICK
+    planned = await service.search("release", session=session, ctx=_ctx())
+    assert fs.query_embedder.embed_async.await_count == 1
+    assert ([h.uri for h in planned.memories], [h.uri for h in planned.resources]) == (
+        [mem_uri],
+        [res_uri],
+    )

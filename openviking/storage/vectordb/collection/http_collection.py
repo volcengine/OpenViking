@@ -315,16 +315,21 @@ class HttpCollection(ICollection):
         result = json.loads(response.text)
         return result.get("data", [])
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         url = self.url_prefix + "api/vikingdb/data/fetch_in_collection"
+        params = {
+            "project": self.project_name,
+            "collection_name": self.collection_name,
+            "ids": json.dumps(primary_keys),
+        }
+        if output_fields is not None:
+            params["output_fields"] = json.dumps(output_fields)
         response = requests.get(
             url,
             headers=headers,
-            params={
-                "project": self.project_name,
-                "collection_name": self.collection_name,
-                "ids": json.dumps(primary_keys),
-            },
+            params=params,
             timeout=DEFAULT_TIMEOUT,
         )
         # logger.info(f"FetchData response: {response.text}")
@@ -337,8 +342,8 @@ class HttpCollection(ICollection):
         fetch_result = FetchDataInCollectionResult()
 
         if isinstance(data, dict):
-            if "fetch" in data:
-                fetch = data.get("fetch", [])
+            if "items" in data:
+                fetch = data.get("items", [])
                 fetch_result.items = [
                     DataItem(
                         id=item.get("id"),
@@ -567,7 +572,13 @@ class HttpCollection(ICollection):
         output_fields: Optional[List[str]] = None,
         mode: Optional[str] = None,
         fields: Optional[List[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
+        # bm25_k1/bm25_b/advance only exist for interface parity with
+        # Collection.search_by_keywords; the built-in keyword-search service
+        # serves local collections, which do not support these options.
         url = self.url_prefix + "api/vikingdb/data/search/keywords"
         payload = {
             "project": self.project_name,

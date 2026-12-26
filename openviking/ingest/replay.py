@@ -95,6 +95,14 @@ class ConversationReplayClient:
 
     async def message_count(self, ov_session_id: str) -> int:
         info = await self._session_info(ov_session_id)
+        # ``message_count`` only covers live messages: a commit (client, idle
+        # auto-commit or another replay process) moves them out of the session
+        # window and the count drops back even though the append landed.
+        # Prefer the server's monotonic total so crash recovery cannot mistake
+        # an already-landed batch for a missing one and append it again.
+        total = info.get("total_message_count")
+        if isinstance(total, int) and not isinstance(total, bool):
+            return total
         return int(info.get("message_count", 0) or 0)
 
     async def delete(self, ov_session_id: str) -> None:
@@ -123,17 +131,17 @@ class SessionReplayer:
             [_sanitize_id(self.prefix), _sanitize_id(harness), _sanitize_id(native_session_id)]
         )
 
-    async def reconcile(self, harness: str, ref: SessionRef) -> None:
-        """Resolve a pending batch intent left by a crash before the next read happens."""
+    async def reconcile(self, harness: str, ref: SessionRef) -> bool:
+        """Resolve a pending batch; return False if replay must wait for a count read."""
         rec = self.store.get(harness, ref.native_session_id)
         if not rec or not rec.pending_count or rec.pending_cursor is None:
-            return
+            return True
         sid = self.ov_session_id(harness, ref.native_session_id)
         try:
             count = await self.client.message_count(sid)
         except Exception:  # noqa: BLE001 - leave the intent; retry next time
             logger.warning("[ingest:%s] reconcile read failed for %s", harness, sid)
-            return
+            return False
         if count >= rec.pending_baseline + rec.pending_count:
             # The batch landed before the crash: confirm it without re-appending.
             self.store.confirm_append(
@@ -143,6 +151,7 @@ class SessionReplayer:
         else:
             # It did not land: drop the intent and re-read from the confirmed cursor.
             self.store.clear_pending(harness, ref.native_session_id)
+        return True
 
     async def append_batch(
         self,

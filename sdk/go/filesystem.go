@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -174,18 +174,20 @@ func (c *Client) Attrs(ctx context.Context, uri string) (map[string]any, error) 
 	return result, err
 }
 
-// Mkdir creates a directory.
-func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) error {
+// Mkdir creates a directory and returns the server result.
+func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) (map[string]any, error) {
 	payload := map[string]any{"uri": NormalizeURI(uri)}
 	setString(payload, "description", description)
 	if len(acl) > 0 {
 		payload["acl"] = acl[0]
 	}
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, &result)
+	return result, err
 }
 
-// Remove deletes a URI.
-func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) error {
+// Remove deletes a URI and returns the server result, including task_id when present.
+func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &RemoveOptions{}
 	}
@@ -193,15 +195,19 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) er
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
+	return result, err
 }
 
-// Move moves a URI to another URI.
-func (c *Client) Move(ctx context.Context, fromURI, toURI string) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
+// Move moves a URI to another URI and returns the server result.
+func (c *Client) Move(ctx context.Context, fromURI, toURI string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
 		"from_uri": NormalizeURI(fromURI),
 		"to_uri":   NormalizeURI(toURI),
-	}, nil)
+	}, &result)
+	return result, err
 }
 
 // Read reads file content.
@@ -213,6 +219,30 @@ func (c *Client) Read(ctx context.Context, uri string, offset int, limit int) (s
 	var result string
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &result)
 	return result, err
+}
+
+// ReadResult contains text and stored metadata, including a timestamp version or nil.
+type ReadResult struct {
+	Content string   `json:"content"`
+	Meta    ReadMeta `json:"meta"`
+}
+
+// ReadMeta contains the stored timestamp version, or nil when unavailable.
+type ReadMeta struct {
+	TimestampVersion *int64 `json:"timestamp_version"`
+}
+
+// ReadMeta reads current content with stored metadata, including its timestamp version.
+func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int) (*ReadResult, error) {
+	query := url.Values{"uri": {NormalizeURI(uri)}, "with_meta": {"true"}}
+	queryInt(query, "offset", offset)
+	queryInt(query, "limit", limit)
+	var content string
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &content)
+	if err != nil {
+		return nil, err
+	}
+	return &ReadResult{Content: content, Meta: env.Meta}, nil
 }
 
 // DownloadBytes downloads raw stored bytes.
@@ -248,7 +278,7 @@ func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) 
 	return data, nil
 }
 
-// Abstract reads L0 abstract content.
+// Abstract reads a directory's L0 summary or a file's stored index abstract.
 func (c *Client) Abstract(ctx context.Context, uri string) (string, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
 	var result string
@@ -279,8 +309,20 @@ func (c *Client) Write(ctx context.Context, uri string, content string, opts *Wr
 		"mode":    mode,
 		"wait":    opts.Wait,
 	}
+	if opts.UseSnapshot {
+		payload["use_snapshot"] = true
+	}
+	if opts.ExpectedTimestampVersion != nil {
+		payload["expected_timestamp_version"] = *opts.ExpectedTimestampVersion
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	setString(payload, "processing_mode", opts.ProcessingMode)
+	if opts.ResolveConflicts {
+		payload["resolve_conflicts"] = true
+	}
+	if opts.DeferProcessing {
+		payload["defer_processing"] = true
+	}
 	if opts.ACL != nil {
 		payload["acl"] = opts.ACL
 	}
@@ -319,10 +361,19 @@ func (c *Client) BatchWrite(
 		"operations": normalized,
 	}
 	if opts != nil {
-		setAny(payload, "wait", opts.Wait)
+		if opts.Wait != nil {
+			payload["wait"] = *opts.Wait
+		}
+		if opts.UseSnapshot {
+			payload["use_snapshot"] = true
+		}
+		setAny(payload, "defer_processing", opts.DeferProcessing)
 		setAny(payload, "telemetry", opts.Telemetry)
 		setString(payload, "processing_mode", opts.ProcessingMode)
-		if err := mergeExtra(payload, opts.Extra); err != nil {
+		if opts.SkipConflicts {
+			payload["skip_conflicts"] = true
+		}
+		if err := mergeExtraProtected(payload, opts.Extra, "wait"); err != nil {
 			return nil, err
 		}
 	}
@@ -360,6 +411,37 @@ func (c *Client) SetTags(ctx context.Context, uri string, tags []string, opts *S
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/attrs/set_tags", nil, payload, &result)
+	return result, err
+}
+
+// BatchSetTags updates retrieval tags for multiple URIs.
+func (c *Client) BatchSetTags(ctx context.Context, uris []string, tags []string, opts *SetTagsOptions) (map[string]any, error) {
+	if opts == nil {
+		opts = &SetTagsOptions{Mode: "replace"}
+	}
+	mode := opts.Mode
+	if mode == "" {
+		mode = "replace"
+	}
+	if tags == nil {
+		tags = []string{}
+	}
+	normalized := make([]string, len(uris))
+	for index, uri := range uris {
+		normalized[index] = NormalizeURI(uri)
+	}
+	payload := map[string]any{
+		"uris":      normalized,
+		"tags":      tags,
+		"mode":      mode,
+		"recursive": opts.Recursive,
+	}
+	setAny(payload, "telemetry", opts.Telemetry)
+	if err := mergeExtraProtected(payload, opts.Extra, "uris", "tags", "mode", "recursive", "telemetry"); err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/content/batch_set_tags", nil, payload, &result)
 	return result, err
 }
 

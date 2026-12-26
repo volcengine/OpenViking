@@ -389,7 +389,7 @@ def scope_route_template(scope: Scope) -> str:
     """Return the matched route template, prefixed with the path of any mount it sits under.
 
     Starlette records the innermost route in ``scope["route"]``; for a mounted sub-app
-    (the embedded gateway at ``/gateway``) its template omits the mount path, which
+    (the embedded gateway at ``/context`` and ``/gateway``) its template omits the mount path, which
     ``root_path`` minus the server's own ``app_root_path`` restores.
     """
     path = getattr(scope.get("route"), "path", None)
@@ -786,6 +786,9 @@ class HTTPObservabilityMiddleware:
         request.state.root_span_attrs = root_attrs
         error_token = bind_http_error_context()
         root_token = bind_root_observability_context(root_attrs)
+        from openviking.observability.reporting.facts import begin_request_reporting
+
+        begin_request_reporting()
         start = time.perf_counter()
         response_elapsed: float | None = None
 

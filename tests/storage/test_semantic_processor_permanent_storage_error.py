@@ -12,10 +12,10 @@ import pytest
 
 from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.pyagfs.exceptions import AGFSNotADirectoryError
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.named_queue import NamedQueue
 from openviking.storage.queuefs.process_result import ProcessOutcome
@@ -107,7 +107,9 @@ async def test_storage_error_finishes_request_and_respects_lock_ownership(
     env.retry_queue.enqueue.assert_not_awaited()
     env.processor._account_breaker(msg.account_id).check()
     if owned:
-        env.pathlock.pathlock_adopt.assert_awaited_once_with(msg.lock_handoff)
+        env.pathlock.pathlock_adopt.assert_awaited_once_with(
+            msg.lock_handoff, fs_ctx={"account_id": msg.account_id}
+        )
         env.pathlock.pathlock_release.assert_awaited_once_with(env.lease)
     else:
         env.pathlock.pathlock_as_borrowed.assert_awaited_once_with(env.lease)
@@ -126,8 +128,8 @@ async def test_queue_acks_failed_semantic_work(semantic_env, monkeypatch, wrappe
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.AsyncAGFSClient", lambda agfs: backend
     )
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     queue = NamedQueue(
         object(),
         "/queue",
@@ -218,7 +220,11 @@ async def test_malformed_resources_do_not_pause_following_valid_work(semantic_en
 @pytest.mark.asyncio
 async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env, monkeypatch):
     env = semantic_env
-    sleep = AsyncMock()
+
+    async def wait_before_enqueue(delay):
+        env.retry_queue.enqueue.assert_not_awaited()
+
+    sleep = AsyncMock(side_effect=wait_before_enqueue)
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.asyncio.sleep", sleep)
     msg = env.message()
     breaker = CircuitBreaker(failure_threshold=1)
@@ -228,12 +234,27 @@ async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env
     result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
 
     assert result.outcome is ProcessOutcome.REQUEUED
-    env.retry_queue.enqueue.assert_awaited_once()
+    env.retry_queue.enqueue.assert_awaited_once_with(msg, deduplicate_memory=False)
     requeued = env.retry_queue.enqueue.call_args.args[0]
     assert requeued.id == msg.id
     assert requeued.failure_requeue_count == 0
     breaker.check()
-    sleep.assert_not_awaited()
+    sleep.assert_awaited_once_with(1.0)
+
+
+@pytest.mark.asyncio
+async def test_unknown_semantic_error_is_terminal_without_tripping_breaker(semantic_env):
+    env = semantic_env
+    msg = env.message()
+    error = RuntimeError("unexpected semantic invariant violation")
+    env.dag.run.side_effect = error
+
+    result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
+
+    assert result.outcome is ProcessOutcome.FAILED
+    assert result.error == str(error)
+    env.retry_queue.enqueue.assert_not_awaited()
+    env.processor._account_breaker(msg.account_id).check()
 
 
 @pytest.mark.asyncio
@@ -274,7 +295,7 @@ async def test_open_breaker_requeues_then_recovers(semantic_env, monkeypatch):
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.asyncio.sleep", sleep)
     msg = env.message()
     breaker = env.processor._account_breaker(msg.account_id)
-    breaker.record_failure(RuntimeError("400 invalid model parameter"))
+    breaker.record_failure(ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exhausted"))
 
     result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
 

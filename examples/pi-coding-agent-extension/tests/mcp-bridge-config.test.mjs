@@ -1,5 +1,7 @@
 /** MCP and REST share the resolved server, credentials and actor peer. */
 
+// First: the modules below read the home as they load.
+import "../../memory-plugin-shared/testing/temp-home.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -66,9 +68,6 @@ async function withConfig({ env = {}, plugin = {} } = {}, fn) {
 
 /**
  * What `OVClient` sends for one request, as the server would see it.
- *
- * `health()` is the first call `start()` makes and the one every session makes,
- * so it is the honest sample of the REST side of the connection.
  */
 async function restRequest(cfg) {
   const originalFetch = globalThis.fetch;
@@ -81,7 +80,7 @@ async function restRequest(cfg) {
     });
   };
   try {
-    assert.equal(await new OVClient(cfg).health(), true);
+    assert.equal((await new OVClient(cfg).fetchJSON("/health")).ok, true);
   } finally {
     globalThis.fetch = originalFetch;
   }

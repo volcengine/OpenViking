@@ -8,31 +8,13 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from openviking.metrics.core.base import MetricCollector
+from openviking.metrics.core.types import normalize_error_code
 from openviking.metrics.datasources.queue import QueuePipelineStateDataSource
 
 from .base import CollectorConfig, EventMetricCollector, StateMetricCollector
 
-QUEUE_DURATION_BUCKETS: tuple[float, ...] = (
-    0.01,
-    0.05,
-    0.1,
-    0.25,
-    0.5,
-    1.0,
-    2.5,
-    5.0,
-    10.0,
-    30.0,
-    60.0,
-    120.0,
-    300.0,
-    600.0,
-    1800.0,
-    3600.0,
-    21600.0,
-    86400.0,
-)
 _QUEUE_OUTCOMES = frozenset({"success", "failed", "requeued", "cancelled", "exception"})
+_FAILURE_OUTCOMES = frozenset({"failed", "exception"})
 
 
 @dataclass
@@ -63,13 +45,14 @@ class QueueDurationCollector(EventMetricCollector):
         if not math.isfinite(process_duration) or process_duration < 0:
             return
 
-        labels = {"queue": queue, "outcome": outcome}
+        error_code = (
+            normalize_error_code(payload.get("error_code")) if outcome in _FAILURE_OUTCOMES else ""
+        )
         registry.observe_histogram(
             self.PROCESS_DURATION_SECONDS,
             process_duration,
-            labels=labels,
-            label_names=("queue", "outcome"),
-            buckets=QUEUE_DURATION_BUCKETS,
+            labels={"queue": queue, "outcome": outcome, "error_code": error_code},
+            label_names=("queue", "outcome", "error_code"),
         )
 
         raw_end_to_end = payload.get("end_to_end_duration_seconds")
@@ -84,9 +67,8 @@ class QueueDurationCollector(EventMetricCollector):
         registry.observe_histogram(
             self.END_TO_END_DURATION_SECONDS,
             end_to_end_duration,
-            labels=labels,
+            labels={"queue": queue, "outcome": outcome},
             label_names=("queue", "outcome"),
-            buckets=QUEUE_DURATION_BUCKETS,
         )
 
 

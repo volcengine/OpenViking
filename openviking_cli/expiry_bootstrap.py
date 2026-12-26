@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import json
-import logging
 import os
 import signal
+import sys
 from pathlib import Path
 
 
@@ -21,19 +22,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def load_expiry_config(path: Path):
+    """Load the aggregate config and validate expiry publisher requirements."""
+    from openviking_cli.utils.config.config_loader import expand_config_environment
     from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
-    raw = json.loads(os.path.expandvars(path.expanduser().read_text(encoding="utf-8-sig")))
+    raw = json.loads(expand_config_environment(path.expanduser().read_text(encoding="utf-8-sig")))
     config = OpenVikingConfig.from_dict(raw)
-    idle = config.memory.session_auto_commit
-    if not idle.enabled or idle.idle_backend != "redis":
+    if not config.uses_expiry():
         raise ValueError(
-            "expiry publisher requires memory.session_auto_commit.enabled=true "
-            "and idle_backend='redis'"
+            "expiry publisher requires an expiry-backed Session or Compile scheduler "
+            "or git.snapshot.gc.scheduler='expiry'"
         )
+    config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:
         raise ValueError("expiry publisher process is disabled by configuration")
-    return config.expiry
+    return config
 
 
 def write_startup_status(path: Path, status: str, error: str | None = None) -> None:
@@ -55,12 +58,27 @@ def install_signal_handlers(stop: asyncio.Event) -> None:
 
 
 async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> None:
+    """Run the expiry publisher with the configured persistence backend."""
     from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
+    from openviking.utils.agfs_utils import build_runtime_ragfs_binding_config, create_agfs_client
 
-    runtime = ExpiryRuntime(config, roles=ExpiryRuntimeRoles(publish=True))
+    agfs = None
+    runtime = None
+    runtime_closed = False
     wait_task: asyncio.Task[None] | None = None
     stop_task: asyncio.Task[bool] | None = None
     try:
+        expiry_config = config.expiry
+        cache_runtime = None
+        if expiry_config.cache is not None:
+            binding_config, _ = build_runtime_ragfs_binding_config(config)
+            agfs = create_agfs_client(binding_config)
+            cache_runtime = agfs.cache_runtime(expiry_config.cache.instance)
+        runtime = ExpiryRuntime(
+            expiry_config,
+            cache_runtime=cache_runtime,
+            roles=ExpiryRuntimeRoles(publish=True),
+        )
         await runtime.start_storage()
         await runtime.start_roles()
         write_startup_status(startup_status, "ready")
@@ -75,6 +93,7 @@ async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> No
         finally:
             stop.set()
             await runtime.close()
+            runtime_closed = True
     finally:
         if wait_task is not None:
             if not wait_task.done():
@@ -84,14 +103,27 @@ async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> No
             if not stop_task.done():
                 stop_task.cancel()
             await asyncio.gather(stop_task, return_exceptions=True)
-        if wait_task is None:
+        if runtime is not None and wait_task is None:
             await runtime.close()
+            runtime_closed = True
+        if runtime is None or runtime_closed:
+            close = getattr(agfs, "close", None)
+            if callable(close):
+                result = close()
+                if inspect.isawaitable(result):
+                    await result
 
 
 def main(argv: list[str] | None = None) -> int:
     startup_status: Path | None = None
+    from openviking_cli.utils.logger import configure_server_logging
+
+    configure_server_logging(bootstrap=True)
     try:
         args = parse_args(argv)
+        from openviking_cli.utils.config.consts import OPENVIKING_CONFIG_ENV
+
+        os.environ[OPENVIKING_CONFIG_ENV] = str(args.config)
         current_startup_status: Path = args.startup_status
         startup_status = current_startup_status
         try:
@@ -100,8 +132,13 @@ def main(argv: list[str] | None = None) -> int:
             # Validation errors are already safely formatted. Avoid emitting
             # chained validation tracebacks containing raw configuration input.
             write_startup_status(current_startup_status, "failed", str(exc))
-            logging.error("Expiry publisher configuration failed: %s", exc)
+            print(
+                f"Expiry publisher configuration failed ({type(exc).__name__}).",
+                file=sys.stderr,
+                flush=True,
+            )
             return 1
+        configure_server_logging()
         write_startup_status(current_startup_status, "starting")
 
         async def runner() -> None:
@@ -119,7 +156,11 @@ def main(argv: list[str] | None = None) -> int:
                 write_startup_status(startup_status, "failed", str(exc))
             except Exception:
                 pass
-        logging.exception("Expiry publisher failed")
+        print(
+            f"Expiry publisher failed ({type(exc).__name__}).",
+            file=sys.stderr,
+            flush=True,
+        )
         return 1
 
 

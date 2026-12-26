@@ -1,0 +1,116 @@
+{
+  "what": "an MCP call is named mcp__<server>__<tool>; the subagent's records (top-level agentId) and the compaction records are skipped",
+  "decode": {
+    "transcript": "subagent.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "usetool usemcp please"
+        }
+      ],
+      "turn_id": "34820d28-94e6-49f3-aaca-3932667a5567",
+      "created_at": "2026-12-03T04:28:46.764Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_2",
+          "tool_name": "mcp__ovdummy__find",
+          "tool_status": "running",
+          "tool_input": {
+            "query": "x"
+          }
+        }
+      ],
+      "turn_id": "3a3784c3-7c1d-41e0-b5d5-a585b8de3c4f",
+      "created_at": "2026-12-03T04:28:46.783Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_2",
+          "tool_name": "mcp__ovdummy__find",
+          "tool_status": "completed",
+          "tool_output": "found MCP_RESULT\n\nTool \"ovdummy-find\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
+        }
+      ],
+      "turn_id": "fe273676-6c80-423f-9811-59834be20e56",
+      "created_at": "2026-12-03T04:28:46.951Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "dcdb3f2c-ba43-42e3-a284-54dd1313121f",
+      "created_at": "2026-12-03T04:28:46.962Z"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "usetask now"
+        }
+      ],
+      "turn_id": "04ffa037-f27f-4558-8a0c-cd942cdae7a7",
+      "created_at": "2026-12-03T04:28:54.442Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_4",
+          "tool_name": "task",
+          "tool_status": "running",
+          "tool_input": {
+            "name": "sub1",
+            "prompt": "subagent hello",
+            "agent_type": "explore",
+            "description": "probe sub agent",
+            "mode": "sync"
+          }
+        }
+      ],
+      "turn_id": "3ef5b560-2f3d-43dc-b45b-82d13d5f440e",
+      "created_at": "2026-12-03T04:28:54.454Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_4",
+          "tool_name": "task",
+          "tool_status": "completed",
+          "tool_output": "Hello reply MARKER_A\n\nTool \"task\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
+        }
+      ],
+      "turn_id": "a9630f98-d64d-46c6-8a07-8b8df3b2fe0a",
+      "created_at": "2026-12-03T04:28:55.984Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "63870029-80d4-4cb1-bb55-0d1856bf1085",
+      "created_at": "2026-12-03T04:28:55.996Z"
+    }
+  ]
+}

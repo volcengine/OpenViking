@@ -15,12 +15,15 @@ session state â€” only the filesystem handle, request context, and session URI â
 so it can be composed by ``Session`` and exercised in isolation.
 """
 
+import asyncio
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
 from openviking.message import Message
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSHTTPError, AGFSNotFoundError
 from openviking.storage.abstract_overview import body_for_preview
 from openviking.utils.token_estimation import estimate_text_tokens
@@ -29,8 +32,7 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 
-# Durable per-step memory coverage recorded in archive metadata.
-_MEMORY_STEP_NAMES = ("long_term",)
+_LIST_PAGE = 1_000
 
 
 class _ArchiveMessagesCorruptError(ValueError):
@@ -175,9 +177,8 @@ class ArchiveStore:
         """Merge durable per-step message coverage from archive metadata."""
         if not isinstance(raw, dict):
             return
-        for step in _MEMORY_STEP_NAMES:
-            message_ids = raw.get(step)
-            if not isinstance(message_ids, list):
+        for step, message_ids in raw.items():
+            if not isinstance(step, str) or not step or not isinstance(message_ids, list):
                 continue
             target.setdefault(step, set()).update(
                 item for item in message_ids if isinstance(item, str) and item
@@ -187,11 +188,7 @@ class ArchiveStore:
     def serialize_completed_memory_steps(
         completed: Dict[str, set[str]],
     ) -> Dict[str, List[str]]:
-        return {
-            step: sorted(completed.get(step, set()))
-            for step in _MEMORY_STEP_NAMES
-            if completed.get(step)
-        }
+        return {step: sorted(message_ids) for step, message_ids in completed.items() if message_ids}
 
     # ------------------------------------------------------------------
     # Directory / marker reads
@@ -211,8 +208,10 @@ class ArchiveStore:
             try:
                 if await self._viking_fs.exists(f"{archive_uri}/{marker}", ctx=self._ctx):
                     return state
-            except Exception:
-                continue
+            except Exception as exc:
+                if is_storage_not_found(exc):
+                    continue
+                raise
         return "pending"
 
     async def list_refs(self) -> List[Dict[str, Any]]:
@@ -220,14 +219,28 @@ class ArchiveStore:
         if not self._viking_fs:
             return []
 
-        try:
-            history_items = await self._viking_fs.ls(f"{self._session_uri}/history", ctx=self._ctx)
-        except Exception:
-            return []
+        names: set[str] = set()
+        offset = 0
+        while True:
+            try:
+                page = await self._viking_fs.ls(
+                    f"{self._session_uri}/history",
+                    node_limit=_LIST_PAGE,
+                    offset=offset,
+                    ctx=self._ctx,
+                )
+            except Exception as exc:
+                if is_storage_not_found(exc):
+                    break
+                raise
+            before = len(names)
+            names.update(item.get("name") if isinstance(item, dict) else item for item in page)
+            if len(page) < _LIST_PAGE or len(names) == before:
+                break
+            offset += len(page)
 
         refs: List[Dict[str, Any]] = []
-        for item in history_items:
-            name = item.get("name") if isinstance(item, dict) else item
+        for name in names:
             if not name or not name.startswith("archive_"):
                 continue
             try:
@@ -245,99 +258,140 @@ class ArchiveStore:
 
         return sorted(refs, key=lambda item: item["index"], reverse=True)
 
-    async def scan_states(self) -> List[ArchiveState]:
-        """Derive every archive state exclusively from its directory markers."""
-        states: List[ArchiveState] = []
-        refs = sorted(await self.list_refs(), key=lambda item: item["index"])
-        for archive in refs:
-            done_uri = f"{archive['archive_uri']}/.done"
+    async def _read_archive_state(self, archive: Dict[str, Any]) -> tuple[ArchiveState, int]:
+        """Read one archive's state exclusively from its directory markers."""
+        degraded = 0
+        done_uri = f"{archive['archive_uri']}/.done"
+        try:
+            done_exists = await self._viking_fs.exists(done_uri, ctx=self._ctx)
+        except Exception:
+            done_exists = False
+        done: Dict[str, Any] = {}
+        if done_exists:
             try:
-                done_exists = await self._viking_fs.exists(done_uri, ctx=self._ctx)
-            except Exception:
-                done_exists = False
-            done: Dict[str, Any] = {}
-            if done_exists:
-                try:
-                    raw_done = await self._viking_fs.read_file(done_uri, ctx=self._ctx)
-                    parsed_done = json.loads(raw_done or "{}")
-                    if isinstance(parsed_done, dict):
-                        done = self.normalize_done(parsed_done)
-                except Exception as exc:
-                    # Marker existence still means completion, but unreadable
-                    # contents cannot extend coverage to earlier archives.
-                    logger.warning(
-                        "Unreadable archive done marker %s: %s", archive["archive_uri"], exc
-                    )
-
-            if done_exists:
-                # Only validate overview when Working Memory required one.
-                # Otherwise leave overview empty here and let context assembly
-                # lazy-load the newest terminal completed archive's overview.
-                overview = ""
-                if done.get("enable_working_memory") is True:
-                    overview = await self.read_overview(archive["archive_uri"])
-                    if not overview.strip():
-                        # New markers distinguish an intentionally overview-less
-                        # working_memory=false commit from a missing/corrupt
-                        # required overview. The latter remains logically live and
-                        # can be rolled forward by a later successful archive.
-                        logger.warning(
-                            "Completed archive has no readable required overview: %s",
-                            archive["archive_uri"],
-                        )
-                        states.append(
-                            ArchiveState(
-                                archive_id=archive["archive_id"],
-                                archive_uri=archive["archive_uri"],
-                                index=archive["index"],
-                                state="failed",
-                                done=done,
-                                failed={
-                                    "stage": "archive_overview",
-                                    "error": "required overview is missing or unreadable",
-                                },
-                            )
-                        )
-                        continue
-
-                # working_memory=false legitimately writes .done without an
-                # overview. Legacy markers lack the explicit flag, so retain
-                # their established completed semantics for compatibility.
-                states.append(
-                    ArchiveState(
-                        archive_id=archive["archive_id"],
-                        archive_uri=archive["archive_uri"],
-                        index=archive["index"],
-                        state="completed",
-                        overview=overview,
-                        done=done,
-                    )
+                raw_done = await self._viking_fs.read_file(done_uri, ctx=self._ctx)
+                parsed_done = json.loads(raw_done or "{}")
+                if isinstance(parsed_done, dict):
+                    done = self.normalize_done(parsed_done)
+            except Exception as exc:
+                degraded += 1
+                # Marker existence still means completion, but unreadable
+                # contents cannot extend coverage to earlier archives.
+                logger.debug(
+                    "archive done marker unreadable uri=%s error_type=%s",
+                    safe_uri_for_log(archive["archive_uri"]),
+                    type(exc).__name__,
+                    extra={"error_type": type(exc).__name__},
                 )
-                continue
 
-            failed: Dict[str, Any] = {}
-            failed_uri = f"{archive['archive_uri']}/.failed.json"
-            try:
-                failed_exists = await self._viking_fs.exists(failed_uri, ctx=self._ctx)
-            except Exception:
-                failed_exists = False
-            if failed_exists:
-                try:
-                    parsed_failed = json.loads(
-                        await self._viking_fs.read_file(failed_uri, ctx=self._ctx) or "{}"
+            # Only validate overview when Working Memory required one.
+            # Otherwise leave overview empty here and let context assembly
+            # lazy-load the newest terminal completed archive's overview.
+            overview = ""
+            if done.get("enable_working_memory") is True:
+                overview = await self.read_overview(archive["archive_uri"])
+                if not overview.strip():
+                    degraded += 1
+                    logger.debug(
+                        "archive required overview unavailable uri=%s",
+                        safe_uri_for_log(archive["archive_uri"]),
                     )
-                    if isinstance(parsed_failed, dict):
-                        failed = parsed_failed
-                except Exception as exc:
-                    logger.warning("Unreadable archive failed marker %s: %s", failed_uri, exc)
-            states.append(
+                    return (
+                        ArchiveState(
+                            archive_id=archive["archive_id"],
+                            archive_uri=archive["archive_uri"],
+                            index=archive["index"],
+                            state="failed",
+                            done=done,
+                            failed={
+                                "stage": "archive_overview",
+                                "error": "required overview is missing or unreadable",
+                            },
+                        ),
+                        degraded,
+                    )
+
+            return (
                 ArchiveState(
                     archive_id=archive["archive_id"],
                     archive_uri=archive["archive_uri"],
                     index=archive["index"],
-                    state="failed" if failed_exists else "pending",
-                    failed=failed,
+                    state="completed",
+                    overview=overview,
+                    done=done,
+                ),
+                degraded,
+            )
+
+        failed: Dict[str, Any] = {}
+        failed_uri = f"{archive['archive_uri']}/.failed.json"
+        try:
+            failed_exists = await self._viking_fs.exists(failed_uri, ctx=self._ctx)
+        except Exception:
+            failed_exists = False
+        if failed_exists:
+            try:
+                parsed_failed = json.loads(
+                    await self._viking_fs.read_file(failed_uri, ctx=self._ctx) or "{}"
                 )
+                if isinstance(parsed_failed, dict):
+                    failed = parsed_failed
+            except Exception as exc:
+                degraded += 1
+                logger.debug(
+                    "archive failed marker unreadable uri=%s error_type=%s",
+                    safe_uri_for_log(failed_uri),
+                    type(exc).__name__,
+                    extra={"error_type": type(exc).__name__},
+                )
+        return (
+            ArchiveState(
+                archive_id=archive["archive_id"],
+                archive_uri=archive["archive_uri"],
+                index=archive["index"],
+                state="failed" if failed_exists else "pending",
+                failed=failed,
+            ),
+            degraded,
+        )
+
+    async def read_state(self, archive_id: str) -> Optional[ArchiveState]:
+        """Read a single archive's state directly without scanning sibling archives."""
+        match = re.fullmatch(r"archive_(\d+)", archive_id)
+        if not match or not self._viking_fs:
+            return None
+        archive_uri = f"{self._session_uri}/history/{archive_id}"
+        try:
+            if not await self._viking_fs.exists(archive_uri, ctx=self._ctx):
+                return None
+        except Exception:
+            return None
+        state, _ = await self._read_archive_state(
+            {
+                "archive_id": archive_id,
+                "archive_uri": archive_uri,
+                "index": int(match.group(1)),
+            }
+        )
+        return state
+
+    async def scan_states(self, *, min_index: Optional[int] = None) -> List[ArchiveState]:
+        """Derive archive states exclusively from directory markers."""
+        states: List[ArchiveState] = []
+        degraded_archives = 0
+        refs = sorted(await self.list_refs(), key=lambda item: item["index"])
+        if min_index is not None:
+            refs = [ref for ref in refs if ref["index"] >= min_index]
+        for archive in refs:
+            state, degraded = await self._read_archive_state(archive)
+            degraded_archives += degraded
+            states.append(state)
+        if degraded_archives:
+            logger.info(
+                "archive metadata scan degraded total=%d failed=%d",
+                len(refs),
+                degraded_archives,
+                extra={"degraded": True, "total": len(refs), "failed": degraded_archives},
             )
         return states
 
@@ -422,10 +476,9 @@ class ArchiveStore:
             pass
         return overview_tokens
 
-    async def read_messages(self, archive_uri: str) -> List[Message]:
-        """Read archived messages from one archive."""
-        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
-
+    @staticmethod
+    def parse_messages_jsonl(content: str) -> List[Message]:
+        """Parse raw JSONL text into archived Message records."""
         messages: List[Message] = []
         for line in content.strip().split("\n"):
             if not line.strip():
@@ -434,8 +487,27 @@ class ArchiveStore:
                 messages.append(Message.from_dict(json.loads(line)))
             except (json.JSONDecodeError, AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise _ArchiveMessagesCorruptError("invalid message record") from exc
-
         return messages
+
+    async def read_messages(self, archive_uri: str) -> List[Message]:
+        """Read archived messages from one archive."""
+        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
+        if not content:
+            return []
+        return await asyncio.to_thread(self.parse_messages_jsonl, content)
+
+    async def messages_sha256(self, archive_uri: str) -> str:
+        """Return the archive-time SHA-256 of ``messages.jsonl``.
+
+        Archives written before the hash was persisted fall back to hashing the
+        current bytes.
+        """
+        phase1 = (await self.read_meta(archive_uri)).get("phase1")
+        persisted = phase1.get("messages_sha256") if isinstance(phase1, dict) else None
+        if isinstance(persisted, str) and persisted:
+            return persisted
+        raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def read_meta(self, archive_uri: str) -> Dict[str, Any]:
         try:
@@ -449,72 +521,24 @@ class ArchiveStore:
     # Derived summaries
     # ------------------------------------------------------------------
 
-    async def latest_completed_summary(
-        self,
-        exclude_archive_uri: Optional[str] = None,
-        before_archive_index: Optional[int] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """Return the newest readable completed archive summary."""
-        for archive in await self.completed_refs(
-            exclude_archive_uri,
-            before_archive_index,
-        ):
-            if archive.get("context_reset"):
-                break
-            overview = await self.read_overview(archive["archive_uri"])
-            if not overview:
-                continue
-
-            return {
-                "archive_id": archive["archive_id"],
-                "archive_uri": archive["archive_uri"],
-                "overview": overview,
-                "abstract": await self.read_abstract(archive["archive_uri"], overview),
-                "overview_tokens": await self.read_overview_tokens(
-                    archive["archive_uri"], overview
-                ),
-            }
-
-        return None
-
     async def latest_completed_overview(
         self,
         exclude_archive_uri: Optional[str] = None,
         before_archive_index: Optional[int] = None,
     ) -> str:
-        """Return the newest completed archive overview, skipping incomplete archives."""
-        summary = await self.latest_completed_summary(
-            exclude_archive_uri,
-            before_archive_index,
-        )
-        return summary["overview"] if summary else ""
-
-    async def uncovered_messages(
-        self,
-        states: Optional[List[ArchiveState]] = None,
-    ) -> List[Message]:
-        """Return pending/failed raw messages not covered by a completed archive.
-
-        Kept as the RFC #3330 compatibility helper. Current context assembly
-        and Phase 2 both skip failed archive raw messages.
-        """
-        states = states if states is not None else await self.scan_states()
-        covered = self.covered_archive_ids(states)
-        messages: List[Message] = []
-        for state in states:
-            if state.archive_id in covered or state.state == "completed":
+        """Walk archives newest-first and return the first completed archive overview."""
+        exclude = exclude_archive_uri.rstrip("/") if exclude_archive_uri else None
+        for ref in await self.list_refs():  # newest -> oldest
+            if exclude and ref["archive_uri"].rstrip("/") == exclude:
                 continue
-            try:
-                messages.extend(await self.read_messages(state.archive_uri))
-            except Exception as exc:
-                if not is_storage_not_found(exc):
-                    raise
-                logger.warning(
-                    "Skipping pending archive %s because messages.jsonl is missing",
-                    state.archive_uri,
-                )
-        return self.stable_deduplicate_messages(messages)
-
-    async def pending_messages(self) -> List[Message]:
-        """Compatibility wrapper; uncovered includes pending and failed archives."""
-        return await self.uncovered_messages()
+            if before_archive_index is not None and ref["index"] >= before_archive_index:
+                continue
+            state, _ = await self._read_archive_state(ref)
+            if state.state != "completed":
+                continue
+            if state.done.get("context_reset") is True:
+                return ""
+            overview = state.overview or await self.read_overview(state.archive_uri)
+            if overview:
+                return overview
+        return ""

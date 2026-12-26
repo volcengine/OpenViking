@@ -23,12 +23,14 @@ import {
   unknownOvcliKeys,
   whichCommand,
   WORKSPACE_PEER_HINT,
-} from "./lib/doctor-core.mjs";
+} from "../agent-hook-plugin/lib/doctor-core.mjs";
+import { homeEnv, withPath } from "./test-home.mjs";
 
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
 test("whichCommand returns the first executable path without a line terminator", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ov-doctor-path-"));
+  // Native: Windows answers with the long form of an 8.3 temp dir.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "ov-doctor-path-")));
   const originalPath = process.env.PATH;
   const command = `ov-doctor-probe-${process.pid}`;
   const filename = process.platform === "win32" ? `${command}.exe` : command;
@@ -63,13 +65,14 @@ test("describeApiKey decodes identity segments and masks the secret", () => {
   assert.deepEqual(info.problems, []);
 });
 
-test("describeApiKey shows head/tail only for legacy keys", () => {
+test("describeApiKey reports unsupported key shapes", () => {
   const key = "ff6e58" + "a".repeat(54) + "f956";
   const info = describeApiKey(key);
-  assert.equal(info.format, "legacy");
-  assert.equal(info.display, "ff6e…f956 (64 chars, legacy single-segment format)");
+  assert.equal(info.format, "unsupported");
+  assert.equal(info.display, "ff6e…f956 (64 chars, unsupported format)");
+  assert.ok(info.problems.some((p) => p.includes("unsupported shape")));
   assert.equal(describeApiKey("").present, false);
-  assert.equal(describeApiKey("short").display, "***** (5 chars, legacy single-segment format)");
+  assert.equal(describeApiKey("short").display, "***** (5 chars, unsupported format)");
 });
 
 test("describeApiKey flags copy/paste damage", () => {
@@ -274,7 +277,7 @@ test("assessProbes recognises the docker pending-config stub", () => {
 
 test("checkWorkspace tells a directory that is no workspace what to create", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ov-doctor-ws-")));
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(dir, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(dir, ".state") };
 
   const report = createReport();
   const summary = checkWorkspace(report, { cwd: dir, env });
@@ -303,7 +306,7 @@ test("checkWorkspace tells a directory that is no workspace what to create", () 
 // is by never being read: every loader used to leave the client version behind.
 test("checkWorkspace warns when the workspace asks for a newer client", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ov-doctor-minver-")));
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(dir, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(dir, ".state") };
   mkdirSync(join(dir, ".openviking"), { recursive: true });
   writeFileSync(
     join(dir, ".openviking", "config.json"),
@@ -322,14 +325,17 @@ test("checkWorkspace warns when the workspace asks for a newer client", () => {
 test("no doctor wrapper redefines a name doctor-core already exports", () => {
   const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf-8");
   const exported = new Set(
-    [...read("./lib/doctor-core.mjs").matchAll(/^export (?:async function|function|const) (\w+)/gm)].map((m) => m[1]),
+    [...read("../agent-hook-plugin/lib/doctor-core.mjs").matchAll(/^export (?:async function|function|const) (\w+)/gm)].map((m) => m[1]),
   );
   assert.ok(exported.has("runDoctor"));
   assert.ok(exported.has("inspectConfigFiles"));
   for (const rel of [
-    "../claude-code-memory-plugin/scripts/ov-memory-doctor.mjs",
-    "../codex-memory-plugin/scripts/ov-memory-doctor.mjs",
+    "../agent-hook-plugin/hosts/claude-code/ov-memory-doctor.mjs",
+    "../agent-hook-plugin/hosts/codex/ov-memory-doctor.mjs",
     "../agent-hook-plugin/scripts/ov-memory-doctor.mjs",
+    "../opencode-plugin/scripts/ov-memory-doctor.mjs",
+    "../pi-coding-agent-extension/scripts/ov-memory-doctor.mjs",
+    "../dsh-memory-plugin/scripts/ov-memory-doctor.mjs",
   ]) {
     const declared = [...read(rel).matchAll(/^(?:export )?(?:async function|function|const) (\w+)\s*[(=]/gm)].map((m) => m[1]);
     const clashes = declared.filter((name) => exported.has(name));
@@ -337,7 +343,7 @@ test("no doctor wrapper redefines a name doctor-core already exports", () => {
   }
 });
 
-// The hooks bound their own requests (agent-hook-plugin/tests/request-budget),
+// The hooks bound their own requests (flow.test.mjs, hosts.test.mjs),
 // so no timeout setting is a hook overrun the doctor should report.
 test("the hook hosts' doctor reports no hook-budget overrun at any request timeout", () => {
   const home = mkdtempSync(join(tmpdir(), "ov-doctor-hosts-"));
@@ -348,7 +354,7 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       cwd: home,
       // Only node on PATH, so the doctor's `<client> --version` probe never
       // starts a host editor installed on the machine running the suite.
-      env: { ...env, ...extra, HOME: home, PATH: dirname(process.execPath) },
+      env: withPath({ ...env, ...extra, ...homeEnv(home) }, dirname(process.execPath)),
       encoding: "utf8",
     });
     const config = JSON.parse(run.stdout).sections.find((section) => section.title === "Configuration");
@@ -357,10 +363,53 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       .map((finding) => `${finding.title} → ${finding.fix}`);
   };
   try {
-    for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot", "mcode"]) {
       assert.deepEqual(budgetWarnings(client), [], client);
       assert.deepEqual(budgetWarnings(client, { OPENVIKING_TIMEOUT_MS: "35000" }), [], client);
     }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// MiniMax Code runs user hooks only with a top-level "enabled": true.
+test("the MiniMax Code doctor fails a hooks.json that is switched off", () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-doctor-mcode-"));
+  const doctor = fileURLToPath(new URL("../agent-hook-plugin/scripts/ov-memory-doctor.mjs", import.meta.url));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPENVIKING_") && key !== "MINIMAX_DATA_DIR"));
+  try {
+    mkdirSync(join(home, ".minimax"), { recursive: true });
+    const hook = { hooks: [{ type: "command", command: "OPENVIKING_INTEGRATION_ID='openviking-memory' node /x/scripts/hook.mjs session-start mcode" }] };
+    writeFileSync(join(home, ".minimax", "hooks.json"), JSON.stringify({ enabled: false, hooks: { SessionStart: [hook] } }));
+    const out = spawnSync(process.execPath, [doctor, "mcode", "--offline", "--json"], {
+      cwd: home, env: withPath({ ...env, ...homeEnv(home) }, dirname(process.execPath)), encoding: "utf8",
+    });
+    const findings = JSON.parse(out.stdout).sections.flatMap((section) => section.findings);
+    assert.ok(findings.some((f) => f.level === "fail" && f.title === "MiniMax Code's user hooks are off"));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the hook hosts' doctor hands Claude Code and Codex over to their own doctors", () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-doctor-handover-"));
+  const doctor = fileURLToPath(new URL("../agent-hook-plugin/scripts/ov-memory-doctor.mjs", import.meta.url));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPENVIKING_") && !key.startsWith("CLAUDE") && !key.startsWith("CODEX")));
+  const runningFrom = (args, extra = {}) => {
+    const run = spawnSync(process.execPath, [doctor, ...args, "--offline", "--json"], {
+      cwd: home,
+      env: withPath({ ...env, ...extra, ...homeEnv(home) }, dirname(process.execPath)),
+      encoding: "utf8",
+    });
+    const install = JSON.parse(run.stdout).sections.find((section) => section.title === "Plugin install");
+    return install.findings.find((finding) => finding.title.startsWith("running from")).title;
+  };
+  try {
+    assert.match(runningFrom(["claude-code"]), /directory install \/ dev checkout/);
+    assert.match(runningFrom(["codex"]), /marketplace checkout \/ dev directory/);
+    assert.match(runningFrom([], { CLAUDECODE: "1" }), /directory install \/ dev checkout/);
+    assert.match(runningFrom([], { CODEX_THREAD_ID: "t" }), /marketplace checkout \/ dev directory/);
+    assert.match(runningFrom(["cursor"], { CLAUDECODE: "1" }), /client cursor/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

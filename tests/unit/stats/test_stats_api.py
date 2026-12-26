@@ -17,7 +17,7 @@ def mock_service():
     """Create a mock OpenVikingService."""
     service = MagicMock()
     service.vikingdb_manager = AsyncMock()
-    service.vikingdb_manager.query = AsyncMock(return_value=[])
+    service.vikingdb_manager.filter = AsyncMock(return_value=[])
 
     # Mock session access
     mock_session = MagicMock()
@@ -48,45 +48,9 @@ def client(mock_service, mock_ctx):
         yield TestClient(app)
 
 
-class TestGetMemoryStats:
-    def test_empty_store(self, client):
-        """Empty store returns zero counts."""
-        response = client.get("/api/v1/stats/memories")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "ok"
-        assert data["result"]["total_memories"] == 0
-
-    def test_invalid_category(self, client):
-        """Unknown category returns an error."""
-        response = client.get("/api/v1/stats/memories?category=bogus")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "error"
-        assert "INVALID_ARGUMENT" in data["error"]["code"]
-
-    def test_valid_category_filter(self, client):
-        """Valid category returns filtered stats."""
-        response = client.get("/api/v1/stats/memories?category=cases")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "ok"
-        assert "cases" in data["result"]["by_category"]
-
-    def test_response_shape(self, client):
-        """Response includes all expected top-level keys."""
-        response = client.get("/api/v1/stats/memories")
-        data = response.json()["result"]
-        assert "total_memories" in data
-        assert "by_category" in data
-        assert "hotness_distribution" in data
-        assert "staleness" in data
-        assert "total_vectors" not in data
-
-
 class TestGetSessionStats:
-    def test_session_stats(self, client):
-        """Session stats endpoint returns session data."""
+    def test_session_stats(self, client, mock_service, mock_ctx):
+        """Session stats endpoint returns session data without loading messages."""
         response = client.get("/api/v1/stats/sessions/test-session-123")
         assert response.status_code == 200
         data = response.json()
@@ -95,12 +59,15 @@ class TestGetSessionStats:
         assert result["session_id"] == "test-session-123"
         assert result["total_turns"] == 5
         assert result["memories_extracted"] == 3
+        mock_service.sessions.get.assert_awaited_once_with(
+            "test-session-123", mock_ctx, auto_create=False, load_messages=False
+        )
 
     def test_session_not_found(self, client, mock_service):
         """Missing session returns NOT_FOUND error."""
         mock_service.sessions.get.side_effect = KeyError("nonexistent")
         response = client.get("/api/v1/stats/sessions/nonexistent")
-        assert response.status_code == 200
+        assert response.status_code == 404
         data = response.json()
         assert data["status"] == "error"
         assert data["error"]["code"] == "NOT_FOUND"
@@ -109,7 +76,7 @@ class TestGetSessionStats:
         """Unexpected exception returns INTERNAL_ERROR, not NOT_FOUND."""
         mock_service.sessions.get.side_effect = RuntimeError("db timeout")
         response = client.get("/api/v1/stats/sessions/some-session")
-        assert response.status_code == 200
+        assert response.status_code == 500
         data = response.json()
         assert data["status"] == "error"
         assert data["error"]["code"] == "INTERNAL_ERROR"

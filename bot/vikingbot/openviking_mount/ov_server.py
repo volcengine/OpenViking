@@ -65,7 +65,6 @@ class VikingClient:
         self.auth_mode = self._resolve_auth_mode(openviking_config)
         self.mode = "local" if self.auth_mode == "dev" else "remote"
         self.api_key_type = self._resolve_api_key_type(openviking_config)
-
         self._request_connection = self._normalize_connection(connection)
         self._request_role: str | None = None
 
@@ -526,6 +525,14 @@ class VikingClient:
         )
         return result
 
+    async def rule_search(
+        self,
+        task_context: str,
+        options: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Search compiled Rules applicable to the current task context."""
+        return await self.client.rule_search(task_context, options=options)
+
     async def compile_embeddings(
         self, texts: List[str], *, target_uri: str, expected_model: str | None = None
     ) -> Dict[str, Any]:
@@ -536,6 +543,20 @@ class VikingClient:
             json={"texts": texts, "target_uri": target_uri, "expected_model": expected_model},
         )
         return self.client._handle_response_data(response).get("result", {})
+
+    async def diff_paths(
+        self,
+        dirs: list[str],
+        *,
+        head: str,
+        base: str | None = None,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> Dict[str, Any]:
+        """Return one authenticated directory-change page; a null base compares an empty tree."""
+        return await self.client.git_diff_paths(
+            dirs, to_ref=head, from_ref=base, offset=offset, limit=limit
+        )
 
     async def list_resources(
         self,
@@ -569,17 +590,24 @@ class VikingClient:
     async def attrs(self, uri: str) -> Dict[str, Any]:
         return await self.client.attrs(uri)
 
-    async def mkdir(self, uri: str) -> None:
-        await self.client.mkdir(uri)
+    async def mkdir(self, uri: str, description: Optional[str] = None) -> None:
+        """Create a directory; description initializes its L0 when provided."""
+        await self.client.mkdir(uri, description=description)
 
     async def tree(
-        self, uri: str, *, node_limit: int = 1000, offset: int = 0
+        self, uri: str, *, node_limit: int = 1000, offset: int = 0, level_limit: int = 3
     ) -> List[Dict[str, Any]]:
         """Return one visible tree page; offset skips entries from preceding pages."""
-        return await self.client.tree(uri, node_limit=node_limit, offset=offset)
+        return await self.client.tree(
+            uri, node_limit=node_limit, offset=offset, level_limit=level_limit
+        )
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return await self.client.read_raw(uri, offset=offset, limit=limit)
+
+    async def git_show_bytes(self, uri: str, snapshot_id: str) -> bytes:
+        """Read a frozen snapshot blob via git show with the task's authenticated client."""
+        return (await self.client.git_show(snapshot_id, path=uri))["bytes"]
 
     async def download_bytes(self, uri: str) -> bytes:
         client = self.client
@@ -627,6 +655,14 @@ class VikingClient:
             target_uri=target_uri,
         )
 
+    async def add_workspace_skill(
+        self, path: str, *, target_uri: str | None = None
+    ) -> Dict[str, Any]:
+        """Submit a local package to the given Skills root, using the server default when omitted."""
+        return await self.client.add_skill(
+            path, wait=False, options={"target_uri": target_uri} if target_uri is not None else None
+        )
+
     async def add_skill(
         self,
         path: str,
@@ -634,9 +670,15 @@ class VikingClient:
         target_uri: str,
         wait: bool = True,
     ) -> Dict[str, Any]:
+        """Publish a Compile-created package so failed tasks can roll back their own output."""
         return await self.client.add_skill(
             path,
-            options={"target_uri": target_uri},
+            options={
+                "target_uri": target_uri,
+                "extra": {
+                    "source_metadata": {"type": "api", "source": "compile", "operation": "add"}
+                },
+            },
             wait=wait,
         )
 
@@ -648,12 +690,17 @@ class VikingClient:
         target_uri: str,
         wait: bool = True,
     ) -> Dict[str, Any]:
+        """Replace the named Skill package with files from path."""
         return await self.client.update_skill(
             skill_name,
             path,
             options={"target_uri": target_uri},
             wait=wait,
         )
+
+    async def write(self, uri: str, content: str, mode: str = "replace") -> Dict[str, Any]:
+        """Write one text file with the task identity and return the OV content receipt."""
+        return await self.client.write(uri, content, mode=mode)
 
     async def batch_write(
         self,
@@ -662,13 +709,17 @@ class VikingClient:
         operations: List[Dict[str, Any]],
         wait: bool = True,
         skip_conflicts: bool = False,
+        defer_processing: bool = False,
     ) -> Dict[str, Any]:
         """Publish a bundle, optionally retaining conflicting targets and reporting their URIs."""
         return await self.client.batch_write(
             root_uri=root_uri,
             operations=operations,
             wait=wait,
-            options={"skip_conflicts": skip_conflicts},
+            options={
+                "skip_conflicts": skip_conflicts,
+                "defer_processing": defer_processing,
+            },
         )
 
     async def read_content(
@@ -678,6 +729,8 @@ class VikingClient:
         user_id: Optional[str] = None,
         offset: int = 0,
         limit: int = -1,
+        *,
+        raise_on_error: bool = False,
     ) -> str:
         """读取内容
 
@@ -686,6 +739,7 @@ class VikingClient:
             level: 读取级别 ("abstract" - L0摘要, "overview" - L1概览, "read" - L2完整内容)
             offset: Starting line number (0-indexed); only used for level="read"
             limit: Number of lines to read, -1 means read to end; only used for level="read"
+            raise_on_error: Propagate read errors when the caller must distinguish them from empty files.
         """
         client = self.client
         should_close = False
@@ -713,8 +767,12 @@ class VikingClient:
             else:
                 raise ValueError(f"Unsupported level: {level}")
         except FileNotFoundError:
+            if raise_on_error:
+                raise
             return ""
         except Exception as e:
+            if raise_on_error:
+                raise
             logger.warning(f"Failed to read content from {uri}: {e}")
             return ""
         finally:
@@ -779,6 +837,22 @@ class VikingClient:
             "query": query,
             "target_uri": target_uri,
         }
+
+    async def find_mcp_tools(self, query: str, limit: int = 10) -> Dict[str, Any]:
+        """Discover OpenViking-managed MCP tools with complete definitions."""
+        return await self.client.find_mcp_tools(query, limit=limit)
+
+    async def invoke_mcp_tool(
+        self,
+        tool_uri: str,
+        arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Invoke an OpenViking-managed MCP tool using the current identity."""
+        return await self.client.invoke_mcp_tool(
+            tool_uri, arguments=arguments, timeout_seconds=timeout_seconds
+        )
 
     async def search_user_memory(self, query: str, user_id: str) -> list[Any]:
         effective_user_id = self._effective_user_id(user_id)
@@ -911,13 +985,14 @@ class VikingClient:
             client, should_close = await self._get_user_scoped_client(user_id)
 
         try:
-            return await client.grep(
+            result = await client.grep(
                 uri,
                 pattern,
                 case_insensitive=case_insensitive,
                 node_limit=node_limit,
                 exclude_uri=exclude_uri,
             )
+            return result
         finally:
             if should_close:
                 await client.close()
@@ -1211,6 +1286,10 @@ class VikingClient:
         keep_recent_turn_count: Optional[int] = None,
         retained_message_token_budget: Optional[int] = None,
         min_raw_tail_steps: Optional[int] = None,
+        session_window_context: Optional[int] = None,
+        summary_token_ratio: Optional[float] = None,
+        retained_token_ratio: Optional[float] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Dict[str, Any]:
         await self.ensure_session(
             session_id,
@@ -1228,6 +1307,10 @@ class VikingClient:
                 "keep_recent_turn_count": keep_recent_turn_count,
                 "retained_message_token_budget": retained_message_token_budget,
                 "min_raw_tail_steps": min_raw_tail_steps,
+                "session_window_context": session_window_context,
+                "summary_token_ratio": summary_token_ratio,
+                "retained_token_ratio": retained_token_ratio,
+                "reasoning_effort": reasoning_effort,
             }.items()
             if value is not None
         }
@@ -1249,6 +1332,10 @@ class VikingClient:
         keep_recent_turn_count: Optional[int] = None,
         retained_message_token_budget: Optional[int] = None,
         min_raw_tail_steps: Optional[int] = None,
+        session_window_context: Optional[int] = None,
+        summary_token_ratio: Optional[float] = None,
+        retained_token_ratio: Optional[float] = None,
+        reasoning_effort: Optional[str] = None,
     ):
         """Append messages to a stable session and commit it."""
         session_user_id = self._effective_session_user_id(user_id)
@@ -1273,6 +1360,10 @@ class VikingClient:
                 "keep_recent_turn_count": keep_recent_turn_count,
                 "retained_message_token_budget": retained_message_token_budget,
                 "min_raw_tail_steps": min_raw_tail_steps,
+                "session_window_context": session_window_context,
+                "summary_token_ratio": summary_token_ratio,
+                "retained_token_ratio": retained_token_ratio,
+                "reasoning_effort": reasoning_effort,
             }.items()
             if value is not None
         }

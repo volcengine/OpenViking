@@ -15,8 +15,18 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from openviking.concurrency import FILE_TASK_CONCURRENCY
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    declare_item,
+    validate_item_declaration,
+    validate_resource_item_update,
+)
 from openviking.core.namespace import context_type_for_uri
+from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
+from openviking.observability.reporting.fact_context import bind_understanding_context
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.image_rewrite import rewrite_image_uris
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.tree_builder import TreeBuilder
@@ -27,15 +37,18 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import ensure_resource_parent_directories
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.index_action import FieldPatch
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.resource_rnfv import RequestIntent
-from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
+from openviking.storage.viking_fs import get_viking_fs
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import bind_ingestion_source_type, get_current_telemetry
 from openviking.utils import is_github_url
@@ -47,8 +60,9 @@ from openviking.utils.embedding_utils import (
 from openviking.utils.git_auth import is_git_https_url
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking.utils.resource_account import resource_account_scope
 from openviking.utils.summarizer import Summarizer
-from openviking_cli.exceptions import OpenVikingError
+from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.storage import StoragePath
@@ -70,7 +84,6 @@ _PARSE_ARTIFACT_INTERNAL_NAMES = frozenset(
         ".artifact_manifest.json",
     }
 )
-_MAX_FILE_VECTORIZATION_CONCURRENCY = 64
 VECTORDB_MAX_QUERY_LIMIT = 100_000
 
 
@@ -140,13 +153,16 @@ class ResourceProcessor:
         doc_rel: str,
         target_root_uri: str,
         ctx: RequestContext,
+        root_is_file: bool = False,
     ) -> None:
         """Rewrite text in a temporary parse artifact before planning or persistence."""
         if self._privacy_sanitizer is None:
             return
+        settings = await self._privacy_sanitizer.settings_for_uri(target_root_uri, ctx)
+        if settings is None:
+            return
         from openviking.parse.output import read_artifact_manifest, write_artifact_manifest
         from openviking.utils.content_hash import content_md5
-        from openviking_cli.exceptions import InvalidArgumentError
 
         base = (doc_rel or "").strip("/")
         prefix = f"{base}/" if base else ""
@@ -165,21 +181,12 @@ class ResourceProcessor:
                 if not relative
                 else f"{target_root_uri.rstrip('/')}/{relative}"
             )
-            result = await self._privacy_sanitizer.sanitize(content, ctx=ctx, uri=uri)
-            if result.ambiguous_references:
-                raise InvalidArgumentError(
-                    "Resource content contains a Privacy value mapped to multiple fields; "
-                    "insert the intended owner-bound reference explicitly",
-                    details={
-                        "uri": uri,
-                        "candidate_references": [
-                            list(candidates) for candidates in result.ambiguous_references
-                        ],
-                    },
-                )
-            if result.content == content:
+            protected = await self._privacy_sanitizer.sanitize_for_write(
+                content, ctx=ctx, uri=uri, settings=settings
+            )
+            if protected == content:
                 return
-            final_bytes = result.content.encode("utf-8")
+            final_bytes = protected.encode("utf-8")
             await store.write_bytes(artifact_ref, artifact_path, final_bytes)
             manifest[artifact_path] = content_md5(final_bytes)
             changed = True
@@ -200,7 +207,8 @@ class ResourceProcessor:
                 )
                 await sanitize_file(entry.rel_path, relative)
 
-        if getattr(artifact_ref, "root_type", "dir") == "file":
+        # A flattened document can be a file inside a directory artifact.
+        if root_is_file or getattr(artifact_ref, "root_type", "dir") == "file":
             await sanitize_file(base, "")
         else:
             await walk(base)
@@ -315,6 +323,22 @@ class ResourceProcessor:
             storage=self.media_storage,
         )
 
+    async def _parser_api_config_kwargs(
+        self,
+        ctx: RequestContext,
+        kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Add the owning Account's parser config for one operation without persisting it."""
+        if self.runtime_config_manager is None:
+            return kwargs
+        from openviking.config.parser_api import get_effective_parser_api_config
+
+        result = dict(kwargs)
+        result["parser_api_config"] = await get_effective_parser_api_config(
+            self.runtime_config_manager, ctx.account_id
+        )
+        return result
+
     def _build_parse_output_store(self):
         """Return the configured parse output store, or None for AGFS mode.
 
@@ -408,10 +432,15 @@ class ResourceProcessor:
         is_code_repo: bool,
         ingest_options: IngestOptions,
         source_metadata: Optional[Dict[str, str]],
+        source_complete: bool = True,
+        target_was_reserved: bool = False,
+        as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
         from openviking.storage.context_update_plan import (
+            ContentTreeOperation,
             build_context_update_plan_from_snapshot,
             execute_content_tree_actions,
         )
@@ -422,19 +451,74 @@ class ResourceProcessor:
         )
         from openviking.storage.resource_target import AgfsResourceTarget
 
+        fs = get_viking_fs()
         target = AgfsResourceTarget(
-            viking_fs=get_viking_fs(),
+            viking_fs=fs,
             root_uri=root_uri,
             ctx=ctx,
             lease_ref=lease_ref,
         )
+        if as_item:
+            _, item_root = await declare_item(
+                fs,
+                root_uri,
+                ctx,
+                item_attrs=item_attrs,
+                is_dir=not root_is_file,
+                existing_only=target_preexisting,
+            )
+            if item_root:
+                if not vectorize or processing_mode == VECTORS_ONLY:
+                    raise InvalidArgumentError("A new Item requires indexing its directory root")
+                ingest_options = replace(ingest_options, item_root=item_root)
         telemetry = get_current_telemetry()
+        initial_vector_inventory = None
+        if not source_complete:
+            from openviking_cli.exceptions import FailedPreconditionError
+
+            if lease_ref is None or not target_was_reserved:
+                raise FailedPreconditionError(
+                    "Incomplete updates are refused; only first imports may commit partially"
+                )
+            await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
+            if await fs.exists(root_uri, ctx=ctx):
+                stat = await fs.stat_raw(root_uri, ctx=ctx)
+                if not stat.get("isDir"):
+                    raise FailedPreconditionError(
+                        "Incomplete update target already contains a file"
+                    )
+                # Do not use a user-visible ls projection: hidden/denied child
+                # entries still mean this is not an empty new target.
+                entries = await fs._async_agfs.ls(fs._uri_to_path(root_uri, ctx=ctx))
+                if any(
+                    str(entry.get("name") or "") not in {"", ".", ".."}
+                    and not is_storage_internal_name(str(entry["name"]))
+                    for entry in entries
+                ):
+                    raise FailedPreconditionError(
+                        "Incomplete update target contains existing data or metadata"
+                    )
+            # This strict read is required even with build_index=false: orphan
+            # records also own ACLs, and missing files do not imply a new import.
+            existing_vectors = await self.vikingdb.get_incremental_inventory_under_uri(
+                root_uri,
+                ctx=ctx,
+                output_fields=["id", "uri", "level"],
+                recursive=True,
+                include_direct_children=False,
+            )
+            if existing_vectors:
+                raise FailedPreconditionError(
+                    "Incomplete update target has historical index or ACL records"
+                )
+            initial_vector_inventory = existing_vectors
         await self._sanitize_parse_artifact(
             store=output_store,
             artifact_ref=artifact_ref,
             doc_rel=doc_rel,
             target_root_uri=root_uri,
             ctx=ctx,
+            root_is_file=root_is_file,
         )
         commit_store = _DocRelStore(output_store, doc_rel)
         artifact_backend = str(getattr(artifact_ref, "backend", "unknown"))
@@ -472,17 +556,20 @@ class ResourceProcessor:
                     target_preexisting=target_preexisting,
                     artifact_inventory=artifact_inventory,
                     root_is_file=root_is_file,
+                    **(
+                        {"vector_inventory": initial_vector_inventory}
+                        if initial_vector_inventory is not None
+                        else {}
+                    ),
                 )
             from collections import Counter
 
             n_files, n_dirs, _ = count_tree_entry_kinds(rnfv.new.entries)
             f_files, f_dirs, _ = count_tree_entry_kinds(rnfv.formal.entries)
             logger.debug(
-                "[RNFVSnapshot] %s target=%s artifact_backend=%s root_is_file=%s "
-                "target_preexisting=%s n_files=%d n_dirs=%d f_files=%d f_dirs=%d "
-                "v_records=%d v_levels=%s",
+                "resource snapshot %s target=%s artifact_backend=%s root_is_file=%s target_preexisting=%s new_files=%d new_dirs=%d existing_files=%d existing_dirs=%d vector_records=%d vector_levels=%s",
                 log_correlation(),
-                root_uri,
+                safe_uri_for_log(root_uri),
                 artifact_backend,
                 root_is_file,
                 target_preexisting,
@@ -510,6 +597,21 @@ class ResourceProcessor:
                     source_metadata=source_metadata,
                     root_is_file=root_is_file,
                 )
+            if target_preexisting and as_item:
+                removed_directories = [
+                    root_uri.rstrip("/") + "/" + action.relative_path
+                    for action in context_plan.content_tree_actions
+                    if action.old_kind == "directory"
+                    and action.operation
+                    in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
+                ]
+                if removed_directories:
+                    await validate_resource_item_update(
+                        self.vikingdb,
+                        root_uri,
+                        ctx,
+                        directory_uris=removed_directories,
+                    )
         except Exception:
             telemetry.set(
                 "resource.update_plan.duration_ms",
@@ -536,6 +638,19 @@ class ResourceProcessor:
         content_commit_started_at = time.perf_counter()
         try:
             with telemetry.measure("resource.content_commit"):
+                if not target_preexisting and (
+                    not source_complete or (vectorize and not rnfv.vectors.records_by_id)
+                ):
+                    if source_complete:
+                        await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
+                    target = AgfsResourceTarget(
+                        viking_fs=fs,
+                        root_uri=root_uri,
+                        ctx=replace(ctx, bypass_acl=True),
+                        lease_ref=lease_ref,
+                    )
+                if not target_preexisting and vectorize:
+                    await ensure_resource_parent_directories(fs, root_uri, ctx=ctx)
                 await execute_content_tree_actions(
                     context_plan.content_tree_actions,
                     store=commit_store,
@@ -549,13 +664,13 @@ class ResourceProcessor:
                 duration_seconds=time.perf_counter() - content_commit_started_at,
                 account_id=ctx.account_id,
             )
-            logger.exception(
-                "[ContentTreeCommitFailed] %s target=%s artifact_backend=%s actions=%d error=%s",
+            logger.debug(
+                "content tree commit failed %s target=%s artifact_backend=%s actions=%d error_type=%s",
                 log_correlation(),
-                root_uri,
+                safe_uri_for_log(root_uri),
                 artifact_backend,
                 len(context_plan.content_tree_actions),
-                exc,
+                type(exc).__name__,
             )
             raise
         ResourceIngestionEventDataSource.record_stage(
@@ -583,12 +698,11 @@ class ResourceProcessor:
     def _log_content_tree_commit(
         *, root_uri: str, artifact_backend: str, actions: Any, duration_ms: float
     ) -> None:
-        log = logger.info if actions else logger.debug
-        log(
-            "[ContentTreeCommit] %s target=%s artifact_backend=%s uploaded_files=%d "
+        logger.debug(
+            "content tree committed %s target=%s artifact_backend=%s uploaded_files=%d "
             "created_dirs=%d deleted_paths=%d replaced_kinds=%d duration_ms=%.3f",
             log_correlation(),
-            root_uri,
+            safe_uri_for_log(root_uri),
             artifact_backend,
             sum(action.new_kind == "file" for action in actions),
             sum(action.new_kind == "directory" for action in actions),
@@ -607,11 +721,9 @@ class ResourceProcessor:
         semantic = Counter(entry.semantic_action.value for entry in entries)
         slots = Counter(slot.action.value for entry in entries for slot in entry.index_slots)
         logger.debug(
-            "[ContextUpdatePlan] %s root=%s content=%s semantic=%s direct_index=%s "
-            "index_slots=%s "
-            "semantic_entries=%d execution_roots=%d",
+            "context update planned %s root=%s content=%s semantic=%s direct_index=%s index_slots=%s semantic_entries=%d execution_roots=%d",
             log_correlation(),
-            plan.root_uri,
+            safe_uri_for_log(plan.root_uri),
             dict(content),
             dict(semantic),
             dict(direct),
@@ -631,17 +743,17 @@ class ResourceProcessor:
         created_dirs = sum(action.new_kind == "directory" for action in content_actions)
         if is_initial:
             logger.debug(
-                "[add_resource] %s initial import committed root=%s files=%d dirs=%d",
+                "initial import committed %s root=%s files=%d directories=%d",
                 log_correlation(),
-                root_uri,
+                safe_uri_for_log(root_uri),
                 uploaded_files,
                 created_dirs,
             )
             return
         logger.debug(
-            "[add_resource] %s incremental diff committed root=%s states=%s uploaded=%d",
+            "incremental import committed %s root=%s states=%s uploaded=%d",
             log_correlation(),
-            root_uri,
+            safe_uri_for_log(root_uri),
             dict(states),
             uploaded_files,
         )
@@ -710,6 +822,7 @@ class ResourceProcessor:
             details.append(f"{path}: {reason[:120]}")
         return details
 
+    @resource_account_scope
     async def prepare_durable_source(
         self,
         path: str,
@@ -742,11 +855,23 @@ class ResourceProcessor:
     def should_use_understanding_directly(self, source: str, **kwargs) -> bool:
         return self._get_media_processor().should_use_understanding_directly(source, **kwargs)
 
-    async def submit_understanding(self, source: Union[str, "LocalResource"], **kwargs) -> str:
-        return await self._get_media_processor().submit_understanding(source, **kwargs)
+    @resource_account_scope
+    async def submit_understanding(
+        self, source: Union[str, "LocalResource"], *, ctx: RequestContext, **kwargs
+    ) -> str:
+        kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
+        with (
+            bind_dashboard_token_source_type("add_resource"),
+            bind_understanding_context(ctx, task_bound=False),
+        ):
+            return await self._get_media_processor().submit_understanding(source, **kwargs)
 
-    async def upload_understanding_file(self, source: Union[str, "LocalResource"]) -> str:
-        return await self._get_media_processor().upload_understanding_file(source)
+    @resource_account_scope
+    async def upload_understanding_file(
+        self, source: Union[str, "LocalResource"], *, ctx: RequestContext
+    ) -> str:
+        kwargs = await self._parser_api_config_kwargs(ctx, {})
+        return await self._get_media_processor().upload_understanding_file(source, **kwargs)
 
     async def build_index(
         self, resource_uris: List[str], ctx: RequestContext, **kwargs
@@ -772,6 +897,7 @@ class ResourceProcessor:
         """Expose summarization as a standalone method."""
         return await (await self._summarizer_for(ctx)).summarize(resource_uris, ctx, **kwargs)
 
+    @resource_account_scope
     async def process_resource(
         self,
         path: str,
@@ -788,6 +914,9 @@ class ResourceProcessor:
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
+        target_was_reserved: bool = False,
+        as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
         **kwargs,
     ) -> Dict[str, Any]:
         """
@@ -800,6 +929,9 @@ class ResourceProcessor:
         4. (Optional) Build vector index
         5. (Optional) Summarize
         """
+        strict = bool(kwargs.get("strict", False))
+        parse_failures = []
+        validate_item_declaration(as_item, item_attrs)
         result = {
             "status": "success",
             "errors": [],
@@ -843,7 +975,11 @@ class ResourceProcessor:
                 else:
                     await _set_stage("parsing")
                 kwargs = await self._source_config_kwargs(path, ctx, kwargs)
-                with viking_fs.bind_request_context(ctx):
+                kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
+                with (
+                    viking_fs.bind_request_context(ctx),
+                    bind_understanding_context(ctx),
+                ):
                     parse_result = await media_processor.process(
                         source=path,
                         instruction=effective_instruction,
@@ -854,9 +990,7 @@ class ResourceProcessor:
                 result["source_path"] = parse_result.source_path or path
                 result["meta"] = parse_result.meta
 
-                # Only abort when no temp content was produced at all.
-                # For directory imports partial success (some files failed) is
-                # normal - finalization should still proceed.
+                # Non-strict imports may commit readable content without inferring deletions.
                 if not parse_result.temp_dir_path:
                     result["status"] = "error"
                     result["errors"].extend(
@@ -874,6 +1008,7 @@ class ResourceProcessor:
                         "failed_files",
                     )
                 )
+                parse_failures = self._directory_parse_failures(parse_meta)
                 if is_directory_aggregate and parse_meta.get("file_count") == 0:
                     result["status"] = "error"
                     result["errors"].append(self._empty_directory_error(parse_meta))
@@ -882,15 +1017,14 @@ class ResourceProcessor:
                             parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                         )
                     except Exception as exc:
-                        logger.warning(
-                            "[ResourceProcessor] Failed to clean empty directory temp %s: %s",
-                            parse_result.temp_dir_path,
-                            exc,
+                        logger.info(
+                            "empty directory artifact cleanup failed path=%s error_type=%s",
+                            safe_path_for_log(str(parse_result.temp_dir_path)),
+                            type(exc).__name__,
                         )
                     return result
 
-                parse_failures = self._directory_parse_failures(parse_meta)
-                if is_directory_aggregate and parse_failures:
+                if is_directory_aggregate and parse_failures and strict:
                     result["status"] = "error"
                     result["errors"].append(self._incomplete_directory_error(parse_failures))
                     try:
@@ -898,12 +1032,30 @@ class ResourceProcessor:
                             parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                         )
                     except Exception as exc:
-                        logger.warning(
-                            "[ResourceProcessor] Failed to clean incomplete directory temp %s: %s",
-                            parse_result.temp_dir_path,
-                            exc,
+                        logger.info(
+                            "incomplete directory artifact cleanup failed path=%s error_type=%s",
+                            safe_path_for_log(str(parse_result.temp_dir_path)),
+                            type(exc).__name__,
                         )
                     return result
+
+                if is_directory_aggregate and parse_failures:
+                    result["status"] = "partial"
+                    result["import_complete"] = False
+                    result["failed_files"] = parse_failures
+                    result.setdefault("warnings", []).append(
+                        self._incomplete_directory_error(parse_failures)
+                    )
+                    if any(item.get("error_code") == "UNAUTHENTICATED" for item in parse_failures):
+                        await self._cleanup_parse_result_artifact(
+                            parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
+                        )
+                        result["status"] = "error"
+                        result["code"] = "UNAUTHENTICATED"
+                        result["errors"].append(
+                            "Source authentication failed; partial commit refused"
+                        )
+                        return result
 
                 if parse_result.warnings and kwargs.get("strict", False):
                     result.setdefault("warnings", []).extend(parse_result.warnings)
@@ -917,11 +1069,18 @@ class ResourceProcessor:
                 if isinstance(error_meta, dict) and error_meta.get("response_id"):
                     error_message += f" (response_id={error_meta['response_id']})"
                 result["errors"].append(error_message)
-                logger.error(f"[ResourceProcessor] Parse error: {e}")
-                telemetry.set_error("resource_processor.parse_artifact", "PROCESSING_ERROR", str(e))
-                import traceback
-
-                traceback.print_exc()
+                mapped = map_upstream_model_error(e)
+                error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
+                if mapped is not None:
+                    result["code"] = mapped.code
+                    if isinstance(mapped.details, dict) and mapped.details:
+                        result["details"] = mapped.details
+                logger.error(
+                    "resource parsing failed error_code=%s error_type=%s",
+                    error_code,
+                    type(e).__name__,
+                )
+                telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
                 return result
 
             # parse_result contains:
@@ -1009,10 +1168,36 @@ class ResourceProcessor:
             candidate_uri = getattr(context_tree, "_candidate_uri", None) if context_tree else None
             resource_lock: Optional[Dict[str, Any]] = preacquired_lock
             target_preexisting = False
+            newly_reserved = target_was_reserved
             source_committed = False
             local_artifact_doc_rel = ""
             incremental_noop = False
             context_update_plan = None
+            semantic_source = self._semantic_source_metadata(
+                path=path,
+                prepared_resource=prepared_resource,
+                source_format=parse_result.source_format,
+            )
+            # A nested Feishu import can contain documents with different origins.
+            if (
+                semantic_source["kind"] in {"http", "feishu"}
+                and semantic_source["uri"].startswith(("http://", "https://"))
+                and not kwargs.get("enable_nested_import", False)
+                and parse_result.source_format
+                not in {
+                    None,
+                    "",
+                    "directory",
+                    "zip",
+                    "repository",
+                    "file",
+                    "unknown",
+                    "image",
+                    "audio",
+                    "video",
+                }
+            ):
+                semantic_source["scope"] = "document"
 
             if root_uri and temp_uri:
                 viking_fs = get_viking_fs()
@@ -1032,35 +1217,17 @@ class ResourceProcessor:
                                     f"'{candidate_uri}' already exists. Creating '{root_uri}'. "
                                     f"Tip: Use --to <path> to specify exact target."
                                 )
-                    else:
+                    dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
+                    if resource_lock is None:
+                        resource_lock = await self.acquire_resource_lock(
+                            dst_path,
+                            uri=root_uri,
+                            root_is_file=root_is_file,
+                        )
+                    if not candidate_uri:
                         target_preexisting = await viking_fs.exists(root_uri, ctx=ctx)
-                        if target_preexisting:
-                            try:
-                                stat = await viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
-                                if isinstance(stat, dict) and stat.get("isDir"):
-                                    entries = await viking_fs.ls(
-                                        root_uri,
-                                        show_all_hidden=True,
-                                        node_limit=LS_ALL_NODES,
-                                        ctx=ctx,
-                                    )
-                                    names: list[str] = []
-                                    for entry in entries:
-                                        name = entry.get("name", "")
-                                        if not name or name in {".", ".."}:
-                                            continue
-                                        names.append(str(name))
-                                    if all(is_storage_internal_name(name) for name in names):
-                                        target_preexisting = False
-                            except Exception:
-                                pass
-                        if resource_lock is None:
-                            dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
-                            resource_lock = await self.acquire_resource_lock(
-                                dst_path,
-                                uri=root_uri,
-                                root_is_file=root_is_file,
-                            )
+                    if preacquired_lock is None:
+                        newly_reserved = not target_preexisting
                     if acl is not None:
                         ingest_options = replace(
                             ingest_options,
@@ -1085,11 +1252,11 @@ class ResourceProcessor:
                         processing_mode=normalize_processing_mode(kwargs.get("processing_mode")),
                         ingest_options=ingest_options,
                         is_code_repo=parse_result.source_format == "repository",
-                        source_metadata=self._semantic_source_metadata(
-                            path=path,
-                            prepared_resource=prepared_resource,
-                            source_format=parse_result.source_format,
-                        ),
+                        source_metadata=semantic_source,
+                        source_complete=not bool(parse_failures),
+                        target_was_reserved=newly_reserved,
+                        as_item=as_item,
+                        item_attrs=item_attrs,
                     )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri
@@ -1126,10 +1293,10 @@ class ResourceProcessor:
                 try:
                     await artifact_store.cleanup(artifact_ref)
                 except Exception as exc:
-                    logger.warning(
-                        "[ResourceProcessor] Failed to clean committed parse artifact %s: %s",
-                        artifact_ref.root,
-                        exc,
+                    logger.info(
+                        "committed artifact cleanup failed path=%s error_type=%s",
+                        safe_path_for_log(str(artifact_ref.root)),
+                        type(exc).__name__,
                     )
                 artifact_ref = None
             prepared_artifact_ref = artifact_ref.to_dict() if artifact_ref is not None else None
@@ -1145,17 +1312,15 @@ class ResourceProcessor:
                 "is_code_repo": parse_result.source_format == "repository",
                 "root_is_file": root_is_file,
                 "incremental_noop": incremental_noop,
+                "import_complete": not bool(parse_failures),
+                "failed_files": parse_failures,
                 "acl_update": ingest_options.acl_update.model_dump(mode="json")
                 if ingest_options.acl_update
                 else None,
                 "context_update_plan": (
                     context_update_plan.to_dict() if context_update_plan is not None else None
                 ),
-                "semantic_source": self._semantic_source_metadata(
-                    path=path,
-                    prepared_resource=prepared_resource,
-                    source_format=parse_result.source_format,
-                ),
+                "semantic_source": semantic_source,
             }
             if defer_post_processing:
                 result["_post_process"] = prepared
@@ -1255,6 +1420,12 @@ class ResourceProcessor:
             file_refresh = None
         should_refresh_file_parent = file_refresh is not None and not vectors_only
         result: Dict[str, Any] = {"status": "success", "root_uri": root_uri}
+        if prepared.get("import_complete") is False:
+            result.update(
+                status="partial",
+                import_complete=False,
+                failed_files=prepared.get("failed_files", []),
+            )
         artifact_cleaned = False
 
         async def cleanup_artifact_if_owned() -> None:
@@ -1297,18 +1468,27 @@ class ResourceProcessor:
 
                 if should_summarize:
                     try:
-                        summary_result = await (await self._summarizer_for(ctx)).summarize(
-                            resource_uris=[root_uri],
-                            ctx=ctx,
-                            skip_vectorization=not build_index,
-                            lock=resource_lock,
-                            temp_uris=[temp_uri],
-                            is_code_repo=bool(prepared.get("is_code_repo")),
-                            ingest_options=ingest_options,
-                            semantic_source=semantic_source,
-                            generation_trigger="resource_ingest",
-                            semantic_plan=semantic_plan,
+                        summary_guard = (
+                            PathLockGuard(get_viking_fs()._async_agfs, resource_lock)
+                            if resource_lock is not None
+                            else None
                         )
+                        try:
+                            summary_result = await (await self._summarizer_for(ctx)).summarize(
+                                resource_uris=[root_uri],
+                                ctx=ctx,
+                                skip_vectorization=not build_index,
+                                lock=summary_guard,
+                                temp_uris=[temp_uri],
+                                is_code_repo=bool(prepared.get("is_code_repo")),
+                                ingest_options=ingest_options,
+                                semantic_source=semantic_source,
+                                generation_trigger="resource_ingest",
+                                semantic_plan=semantic_plan,
+                            )
+                        finally:
+                            if summary_guard is not None:
+                                resource_lock = summary_guard.lease
                         if semantic_plan is not None and summary_result.get("status") != "success":
                             raise RuntimeError(
                                 str(summary_result.get("message") or "semantic plan enqueue failed")
@@ -1318,7 +1498,14 @@ class ResourceProcessor:
                             and summary_result.get("status") == "success"
                             and summary_result.get("enqueued_count", 0) > 0
                         ):
-                            await get_viking_fs()._async_agfs.pathlock_handoff(resource_lock)
+                            if (
+                                not summary_result.get("lock_handed_off", False)
+                                and summary_guard is not None
+                            ):
+                                try:
+                                    await summary_guard.handoff()
+                                finally:
+                                    resource_lock = summary_guard.lease
                             resource_lock = None
                         if semantic_plan is not None and (
                             summary_result.get("status") == "success"
@@ -1326,7 +1513,11 @@ class ResourceProcessor:
                         ):
                             await cleanup_artifact_if_owned()
                     except Exception as exc:
-                        logger.error("Semantic enqueue failed: %s", exc)
+                        (logger.debug if semantic_plan is not None else logger.info)(
+                            "semantic enqueue failed error_type=%s degraded=%s",
+                            type(exc).__name__,
+                            semantic_plan is None,
+                        )
                         if semantic_plan is not None:
                             raise
                         result["warnings"] = [f"Semantic enqueue failed: {exc}"]
@@ -1388,6 +1579,7 @@ class ResourceProcessor:
                         created=not target_preexisting,
                         file_md5=file_refresh.md5,
                         file_abstract="",
+                        generation_trigger="resource_ingest",
                     )
                 elif build_index and context_update_plan is None:
                     if root_is_file:
@@ -1418,6 +1610,7 @@ class ResourceProcessor:
                     created=not target_preexisting,
                     file_md5=file_refresh.md5,
                     file_abstract="",
+                    generation_trigger="resource_ingest",
                 )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1464,7 +1657,7 @@ class ResourceProcessor:
         prepared_resource: Optional["LocalResource"],
         source_format: Optional[str],
     ) -> Dict[str, str]:
-        """Return the stable origin metadata carried only by the import root."""
+        """Return the original source kind and URI for the import."""
 
         if prepared_resource is not None:
             return {
@@ -1562,7 +1755,7 @@ class ResourceProcessor:
                     if not isinstance(source, bytes):
                         raise ValueError(f"file vector source must be bytes: {action.uri}")
                     file_kwargs["file_content"] = source
-                    if getattr(self.vikingdb, "uses_content_field", False):
+                    if await self.vikingdb.account_uses_content_field(ctx.account_id):
                         file_kwargs["materialize_content"] = True
                 if await self._vectorize_resource_file(action.uri, **file_kwargs):
                     completed_actions += 1
@@ -1653,9 +1846,9 @@ class ResourceProcessor:
             )
             completed_actions += len(enqueued_levels)
         logger.debug(
-            "[DirectIndexActions] %s root=%s action_counts=%s action_count=%d",
+            "direct index actions completed %s root=%s action_counts=%s total=%d",
             log_correlation(),
-            actions[0].uri if actions else "",
+            safe_uri_for_log(actions[0].uri) if actions else "",
             dict(action_counts),
             len(actions),
         )
@@ -1734,14 +1927,7 @@ class ResourceProcessor:
                     continue
                 files.append((entry_uri, str(name), parent.uri))
 
-        config = get_openviking_config().queue_workers.add_resource
-        concurrency = max(
-            1,
-            min(
-                int(config.file_vectorization_concurrency),
-                _MAX_FILE_VECTORIZATION_CONCURRENCY,
-            ),
-        )
+        concurrency = FILE_TASK_CONCURRENCY
 
         async def vectorize(entry_uri: str, name: str, parent_uri: str) -> None:
             file_content = None
@@ -1818,7 +2004,7 @@ class ResourceProcessor:
         max_attempts: int = 100,
         root_is_file: bool = False,
     ) -> tuple[str, Dict[str, Any]]:
-        """Pick the first free candidate URI and reserve it with a type-aware lock."""
+        """Validate the first free candidate before reserving it with a type-aware lock."""
         from openviking.storage.errors import ResourceBusyError
 
         viking_fs = get_viking_fs()
@@ -1890,7 +2076,9 @@ class ResourceProcessor:
             )
             return await acquire(path, timeout_secs=timeout)
         except LockAcquisitionError as exc:
-            logger.warning(f"[ResourceProcessor] Failed to acquire resource lock on {path}")
+            logger.info(
+                "resource lock busy; rejecting import path=%s", safe_path_for_log(str(path))
+            )
             raise ResourceBusyError(
                 f"Resource is busy: {uri or path}",
                 uri=uri or path,

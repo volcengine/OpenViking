@@ -27,7 +27,7 @@ def plugin_modules(external_provider, monkeypatch):
     monkeypatch.setattr(quick_local, "_validate_vlm", MagicMock())
     packages = importlib.import_module(openviking_module.__name__ + ".local_packages")
     monkeypatch.setattr(
-        packages, "resolve_server_requirement", lambda **_kw: "openviking[local-embed]==0.4.23"
+        packages, "resolve_server_requirement", lambda **_kw: "openviking[local-embed]==0.5.0"
     )
 
 
@@ -438,9 +438,14 @@ def test_existing_openviking_without_local_embedding_runtime_is_not_reused(
     assert "import llama_cpp" in run.call_args.args[0][2]
 
 
-def test_existing_openviking_with_local_embedding_runtime_is_reused(
+@pytest.mark.parametrize(
+    ("version", "reusable"), [("0.4.22", False), ("0.4.23", False), ("0.5.0", True), ("0.6.0", False)]
+)
+def test_only_supported_openviking_with_local_embedding_runtime_is_reused(
     tmp_path,
     monkeypatch,
+    version,
+    reusable,
 ):
     paths = quick_local.managed_paths(tmp_path)
     paths.runtime_python.parent.mkdir(parents=True)
@@ -451,12 +456,12 @@ def test_existing_openviking_with_local_embedding_runtime_is_reused(
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
-            stdout="0.4.22\n",
+            stdout=version + "\n",
             stderr="",
         ),
     )
 
-    assert quick_local.openviking_install_satisfies_requirement(paths) is True
+    assert quick_local.openviking_install_satisfies_requirement(paths) is reusable
 
 
 def test_validation_server_does_not_inherit_stdin(tmp_path, monkeypatch):
@@ -975,6 +980,8 @@ def test_current_installer_uses_pm_and_private_root(tmp_path, monkeypatch):
         explicit=True,
         timeout=1800,
     )
+    assert paths.runtime_validation_pending_marker.is_file()
+    assert not paths.restart_required_marker.exists()
 
 
 def test_pm_failure_does_not_activate_profile(tmp_path, monkeypatch):
@@ -1018,8 +1025,11 @@ def test_setup_checks_new_release_even_with_a_compatible_installed_runtime(tmp_p
     paths = quick_local.managed_paths(tmp_path)
     paths.root.mkdir()
     requirements = packages.install_requirements()
-    requirements[0] = "openviking[local-embed]==0.4.22"
+    requirements[0] = "openviking[local-embed]==0.5.0"
     (paths.root / "runtime-requirements.json").write_text(json.dumps(requirements))
+    monkeypatch.setattr(
+        packages, "resolve_server_requirement", lambda **_kw: "openviking[local-embed]==0.5.1"
+    )
     monkeypatch.setattr(quick_local, "openviking_install_satisfies_requirement", lambda _p: True)
     monkeypatch.setattr(packages, "verified_requirements", lambda values, _cache: values)
     install = MagicMock()
@@ -1027,9 +1037,9 @@ def test_setup_checks_new_release_even_with_a_compatible_installed_runtime(tmp_p
 
     engine = quick_local.QuickLocalSetup(health_check=lambda _url: (False, ""))
     assert engine._ensure_openviking_installed(paths) is True
-    assert install.call_args.args[1][0] == "openviking[local-embed]==0.4.23"
+    assert install.call_args.args[1][0] == "openviking[local-embed]==0.5.1"
     assert json.loads((paths.root / "runtime-requirements.json").read_text())[0] == (
-        "openviking[local-embed]==0.4.23"
+        "openviking[local-embed]==0.5.1"
     )
 
 
@@ -1142,6 +1152,8 @@ def test_quick_local_wizard_links_only_after_success(tmp_path, monkeypatch, caps
     assert provider_config["ovcli_config_path"] == str(paths.ovcli_config)
     assert "server_command_path" not in provider_config
     assert "OpenViking memory is ready" in capsys.readouterr().out
+    assert setup_flow._profile_env(tmp_path / ".env")["OPENVIKING_QUICK_LOCAL_API_KEY"] == _cfg["server"]["root_api_key"]
+    previous_env = (tmp_path / ".env").read_bytes()
     engine.provision.side_effect = quick_local.QuickLocalSetupError("bad configuration")
     previous = dict(provider_config)
     assert (
@@ -1151,6 +1163,7 @@ def test_quick_local_wizard_links_only_after_success(tmp_path, monkeypatch, caps
         is False
     )
     assert provider_config == previous
+    assert (tmp_path / ".env").read_bytes() == previous_env
 
 
 def test_cloud_custom_menu_positions_are_unchanged(monkeypatch):
@@ -1170,7 +1183,7 @@ def test_cloud_custom_menu_positions_are_unchanged(monkeypatch):
     )
     assert result is setup_flow._SETUP_CANCELLED
     assert [option[0] for option in seen] == [
-        "OpenViking Service (VolcEngine Cloud)",
+        "OpenViking Managed Service",
         "Custom",
         "Quick Local",
     ]

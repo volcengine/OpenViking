@@ -6,8 +6,9 @@ import json
 import httpx
 import pytest
 from aiohttp import web
+from test_costs import row
 
-from openviking_gateway.app import create_app, seed_defaults
+from openviking_gateway.app import create_app, health_loop, seed_defaults
 from openviking_gateway.config import StandaloneGatewayConfig
 from openviking_gateway.standalone import check_openviking, create_standalone_app
 from openviking_gateway.storage import digest
@@ -310,6 +311,37 @@ async def test_data_catchall_is_narrow(running_gateway, path):
     assert (await client.get(path, headers={"X-API-Key": key["key"]})).status_code == 404
 
 
+CHECK_APIS = pytest.mark.parametrize(
+    "gateway_config",
+    [{}, {"host_routing": True, "trusted_host_headers": True, "management_api": False}],
+    ids=["admin", "host"],
+)
+
+
+@pytest.fixture
+def check_api(running_gateway):
+    app, client, admin, *_ = running_gateway
+
+    async def post(operation, **payload):
+        if app.state.config.host_routing:
+            upstream = {
+                "protocol": "chat",
+                "base_url": app.state.openviking_url + "/v1",
+                "api_key": "model-secret",
+            }
+            response = await client.post(
+                "/host/upstreams/" + operation, json={"upstream": upstream, **payload}
+            )
+        else:
+            response = await client.post(
+                P + "/upstreams/chat/" + operation, headers=admin, json=payload
+            )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return app, post
+
+
 @pytest.mark.parametrize(
     "status,body,ok,reason",
     [
@@ -318,12 +350,6 @@ async def test_data_catchall_is_narrow(running_gateway, path):
             {"choices": [{"message": {"role": "assistant", "content": "OK"}}]},
             True,
             "passed",
-        ),
-        (
-            200,
-            {"choices": [{"message": {"role": "assistant", "content": None}}]},
-            False,
-            "invalid_response",
         ),
         (200, {"error": {"code": "bad"}}, False, "invalid_response"),
         (401, {}, False, "upstream_key_rejected"),
@@ -335,17 +361,27 @@ async def test_data_catchall_is_narrow(running_gateway, path):
         (503, {}, False, "upstream_unavailable"),
     ],
 )
-async def test_upstream_test_status_contract(running_gateway, status, body, ok, reason):
-    app, client, admin, _, _, _ = running_gateway
+@CHECK_APIS
+async def test_upstream_test_status_contract(check_api, status, body, ok, reason):
+    app, post = check_api
 
     async def handler(request):
-        if request.path == "/v1/chat/completions":
+        if request.path != "/v1/chat/completions":
+            return None
+        if not ok:
             return web.json_response(body, status=status)
+        # A valid generation result can span multiple reads before EOF.
+        response = web.StreamResponse(headers={"Content-Type": "application/json"})
+        await response.prepare(request)
+        raw = json.dumps(body).encode()
+        for start in range(0, len(raw), 7):
+            await response.write(raw[start : start + 7])
+            await asyncio.sleep(0)
+        await response.write_eof()
+        return response
 
     app.state.test_backend["handler"] = handler
-    result = (
-        await client.post(P + "/upstreams/chat/test", headers=admin, json={"model": "model"})
-    ).json()
+    result = await post("test", model="model")
     assert (
         result["ok"] is ok
         and result["kind"] == "model"
@@ -364,10 +400,100 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
 
 
 @pytest.mark.parametrize(
+    "protocol,body,ok",
+    [
+        # A reasoning model can spend the whole small budget on reasoning.
+        (
+            "responses",
+            {
+                "object": "response",
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [{"type": "reasoning", "id": "rs_1", "summary": []}],
+            },
+            True,
+        ),
+        (
+            "chat",
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "openviking_find", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+            True,
+        ),
+        (
+            "anthropic",
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "thinking", "thinking": "...", "signature": "s"}],
+                "stop_reason": "max_tokens",
+            },
+            True,
+        ),
+        (
+            "anthropic",
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": "t1", "name": "openviking_find", "input": {}}
+                ],
+                "stop_reason": "tool_use",
+            },
+            True,
+        ),
+        ("chat", {}, False),
+        ("responses", {}, False),
+        ("anthropic", {}, False),
+        ("chat", {"choices": []}, False),
+        ("chat", {"data": [{"id": "model"}]}, False),
+        ("responses", {"object": "list", "data": [{"id": "model"}]}, False),
+        ("responses", {"output": [], "error": {"code": "server_error"}}, False),
+        ("anthropic", {"type": "error", "error": {"type": "overloaded_error"}}, False),
+        ("chat", "<html>not found</html>", False),
+    ],
+)
+async def test_upstream_test_passes_any_well_formed_reply(running_gateway, protocol, body, ok):
+    app, client, admin, _, _, _ = running_gateway
+    path = {"chat": "/chat/completions", "responses": "/responses", "anthropic": "/messages"}
+
+    async def handler(request):
+        if not request.path.endswith(path[protocol]):
+            return None
+        if isinstance(body, str):
+            return web.Response(text=body, content_type="text/html")
+        return web.json_response(body)
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/{protocol}/test", headers=admin, json={"model": "model"})
+    ).json()
+    assert result["status"] == 200
+    assert result["ok"] is ok
+    assert result["reason"] == ("passed" if ok else "invalid_response")
+
+
+@pytest.mark.parametrize(
     "status,body,ok,reason",
     [
         (200, {"data": []}, True, "passed"),
         (200, {"error": {"code": "bad"}}, False, "upstream_key_rejected"),
+        (200, {"data": {}}, False, "invalid_response"),
         (401, {}, False, "upstream_key_rejected"),
         (404, {}, True, "models_unavailable"),
         (405, {}, True, "models_unavailable"),
@@ -375,8 +501,9 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
         (503, {}, False, "upstream_unavailable"),
     ],
 )
-async def test_upstream_connection_status_contract(running_gateway, status, body, ok, reason):
-    app, client, admin, _, _, _ = running_gateway
+@CHECK_APIS
+async def test_upstream_connection_status_contract(check_api, status, body, ok, reason):
+    app, post = check_api
     requests = []
 
     async def handler(request):
@@ -385,7 +512,7 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
             return web.json_response(body, status=status)
 
     app.state.test_backend["handler"] = handler
-    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    result = await post("test")
 
     assert result["ok"] is ok
     assert result["kind"] == "connection"
@@ -394,32 +521,268 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
     assert requests == [("GET", b"")]
 
 
-async def test_upstream_test_reads_chunked_response_to_eof(running_gateway):
+@pytest.mark.parametrize(
+    "limit", ["UPSTREAM_TEST_RESPONSE_LIMIT", "UPSTREAM_MODELS_RESPONSE_LIMIT"]
+)
+async def test_upstream_connection_accepts_large_model_lists(running_gateway, limit):
+    from openviking_gateway import management as module
+
     app, client, admin, _, _, _ = running_gateway
-    body = json.dumps({"choices": [{"message": {"role": "assistant", "content": "OK"}}]}).encode()
+    raw = b'{"data": [{"id": "model"}]}'
+    raw += b" " * (getattr(module, limit) - len(raw) + 1)
 
     async def handler(request):
-        if request.path == "/v1/chat/completions":
-            response = web.StreamResponse(headers={"Content-Type": "application/json"})
-            await response.prepare(request)
-            for start in range(0, len(body), 7):
-                await response.write(body[start : start + 7])
-                await asyncio.sleep(0)
-            await response.write_eof()
-            return response
+        if request.path == "/v1/models":
+            return web.Response(body=raw)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert result["ok"] and result["reason"] == "passed"
+    assert "response" not in result
+
+
+async def test_upstream_connection_reports_a_large_page_as_invalid(running_gateway):
+    from openviking_gateway.management import UPSTREAM_TEST_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    page = b"<html>" + b"x" * UPSTREAM_TEST_RESPONSE_LIMIT
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=page, content_type="text/html")
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert not result["ok"] and result["reason"] == "invalid_response"
+    # The echoed body keeps its own, smaller limit.
+    assert result["response"]["truncated"]
+    assert len(result["response"]["body"]) == UPSTREAM_TEST_RESPONSE_LIMIT
+
+
+async def test_upstream_test_reads_a_reply_longer_than_the_echoed_body(running_gateway):
+    from openviking_gateway.management import UPSTREAM_TEST_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    # A Responses reply repeats the request's tool definitions.
+    reply = {
+        "object": "response",
+        "status": "incomplete",
+        "output": [{"type": "reasoning", "summary": []}],
+        "tools": [
+            {"type": "function", "name": "t", "description": "x" * UPSTREAM_TEST_RESPONSE_LIMIT}
+        ],
+    }
+
+    async def handler(request):
+        if request.path.endswith("/responses"):
+            return web.json_response(reply)
+        return None
 
     app.state.test_backend["handler"] = handler
     result = (
-        await client.post(P + "/upstreams/chat/test", headers=admin, json={"model": "model"})
+        await client.post(P + "/upstreams/responses/test", headers=admin, json={"model": "model"})
     ).json()
-
     assert result["ok"] and result["reason"] == "passed"
+
+
+@pytest.mark.parametrize(
+    "status,body,reason,models",
+    [
+        (
+            200,
+            {"data": [{"id": "b"}, {"id": "a"}, {"id": "b"}, {"id": 1}, None, "x"]},
+            "passed",
+            ["b", "a"],
+        ),
+        (200, {"data": []}, "passed", []),
+        (200, {"data": {}}, "invalid_response", []),
+        (401, {}, "upstream_key_rejected", []),
+        (404, {}, "models_unavailable", []),
+        (405, {}, "models_unavailable", []),
+        (429, {}, "rate_limited", []),
+        (503, {}, "upstream_unavailable", []),
+    ],
+)
+@CHECK_APIS
+async def test_fetch_models_contract(check_api, status, body, reason, models):
+    app, post = check_api
+    requests = []
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            requests.append(
+                (request.method, await request.read(), request.headers["Authorization"])
+            )
+            return web.json_response(body, status=status)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = await post("models")
+    assert result["ok"] is (reason == "passed")
+    assert result["kind"] == "models" and result["status"] == status
+    assert result["reason"] == reason and result["models"] == models
+    assert result["url"].endswith("/v1/models")
+    assert requests == [("GET", b"", "Bearer model-secret")]
+
+
+@pytest.mark.parametrize("operation", ["models", "test"])
+@pytest.mark.parametrize("version_header", [None, "Anthropic-Version"])
+async def test_anthropic_model_listing_headers(running_gateway, operation, version_header):
+    app, client, admin, _, _, _ = running_gateway
+    requests = []
+    if version_header:
+        upstream = await app.state.management.get("tenant", "upstreams", "anthropic")
+        upstream["headers"] = {version_header: "2099-01-01"}
+        await app.state.management.save("tenant", "upstreams", "anthropic", upstream)
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            requests.append((dict(request.query), request.headers.copy()))
+            return web.json_response({"data": [{"id": "claude"}], "has_more": True})
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/anthropic/{operation}", headers=admin, json={})
+    ).json()
+    assert result["ok"]
+    assert len(requests) == 1
+    query, headers = requests[0]
+    assert headers.getall("anthropic-version") == ["2099-01-01" if version_header else "2023-06-01"]
+    assert headers["x-api-key"] == "model-secret"
+    assert query == ({"limit": "1000"} if operation == "models" else {})
+    if operation == "models":
+        assert result["models"] == ["claude"] and result["truncated"]
+
+
+@pytest.mark.parametrize("operation", ["models", "test"])
+@pytest.mark.parametrize("append_endpoint_path", [True, False])
+async def test_models_url_replaces_the_derived_list(
+    running_gateway, operation, append_endpoint_path
+):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "anthropic")
+    models_url = upstream["base_url"].removesuffix("/v1") + "/openai/models/?kind=text"
+    changes = {"models_url": models_url, "append_endpoint_path": append_endpoint_path}
+    await app.state.management.save("tenant", "upstreams", "anthropic", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        requests.append((request.method, request.path_qs, request.headers["Authorization"]))
+        return web.json_response({"data": [{"id": "listed"}]})
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/anthropic/{operation}", headers=admin, json={})
+    ).json()
+    assert result["ok"] and result["reason"] == "passed" and result["url"] == models_url
+    assert requests == [("GET", "/openai/models/?kind=text", "Bearer model-secret")]
+    if operation == "models":
+        assert result["models"] == ["listed"]
+
+
+@pytest.mark.parametrize(
+    "base_query, models_query, sent",
+    [
+        ("?key={api_key}", "", ("/v1/models", "Bearer model-secret")),
+        ("", "?key={api_key}", ("/v1/models?key=model-secret", None)),
+    ],
+)
+async def test_models_url_decides_where_its_key_goes(
+    running_gateway, base_query, models_query, sent
+):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    base = upstream["base_url"]
+    changes = {"base_url": base + base_query, "models_url": base + "/models" + models_query}
+    await app.state.management.save("tenant", "upstreams", "chat", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        requests.append((request.path_qs, request.headers.get("Authorization")))
+        return web.json_response({"data": []})
+
+    app.state.test_backend["handler"] = handler
+    await client.post(P + "/upstreams/chat/models", headers=admin, json={})
+    assert requests == [sent]
+
+
+async def test_fetch_models_response_size_limit(running_gateway):
+    from openviking_gateway.management import UPSTREAM_MODELS_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    raw = b'{"data": [{"id": "model"}]}'
+    raw += b" " * (UPSTREAM_MODELS_RESPONSE_LIMIT - len(raw) + 1)
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=raw)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert not result["ok"] and result["reason"] == "invalid_response"
+    assert result["truncated"] and result["models"] == []
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        ({"append_endpoint_path": False}, "exact_endpoint_untestable"),
+        ({"auth_mode": "passthrough"}, "upstream_key_missing"),
+        ({"api_key": ""}, "upstream_key_missing"),
+    ],
+)
+async def test_fetch_models_blocked_before_dispatch(running_gateway, changes, reason):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    await app.state.management.save("tenant", "upstreams", "chat", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        if request.path.startswith("/v1"):
+            requests.append(request.path)
+
+    app.state.test_backend["handler"] = handler
+    response = await client.post(P + "/upstreams/chat/models", headers=admin)
+    assert response.status_code == 200 and response.json()["reason"] == reason
+    assert not requests
+
+
+async def test_fetch_models_allowed_for_coding_plan(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    await app.state.management.save(
+        "tenant", "upstreams", "chat", {**upstream, "coding_plan": True}
+    )
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.json_response({"data": [{"id": "plan-model"}]})
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert result["ok"] and result["models"] == ["plan-model"]
+
+
+async def test_fetch_models_requires_write_access_and_existing_upstream(running_gateway):
+    app, client, admin, _, captured, _ = running_gateway
+    response = await client.post(P + "/upstreams/missing/models", headers=admin)
+    assert response.status_code == 404 and response.json()["reason"] == "not_found"
+    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
+    before = len(captured)
+    response = await client.post(P + "/upstreams/chat/models", headers=admin)
+    assert response.status_code == 403 and response.json()["reason"] == "management_key_required"
+    assert len(captured) == before
 
 
 @pytest.mark.parametrize(
     "protocol,path,input_field,limit_field",
     [
-        ("chat", "/v1/chat/completions", "messages", "max_tokens"),
+        ("chat", "/api/v3/chat/completions", "messages", "max_tokens"),
         ("responses", "/v1/responses", "input", "max_output_tokens"),
         ("anthropic", "/v1/messages", "messages", "max_tokens"),
     ],
@@ -429,12 +792,12 @@ async def test_upstream_test_generates_with_protocol_and_alias(
 ):
     app, client, admin, _, captured, _ = running_gateway
     upstream = await app.state.management.get("tenant", "upstreams", protocol)
-    await app.state.management.save(
-        "tenant",
-        "upstreams",
-        protocol,
-        {**upstream, "aliases": {"client-model": "model"}},
-    )
+    configured = {**upstream, "aliases": {"client-model": "model"}}
+    if protocol == "chat":
+        configured.update(
+            vendor="ark", base_url=upstream["base_url"].removesuffix("/v1") + "/api/v3"
+        )
+    await app.state.management.save("tenant", "upstreams", protocol, configured)
 
     result = (
         await client.post(
@@ -444,7 +807,7 @@ async def test_upstream_test_generates_with_protocol_and_alias(
         )
     ).json()
 
-    assert result["ok"] and result["reason"] == "passed"
+    assert result["ok"] and result["reason"] == "passed" and result["status"] == 200
     sent_path, raw, headers = captured[-1]
     payload = json.loads(raw)
     assert sent_path == path
@@ -466,40 +829,6 @@ async def test_upstream_test_generates_with_protocol_and_alias(
         assert "input_schema" in payload["tools"][0]
     if protocol == "anthropic":
         assert headers["anthropic-version"] == "2023-06-01"
-
-
-async def test_upstream_test_honors_exact_endpoint_url(running_gateway):
-    app, client, admin, _, captured, _ = running_gateway
-    upstream = await app.state.management.get("tenant", "upstreams", "chat")
-    await app.state.management.save(
-        "tenant",
-        "upstreams",
-        "chat",
-        {
-            **upstream,
-            "append_endpoint_path": False,
-            "allow_gateway_tools": False,
-            "headers": {
-                "X-Test-Header": "stored-value",
-                "content-type": "application/vnd.test+json",
-            },
-        },
-    )
-
-    result = (
-        await client.post(
-            P + "/upstreams/chat/test",
-            headers=admin,
-            json={"model": "model"},
-        )
-    ).json()
-
-    assert result["ok"] and result["url"].endswith("/v1")
-    assert captured[-1][0] == "/v1"
-    assert captured[-1][2]["X-Test-Header"] == "stored-value"
-    sent_headers = {name.lower(): value for name, value in captured[-1][2].items()}
-    assert sent_headers["content-type"] == "application/vnd.test+json"
-    assert "tools" not in json.loads(captured[-1][1])
 
 
 async def test_upstream_test_continues_without_unavailable_tools(running_gateway):
@@ -599,8 +928,11 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
         assert (await client.get("/health", headers={"X-API-Key": "root"})).json()["role"] == "root"
         stale = await client.get("/health", headers={"X-API-Key": "stale-key"})
         assert stale.status_code == 200 and "role" not in stale.json()
-        access = await client.get("/gateway" + P + "/access", headers={"X-API-Key": "stale-key"})
+        access = await client.get("/context" + P + "/access", headers={"X-API-Key": "stale-key"})
         assert access.status_code == 401 and access.json()["reason"] == "openviking_http_401"
+        for prefix in ("/context", "/gateway"):
+            ok_access = await client.get(prefix + P + "/access", headers={"X-API-Key": "user-key"})
+            assert ok_access.status_code == 200
         assert (await client.get("/")).headers["location"] == "/studio/"
         assert "Studio" in (await client.get("/studio/gateway/keys")).text
         response = await client.get(
@@ -613,9 +945,9 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
             await client.post("/api/v1/admin/accounts", headers={"X-API-Key": "root"})
         ).status_code == 405
         assert (await client.get("/api/v1/admin/accounts/tenant/secrets")).status_code == 404
-        guides = await client.get("/gateway" + P + "/guides", headers={"X-API-Key": "user-key"})
-        assert guides.json()["base_url"] == "http://gateway/gateway"
-        # The gateway lives only under /gateway; the root keeps Studio and the OV proxy.
+        guides = await client.get("/context" + P + "/guides", headers={"X-API-Key": "user-key"})
+        assert guides.json()["base_url"] == "http://gateway/context"
+        # The gateway lives only under /context (and legacy /gateway); the root keeps Studio and the OV proxy.
         assert (await client.get(P + "/access", headers={"X-API-Key": "root"})).status_code == 404
 
 
@@ -639,6 +971,50 @@ async def test_base_change_drops_all_retained_secrets(running_gateway):
     assert saved["api_key"] == "" and saved["headers"] == {"New-Header": "explicit"}
 
 
+async def test_new_models_url_drops_retained_secrets(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    path = P + "/upstreams/chat"
+    base_url = (await client.get(path, headers=admin)).json()["base_url"]
+    payload = {"name": "chat", "protocol": "chat", "base_url": base_url}
+    listed = {**payload, "models_url": "https://other.example/v1/models"}
+    # Changed without the key, set with it, unchanged, then cleared.
+    for body, kept in [
+        (listed, False),
+        ({**listed, "api_key": "sent"}, True),
+        (listed, True),
+        (payload, True),
+    ]:
+        saved = (await client.put(path, headers=admin, json=body)).json()
+        assert saved["has_api_key"] is kept
+        assert saved["models_url"] == body.get("models_url")
+
+
+async def test_upstream_save_preserves_omitted_priority(running_gateway):
+    _, client, admin, _, _, _ = running_gateway
+    payload = {"name": "ordered", "protocol": "chat", "base_url": "https://model.test/v1"}
+    path = P + "/upstreams/ordered"
+    response = await client.put(path, headers=admin, json=payload)
+    assert response.status_code == 200 and response.json()["priority"] == 0
+    response = await client.put(path, headers=admin, json={**payload, "priority": 7})
+    assert response.status_code == 200 and response.json()["priority"] == 7
+    response = await client.put(path, headers=admin, json={**payload, "enabled": False})
+    assert response.status_code == 200 and response.json()["priority"] == 7
+    response = await client.put(path, headers=admin, json={**payload, "priority": 0})
+    assert response.status_code == 200 and response.json()["priority"] == 0
+
+
+async def test_upstream_failover_defaults_off_and_round_trips(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    path = P + "/upstreams/chat"
+    original = (await client.get(path, headers=admin)).json()
+    assert original["failover"] is False
+    payload = {"name": "chat", "protocol": "chat", "base_url": original["base_url"]}
+    response = await client.put(path, headers=admin, json={**payload, "failover": True})
+    assert response.status_code == 200 and response.json()["failover"] is True
+    assert (await client.get(path, headers=admin)).json()["failover"] is True
+    assert (await app.state.management.get("tenant", "upstreams", "chat"))["failover"] is True
+
+
 async def test_safe_validation_detail_and_typed_request_reason(running_gateway):
     _, client, admin, key, _, _ = running_gateway
     response = await client.put(
@@ -659,34 +1035,6 @@ async def test_safe_validation_detail_and_typed_request_reason(running_gateway):
         json={"session": "s", "protocol": "invalid"},
     )
     assert response.status_code == 422 and response.json()["reason"] == "invalid_configuration"
-
-
-async def test_revoked_key_keeps_pending_capture(running_gateway):
-    from conftest import make_due
-
-    app, client, admin, key, _, _ = running_gateway
-    await client.post(
-        "/v1/chat/completions",
-        headers={"X-API-Key": key["key"], "X-OpenViking-Session": "pending"},
-        json={
-            "model": "model",
-            "messages": [{"role": "user", "content": "Keep this unsaved conversation"}],
-        },
-    )
-    scope, session = digest("tenant\0alice\0chat"), digest("pending")
-    before = (await app.state.store.capture.get(scope, session)).value
-    assert before["pending"]
-    await client.delete(P + "/keys/" + key["id"], headers=admin)
-    await make_due(app.state.store)
-    assert await app.state.worker.once()
-    after = (await app.state.store.capture.get(scope, session)).value
-    assert after["pending"][0]["messages"] == before["pending"][0]["messages"]
-    assert after["error"]["reason"] == "gateway_key_revoked"
-    logs = await app.state.management.logs("tenant", user_id="alice")
-    assert logs[0]["capture_status"] == "paused"
-    assert logs[0]["capture_reason"] == "gateway_key_revoked"
-    overview = (await client.get(P + "/overview", headers=admin)).json()
-    assert overview["capture_issues"]["paused"] == 1
 
 
 async def test_identity_cache_accepts_root_does_not_cache_failures():
@@ -764,13 +1112,11 @@ async def test_connection_test_is_available_for_missing_key_and_blocked_plan(run
     assert not [path for path, _, _ in captured if path.endswith("/chat/completions")]
 
 
-@pytest.mark.parametrize("mode", ["unavailable", "trusted", "unknown"])
+@pytest.mark.parametrize("mode", ["trusted", "unknown"])
 async def test_public_standalone_requires_confirmed_api_key_auth(tmp_path, monkeypatch, mode):
     from openviking_gateway.client import VikingClient, VikingError
 
     async def health(self, *args, **kwargs):
-        if mode == "unavailable":
-            raise VikingError("openviking_unavailable")
         if mode == "trusted":
             raise VikingError("trusted_mode_unsupported", 403)
         return {"status": "ok"}
@@ -825,85 +1171,6 @@ async def test_non_ascii_management_header_is_rejected_cleanly(running_gateway):
     assert response.status_code == 401 and response.json()["reason"] == "management_key_invalid"
 
 
-async def test_revoked_capture_is_idle_until_ttl_expires(running_gateway):
-    import time
-
-    from conftest import make_due
-
-    app, client, admin, key, _, _ = running_gateway
-    headers = {"X-API-Key": key["key"], "X-OpenViking-Session": "ttl-pending"}
-    await client.post(
-        "/v1/chat/completions",
-        headers=headers,
-        json={
-            "model": "model",
-            "messages": [{"role": "user", "content": "Preserve until retention expires"}],
-        },
-    )
-    scope, session = digest("tenant\0alice\0chat"), digest("ttl-pending")
-    await client.delete(P + "/keys/" + key["id"], headers=admin)
-    await make_due(app.state.store)
-    assert await app.state.worker.once()
-    paused = (await app.state.store.capture.get(scope, session)).value
-    assert paused["pending"] and paused["error"]["retry_at"] is None
-    with app.state.store.connect() as connection:
-        touched = connection.execute(
-            "SELECT touched FROM sessions WHERE scope=? AND session=?", (scope, session)
-        ).fetchone()[0]
-    assert not await app.state.worker.once()
-    with app.state.store.connect() as connection:
-        assert (
-            connection.execute(
-                "SELECT touched FROM sessions WHERE scope=? AND session=?", (scope, session)
-            ).fetchone()[0]
-            == touched
-        )
-    await app.state.store.expire(time.time() + app.state.config.session_ttl_days * 86400)
-    assert not (await app.state.store.capture.get(scope, session)).value
-
-
-async def test_replacement_key_resumes_paused_capture(running_gateway):
-    from conftest import make_due
-
-    app, client, admin, key, _, writes = running_gateway
-    messages = [{"role": "user", "content": "Remember this retained conversation"}]
-    headers = {"X-API-Key": key["key"], "X-OpenViking-Session": "resume-paused"}
-    body = {"model": "model", "messages": messages}
-    assert (
-        await client.post("/v1/chat/completions", headers=headers, json=body)
-    ).status_code == 200
-    await client.delete(P + "/keys/" + key["id"], headers=admin)
-    await make_due(app.state.store)
-    assert await app.state.worker.once()
-    scope, session = digest("tenant\0alice\0chat"), digest("resume-paused")
-    assert (await app.state.store.capture.get(scope, session)).value["error"]["retry_at"] is None
-    replacement = (
-        await client.post(
-            P + "/keys",
-            headers=admin,
-            json={
-                "name": "replacement",
-                "user_id": "alice",
-                "policy_id": "default",
-                "upstream_ids": ["chat"],
-            },
-        )
-    ).json()
-    headers["X-API-Key"] = replacement["key"]
-    body["messages"] = [
-        *messages,
-        {"role": "assistant", "content": "hello"},
-        {"role": "user", "content": "Continue this conversation"},
-    ]
-    assert (
-        await client.post("/v1/chat/completions", headers=headers, json=body)
-    ).status_code == 200
-    state = (await app.state.store.capture.get(scope, session)).value
-    assert not state["error"] and state["credential_id"] == replacement["id"]
-    assert await app.state.worker.once()
-    assert writes
-
-
 async def test_version_error_includes_required_version(running_gateway):
     app, client, admin, _, _, _ = running_gateway
     app.state.config.min_server_version = app.state.viking.min_version = "99.0.0"
@@ -945,14 +1212,27 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
     result = (await client.post(P + "/upstreams/import-vlm", headers=root)).json()
     assert result["skipped"] == [{"id": "vlm-bad", "reason": "invalid_configuration"}]
     previous = await app.state.management.get("tenant", "upstreams", "vlm-main")
-    edited = {**previous, "name": "renamed", "enabled": False, "priority": 5, "aliases": {"a": "b"}}
+    edited = {
+        **previous,
+        "name": "renamed",
+        "enabled": False,
+        "priority": 5,
+        "aliases": {"a": "b"},
+        "failover": True,
+        "prices": {"model-a": {"input": 2, "output": 8}},
+        "currency": "USD",
+        "models_url": "https://other.example/v1/models",
+    }
     await app.state.management.save("tenant", "upstreams", "vlm-main", edited)
     candidate.update(api_key="second", base_url="https://model.example/v2", models=["model-b"])
     await client.post(P + "/upstreams/import-vlm", headers=root)
     value = await app.state.management.get("tenant", "upstreams", "vlm-main")
     assert value["api_key"] == "second" and value["base_url"] == "https://model.example/v2"
+    assert value["models_url"] is None
     assert value["name"] == "renamed" and value["enabled"] is False and value["priority"] == 5
     assert value["models"] == ["model-a"] and value["aliases"] == {"a": "b"}
+    assert value["failover"] is True
+    assert value["prices"]["model-a"]["input"] == 2 and value["currency"] == "USD"
 
 
 async def test_seed_defaults_is_idempotent(running_gateway):
@@ -1002,42 +1282,28 @@ async def test_keys_are_immutable_and_errors_explain_themselves(running_gateway)
     }
 
 
-async def test_degraded_probe_backs_off_until_success(tmp_path, monkeypatch):
-    import asyncio
-    import time
+async def test_degraded_probe_backs_off_until_success():
     from types import SimpleNamespace
 
-    from openviking_gateway import app as module
-    from openviking_gateway.client import VikingClient, VikingError
-    from openviking_gateway.config import GatewayConfig
+    from openviking_gateway.client import VikingError
 
-    clock, probes, results = [0.0], [], [False, False, True, False, False, False, False]
+    delays, results = [], [False, False, True, False, False, False, False]
 
-    def monotonic():
-        clock[0] += 0.125
-        return clock[0]
-
-    async def health(self, *args, **kwargs):
-        probes.append(clock[0])
-        if results and not results.pop(0):
+    async def health(**kwargs):
+        if not results.pop(0):
             raise VikingError("openviking_unavailable")
         return {"status": "ok"}
 
-    async def once():
-        await asyncio.sleep(0)
-        return True
+    async def sleep(delay):
+        delays.append(delay)
+        if not results:
+            raise asyncio.CancelledError
 
-    monkeypatch.setattr(VikingClient, "health", health)
-    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=monotonic, time=time.time))
-    config = GatewayConfig(storage_path=str(tmp_path), health_interval_seconds=4)
-    app = create_app(config, openviking_url="http://unused")
-    async with app.router.lifespan_context(app):
-        app.state.worker.once = once
-        while results:
-            await asyncio.sleep(0)
-    gaps = [round(b - a) for a, b in zip(probes, probes[1:], strict=False)]
+    app = SimpleNamespace(state=SimpleNamespace(viking=SimpleNamespace(health=health)))
+    with pytest.raises(asyncio.CancelledError):
+        await health_loop(app, 4, sleep)
     # Every second until OV first answers; later outages back off 1, 2, 4 capped at the interval.
-    assert gaps[:6] == [1, 1, 4, 1, 2, 4]
+    assert delays == [1, 1, 4, 1, 2, 4, 4]
 
 
 async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_gateway):
@@ -1048,7 +1314,7 @@ async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_g
     seen = []
 
     async def handler(request):
-        if request.path.startswith("/v1/"):
+        if request.path == "/v1" or request.path.startswith("/v1/"):
             seen.append((request.method, request.path, request.query_string, dict(request.headers)))
 
     app.state.test_backend["handler"] = handler
@@ -1056,8 +1322,14 @@ async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_g
     assert result["ok"] and result["url"] == upstream["base_url"] + "/models?tenant=a&key={api_key}"
     assert seen[-1][2] == "tenant=a&key=model-secret" and "Authorization" not in seen[-1][3]
 
-    endpoint = upstream["base_url"] + "/chat/completions?api-version=1"
-    exact = {**upstream, "base_url": endpoint, "append_endpoint_path": False}
+    endpoint = upstream["base_url"] + "?api-version=1"
+    exact = {
+        **upstream,
+        "base_url": endpoint,
+        "append_endpoint_path": False,
+        "allow_gateway_tools": False,
+        "headers": {"X-Test-Header": "stored-value", "content-type": "application/vnd.test+json"},
+    }
     await app.state.management.save("tenant", "upstreams", "chat", exact)
     before = len(captured)
     result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
@@ -1070,5 +1342,102 @@ async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_g
     assert len(captured) == before
     model = {"model": "model"}
     result = (await client.post(P + "/upstreams/chat/test", headers=admin, json=model)).json()
-    assert result["kind"] == "model" and result["url"] == endpoint
-    assert seen[-1][:3] == ("POST", "/v1/chat/completions", "api-version=1")
+    assert result["ok"] and result["kind"] == "model" and result["url"] == endpoint
+    assert seen[-1][:3] == ("POST", "/v1", "api-version=1")
+    sent_headers = {name.lower(): value for name, value in seen[-1][3].items()}
+    assert sent_headers["x-test-header"] == "stored-value"
+    assert sent_headers["content-type"] == "application/vnd.test+json"
+    assert "tools" not in json.loads(captured[-1][1])
+
+
+async def test_costs_follow_current_prices_and_user_log_visibility(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    original = await app.state.management.get("tenant", "upstreams", "chat")
+    for user in ("alice", "bob"):
+        await app.state.management.log(
+            "tenant",
+            row(
+                upstream_id="chat",
+                upstream_calls=[
+                    {
+                        "upstream_id": "chat",
+                        "kind": "model",
+                        "model": "model",
+                        "auth_mode": "api_key",
+                        "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
+                    }
+                ],
+            ),
+            user_id=user,
+        )
+    assert "estimated_cost" not in (await client.get(P + "/logs", headers=admin)).json()[0]
+    assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
+
+    async def price(value):
+        prices = {"model": {"input": value, "output": 8}}
+        await app.state.management.save(
+            "tenant", "upstreams", "chat", {**original, "prices": prices, "currency": "USD"}
+        )
+
+    await price(2)
+    headers = {"X-API-Key": "user-key"}
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]
+    overview = (await client.get(P + "/overview?today_start=900", headers=headers)).json()
+    assert overview["cost"]["scope"] == "recent"
+    assert overview["cost"]["request_count"] == 1
+    assert overview["cost"]["totals"][0]["amount"] == 0.0028
+    assert overview["cost"]["usage_reported"] == overview["cost"]["usage_eligible"] == 1
+    overview = (await client.get(P + "/overview?today_start=1000", headers=headers)).json()
+    assert overview["cost"]["scope"] == "today"
+    await price(4)
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0048}]
+    app.state.config.request_log_limit = 1
+    overview = (await client.get(P + "/overview", headers=admin)).json()
+    assert (overview["sample_limit"], overview["requests"]) == (1, 1)
+    assert len((await client.get(P + "/logs", headers=admin)).json()) == 2
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prices": {"model": {"input": -1, "output": 1}}},
+        {"prices": {"model": {"input": float("nan"), "output": 1}}},
+        {"prices": {"model": {"input": float("inf"), "output": 1}}},
+        {"prices": {"model": {"input": 1, "output": 2, "unknown": 3}}},
+        {"prices": {"model": {"input": 1}}},
+        {"prices": {" ": {"input": 1, "output": 2}}},
+        {"currency": "x" * 17},
+    ],
+)
+async def test_price_validation_rejects_invalid_values(running_gateway, extra):
+    _, client, admin, _, _, _ = running_gateway
+    value = {"name": "priced", "protocol": "chat", "base_url": "https://model.example/v1", **extra}
+    response = await client.put(
+        P + "/upstreams/priced",
+        headers={**admin, "Content-Type": "application/json"},
+        content=json.dumps(value),
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_costs_fall_back_to_default_upstreams_only_without_stored_ones(running_gateway):
+    from openviking_gateway.models import Upstream
+
+    app, client, admin, _, _, _ = running_gateway
+    app.state.config.default_upstreams = {
+        "a": Upstream(
+            name="default",
+            protocol="chat",
+            base_url="https://model.example/v1",
+            prices={"model": {"input": 2, "output": 8}},
+            currency="USD",
+        )
+    }
+    await app.state.management.log("tenant", row(), user_id="alice")
+    assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
+    for identifier in ("chat", "anthropic", "responses"):
+        await app.state.management.delete("tenant", "upstreams", identifier)
+    [visible] = (await client.get(P + "/logs", headers=admin)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]

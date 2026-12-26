@@ -36,6 +36,42 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
+DIRECTORY_SELECTION_RULES = (
+    "\n- Along with your ordinary card changes, propose directory operations using only the "
+    "first-level names in Prefetched Memory Directory Inventory. Consider only sibling "
+    "directories. Build each URI from its root and directory name. Omit directory operations "
+    "if no directories qualify. For several sources, propose one merge per source.\n"
+)
+DIRECTORY_INSPECTION_RULES = (
+    "\n- Inspect only the directory operations supplied in Selected Directory Operations. "
+    "For each merge, use native `ls` on the source and existing destination, together when "
+    "possible. Both endpoints must be full URIs of existing sibling directories. An `.md` URI "
+    "identifies a card. For a rename, list only its existing source and preserve its order "
+    "after any merges into that directory. Propose candidates in your output "
+    "before inspecting them. "
+    "Use the listings to check for filename collisions. Use any complete card bodies already "
+    "in context. For directory maintenance, use `read` only for colliding cards whose complete "
+    "body is missing from context, after you have listed both directories. Request all missing "
+    "collision cards in one batch of `read` calls. "
+    "Match each read card to its full URI. Compare both complete cards before replacing a "
+    "source card. If they describe the same record and the destination already preserves all "
+    "facts and relevant fields from the source, use only a replacement delete pointing to the "
+    "existing destination card. Keep any additional facts already in the destination. Leave "
+    "same-name cards in place when their identities differ or are uncertain. Use the directory "
+    "operation alone for cards without filename collisions. "
+    "After inspection, return only confirmed directory operations and edits or replacement "
+    "deletes for their same-name card conflicts. Confirm applicable directory operations even "
+    "when no card edits are needed. Your ordinary changes are already kept. "
+    "If you revise an earlier edit to a conflicting card, include its earlier changes in "
+    "the final edit and use the stored card as the patch base. If a source will be replaced, "
+    "carry its earlier changes into the surviving card too. Omit a directory operation if "
+    "a required listing is missing, failed, or truncated."
+)
+PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
+PYTHON_DIRECTORY_RENAME_RULE = (
+    "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames."
+)
+PYTHON_DIRECTORY_URI_RULE = "- Use standalone calls with directory URI strings."
 PYTHON_ADD_ONLY_PREAMBLE = (
     *PYTHON_FORMAT_RULES,
     PYTHON_CONTENT_RULE,
@@ -47,8 +83,9 @@ PYTHON_ADD_ONLY_PREAMBLE = (
 )
 PYTHON_UPSERT_PREAMBLE = (
     *PYTHON_FORMAT_RULES,
-    "The SDK is write-only. Use the system-provided existing-object bindings; never emit "
-    "sdk.search(), sdk.read(), or sdk.existing().",
+    "The SDK is write-only. Existing-memory records are input context only. "
+    "Use each object_name as an already-bound variable; do not output the "
+    "records or redeclare the objects.",
     PYTHON_CONTENT_RULE,
     "Existing objects shown by the system may use obj.update(field=value, ...) to set complete "
     "scalar/immutable fields, or obj.delete(replacement=None).",
@@ -63,7 +100,7 @@ PYTHON_PATCH_RULES = (
     "  - obj.content.edit(search=..., replace=...): replace one exact snippet in an editable string (merge_op=patch).",
     "  - obj.content.drop(text=...): delete one exact snippet in an editable string (merge_op=patch).",
     "edit()/drop() may be chained, e.g. obj.content.edit(search='a', replace='b').drop(text='c'); do not mix them with .update() in one chain.",
-    "Each search= (and drop text=) MUST be copied verbatim from the current field value shown in the object's sdk.existing(...) binding, and must occur exactly once. If the snippet appears more than once, include an adjacent unique line just before or after it so the match is unique. Never use text from the conversation or the new facts you intend to add as a search anchor; that text is not in the current content and the edit will fail.",
+    "Each search= (and drop text=) MUST be copied verbatim from the current field value in the object's existing-memory context record, and must occur exactly once. Decode JSON string escapes when copying the text. If the snippet appears more than once, include an adjacent unique line just before or after it so the match is unique. Never use text from the conversation or the new facts you intend to add as a search anchor; that text is not in the current content and the edit will fail.",
     "edit()/drop() only work on an existing memory's editable string field (merge_op=patch); new memories from create/set must be given complete field values.",
     "For existing editable strings (merge_op=patch), prefer the smallest unique edit()/drop(). Do not rewrite the entire field just to add or change a few facts; large full-content rewrites are more likely to be truncated or malformed. Use obj.content.update() only when most of such an editable string changes.",
     'Use triple-quoted strings ("""...""") for every search=/replace=/text= snippet too.',
@@ -73,11 +110,11 @@ PYTHON_UPSERT_FOOTER = (
     "Only keyword arguments are accepted by create, set, and obj.update(); "
     "a field's update() takes one positional string.",
     PYTHON_COMMIT_RULE,
-    "Use the system-provided existing-object variable names exactly as shown. "
+    "Use each system-provided object_name exactly as the variable name shown. "
     "When a newly created memory is the replacement, assign its create call to "
     "a variable first, for example: canonical = sdk.create_<type>(...); "
     "duplicate_1.delete(replacement=canonical). Never recreate or rebind an "
-    "existing object with sdk.existing().",
+    "existing object.",
     *PYTHON_METHODS_HEADER,
 )
 PYTHON_LINK_RULES = (

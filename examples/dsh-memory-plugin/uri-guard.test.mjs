@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OPENVIKING_PLUGIN_KIND } from "./capture.mjs";
+import { OPENVIKING_PLUGIN_KIND } from "./decode.mjs";
 import { guardVikingUri, noticeVikingUri } from "./uri-guard.mjs";
 
 test("uri guard blocks every DSH filesystem tool that accepts paths", async () => {
@@ -117,7 +117,7 @@ test("uri guard lets grep search for viking URI text in a local tree", async () 
 test("shell commands carrying a viking URI run and get a notice", async () => {
   const exec = {
     name: "bash",
-    arguments: { command: "ov read viking://user/default/memories/profile.md" },
+    arguments: { command: "cat viking://user/default/memories/profile.md" },
   };
   let delegated = false;
   await guardVikingUri(exec, async () => {
@@ -137,6 +137,54 @@ test("shell commands carrying a viking URI run and get a notice", async () => {
   assert.match(context.source.summary, /viking:\/\/user\/default\/memories\/profile\.md/);
   assert.match(context.content[0].text, /ignore this notice/);
   assert.match(context.content[0].text, /mcp__openviking__read/);
+});
+
+test("a viking URI the ov CLI carries runs without a notice", async () => {
+  const exec = {
+    name: "bash",
+    arguments: { command: "ov write viking://user/default/memories/profile.md --from-file ./p.md" },
+  };
+  const allowed = { kind: "allow" };
+  assert.equal(await guardVikingUri(exec, async () => allowed), allowed);
+  const accepted = { kind: "accept" };
+  assert.equal(await noticeVikingUri(exec, okResult(), async () => accepted), accepted);
+});
+
+test("the notice summary names the URI the command does not pass to ov", async () => {
+  const exec = {
+    name: "bash",
+    arguments: {
+      description: "Check viking://resources/described",
+      command: "ov read viking://resources/a.md && cat viking://resources/b.md",
+    },
+  };
+  const decision = await noticeVikingUri(exec, okResult(), async () => ({ kind: "accept" }));
+  const [context] = decision.additionalContexts;
+  assert.match(context.source.summary, /viking:\/\/resources\/b\.md/);
+  assert.match(context.content[0].text, /viking:\/\/resources\/b\.md/);
+});
+
+test("a Windows pwsh command carrying a viking URI runs and gets the same notice", async () => {
+  // tool-pwsh takes `{ description, command, workdir? }`, like tool-bash.
+  const exec = {
+    name: "pwsh",
+    arguments: {
+      description: "Read the profile",
+      command: "Get-Content viking://user/default/memories/profile.md",
+    },
+  };
+  let delegated = false;
+  await guardVikingUri(exec, async () => {
+    delegated = true;
+    return { kind: "allow" };
+  });
+  assert.equal(delegated, true);
+
+  const decision = await noticeVikingUri(exec, okResult(), async () => ({ kind: "accept" }));
+  assert.equal(decision.kind, "accept");
+  assert.equal(decision.additionalContexts.length, 1);
+  assert.match(decision.additionalContexts[0].content[0].text, /ignore this notice/);
+  assert.match(decision.additionalContexts[0].content[0].text, /mcp__openviking__read/);
 });
 
 test("the notice summary stays within dsh's context summary bound", async () => {

@@ -6,15 +6,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const routerDir = path.join(repoRoot, 'openviking/server/routers')
 const locales = ['zh', 'en']
 const allApiDocs = locales.flatMap((locale) =>
-  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'api'))
+  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'reference', 'api'))
     .filter((file) => file.endsWith('.md'))
-    .map((file) => path.join(repoRoot, 'docs', locale, 'api', file))
+    .map((file) => path.join(repoRoot, 'docs', locale, 'reference', 'api', file))
 )
 const apiDocs = allApiDocs.filter(
-  (file) => !path.basename(file).startsWith('01-') && !path.basename(file).startsWith('99-')
+  (file) => path.basename(file) !== 'overview.md'
 )
 const overviewDocs = locales.map((locale) =>
-  path.join(repoRoot, 'docs', locale, 'api', '01-overview.md')
+  path.join(repoRoot, 'docs', locale, 'reference', 'api', 'overview.md')
 )
 const httpMethods = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|PROPFIND|MKCOL|MOVE'
 
@@ -81,7 +81,6 @@ const internalRouterFiles = new Set([
   'console.py',
   'debug.py',
   'stats.py',
-  'user_settings.py',
 ])
 const routerFiles = fs.readdirSync(routerDir)
   .filter((name) => name.endsWith('.py') && !internalRouterFiles.has(name))
@@ -99,48 +98,65 @@ for (const routerFile of routerFiles) {
   const isGateway = routerFile === gatewayManagement
   const source = fs.readFileSync(routerFile, 'utf8')
   const prefixConstant = source.match(/^PREFIX\s*=\s*["']([^"']+)["']/m)?.[1]
-  const routerPrefix =
-    source.match(/router\s*=\s*APIRouter\([^)]*prefix=["']([^"']+)/s)?.[1] ??
-    (source.match(/router\s*=\s*APIRouter\([^)]*prefix=PREFIX\b/s) ? prefixConstant : '') ?? ''
+  const routerPrefixes = new Map(
+    Array.from(source.matchAll(/\b([A-Za-z_]\w*)\s*=\s*APIRouter\(([^)]*)\)/g),
+      (match) => [
+        match[1],
+        match[2].match(/\bprefix\s*=\s*["']([^"']*)/)?.[1] ??
+          (/\bprefix\s*=\s*PREFIX\b/.test(match[2]) ? prefixConstant : '') ?? '',
+      ])
+  )
   const mountPrefix = file === 'bot.py' ? '/bot/v1' : isGateway ? gatewayMount : ''
   // Gateway upstreams and policies share the handlers that object_routes(kind) registers.
   const objectKinds = Array.from(source.matchAll(/object_routes\(\s*["']([^"']+)["']/g),
     (match) => match[1])
   const decorators = [
     ...Array.from(
-      source.matchAll(/@router\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
+      source.matchAll(/@([A-Za-z_]\w*)\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
       (match) => ({
         index: match.index,
-        methods: [match[1].toUpperCase()],
+        router: match[1],
+        methods: [match[2].toUpperCase()],
         // Unescape f-string braces.
-        path: match[2].replaceAll('{{', '{').replaceAll('}}', '}'),
+        path: match[3].replaceAll('{{', '{').replaceAll('}}', '}'),
         sourceLength: match[0].length,
       })
     ),
     ...Array.from(
       source.matchAll(
-        /@router\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
+        /@([A-Za-z_]\w*)\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
       ),
       (match) => ({
         index: match.index,
-        methods: Array.from(match[2].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
-        path: match[1],
+        router: match[1],
+        methods: Array.from(match[3].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
+        path: match[2],
         sourceLength: match[0].length,
       })
     ),
-  ].sort((a, b) => a.index - b.index)
+  ].filter((decorator) => routerPrefixes.has(decorator.router))
+    .sort((a, b) => a.index - b.index)
 
   for (const decorator of decorators) {
     const definition = source.indexOf('def ', decorator.index + decorator.sourceLength)
     const opening = source.indexOf('(', definition)
     const closing = closingDelimiter(source, opening)
     const signature = closing < 0 ? '' : source.slice(opening + 1, closing)
-    const routePath = mountPrefix + routerPrefix + decorator.path
+    const routePath = mountPrefix + routerPrefixes.get(decorator.router) + decorator.path
     const pathParameters = new Set(
       Array.from(routePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
     )
     const query = new Map()
     for (const parameter of splitTopLevel(signature)) {
+      // Annotated Query declarations preserve constraints carried by shared parameter types.
+      const annotatedQuery = parameter.match(
+        /^([A-Za-z_]\w*)\s*:\s*Annotated\[[\s\S]*,\s*Query\(([\s\S]*)\)\s*,?\s*\](?:\s*=\s*([\s\S]+))?$/
+      )
+      if (annotatedQuery) {
+        const alias = annotatedQuery[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
+        query.set(alias ?? annotatedQuery[1], annotatedQuery[3] === undefined)
+        continue
+      }
       const queryMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*Query\(([\s\S]*)\)$/)
       if (queryMatch) {
         const alias = queryMatch[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
@@ -196,7 +212,7 @@ for (const match of clientSource.matchAll(/^  (?:async )?([A-Za-z][A-Za-z0-9]*)\
 const errors = []
 let httpExamples = 0
 let typescriptCalls = 0
-const curlUrlPattern = String.raw`["']?https?:\/\/[^/\s"']+(\/[A-Za-z0-9_{}<>?=&./:-]+)`
+const curlUrlPattern = String.raw`["']?https?:\/\/[^/\s"']+(\/[A-Za-z0-9_{}<>?=&./:%+-]+)`
 const detailCoverage = new Map(locales.map((locale) => [locale, new Set()]))
 
 function findRoute(method, documentedPath) {
@@ -231,7 +247,7 @@ function tableReferences(source) {
       (match) => match[1]
     )
     const paths = Array.from(
-      cells[1].matchAll(/`(\/[A-Za-z0-9_{}./:-]+)`/g),
+      cells[1].matchAll(/`(\/[^`\s]+)`/g),
       (match) => match[1]
     )
     for (const method of methods) {
@@ -258,12 +274,7 @@ function curlReferences(source) {
       (item) => item[1]
     )
     if (queryNames.length) {
-      const existingNames = new Set(
-        (documentedPath.split('?')[1] ?? '')
-          .split('&')
-          .filter(Boolean)
-          .map((item) => item.split('=')[0])
-      )
+      const existingNames = new Set(new URLSearchParams(documentedPath.split('?')[1] ?? '').keys())
       const missing = queryNames.filter((name) => !existingNames.has(name))
       if (missing.length) {
         documentedPath += `${documentedPath.includes('?') ? '&' : '?'}${missing
@@ -319,12 +330,7 @@ for (const file of apiDocs) {
         }
       }
     }
-    const queryNames = new Set(
-      (documentedPath.split('?')[1] ?? '')
-        .split('&')
-        .filter(Boolean)
-        .map((item) => item.split('=')[0])
-    )
+    const queryNames = new Set(new URLSearchParams(documentedPath.split('?')[1] ?? '').keys())
     for (const name of queryNames) {
       if (!contract.query.has(name) && !middlewareQueryParameters.has(name)) {
         errors.push(`${relative}: ${route} has unknown query parameter ${name}`)
@@ -421,15 +427,15 @@ for (const locale of locales) {
   const details = detailCoverage.get(locale)
   for (const route of routes.keys()) {
     if (!routeIsCovered(route, overview)) {
-      errors.push(`docs/${locale}/api/01-overview.md: mounted route missing from overview: ${route}`)
+      errors.push(`docs/${locale}/reference/api/overview.md: mounted route missing from overview: ${route}`)
     }
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: mounted route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: mounted route has no detailed HTTP reference: ${route}`)
     }
   }
   for (const route of overview) {
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: overview route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: overview route has no detailed HTTP reference: ${route}`)
     }
   }
 }

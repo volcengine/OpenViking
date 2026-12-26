@@ -7,7 +7,7 @@ Tests for memory tools.
 import pytest
 
 from openviking.server.identity import RequestContext, Role, ToolContext
-from openviking.session.memory.dataclass import MemoryFile
+from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.tools import (
     MEMORY_TOOLS_REGISTRY,
     MemoryLsTool,
@@ -63,48 +63,6 @@ class TestMemoryTools:
         )
 
         assert result["content"] == "1\tGina values emotional support with Jon."
-
-    @pytest.mark.asyncio
-    async def test_read_tool_uses_memory_file_plain_content(self, monkeypatch):
-        class MockPageIdMap:
-            def get_page_id(self, uri):
-                return None
-
-        class MockVikingFS:
-            async def read_file(self, uri, ctx=None, **kwargs):
-                return (
-                    "Gina values [emotional support](../../events/2023/03/23/mutual_business_support.md) "
-                    "with Jon.\n\n"
-                    "<!-- MEMORY_FIELDS\n"
-                    '{"memory_type": "experiences"}\n'
-                    "-->"
-                )
-
-        called = False
-        original_plain_content = MemoryFile.plain_content
-
-        def tracking_plain_content(self):
-            nonlocal called
-            called = True
-            return original_plain_content(self)
-
-        monkeypatch.setattr(MemoryFile, "plain_content", tracking_plain_content)
-
-        tool_ctx = ToolContext(
-            viking_fs=MockVikingFS(),
-            request_ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER),
-            default_search_uris=[],
-            read_file_contents={},
-            page_id_map=MockPageIdMap(),
-        )
-
-        result = await MemoryReadTool().execute(
-            tool_ctx,
-            uri="viking://user/default/memories/experiences/test.md",
-        )
-
-        assert called is True
-        assert result["content"] == "1\tGina values emotional support with Jon."
         assert "memory_maintenance_notice" not in result
 
     def test_memory_maintenance_notice_is_conditional_and_explains_two_strategies(self):
@@ -128,33 +86,38 @@ class TestMemoryTools:
         assert "Delete or replace the oversized source" in guidance
 
     @pytest.mark.asyncio
-    async def test_read_tool_uses_offset_and_limit_for_visible_content(self):
-        class MockPageIdMap:
-            def get_page_id(self, uri):
-                return 42
+    @pytest.mark.parametrize("root", ["viking://~", "viking://user/alice"])
+    async def test_read_tool_uses_offset_and_limit_for_visible_content(self, root):
+        canonical_uri = "viking://user/alice/memories/experiences/test.md"
 
         class MockVikingFS:
             async def read_file(self, uri, ctx=None, **kwargs):
+                assert uri == canonical_uri
                 return (
                     'line1\nline2\nline3\n\n<!-- MEMORY_FIELDS\n{"memory_type": "experiences"}\n-->'
                 )
 
         tool_ctx = ToolContext(
             viking_fs=MockVikingFS(),
-            request_ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER),
+            request_ctx=RequestContext(
+                user=UserIdentifier(account_id="test-account", user_id="alice"), role=Role.USER
+            ),
             default_search_uris=[],
             read_file_contents={},
-            page_id_map=MockPageIdMap(),
+            page_id_map=PageIdMap(),
         )
 
+        page_id = tool_ctx.page_id_map.get_page_id(canonical_uri)
         result = await MemoryReadTool().execute(
             tool_ctx,
-            uri="viking://user/default/memories/experiences/test.md",
+            uri=f"{root}/memories/experiences/test.md",
             offset=1,
             limit=1,
         )
 
-        assert result["page_id"] == 42
+        assert result["page_id"] == page_id
+        assert set(tool_ctx.read_file_contents) == {canonical_uri}
+        assert tool_ctx.page_id_map.resolve(page_id) == canonical_uri
         assert result["content"] == "2\tline2"
 
     @pytest.mark.asyncio
@@ -196,8 +159,9 @@ class TestMemoryTools:
         assert "limit" in tool.parameters["properties"]
 
     @pytest.mark.asyncio
-    async def test_search_tool_uses_request_context(self):
-        """Test MemorySearchTool passes RequestContext into VikingFS search."""
+    async def test_search_tool_uses_request_context(self, monkeypatch):
+        """Test MemorySearchTool passes RequestContext into SearchService search."""
+        from openviking.service.search.service import SearchService
 
         class MockSearchResult:
             def to_dict(self):
@@ -212,17 +176,17 @@ class TestMemoryTools:
                     "skills": [],
                 }
 
-        class MockVikingFS:
-            def __init__(self):
-                self.received_ctx = None
-                self.received_target_uri = None
-                self.received_limit = None
+        received = {}
 
-            async def search(self, query, target_uri="", limit=10, ctx=None, **kwargs):
-                self.received_ctx = ctx
-                self.received_target_uri = target_uri
-                self.received_limit = limit
-                return MockSearchResult()
+        async def fake_search(self, query, ctx=None, target_uri="", limit=10, **kwargs):
+            received["viking_fs"] = self._viking_fs
+            received["max_retries"] = self._max_retries
+            received["ctx"] = ctx
+            received["target_uri"] = target_uri
+            received["limit"] = limit
+            return MockSearchResult()
+
+        monkeypatch.setattr(SearchService, "search", fake_search)
 
         request_ctx = RequestContext(
             user=UserIdentifier(
@@ -231,7 +195,7 @@ class TestMemoryTools:
             ),
             role=Role.USER,
         )
-        viking_fs = MockVikingFS()
+        viking_fs = object()
         # Create tool_ctx with viking_fs included
         tool_ctx = ToolContext(
             viking_fs=viking_fs,
@@ -249,17 +213,39 @@ class TestMemoryTools:
         assert result == [
             {"uri": "viking://user/test-account/test-user/memories/profile.md", "score": 0.9}
         ]
-        assert viking_fs.received_ctx is request_ctx
-        assert viking_fs.received_target_uri == tool_ctx.default_search_uris
-        assert viking_fs.received_limit == 12
+        assert received["viking_fs"] is viking_fs
+        assert received["max_retries"] is None
+        assert received["ctx"] is request_ctx
+        assert received["target_uri"] == tool_ctx.default_search_uris
+        assert received["limit"] == 12
 
-    def test_ls_tool_properties(self):
-        """Test MemoryLsTool properties."""
-        tool = MemoryLsTool()
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("root", ["viking://~", "viking://user/alice"])
+    @pytest.mark.parametrize("recursive", [False, True])
+    async def test_ls_tool_lists_memory_directory(self, root, recursive):
+        canonical_uri = "viking://user/alice/memories"
 
-        assert tool.name == "ls"
-        assert "List directory" in tool.description
-        assert "uri" in tool.parameters["properties"]
+        class MockVikingFS:
+            async def ls(self, uri, **kwargs):
+                assert uri == canonical_uri
+                return [{"name": "entities", "isDir": True}]
+
+            async def glob(self, pattern, *, uri, **kwargs):
+                assert uri == canonical_uri
+                return {
+                    "matches": [{"uri": f"{uri}/entities/person.md", "size": 12, "isDir": False}]
+                }
+
+        tool_ctx = ToolContext(
+            viking_fs=MockVikingFS(),
+            request_ctx=RequestContext(
+                user=UserIdentifier(account_id="test-account", user_id="alice"), role=Role.USER
+            ),
+            default_search_uris=[],
+            read_file_contents={},
+        )
+        result = await MemoryLsTool().execute(tool_ctx, uri=f"{root}/memories", recursive=recursive)
+        assert result == ("entities/person.md 12B" if recursive else "entities/")
 
     def test_to_schema(self):
         """Test tool to_schema method."""

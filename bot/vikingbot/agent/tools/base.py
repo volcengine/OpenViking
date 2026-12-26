@@ -165,6 +165,11 @@ class Tool(ABC):
         """
         return {}
 
+    @property
+    def preserve_complete_result(self) -> bool:
+        """Whether the Rule delivery budget applies to this tool's result."""
+        return False
+
     @abstractmethod
     async def execute(self, tool_context: ToolContext, **kwargs: Any) -> str | MultimodalToolResult:
         """

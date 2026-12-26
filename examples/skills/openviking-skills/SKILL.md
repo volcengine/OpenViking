@@ -88,7 +88,7 @@ when the `ov` CLI is installed, otherwise tell the user.
      survive in the frontmatter. Put anything else (version, author, ...)
      under `metadata:` or it is dropped.
 2. Check the name on the target root with
-   `read(uris="<root>/<name>/SKILL.md")`, where `<root>` is
+   `read(uri="<root>/<name>/SKILL.md")`, where `<root>` is
    `viking://~/skills`, or `viking://agent/skills` when sharing. If it
    exists, `add_skill` replaces it without asking: show the user what would
    change and install only after they confirm, or pick another name.
@@ -129,10 +129,15 @@ user asks for a team- or account-wide skill: everyone on the account sees it.
 
 ## Delete a skill
 
-Prefer `ov skills remove <name>` or OpenViking Studio; both also drop the
-skill's stored privacy values. `forget(uri="<skill uri>", recursive=true)`
-removes the directory but leaves those values behind, so use it only after the
-user confirms the exact URI.
+Personal and shared skills can have the same name. Check
+`ov skills show <name> -p <parent> --format json` first. Stop if `root_uri`
+is missing or differs from the intended URI. A missing skill can resolve to
+a same-named installation under another parent.
+
+Confirm the full URI and the removal of the user's Privacy values for that
+skill name. Then run `ov skills remove <name> -p <parent>`. Use `--yes` only
+after confirmation. Deleting the directory with `rm` or `forget` leaves the
+Privacy values behind.
 
 To rename a skill, install it under the new name with `add_skill` and remove
 the old one. Moving or copying the directory does not rename it: the skill's
@@ -192,7 +197,7 @@ of that skill.
   skill files on your own.
 - Never put credentials in a SKILL.md; the shared root is visible to the whole
   account.
-- Memory search and writing are covered by the `openviking-memory` skill.
+- Searching and writing memories and resources are covered by the `openviking-memory` skill.
 - If the server has no `add_skill` tool (an older OpenViking), use
   `ov skills add` when the CLI is installed; otherwise tell the user the server
   needs an upgrade. Do not fall back to `write`, `edit`, or `add_resource`:

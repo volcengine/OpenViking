@@ -2,24 +2,31 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Privacy config endpoints for OpenViking HTTP Server."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from openviking.privacy.operations import (
+    build_privacy_tree,
+    require_privacy_owner,
+    resolve_privacy_field,
+)
 from openviking.privacy.reference import (
     build_privacy_field_reference,
+    parse_privacy_field_reference,
     parse_privacy_field_selector,
     parse_privacy_target_selector,
 )
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.scan import PRIVACY_SCAN_MAX_NODES, scan_privacy_content
+from openviking.privacy.seal import SEAL_MAX_TEXTS, SealText, seal_texts
 from openviking.privacy.validation import validate_privacy_field_name
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 router = APIRouter(prefix="/api/v1/privacy-configs", tags=["privacy-configs"])
 
@@ -32,6 +39,39 @@ async def _require_privacy_target(
 ) -> None:
     if privacy is None or not await privacy.exists(ctx, category, target_key):
         raise NotFoundError(f"{category}/{target_key}", "privacy config")
+
+
+async def _write_payload(
+    privacy,
+    ctx: RequestContext,
+    category: str,
+    target_key: str,
+    submitted: Dict[str, Any],
+    result,
+) -> Optional[Dict[str, Any]]:
+    """Serialize a write, checking stored values so resolved references are judged by value.
+
+    When any submitted value was a reference, every value is returned as its
+    own field's reference, so the caller never sees the secret it copied.
+    """
+    if result is None:
+        return None
+    warnings = []
+    if category == "credential":
+        stored = {field: result.values[field] for field in submitted if field in result.values}
+        warnings = await privacy.credential_warnings(ctx, stored)
+    payload = result.to_dict()
+    if any(
+        isinstance(value, str) and parse_privacy_field_reference(value) is not None
+        for value in submitted.values()
+    ):
+        payload["values"] = {
+            field: build_privacy_field_reference(ctx.user.user_id, category, target_key, field)
+            for field in payload["values"]
+        }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
 
 
 class UpsertPrivacyConfigRequest(BaseModel):
@@ -64,18 +104,23 @@ class ScanPrivacyContentRequest(BaseModel):
     node_limit: int = Field(default=PRIVACY_SCAN_MAX_NODES, ge=1, le=PRIVACY_SCAN_MAX_NODES)
 
 
+class SealTextItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    enroll: bool = False
+
+
+class SealPrivacyTextsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    texts: List[SealTextItem] = Field(..., min_length=1, max_length=SEAL_MAX_TEXTS)
+
+
 class PrivacySelectorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     selector: str = Field(..., min_length=1, max_length=2048)
-
-
-def _require_selector_owner(owner_user_id: str, ctx: RequestContext) -> None:
-    if owner_user_id != ctx.user.user_id:
-        raise PermissionDeniedError(
-            f"Privacy reference belongs to user {owner_user_id}",
-            resource=owner_user_id,
-        )
 
 
 @router.get("")
@@ -108,40 +153,30 @@ async def scan_privacy_configs(
     return Response(status="ok", result=result)
 
 
+@router.post("/seal")
+async def seal_privacy_texts(
+    request: SealPrivacyTextsRequest,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Replace the caller's Credential values in texts with references, enrolling on request."""
+    service = get_service()
+    result = await seal_texts(
+        service.privacy_configs,
+        service.privacy_sanitizer,
+        _ctx,
+        [SealText(text=item.text, enroll=item.enroll) for item in request.texts],
+    )
+    return Response(status="ok", result=result)
+
+
 @router.post("/resolve")
 async def resolve_privacy_reference(
     request: PrivacySelectorRequest,
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    reference = parse_privacy_field_selector(
-        request.selector,
-        current_user_id=_ctx.user.user_id,
-    )
-    if reference is None:
-        raise InvalidArgumentError(
-            "selector must be an owner-bound Privacy reference or a field-level Privacy URI"
-        )
-    _require_selector_owner(reference.owner_user_id, _ctx)
-    validate_privacy_field_name(reference.field, location="field")
-    service = get_service()
-    privacy = service.privacy_configs
-    await _require_privacy_target(privacy, _ctx, reference.category, reference.target_key)
-    current = await privacy.get_current(_ctx, reference.category, reference.target_key)
-    if current is None or reference.field not in current.values:
-        raise NotFoundError(request.selector, "privacy config field")
-    value = current.values[reference.field]
     return Response(
         status="ok",
-        result={
-            "owner_user_id": reference.owner_user_id,
-            "category": reference.category,
-            "target_key": reference.target_key,
-            "field": reference.field,
-            "version": current.version,
-            "configured": value is not None and str(value) != "",
-            "reference": reference.render(),
-            "value": value,
-        },
+        result=await resolve_privacy_field(get_service().privacy_configs, _ctx, request.selector),
     )
 
 
@@ -157,13 +192,14 @@ async def delete_privacy_selector(
         current_user_id=_ctx.user.user_id,
     )
     if field_reference is not None:
-        _require_selector_owner(field_reference.owner_user_id, _ctx)
+        require_privacy_owner(field_reference.owner_user_id, _ctx)
         outcome = await privacy.delete_field(
             _ctx,
             field_reference.category,
             field_reference.target_key,
             field_reference.field,
             updated_by=_ctx.user.user_id,
+            wait_for_lock=False,
         )
         if outcome is None:
             raise NotFoundError(request.selector, "privacy config field")
@@ -189,11 +225,12 @@ async def delete_privacy_selector(
         raise InvalidArgumentError(
             "selector must be a Privacy target URI, field URI, or owner-bound reference"
         )
-    _require_selector_owner(target_reference.owner_user_id, _ctx)
+    require_privacy_owner(target_reference.owner_user_id, _ctx)
     deleted = await privacy.delete(
         _ctx,
         target_reference.category,
         target_reference.target_key,
+        wait_for_lock=False,
     )
     return Response(
         status="ok",
@@ -204,6 +241,18 @@ async def delete_privacy_selector(
             "deleted": deleted,
             "scope": "target",
         },
+    )
+
+
+@router.get("/tree")
+async def list_privacy_tree(
+    category: Optional[str] = Query(None, description="Limit the tree to one category"),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """List the caller's active Privacy targets and field metadata without values."""
+    return Response(
+        status="ok",
+        result=await build_privacy_tree(get_service().privacy_configs, _ctx, category),
     )
 
 
@@ -340,6 +389,7 @@ async def delete_privacy_field(
         target_key,
         field,
         updated_by=_ctx.user.user_id,
+        wait_for_lock=False,
     )
     if outcome is None:
         raise NotFoundError(f"{category}/{target_key}/fields/{field}", "privacy config field")
@@ -406,8 +456,12 @@ async def upsert_privacy_config(
             updated_by=_ctx.user.user_id,
             change_reason=request.change_reason,
             labels=request.labels,
+            wait_for_lock=False,
         )
-    return Response(status="ok", result=None if result is None else result.to_dict())
+    return Response(
+        status="ok",
+        result=await _write_payload(privacy, _ctx, category, target_key, request.values, result),
+    )
 
 
 @router.patch("/{category}/{target_key}")
@@ -430,8 +484,12 @@ async def patch_privacy_config(
             updated_by=_ctx.user.user_id,
             change_reason=request.change_reason,
             labels=request.labels,
+            wait_for_lock=False,
         )
-    return Response(status="ok", result=None if result is None else result.to_dict())
+    return Response(
+        status="ok",
+        result=await _write_payload(privacy, _ctx, category, target_key, request.values, result),
+    )
 
 
 @router.delete("/{category}/{target_key}")
@@ -445,7 +503,7 @@ async def delete_privacy_config(
     privacy = service.privacy_configs
     deleted = False
     if privacy is not None:
-        deleted = await privacy.delete(_ctx, category, target_key)
+        deleted = await privacy.delete(_ctx, category, target_key, wait_for_lock=False)
     return Response(
         status="ok",
         result={
@@ -472,5 +530,6 @@ async def activate_privacy_version(
         target_key=target_key,
         version=request.version,
         updated_by=_ctx.user.user_id,
+        wait_for_lock=False,
     )
     return Response(status="ok", result=result.to_dict())

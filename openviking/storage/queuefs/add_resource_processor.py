@@ -9,12 +9,18 @@ from copy import deepcopy
 from typing import Any, Dict, Optional
 
 from openviking.observability.context import bind_execution_context
+from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.parse.accessors.feishu_retry import feishu_execution_scope
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker import TaskStatus, get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskStatus, get_task_tracker
+from openviking.service.task.work_index import (
     bind_task_context_from_message,
     extract_task_metadata,
 )
+from openviking.storage.pathlock_recovery import adopt_or_reacquire, prepare_handoff_retry
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
@@ -27,7 +33,6 @@ from openviking.telemetry import (
 )
 from openviking.telemetry.resource_summary import record_resource_queue_metrics
 from openviking.utils.log_correlation import log_correlation
-from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.logger import get_logger
 
@@ -51,16 +56,13 @@ class AddResourceProcessor(DequeueHandlerBase):
         """Adopt a pathlock handoff ref, returning an owned lease dict."""
         if msg.lock_handoff is None:
             return None
-        try:
-            return await self._viking_fs._async_agfs.pathlock_adopt(msg.lock_handoff)
-        except Exception as handoff_error:
-            try:
-                return await self._resource_service.reacquire_add_resource_job_lock(
-                    msg.root_uri,
-                    ctx,
-                )
-            except Exception:
-                raise handoff_error
+
+        async def requests():
+            return [{"path": self._viking_fs._uri_to_path(msg.root_uri, ctx=ctx), "kind": "tree"}]
+
+        return await adopt_or_reacquire(
+            self._viking_fs._async_agfs, msg.lock_handoff, ctx=ctx, fallback_requests=requests
+        )
 
     async def _cleanup_staged_source(self, msg: AddResourceMsg, ctx: RequestContext) -> None:
         if msg.staged_source is None:
@@ -85,17 +87,22 @@ class AddResourceProcessor(DequeueHandlerBase):
         ctx: RequestContext,
     ) -> None:
         if msg.lock_handoff is not None:
+            lock_guard = PathLockGuard(self._viking_fs._async_agfs)
             try:
-                lock = await self._viking_fs._async_agfs.pathlock_adopt(msg.lock_handoff)
+                if msg.cleanup_empty_target_on_failure:
+                    await lock_guard.acquire(lambda: self._load_lock(msg, ctx))
+                else:
+                    await lock_guard.adopt(msg.lock_handoff)
                 if msg.cleanup_empty_target_on_failure:
                     await self._resource_service._cleanup_reserved_target_if_empty(
                         root_uri=msg.root_uri,
                         ctx=ctx,
-                        resource_lock=lock,
+                        resource_lock=lock_guard.lease,
                     )
-                await self._viking_fs._async_agfs.pathlock_release(lock)
             except Exception as exc:
-                logger.warning("[AddResource] Failed to release cancelled lock handoff: %s", exc)
+                logger.info("Failed to release cancelled lock handoff: %s", type(exc).__name__)
+            finally:
+                await lock_guard.close()
         with suppress(Exception):
             await self._cleanup_staged_source(msg, ctx)
         with suppress(Exception):
@@ -106,36 +113,50 @@ class AddResourceProcessor(DequeueHandlerBase):
         msg: AddResourceMsg,
         status: str,
         error: Optional[str] = None,
+        result: Optional[Dict[str, Any]] = None,
     ) -> None:
         if not msg.watch_task_id:
             return
         try:
+            source_checkpoint = (
+                self._resource_service._initial_source_checkpoint(
+                    result.get("meta"),
+                    instruction=msg.instruction,
+                )
+                if status == "completed" and isinstance(result, dict)
+                else None
+            )
+            kwargs = {}
+            if source_checkpoint is not None:
+                kwargs["source_checkpoint"] = source_checkpoint
             await self._resource_service.record_watch_execution(
                 msg.watch_task_id,
                 status=status,
                 execution_task_id=msg.task_id,
                 error=error,
+                **kwargs,
             )
-        except Exception:
-            logger.exception("[AddResource] Failed to record initial Watch execution")
+        except Exception as _log_error:
+            logger.info(
+                "Failed to record initial Watch execution error_type=%s", type(_log_error).__name__
+            )
 
     async def _handle_cancelled(self, msg: AddResourceMsg, ctx: RequestContext) -> None:
         await self._release_cancelled_resources(msg, ctx)
         await self._record_watch_execution(msg, "cancelled")
 
     async def _requeue_lock_handoff(self, msg: AddResourceMsg, exc: Exception) -> bool:
-        if msg.lock_handoff_retry >= 2:
+        payload = await prepare_handoff_retry(msg, exc, queue="AddResource")
+        if payload is None:
             return False
 
         from openviking.storage.queuefs import get_queue_manager
 
-        payload = msg.to_dict()
-        payload["lock_handoff_retry"] = msg.lock_handoff_retry + 1
         await get_queue_manager().enqueue(self._queue_name, payload)
-        logger.warning(
-            "[AddResource] Requeued task %s after lock handoff failure: %s",
-            msg.task_id,
-            exc,
+        logger.info(
+            "Requeued task %s after lock handoff failure: %s",
+            short_hash(str(msg.task_id)),
+            type(exc).__name__,
         )
         return True
 
@@ -185,9 +206,13 @@ class AddResourceProcessor(DequeueHandlerBase):
 
         replay_result = getattr(task, "result", None)
         resource_lock = None
+        lock_guard = PathLockGuard(self._viking_fs._async_agfs)
         if replay_result is None:
             try:
-                resource_lock = await self._load_lock(msg, ctx)
+                await lock_guard.acquire(lambda: self._load_lock(msg, ctx))
+            except asyncio.CancelledError:
+                await lock_guard.close()
+                raise
             except Exception as exc:
                 if await self._requeue_lock_handoff(msg, exc):
                     return ProcessResult.requeued()
@@ -222,25 +247,23 @@ class AddResourceProcessor(DequeueHandlerBase):
         async def _set_stage(stage: str) -> None:
             nonlocal current_stage
             current_stage = stage
-            await tracker.update_stage(
+            await tracker.patch_task(
                 msg.task_id,
-                stage,
+                TaskPatch(stage=stage),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
             )
 
-        with bind_execution_context(), bind_telemetry(telemetry):
+        with bind_execution_context(), bind_telemetry(telemetry), feishu_execution_scope():
             terminal = False
             try:
                 queue_message_id = str(data.get("id") or "")
-                logger.info(
-                    "[AddResourceStarted] %s root=%s phase=%s",
+                logger.debug(
+                    "%s root=%s phase=%s",
                     log_correlation(
-                        task_id=msg.task_id,
-                        telemetry_id=telemetry_id,
-                        message_id=queue_message_id,
+                        task_id=msg.task_id, telemetry_id=telemetry_id, message_id=queue_message_id
                     ),
-                    msg.root_uri,
+                    safe_uri_for_log(str(msg.root_uri)),
                     msg.job_phase.value,
                 )
                 if replay_result is None:
@@ -250,39 +273,42 @@ class AddResourceProcessor(DequeueHandlerBase):
                         user_id=ctx.user.user_id,
                         stage="queued",
                     )
+                    task_auth = await tracker.get_task_auth(
+                        msg.task_id,
+                        account_id=ctx.account_id,
+                        user_id=ctx.user.user_id,
+                    )
+                    resource_lock = lock_guard.detach()
                     result = await self._resource_service.execute_add_resource_job(
                         msg,
                         ctx=ctx,
                         resource_lock=resource_lock,
                         stage_callback=_set_stage,
-                        task_auth=await tracker.get_task_auth(
-                            msg.task_id,
-                            account_id=ctx.account_id,
-                            user_id=ctx.user.user_id,
-                        ),
+                        task_auth=task_auth,
                     )
                     if result.get("status") == "error":
                         errors = result.get("errors") or ["resource processing failed"]
                         error = "; ".join(str(error) for error in errors)
                         logger.error(
-                            "[AddResourceFailed] %s root=%s task_stage=%s error=%s",
+                            "Resource ingestion failed %s target=%s stage=%s error_code=RESOURCE_INGESTION_FAILED",
                             log_correlation(
                                 task_id=msg.task_id,
                                 telemetry_id=telemetry_id,
                                 message_id=queue_message_id,
                             ),
-                            msg.root_uri,
+                            safe_uri_for_log(msg.root_uri),
                             current_stage,
-                            error,
                         )
                         code = result.get("code")
-                        failure_result = {"code": code} if isinstance(code, str) and code else None
+                        failure_result = {"code": code} if isinstance(code, str) and code else {}
+                        if isinstance(result.get("details"), dict):
+                            failure_result["details"] = result["details"]
                         await tracker.fail(
                             msg.task_id,
                             error,
                             account_id=ctx.account_id,
                             user_id=ctx.user.user_id,
-                            result=failure_result,
+                            result=failure_result or None,
                         )
                         await self._record_watch_execution(msg, "failed", error)
                         terminal = True
@@ -327,27 +353,22 @@ class AddResourceProcessor(DequeueHandlerBase):
                         result.setdefault("usage", {})
                         result["usage"]["tokens"] = _tokens
                     resource_summary = _snapshot.summary.get("resource", {})
-                    queue_summary = _snapshot.summary.get("queue", {})
-                    logger.info(
-                        "[AddResourceCompleted] %s root=%s total_ms=%s semantic=%s embedding=%s",
+                    logger.debug(
+                        "Resource ingestion completed %s target=%s duration_ms=%s",
                         log_correlation(
                             task_id=msg.task_id,
                             telemetry_id=telemetry_id,
                             message_id=queue_message_id,
                         ),
-                        result.get("root_uri"),
+                        safe_uri_for_log(str(result.get("root_uri") or "")),
                         (resource_summary.get("total") or {}).get("duration_ms"),
-                        queue_summary.get("semantic", {}),
-                        queue_summary.get("embedding", {}),
                     )
 
-                await self._resource_service._link_resource_reason_memory(
-                    result=result,
-                    ctx=ctx,
-                    reason=msg.reason,
-                    source_name=msg.source_name,
+                checkpoint = self._resource_service._initial_source_checkpoint(
+                    result.get("meta"), instruction=msg.instruction
                 )
-                await self._record_watch_execution(msg, "completed")
+                if checkpoint is not None and result.get("import_complete") is not False:
+                    result["source_checkpoint"] = checkpoint
                 await tracker.complete(
                     msg.task_id,
                     result,
@@ -355,9 +376,10 @@ class AddResourceProcessor(DequeueHandlerBase):
                     user_id=ctx.user.user_id,
                     resource_id=result.get("root_uri"),
                 )
+                await self._record_watch_execution(msg, "completed")
                 terminal = True
                 return ProcessResult.success()
-            except asyncio.CancelledError:
+            except asyncio.CancelledError as _log_error:
                 latest_task = None
                 with suppress(Exception):
                     latest_task = await tracker.get(
@@ -369,38 +391,30 @@ class AddResourceProcessor(DequeueHandlerBase):
                     TaskStatus.CANCELLING,
                     TaskStatus.CANCELLED,
                 ):
-                    logger.warning(
-                        "[AddResourceCancelled] %s root=%s",
+                    logger.info(
+                        "%s root=%s error_type=%s",
                         log_correlation(
                             task_id=msg.task_id,
                             telemetry_id=telemetry_id,
                             message_id=queue_message_id,
                         ),
-                        msg.root_uri,
+                        safe_uri_for_log(str(msg.root_uri)),
+                        type(_log_error).__name__,
                     )
                     await self._record_watch_execution(msg, "cancelled")
                     terminal = True
                 raise
             except Exception as exc:
-                logger.exception(
-                    "[AddResourceFailed] %s root=%s task_stage=%s error=%s",
+                logger.error(
+                    "%s root=%s task_stage=%s error=%s",
                     log_correlation(
-                        task_id=msg.task_id,
-                        telemetry_id=telemetry_id,
-                        message_id=queue_message_id,
+                        task_id=msg.task_id, telemetry_id=telemetry_id, message_id=queue_message_id
                     ),
-                    msg.root_uri,
-                    current_stage,
-                    exc,
+                    safe_uri_for_log(str(msg.root_uri)),
+                    short_hash(str(current_stage)),
+                    type(exc).__name__,
                 )
-                await self._record_watch_execution(
-                    msg,
-                    "failed",
-                    str(exc) or type(exc).__name__,
-                )
-                failure_result = (
-                    {"code": exc.code} if isinstance(exc, OpenVikingError) and exc.code else None
-                )
+                failure_result = mapped_error_result(exc)
                 await tracker.fail(
                     msg.task_id,
                     str(exc),
@@ -408,13 +422,23 @@ class AddResourceProcessor(DequeueHandlerBase):
                     user_id=ctx.user.user_id,
                     result=failure_result,
                 )
+                await self._record_watch_execution(
+                    msg,
+                    "failed",
+                    str(exc) or type(exc).__name__,
+                )
                 terminal = True
                 return ProcessResult.failed(str(exc))
             finally:
                 unregister_telemetry(telemetry_id)
+                await lock_guard.close()
                 with suppress(Exception):
                     if resource_lock is not None:
-                        await self._viking_fs._async_agfs.pathlock_release(resource_lock)
+                        cleanup_guard = PathLockGuard(
+                            self._viking_fs._async_agfs,
+                            resource_lock,
+                        )
+                        await cleanup_guard.close()
                 if terminal:
                     with suppress(Exception):
                         await self._cleanup_staged_source(msg, ctx)

@@ -8,6 +8,7 @@ OpenViking 的发版目标不是单一产物，而是围绕不同使用入口发
 
 - `openviking` Python 主包：面向本地运行时、服务端、CLI 及完整功能用户。
 - Python SDK `openviking-sdk`：面向只通过 HTTP 调用已有 OpenViking 服务的轻量客户端用户。
+- Microsoft Agent Framework 适配包 `openviking-ms-agent-framework`：面向连接已有 OpenViking 服务的 MAF 应用。
 - Docker 镜像：面向容器化部署，发布到 GHCR 和 Docker Hub。
 - TOS 发布资产：面向源码包、安装脚本和稳定下载路径。
 - Rust CLI / npm 包：面向通过 npm 安装 `ov` CLI 的用户。
@@ -24,7 +25,9 @@ OpenViking 的发版目标不是单一产物，而是围绕不同使用入口发
 | --- | --- | --- |
 | `openviking` 主包 | `vX.Y.Z` | 主 release tag，例如 `v0.3.26`。 |
 | `openviking-sdk` | `python-sdk@X.Y.Z` | SDK 专用 tag，例如 `python-sdk@0.1.3`。 |
+| `openviking-ms-agent-framework` | `openviking-ms-agent-framework@X.Y.Z` | 必须与 `integrations/frameworks/microsoft-agent-framework/pyproject.toml` 中的版本一致。 |
 | Rust CLI / npm CLI | `cli@X.Y.Z` | CLI 专用 tag，例如 `cli@0.2.0`。 |
+| OpenViking SuperAgent（`superagent/`） | `openviking-superagent@X.Y.Z` | 必须与 `superagent/package.json` 中的版本一致，见 [OpenViking SuperAgent 发版流程](#openviking-superagent-发版流程)。 |
 | ClawHub 插件 latest | `YYYY.M.D` 或 `YYYY.M.D-N` | 由 workflow 自动生成或手动指定。 |
 | ClawHub 插件 dev | `YYYY.M.D-dev.N` | dev channel 使用。 |
 
@@ -90,7 +93,7 @@ TOS 发布流程会生成源码 zip，并上传以下类型资产：
 
 ### 文档站上的 Memory 插件下载
 
-安装器和 Memory 插件从文档站下载，不再从 TOS 发布桶下载。两条文档部署流水线（`17. Docs` 部署到 GitHub Pages 的 `docs.openviking.ai`，`19. Docs TOS Deploy` 部署到 `docs.openviking.net`）都会运行 `.github/scripts/build-plugin-downloads.sh`，把产物发布到 `/dl` 下，目录结构与发布桶一致：`memory-plugin-shared/install.sh` 和 `bootstrap.sh`、`releases/latest/memory-plugin-marketplace.zip`、`plugins/claude/marketplace.json` 和 `plugins/claude/openviking-memory-<插件版本>.zip`、`plugins/memory-plugins.git`，以及安装站点的版本检查读取的 `releases/latest/channels.json`。
+安装器和 Memory 插件从文档站下载，不再从 TOS 发布桶下载。两条文档部署流水线（`17. Docs` 部署到 GitHub Pages 的 `docs.openviking.ai`，`19. Docs TOS Deploy` 部署到 `docs.openviking.net`）都会运行 `.github/scripts/build-plugin-downloads.sh`，把产物发布到 `/dl` 下，目录结构与发布桶一致：`memory-plugin-shared/install.sh`、`install.ps1`、`installer.zip`、`bootstrap.sh` 和 `bootstrap.ps1`、`releases/latest/memory-plugin-marketplace.zip`、`plugins/claude/marketplace.json` 和 `plugins/claude/openviking-memory-<插件版本>.zip`、`plugins/memory-plugins.git`，以及安装站点的版本检查读取的 `releases/latest/channels.json`。
 
 只要推送到 `main` 的提交改动了文档、插件、安装器或 `.github/scripts`，两条流水线就会部署，所以插件改动合入即发布，不需要打 tag，也不需要发 GitHub Release。发布出去的安装器以 `<日期>-<commit>` 作为版本号。发布插件修复时，合入修复并按 `.github/scripts/check-plugin-version-bumps.sh` 的要求升级插件版本；回滚时在 `main` 上 revert 该改动并再次升级版本号。两条流水线也可以在 `main` 上手动触发。
 
@@ -98,7 +101,7 @@ TOS 发布桶仍会随每次发版收到同样的文件，供仍指向它的安�
 
 ### TOS 上的 Memory 插件热修复与回滚
 
-指向 TOS 发布桶的安装读它的稳定路径：`plugins/claude/marketplace.json`（Claude Code）、`plugins/memory-plugins.git`（Codex 和 TraeCode CLI）、`releases/latest/memory-plugin-marketplace.zip`（其他所有宿主）、`releases/latest/channels.json`（安装时的版本解析），以及 `memory-plugin-shared/install.sh` 和 `bootstrap.sh`。workflow 每次运行都从所给 tag 对应的 commit 构建这全部内容。
+指向 TOS 发布桶的安装读它的稳定路径：`plugins/claude/marketplace.json`（Claude Code）、`plugins/memory-plugins.git`（Codex 和 TraeCode CLI）、`releases/latest/memory-plugin-marketplace.zip`（其他所有宿主）、`releases/latest/channels.json`（安装时的版本解析），以及 `memory-plugin-shared/install.sh`、`install.ps1`、`installer.zip`、`bootstrap.sh` 和 `bootstrap.ps1`。workflow 每次运行都从所给 tag 对应的 commit 构建这全部内容。
 
 在那里不发产品版本、单独发布插件热修复：
 
@@ -129,6 +132,18 @@ python-sdk@X.Y.Z
 
 SDK workflow 也支持手动触发，并可选择 `testpypi`、`pypi` 或 `both`。手动触发适合验证和补发；正式 SDK 发版建议使用 `python-sdk@X.Y.Z` tag。
 
+## Microsoft Agent Framework 发版流程
+
+适配包位于 `integrations/frameworks/microsoft-agent-framework`，版本在该目录的 `pyproject.toml` 中独立维护。
+
+1. 合入适配包改动，并确认集成检查通过。
+2. 手动运行 `Microsoft Agent Framework Integration Release`，选择 `testpypi`，验证发布的 wheel 可以安装和导入。
+3. 在已测试的提交上创建 `openviking-ms-agent-framework@X.Y.Z` tag，并基于它发布 GitHub Release，使用 `gh release create <tag> --latest=false` 避免替换主包的 latest Release。workflow 会校验 tag 与包版本一致，运行离线契约测试、构建产物并发布到 PyPI。
+
+手动触发还支持 `pypi` 和 `both`，用于发布和补发。仅推送 tag 不会触发此 workflow。
+
+分别在 PyPI 和 TestPyPI 配置 GitHub Trusted Publisher：仓库为 `volcengine/OpenViking`，workflow 文件名为 `python-agent-framework-release.yml`，environment 分别为 `pypi` 和 `testpypi`。首次发版时，以包名 `openviking-ms-agent-framework` 注册 pending publisher。发布通过 OIDC 完成认证。
+
 ## Rust CLI / npm 发版流程
 
 Rust CLI 的 tag 格式为：
@@ -143,6 +158,31 @@ cli@X.Y.Z
 - wrapper 包：`@openviking/cli`
 
 workflow 会把 tag 中的版本写入平台包和 wrapper 包。如果 npm 上已存在同版本包，workflow 会跳过已发布版本。
+
+## OpenViking SuperAgent 发版流程
+
+OpenViking SuperAgent（`superagent/`）按平台发布自包含的安装包：linux-x64、linux-arm64、darwin-x64、darwin-arm64，每个都自带 Node 和依赖。`OpenViking SuperAgent Release` workflow（`superagent-release.yml`）负责测试、构建并上传到 TOS 发布桶的 `superagent/` 下：
+
+- `superagent/releases/<版本>/`：安装包及其 `.sha256`、`install.sh`，以及最后上传的 `release.json`。每个版本只发布一次：同一版本的另一份构建已经上传时，workflow 直接停止；重跑失败的发布 job 会把同一份构建发布完。发布 job 依次执行，不会并行。
+- `superagent/install.sh`、`superagent/bootstrap.sh` 和 `superagent/latest`：最后写入（`latest` 最后一个），只有比当前 `superagent/latest` 更新的正式版才会更新。用户用 `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh` 安装，`ov-superagent upgrade` 按 `superagent/latest` 升级。版本更旧的 tag（例如旧版本线上的热修复）或带 `-` 的 tag（例如 `openviking-superagent@0.6.0-rc.1`）只发布自己的版本目录；带 `-` 的版本在 GitHub 上标记为预发布。
+
+- `superagent/windows-preview/<Windows 版本>/` 和 `superagent/windows-preview/latest/`：Windows x64 预览版，版本为 `<package 版本>-windows-preview-<commit>`，每次推送 tag 或手动运行都会发布。它同时覆盖 `superagent/install.ps1` 和 `superagent/bootstrap.ps1`，最后写入 `superagent/windows-preview/latest/version`。
+
+正式发版：在 `superagent/package.json` 中设定版本并合入，然后推送与之一致的 `openviking-superagent@X.Y.Z` tag。tag 不能以 `v` 开头：推送 `v*.*.*` tag、为 `v*` tag 发布 Release 都会触发主包的 workflow。
+
+推送 tag 时还会发布到 GitHub Releases，客户端可以从任一来源下载。这些 Release 都不会标记为仓库的最新 Release：
+
+- `openviking-superagent@X.Y.Z`：POSIX 安装包及其 `.sha256`、`install.sh`（与 `superagent/releases/<版本>/install.sh` 是同一个文件）和 `release.json`。
+- `openviking-superagent-windows@<Windows 版本>`：预发布，文件与 `superagent/windows-preview/<Windows 版本>/` 相同。手动运行不创建 GitHub Release。
+- `openviking-superagent-latest`：滚动预发布，镜像 TOS 上的指针。POSIX job 在 `superagent/latest` 移动时依次替换 `install.sh`、`bootstrap.sh`，最后是 `latest`；Windows job 在每次推送 tag 时依次替换 `install.ps1`、`bootstrap.ps1`，最后是 `windows-preview-version`。两者都在该平台的 TOS 上传和带版本的 Release 完成之后才执行。该 Release 不存在时由 workflow 创建。
+
+文件下载地址为 `https://github.com/volcengine/OpenViking/releases/download/<tag>/<文件>`。GitHub 上传失败会让运行失败，但不会撤销 TOS 上传；重跑失败的 job 即可补完。这些 tag 都不匹配 workflow 的 `openviking-superagent@*` 触发条件。
+
+分支预览：在该分支上运行 workflow，可以在 Actions 页面操作，也可以执行 `gh workflow run superagent-release.yml --ref <分支>`。它发布 `<package 版本>-<commit>`，不改动 `superagent/latest`，运行摘要里给出安装命令。发布需要 TOS secrets，所以只能预览本仓库内的分支。
+
+改动 `superagent/` 的 PR 会跑测试，并构建、检查 linux-x64 安装包，但不发布。
+
+workflow 使用与 `release-tos.yml` 相同的 TOS secrets。仓库变量 `OV_SUPERAGENT_DOWNLOAD_BASE` 和 `OV_SUPERAGENT_TOS_PREFIX` 可以覆盖公开地址和 key 前缀，例如在 fork 中对着测试桶演练。
 
 ## OpenClaw / ClawHub 插件发布
 
@@ -159,6 +199,12 @@ workflow 会先解析 channel 和 version，再打包 `examples/openclaw-plugin`
 - 正式渠道使用 `latest` 或 `auto`。
 - 开发验证使用 `dev`。
 - 手动指定 version 时，确保符合对应 channel 的格式要求。
+
+## 插件 npm 发布
+
+**Plugin npm Release**（`plugin-npm-release.yml`）在相关改动合入 `main` 时或手动运行时发布 `@openviking/dsh-memory-plugin` 和 `@openviking/opencode-plugin`，跳过已发布的版本。
+
+有影响 Magpie 用户的改动时，在 `examples/magpie-memory-plugin/package.json` 设置发布版本并合入。在 `main` 上手动运行 **Plugin npm Release** 并填入一致的 `magpie_version`，例如 `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`。workflow 从选中的 commit 发布 `@openviking/magpie-plugin`，跳过已发布的版本。待发布的版本必须高于 npm 当前的 `latest`。共享库改动仍会跑 Magpie 测试，可以等到要发版时再升版本。
 
 ## VikingBot 发布说明
 

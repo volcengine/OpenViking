@@ -85,6 +85,8 @@ OpenVikingでは、焦点が絞られ、十分に理解された変更を重視�
 | Integration | VikingBotとAgentコンパイル | `bot`、`ov compile` | `@yeshion23333`、`@fujiajie666` |
 | Client | SDK、CLI、LangChain | `sdk`、`crates/ov_cli`、`integrations/frameworks/langchain` | `@zhoujh01`、`@t0saki`、`@ehz0ah` |
 | Product | Web Studio | `web-studio` | `@yufeng201`、`@ZaynJarvis` |
+| Product | OpenViking SuperAgent | `superagent` | `@krsish`、`@ZaynJarvis`、`@t0saki` |
+| Product | OpenViking SuperAgent Console | `superagent/packages/console` | `@yufeng201` |
 | Project | ドキュメント、CI、Pluginリリース | `docs`、`.github/workflows` | `@yufeng201`、`@ZaynJarvis` |
 
 複数領域にまたがる変更や担当が不明な場合は、主な影響領域を特定したうえで、
@@ -133,7 +135,7 @@ uv run openviking-server init
 uv run openviking-server doctor
 ```
 
-設定とProviderの例は[設定ガイド](https://docs.openviking.ai/en/guides/01-configuration)を
+設定とProviderの例は[設定ガイド](https://docs.openviking.ai/en/reference/config/server)を
 参照してください。
 
 RAGFS Rust Binding、同梱Rust CLI、C++拡張を変更した場合は、ネイティブコンポーネントを

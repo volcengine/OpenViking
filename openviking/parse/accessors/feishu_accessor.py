@@ -17,26 +17,41 @@ import mimetypes
 import re
 import shutil
 import tempfile
+import zipfile
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, NoReturn, Optional, Tuple, Union
-from urllib.parse import parse_qs, unquote, urlparse, urlunparse
+from typing import TYPE_CHECKING, Any, Dict, List, NoReturn, Optional, Tuple, Union
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlunparse
 
-from lark_oapi.core.cache import ICache
-
+from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.base import format_table_to_markdown
-from openviking.parse.feishu_import import FeishuImportPlan, recursive_wiki
+from openviking.parse.feishu_import import FeishuImportPlan, expand_mentions, recursive_wiki
+from openviking.parse.image_validation import IMAGE_MAX_FILE_BYTES, is_valid_image
+from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils.exceptions import error_code_from_http_status
+from openviking.utils.lru_cache import LRUCache
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
-from .feishu_session import FeishuAccessContext, FeishuApiSession
+from .feishu_retry import call_feishu, call_feishu_async, feishu_execution_enabled, feishu_token_key
+from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 logger = get_logger(__name__)
 
 _FEISHU_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(feishu://image/([^)]+)\)")
+_FEISHU_WHITEBOARD_RE = re.compile(r"!\[([^\]]*)\]\(feishu://whiteboard/([^)]+)\)")
+_WHITEBOARD_READ_SCOPE = "board:whiteboard:node:read"
+_MAX_WHITEBOARDS = 100
+_MAX_WHITEBOARD_NODES = 10_000
+_MAX_WHITEBOARD_JSON_BYTES = 8 * 1024 * 1024
+_MAX_WHITEBOARD_PREVIEW_BYTES = IMAGE_MAX_FILE_BYTES
+_MAX_WHITEBOARD_MEDIA_BYTES = 64 * 1024 * 1024
 _FEISHU_DOCUMENT_FORBIDDEN = 1770032
 _FEISHU_WIKI_NODE_PERMISSION_DENIED = 131006
 _FEISHU_BITABLE_PERMISSION_REQUIRED = 99991672
@@ -48,9 +63,17 @@ _FEISHU_PERMISSION_DENIED_CODES = {
     91403,
     95008,
     95009,
+    1069902,
 }
 _FEISHU_NOT_FOUND_CODES = {91402, 95006, 95007, 3410003}
 _MAX_MEDIA_DOWNLOAD_CONTEXTS = 8
+_FEISHU_EMPLOYEE_BATCH_SIZE = 100
+_MENTION_LABEL_CACHE_MAXSIZE = 2048
+_DEFAULT_MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+
+_MENTION_LABEL_CACHE = LRUCache[Tuple[str, str, str, str], str](_MENTION_LABEL_CACHE_MAXSIZE)
+
+
 _FEISHU_DOC_PATH_TYPES = {
     "doc",
     "docs",
@@ -60,6 +83,7 @@ _FEISHU_DOC_PATH_TYPES = {
     "base",
     "mindnote",
     "mindnotes",
+    "slides",
 }
 _FEISHU_DRIVE_DOC_TYPES = {
     "doc": "docs",
@@ -70,11 +94,17 @@ _FEISHU_DRIVE_DOC_TYPES = {
     "base": "base",
     "wiki": "wiki",
     "mindnote": "mindnote",
+    "slides": "slides",
 }
 _MAX_PATH_SEGMENT_CHARS = 120
 _MAX_PATH_SEGMENT_BYTES = 240
 
 _MediaDownloadExtras = Dict[str, List[Optional[str]]]
+
+
+class _FeishuDownloadLimitError(InvalidArgumentError):
+    def __init__(self):
+        super().__init__("Feishu import download byte limit exceeded")
 
 
 def _redact_feishu_source_url(url: str) -> str:
@@ -204,6 +234,7 @@ def _raise_from_lark_response(
     operation: str,
     resource: str | None = None,
     required_scope: str | None = None,
+    default_code: str = "INVALID_ARGUMENT",
 ) -> NoReturn:
     code = getattr(response, "code", None)
     msg = getattr(response, "msg", None) or "Feishu API request failed"
@@ -216,19 +247,19 @@ def _raise_from_lark_response(
     }
     if resource:
         details["resource"] = resource
+    if required_scope:
+        details["required_scope"] = required_scope
 
-    logger.error(
-        "[FeishuAPI] %s failed: code=%s msg=%s http=%s",
-        operation,
-        code,
-        msg,
-        http_status,
+    logger.debug(
+        "Feishu API request rejected",
+        extra=safe_log_fields(
+            {"operation": operation, "error_code": str(code), "http_status_code": http_status}
+        ),
     )
     if code == _FEISHU_BITABLE_PERMISSION_REQUIRED:
         public_code = "FAILED_PRECONDITION"
-        message = (
-            f"Feishu application is missing required Bitable permissions: code={code}, msg={msg}"
-        )
+        permission = required_scope or "Bitable permissions"
+        message = f"Feishu application is missing required {permission}: code={code}, msg={msg}"
     elif code == _FEISHU_SCOPE_PERMISSION_REQUIRED and required_scope:
         public_code = "FAILED_PRECONDITION"
         message = (
@@ -242,8 +273,10 @@ def _raise_from_lark_response(
             public_code = "NOT_FOUND"
         elif code == _FEISHU_LEGACY_DOC_LOGIN_REQUIRED:
             public_code = "UNAUTHENTICATED"
+        elif code in {99991400, 1061045}:
+            public_code = "RESOURCE_EXHAUSTED"
         else:
-            public_code = error_code_from_http_status(http_status)
+            public_code = error_code_from_http_status(http_status, default=default_code)
         message = f"Feishu {operation} failed: code={code}, msg={msg}"
 
     raise OpenVikingError(message, code=public_code, details=details)
@@ -257,6 +290,7 @@ class FeishuSourcePreflight:
     token: str
     source_name: Optional[str]
     source_format: str
+    resolved_wiki: Optional[Tuple[str, str, Optional[str]]] = None
 
 
 @dataclass
@@ -280,6 +314,20 @@ class _FeishuWikiTreeNode:
     title: str
     obj_type: Optional[str] = None
     obj_token: Optional[str] = None
+
+
+@dataclass
+class _WhiteboardContent:
+    markdown: str
+    preview: Optional[Tuple[bytes, str]] = field(default=None, repr=False)
+
+
+@dataclass
+class _WhiteboardImportState:
+    cache: Dict[str, _WhiteboardContent] = field(default_factory=dict, repr=False)
+    nodes: int = 0
+    json_bytes: int = 0
+    media_bytes: int = 0
 
 
 class FeishuAccessor(DataAccessor):
@@ -324,6 +372,7 @@ class FeishuAccessor(DataAccessor):
         "image": "_handle_image",
         "table": "_table_block_to_markdown",
         "sheet": "_embedded_sheet_to_markdown",
+        "board": "_whiteboard_block_to_markdown",
     }
 
     # Attribute → markdown prefix template for text-bearing blocks.
@@ -361,6 +410,7 @@ class FeishuAccessor(DataAccessor):
         31: "table",
         32: "table_cell",
         34: "quote_container",
+        43: "board",
     }
 
     # All known content attribute names on SDK Block objects (for fallback detection).
@@ -393,6 +443,7 @@ class FeishuAccessor(DataAccessor):
             "task",
             "grid",
             "grid_column",
+            "board",
         }
     )
 
@@ -400,26 +451,49 @@ class FeishuAccessor(DataAccessor):
         self,
         session: Optional[FeishuApiSession] = None,
         *,
-        tenant_token_cache: Optional[ICache] = None,
+        tenant_token_cache: Optional["ICache"] = None,
     ):
         """Initialize a shared selector or a request-scoped worker."""
         self._session = session
         self._tenant_token_cache = tenant_token_cache
+        self._whiteboards = _WhiteboardImportState()
+        self._source_url = ""
 
     def _new_operation(
         self,
         source: Union[str, Path],
         *,
         config: Any = None,
+        tenant_access_token: Optional[str] = None,
+        auth_options: Optional[Dict[str, Any]] = None,
     ) -> "FeishuAccessor":
         context = FeishuAccessContext.from_request(
             str(source),
             config=config,
         )
+        options = auth_options or {}
+        if (
+            not (tenant_access_token or normalize_lark_file(options))
+            and options.get("feishu_app_id") is not None
+        ):
+            from dataclasses import replace
+
+            from .feishu_auth import resolve_feishu_app_credentials
+
+            context = replace(
+                context,
+                credentials=resolve_feishu_app_credentials(
+                    config=context.config,
+                    app_id=options.get("feishu_app_id"),
+                ),
+            )
         worker = copy.copy(self)
+        worker._whiteboards = _WhiteboardImportState()
+        worker._source_url = str(source)
         worker._session = FeishuApiSession(
             context,
             tenant_token_cache=self._tenant_token_cache,
+            tenant_access_token=tenant_access_token,
         )
         return worker
 
@@ -448,9 +522,15 @@ class FeishuAccessor(DataAccessor):
 
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """Bind request-scoped state, then fetch the source."""
+        auth = normalize_lark_file(kwargs) or {}
+        kwargs = dict(kwargs)
+        if auth.get("user_access_token"):
+            kwargs["feishu_access_token"] = auth["user_access_token"]
         worker = self._new_operation(
             source,
             config=kwargs.get("feishu_config"),
+            tenant_access_token=auth.get("tenant_access_token"),
+            auth_options=kwargs,
         )
         from openviking.connector.auth import check_feishu_auth
 
@@ -469,20 +549,37 @@ class FeishuAccessor(DataAccessor):
         """
         source_str = str(source)
         feishu_access_token = kwargs.get("feishu_access_token")
+        expand_mentions_enabled = expand_mentions(
+            kwargs, use_understanding=bool(kwargs.get("_feishu_use_understanding"))
+        )
         try:
             doc_type, token = self._parse_feishu_url(source_str)
+            resolved_wiki = None
+            if doc_type == "wiki" and not recursive_wiki(kwargs):
+                resolved_wiki = kwargs.get("_feishu_resolved_wiki")
+                if resolved_wiki is None:
+                    resolved_wiki = await asyncio.to_thread(
+                        self._resolve_wiki_node, token, feishu_access_token
+                    )
+                doc_type, token, _ = resolved_wiki
             if (
-                doc_type in {"folder", "file"} or (doc_type == "wiki" and recursive_wiki(kwargs))
+                doc_type in {"folder", "file", "slides"}
+                or (doc_type == "wiki" and recursive_wiki(kwargs))
             ) and kwargs.get("lark_file") is not None:
                 raise InvalidArgumentError(
                     "Feishu source preparation requires feishu_access_token or configured "
                     "Feishu application credentials, not lark_file."
                 )
-            if doc_type == "file":
-                content, content_type, filename = await asyncio.to_thread(
-                    self._download_drive_file,
+            if doc_type in {"file", "slides"}:
+                max_bytes = self._positive_int_option(
+                    kwargs.get("feishu_max_download_bytes"), default=_DEFAULT_MAX_DOWNLOAD_BYTES
+                )
+                content, content_type, filename = await self._download_binary_source(
+                    doc_type,
                     token,
                     feishu_access_token=feishu_access_token,
+                    filename_hint=resolved_wiki[2] if resolved_wiki else None,
+                    max_bytes=max_bytes,
                 )
                 local_path = self._write_temp_drive_file(
                     token,
@@ -505,7 +602,9 @@ class FeishuAccessor(DataAccessor):
                 )
 
             if doc_type == "folder":
-                temp_dir = Path(tempfile.mkdtemp(prefix="ov_feishu_folder_"))
+                temp_dir = Path(
+                    tempfile.mkdtemp(prefix="ov_feishu_folder_", dir=get_parser_download_temp_dir())
+                )
                 plan = self._new_import_plan(temp_dir, kwargs)
                 plan.source_url = source_str
                 skipped_items: list[dict[str, Any]] = []
@@ -523,9 +622,14 @@ class FeishuAccessor(DataAccessor):
                         strict=bool(kwargs.get("strict", False)),
                         plan=plan,
                     )
-                except Exception:
+                except BaseException:
                     shutil.rmtree(temp_dir, ignore_errors=True)
                     raise
+                if skipped_items:
+                    logger.info(
+                        "Drive folder import incomplete skipped=%d degraded=true",
+                        len(skipped_items),
+                    )
                 return LocalResource(
                     path=temp_dir,
                     feishu_plan=plan,
@@ -541,7 +645,9 @@ class FeishuAccessor(DataAccessor):
                 )
 
             if doc_type == "wiki" and recursive_wiki(kwargs):
-                temp_dir = Path(tempfile.mkdtemp(prefix="ov_feishu_wiki_"))
+                temp_dir = Path(
+                    tempfile.mkdtemp(prefix="ov_feishu_wiki_", dir=get_parser_download_temp_dir())
+                )
                 plan = self._new_import_plan(temp_dir, kwargs)
                 plan.source_url = source_str
                 skipped_items: list[dict[str, Any]] = []
@@ -570,12 +676,16 @@ class FeishuAccessor(DataAccessor):
                             default=5000,
                         ),
                     )
-                except Exception:
+                except BaseException:
                     shutil.rmtree(temp_dir, ignore_errors=True)
                     raise
                 if not root_dir.exists():
                     root_dir = temp_dir
                 plan.root = root_dir if root_dir.is_dir() else root_dir.parent
+                if skipped_items:
+                    logger.info(
+                        "Wiki import incomplete skipped=%d degraded=true", len(skipped_items)
+                    )
                 return LocalResource(
                     path=root_dir,
                     feishu_plan=plan,
@@ -584,7 +694,7 @@ class FeishuAccessor(DataAccessor):
                     meta={
                         "feishu_doc_type": "wiki",
                         "feishu_content_kind": "file"
-                        if root.obj_type == "file" and root_dir.is_file()
+                        if root.obj_type in {"file", "slides"} and root_dir.is_file()
                         else "markdown",
                         "feishu_token": token,
                         "feishu_title": root.title,
@@ -600,6 +710,8 @@ class FeishuAccessor(DataAccessor):
             doc = await self._fetch_document(
                 source_str,
                 feishu_access_token=feishu_access_token,
+                expand_mentions=expand_mentions_enabled,
+                **({"resolved_wiki": resolved_wiki} if resolved_wiki else {}),
             )
 
             # lark-oapi media downloads are synchronous; run them off the event
@@ -621,7 +733,9 @@ class FeishuAccessor(DataAccessor):
             }
 
             if downloaded_images:
-                temp_dir = Path(tempfile.mkdtemp(prefix="ov_feishu_"))
+                temp_dir = Path(
+                    tempfile.mkdtemp(prefix="ov_feishu_", dir=get_parser_download_temp_dir())
+                )
                 markdown_path = temp_dir / "document.md"
                 markdown_path.write_text(markdown_content, encoding="utf-8")
                 for rel_path, image_bytes in downloaded_images.items():
@@ -637,6 +751,7 @@ class FeishuAccessor(DataAccessor):
                     suffix=".md",
                     prefix="ov_feishu_",
                     delete=False,
+                    dir=get_parser_download_temp_dir(),
                     encoding="utf-8",
                 )
                 temp_file.write(markdown_content)
@@ -652,11 +767,10 @@ class FeishuAccessor(DataAccessor):
             )
 
         except Exception as e:
-            logger.error(
-                "[FeishuAccessor] Failed to access %s: %s",
-                _redact_feishu_source_url(source_str),
-                e,
-                exc_info=True,
+            logger.debug(
+                "Feishu source access failed source=%s error_type=%s",
+                safe_uri_for_log(source_str),
+                type(e).__name__,
             )
             raise
 
@@ -667,17 +781,30 @@ class FeishuAccessor(DataAccessor):
         feishu_access_token: Optional[str] = None,
         feishu_config: Any = None,
         feishu_recursive: bool = False,
+        lark_file: Optional[Dict[str, str]] = None,
+        feishu_app_id: Optional[str] = None,
     ) -> FeishuSourcePreflight:
         """Resolve lightweight source identity and root permission before enqueueing."""
         source_str = str(source)
+        auth = (
+            normalize_lark_file(
+                {"lark_file": lark_file, "feishu_access_token": feishu_access_token}
+            )
+            or {}
+        )
         worker = self._new_operation(
             source_str,
             config=feishu_config,
+            tenant_access_token=auth.get("tenant_access_token"),
+            auth_options={
+                "feishu_app_id": feishu_app_id,
+                "feishu_access_token": auth.get("user_access_token"),
+            },
         )
         return await asyncio.to_thread(
             worker._preflight_source_sync,
             source_str,
-            feishu_access_token,
+            auth.get("user_access_token"),
             feishu_recursive,
         )
 
@@ -723,6 +850,7 @@ class FeishuAccessor(DataAccessor):
                 token=real_token,
                 source_name=source_name,
                 source_format="file",
+                resolved_wiki=(real_type, real_token, title),
             )
 
         if doc_type == "folder":
@@ -803,7 +931,7 @@ class FeishuAccessor(DataAccessor):
             )
             title = self._mindnote_title(nodes)
             return _title_as_filename(title)
-        if doc_type == "file":
+        if doc_type in {"file", "slides"}:
             return None
         raise ValueError(
             f"Unsupported Feishu document type: {doc_type}. "
@@ -832,6 +960,8 @@ class FeishuAccessor(DataAccessor):
         url: str,
         *,
         feishu_access_token: Optional[str] = None,
+        resolved_wiki: Optional[Tuple[str, str, str]] = None,
+        expand_mentions: bool = False,
     ) -> FeishuDocument:
         """
         Fetch a Feishu document and convert to Markdown.
@@ -848,7 +978,7 @@ class FeishuAccessor(DataAccessor):
 
         if doc_type == "wiki":
             # Resolve wiki node to actual document type
-            real_type, real_token, title = await asyncio.to_thread(
+            real_type, real_token, title = resolved_wiki or await asyncio.to_thread(
                 self._resolve_wiki_node,
                 token,
                 feishu_access_token,
@@ -875,6 +1005,8 @@ class FeishuAccessor(DataAccessor):
             }
         elif doc_type == "sheets":
             handler_kwargs = {"media_download_extras": media_download_extras}
+        elif doc_type == "docx":
+            handler_kwargs = {"expand_mentions": expand_mentions}
 
         # Feishu's SDK is synchronous; keep it off the event loop.
         markdown, doc_title = await asyncio.to_thread(
@@ -949,6 +1081,7 @@ class FeishuAccessor(DataAccessor):
         return FeishuImportPlan(
             root=root,
             use_understanding=bool(options.get("_feishu_use_understanding", False)),
+            expand_mentions=expand_mentions(options),
             max_nodes=self._positive_int_option(options.get("feishu_max_nodes"), default=5000),
             max_depth=self._positive_int_option(options.get("feishu_max_depth"), default=20),
             max_bytes=self._positive_int_option(
@@ -1059,13 +1192,18 @@ class FeishuAccessor(DataAccessor):
             )
         if plan.download_exhausted:
             raise ValueError("Feishu import download byte limit exceeded")
-        if doc_type == "file":
-            content, content_type, filename = await asyncio.to_thread(
-                self._download_drive_file,
-                token,
-                feishu_access_token=feishu_access_token,
-                filename_hint=title,
-            )
+        if doc_type in {"file", "slides"}:
+            try:
+                content, content_type, filename = await self._download_binary_source(
+                    doc_type,
+                    token,
+                    feishu_access_token=feishu_access_token,
+                    filename_hint=title,
+                    max_bytes=plan.max_bytes - plan.downloaded_bytes,
+                )
+            except _FeishuDownloadLimitError:
+                plan.download_exhausted = True
+                raise
             plan.account_download(len(content))
             path = self._unique_child_path(
                 target_dir,
@@ -1082,7 +1220,7 @@ class FeishuAccessor(DataAccessor):
         name = self._markdown_file_name(_safe_path_segment(title or token, fallback=token))
         path = self._unique_child_path(target_dir, name, plan.reserved)
         if plan.use_understanding and doc_type in {"docx", "sheets", "base"}:
-            plan.add(path, url, token, "url")
+            plan.add(path, url, token, "url", doc_type=doc_type)
             return path
         content_url = (
             self._import_doc_url(plan, doc_type, token)
@@ -1090,7 +1228,11 @@ class FeishuAccessor(DataAccessor):
             else url
         )
         content_url = urlparse(content_url)._replace(query=urlparse(url).query).geturl()
-        doc = await self._fetch_document(content_url, feishu_access_token=feishu_access_token)
+        doc = await self._fetch_document(
+            content_url,
+            feishu_access_token=feishu_access_token,
+            expand_mentions=plan.expand_mentions,
+        )
         markdown, images = await asyncio.to_thread(
             self._resolve_image_refs,
             doc.markdown_content,
@@ -1262,11 +1404,10 @@ class FeishuAccessor(DataAccessor):
         error: Exception,
     ) -> None:
         message = str(error).replace("\n", " ")
-        logger.warning(
-            "[FeishuAccessor] Skipping Wiki node %s under %s: %s",
-            node.wiki_node_token,
-            target_dir,
-            message,
+        logger.debug(
+            "Wiki node skipped target=%s error_type=%s",
+            safe_path_for_log(str(target_dir)),
+            type(error).__name__,
         )
         if skipped_items is None:
             return
@@ -1279,6 +1420,7 @@ class FeishuAccessor(DataAccessor):
                 "token": token,
                 "wiki_node_token": node.wiki_node_token,
                 "reason": message,
+                "error_code": str(getattr(error, "code", "")),
             }
         )
 
@@ -1307,12 +1449,10 @@ class FeishuAccessor(DataAccessor):
         error: Exception,
     ) -> None:
         message = str(error).replace("\n", " ")
-        logger.warning(
-            "[FeishuAccessor] Skipping Drive %s %s under %s: %s",
-            item_type,
-            token,
-            target_dir,
-            message,
+        logger.debug(
+            "Drive item skipped target=%s error_type=%s",
+            safe_path_for_log(str(target_dir)),
+            type(error).__name__,
         )
         if skipped_items is None:
             return
@@ -1323,6 +1463,7 @@ class FeishuAccessor(DataAccessor):
                 "type": item_type,
                 "token": token,
                 "reason": message,
+                "error_code": str(getattr(error, "code", "")),
             }
         )
 
@@ -1429,10 +1570,9 @@ class FeishuAccessor(DataAccessor):
                 feishu_access_token=feishu_access_token,
             )
         except Exception as exc:
-            logger.warning(
-                "[FeishuAccessor] Falling back to Drive folder token %s as name: %s",
-                folder_token,
-                exc,
+            logger.info(
+                "Drive folder name unavailable; using folder identifier error_type=%s degraded=true",
+                type(exc).__name__,
             )
             return folder_token
         return name or folder_token
@@ -1470,12 +1610,132 @@ class FeishuAccessor(DataAccessor):
         name = _getattr_safe(data, "name", None) or _getattr_safe(folder_meta, "name", None)
         return str(name) if name else None
 
+    async def _download_binary_source(
+        self,
+        doc_type: str,
+        token: str,
+        *,
+        feishu_access_token: Optional[str],
+        filename_hint: Optional[str],
+        max_bytes: int = _DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> Tuple[bytes, Optional[str], Optional[str]]:
+        if max_bytes <= 0:
+            raise _FeishuDownloadLimitError()
+        if doc_type == "slides":
+            try:
+                return await asyncio.wait_for(
+                    self._export_slides(
+                        token,
+                        feishu_access_token=feishu_access_token,
+                        filename_hint=filename_hint,
+                        max_bytes=max_bytes,
+                    ),
+                    timeout=120,
+                )
+            except asyncio.TimeoutError as exc:
+                raise OpenVikingError(
+                    "Feishu Slides export timed out", "DEADLINE_EXCEEDED"
+                ) from exc
+        return await asyncio.to_thread(
+            self._download_drive_file,
+            token,
+            feishu_access_token=feishu_access_token,
+            filename_hint=filename_hint,
+            max_bytes=max_bytes,
+        )
+
+    async def _export_slides(
+        self,
+        token: str,
+        *,
+        feishu_access_token: Optional[str],
+        filename_hint: Optional[str],
+        max_bytes: int = _DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> Tuple[bytes, Optional[str], Optional[str]]:
+        """Export native Slides as PPTX for both ordinary file backends."""
+        # The first client import loads the SDK, including the request types below.
+        client = await asyncio.to_thread(self._get_client, use_user_token=bool(feishu_access_token))
+
+        from lark_oapi.api.drive.v1 import (
+            CreateExportTaskRequest,
+            DownloadExportTaskRequest,
+            ExportTask,
+            GetExportTaskRequest,
+        )
+
+        async def call(method, request, operation):
+            response = await asyncio.to_thread(self._call_api, method, request, feishu_access_token)
+            if not response.success():
+                _raise_from_lark_response(response, operation=operation, resource=token)
+            return response
+
+        created = await call(
+            client.drive.v1.export_task.create,
+            CreateExportTaskRequest.builder()
+            .request_body(
+                ExportTask.builder().type("slides").token(token).file_extension("pptx").build()
+            )
+            .build(),
+            "create Slides export",
+        )
+        ticket = created.data.ticket
+        if not ticket:
+            raise OpenVikingError("Feishu Slides export returned no ticket", "INTERNAL")
+        while True:
+            response = await call(
+                client.drive.v1.export_task.get,
+                GetExportTaskRequest.builder().ticket(ticket).token(token).build(),
+                "poll Slides export",
+            )
+            result = response.data.result
+            status = result.job_status
+            if status == 0:
+                if not result.file_token:
+                    raise OpenVikingError("Feishu Slides export returned no file token", "INTERNAL")
+                downloaded = await self._download_export_file(
+                    client,
+                    DownloadExportTaskRequest.builder().file_token(result.file_token).build(),
+                    feishu_access_token,
+                    max_bytes=max_bytes,
+                )
+                if not downloaded.success():
+                    _raise_from_lark_response(
+                        downloaded, operation="download Slides export", resource=token
+                    )
+                content = downloaded.raw.content
+                # Validate the export container before assigning a PPTX suffix.
+                if self._guess_drive_file_ext(content, None) != ".pptx":
+                    raise InvalidArgumentError("Feishu Slides export did not return a PPTX file")
+                name = filename_hint or result.file_name or token
+                if not name.lower().endswith(".pptx"):
+                    name += ".pptx"
+                return (
+                    content,
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    name,
+                )
+            if status not in {1, 2}:
+                code = {
+                    107: "INVALID_ARGUMENT",
+                    108: "DEADLINE_EXCEEDED",
+                    109: "PERMISSION_DENIED",
+                    110: "PERMISSION_DENIED",
+                    111: "NOT_FOUND",
+                }.get(status, "INTERNAL")
+                raise OpenVikingError(
+                    f"Feishu Slides export failed (status {status})",
+                    code,
+                    details={"operation": "export Slides", "ticket": ticket, "job_status": status},
+                )
+            await asyncio.sleep(1)
+
     def _download_drive_file(
         self,
         file_token: str,
         *,
         feishu_access_token: Optional[str] = None,
         filename_hint: Optional[str] = None,
+        max_bytes: int = _DEFAULT_MAX_DOWNLOAD_BYTES,
     ) -> Tuple[bytes, Optional[str], Optional[str]]:
         """Download a Feishu Drive binary file by file token."""
         import lark_oapi as lark
@@ -1491,7 +1751,7 @@ class FeishuAccessor(DataAccessor):
             .token_types({token_type})
             .build()
         )
-        response = self._call_raw_api(client, raw_req, feishu_access_token)
+        response = self._call_raw_api(client, raw_req, feishu_access_token, max_bytes=max_bytes)
         if not response.success():
             _raise_from_lark_response(
                 response,
@@ -1530,9 +1790,15 @@ class FeishuAccessor(DataAccessor):
             content_type,
             filename_hint=filename_hint,
         )
-        temp_dir = Path(tempfile.mkdtemp(prefix="ov_feishu_file_"))
+        temp_dir = Path(
+            tempfile.mkdtemp(prefix="ov_feishu_file_", dir=get_parser_download_temp_dir())
+        )
         path = temp_dir / filename
-        path.write_bytes(content)
+        try:
+            path.write_bytes(content)
+        except BaseException:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            raise
         return path
 
     @staticmethod
@@ -1596,10 +1862,15 @@ class FeishuAccessor(DataAccessor):
         *,
         filename_hint: Optional[str] = None,
     ) -> str:
-        raw_name = filename_hint or file_token
-        if Path(raw_name).suffix:
+        from openviking.parse.parsers.upload_utils import is_text_file
+
+        raw_name = (filename_hint or file_token).strip()
+        suffix = Path(raw_name).suffix.lower()
+        if suffix and (is_text_file(raw_name) or mimetypes.guess_type("file" + suffix)[0]):
             return _safe_path_segment(raw_name, fallback=file_token)
         ext = cls._guess_drive_file_ext(content, content_type)
+        if suffix and ext == ".bin":
+            return _safe_path_segment(raw_name, fallback=file_token)
         return _safe_path_segment(f"{raw_name}{ext}", fallback=f"{file_token}{ext}")
 
     @staticmethod
@@ -1617,9 +1888,25 @@ class FeishuAccessor(DataAccessor):
             or content.startswith(b"PK\x05\x06")
             or content.startswith(b"PK\x07\x08")
         ):
+            # Office Open XML files are ZIP containers, including downloads
+            # whose Wiki title or Content-Disposition has no extension.
+            try:
+                with zipfile.ZipFile(BytesIO(content)) as archive:
+                    for marker, extension in (
+                        ("word/document.xml", ".docx"),
+                        ("xl/workbook.xml", ".xlsx"),
+                        ("ppt/presentation.xml", ".pptx"),
+                    ):
+                        if marker in archive.namelist():
+                            return extension
+            except zipfile.BadZipFile:
+                pass
             return ".zip"
         if content.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
-            return ".doc"
+            # Legacy Word, Excel and PowerPoint share the same container.
+            # A missing filename must not silently turn every OLE file into Word.
+            extension = get_preferred_extension(content_type) if content_type else None
+            return extension if extension in {".doc", ".xls", ".ppt"} else ".bin"
         if content_type:
             ext = get_preferred_extension(content_type)
             if ext:
@@ -1676,11 +1963,55 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
+        from lark_oapi.core import exception as lark_exceptions
+        from lark_oapi.core.model import RequestOption
+
         option = self._user_request_option(feishu_access_token)
-        if option is not None:
-            return method(request, option)
-        with self._require_session().tenant_token_cache_scope():
-            return method(request)
+        if option is None and self._require_session().tenant_access_token:
+            option = (
+                RequestOption.builder()
+                .tenant_access_token(self._require_session().tenant_access_token)
+                .build()
+            )
+        try:
+            if option is not None:
+                return call_feishu(
+                    lambda: method(request, option), request, **self._retry_options(option)
+                )
+            with self._require_session().tenant_token_cache_scope() as token:
+                option = RequestOption.builder().tenant_access_token(token).build()
+                return call_feishu(
+                    lambda: method(request, option), request, **self._retry_options()
+                )
+        except (
+            lark_exceptions.NoAuthorizationException,
+            lark_exceptions.ObtainAccessTokenException,
+        ) as exc:
+            _raise_from_lark_response(
+                exc, operation="obtain access token", default_code="UNAUTHENTICATED"
+            )
+        except Exception as exc:
+            assertion_exc = getattr(lark_exceptions, "ClientAssertionException", None)
+            if assertion_exc is not None and isinstance(exc, assertion_exc):
+                raise OpenVikingError(
+                    "Failed to authenticate Feishu application", code="UNAUTHENTICATED"
+                ) from None
+            raise
+
+    def _retry_options(self, option=None) -> dict[str, Any]:
+        if not feishu_execution_enabled():
+            return {}
+        session = self._require_session()
+        config = session.context.config
+        domain = config.domain.rstrip("/")
+        if user_token := getattr(option, "user_access_token", None):
+            key = ("user", domain, feishu_token_key(user_token))
+        elif session.tenant_access_token:
+            key = ("tenant", domain, feishu_token_key(session.tenant_access_token))
+        else:
+            creds = session.application_credentials()
+            key = ("app", creds.domain.rstrip("/"), creds.app_id)
+        return {"key": key, "max_concurrent": config.max_concurrent}
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -1716,23 +2047,133 @@ class FeishuAccessor(DataAccessor):
         msg = payload.get("msg") or payload.get("message") or "Feishu API request failed"
         return code, str(msg)
 
-    def _call_raw_api(self, client, request, feishu_access_token: Optional[str] = None):
-        """Execute a raw Lark request without JSON-decoding successful file bodies."""
-        from lark_oapi.core.http import Transport
-        from lark_oapi.core.model import BaseResponse, RequestOption
+    @staticmethod
+    def _stream_download(config, request, option, max_bytes: int):
+        """Bound binary downloads before buffering their entire response."""
+        import requests
+        from lark_oapi.core.http.transport import _build_header, _build_url
+        from lark_oapi.core.model import RawResponse
+
+        raw = RawResponse()
+        with requests.get(
+            _build_url(config.domain, request.uri, request.paths),
+            headers=_build_header(request, option),
+            params=request.queries,
+            timeout=config.timeout,
+            stream=True,
+        ) as response:
+            raw.status_code = response.status_code
+            raw.headers = dict(response.headers)
+            success = 200 <= response.status_code < 300
+            length = response.headers.get("Content-Length", "")
+            if success and length.isdigit() and int(length) > max_bytes:
+                raise _FeishuDownloadLimitError()
+            # Error bodies are bounded too, but retain their original HTTP error.
+            limit = max_bytes if success else 64 * 1024
+            with BytesIO() as body:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if body.tell() + len(chunk) > limit:
+                        if success:
+                            raise _FeishuDownloadLimitError()
+                        body.write(chunk[: limit - body.tell()])
+                        break
+                    body.write(chunk)
+                raw.content = body.getvalue()
+        return raw
+
+    def _raw_request_option(self, client, request, feishu_access_token):
+        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+        from lark_oapi.core.model import RequestOption
         from lark_oapi.core.token import verify
 
         option = self._user_request_option(feishu_access_token) or RequestOption()
-        if feishu_access_token:
-            verify(client._config, request, option)
-            raw_resp = Transport.execute(client._config, request, option)
-        else:
-            with self._require_session().tenant_token_cache_scope():
+        try:
+            if feishu_access_token:
                 verify(client._config, request, option)
+            elif self._require_session().tenant_access_token:
+                option.tenant_access_token = self._require_session().tenant_access_token
+                verify(client._config, request, option)
+            else:
+                with self._require_session().tenant_token_cache_scope() as token:
+                    option.tenant_access_token = token
+                    verify(client._config, request, option)
+        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+            _raise_from_lark_response(
+                exc,
+                operation="obtain access token",
+                default_code="UNAUTHENTICATED",
+            )
+        return option
+
+    async def _download_export_file(self, client, request, feishu_access_token, *, max_bytes: int):
+        """Keep the Slides download cancellable by the export deadline."""
+        import httpx
+        from lark_oapi.core.http.transport import _build_header, _build_url
+        from lark_oapi.core.model import RawResponse
+
+        option = await asyncio.to_thread(
+            self._raw_request_option, client, request, feishu_access_token
+        )
+
+        async def invoke():
+            raw = RawResponse()
+            async with httpx.AsyncClient(
+                timeout=client._config.timeout, follow_redirects=True
+            ) as http:
+                async with http.stream(
+                    "GET",
+                    _build_url(client._config.domain, request.uri, request.paths),
+                    headers=_build_header(request, option),
+                    params=request.queries,
+                ) as response:
+                    raw.status_code = response.status_code
+                    raw.headers = dict(response.headers)
+                    success = 200 <= response.status_code < 300
+                    length = response.headers.get("Content-Length", "")
+                    if success and length.isdigit() and int(length) > max_bytes:
+                        raise _FeishuDownloadLimitError()
+                    limit = max_bytes if success else 64 * 1024
+                    with BytesIO() as body:
+                        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                            if body.tell() + len(chunk) > limit:
+                                if success:
+                                    raise _FeishuDownloadLimitError()
+                                body.write(chunk[: limit - body.tell()])
+                                break
+                            body.write(chunk)
+                        raw.content = body.getvalue()
+            return self._raw_api_response(raw)
+
+        return await call_feishu_async(invoke, request, **self._retry_options(option))
+
+    def _call_raw_api(
+        self,
+        client,
+        request,
+        feishu_access_token: Optional[str] = None,
+        *,
+        max_bytes: Optional[int] = None,
+    ):
+        """Execute a raw Lark request without JSON-decoding successful file bodies."""
+        from lark_oapi.core.http import Transport
+
+        option = self._raw_request_option(client, request, feishu_access_token)
+
+        def invoke():
+            if max_bytes is not None:
+                raw_resp = self._stream_download(client._config, request, option, max_bytes)
+            else:
                 raw_resp = Transport.execute(client._config, request, option)
+            return self._raw_api_response(raw_resp)
+
+        return call_feishu(invoke, request, **self._retry_options(option))
+
+    @classmethod
+    def _raw_api_response(cls, raw_resp):
+        from lark_oapi.core.model import BaseResponse
 
         response = BaseResponse()
-        feishu_error = self._raw_feishu_error(raw_resp)
+        feishu_error = cls._raw_feishu_error(raw_resp)
         if feishu_error:
             response.code, response.msg = feishu_error
         elif 200 <= raw_resp.status_code < 300:
@@ -1903,9 +2344,7 @@ class FeishuAccessor(DataAccessor):
 
     @classmethod
     def _mindnote_element_payload(cls, element: Dict[str, Any], element_type: str) -> Any:
-        payload_key = {"user": "mention_user", "doc": "mention_doc"}.get(
-            element_type, element_type
-        )
+        payload_key = {"user": "mention_user", "doc": "mention_doc"}.get(element_type, element_type)
         return element.get(payload_key) if element.get(payload_key) is not None else element
 
     @staticmethod
@@ -2301,6 +2740,7 @@ class FeishuAccessor(DataAccessor):
         self,
         document_id: str,
         feishu_access_token: Optional[str] = None,
+        expand_mentions: bool = False,
     ) -> Tuple[str, str]:
         """
         Fetch all blocks and convert to Markdown.
@@ -2315,6 +2755,12 @@ class FeishuAccessor(DataAccessor):
         if not blocks:
             return "", "Untitled"
 
+        mention_labels = (
+            self._resolve_docx_mention_labels(blocks, feishu_access_token)
+            if expand_mentions
+            else {}
+        )
+
         # Build block lookup by block_id
         block_map = {b.block_id: b for b in blocks}
 
@@ -2323,16 +2769,35 @@ class FeishuAccessor(DataAccessor):
         for b in blocks:
             if b.page is not None:
                 if b.page.elements:
-                    doc_title = self._extract_text_from_elements(b.page.elements)
+                    doc_title = self._extract_text_from_elements(
+                        b.page.elements, mention_labels=mention_labels
+                    )
                 break
+
+        # Table cells render their own descendants; the flat API list contains them too.
+        table_descendants: set[str] = set()
+        pending = [
+            child_id
+            for block in blocks
+            if self._detect_block_attr(block) == "table"
+            for child_id in (block.children or [])
+        ]
+        while pending:
+            block_id = pending.pop()
+            if block_id in table_descendants:
+                continue
+            table_descendants.add(block_id)
+            child = block_map.get(block_id)
+            if child is not None:
+                pending.extend(child.children or [])
 
         # Convert blocks to markdown
         markdown_lines = []
         ordered_counter: Dict[str, int] = {}
 
         for block in blocks:
-            if block.page is not None:
-                continue  # Skip page container
+            if block.page is not None or block.block_id in table_descendants:
+                continue
 
             line = self._block_to_markdown(
                 block,
@@ -2340,6 +2805,7 @@ class FeishuAccessor(DataAccessor):
                 ordered_counter,
                 document_id=document_id,
                 feishu_access_token=feishu_access_token,
+                mention_labels=mention_labels,
             )
             if line is not None:
                 markdown_lines.append(line)
@@ -2399,6 +2865,7 @@ class FeishuAccessor(DataAccessor):
                 .document_id(document_id)
                 .page_size(500)
                 .document_revision_id(-1)
+                .user_id_type("open_id")
             )
             if page_token:
                 builder = builder.page_token(page_token)
@@ -2428,6 +2895,159 @@ class FeishuAccessor(DataAccessor):
 
     # ========== Block -> Markdown Conversion ==========
 
+    def _resolve_docx_mention_labels(
+        self, blocks, feishu_access_token: Optional[str] = None
+    ) -> Dict[str, str]:
+        user_ids: Dict[str, None] = {}
+        for block in blocks:
+            attr = self._detect_block_attr(block)
+            content = getattr(block, attr, None) if attr else None
+            for element in getattr(content, "elements", None) or []:
+                mention = getattr(element, "mention_user", None)
+                user_id = getattr(mention, "user_id", None)
+                if isinstance(user_id, str) and user_id.strip():
+                    user_ids.setdefault(user_id, None)
+        if not user_ids:
+            return {}
+
+        import lark_oapi as lark
+
+        from openviking.connector.auth import current_feishu_token, feishu_token_scope
+
+        # Optional enrichment must not set the document's sticky OAuth failure state.
+        lookup_provider = copy.copy(current_feishu_token.get())
+
+        labels: Dict[str, str] = {}
+        pending = list(user_ids)
+        cache_prefix = None
+        session = self._session
+        if session is not None and not feishu_access_token and not session.tenant_access_token:
+            try:
+                credentials = session.application_credentials()
+                cache_prefix = (credentials.domain, credentials.app_id, credentials.cache_identity)
+            except Exception:
+                cache_prefix = None
+        if cache_prefix is not None:
+            for user_id in list(pending):
+                label = _MENTION_LABEL_CACHE.get(cache_prefix + (user_id,))
+                if label is not None:
+                    labels[user_id] = label
+            if labels:
+                pending = [user_id for user_id in pending if user_id not in labels]
+        for offset in range(0, len(pending), _FEISHU_EMPLOYEE_BATCH_SIZE):
+            batch = pending[offset : offset + _FEISHU_EMPLOYEE_BATCH_SIZE]
+            http_status = error_code = None
+            try:
+                request = (
+                    lark.BaseRequest.builder()
+                    .http_method(lark.HttpMethod.POST)
+                    .uri("/open-apis/directory/v1/employees/mget")
+                    .token_types(
+                        {
+                            lark.AccessTokenType.USER
+                            if feishu_access_token
+                            else lark.AccessTokenType.TENANT
+                        }
+                    )
+                    .headers({"Content-Type": "application/json; charset=utf-8"})
+                    .body(
+                        {
+                            "employee_ids": batch,
+                            "required_fields": [
+                                "base_info.employee_id",
+                                "base_info.name",
+                                "base_info.enterprise_email",
+                                "base_info.email",
+                            ],
+                        }
+                    )
+                    .build()
+                )
+                request.add_query("employee_id_type", "open_id")
+                if feishu_access_token:
+                    request.add_query("user_auth_type", "user")
+                with feishu_token_scope(lookup_provider):
+                    response = self._call_api(
+                        self._get_client(use_user_token=bool(feishu_access_token)).request,
+                        request,
+                        feishu_access_token,
+                    )
+                http_status = response.raw.status_code
+                error_code = response.code
+                if not 200 <= http_status < 300 or not response.success():
+                    raise ValueError("Employee query failed")
+                payload = json.loads(response.raw.content)
+                if not isinstance(payload, dict) or payload.get("code") != 0:
+                    raise ValueError("Invalid employee response")
+                data = payload.get("data")
+                if not isinstance(data, dict) or not isinstance(data.get("employees"), list):
+                    raise ValueError("Invalid employee data")
+                abnormals = {
+                    item.get("id"): item
+                    for item in data.get("abnormals") or []
+                    if isinstance(item, dict) and isinstance(item.get("id"), str)
+                }
+                for employee in data["employees"]:
+                    base = employee.get("base_info") if isinstance(employee, dict) else None
+                    if not isinstance(base, dict):
+                        continue
+                    user_id = base.get("employee_id")
+                    if not isinstance(user_id, str) or user_id not in batch:
+                        continue
+                    abnormal = abnormals.get(user_id, {})
+                    if abnormal.get("row_error", 0):
+                        continue
+                    field_errors = abnormal.get("field_errors") or {}
+                    fields = {
+                        key: value
+                        for key, value in base.items()
+                        if not any(
+                            error
+                            and (
+                                field == f"base_info.{key}" or field.startswith(f"base_info.{key}.")
+                            )
+                            for field, error in field_errors.items()
+                        )
+                    }
+                    name_data = _getattr_safe(fields.get("name"), "name")
+                    name = next(
+                        (
+                            value.strip()
+                            for value in (
+                                _getattr_safe(_getattr_safe(name_data, "i18n_value"), "zh_cn"),
+                                _getattr_safe(name_data, "default_value"),
+                            )
+                            if isinstance(value, str) and value.strip()
+                        ),
+                        "",
+                    )
+                    email = next(
+                        (
+                            value.strip()
+                            for key in ("enterprise_email", "email")
+                            if isinstance(value := fields.get(key), str) and value.strip()
+                        ),
+                        "",
+                    )
+                    label = self._format_docx_mention(user_id, name, email)
+                    labels[user_id] = label
+                    if cache_prefix is not None and name and email:
+                        _MENTION_LABEL_CACHE.put(cache_prefix + (user_id,), label)
+            except Exception as exc:
+                logger.info(
+                    "Feishu employee lookup failed; preserving unresolved mention IDs",
+                    extra={
+                        "failure_type": type(exc).__name__,
+                        "http_status_code": http_status,
+                        "error_code": error_code,
+                        "resolved_count": len(labels),
+                        "unresolved_count": len(user_ids) - len(labels),
+                        "degraded": True,
+                    },
+                )
+                break
+        return labels
+
     def _detect_block_attr(self, block) -> Optional[str]:
         """Detect which content attribute is populated on a block object.
 
@@ -2454,6 +3074,7 @@ class FeishuAccessor(DataAccessor):
         ordered_counter: Dict[str, int],
         document_id: str = "",
         feishu_access_token: Optional[str] = None,
+        mention_labels: Optional[Dict[str, str]] = None,
     ) -> Optional[str]:
         """Convert a single SDK block object to markdown string.
 
@@ -2484,6 +3105,7 @@ class FeishuAccessor(DataAccessor):
                 block_map,
                 document_id=document_id,
                 feishu_access_token=feishu_access_token,
+                mention_labels=mention_labels,
             )
 
         # --- Text-bearing blocks: extract elements, apply formatting ---
@@ -2491,7 +3113,9 @@ class FeishuAccessor(DataAccessor):
         if not content_obj or not hasattr(content_obj, "elements") or not content_obj.elements:
             return None
 
-        text = self._extract_text_from_elements(content_obj.elements)
+        text = self._extract_text_from_elements(
+            content_obj.elements, mention_labels=mention_labels
+        )
         if not text:
             return None
 
@@ -2619,7 +3243,10 @@ class FeishuAccessor(DataAccessor):
         try:
             raw_resp = self._call_api(client.request, raw_req, feishu_access_token)
         except Exception as exc:
-            logger.warning("[FeishuAccessor] Error downloading image %s: %s", file_token, exc)
+            logger.info(
+                "Image download failed; omitting image error_type=%s degraded=true",
+                type(exc).__name__,
+            )
             return None
 
         if not raw_resp.success():
@@ -2628,19 +3255,22 @@ class FeishuAccessor(DataAccessor):
             detail = getattr(raw_resp, "msg", "") or f"HTTP {http_status}"
             if http_status == 403:
                 detail = f"{detail} (missing Feishu permission docs:document.media:download)"
-            logger.warning(
-                "[FeishuAccessor] Failed to download image %s: code=%s, http=%s, msg=%s",
-                file_token,
-                getattr(raw_resp, "code", None),
-                http_status,
-                detail,
+            logger.info(
+                "Image download rejected; omitting image",
+                extra=safe_log_fields(
+                    {
+                        "error_code": str(getattr(raw_resp, "code", "")),
+                        "http_status_code": http_status,
+                        "degraded": True,
+                    }
+                ),
             )
             return None
 
         raw = getattr(raw_resp, "raw", None)
         content = getattr(raw, "content", None)
         if not content:
-            logger.warning("[FeishuAccessor] Empty image response for %s", file_token)
+            logger.info("Empty image response; omitting image degraded=true")
             return None
         return content, self._response_content_type(raw)
 
@@ -2648,6 +3278,141 @@ class FeishuAccessor(DataAccessor):
     def _response_content_type(cls, raw) -> Optional[str]:
         """Best-effort extraction of the Content-Type header from a lark raw response."""
         return cls._response_header(raw, "content-type")
+
+    @staticmethod
+    def _whiteboard_node_markdown(nodes: List[Dict[str, Any]]) -> str:
+        """Keep visible text, connector captions and raw diagram source without a VLM."""
+        lines: List[str] = []
+        for node in nodes:
+            pending: List[Tuple[Any, int]] = [(node, 0)]
+            while pending:
+                value, depth = pending.pop()
+                if depth > 64:
+                    raise InvalidArgumentError("Feishu whiteboard node nesting limit exceeded")
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        if key == "syntax" and isinstance(child, dict):
+                            code = child.get("code")
+                            if isinstance(code, str) and code.strip():
+                                syntax_type = child.get("syntax_type")
+                                language = (
+                                    {1: "plantuml", 2: "mermaid"}.get(syntax_type, "")
+                                    if isinstance(syntax_type, int)
+                                    else ""
+                                )
+                                fence = "`" * max(
+                                    3, max((len(m) + 1 for m in re.findall(r"`+", code)), default=0)
+                                )
+                                lines.append(f"{fence}{language}\n{code}\n{fence}")
+                        elif key in {"text", "title"} and isinstance(child, str) and child.strip():
+                            text = html.escape(child.strip(), quote=False).replace("\n", "\n  ")
+                            lines.append(f"- {text}")
+                        elif isinstance(child, (dict, list)) and key != "style":
+                            pending.append((child, depth + 1))
+                elif isinstance(value, list):
+                    pending.extend((item, depth + 1) for item in reversed(value))
+        return "\n\n".join(lines)
+
+    def _read_whiteboard(
+        self, board_token: str, feishu_access_token: Optional[str]
+    ) -> _WhiteboardContent:
+        from lark_oapi.api.board.v1 import (
+            DownloadAsImageWhiteboardRequest,
+            ListWhiteboardNodeRequest,
+        )
+
+        state = self._whiteboards
+        if board_token in state.cache:
+            return state.cache[board_token]
+        if len(state.cache) >= _MAX_WHITEBOARDS:
+            raise InvalidArgumentError("Feishu whiteboard count limit exceeded")
+
+        client = self._get_client(use_user_token=bool(feishu_access_token))
+        request = ListWhiteboardNodeRequest.builder().whiteboard_id(board_token).build()
+        # Typed WhiteboardNode in lark-oapi 1.5.3 discards fields such as `syntax`.
+        # Read the bounded raw response so diagram source and new node types survive.
+        response = self._call_api(client.request, request, feishu_access_token)
+        if not response.success():
+            _raise_from_lark_response(
+                response, operation="read whiteboard nodes", required_scope=_WHITEBOARD_READ_SCOPE
+            )
+        raw = getattr(getattr(response, "raw", None), "content", None)
+        if not isinstance(raw, bytes):
+            raise OpenVikingError("Invalid Feishu whiteboard response", code="PROCESSING_ERROR")
+        if state.json_bytes + len(raw) > _MAX_WHITEBOARD_JSON_BYTES:
+            raise InvalidArgumentError("Feishu whiteboard JSON byte limit exceeded")
+        try:
+            payload = json.loads(raw)
+            data = payload.get("data") if isinstance(payload, dict) else None
+            nodes = data.get("nodes") if isinstance(data, dict) else None
+        except (ValueError, RecursionError) as exc:
+            raise OpenVikingError(
+                "Invalid Feishu whiteboard JSON response", code="PROCESSING_ERROR"
+            ) from exc
+        if not isinstance(nodes, list) or any(not isinstance(node, dict) for node in nodes):
+            raise OpenVikingError("Invalid Feishu whiteboard nodes", code="PROCESSING_ERROR")
+        if state.nodes + len(nodes) > _MAX_WHITEBOARD_NODES:
+            raise InvalidArgumentError("Feishu whiteboard node limit exceeded")
+        state.nodes += len(nodes)
+        state.json_bytes += len(raw)
+        content = _WhiteboardContent(self._whiteboard_node_markdown(nodes))
+
+        if self._get_config().download_images:
+            image_request = (
+                DownloadAsImageWhiteboardRequest.builder().whiteboard_id(board_token).build()
+            )
+            image_response = self._call_api(
+                client.board.v1.whiteboard.download_as_image, image_request, feishu_access_token
+            )
+            if not image_response.success():
+                _raise_from_lark_response(
+                    image_response,
+                    operation="download whiteboard preview",
+                    required_scope=_WHITEBOARD_READ_SCOPE,
+                )
+            raw_image = getattr(image_response, "raw", None)
+            image = getattr(raw_image, "content", None)
+            if not isinstance(image, bytes) or not image:
+                raise InvalidArgumentError("Feishu whiteboard preview is empty")
+            if len(image) > _MAX_WHITEBOARD_PREVIEW_BYTES:
+                raise InvalidArgumentError("Feishu whiteboard preview byte limit exceeded")
+            if state.media_bytes + len(image) > _MAX_WHITEBOARD_MEDIA_BYTES:
+                raise InvalidArgumentError("Feishu whiteboard media byte limit exceeded")
+            ext = self._guess_image_ext(image, self._response_content_type(raw_image))
+            # Match Markdown's image acceptance policy; otherwise downstream parsing
+            # could silently discard a preview after we reported a complete import.
+            if not is_valid_image(image, Path(f"whiteboard-preview{ext}")):
+                raise InvalidArgumentError("Feishu whiteboard preview is not an ingestible image")
+            content.preview = (image, ext)
+            state.media_bytes += len(image)
+
+        state.cache[board_token] = content
+        return content
+
+    def _whiteboard_block_to_markdown(
+        self,
+        block,
+        block_map: Dict,
+        *,
+        document_id: str = "",
+        feishu_access_token: Optional[str] = None,
+        **_,
+    ) -> str:
+        token = getattr(getattr(block, "board", None), "token", None)
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
+            raise InvalidArgumentError("Feishu whiteboard block has an invalid token")
+        content = self._read_whiteboard(token, feishu_access_token)
+        host = urlparse(self._source_url).hostname or "feishu.cn"
+        source = (
+            f"https://{host}/docx/{quote(document_id, safe='')}"
+            f"#{quote(block.block_id or '', safe='')}"
+        )
+        parts = [f"[Whiteboard]({source})"]
+        if content.markdown:
+            parts.append(content.markdown)
+        if content.preview is not None:
+            parts.append(f"![Whiteboard preview](feishu://whiteboard/{token})")
+        return "\n\n".join(parts)
 
     def _resolve_image_refs(
         self,
@@ -2661,12 +3426,24 @@ class FeishuAccessor(DataAccessor):
         if not getattr(config, "download_images", True):
             return markdown, {}
 
+        downloaded_images: Dict[str, bytes] = {}
+
+        def _replace_whiteboard(match: re.Match[str]) -> str:
+            token = match.group(2)
+            board = self._whiteboards.cache.get(token)
+            if board is None or board.preview is None:
+                return match.group(0)
+            image_bytes, ext = board.preview
+            rel_path = f"images/whiteboard_{self._image_filename(token, ext)}"
+            downloaded_images[rel_path] = image_bytes
+            return f"![{match.group(1)}]({rel_path})"
+
+        markdown = _FEISHU_WHITEBOARD_RE.sub(_replace_whiteboard, markdown)
         matches = list(_FEISHU_IMAGE_RE.finditer(markdown))
         if not matches:
-            return markdown, {}
+            return markdown, downloaded_images
 
         token_to_rel_path: Dict[str, str] = {}
-        downloaded_images: Dict[str, bytes] = {}
         for match in matches:
             file_token = match.group(2)
             if file_token in token_to_rel_path:
@@ -2713,14 +3490,21 @@ class FeishuAccessor(DataAccessor):
 
         return _FEISHU_IMAGE_RE.sub(_replace, markdown), downloaded_images
 
-    def _extract_block_text(self, block, attr_name: str) -> str:
-        """Extract text from a block's named attribute (e.g. block.text, block.heading2)."""
-        content_obj = getattr(block, attr_name, None)
-        if content_obj and hasattr(content_obj, "elements") and content_obj.elements:
-            return self._extract_text_from_elements(content_obj.elements)
-        return ""
+    @staticmethod
+    def _format_docx_mention(user_id: str, name: str = "", email: str = "") -> str:
+        name, email = name.strip(), email.strip()
+        if not name and not email:
+            return f"@{user_id}"
+        def escape(value: str) -> str:
+            value = html.escape(re.sub(r"[\r\n]+", " ", value), quote=False)
+            return re.sub(r"([\\`*[\]~])", r"\\\1", value)
 
-    def _extract_text_from_elements(self, elements) -> str:
+        display_name = re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", escape(name)) if name else user_id
+        return f"@{display_name}（{escape(email) if email else user_id}）"
+
+    def _extract_text_from_elements(
+        self, elements, *, mention_labels: Optional[Dict[str, str]] = None
+    ) -> str:
         """Convert Feishu TextElement SDK objects to formatted text."""
         if not elements:
             return ""
@@ -2739,7 +3523,7 @@ class FeishuAccessor(DataAccessor):
             mention_user = element.mention_user
             if mention_user:
                 user_id = _getattr_safe(mention_user, "user_id", "user")
-                parts.append(f"@{user_id}")
+                parts.append((mention_labels or {}).get(user_id, f"@{user_id}"))
                 continue
 
             # MentionDoc
@@ -2780,7 +3564,16 @@ class FeishuAccessor(DataAccessor):
             text = f"~~{text}~~"
         return text
 
-    def _table_block_to_markdown(self, block, block_map: Dict, **_) -> Optional[str]:
+    def _table_block_to_markdown(
+        self,
+        block,
+        block_map: Dict,
+        *,
+        document_id: str = "",
+        feishu_access_token: Optional[str] = None,
+        mention_labels: Optional[Dict[str, str]] = None,
+        **_,
+    ) -> Optional[str]:
         """Convert table block to markdown table."""
         table = block.table
         children = block.children
@@ -2803,7 +3596,13 @@ class FeishuAccessor(DataAccessor):
                 if cell_idx < len(children):
                     cell_block_id = children[cell_idx]
                     cell_block = block_map.get(cell_block_id)
-                    cell_text = self._extract_cell_text(cell_block, block_map)
+                    cell_text = self._render_table_cell(
+                        cell_block,
+                        block_map,
+                        document_id=document_id,
+                        feishu_access_token=feishu_access_token,
+                        mention_labels=mention_labels,
+                    )
                     row.append(cell_text)
                 else:
                     row.append("")
@@ -2811,22 +3610,49 @@ class FeishuAccessor(DataAccessor):
 
         return format_table_to_markdown(rows, has_header=True) if rows else None
 
-    def _extract_cell_text(self, cell_block, block_map: Dict) -> str:
-        """Extract text from a table cell block by reading its children."""
+    def _render_table_cell(
+        self,
+        cell_block,
+        block_map: Dict,
+        *,
+        document_id: str = "",
+        feishu_access_token: Optional[str] = None,
+        mention_labels: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """Render cell blocks before the shared table formatter folds line breaks."""
         if not cell_block or not cell_block.children:
             return ""
-        texts = []
-        for child_id in cell_block.children:
+        parts = []
+        ordered_counter: Dict[str, int] = {}
+        pending = [(child_id, 0) for child_id in reversed(cell_block.children)]
+        seen = {cell_block.block_id}
+        while pending:
+            child_id, depth = pending.pop()
+            if child_id in seen:
+                continue
+            seen.add(child_id)
             child = block_map.get(child_id)
             if not child:
                 continue
-            # Use attribute-driven detection to find text in any block type
+            content = self._block_to_markdown(
+                child,
+                block_map,
+                ordered_counter,
+                document_id=document_id,
+                feishu_access_token=feishu_access_token,
+                mention_labels=mention_labels,
+            )
+            if content is not None:
+                indent = "&nbsp;" * (4 * depth)
+                parts.append(indent + content.replace("\n", "\n" + indent))
+            # Nested tables already own their descendants through their cell renderer.
             attr = self._detect_block_attr(child)
-            if attr:
-                text = self._extract_block_text(child, attr)
-                if text:
-                    texts.append(text)
-        return " ".join(texts)
+            if attr != "table":
+                child_depth = depth + (attr in {"ordered", "bullet"})
+                pending.extend(
+                    (child_id, child_depth) for child_id in reversed(child.children or [])
+                )
+        return "\n".join(parts)
 
     def _embedded_sheet_to_markdown(
         self,
@@ -2856,11 +3682,11 @@ class FeishuAccessor(DataAccessor):
         )
         response = self._call_api(client.request, request, feishu_access_token)
         if not response.success():
-            logger.warning(
-                "[FeishuAccessor] Failed to inspect embedded sheet %s: code=%s msg=%s",
-                block.block_id,
-                getattr(response, "code", None),
-                getattr(response, "msg", None),
+            logger.info(
+                "Embedded sheet inspection failed; omitting sheet",
+                extra=safe_log_fields(
+                    {"error_code": str(getattr(response, "code", "")), "degraded": True}
+                ),
             )
             return None
 
@@ -2880,10 +3706,9 @@ class FeishuAccessor(DataAccessor):
                 feishu_access_token=feishu_access_token,
             )
         except Exception as exc:
-            logger.warning(
-                "[FeishuAccessor] Failed to read embedded sheet %s: %s",
-                sheet_token,
-                exc,
+            logger.info(
+                "Embedded sheet read failed; omitting sheet error_type=%s degraded=true",
+                type(exc).__name__,
             )
             return None
 

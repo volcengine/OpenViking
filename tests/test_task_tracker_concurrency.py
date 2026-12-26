@@ -11,37 +11,32 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_work_index_groups_and_cancels_active_tasks_by_owner():
-    from openviking.service.task_work_index import TaskWorkIndex
+    from openviking.service.task.work_index import TaskWorkIndex
 
     index = TaskWorkIndex()
     first = asyncio.create_task(asyncio.Event().wait())
     second = asyncio.create_task(asyncio.Event().wait())
-    index.register_active(
-        "shared-id", first, account_id="account-a", user_id="user"
-    )
-    index.register_active(
-        "shared-id", second, account_id="account-b", user_id="user"
-    )
+    index.register_active("shared-id", first, account_id="account-a", user_id="user")
+    index.register_active("shared-id", second, account_id="account-b", user_id="user")
 
-    assert index.active_tasks_by_owner() == {
-        ("account-a", "user"): {"shared-id"},
-        ("account-b", "user"): {"shared-id"},
-    }
-
-    index.cancel_active(
-        "shared-id", account_id="account-a", user_id="user"
-    )
-    await asyncio.gather(first, return_exceptions=True)
-    assert first.cancelled()
-    assert not second.done()
-
-    second.cancel()
-    await asyncio.gather(second, return_exceptions=True)
+    try:
+        assert index.active_tasks_by_owner() == {
+            ("account-a", "user"): {"shared-id"},
+            ("account-b", "user"): {"shared-id"},
+        }
+        index.cancel_active("shared-id", account_id="account-a", user_id="user")
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(first, timeout=2)
+        assert not second.done()
+    finally:
+        first.cancel()
+        second.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
 
 
 @pytest.mark.asyncio
 async def test_owner_loop_dispatcher_runs_foreign_loop_work_on_owner_loop():
-    from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher
+    from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher
 
     dispatcher = OwnerLoopDispatcher()
     dispatcher.bind_current_loop()
@@ -61,7 +56,7 @@ async def test_owner_loop_dispatcher_runs_foreign_loop_work_on_owner_loop():
 
 @pytest.mark.asyncio
 async def test_owner_loop_dispatcher_propagates_foreign_cancellation():
-    from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher
+    from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher
 
     dispatcher = OwnerLoopDispatcher()
     dispatcher.bind_current_loop()
@@ -82,7 +77,7 @@ async def test_owner_loop_dispatcher_propagates_foreign_cancellation():
         async def invoke() -> None:
             task = asyncio.create_task(dispatcher.run(work))
             foreign_ready.set()
-            await asyncio.to_thread(cancel_foreign.wait)
+            assert await asyncio.to_thread(cancel_foreign.wait, 2)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
@@ -90,15 +85,19 @@ async def test_owner_loop_dispatcher_propagates_foreign_cancellation():
         asyncio.run(invoke())
 
     foreign_call = asyncio.create_task(asyncio.to_thread(run_from_foreign_loop))
-    await work_started.wait()
-    await asyncio.to_thread(foreign_ready.wait)
-    cancel_foreign.set()
-    await foreign_call
-    await asyncio.wait_for(work_cancelled.wait(), timeout=1)
+    try:
+        await asyncio.wait_for(work_started.wait(), timeout=2)
+        assert await asyncio.to_thread(foreign_ready.wait, 2)
+        cancel_foreign.set()
+        await asyncio.wait_for(foreign_call, timeout=2)
+        await asyncio.wait_for(work_cancelled.wait(), timeout=2)
+    finally:
+        cancel_foreign.set()
+        await asyncio.gather(foreign_call, return_exceptions=True)
 
 
 def test_owner_loop_dispatcher_rejects_closed_or_stopped_owner_loop():
-    from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher
+    from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher
 
     closed_dispatcher = OwnerLoopDispatcher()
 
@@ -128,11 +127,11 @@ def test_owner_loop_dispatcher_rejects_closed_or_stopped_owner_loop():
 
 
 def test_owner_loop_dispatcher_concurrent_first_calls_share_winning_loop():
-    from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher
+    from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher
 
     dispatcher = OwnerLoopDispatcher()
-    calls_started = threading.Barrier(2)
-    work_started = threading.Barrier(2)
+    calls_started = threading.Barrier(2, timeout=2)
+    work_started = threading.Barrier(2, timeout=2)
     results: list[int] = []
     errors: list[BaseException] = []
 
@@ -151,7 +150,8 @@ def test_owner_loop_dispatcher_concurrent_first_calls_share_winning_loop():
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=2)
+        thread.join(timeout=5)
+        assert not thread.is_alive()
 
     assert not errors
     assert len(results) == 2
@@ -159,46 +159,9 @@ def test_owner_loop_dispatcher_concurrent_first_calls_share_winning_loop():
 
 
 @pytest.mark.asyncio
-async def test_store_io_limiter_bounds_concurrency():
-    from openviking.service.task_tracker_concurrency import StoreIOLimiter
-
-    limiter = StoreIOLimiter(max_concurrent=3)
-    release = asyncio.Event()
-    entered = 0
-    max_entered = 0
-    limit_reached = asyncio.Event()
-
-    async def operation() -> None:
-        nonlocal entered, max_entered
-        entered += 1
-        max_entered = max(max_entered, entered)
-        if entered == 3:
-            limit_reached.set()
-        await release.wait()
-        entered -= 1
-
-    tasks = [asyncio.create_task(limiter.run("test", operation)) for _ in range(20)]
-    await asyncio.wait_for(limit_reached.wait(), timeout=1)
-    await asyncio.sleep(0)
-
-    assert max_entered == 3
-    release.set()
-    await asyncio.gather(*tasks)
-    assert limiter.inflight == 0
-    assert limiter.max_observed_inflight == 3
-
-
-def test_store_io_limiter_rejects_non_positive_limit():
-    from openviking.service.task_tracker_concurrency import StoreIOLimiter
-
-    with pytest.raises(ValueError, match="max_concurrent must be positive"):
-        StoreIOLimiter(max_concurrent=0)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_run_to_completion_releases_request_and_preserves_cancellation(cancel):
-    from openviking.service.task_tracker_concurrency import run_to_completion
+    from openviking.service.task.tracker_concurrency import run_to_completion
 
     started = asyncio.Event()
     release = asyncio.Event()
@@ -225,26 +188,27 @@ async def test_run_to_completion_releases_request_and_preserves_cancellation(can
 
     gc_was_enabled = gc.isenabled()
     gc.disable()
+    operation = asyncio.create_task(request())
     try:
-        operation = asyncio.create_task(request())
-        await started.wait()
+        await asyncio.wait_for(started.wait(), timeout=2)
         if cancel:
             operation.cancel()
         await asyncio.sleep(0)
         assert not operation.done()
         release.set()
-        payload_ref = await operation
+        payload_ref = await asyncio.wait_for(operation, timeout=2)
         await asyncio.sleep(0)
         assert payload_ref() is None
     finally:
         release.set()
+        await asyncio.gather(operation, return_exceptions=True)
         if gc_was_enabled:
             gc.enable()
 
 
 @pytest.mark.asyncio
 async def test_keyed_lock_serializes_same_key_and_allows_different_keys():
-    from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool
+    from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool
 
     pool = KeyedAsyncLockPool[str]()
     same_key_entered = threading.Event()
@@ -272,7 +236,7 @@ async def test_keyed_lock_serializes_same_key_and_allows_different_keys():
 
 @pytest.mark.asyncio
 async def test_keyed_lock_registry_is_cleaned_after_waiter_cancellation():
-    from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool
+    from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool
 
     pool = KeyedAsyncLockPool[str]()
     blocker_entered = asyncio.Event()
@@ -288,52 +252,79 @@ async def test_keyed_lock_registry_is_cleaned_after_waiter_cancellation():
             pass
 
     blocker_task = asyncio.create_task(blocker())
-    await blocker_entered.wait()
-    waiter_task = asyncio.create_task(waiter())
-    await asyncio.sleep(0)
-
-    waiter_task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await waiter_task
-
-    release_blocker.set()
-    await blocker_task
+    try:
+        await asyncio.wait_for(blocker_entered.wait(), timeout=2)
+        waiter_task = asyncio.create_task(waiter())
+        await asyncio.sleep(0)
+        waiter_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter_task, timeout=2)
+    finally:
+        release_blocker.set()
+        await asyncio.wait_for(blocker_task, timeout=2)
     assert pool.entry_count == 0
 
 
 @pytest.mark.asyncio
-async def test_file_store_concurrent_fixed_id_create_is_idempotent():
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
+@pytest.mark.parametrize("failure", ["none", "identity-query", "cancel"])
+async def test_file_store_concurrent_fixed_id_create_is_idempotent(failure):
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskStatus, TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    first, second = await asyncio.gather(
-        tracker.create(
-            "add_resource",
-            task_id="fixed",
-            account_id="acme",
-            user_id="alice",
-        ),
-        tracker.create(
-            "add_resource",
-            task_id="fixed",
-            account_id="acme",
-            user_id="alice",
-        ),
-    )
+    store = FileTaskWorkStore(_FakeAgfs())
+    writer, replay = TaskTracker(store), TaskTracker(store)
+    entered, release = asyncio.Event(), asyncio.Event()
+    create = store.create
 
-    assert first.task_id == second.task_id == "fixed"
-    assert len(await tracker.list_tasks(account_id="acme", user_id="alice")) == 1
+    async def delayed_create(task, **kwargs):
+        if task.meta.get("delayed"):
+            entered.set()
+            await release.wait()
+        return await create(task, **kwargs)
+
+    store.create = delayed_create
+    checks = 0
+
+    async def guard(account_id, user_id):
+        nonlocal checks
+        checks += 1
+        if checks > 1 and failure == "identity-query":
+            raise ConnectionError("Identity storage unavailable")
+        return False
+
+    replay.set_deletion_guard(guard)
+    owner = {"account_id": "acme", "user_id": "alice"}
+    duplicate = asyncio.create_task(
+        replay.create("add_resource", task_id="fixed", meta={"delayed": True}, **owner)
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        first = await writer.create("add_resource", task_id="fixed", **owner)
+        await writer.start(first.task_id, **owner)
+        await writer.register_work(first.task_id, "work", "Semantic", **owner)
+        if failure == "cancel":
+            duplicate.cancel()
+    finally:
+        release.set()
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await duplicate
+    else:
+        second = await duplicate
+        assert first.task_id == second.task_id == "fixed"
+    assert (await writer.get("fixed", **owner)).status is TaskStatus.RUNNING
+    assert await writer.has_work("fixed", **owner)
+    assert len(await writer.list_tasks(**owner)) == 1
 
 
 @pytest.mark.asyncio
 async def test_file_store_create_if_no_running_is_unique_per_business_key():
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     results = await asyncio.gather(
         *[
             tracker.create_if_no_running(
@@ -346,4 +337,9 @@ async def test_file_store_create_if_no_running_is_unique_per_business_key():
         ]
     )
 
-    assert sum(task is not None for task in results) == 1
+    accepted = [task for task in results if task is not None]
+    assert len(accepted) == 1
+    persisted = await tracker.list_tasks(account_id="acme", user_id="alice")
+    assert [(task.task_id, task.resource_id) for task in persisted] == [
+        (accepted[0].task_id, "viking://resources/shared")
+    ]

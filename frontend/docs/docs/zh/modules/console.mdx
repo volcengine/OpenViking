@@ -1,0 +1,584 @@
+# Console 交互面板
+
+在一块面板里提供对话和命令两种模式：对话模式接通原生 VikingBot 对话；命令模式把 `ov` 命令发送到 OpenViking 原生 API 并展示结果。
+
+## 快速接入
+
+输入消息并发送，查看本地回显。自定义服务只需 `createSession` 和 `stream`。应用自行收发时传 `conversation` 并省略 `chatOptions.service`。
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+### 用类型选择接入方式
+
+| 目标           | 写法                                             | 由谁管理                                     |
+| -------------- | ------------------------------------------------ | -------------------------------------------- |
+| 原生对话和命令 | `<Console />`                                    | 继承已有 Provider，由 Console 维护草稿和会话 |
+| 只使用终端     | `<Console modes={['command']} />`                | 不启动对话请求                               |
+| 接入对话服务   | `<Console chatOptions={{ service }} />`          | 服务只需创建会话和流式回复                   |
+| 展示已有会话   | `<Console conversation={{ messages }} />`        | 消息归应用管理，传空数组也会退出托管         |
+| 与路由同步     | `<Console mode={mode} onModeChange={setMode} />` | 由应用回写，单纯设置初值请使用 `defaultMode` |
+
+传入 `conversation.messages` 或 `conversation.onSend` 时，`chatOptions` 只允许配置激活与请求作用域。不要在同一实例再提供托管服务、自动记忆、引用选择或交互卡片。应用控制的对话从 `conversation` 获取对应内容。
+
+### 何时使用
+
+- 需要一块让用户既能和 VikingBot 对话，又能用 `ov` 命令浏览、检索和写入知识库的面板。
+- 需要在浏览器里执行 OpenViking 原生 API 命令，并在切换模式时保留命令记录和输入草稿。
+- 只需要对话视图或命令输入区时，使用 [VikingBot](../components/viking-bot) 或 [CommandConsole](../components/command-console)；需要完全自定义命令目录时也使用后者。可通过 `commandOptions.hostCommands` 补充内置命令。
+
+### 连接原生服务
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { Console } from '@openviking/react/modules/console';
+import '@openviking/react/modules/console/style.css';
+
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
+
+### 样式与接入说明
+
+样式入口已包含 CommandConsole 和 VikingBot 的样式。Provider 与请求配置的规则见[区块概览](./)。
+
+## 更多用法
+
+### 对话与命令模式
+
+面板默认进入对话模式；切换到「终端」，输入 `ov ls viking://resources/demo` 或 `ov read viking://resources/demo/notes.md`，点击结果里的资源链接，面板下方会显示 `onOpenUri` 收到的 URI。
+
+```tsx file="../../_demos/console-basic.tsx" preview
+
+```
+
+发送一条消息，观察本地回复。切换会话时清空示例草稿和引用，不访问真实服务。
+
+### 内置对话
+
+请求、会话和流式状态默认由 Console 内部管理；可通过 `chatOptions.service` 适配自定义后端（同时实现对话与会话契约）。切换模式保留当前对话，新建或切换会话会取消旧连接。若改为由应用自行收发，传 `conversation.messages` 或 `conversation.onSend` 并省略 `chatOptions.service`。
+
+可通过 `conversation.quickInputs` 自定义快捷输入入口（传 `[]` 隐藏），通过 `chatOptions.onQuickInputUsed` 监听点击，或用 `conversation.onQuickInputSelect` 替换默认填入行为。
+
+```tsx file="../../_demos/console-chat.tsx" preview
+
+```
+
+示例使用模拟服务，可切换完整原生能力与基础托管模式。原生适配器提供 `interrupt` 和 `steer`，支持停止及生成中追问；基础模式省略这两个方法，生成中禁用发送且不显示停止。回答后的下一轮提问两者均支持。
+
+点击底部的 `@`，或在输入框中键入 `@`，可浏览、搜索并引用文件和目录（内置选择器按需调用 `/api/v1/fs/ls` 和 `/api/v1/search/glob`）。通过 `chatOptions.referenceSelection` 传入 `{ value, onChange }` 可与外部目录树共享引用状态，可选 `replaceRef` 用于在会话空闲时替换引用。需要完全自管候选项时使用 `conversation.references`；自定义对话服务可通过发送参数的 `references` 读取已选引用。
+
+### 启用 VikingBot
+
+库决定 VikingBot 是否可用且由宿主启动运行时，可以传入 `chatOptions.activation`。示例模拟了允许启用、库未开启 Bot 和首次启用失败三种情况。
+
+```tsx file="../../_demos/console-activation.tsx" preview
+
+```
+
+Console 依次通过 `isEligible` 检查资格、`getStatus` 查询运行状态，用户点击启用后调用 `start` 并复查状态。`isEligible` 返回 `false` 时隐藏对话模式标签页；加载与状态变化不改变用户当前选择的模式。
+
+- 三个回调均接收 `AbortSignal` 且失败时应抛出错误；库或身份不变时请保持 `activation` 引用稳定，切换时更新 `scopeKey`。若请求因 `signal` 取消而停留在取消态，换用未取消的新 `signal` 即可重新检查。
+- `slots.activationActions` 可追加协议勾选等前置确认控件，并配合 `chatOptions.activation.startDisabled` / `chatOptions.activation.onBeforeStart` 控制启用按钮。`chatOptions.onSessionStateChange` 上报当前会话 ID、就绪与忙碌状态。
+
+### 待确认交互
+
+当 `request_user_input` 工具返回合法问题且当前轮正常结束后，Console 会自动展示交互式确认卡片，并在末步提交 `request_user_input_response` JSON（包含 `schema_version: '1.0'`、`tool_call_id` 与有序 `answers`）继续对话。
+
+发送「完整配置」体验配置确认卡，或发送「日报」体验多步表单；勾选「启用宿主自定义表单」可体验异步校验与自定义选择器。
+
+```tsx file="../../_demos/console-hitl.tsx" preview
+
+```
+
+- 传入 `chatOptions.hitl={false}` 可关闭自动交互；显式传入 `conversation.interaction` 时完全由宿主控制问题与回调。历史加载只恢复消息与答案摘要，不重新弹出旧卡片。
+- 通过 `chatOptions.hitl.cards[card_type]` 或 `configureCard(card)` 为内置卡片添加校验、自定义选择器或注册新卡片类型（字段定义见 [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields)）；通过 `chatOptions.hitl.slots.sourceTag` 可自定义已选源目录标签。
+
+### 提交会话
+
+点击最新一条完整回复下方的「提交会话」，可为当前对话发起记忆提取。Console 会显示提交状态，并在服务端返回任务 ID 时跟踪后台任务。如果任务返回记忆变更文件，且宿主提供了 `Console.onOpenUri`，可从完成通知中打开结果。
+
+自定义对话服务实现 `commitSession` 即可开启该操作（省略时隐藏）；原生对话或已配置的 Provider 会默认使用原生会话接口。
+
+打开会话历史时，Console 会从服务端恢复当前提交状态。自定义服务负责提交时，可实现 `getSessionCommitTask(id, signal)`，在最近的提交任务覆盖已加载消息时返回该任务。
+
+设为 `chatOptions.autoMemoryCommit` 并提供 `recoveryKey`，可在会话切换、新建、切到终端、离开页面或会话空闲一小时后自动提交。该键用于恢复离开页面时未确认的提交，请按环境和身份隔离，避免包含访问凭据。
+
+### 后台任务
+
+终端提交 `ov add-resource https://example.com/demo`，再切换对话模式发送任意文字，两条记录会跟踪同一个模拟任务。点击「模拟完成」或「模拟失败」后查看状态更新。
+
+```tsx file="../../_demos/console-tasks.tsx" preview
+
+```
+
+### 功能选择
+
+`modes={['command']}` 只启用 TUI，`modes={['conversation']}` 只启用 VikingBot。省略时两者都启用；单功能时隐藏模式切换，关闭的模式不渲染，也不发起请求。当前 `mode` 或 `defaultMode` 不在启用列表时，显示列表第一项，不触发 `onModeChange`。切换模式保留对话；从 `modes` 中移除对话会中止连接，重新启用时重新加载会话。
+
+```tsx file="../../_demos/console-modes.tsx" preview
+
+```
+
+### 独立激活面板
+
+只需启用服务时，用 `ConsoleActivationPanel`。宿主检查资格、查询状态并执行启用。未传 `activation` 时视为已就绪。示例仅在本地模拟状态。
+
+```tsx file="../../_demos/activation-local.tsx" preview
+
+```
+
+### 普通通知
+
+仅展示通知时，`StackedNotification` 接收 `notices` 和 `onRemove`，语言与折叠文案可沿用默认值。已有 `TaskNoticeCenter` 时使用 `extraNotices` 和 `onRemoveExtraNotice`，省略移除回调时由宿主控制显示时长和移除。操作区传 `btn`。
+
+```tsx file="../../_demos/notice-local.tsx" preview
+
+```
+
+### 独立激活与任务通知
+
+仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。介绍媒体、禁用启动和启动前校验统一通过 `activation`（`media` / `startDisabled` / `onBeforeStart`）传入，自定义操作区通过 `slots.actions` 传入。`activationDisabled` 跳过激活检查，`onReady` 通知可用，`onError` 提供失败阶段。`TaskNoticeCenter` 统一以堆叠卡片展示任务与外部通知，页面级任务句柄通过 `TaskNoticeHandleContext` 获取；全局宿主只挂载一个通知中心。
+
+:::details 渲染失败
+
+### 渲染失败
+
+宿主传入的内容渲染出错时，区块显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
+
+```tsx file="../../_demos/console-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### Console
+
+| 参数             | 说明                                                                                                                                                                     | 类型                           | 默认值                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------- |
+| modes            | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                                                                                 | `readonly ConsoleMode[]`       | `['conversation', 'command']` |
+| mode             | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                                                                                  | `ConsoleMode`                  | -                             |
+| defaultMode      | 非受控初始模式。不能与 mode 同传                                                                                                                                         | `ConsoleMode`                  | `conversation`                |
+| onModeChange     | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                                                                                          | `(mode: ConsoleMode) => void`  | -                             |
+| conversation     | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽（含 `conversation.slots.composerActions` 扩展输入框操作区），消息、发送、流式状态、会话标识和取消由服务管理。 | `ConsoleProps['conversation']` | -                             |
+| chatOptions      | 对话配置；自定义 service 同时实现对话和会话契约                                                                                                                          | `ConsoleChatOptions`           | 原生服务                      |
+| commandOptions   | [命令历史、自定义命令、文件导入与管理员命令配置](#consolecommandoptions)                                                                                                 | `ConsoleCommandOptions`        | 管理员命令默认关闭            |
+| tasks            | 后台任务查询适配、宿主追踪任务与通知文案定制（`{ service?, tracked?, notices? }`）                                                                                       | `ConsoleTaskOptions`           | 原生任务查询接口              |
+| scopeKey         | 终端与默认对话的身份键。单独的对话键优先。                                                                                                                               | `string`                       | -                             |
+| onOpenUri        | 对话、命令、会话和任务通知共用的资源导航                                                                                                                                 | `(uri: string) => void`        | -                             |
+| slots            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                 | -                             |
+| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                                                             | HTML 属性                      | -                             |
+
+### 作用域与任务归属
+
+- `scopeKey` 隔离实例身份。`commandOptions.historyKey` 单独启用本地命令历史，只用稳定且不含凭据的值。`chatOptions.scopeKey` 可单独重建对话，保留终端记录。
+- 请求与身份配置统一继承最近的 `OpenVikingProvider`；需要为 Console 局部切换库或身份时直接嵌套一层 `OpenVikingProvider`，规则见[区块概览](./)。切换对话作用域时重新建立对话列表。
+- 局部轮询使用 `tasks.tracked`。只由命令触发的任务不重复弹通知。同一任务也有工具来源时按正常规则展示。用 `tasks.notices.delegate` 把指定任务交给应用展示。
+- 在包含多个区块的页面统一挂载 `TaskNoticeCenter`。自管上传进度时，在它的子组件中通过 `useContext(TaskNoticeHandleContext)` 登记、更新和移除。不要混用主动推送和服务轮询。
+- 全局语言与文案覆盖见[国际化](../guide/i18n)。
+
+### ConsoleChatOptions
+
+| 参数                 | 说明                                                                    | 类型                                                            | 默认值           |
+| -------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------- |
+| onSessionStateChange | 接收当前会话的就绪与忙碌状态。                                          | `(state: {id?: string; ready: boolean; busy: boolean}) => void` | -                |
+| scopeKey             | 动态身份的隔离键                                                        | `string`                                                        | 继承 Console     |
+| service              | 对话与会话适配器，保持引用稳定                                          | `ConsoleChatService`                                            | 原生服务         |
+| activation           | 检查库是否允许使用 Bot，并在 Console 内启动                             | `ConsoleBotActivation`                                          | 可选             |
+| onQuickInputUsed     | 快捷入口点击通知，保留内置草稿填入行为                                  | `(input: VikingBotQuickInput) => void`                          | 可选             |
+| hitl                 | 自动问题组、字段校验与自定义卡片配置                                    | `ConsoleHitlOptions \| false`                                   | 自动启用内置卡片 |
+| referenceSelection   | 内置 `@` 选择器的受控引用状态，可用 `replaceRef` 在空闲时由宿主替换引用 | `ConsoleChatOptions['referenceSelection']`                      | 可选             |
+| autoMemoryCommit     | 自动提交及页面离开后的恢复范围                                          | `{ recoveryKey: string }`                                       | 默认关闭         |
+
+### ConsoleBotActivation
+
+| 参数          | 说明                                                    | 类型                                                                          | 默认值   |
+| ------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------- | -------- |
+| initialState  | 使用宿主已解析的初始状态，跳过首次检查                  | `{ status: 'ready' \| 'not-started' } \| { status: 'error'; error: unknown }` | 可选     |
+| isEligible    | 确认当前作用域是否允许使用 Bot，返回 false 时隐藏标签页 | `(signal: AbortSignal) => Promise<boolean>`                                   | 必填     |
+| getStatus     | 资格确认后读取运行状态                                  | `(signal: AbortSignal) => Promise<'not-started' \| 'ready'>`                  | 必填     |
+| start         | 用户点击启用后启动 Bot，Console 随后再次确认状态        | `(signal: AbortSignal) => Promise<void>`                                      | 必填     |
+| startDisabled | 禁用启动与启动失败后的重试，仍允许重试查询              | `boolean`                                                                     | 可选     |
+| onBeforeStart | 启动前校验，返回 `false` 时保留当前页面并停止启动       | `() => boolean`                                                               | 可选     |
+| media         | 启用卡片中的介绍媒体                                    | `ReactNode`                                                                   | 内置插画 |
+
+### ConsoleActivationPanelProps
+
+单独使用 `ConsoleActivationPanel` 时的属性（同时引入 `@openviking/react/modules/console/activation-card/style.css`）。
+
+| 参数               | 说明                                                                             | 类型                                                           | 默认值  |
+| ------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------- |
+| scopeKey           | 更换账号或服务时更新，隔离激活状态                                               | `string`                                                       | -       |
+| activation         | 激活适配器（含 `media`、`startDisabled`、`onBeforeStart`）；省略即就绪           | `ConsoleBotActivation`                                         | -       |
+| activationDisabled | 跳过激活检查                                                                     | `boolean`                                                      | `false` |
+| signal             | 宿主用于取消请求的信号                                                           | `AbortSignal`                                                  | -       |
+| slots              | 自定义操作区插槽（`ConsoleActivationPanelSlots`：`{ actions? }`）                | `ConsoleActivationPanelSlots`                                  | -       |
+| onReady            | 当前作用域就绪时回调                                                             | `() => void`                                                   | -       |
+| onError            | 激活失败时回调，`phase` 为 `'collection-error' \| 'load-error' \| 'start-error'` | `(error: unknown, phase: ConsoleActivationErrorPhase) => void` | -       |
+
+:::details 人工确认与会话服务
+
+### ConsoleHitlOptions
+
+| 参数          | 说明                                     | 类型                                                             | 默认值 |
+| ------------- | ---------------------------------------- | ---------------------------------------------------------------- | ------ |
+| cards         | 按 `card_type` 配置内置卡片或注册新卡片  | `Record<string, ConsoleHitlCardOptions>`                         | -      |
+| configureCard | 按当前问题动态配置，返回值优先于 `cards` | `(card: ConsoleHitlCard) => ConsoleHitlCardOptions \| undefined` | -      |
+
+### ConsoleHitlCard
+
+| 参数     | 说明                                    | 类型                                | 默认值 |
+| -------- | --------------------------------------- | ----------------------------------- | ------ |
+| id       | 工具调用 ID 加冒号和从 0 开始的问题序号 | `string`                            | 必填   |
+| cardType | 服务端的 `card_type`                    | `string`                            | 必填   |
+| title    | 服务端问题标题                          | `string`                            | 必填   |
+| payload  | 服务端问题参数                          | `Readonly<Record<string, unknown>>` | 必填   |
+
+### ConsoleHitlCardOptions
+
+| 参数          | 说明                                       | 类型                                                                     | 默认值   |
+| ------------- | ------------------------------------------ | ------------------------------------------------------------------------ | -------- |
+| fields        | 内置字段的文案、校验器和控件渲染           | `VikingBotInteractionFields`                                             | -        |
+| createRequest | 创建或替换问题，注册新类型时必填           | `(card: ConsoleHitlCard) => VikingBotInteractionRequest`                 | 内置适配 |
+| serialize     | 将答案转为该卡片协议中的 `value`           | `(answer: VikingBotInteractionAnswer, card: ConsoleHitlCard) => unknown` | 内置转换 |
+| summarize     | 格式化气泡及复制使用的值，历史展示同样调用 | `(value: unknown, card: ConsoleHitlCard) => string`                      | 内置摘要 |
+
+#### 内置卡片
+
+| card_type           | 默认表单字段                  | 协议中的 value                                                 |
+| ------------------- | ----------------------------- | -------------------------------------------------------------- |
+| compile_name        | `value`，文本                 | `string`                                                       |
+| compile_output_type | `value`，单选                 | 选项的 `value`                                                 |
+| compile_source      | `value`，多选目录             | 去空值、去重后的 `string[]`                                    |
+| compile_target      | `value`，推荐或自定义目录     | `string`                                                       |
+| compile_skill       | `value`，推荐或自定义 Skill   | `string`                                                       |
+| compile_instruction | `value`，可选多行文本，可留空 | `string`                                                       |
+| compile_schedule    | `mode`、`time`、`weekday`     | `{ frequency: 'disabled' }` 或包含频率、时间、星期和时区的对象 |
+
+工具结果支持直接 JSON、MCP `structuredContent` 或文本 `content`，`schema_version` 必须为 `'1.0'`。优先读取 `structuredContent`；一组中任一问题无效或未注册时，整组保留为工具结果。自定义适配器应保留工具调用的唯一 `id`，并将服务名归一化为 `openviking-mcp`、工具名设为 `request_user_input`。
+
+`createRequest` 可返回 `kind: 'custom'`，由自定义组件通过 `context.submit(value)` 提交对象或其他答案，并自行管理其字段校验。配置 `serialize` 适配服务端值，配置 `summarize` 提供可读展示；未知类型需提供 `createRequest` 才会触发交互。
+
+### VikingBotChatInput
+
+| 参数        | 说明             | 类型                             | 默认值 |
+| ----------- | ---------------- | -------------------------------- | ------ |
+| sessionId   | 会话标识         | `string`                         | 必填   |
+| text        | 提交的正文       | `string`                         | 必填   |
+| attachments | 已准备发送的附件 | `readonly VikingBotAttachment[]` | 必填   |
+| references  | 资源引用         | `readonly VikingBotReference[]`  | -      |
+
+### VikingBotChatService
+
+`ConsoleChatService` 继承 `VikingBotChatService` 与 `VikingBotSessionService`。适配器每个方法均接收 `AbortSignal`，应响应取消并在失败时抛出错误；后端自动保存消息时省略 `saveMessage`，`loadMessages` 应为已中断的助手回复返回 `interrupted: true`。通过 `watchMessages` 可连续返回当前会话快照（处理中返回 `status: 'streaming'`，结束后返回空闲快照）；发送流可用 `recovered-history` 结束事件以持久化历史替换残缺时间线。
+
+| 参数                 | 说明                                                                                                              | 类型                                                                                                                                | 默认值 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| stream               | 流式请求；后端受理消息后可调用 `onAccepted`，无法确认送达时抛 `code: 'BOT_DELIVERY_UNKNOWN'` 的错误；须发终止事件 | `(input: VikingBotChatInput, signal: AbortSignal, onAccepted?: () => void) => AsyncIterable<VikingBotChatEvent>`                    | 必填   |
+| createSession        | 新建会话                                                                                                          | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                                | 必填   |
+| loadMessages         | 读取完整会话历史                                                                                                  | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                         | -      |
+| watchMessages        | 订阅会话历史并持续跟进进行中的回复                                                                                | `(id: string, signal: AbortSignal) => AsyncIterable<{ messages: readonly VikingBotMessage[]; status: 'streaming' \| 'idle'; ... }>` | 可选   |
+| attachmentUpload     | 启用添加资源按钮；发送时将 `upload` 返回的标识传给 `attachment.uploadId`                                          | `VikingBotAttachmentUpload`                                                                                                         | 可选   |
+| saveMessage          | 逐条保存；后端自动持久化时省略，避免重复                                                                          | `(id: string, message: VikingBotMessage, signal: AbortSignal) => Promise<void>`                                                     | 可选   |
+| getSessionCommitTask | 查询覆盖最近已加载消息的会话提交任务                                                                              | `(id: string, signal: AbortSignal) => Promise<TaskReference \| undefined>`                                                          | 可选   |
+| commitSession        | 提交当前会话以提取记忆                                                                                            | `(id: string, signal: AbortSignal) => Promise<{ status: 'accepted'; taskId: string } \| { status: 'skipped'; reason?: string }>`    | 可选   |
+| interrupt            | 实际中断后端生成；与本地断开连接不同                                                                              | `(id: string, signal: AbortSignal) => Promise<{ interrupted: boolean }>`                                                            | 可选   |
+| steer                | 向当前流追加输入；accepted 仅表示接受，不表示回复完成                                                             | `(input: VikingBotChatInput, signal: AbortSignal) => Promise<{ accepted: boolean }>`                                                | 可选   |
+
+`VikingBotAttachmentUpload` 接收可选的文件选择器过滤器 `accept`，以及必填的 `upload(file, signal)`，它返回已上传文件的标识。文件选择器不会过滤拖入的文件，适配器仍需验证文件。附件上传完成后才可发送。移除附件会取消该文件的上传；切换账号、请求身份或会话，或取消请求信号时，会取消待完成的上传并清空托管附件。通过 `conversation.sessions.activeKey` 回写新建会话 ID 时，会保留该会话的正常上传。如果宿主提供草稿附件或文件选择回调，则使用宿主的配置。
+
+### VikingBotSessionService
+
+打开历史列表需要 `listSessions`（或通过 `conversation.sessions` 提供）以及 `loadMessages` / `watchMessages`；仅在提供 `removeSession` 时显示删除操作。
+
+| 参数          | 说明                                   | 类型                                                                | 默认值 |
+| ------------- | -------------------------------------- | ------------------------------------------------------------------- | ------ |
+| listSessions  | 读取会话列表                           | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | -      |
+| createSession | 新建会话                               | `(signal: AbortSignal) => Promise<VikingBotSession>`                | 必填   |
+| removeSession | 删除会话                               | `(id: string, signal: AbortSignal) => Promise<void>`                | -      |
+| renameSession | 保存会话标题，提供后可从历史列表重命名 | `(id: string, title: string, signal: AbortSignal) => Promise<void>` | 可选   |
+
+### VikingBotChatEvent
+
+| 参数              | 说明                                                         | 类型                                                                                                                      | 默认值 |
+| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| reasoning         | delta=true 追加；false 替换；id 可选，稳定 ID 更新同一推理项 | `{ type: 'reasoning'; text: string; delta: boolean; id?: string }`                                                        | -      |
+| text              | delta=true 追加正文；false 替换当前正文片段                  | `{ type: 'text'; text: string; delta: boolean }`                                                                          | -      |
+| iteration         | 下一次模型迭代边界；将已接受追问归入新的交流段               | `{ type: 'iteration'; iteration: number }`                                                                                | -      |
+| tool              | 每次实际调用唯一 ID；相同参数也不得合并                      | `{ type: 'tool'; part: VikingBotToolPart }`                                                                               | -      |
+| tool-result       | 通过 id 对应调用；原生无 ID 协议按 FIFO 配对                 | `{ type: 'tool-result'; id: string; output: string; isError?: boolean; tasks?: readonly ConsoleTaskSnapshot[] }`          | -      |
+| complete          | 正常结束；可选 text 是最终正文快照                           | `{ type: 'complete'; text?: string }`                                                                                     | -      |
+| recovered-history | 用持久化历史替换残缺时间线并标记该轮终态                     | `{ type: 'recovered-history'; messages: readonly VikingBotMessage[]; outcome: 'completed' \| 'interrupted' \| 'failed' }` | -      |
+| interrupted       | 中断终止，保留已有内容                                       | `{ type: 'interrupted' }`                                                                                                 | -      |
+
+Console 按适配器是否提供方法决定停止与追问能力。同一组工具调用的结果按 `tool_call_id` 匹配，并发调用需提供唯一标识。`steer` 返回 `accepted: false` 表示未接受输入；不要发出虚假的用户消息。事件流没有终止事件就结束会报 `BOT_STREAM_TRUNCATED`。
+
+`tool-result.tasks` 声明工具实际发起的后台任务，包含必填 `id` 及可选 `kind`、`uri`、`status`。原生适配器从已知提交工具的结构化结果中提取任务 ID，其他服务直接提供 `tasks`。工具返回、聊天回复结束与后台任务完成分别处理，工具片段保留原始输出并展示任务快照。
+
+### 辅助函数
+
+编写自定义 `ConsoleChatService` 时，可从 `@openviking/react/modules/console` 复用内置的消息封装与任务结果解析函数：
+
+| 函数                           | 说明                                                                                  | 签名                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| buildVikingBotMessage          | 按 Console 统一格式将文本与引用资源封装为发送给模型的提示词；无引用时返回原文         | `(text: string, references?: VikingBotDraft['references']) => string`                                                                  |
+| isVikingBotMessage             | 判断已保存的消息字符串是否包含 Console 的引用封装头                                   | `(message: string) => boolean`                                                                                                         |
+| readVikingBotMemoryWriteResult | 按工具契约解析 `remember` / `session commit` 工具输出，返回写入、失败、任务 ID 与 URI | `(input: { name?; path?; output?; content?; isError?; resultStatus? }) => { written; failed?; taskId?; completedTaskId?; memoryUri? }` |
+| readVikingBotTaskReferences    | 从已知提交工具（资源、Skill、记忆、编译）的结构化结果中提取显式任务引用列表           | `(operation: string, payload: unknown) => TaskReference[]`                                                                             |
+
+### 标准模型协议适配器
+
+对接 OpenAI Responses API、Anthropic Messages API 或 OpenAI Chat Completions 流式接口时，可直接从 `@openviking/react/modules/console` 导入协议适配器，把 `fetch` 返回的 `Response`、原始 SSE 字节流 `ReadableStream<Uint8Array>` 或已解码的 `AsyncIterable<OvStreamEvent>` 转换为 `VikingBotChatEvent` 流。
+
+| 函数                                     | 说明                                                                   | 签名                                                                                                                      |
+| ---------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| readVikingBotOpenAIResponsesEvents       | 解析 OpenAI Responses API SSE 流，映射正文、拒答、推理数组与各类工具   | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotAnthropicMessagesEvents     | 解析 Anthropic Messages API SSE 流，映射正文、思考块、工具调用与结果块 | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotOpenAIChatCompletionsEvents | 解析 OpenAI Chat Completions SSE 流，映射正文、扩展推理字段与并发工具  | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+
+- `VikingBotProtocolStreamInput`：`Response | ReadableStream<Uint8Array> | AsyncIterable<OvStreamEvent>`。
+- `VikingBotProtocolAdapterOptions`：`{ signal?: AbortSignal }`；传入 `signal` 后，适配器会在中止时立刻唤醒等待中的读取、释放底层流并静默结束。
+- 输入为 `Response` 时会校验 HTTP 状态与显式 `Content-Type`（须包含 `text/event-stream`），失败时抛出携带状态与服务端报错信息的 `Error`；流未收到协议终态事件或 `[DONE]` 提前断开时不会伪造 `complete`，保留 `BOT_STREAM_TRUNCATED` 断流检测。
+
+```tsx
+import {
+  buildVikingBotMessage,
+  Console,
+  readVikingBotOpenAIResponsesEvents,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+
+const chatService: ConsoleChatService = {
+  async createSession(signal) {
+    signal.throwIfAborted();
+    return { id: crypto.randomUUID(), title: 'New session' };
+  },
+  async *stream(input, signal, onAccepted) {
+    const response = await fetch('/api/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stream: true,
+        input: buildVikingBotMessage(input.text, input.references),
+      }),
+      signal,
+    });
+    onAccepted?.();
+    yield* readVikingBotOpenAIResponsesEvents(response, { signal });
+  },
+};
+
+export function StandardProtocolConsole() {
+  return <Console chatOptions={{ service: chatService }} />;
+}
+```
+
+:::
+
+:::details 后台任务与通知
+
+### ConsoleTaskService
+
+| 参数    | 说明                                                                 | 类型                                                                | 默认值 |
+| ------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- | ------ |
+| getTask | 按 ID 查询任务，返回相同 ID 和明确的任务状态，取消信号触发时中止请求 | `(id: string, signal: AbortSignal) => Promise<ConsoleTaskSnapshot>` | 必填   |
+
+### TaskNoticeCenterProps
+
+| 参数                | 说明                                                 | 类型                            | 默认值 |
+| ------------------- | ---------------------------------------------------- | ------------------------------- | ------ |
+| service             | 任务状态查询服务                                     | `ConsoleTaskService`            | -      |
+| trackedTasks        | 宿主发现的任务，保留至查询到终态；移除任务会停止追踪 | `readonly ConsoleTrackedTask[]` | -      |
+| notices             | 通知文案与操作覆盖                                   | `ConsoleTaskNoticeOptions`      | -      |
+| onOpenUri           | 打开任务产物                                         | `(uri: string) => void`         | -      |
+| children            | 子组件通过 TaskNoticeHandleContext 读取登记句柄。    | `ReactNode`                     | -      |
+| extraNotices        | 与任务通知一起堆叠的外部通知                         | `readonly NotificationItem[]`   | -      |
+| onRemoveExtraNotice | 关闭外部通知时传回原 ID，省略时由应用管理生命周期    | `(id: string) => void`          | -      |
+
+在页面级挂载 TaskNoticeCenter 并提供 `trackedTasks`，切换子页面或关闭运行中气泡后，任务仍会查询到终态。已完成的任务停止轮询，通知保留至用户关闭。任务与通知不跨页面刷新持久化。
+
+传入 `trackedTasks` 后，未指定任务服务时使用当前作用域的原生请求。页面已挂载 `TaskNoticeCenter` 时，由它统一展示通知，子区块上的通知展示选项不生效。相同请求身份和任务编号共享查询，仅由列表登记的任务在最后一个登记者移除后停止查询。命令或工具也在跟踪时，移除列表不会中止它们的任务。切换账号时同步更新 `scopeKey`。
+
+### ConsoleTaskNoticeOptions
+
+通过 `Console.tasks.notices` 或 `TaskNoticeCenter.notices` 按任务定制通知去重、委派、文案与操作按钮。
+
+| 参数       | 说明                                                                                                        | 类型                                                                                   | 默认值 |
+| ---------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------ |
+| getKey     | 为等价任务返回共享的展示 key，用于通知去重                                                                  | `(task: ConsoleTrackedTask) => string`                                                 | -      |
+| delegate   | 返回 `true` 时将此任务的展示交给宿主接管，不再由内置调度中心弹出通知                                        | `(task: ConsoleTrackedTask) => boolean`                                                | -      |
+| getContent | 按 `ConsoleTaskNoticeContext`（`locale`、`task`、`defaults`）返回展示覆盖项，返回 `null` 隐藏通知但继续轮询 | `(context: ConsoleTaskNoticeContext) => ConsoleTaskNoticeContent \| null \| undefined` | -      |
+| onAction   | 点击宿主在 `getContent().actions` 中声明的按钮时回调                                                        | `(actionId: string, task: ConsoleTrackedTask) => void`                                 | -      |
+
+`ConsoleTaskNoticeContent` 支持按字段覆盖 `type`（`'info' | 'success' | 'warning' | 'error' | 'loading'`）、`title`、`description`、`actions`（`readonly ConsoleTaskNoticeAction[]`，每项含 `id`、`label` 及可选 `primary`、`dismissOnClick`；传 `[]` 隐藏操作区）与 `resourceUriDisabled`。省略或返回 `undefined` 的字段沿用默认文案。
+
+### ConsoleTaskTrackingHandle
+
+在 `TaskNoticeCenter` 子树中通过 `useContext(TaskNoticeHandleContext)` 获取，用于宿主主动登记和推送任务快照。
+
+| 方法    | 说明                                               | 类型                                                            | 默认值 |
+| ------- | -------------------------------------------------- | --------------------------------------------------------------- | ------ |
+| track   | 登记一条任务，返回后续 `update`/`untrack` 用的 key | `(reference: ConsoleTrackedTaskReference) => string`            | 必填   |
+| update  | 用宿主计算好的部分快照原地更新任务                 | `(key: string, snapshot: Partial<ConsoleTaskSnapshot>) => void` | 必填   |
+| untrack | 停止追踪并移除该任务                               | `(key: string) => void`                                         | 必填   |
+
+### StackedNotificationProps
+
+单独使用堆叠通知时，从 `@openviking/react/modules/console/stacked-notification` 导入 `StackedNotification` 及其 `style.css`。
+
+| 参数      | 说明                                                     | 类型                                                                      | 默认值  |
+| --------- | -------------------------------------------------------- | ------------------------------------------------------------------------- | ------- |
+| notices   | 宿主管理的通知列表，每条至少包含 `id`、`type`、`content` | `NotificationItem[]`                                                      | 必填    |
+| onRemove  | 关闭或自动超时后回传条目 ID，宿主从列表中移除            | `(id: string) => void`                                                    | 必填    |
+| container | 指定 Portal 挂载容器，省略时挂到默认浮层                 | `HTMLElement \| null`                                                     | -       |
+| labels    | 覆盖堆叠展开（`more`）、收起（`collapse`）和关闭文案     | `{ more?: (count: number) => string; collapse?: string; close?: string }` | 随 i18n |
+
+### NotificationItem
+
+| 参数      | 说明                                                                           | 类型                                                                   | 默认值 |
+| --------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ------ |
+| id        | 列表内唯一稳定标识                                                             | `string`                                                               | 必填   |
+| type      | 状态类型                                                                       | `'info' \| 'success' \| 'warning' \| 'error' \| 'normal' \| 'loading'` | 必填   |
+| content   | 通知正文；业务按钮请放入 `btn`，不要嵌在正文里                                 | `ReactNode`                                                            | 必填   |
+| title     | 可选标题                                                                       | `ReactNode`                                                            | -      |
+| btn       | 右对齐操作按钮区                                                               | `ReactNode`                                                            | -      |
+| duration  | 自动关闭毫秒数；`0` 表示常驻，同 ID 刷新不重置计时，修改 `duration` 会重新计时 | `number`                                                               | -      |
+| closable  | 是否显示关闭按钮                                                               | `boolean`                                                              | `true` |
+| onDismiss | 用户点击关闭或超时触发                                                         | `() => void`                                                           | -      |
+| onClose   | 条目实际从列表移除后触发一次（折叠堆叠不触发）                                 | `() => void`                                                           | -      |
+
+### ConsoleTaskSnapshot
+
+| 参数       | 说明                                       | 类型                                                                               | 默认值 |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------- | ------ |
+| id         | 后台任务 ID                                | `string`                                                                           | 必填   |
+| status     | 任务状态，查询结果必须提供                 | `'pending' \| 'running' \| 'cancelling' \| 'completed' \| 'failed' \| 'cancelled'` | -      |
+| kind       | 任务类别，用于通知标题                     | `'resource' \| 'skill' \| 'memory' \| 'compile'`                                   | -      |
+| uri        | 任务关联的资源 URI                         | `string`                                                                           | -      |
+| stage      | 服务端返回的执行阶段                       | `string`                                                                           | -      |
+| result     | 服务端返回的任务结果                       | `unknown`                                                                          | -      |
+| error      | 服务端返回的任务错误                       | `string`                                                                           | -      |
+| queryError | 调度器生成的查询错误，保留最后一次任务状态 | `{ code: 'request' \| 'invalid-response'; message?: string }`                      | -      |
+
+调度器每 3 秒查询一次活跃任务，同一作用域和任务 ID 只保留一个查询，最多并发 4 个请求。查询失败指数退避至最多 30 秒，到达终态后停止。终端追踪 `add-resource`、`add-skill`、`add-memory`、`session commit` 和 `compile` 返回的任务 ID。仅由终端引用的任务在对应命令记录中展示进度、完成和错误，不弹出独立通知。查询异常时保留任务最后的状态，并在记录中展示查询错误。同时被 VikingBot 引用的任务保留通知。
+
+任务快照优先使用完成结果里的资源 URI，并以提交任务时的 URI 兜底。自定义任务服务可以在 `uri` 中直接提供最终资源地址。任务完成并返回资源 URI 后，命令记录保留原始输出，并在该 URI 尚未显示时追加最终资源链接。资源链接通过 `Console.onOpenUri` 打开。省略时沿用原生链接导航。
+
+切换模式或聊天会话、清空终端记录、关闭通知均不取消后台任务。关闭通知后仍更新关联记录；切换身份或卸载 Console 会中止查询并忽略旧响应。通知与任务状态不跨页面刷新持久化。
+
+其他后端通过 `tasks.service` 适配请求和状态字段，并保持引用稳定。不同服务、身份或 `scopeKey` 的任务分别跟踪。宿主完全控制 `conversation` 时，任务状态也由宿主提供。
+
+:::
+
+:::details 命令与插槽
+
+### ConsoleCommandOptions
+
+用 `hostCommands` 注册宿主实现的命令。每项在命令定义上提供异步 `execute(argumentsText, signal)`，返回执行记录内容。参数保留原始引号。`allowCommand` 同样约束宿主命令，内置命令优先。
+
+| 参数                        | 说明                                                                                               | 类型                                                                      | 默认值                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| `historyKey`                | 在浏览器中保存命令历史，按宿主提供的环境、库和用户标识隔离。                                       | `string`                                                                  | -                                  |
+| `adminCommandsEnabled`      | 在命令列表显示并启用 `ov backup` 和 `ov restore`。服务端仍会校验权限。                             | `boolean`                                                                 | `false`                            |
+| `hostCommands`              | 注册宿主实现的自定义命令（含异步 `execute(argumentsText, signal)`），内置命令优先。                | `readonly (CommandConsoleCommandDefinition & { execute: ... })[]`         | -                                  |
+| `allowCommand`              | 按命令名控制是否允许显示和执行（同时作用于内置命令和宿主命令）。                                   | `(name: string) => boolean`                                               | -                                  |
+| `onOpenLocalResourceImport` | `ov add-resource` 未传选项且未指定远程来源时打开宿主的本地上传页。用户在该页选择文件或文件夹导入。 | `() => void`                                                              | -                                  |
+| `choosePackFile`            | 为 `ov import` 选择本地归档包，回调接收目标 URI。返回 `undefined` 取消导入。                       | `(targetUri: string, signal?: AbortSignal) => Promise<File \| undefined>` | 通过浏览器文件选择器筛选 `.ovpack` |
+| `onPackImported`            | `ov import` 成功并返回 URI 后，以该 URI 调用。                                                     | `(uri: string) => void`                                                   | -                                  |
+
+### ConsoleSlots
+
+| 参数              | 说明                                                                                             | 类型                                            | 默认值 |
+| ----------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ------ |
+| errorFallback     | 替换区块及内部失败区域的渲染错误展示                                                             | `ComponentType<ErrorFallbackSlotProps> \| null` | -      |
+| toolbar           | 工具栏里模式切换和操作按钮之间的内容，两种模式下都显示                                           | `ReactNode`                                     | -      |
+| commandHelp       | 命令模式下命令控制台上方的内容                                                                   | `ReactNode`                                     | -      |
+| activationActions | 在启用页操作区追加自定义控件（例如协议勾选），可配合 `chatOptions.activation.startDisabled` 使用 | `ReactNode`                                     | -      |
+
+:::
+
+:::details 命令
+
+## 命令
+
+命令模式执行内置命令和通过 `commandOptions.hostCommands` 注册的命令。输入 `/` 或运行 `ov help`，可以按「核心流程」「文件系统」「搜索与上下文」「文件传输」「会话」「配置与状态」查看简短的命令名称和摘要。在 `/` 候选列表中高亮命令后，参数指南会展示完整语法和选项。
+
+### 写法
+
+- 命令可以写成 `ov find`、`/find`，也可以直接写 `find`。
+- 含空格的参数用单引号或双引号包住，也可以用反斜线转义。
+- 以 `--` 开头的值要加引号，例如 `ov write viking://resources/a.md --content "--heading"`。传入位置参数前也可以用 `--` 结束选项解析。短选项区分大小写。`tree` 中 `-L` 限制树深度，`-l` 限制摘要长度。
+- 参数按数据解析，不执行 Shell。未加引号的 `| ; & < > $` 和反引号会被拒绝，含 `&` 的 URL 要加引号。
+- 未知选项、重复的单值选项、缺少参数、无效的资源 URI 和未闭合的引号都会生成失败记录，不发送请求。
+
+### 支持的命令
+
+| 能力       | 命令                                                                                                                                                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 添加与编译 | `add-resource [path-or-url]`、`add-skill [skill-content-or-url]`、`add-memory <content> --session-id <id>`、`compile create --compile-name <name> --from <source-uri> --to <target-uri> --skill <skill-uri>`、`compile --compile-name <name>` |
+| 本地       | `help`、`clear`                                                                                                                                                                                                                               |
+| 服务       | `health`、`status`                                                                                                                                                                                                                            |
+| 浏览       | `ls [uri]`、`tree <uri>`、`stat <uri>`                                                                                                                                                                                                        |
+| 内容       | `read <uri>`、`abstract <uri>`、`overview <uri>`                                                                                                                                                                                              |
+| 检索       | `find [query]`、`search [query]`、`grep <pattern>`、`glob <pattern>`                                                                                                                                                                          |
+| 写入       | `mkdir <uri>`、`write <uri> --content <text>`、`cp <from-uri> <to-uri>`、`mv <from-uri> <to-uri>`、`rm <uri>`                                                                                                                                 |
+| 任务       | `task list [--task-type <type>] [--status <status>]`、`task status <task-id>`、`task cancel <task-id>`                                                                                                                                        |
+
+- `ls` 默认从 `viking://` 开始。`ls` 和 `tree` 用 `-n` 或 `--node-limit` 限制返回条数，默认 256 条，用 `-a` 或 `--all` 包含隐藏文件。`ls` 支持 `-r` 或 `--recursive` 递归列出子目录，以及 `-s` 或 `--simple` 只返回路径。用 `ov tree viking://resources -L 2` 或 `ov tree viking://resources --level-limit 2` 控制深度，默认 3 层。已有的 `--offset` 可继续用于分页。
+- 用 `find` 或 `search` 获取排序后的结果时，`-u` 或 `--uri` 指定检索范围，`-n` 或 `--node-limit` 限制返回条数，`-t` 或 `--threshold` 设置最低分数。两者都支持用 `--image <url>` 检索图片，以及用 `--after` 或 `--before` 按时间筛选。`search --mode context` 用于组装上下文。`grep` 支持 `-i` 或 `--ignore-case`、`-x` 或 `--exclude-uri`、`-L` 或 `--level-limit`。
+- `write` 默认覆盖已有内容。用 `--mode create` 创建文件，用 `--append` 追加文本。`mkdir` 和 `write` 支持用 `--acl` 传入带引号的 JSON 对象，例如 `ov mkdir viking://resources/demo --acl '{"acl_mode":"inherit","entries":[]}'`。复制或删除目录树时使用 `-r` 或 `--recursive`。
+- `add-resource` 支持远程地址，可用 `--include` 和 `--exclude` 指定过滤条件。`add-resource` 和 `add-skill` 都可以通过 `--temp-file-id <id>` 引用宿主已上传的文件。`add-skill` 还支持直接传入 Skill 内容，用 `-p` 或 `--target-uri` 指定目标位置。
+- `add-memory` 把内容作为用户消息追加到 `--session-id` 指定的会话，再提交该会话。
+- 用 `compile create` 保存命名配置，再用 `compile --compile-name <name>` 执行。可以重复传入 `--from`，也可以用英文逗号分隔多个来源目录 URI。通过 `--instruction` 补充指令，或用 `--args` 传入模型、定时计划等 JSON 参数。用 `task status <task-id>` 查询返回的任务 ID。
+- `task cancel` 向服务端请求协作取消，任务可能不会立即停止。
+- 导入、编译与记忆提交返回任务 ID 后自动跟踪；任务状态独立于提交结果，终端输入在提交请求返回后恢复可用。
+- `session` 支持创建、列表、详情、上下文、归档、消息写入、提交和配置。批量消息用 `ov session add-messages <session-id> '<messages-json>'`。
+- `ov get <uri> <local-path>` 和 `ov export <uri> <output.ovpack>` 由浏览器下载。输出路径的最后一段用作文件名。`export` 和 `backup` 支持 `--include-vectors`。
+- `ov import <file.ovpack> <target-uri>` 通过本地文件选择器上传 OVPack，可传 `--on-conflict` 和 `--vector-mode`。宿主可以通过 `commandOptions.choosePackFile` 复用文件管理器的导入弹窗。弹窗只接受有效的 `.ovpack` 文件。
+- `add-resource` 的本地来源默认通过浏览器选择文件。配置 `onOpenLocalResourceImport` 后，用户可在宿主的本地上传页选择来源并配置导入。要对已上传文件应用命令选项，可使用 `--temp-file-id`。`write --from-file` 通过浏览器选择文件。浏览器的本机配置和登录由宿主处理。管理员命令 `backup`、`restore` 默认关闭，由有授权的宿主通过 `commandOptions.adminCommandsEnabled` 启用。
+
+:::
+
+:::details 注意
+
+## 注意
+
+发送失败的提问和客户端错误保留在消息列表中。会话尚未创建时，下次发送会补建会话，将未送达的用户输入作为上下文合并到同一次聊天请求，分别保存原始用户消息；错误提示不会保存或发送给模型。原生网关只接收单条 `message`，因此仅补写会话消息不能恢复模型上下文。 未送达的输入会保留到收到首个流事件；在此之前失败，下次发送仍会携带这些上下文。生成开始后不再重放旧输入。
+
+- 默认发送原生 VikingBot 对话请求。传入 `conversation.messages` 或 `conversation.onSend` 时改由宿主管理对话和附件状态。
+- 宿主查询 Bot 状态后设置 `conversation.unavailable` 和 `conversation.unavailableMessage`，不可用时输入区被禁用并显示说明。
+- 命令只在用户提交时发送请求，挂载时不请求。同一实例一次只执行一条命令，执行期间输入框被禁用。
+- 命令失败时，错误显示在对应的记录里，修正后重新提交即可；写入类命令失败时服务端可能已经接收，重新提交前先核对结果。
+- 命令模式的「新建会话」会中止进行中的请求并忽略迟到的响应，同时清空命令记录、错误和输入框；服务端已接收的操作不会撤销，服务端数据也不会删除。`clear` 命令只清空本地记录。
+- 命令历史列出当前面板的记录，最新的在前，时间为提交时的本地时间（`YYYY-MM-DD HH:mm`）；点击一条会把命令填回输入框，不会执行。
+- `scopeKey` 控制终端身份，默认也用于对话。显式传入 `chatOptions.scopeKey` 后，对话只跟随该键和实际请求身份重置。切换账号时两个键都要更新。例如将对话键设为 `JSON.stringify([scopeKey, revision])`，单独改变 revision 不重置终端。
+- 设置 `commandOptions.historyKey` 后，Console 将已提交的命令文本及时间保存在浏览器本地存储中。刷新后，历史菜单和方向键可回查同一份记录。浏览器存储空间不足时，新记录会按需替换当前作用域最早的记录。若新记录仍无法写入，则保留已有历史并跳过保存。「新建会话」会清空当前输出记录，同时保留该作用域的命令历史。
+- 身份字段使用函数时，保持函数引用稳定，并在身份变化时更新 `scopeKey`，或用身份作为组件的 `key`。
+- Console 撑满父容器的宽高，父容器需要有明确的高度，或是可伸展的 flex 布局。
+- 切换应用语言会更新已有记录里的命令帮助、参数错误和取消提示，保留记录和草稿；服务端返回的内容保持原样。
+- 认证、账号切换和页面布局由宿主负责。`onOpenUri` 只上报资源链接的打开意图，导航由宿主完成。
+- 类型从 `@openviking/react/modules/console` 导出，包根入口只导出 `Console` 和 `ConsoleProps`。
+
+原生 VikingBot 的附件在发送请求前校验，不符合原有图片类型或 URL 要求时通过 Toast 提示并保留草稿。自定义 `chatOptions.service` 负责自己的附件契约。
+
+:::
+
+## 埋点
+
+通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。

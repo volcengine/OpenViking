@@ -1,31 +1,31 @@
-//! VFS enumeration with pruning rules from design §4.2.
+//! VFS enumeration with snapshot pruning rules.
 //!
 //! Walks an account's VFS subtree at `/local/{account}` and returns
 //! account-relative paths of files that must be included in a Git snapshot.
 //!
-//! Pruning rules (verbatim from design §4.2):
+//! Pruning rules:
 //!
 //! | Skip if account-relative path matches | Reason |
 //! |---|---|
-//! | First path segment ∈ {`_system`, `tasks`, `temp`, `queue`, `upload`} | Internal scopes + runtime locks |
+//! | First path segment ∈ {`_system`, `tasks`, `temp`, `queue`, `upload`, `buckets`} | Internal scopes + runtime locks |
 //! | Any segment equals `.path.ovlock` OR starts with `.path.ovlock` | Runtime lock |
 //! | File extension is `.faiss` or `.index`, OR path contains an `embedding_cache/` segment | Vector index — derived data |
-//!
-//! L0/L1 derived files (`.abstract.md`, `.overview.md`)
-//! are intentionally KEPT — design §4.2 says they belong in snapshots.
+//! | File name ends with `.abstract.md` or `.overview.md` | L0/L1 summaries — derived data |
 
-use crate::core::internal_names::{is_hidden_runtime_lock_name, PATH_LOCK_FILE};
+use crate::core::internal_names::{PATH_LOCK_FILE, is_hidden_runtime_lock_name};
 
 use std::sync::Arc;
 
 use crate::core::filesystem::FileSystem;
+use crate::core::types::FileInfo;
 use crate::git::error::GitError;
 
 /// First-segment internal scope names that are pruned.
 ///
-/// Combines `INTERNAL_SCOPES` (system/tasks/temp/queue/upload) and
+/// Combines `INTERNAL_SCOPES` (system/tasks/temp/queue/upload/buckets) and
 /// `VikingFS._INTERNAL_NAMES` from the design.
-const INTERNAL_FIRST_SEGMENTS: &[&str] = &["_system", "tasks", "temp", "queue", "upload"];
+const INTERNAL_FIRST_SEGMENTS: &[&str] =
+    &["_system", "tasks", "temp", "queue", "upload", "buckets"];
 
 /// Returns true if this account-relative path must be excluded from commits.
 ///
@@ -65,9 +65,13 @@ pub fn prune_path(rel: &str) -> bool {
         }
     }
 
-    // Rule 3b: extension is .faiss or .index
+    // Rule 3b: derived indexes and summaries.
     if let Some(last) = segments.last() {
-        if last.ends_with(".faiss") || last.ends_with(".index") {
+        if last.ends_with(".faiss")
+            || last.ends_with(".index")
+            || last.ends_with(".abstract.md")
+            || last.ends_with(".overview.md")
+        {
             return true;
         }
     }
@@ -83,7 +87,7 @@ pub fn prune_path(rel: &str) -> bool {
 pub async fn collect_all(
     vfs: &Arc<dyn FileSystem>,
     account: &str,
-) -> Result<Vec<String>, GitError> {
+) -> Result<Vec<(String, FileInfo)>, GitError> {
     collect_under(vfs, account, "").await
 }
 
@@ -91,14 +95,15 @@ pub async fn collect_all(
 ///
 /// `sub_path` is account-relative (no leading "/", no trailing "/"). An empty
 /// `sub_path` enumerates the entire account tree (equivalent to
-/// [`collect_all`]). Returned paths are account-relative and include the
-/// `sub_path` prefix. Directories are filtered out; only file entries that
-/// survive [`prune_path`] (applied to the account-relative form) are returned.
+/// [`collect_all`]). Returned entries are `(account_relative_path, FileInfo)`
+/// pairs including the `sub_path` prefix. Directories are filtered out; only
+/// file entries that survive [`prune_path`] (applied to the account-relative
+/// form) are returned.
 pub async fn collect_under(
     vfs: &Arc<dyn FileSystem>,
     account: &str,
     sub_path: &str,
-) -> Result<Vec<String>, GitError> {
+) -> Result<Vec<(String, FileInfo)>, GitError> {
     let root = if sub_path.is_empty() {
         format!("/local/{}", account)
     } else {
@@ -128,7 +133,7 @@ pub async fn collect_under(
             continue;
         }
 
-        survivors.push(rel.to_string());
+        survivors.push((rel.to_string(), entry.info));
     }
 
     Ok(survivors)
@@ -275,6 +280,10 @@ mod tests {
                 ("/local/acct/temp/upload.bin", false),
                 ("/local/acct/queue/x", false),
                 ("/local/acct/upload/y", false),
+                (
+                    "/local/acct/buckets/temp/alice/2026/12/21/up-1/content",
+                    false,
+                ),
                 ("/local/acct/resources/x.faiss", false),
                 ("/local/acct/resources/x.index", false),
                 ("/local/acct/resources/embedding_cache/v.bin", false),
@@ -286,7 +295,12 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let mut got = collect_all(&fs, "acct").await.unwrap();
+        let mut got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         got.sort();
 
         let mut expected = vec!["agent/b.py".to_string(), "resources/a.md".to_string()];
@@ -296,28 +310,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_collect_all_keeps_derived_l0_l1_files() {
+    async fn test_collect_all_prunes_derived_l0_l1_files() {
         let mock = MockFS::new(
             "/local/acct",
             vec![
                 ("/local/acct/resources/x.md", false),
+                ("/local/acct/resources/.abstract.md", false),
+                ("/local/acct/resources/.overview.md", false),
                 ("/local/acct/resources/x.md.abstract.md", false),
                 ("/local/acct/resources/x.md.overview.md", false),
             ],
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let mut got = collect_all(&fs, "acct").await.unwrap();
-        got.sort();
-
-        let mut expected = vec![
-            "resources/x.md".to_string(),
-            "resources/x.md.abstract.md".to_string(),
-            "resources/x.md.overview.md".to_string(),
-        ];
-        expected.sort();
-
-        assert_eq!(got, expected);
+        let got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(got, vec!["resources/x.md"]);
     }
 
     #[tokio::test]
@@ -325,7 +337,12 @@ mod tests {
         let mock = MockFS::new("/local/acct", vec![("/local/acct/resources/a.md", false)]);
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let got = collect_all(&fs, "acct").await.unwrap();
+        let got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         assert_eq!(got, vec!["resources/a.md".to_string()]);
         // Defensive: ensure no absolute leakage.
         for p in &got {
@@ -350,7 +367,12 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let mut got = collect_under(&fs, "acct", "resources").await.unwrap();
+        let mut got: Vec<String> = collect_under(&fs, "acct", "resources")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         got.sort();
 
         let mut expected = vec![
@@ -373,8 +395,18 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let got_under = collect_under(&fs, "acct", "").await.unwrap();
-        let got_all = collect_all(&fs, "acct").await.unwrap();
+        let got_under: Vec<String> = collect_under(&fs, "acct", "")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        let got_all: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         assert_eq!(got_under, got_all);
         assert_eq!(got_under, vec!["resources/a.md".to_string()]);
     }
@@ -410,12 +442,14 @@ mod tests {
         assert!(prune_path("resources/x.index"));
         assert!(prune_path("resources/embedding_cache/v.bin"));
         assert!(prune_path("agent/embedding_cache/something"));
+        assert!(prune_path("resources/.abstract.md"));
+        assert!(prune_path("resources/.overview.md"));
+        assert!(prune_path("resources/x.md.abstract.md"));
+        assert!(prune_path("resources/x.md.overview.md"));
 
         // Survivors
         assert!(!prune_path("resources/a.md"));
         assert!(!prune_path("agent/skills/b.py"));
-        assert!(!prune_path("resources/x.md.abstract.md"));
-        assert!(!prune_path("resources/x.md.overview.md"));
         // "_systemfoo" is NOT "_system", must survive.
         assert!(!prune_path("_systemfoo/x"));
         // Per "any segment starting with .path.ovlock", ".path.ovlocking"

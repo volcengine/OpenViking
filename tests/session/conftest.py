@@ -12,7 +12,7 @@ import pytest_asyncio
 from openviking.message import TextPart, ToolPart
 from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.session import Session
 from openviking.storage.queuefs import QueueManager, SessionCommitMsg, get_queue_manager
 
@@ -41,10 +41,11 @@ async def client(
         has_work,
     )
 
-    async def enqueue_with_session_commit_fallback(queue_name, data):
+    async def enqueue_with_session_commit_fallback(queue_name, data, **keys):
         if queue_name != QueueManager.SESSION_COMMIT:
-            return await original_enqueue(queue_name, data)
+            return await original_enqueue(queue_name, data, **keys)
 
+        assert keys == {"group_key": SessionCommitMsg.from_dict(data).queue_group_key}
         queued_commit_tasks.add(data["task_id"])
 
         async def process_commit():
@@ -56,13 +57,12 @@ async def client(
             )
             while True:
                 phase1 = await queued_session._read_phase1_meta(message.archive_uri)
-                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                if phase1.get("status") == "ready" or await queued_session._archives.file_exists(
                     message.archive_uri,
                     ".failed.json",
                 ):
                     break
                 await asyncio.sleep(0)
-            await queued_session.load()
             try:
                 while not await queued_session.resume_queued_commit(message):
                     await asyncio.sleep(0)
@@ -101,10 +101,10 @@ async def session_with_messages(
         session_id="test_session_with_messages",
     )
 
-    session.add_message("user", [TextPart("Hello, this is a test message.")])
-    session.add_message("assistant", [TextPart("Hello! How can I help you today?")])
-    session.add_message("user", [TextPart("I need help with testing.")])
-    session.add_message("assistant", [TextPart("I can help you with testing.")])
+    await session.add_message_async("user", [TextPart("Hello, this is a test message.")])
+    await session.add_message_async("assistant", [TextPart("Hello! How can I help you today?")])
+    await session.add_message_async("user", [TextPart("I need help with testing.")])
+    await session.add_message_async("assistant", [TextPart("I can help you with testing.")])
 
     yield session
 
@@ -131,7 +131,7 @@ async def session_with_tool_call(
         tool_status="running",
     )
 
-    msg = session.add_message("assistant", [TextPart("Executing tool..."), tool_part])
+    msg = await session.add_message_async("assistant", [TextPart("Executing tool..."), tool_part])
 
     yield session, msg.id, tool_id
 

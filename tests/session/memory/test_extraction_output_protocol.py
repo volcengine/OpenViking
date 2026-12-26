@@ -8,6 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from openviking.message import Message, TextPart
+from openviking.server.identity import RequestContext, Role
+from openviking.session.memory.account_templates import memory_template_data
 from openviking.session.memory.dataclass import (
     MemoryField,
     MemoryFile,
@@ -19,14 +22,17 @@ from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputContext,
     create_extraction_output_protocol,
 )
-from openviking.session.memory.memory_isolation_handler import RoleScope
+from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler, RoleScope
 from openviking.session.memory.memory_type_registry import (
     MemoryTypeRegistry,
     resolve_memory_templates_dir,
 )
+from openviking.session.memory.memory_updater import ExtractContext
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+from openviking.system_assets import builtin_memory_templates_dir
+from openviking_cli.session.user_id import UserIdentifier
 
 
 def _preference_schema(*, operation_mode: str = "upsert") -> MemoryTypeSchema:
@@ -188,11 +194,29 @@ def test_json_protocol_preserves_stable_parser_and_empty_contract():
     )
 
 
+def test_json_format_retry_reports_the_parser_error():
+    context = _context([_preference_schema()])
+    protocol = create_extraction_output_protocol("json")
+
+    operations, error = protocol.parse('{"memory_operations": [{"type": "edit"}]}', context)
+
+    assert operations is None
+    assert error == "No expected fields found; got fields: memory_operations"
+    retry = protocol.render_format_retry(error)
+    assert error in retry
+    assert "Parser error: No expected fields found; got fields: memory_operations." in retry
+
+    plain = protocol.render_format_retry(None)
+    assert "Parser error" not in plain
+    assert "Your previous output could not be parsed as valid JSON. Please" in plain
+
+
 def test_python_contract_and_bindings_expose_only_selected_schema_fields():
     uri = "viking://user/alice/memories/preferences/editor.md"
+    body = 'Use Vim\n  Keep "quotes", tabs\tand 中文; literal \\n.'
     context = _context(
         [_preference_schema()],
-        files=[_existing_preference(uri, "editor", "Use Vim", 2)],
+        files=[_existing_preference(uri, "editor", body, 2)],
     )
     protocol = create_extraction_output_protocol("python")
 
@@ -201,9 +225,17 @@ def test_python_contract_and_bindings_expose_only_selected_schema_fields():
 
     assert "sdk.create_preferences" in contract
     assert "sdk.create_projects" not in contract
-    assert "preferences_1 = sdk.existing" in bindings
-    assert "topic='editor'" in bindings
-    assert "content='Use Vim'" in bindings
+    record = json.loads(bindings.split("\n", 1)[1])
+    assert record == {
+        "object_name": "preferences_1",
+        "memory_type": "preferences",
+        "fields": {"topic": "editor", "score": 2, "content": body},
+    }
+    assert "Existing-memory records are input context only." in contract
+    assert "Use each object_name as an already-bound variable" in contract
+    assert "sdk.existing" not in contract
+    assert "sdk.existing(" not in bindings
+    assert protocol.binding_name(uri) == record["object_name"]
     assert "version" not in bindings
     assert uri not in bindings
     assert protocol.render_new_bindings(context, source="duplicate read") == ""
@@ -267,7 +299,7 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     model_ref = json_schema["properties"][memory_type]["items"]["$ref"].rsplit("/", 1)[1]
     rendered = json_schema["$defs"][model_ref]["properties"][field_name]["description"]
 
-    assert " ".join(rendered.split()) in python_contract
+    assert rendered.strip() in python_contract
     assert language in rendered
     assert "{{ language }}" not in python_contract
     assert "{% if language" not in python_contract
@@ -277,15 +309,37 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     )
 
 
+@pytest.mark.parametrize("output_format", ["python", "json"])
+@pytest.mark.parametrize("memory_type", ["preferences", "profile"])
+def test_extraction_guidance_is_scoped_to_enabled_memory_type(output_format, memory_type):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{memory_type}.yaml"))
+    context = _context([registry.get(memory_type)])
+
+    contract = create_extraction_output_protocol(output_format).render_contract(context)
+
+    assert ("Never infer a preference or habit from a one-off command" in contract) == (
+        memory_type == "preferences"
+    )
+    assert ("Omit uncertain self-descriptions" in contract) == (memory_type == "profile")
+
+
 def test_python_field_description_keeps_dsl_patch_instructions():
     schema = _preference_schema()
-    schema.fields[1].description = "Write content in {{ language.upper() }}."
+    schema.fields[1].description = (
+        "Write content in {{ language.upper() }}.\n\n"
+        "## Details\n- Condition:\n  - Preserve this nested rule.\n"
+    )
     context = _context([schema], template_context={"language": "en"})
 
     protocol = create_extraction_output_protocol("python")
     contract = protocol.render_contract(context)
 
     assert "content [editable string: obj.field.edit/drop/update]: Write content in EN." in contract
+    assert (
+        "Write content in EN.\n\n## Details\n- Condition:\n  - Preserve this nested rule."
+        in contract
+    )
     assert "obj.content.edit(search=..., replace=...)" in contract
     assert "PATCH operation for" not in contract
     assert "Use a DELETE block" not in contract
@@ -464,8 +518,10 @@ def test_python_protocol_renders_search_result_as_read_tool_comment():
     assert "read them with the read tool" in content
     assert f"# - {uri_a}" in content
     assert f"# - {uri_b}" in content
-    # Search yields no content, so it must not fabricate an sdk.existing() binding.
+    # Search yields no content, so it must not register an existing object.
     assert "sdk.existing(" not in content
+    assert protocol.binding_name(uri_a) is None
+    assert protocol.binding_name(uri_b) is None
     assert "search_results" not in content
     assert "0.9" not in content
 
@@ -539,8 +595,10 @@ def test_python_protocol_renders_read_result_directly_as_existing_binding():
     assert len(messages) == 1
     content = messages[0]["content"]
     assert content.startswith("# Existing memory loaded by tool call")
-    assert "preferences_1 = sdk.existing(" in content
-    assert "content='Keep plugins small'" in content
+    record = json.loads(content.split("\n", 1)[1].split("\n# Memory maintenance notice:", 1)[0])
+    assert record["object_name"] == "preferences_1"
+    assert record["fields"]["content"] == "Keep plugins small"
+    assert "sdk.existing(" not in content
     assert "2\\tKeep plugins small" not in content
     assert "Use Vim" not in content
     assert "tool_call_name" not in content
@@ -552,9 +610,23 @@ def test_python_protocol_renders_read_result_directly_as_existing_binding():
     assert "content_characters" not in content
     assert "choose split or compact" in content
 
+    reread = protocol.render_tool_result_messages(
+        context,
+        call_id="call-2",
+        tool_name="read",
+        params={"uri": uri},
+        result={"content": "Use Neovim\nKeep plugins small"},
+        source="tool call",
+    )
+    updated_record = json.loads(reread[0]["content"].split("\n", 1)[1])
+    assert updated_record["object_name"] == record["object_name"]
+    assert updated_record["fields"]["content"] == "Use Neovim\nKeep plugins small"
+    assert protocol.render_new_bindings(context, source="after reread") == ""
+
 
 def test_python_protocol_converts_prefetch_tool_messages_without_duplicating_read_content():
     uri = "viking://user/alice/memories/preferences/editor.md"
+    source_uri = "viking://user/alice/memories/trajectories/source.md"
     context = _context(
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim", 2)],
@@ -589,6 +661,21 @@ def test_python_protocol_converts_prefetch_tool_messages_without_duplicating_rea
             ),
         },
     ]
+    prefetched.append(
+        {
+            "role": "user",
+            "content": json.dumps(
+                {
+                    "tool_call_name": "read",
+                    "args": {"uri": source_uri},
+                    "result": {
+                        "context_role": "candidate_source_trajectory",
+                        "content": "Read-only source trajectory",
+                    },
+                }
+            ),
+        }
+    )
 
     messages = protocol.render_prefetch_messages(prefetched, context)
     combined = "\n".join(message["content"] for message in messages)
@@ -598,11 +685,27 @@ def test_python_protocol_converts_prefetch_tool_messages_without_duplicating_rea
     assert "read them with the read tool" in combined
     assert f"# - {uri}" in combined
     assert "search_results = [" not in combined
-    # The file that was actually read becomes a system-provided existing binding.
-    assert "preferences_1 = sdk.existing(" in combined
+    # Only the writable memory gets an object reference; source trajectories stay read-only.
+    assert '"object_name": "preferences_1"' in combined
+    assert "sdk.existing(" not in combined
     assert combined.count("Use Vim") == 1
     assert "tool_call_name" not in combined
     assert '"result"' not in combined
+    assert "Read-only context; this is not a mutable memory object." in combined
+    assert protocol.binding_name(source_uri) is None
+
+    operations, error = protocol.parse(
+        'preferences_1.content.edit(search="Use Vim", replace="Use Neovim")\nsdk.commit()',
+        context,
+    )
+    assert error is None
+    assert operations.model_dump()["preferences"][0]["content"]["blocks"] == [
+        {"search": "Use Vim", "replace": "Use Neovim"}
+    ]
+    operations, error = protocol.parse(
+        'candidate_source_trajectory.content.update("not allowed")', context
+    )
+    assert operations is None and "unknown name" in error
 
 
 def test_python_contract_uses_set_for_single_file_schema_and_create_for_collection():
@@ -642,7 +745,8 @@ def test_python_reserved_existing_retry_explains_new_replacement_binding():
         "Line 3: sdk.existing() is reserved for system-provided bindings"
     )
 
-    assert "existing-object variable names already supplied by the system" in retry
+    assert "object_name from the system-provided existing-memory context record" in retry
+    assert "already-bound variable" in retry
     assert "canonical = sdk.create_<type>(...)" in retry
     assert "duplicate_1.delete(replacement=canonical)" in retry
 
@@ -758,9 +862,11 @@ def test_python_edits_aliased_field_on_existing_object():
 
     bindings = _bind(protocol, context)
     # Existing-object binding exposes the field under its identifier alias.
-    assert "note_body=" in bindings
+    record = json.loads(bindings.split("\n", 1)[1])
+    assert record["fields"]["note_body"] == "Kickoff on 2023-06-09."
+    assert "note-body" not in record["fields"]
 
-    var = bindings.split(" = ", 1)[0].strip().splitlines()[-1]
+    var = record["object_name"]
     operations, error = protocol.parse(
         f"""
 {var}.note_body.edit(search=\"\"\"Kickoff on 2023-06-09.\"\"\", replace=\"\"\"Kickoff moved to 2023-07-01.\"\"\")
@@ -901,6 +1007,79 @@ def test_memory_schema_identity_fields_ignore_jinja_token_collisions():
     )
 
     assert events.identity_fields() == ("peer_id", "event_name", "ranges")
+
+
+@pytest.mark.parametrize("output_format", ["python", "json"])
+async def test_historical_event_does_not_route_by_current_peer_range(output_format):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+    schema = registry.get("events")
+    assert schema is not None
+    ctx = RequestContext(user=UserIdentifier.the_default_user("u"), role=Role.ROOT)
+    extract_context = ExtractContext(
+        [Message(id="m1", role="user", peer_id="peer-a", parts=[TextPart("The piano arrived.")])]
+    )
+    handler = MemoryIsolationHandler(ctx, extract_context, allowed_peer_ids={"peer-a"})
+    profile = MemoryFile(
+        uri="viking://user/u/memories/profile.md",
+        memory_type="profile",
+        content="Avery completed the pottery class.",
+    )
+    context = _context([schema], files=[profile], role_scope=handler.get_read_scope())
+    extract_context.page_id_map = context.page_id_map
+    items = [
+        {
+            "event_name": "class_completed",
+            "goal": "Finish class",
+            "summary": profile.content,
+            "ranges": "" if output_format == "python" else "0",
+            "no_conversation_source": True,
+        },
+        {
+            "event_name": "piano_arrived",
+            "goal": "Deliver piano",
+            "summary": "The piano arrived.",
+            "ranges": "0",
+        },
+    ]
+    if output_format == "python":
+        payload = "\n".join(
+            "sdk.create_events("
+            + ", ".join(f"{key}={value!r}" for key, value in item.items())
+            + ")"
+            for item in items
+        )
+    else:
+        payload = json.dumps(
+            {"events": [dict(item, page_id=i) for i, item in enumerate(items, 100)]}
+        )
+    parsed, error = create_extraction_output_protocol(output_format).parse(payload, context)
+    assert error is None
+
+    loop = ExtractLoop(
+        vlm=SimpleNamespace(model="test-model"),
+        viking_fs=MagicMock(),
+        ctx=ctx,
+        context_provider=SimpleNamespace(
+            get_memory_schemas=lambda _: [schema],
+            read_file_contents=context.read_file_contents,
+        ),
+        isolation_handler=handler,
+    )
+    loop._extract_context = extract_context
+    resolved, _ = await loop.resolve_operations(parsed)
+    historical, current = resolved.upsert_operations
+    assert historical.uris[0].startswith("viking://user/u/memories/events/")
+    assert not historical.memory_fields["ranges"]
+    assert current.uris[0].startswith("viking://user/u/peers/peer-a/memories/events/")
+    assert current.memory_fields["ranges"] == "0"
+
+    handler.allow_self = False
+    resolved, _ = await loop.resolve_operations(parsed)
+    historical, current = resolved.upsert_operations
+    assert historical.uris == []
+    assert historical.resolution_skip.reason_code.value == "self_memory_disabled"
+    assert current.uris[0].startswith("viking://user/u/peers/peer-a/memories/events/")
 
 
 @pytest.mark.parametrize(
@@ -1122,7 +1301,7 @@ def test_python_existing_binding_exposes_but_does_not_update_dynamic_peer_id():
         context,
     )
 
-    assert "peer_id='bob'" in bindings
+    assert json.loads(bindings.split("\n", 1)[1])["fields"]["peer_id"] == "bob"
     assert error is None
     item = operations.model_dump()["preferences"][0]
     assert item["content"] == "Use Emacs"
@@ -1214,9 +1393,56 @@ sdk.commit()
     ]
 
 
+@pytest.mark.parametrize("supersedes", [None, "", "older_pattern"])
+def test_python_experience_supersedes_is_optional(supersedes):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
+    schema = registry.get("experiences")
+    schema = registry._parse_memory_type(memory_template_data(schema))
+    context = _context([schema])
+    protocol = create_extraction_output_protocol("python")
+    argument = "" if supersedes is None else f", supersedes={supersedes!r}"
+
+    operations, error = protocol.parse(
+        f"sdk.create_experiences(experience_name='pattern', reasoning='evidence', content='insight'{argument})\n"
+        "sdk.commit()",
+        context,
+    )
+
+    assert error is None
+    assert operations.model_dump()["experiences"][0]["supersedes"] == supersedes
+    assert "supersedes is optional; may be omitted" in protocol.render_contract(context)
+
+
+@pytest.mark.parametrize(
+    "filename_template, verb", [("{{ topic }}.md", "create"), ("fixed.md", "set")]
+)
+def test_python_optional_fields_do_not_relax_required_fields(filename_template, verb):
+    schema = _preference_schema()
+    schema.filename_template = filename_template
+    schema.fields[1].init_value = "initial content"
+    schema.fields[-1] = MemoryField(
+        name="score", field_type=FieldType.INT64, merge_op=MergeOp.SUM, required=False
+    )
+    context = _context([schema])
+    protocol = create_extraction_output_protocol("python")
+
+    operations, error = protocol.parse(
+        f"sdk.{verb}_preferences(topic='editor', content='Use Vim')\nsdk.commit()", context
+    )
+    assert error is None
+    assert operations.model_dump()["preferences"][0]["score"] is None
+
+    operations, error = protocol.parse(
+        f"sdk.{verb}_preferences(topic='editor')\nsdk.commit()", context
+    )
+    assert operations is None
+    assert "missing: content" in error
+
+
 @pytest.mark.parametrize("memory_type", ["experiences", "entities"])
 @pytest.mark.parametrize("method", ['edit(search="old", replace="new")', 'drop(text="old")'])
-def test_python_builtin_content_edit_respects_merge_op_and_offers_valid_repair(memory_type, method):
+def test_python_builtin_content_edit_accepts_replace_but_keeps_update_guidance(memory_type, method):
     registry = MemoryTypeRegistry(load_schemas=False)
     registry.load_from_yaml(str(resolve_memory_templates_dir() / f"{memory_type}.yaml"))
     schema = registry.get(memory_type)
@@ -1240,11 +1466,10 @@ def test_python_builtin_content_edit_respects_merge_op_and_offers_valid_repair(m
     _bind(protocol, context)
     operations, error = protocol.parse(f"{memory_type}_1.content.{method}", context)
 
-    if memory_type == "entities":
-        assert error is None
-        assert operations is not None
-        assert operations.model_dump()[memory_type][0]["content"]["blocks"]
-    else:
+    assert error is None
+    assert operations is not None
+    assert operations.model_dump()[memory_type][0]["content"]["blocks"]
+    if memory_type == "experiences":
         contract = protocol.render_contract(context)
         rules = protocol.render_reference_rules(context)
         assert "obj.content.update(" in contract
@@ -1252,15 +1477,10 @@ def test_python_builtin_content_edit_respects_merge_op_and_offers_valid_repair(m
         assert "obj.content.drop(" not in contract
         assert "delete(replacement=canonical)" in rules
         assert "never drop a unique fact" in rules
-        assert operations is None
-        assert error is not None
-        assert "merge_op=replace" in error
-        retry = protocol.render_format_retry(error)
-        correction = retry.split("`")[1]
-        assert correction.startswith("experiences_1.content.update(")
-        operations, error = protocol.parse(correction, context)
+        operations, error = protocol.parse(
+            'experiences_1.content.update("complete new value")', context
+        )
         assert error is None
-        assert operations is not None
         assert operations.model_dump()[memory_type][0]["content"] == "complete new value"
 
 

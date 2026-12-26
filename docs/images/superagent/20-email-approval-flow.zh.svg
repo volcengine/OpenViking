@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">邮件只读收信与“先起草、主人批准再发”机制</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">邮件需搭配一个聊天主渠道使用：收信只读不改邮箱状态，发信绝不跳过主人审批</text>
+<rect x="40" y="106" width="1400" height="224" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">收信链路（IMAP 只读监听：不标已读、不移动、不删除；仅监听启动后新邮件）</text>
+<rect x="68" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">IMAP 监听邮箱</text>
+<text x="221.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Gmail / QQ / 163 预设</text>
+<text x="221.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">应用专用密码 / 授权码</text>
+<text x="221.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">跳过自动回复与退信</text>
+<polyline points="374,227 408,227" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,227.0 399.0,231.7 399.0,222.3" fill="#3370FF"/>
+<rect x="410" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="563.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">全文与附件先入库</text>
+<text x="563.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">viking://~/resources/emails/</text>
+<text x="563.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">解析 PDF/Word/Excel/PPT</text>
+<text x="563.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">附件转为可检索纯文本</text>
+<polyline points="716,227 750,227" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,227.0 741.0,231.7 741.0,222.3" fill="#0A7C93"/>
+<rect x="752" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="905.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">摘要预览送 Router</text>
+<text x="905.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">先看发件人、主题与开头</text>
+<text x="905.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">需要细节再调 read_email</text>
+<text x="905.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">标记邮件列表与订阅信</text>
+<polyline points="1058,227 1092,227" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,227.0 1083.0,231.7 1083.0,222.3" fill="#7F3BF5"/>
+<rect x="1094" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">值得关注时私聊提醒</text>
+<text x="1247.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">仅在判断重要时打扰</text>
+<text x="1247.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">发往主渠道主人私聊</text>
+<text x="1247.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">邮件内容绝不带入群聊</text>
+<rect x="40" y="354" width="1400" height="238" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="68" y="384" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="start">回信链路（SuperAgent 不能直接发邮件，所有外发草稿必须由主人逐封确认）</text>
+<rect x="68" y="406" width="300" height="140" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="218.0" y="450.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">1. Agent 起草回信</text>
+<text x="218.0" y="471.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">准备发件账号、收件人</text>
+<text x="218.0" y="489.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">主题与完整正文草稿</text>
+<text x="218.0" y="508.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">无法直接调用 SMTP 发送</text>
+<polyline points="368,476 410,476" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="410.0,476.0 401.0,480.7 401.0,471.3" fill="#7F3BF5"/>
+<rect x="412" y="406" width="540" height="140" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="682.0" y="450.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">2. 主渠道发给主人审批（仅主人有效 · 单次 · 3 天内）</text>
+<text x="682.0" y="471.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">飞书主渠道：交互卡片，可直接修改正文再点“发送”或“取消”</text>
+<text x="682.0" y="489.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">微信 / Slack / TG / QQ：编号回复 发送 3 / 不发 3 / 修改 3 &lt;新正文&gt;</text>
+<text x="682.0" y="507.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">修改正文后会重新展示草稿，仍需二次确认才发出</text>
+<polyline points="952,476 994,476" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="994.0,476.0 985.0,480.7 985.0,471.3" fill="#1D9358"/>
+<rect x="996" y="406" width="416" height="140" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1204.0" y="450.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. 批准后由 Core 经 SMTP 发出</text>
+<text x="1204.0" y="471.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">确认后草稿即失效，防止重复发送</text>
+<text x="1204.0" y="489.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">发出的回信同样归档到 OpenViking</text>
+<text x="1204.0" y="508.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">改邮箱密码后执行 ovsa login email</text>
+<text x="68" y="574" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">说明：仅支持开启 IMAP/SMTP 并提供应用专用密码/授权码的邮箱；只支持 OAuth 的邮箱（如部分 Outlook 账号）暂不支持。</text>
+</svg>

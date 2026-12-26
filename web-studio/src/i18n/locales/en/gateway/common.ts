@@ -1,13 +1,11 @@
 const common = {
-  title: 'OpenViking Gateway',
+  title: 'OpenViking Context API',
+  renameNote:
+    'Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same.',
   description:
     'Give any API-key model client OpenViking memory. Point the client at the gateway, and it adds relevant memory to each new message and saves conversations back to OpenViking.',
-  beta: {
-    label: 'Beta',
-    hint: 'Beta: OpenViking Gateway is still evolving; later releases may change its settings and APIs.',
-  },
   tabs: {
-    label: 'OpenViking Gateway sections',
+    label: 'OpenViking Context API sections',
     overview: 'Overview',
     upstreams: 'Upstreams',
     profiles: 'Profiles',
@@ -48,6 +46,11 @@ const common = {
     done: 'Copied to clipboard',
     failed: "Couldn't copy. Select the text and copy it manually.",
   },
+  docs: {
+    link: 'Docs',
+    learnMore: 'Learn more',
+    troubleshoot: 'Troubleshooting',
+  },
   access: {
     title: 'Connect to OpenViking first',
     invalid: 'Your OpenViking API key is invalid',
@@ -70,7 +73,7 @@ const common = {
       'Root can view ov.conf in Settings → Server configuration → File editor.',
     reset:
       "Can't find it? Put a new key of at least 32 characters in the same place and restart.",
-    resetDocs: 'See the operations guide',
+    resetDocs: 'How to reset it',
     keyPlaceholder: '<at least 32 characters>',
     session:
       'Kept only in this browser tab. Closing the tab locks editing again.',
@@ -85,7 +88,7 @@ const common = {
     expired:
       'The gateway management key is no longer valid. Upstreams and profiles are read-only again.',
     readOnly:
-      'Upstreams and profiles are provided by your gateway admin. You can view and test them, and pick them when issuing a key.',
+      'Upstreams and profiles are provided by your gateway admin. You can view them and pick them when issuing a key.',
     adminReadOnly:
       'OpenViking admins and root also need the gateway management key to change them. If you deployed this server, the key is in ov.conf gateway.management_key.',
     shared:
@@ -100,7 +103,7 @@ const common = {
     notEnabled: {
       title: 'The gateway is not enabled on this OpenViking server',
       description:
-        'Run openviking-server init and choose Update gateway, or add the configuration below to ov.conf and restart OpenViking.',
+        'Run openviking-server init and choose Update Context API, or add the configuration below to ov.conf and restart OpenViking.',
     },
     contact: 'Ask the person who deployed OpenViking to enable it.',
     trusted: {
@@ -114,12 +117,11 @@ const common = {
         "Make sure OpenViking is running and that the gateway's openviking_url (in gateway.conf or OPENVIKING_GATEWAY_OPENVIKING_URL) points to it, then retry.",
     },
     failed: {
-      title: "Couldn't load the OpenViking Gateway",
+      title: "Couldn't load OpenViking Context API",
     },
     fixLabel: 'What to change',
     terminal: 'Terminal',
     environment: 'Environment variable',
-    docs: 'How to deploy',
     enable: {
       description:
         'Studio can turn it on for you: it saves the setting to ov.conf and restarts the server.',
@@ -205,6 +207,9 @@ const common = {
       "Claude subscription logins aren't supported. Use a model API key.",
   },
   validation: {
+    priceModel: 'Enter a model name for each price row',
+    priceValue:
+      'Enter finite, non-negative input and output prices for “{{name}}”; cache prices are optional',
     anthropicBaseUrl: 'Remove the trailing /v1 to save',
     required: 'Required',
     number: 'Enter a number',
@@ -230,8 +235,6 @@ const common = {
     headerValue: 'Enter a value for “{{name}}”',
     aliasTarget: 'Enter the upstream model for “{{name}}”',
     contextWindow: 'The window for “{{name}}” must be at least {{min}} tokens',
-    protocolUnsupported:
-      '$t(enums.vendor.{{vendor}}) does not offer $t(enums.protocol.{{protocol}}). Pick another protocol, or set the provider to $t(enums.vendor.generic).',
   },
   units: {
     bytes: 'bytes',

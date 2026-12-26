@@ -14,6 +14,8 @@ from openviking_cli.utils.config.runtime_field import RuntimeField
 class AccountEmbeddingCredential(BaseModel):
     """One Account-owned provider binding; credential arrays replace as a unit."""
 
+    # Model sections are ROOT-only in the admin API, including billing ownership.
+    cost_bearer: Optional[Literal["ov", "customer", "unknown"]] = RuntimeField(default=None)
     id: Optional[str] = RuntimeField(default=None)
     provider: str = RuntimeField(min_length=1)
     model: Optional[str] = RuntimeField(default=None, min_length=1)
@@ -22,6 +24,7 @@ class AccountEmbeddingCredential(BaseModel):
     api_version: Optional[str] = RuntimeField(default=None)
     ak: Optional[str] = RuntimeField(default=None)
     sk: Optional[str] = RuntimeField(default=None)
+    session_token: Optional[str] = RuntimeField(default=None)
     region: Optional[str] = RuntimeField(default=None)
     host: Optional[str] = RuntimeField(default=None)
     extra_headers: Optional[Dict[str, str]] = RuntimeField(default=None)
@@ -61,6 +64,7 @@ class AccountEmbeddingModelConfig(BaseModel):
                 "api_version": credential.api_version,
                 "ak": credential.ak,
                 "sk": credential.sk,
+                "session_token": credential.session_token,
                 "region": credential.region,
                 "host": credential.host,
             }
@@ -97,9 +101,7 @@ class AccountEmbeddingConfig(BaseModel):
     hybrid: Optional[AccountEmbeddingModelConfig] = RuntimeField(default=None)
     max_concurrent: Optional[int] = RuntimeField(default=None, ge=1)
     max_retries: Optional[int] = RuntimeField(default=None, ge=0)
-    circuit_breaker: Optional[AccountEmbeddingCircuitBreakerConfig] = RuntimeField(
-        default=None
-    )
+    circuit_breaker: Optional[AccountEmbeddingCircuitBreakerConfig] = RuntimeField(default=None)
     text_source: Optional[Literal["content_only", "summary_first"]] = RuntimeField(
         default=None,
         dynamic=False,
@@ -121,6 +123,8 @@ class AccountVolcengineVectorConfig(BaseModel):
     session_token: Optional[str] = RuntimeField(default=None, dynamic=False)
     region: Optional[str] = RuntimeField(default=None, dynamic=False)
     host: Optional[str] = RuntimeField(default=None, dynamic=False)
+    console_host: Optional[str] = RuntimeField(default=None, dynamic=False)
+    data_host: Optional[str] = RuntimeField(default=None, dynamic=False)
 
 
 class AccountVikingDBVectorConfig(BaseModel):
@@ -177,9 +181,7 @@ class AccountVectorDBConfig(BaseModel):
                 raise ValueError("Account Volcengine VectorDB requires volcengine configuration")
             if config.api_key:
                 if not (config.host or config.region):
-                    raise ValueError(
-                        "Account Volcengine api_key mode requires host or region"
-                    )
+                    raise ValueError("Account Volcengine api_key mode requires host or region")
             elif not (config.ak and config.sk and config.region):
                 raise ValueError(
                     "Account Volcengine VectorDB requires ak, sk and region "

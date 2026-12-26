@@ -17,12 +17,22 @@ def recursive_wiki(options: dict[str, Any]) -> bool:
     return value
 
 
+def expand_mentions(options: dict[str, Any], *, use_understanding: bool = False) -> bool:
+    value = options.get("feishu_expand_mentions", False)
+    if not isinstance(value, bool):
+        raise InvalidArgumentError("feishu_expand_mentions must be a boolean")
+    if value and use_understanding:
+        raise InvalidArgumentError("feishu_expand_mentions requires the internal Feishu parser")
+    return value
+
+
 @dataclass(frozen=True)
 class FeishuContent:
     path: Path
     url: str
     token: str
     kind: str  # url, markdown, file
+    doc_type: str | None = None
 
     def checkpoint_key(self, root: Path) -> str:
         relative = self.path.resolve().relative_to(root.resolve()).as_posix()
@@ -34,6 +44,7 @@ class FeishuContent:
 class FeishuImportPlan:
     root: Path
     use_understanding: bool = False
+    expand_mentions: bool = False
     source_url: str = ""
     entries: list[FeishuContent] = field(default_factory=list)
     reserved: set[Path] = field(default_factory=set)
@@ -55,5 +66,5 @@ class FeishuImportPlan:
             raise ValueError("Feishu import download byte limit exceeded")
         self.downloaded_bytes += size
 
-    def add(self, path: Path, url: str, token: str, kind: str) -> None:
-        self.entries.append(FeishuContent(path, url, token, kind))
+    def add(self, path: Path, url: str, token: str, kind: str, *, doc_type: str | None = None) -> None:
+        self.entries.append(FeishuContent(path, url, token, kind, doc_type))

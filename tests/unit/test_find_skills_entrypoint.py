@@ -3,12 +3,14 @@
 """What SearchService.find_skills hands the package retriever."""
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.models.embedder.base import EmbedResult
 from openviking.retrieve import skill_package_retriever
 from openviking.server.identity import RequestContext, Role
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -40,23 +42,28 @@ def _service(rerank_config):
     async def ensure_scope(target, ctx):
         return None
 
+    embedder = SimpleNamespace(
+        prepare_embedding_input=lambda content: content,
+        embed_async=AsyncMock(return_value=EmbedResult(dense_vector=[1.0])),
+    )
     fs = SimpleNamespace(
         _ensure_retrieval_scope=ensure_scope,
         _get_vector_store=lambda: object(),
-        _get_embedder=lambda _ctx: object(),
+        _get_embedder=lambda _ctx: embedder,
         rerank_config=rerank_config,
         retrieval_config=None,
     )
     return SearchService(fs)
 
 
-async def test_find_skills_applies_the_configured_rerank_threshold(seen):
-    """Without the rerank config the package floor is 0 while general find sits at 0.1."""
+async def test_find_skills_does_not_apply_the_rerank_threshold(seen):
+    """Package search never reranks, so rerank.threshold must not filter its vector scores."""
     rerank_config = SimpleNamespace(threshold=0.1)
 
     await _service(rerank_config).find_skills(query="deploy", ctx=_ctx(), target_uri=SKILLS)
 
-    assert seen["init"]["rerank_config"] is rerank_config
+    assert seen["init"].get("rerank_config") is None
+    assert seen["retrieve"]["score_threshold"] is None
 
 
 async def test_find_skills_forwards_the_filter_as_the_retrieval_scope(seen):

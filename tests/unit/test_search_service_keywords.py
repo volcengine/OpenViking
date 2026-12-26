@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -28,6 +28,6 @@ async def test_keywords_capability_check_propagates_metadata_failures():
     check.assert_awaited_once_with(
         vector_store,
         _ctx(),
-        supported_modes=("volcengine", "vikingdb"),
+        supported_modes=("volcengine", "vikingdb", "opengauss"),
         raise_on_error=True,
     )
