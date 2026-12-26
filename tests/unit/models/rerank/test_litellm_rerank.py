@@ -5,6 +5,8 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from openviking.models.rerank.litellm_rerank import LiteLLMRerankClient
 
 
@@ -67,13 +69,15 @@ class TestLiteLLMRerankClient:
 
         assert scores == [0.4, 0.6]
 
+    @pytest.mark.parametrize(
+        "first", [{}, {"index": 1}, {"index": False}, {"index": 0.5}, {"index": -1}, {"index": 2}]
+    )
     @patch("litellm.rerank")
-    def test_missing_index_falls_back_to_none(self, mock_rerank):
-        # A result item lacking an index must trigger the safe no-op fallback
-        # (caller then keeps the pre-rerank order) rather than mis-mapping.
+    def test_invalid_indexes_fall_back_to_none(self, mock_rerank, first):
+        # Two results for document 1 must not assign either score to document 0.
         mock_rerank.return_value = _make_response(
             [
-                {"relevance_score": 0.9},
+                {**first, "relevance_score": 0.9},
                 {"index": 1, "relevance_score": 0.8},
             ]
         )
