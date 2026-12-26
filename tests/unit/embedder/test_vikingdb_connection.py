@@ -5,7 +5,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from openviking.models.embedder.vikingdb_embedders import VikingDBDenseEmbedder
+from openviking.models.embedder.vikingdb_embedders import (
+    VikingDBDenseEmbedder,
+    VikingDBHybridEmbedder,
+    VikingDBSparseEmbedder,
+)
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
 
 
@@ -138,6 +142,31 @@ async def test_async_embedding_signs_sts_and_reads_provider_vector_field(monkeyp
             embedder, "_async_client_cache", SimpleNamespace(get=lambda factory: client)
         )
         assert (await embedder.embed_async("test document")).dense_vector == vector
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", [VikingDBSparseEmbedder, VikingDBHybridEmbedder])
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        ([{"index": 0, "value": 0.8}, {"index": 1, "value": 0.4}], {"0": 0.8, "1": 0.4}),
+        ([{"key": 2, "weight": 0.0}], {"2": 0.0}),
+        ([{"key": 0, "index": 3, "value": 0.0, "score": 0.5}], {"0": 0.0}),
+        ([{"key": None, "index": 4, "value": None, "weight": 0.5}], {"4": 0.5}),
+        ([{"index": "", "token": 5, "weight": "", "score": 0.3}], {"5": 0.3}),
+        ({"0": 0.8, "1": 0.0}, {"0": 0.8, "1": 0.0}),
+    ],
+)
+async def test_async_sparse_embedding_preserves_zero(monkeypatch, provider, items, expected):
+    def handler(request):
+        return httpx.Response(200, json={"result": {"data": [{"sparse_embedding": items}]}})
+
+    embedder = provider(model_name="test", ak="test", sk="test")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(embedder._async_client_cache, "get", lambda factory: client)
+        result = await embedder.embed_async("hello")
+
+    assert result.sparse_vector == expected
 
 
 def test_credential_override_does_not_inherit_another_credentials_sts_token():
