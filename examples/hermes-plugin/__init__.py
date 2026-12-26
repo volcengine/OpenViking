@@ -146,6 +146,13 @@ _CONFIG_SCHEMA = [
     _cfg_field("account", "Advanced local identity override (leave blank for user API keys)"),
     _cfg_field("user", "Advanced local user override (leave blank for user API keys)"),
     _cfg_field("agent", "Optional peer ID for separate assistant context. Uses user memory when no peer is configured.", default=_DEFAULT_AGENT),
+    _cfg_field(
+        "agent_source",
+        "Use the Git origin as the Hermes CLI assistant peer when no agent is configured.",
+        type="string",
+        choices=["static", "git"],
+        default="static",
+    ),
     _cfg_field("recall_scope", "Automatic recall: all peers (shared) or current sender (peer). Unset uses shared recall.",
                type="string", choices=["shared", "peer"], default=None),
     _cfg_field(
@@ -1250,6 +1257,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         # The gateway sender is a peer within the configured OpenViking user.
         self._user_id = ""
         self._gateway_platform = self._gateway_user_id = self._gateway_user_id_alt = ""
+        self._cli_peer = ""
         # Hermes copies the calling context into recall/sync workers. A later
         # speaker must not change an earlier queued turn's identity.
         self._turn_peer: ContextVar[Optional[str]] = ContextVar("openviking_turn_peer", default=None)
@@ -1597,6 +1605,12 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
         _active_providers_by_home[self._hermes_home] = self  # atexit safety net
         self._mcp_connected()
+        self._cli_peer = ""
+        if is_cli and self._setting("agent_source", config, env=env) == "git":
+            self._cli_peer = self._agent
+            if not self._cli_peer:
+                with suppress(OSError):
+                    self._cli_peer = self._flow.run("gitPeer", {"cwd": os.getcwd()})
         payload = self._flow_payload()
         self._flow_start_thread = spawn_context_thread(
             lambda: self._flow.run("start", payload), name="openviking-flow-start")
@@ -2191,7 +2205,8 @@ class OpenVikingMemoryProvider(MemoryProvider):
             "session_id": session_id or self._session_id,
             "agent_context": self._agent_context,
             "sender": self._current_sender_peer(),
-            "agent": self._agent if self._gateway_platform != "cli" else "",
+            "agent": self._agent if self._gateway_platform != "cli" else self._cli_peer,
+            "cli_peer": self._cli_peer,
             "recall_scope": self._setting("recall_scope", config, env=env),
             **extra,
         }

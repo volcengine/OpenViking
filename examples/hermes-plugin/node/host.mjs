@@ -16,7 +16,7 @@ export default {
     return {
       sessionId: payload.session_id || "", session: payload.session_id || "",
       cwd: null,
-      peer: payload.recall_scope === "peer" ? payload.sender || "" : "",
+      peer: payload.recall_scope === "peer" ? payload.sender || payload.cli_peer || "" : "",
       prompt: payload.query || "", resumed: payload.resumed || "",
       skip: writes.has(event) && ["cron", "subagent", "flush"].includes(payload.agent_context)
         ? payload.agent_context : "",
