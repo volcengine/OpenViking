@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Replay driver: SDK-client chunking/ensure, batch append, commit, and crash reconcile."""
 
+import asyncio
 from contextlib import closing
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from openviking import AsyncHTTPClient
 from openviking.ingest.cursor_store import CursorStore
@@ -92,7 +95,7 @@ class _FakeReplay(ConversationReplayClient):
     async def message_count(self, sid):
         return self.count
 
-    async def pending_tokens(self, sid):
+    async def pending_tokens(self, sid, *, require_observed=False):
         return self.pending
 
     async def commit(self, sid, keep_recent_count=0):
@@ -263,3 +266,205 @@ async def test_commit_if_needed_ignores_server_pending_without_local_appends(tmp
     for _ in range(3):  # three consecutive sweeps
         assert await replayer.commit_if_needed("claude_code", ref) is False
     assert fake.committed == []
+
+
+async def test_commit_if_needed_recovers_when_commit_is_consumed_before_error(tmp_path):
+    class _CommitConsumedErrorReplay(_FakeReplay):
+        async def commit(self, sid, keep_recent_count=0):
+            self.committed.append(sid)
+            self.pending = 0
+            raise RuntimeError("response lost after commit")
+
+    store = CursorStore(tmp_path)
+    store.set_pending(
+        "claude_code",
+        "s1",
+        "import__claude_code__s1",
+        Cursor(BYTE_OFFSET, {"offset": 10}),
+        Cursor(BYTE_OFFSET, {"offset": 10}),
+        1,
+        0,
+    )
+    store.confirm_append("claude_code", "s1", Cursor(BYTE_OFFSET, {"offset": 10}), 1)
+    fake = _CommitConsumedErrorReplay(pending=500)
+    replayer = SessionReplayer(fake, store)
+
+    assert await replayer.commit_if_needed("claude_code", _ref()) is True
+    assert store.get("claude_code", "s1").needs_commit is False
+    assert await replayer.commit_if_needed("claude_code", _ref()) is False
+    assert fake.committed == ["import__claude_code__s1"]
+
+
+async def test_commit_if_needed_reraises_when_commit_was_not_consumed(tmp_path):
+    commit_error = RuntimeError("commit rejected")
+
+    class _CommitErrorReplay(_FakeReplay):
+        async def commit(self, sid, keep_recent_count=0):
+            self.committed.append(sid)
+            raise commit_error
+
+    store = CursorStore(tmp_path)
+    store.set_pending(
+        "claude_code",
+        "s1",
+        "import__claude_code__s1",
+        Cursor(BYTE_OFFSET, {"offset": 0}),
+        Cursor(BYTE_OFFSET, {"offset": 10}),
+        1,
+        0,
+    )
+    store.confirm_append("claude_code", "s1", Cursor(BYTE_OFFSET, {"offset": 10}), 1)
+    replayer = SessionReplayer(_CommitErrorReplay(pending=500), store)
+
+    try:
+        await replayer.commit_if_needed("claude_code", _ref())
+    except RuntimeError as raised:
+        assert raised is commit_error
+    else:
+        raise AssertionError("commit error was not re-raised")
+    assert store.get("claude_code", "s1").needs_commit is True
+
+
+async def test_commit_if_needed_raises_original_error_when_probe_also_fails(tmp_path):
+    """An unreadable probe must not upgrade an ambiguous commit into a verdict.
+
+    When ``pending_tokens`` itself fails we cannot tell whether the commit landed,
+    so the contract is to surface the *commit* failure -- not the probe's -- and
+    leave ``needs_commit`` set for an at-least-once retry.
+    """
+    commit_error = RuntimeError("response lost after commit")
+    probe_error = RuntimeError("probe unavailable")
+
+    class _ProbeFailsReplay(_FakeReplay):
+        def __init__(self, pending=0):
+            super().__init__(pending=pending)
+            self.probe_calls = 0
+
+        async def commit(self, sid, keep_recent_count=0):
+            self.committed.append(sid)
+            raise commit_error
+
+        async def pending_tokens(self, sid, *, require_observed=False):
+            self.probe_calls += 1
+            # The entry check must still work; only the post-failure probe breaks.
+            if self.probe_calls == 1:
+                return self.pending
+            raise probe_error
+
+    store = CursorStore(tmp_path)
+    store.set_pending(
+        "claude_code",
+        "s1",
+        "import__claude_code__s1",
+        Cursor(BYTE_OFFSET, {"offset": 0}),
+        Cursor(BYTE_OFFSET, {"offset": 10}),
+        1,
+        0,
+    )
+    store.confirm_append("claude_code", "s1", Cursor(BYTE_OFFSET, {"offset": 10}), 1)
+    fake = _ProbeFailsReplay(pending=500)
+    replayer = SessionReplayer(fake, store)
+
+    try:
+        await replayer.commit_if_needed("claude_code", _ref())
+    except RuntimeError as raised:
+        # Identity, not type: the probe's error must not shadow the commit's.
+        assert raised is commit_error
+    else:
+        raise AssertionError("commit error was not re-raised")
+    assert fake.probe_calls == 2
+    assert store.get("claude_code", "s1").needs_commit is True
+
+
+async def test_maybe_commit_on_threshold_reconciles_consumed_commit(tmp_path):
+    """The threshold path shares the reconcile, so it cannot re-commit either.
+
+    Both call sites go through ``_commit_and_mark``; without that the threshold
+    path would raise here and re-commit on the next crossing.
+    """
+
+    class _CommitConsumedErrorReplay(_FakeReplay):
+        async def commit(self, sid, keep_recent_count=0):
+            self.committed.append(sid)
+            self.pending = 0
+            raise RuntimeError("response lost after commit")
+
+    store = CursorStore(tmp_path)
+    store.set_pending(
+        "claude_code",
+        "s1",
+        "import__claude_code__s1",
+        Cursor(BYTE_OFFSET, {"offset": 0}),
+        Cursor(BYTE_OFFSET, {"offset": 10}),
+        1,
+        0,
+    )
+    store.confirm_append("claude_code", "s1", Cursor(BYTE_OFFSET, {"offset": 10}), 1)
+    fake = _CommitConsumedErrorReplay(pending=500)
+    replayer = SessionReplayer(fake, store)
+
+    assert await replayer.maybe_commit_on_threshold("claude_code", _ref(), 100) is True
+    assert store.get("claude_code", "s1").needs_commit is False
+    # pending is now 0, so the next crossing does not re-commit.
+    assert await replayer.maybe_commit_on_threshold("claude_code", _ref(), 100) is False
+    assert fake.committed == ["import__claude_code__s1"]
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [NotFoundError("s1", "session"), {}, {"pending_tokens": None}, {"pending_tokens": -1}],
+    ids=["not-found", "omitted-field", "null-field", "negative-count"],
+)
+async def test_commit_recovery_requires_explicit_pending_count(tmp_path, probe):
+    sdk = AsyncMock(spec=AsyncHTTPClient)
+    sdk.get_session.side_effect = [{"pending_tokens": 500}, probe]
+    commit_error = TimeoutError("commit response absent")
+    sdk.commit_session.side_effect = commit_error
+    ref = _ref()
+    sid = "import__claude_code__s1"
+    before, after = (Cursor(BYTE_OFFSET, {"offset": pos}) for pos in (0, 10))
+    with closing(CursorStore(tmp_path)) as store:
+        store.set_pending("claude_code", "s1", sid, before, after, 1, 0)
+        store.confirm_append("claude_code", "s1", after, 1)
+        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
+        with pytest.raises(TimeoutError) as raised:
+            await replayer.commit_if_needed("claude_code", ref)
+        assert raised.value is commit_error
+        row = store.get("claude_code", "s1")
+        assert row.needs_commit and row.cursor.offset == 10
+        assert sdk.get_session.await_count == 2
+        sdk.commit_session.assert_awaited_once()
+
+
+async def test_cancelled_commit_leaves_cursor_and_skips_probe(tmp_path):
+    sdk = AsyncMock(spec=AsyncHTTPClient)
+    sdk.get_session.return_value = {"pending_tokens": 500}
+    sdk.commit_session.side_effect = asyncio.CancelledError()
+    ref = _ref()
+    sid = "import__claude_code__s1"
+    before, after = (Cursor(BYTE_OFFSET, {"offset": pos}) for pos in (0, 10))
+    with closing(CursorStore(tmp_path)) as store:
+        store.set_pending("claude_code", "s1", sid, before, after, 1, 0)
+        store.confirm_append("claude_code", "s1", after, 1)
+        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
+        with pytest.raises(asyncio.CancelledError):
+            await replayer.maybe_commit_on_threshold("claude_code", ref, 100)
+        row = store.get("claude_code", "s1")
+        assert row.needs_commit and row.cursor.offset == 10
+        sdk.get_session.assert_awaited_once_with(sid)
+
+
+async def test_commit_sweep_preserves_work_when_session_disappears(tmp_path):
+    sdk = AsyncMock(spec=AsyncHTTPClient)
+    sdk.get_session.side_effect = NotFoundError("s1", "session")
+    sid = "import__claude_code__s1"
+    before, after = (Cursor(BYTE_OFFSET, {"offset": pos}) for pos in (0, 10))
+    with closing(CursorStore(tmp_path)) as store:
+        store.set_pending("claude_code", "s1", sid, before, after, 1, 0)
+        store.confirm_append("claude_code", "s1", after, 1)
+        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
+        with pytest.raises(NotFoundError):
+            await replayer.commit_if_needed("claude_code", _ref())
+        row = store.get("claude_code", "s1")
+        assert row.needs_commit and row.cursor.offset == 10
+        sdk.commit_session.assert_not_awaited()
