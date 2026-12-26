@@ -53,6 +53,12 @@ hermes
 
 可重试写入进入 `$HERMES_HOME/openviking/` 下按 profile 隔离的离线队列。投递为至少一次，确认丢失后重试可能产生重复。定时任务、子代理和 flush 上下文可以召回，但跳过自动采集、提交和原生上下文镜像；MCP 工具仍可用，包括写入工具。这些显式工具调用独立于自动采集。
 
+## 内嵌图片
+
+在 Hermes 配置的 `memory.openviking` 下设置 `capture_images: true`，可在用户消息的文字通过采集过滤时一并发送内嵌的 PNG、JPEG、GIF 和 WebP 数据 URL。此功能默认关闭，需服务端 v0.6.0 或更新版本。Hermes 清理后的正文与记录不一致时只发送清理后的文字。文件路径、网络链接和纯图片消息会跳过。每条消息最多四张不同图片，单张上限 4 MiB，每次采集合计上限 8 MiB。
+
+仅在图片允许发送到该服务时启用。文字过滤无法遮盖图中信息。离线重试队列可能保存图片字节，服务端可将图片长期保存在用户记忆桶中。
+
 ## 工具
 
 服务端通过 HTTP MCP 提供全部工具，例如 `mcp__openviking__search`、`mcp__openviking__remember`、`mcp__openviking__add_skill` 和 `mcp__openviking__session_history`。各平台的工具调用使用配置的 agent peer，自动按 actor 限定的召回使用当前发送者。插件不再维护自己的工具列表或删除限制，遵循服务端权限和工具参数。

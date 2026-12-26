@@ -162,6 +162,7 @@ _CONFIG_SCHEMA = [
     _cfg_field("recall_score_threshold", "Minimum relevance score for automatic recall", type="number", minimum=0.0, maximum=1.0, step=0.01, default=0.15),
     _cfg_field("profile_token_budget", "Maximum session-start memory tokens injected", type="integer", minimum=500, maximum=50000, default=6000),
     _cfg_field("recall_timeout_seconds", "Total timeout for recall (seconds)", **_NUM, default=4.0),
+    _cfg_field("capture_images", "Capture inline images with user text", type="boolean", default=False),
     _cfg_field("recall_prefer_abstract", "Use abstracts instead of full L2 reads", type="boolean", default=False),
 ]
 # Typed settings (config.yaml primary, env override) keyed by config key.
@@ -2219,7 +2220,21 @@ class OpenVikingMemoryProvider(MemoryProvider):
         selected = [dict(message) for message in selected]
         first_user = next((message for message in selected if message.get("role") == "user"), None)
         if first_user is not None:
-            first_user["content"] = user_content  # the transcript still holds the expanded skill body
+            # Hermes removes skill scaffolding from user_content. Never restore
+            # transcript text when preserving the user's inline attachments.
+            original = first_user.get("content")
+            first_user["content"] = user_content
+            if isinstance(original, list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url" for part in original
+            ):
+                cfg, env = self._profile_config_and_env()
+                if self._setting("capture_images", cfg, env=env):
+                    parts = [
+                        part for part in original
+                        if isinstance(part, dict) and part.get("type") in ("text", "image_url")
+                    ]
+                    if _message_text(parts).strip() == user_content.strip():
+                        first_user["content"] = parts
         sender = self._sender_peer(turn_author.get("id")) if turn_author is not None else self._current_sender_peer()
         message_ids = self._message_ids(messages)[start:start + len(selected)] if start is not None else []
         payload = self._flow_payload(session_id=session_id, messages=selected, message_start=start,

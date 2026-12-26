@@ -18,5 +18,5 @@ export function decode({ payload = {}, cursor }) {
       ...(message.created_at ? { createdAt: message.created_at } : {}),
     }];
   });
-  return resumeTurns(turns, cursor);
+  return { ...resumeTurns(turns, cursor), inlineImages: true };
 }

@@ -144,6 +144,7 @@ export const KNOBS = [
   // Tool output is reported verbatim; the server owns truncation via
   // tool_output_externalization. This cap only guards pathological payloads.
   { name: "captureToolMaxChars", type: "int", default: 1000000, min: 200, max: 1000000, env: "OPENVIKING_CAPTURE_TOOL_MAX_CHARS", capability: "capture" },
+  { name: "captureImages", type: "bool", default: false, env: "OPENVIKING_CAPTURE_IMAGES", capability: "capture" },
   // Default true: a memory plugin that only sees the user's half of the
   // conversation extracts noticeably worse.
   { name: "captureAssistantTurns", type: "bool", default: true, env: "OPENVIKING_CAPTURE_ASSISTANT_TURNS", capability: "capture" },
