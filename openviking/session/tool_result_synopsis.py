@@ -395,7 +395,9 @@ def generate_tool_result_synopsis(
             sample=_head_tail_sample(content, preview_chars),
         )
 
-    stripped = content.strip()
+    # Ignore a leading byte order mark only for parsing. Keep raw samples intact.
+    structured = content.removeprefix("\ufeff")
+    stripped = structured.strip()
     lower_mime = (mime_type or "").lower()
     if "json" in lower_mime or stripped.startswith(("{", "[")):
         try:
@@ -415,7 +417,7 @@ def generate_tool_result_synopsis(
                 )
     if "xml" in lower_mime or stripped.startswith("<"):
         try:
-            return _summarize_xml(ET.fromstring(content))
+            return _summarize_xml(ET.fromstring(structured))
         except Exception:
             if "xml" in lower_mime:
                 return ToolResultSynopsis(
@@ -426,15 +428,15 @@ def generate_tool_result_synopsis(
                     notable_items=[],
                     sample=_head_tail_sample(content, preview_chars),
                 )
-    if "\t" in content:
-        table = _try_table(content, "\t", "tsv", preview_chars)
+    if "\t" in structured:
+        table = _try_table(structured, "\t", "tsv", preview_chars)
         if table:
             return table
-    if "," in content:
-        table = _try_table(content, ",", "csv", preview_chars)
+    if "," in structured:
+        table = _try_table(structured, ",", "csv", preview_chars)
         if table:
             return table
-    yaml_value = _try_yaml(content)
+    yaml_value = _try_yaml(structured)
     if yaml_value is not None:
         return _summarize_yaml(yaml_value)
     if any(pattern.search(content) for pattern in _CODE_PATTERNS):
