@@ -40,6 +40,16 @@ const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf
 const role = (name) => rolePresetText(name);
 
 describe('conversation policy assemble', () => {
+  it('explains Feishu receipts once and only describes delegation to a workers Router', () => {
+    for (const scheduler of ['legacy', 'inbox', 'workers']) {
+      const policy = assembleConversationPolicy({ connectors: ['lark'], scheduler });
+      assert.equal(policy.match(/receipt=OnIt/g)?.length, 1);
+      assert.equal(policy.includes('acknowledge=false'), scheduler === 'workers');
+    }
+    assert.doesNotMatch(assembleConversationPolicy({ connectors: ['email'], scheduler: 'workers' }), /receipt=OnIt/);
+    assert.doesNotMatch(assembleWorkerPolicy({ connectors: ['lark'] }), /receipt=OnIt/);
+  });
+
   it('binds stored sender preferences per input line in the router only', () => {
     const router = assembleConversationPolicy({ scheduler: 'workers' });
     const rule = router.split('\n').find((line) => line.includes('[daemon preferences'));

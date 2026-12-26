@@ -13,6 +13,14 @@ export function isTurnActivity({ kind, inboundSeq }, open) {
     || (kind.startsWith('task.') && inboundSeq != null);
 }
 
+// A receipt has its own outcome. It must never light up the timeline's
+// answer indicator, which is reserved for delivery.sent.
+export function deliveryState(row) {
+  if (row.kind !== 'delivery.receipt') return row.kind.slice('delivery.'.length);
+  if (row.status === 'SENT') return 'receipt';
+  return row.status === 'FAILED' ? 'failed' : 'uncertain';
+}
+
 export function createTraceDebug({ h, clock, duration, locate }) {
   const timeline = h('section', { class: 'panel trace-debug-strip', 'aria-label': t("回合时间带") });
   const sidebar = h('aside', { class: 'panel trace-debug-side', 'aria-label': t("运行状态与系统事件") });

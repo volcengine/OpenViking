@@ -291,6 +291,9 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       await env.waitFor(() => env.daemon.actions.receiptSettings?.enabled);
       env.receive(textMessage({ messageId: 'om-thanks', text: '谢谢' }));
       await env.waitForCodexInput(/om-thanks/);
+      const inputLine = id => env.codexInput().flatMap(entry => entry.text.split('\n'))
+        .find(line => line.includes('message_id=om-' + id));
+      assert.match(inputLine('thanks'), / receipt=OnIt\b/);
       assert.deepEqual(calls, []);
       for (const [name, group] of [['private', true], ['disabled', false], ['enabled', true]]) {
         const expected = readReceipts(env.config.dataDir);
@@ -301,6 +304,10 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
           text: (name === 'private' ? '' : '@_user_1 ') + 'TASK check only ' + name }));
         await env.waitFor(() => env.replies().some(args => args.some(value => value.includes('om-' + name))), 20_000);
       }
+      assert.match(inputLine('private'), / receipt=OnIt\b/);
+      assert.doesNotMatch(inputLine('disabled'), / receipt=OnIt\b/);
+      assert.match(inputLine('enabled'), / receipt=OnIt\b/);
+      assert.ok(env.codexInput().every(entry => !entry.text.includes('Feishu working receipts enabled')));
       await env.waitFor(() => calls.length === 4);
       assert.deepEqual(calls, [
         ['message.react', 'om-private'], ['message.reaction.delete', 'om-private'],

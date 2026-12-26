@@ -27,8 +27,7 @@ export function validReceipts(value) {
     && Object.keys(value).length === keys.length && keys.every(key => typeof value[key] === 'boolean');
 }
 
-// The console and daemon share the instance data directory. Read at admission
-// so a change takes effect for the next message, even across process restarts.
+// The console and daemon share the instance data directory.
 export function readReceipts(dir) {
   if (!dir) return legacy;
   let raw;
@@ -60,20 +59,38 @@ export function saveReceipts(dir, settings, expected) {
 
 // The console replaces the file atomically. Watch its directory so a rename
 // does not leave a watcher attached to the old inode. No I/O on message intake.
-export function watchReceipts(dir, update) {
+export function watchReceipts(dir, update, logger) {
   if (!dir) return;
+  const target = file(dir);
   const refresh = () => {
     try { update(readReceipts(dir)); } catch { update(legacy); }
   };
-  try {
-    const watcher = fs.watch(dir, { persistent: false }, (_, name) => {
-      if (!name || name === path.basename(file(dir))) refresh();
-    });
-    watcher.on('error', () => update(legacy));
+  let watcher;
+  let closed = false;
+  const poll = error => {
+    if (closed) return;
+    watcher?.close();
+    watcher = null;
+    logger?.warn('lark_receipts_watch_failed', { code: error.code, fallback: 'poll' });
+    // Native watch may be unavailable (e.g. an inotify limit). Poll only
+    // this file and re-read once to cover changes during the handover.
+    fs.watchFile(target, { persistent: false, interval: 2000 }, refresh);
     refresh();
-    return watcher;
-  } catch {
-    // A missing or unwatchable directory must not prevent normal replies.
-    update(legacy);
+  };
+  refresh();
+  try {
+    watcher = fs.watch(dir, { persistent: false }, (_, name) => {
+      if (!name || name === path.basename(target)) refresh();
+    });
+    watcher.once('error', poll);
+  } catch (error) {
+    poll(error);
   }
+  return {
+    close() {
+      closed = true;
+      if (watcher) watcher.close();
+      else fs.unwatchFile(target, refresh);
+    },
+  };
 }

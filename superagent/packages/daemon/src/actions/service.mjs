@@ -342,7 +342,7 @@ export class ActionService {
     this.inbox = null;
     this.tasks = null;
     this.receiptWork = new Set();
-    this.receiptWatcher = watchReceipts(config.dataDir, settings => { this.receiptSettings = settings; });
+    this.receiptWatcher = watchReceipts(config.dataDir, settings => { this.receiptSettings = settings; }, logger);
   }
 
   attachInbox(inbox) {

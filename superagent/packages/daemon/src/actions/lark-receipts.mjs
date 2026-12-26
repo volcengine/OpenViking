@@ -13,16 +13,6 @@ export function eligibleReceipt(service, e) {
     (['me', 'mixed'].includes(service.connectors.mentionTarget?.(e)) || resolveReplyTarget(service.store, e)?.kind === 'me'));
 }
 
-// Only the Router chooses to take work. A message reaching the inbox, by
-// itself, is never a reason to react or to infer intent from its words.
-export function receiptHint(service, event) {
-  if (!eligibleReceipt(service, event)) return '';
-  return '[daemon] Feishu working receipts enabled. For work you take on yourself that warrants acknowledgement, '
-    + 'use react_to_message with temporary=true and OnIt once instead of acknowledgement text. '
-    + 'Creating or routing owner work handles that receipt for you. Set acknowledge=false for quiet work. '
-    + 'Respect silence, privacy and any request to skip acknowledgement.';
-}
-
 // Automatic task receipts and Router temporary reactions share one key and
 // the ActionService temporaryReactions registry. An advancing decision fence
 // must never change the key for the same target message.

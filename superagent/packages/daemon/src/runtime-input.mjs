@@ -365,6 +365,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     : '';
   // A one-time reminder: the last turn ended without a decision on this line.
   const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
+  // Only the live input carries the current setting, never quoted history.
+  const receiptTag = authenticated?.canAcknowledge ? ' receipt=OnIt' : '';
   // The sender is the owner this connector reported at check.
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
   const replyTo = authenticated?.replyTo;
@@ -390,7 +392,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
     + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
-    + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
+    + `${receiptTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);
   return edit ? `${edit} ${line}` : line;
 }

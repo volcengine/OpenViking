@@ -1,5 +1,6 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
+  "回执已发送": "Acknowledgement sent",
   "自动表情回执": "Automatic reactions",
   "接手需要等待的请求时，在原消息上添加 OnIt。关闭后不再自动确认，助手仍可按人设主动确认。": "Use OnIt for work that takes time. When off, the assistant can still acknowledge requests according to its Soul.",
   "在飞书单聊中确认收到请求。": "Acknowledge requests in Lark direct messages.",
