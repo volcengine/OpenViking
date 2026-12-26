@@ -271,12 +271,13 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     Returns:
         Updated content after applying the patch
     """
-    if not patch.blocks:
-        return original_content
-
-    # First try simple substring replacement - this handles the common case
     result_content = original_content
-    all_applied = True
+    line_ending = "\r\n" if "\r\n" in original_content else "\n"
+    result_lines = None
+    fuzzy_threshold = 0.8
+    buffer_lines = 40
+    diff_results = []
+    applied_count = 0
 
     for block in patch.blocks:
         search_content = unescape_markers(block.search)
@@ -285,74 +286,28 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         if search_content == replace_content:
             continue
 
-        if not search_content:
-            all_applied = False
-            break
+        # Only this block needs line matching if its exact text is absent.
+        # Replaying an exact sibling as whole lines can discard unrelated text.
+        if search_content and search_content in result_content:
+            match_count = result_content.count(search_content)
+            if match_count > 1:
+                raise PatchParseError(
+                    f"SEARCH content matched {match_count} locations; "
+                    "The re-generated SEARCH string may contain additional lines "
+                    "to make sure it is unique."
+                )
+            if isinstance(block, DeleteBlock):
+                result_content = _delete_complete_lines(result_content, search_content)
+            else:
+                result_content = result_content.replace(search_content, replace_content, 1)
+            result_lines = None
+            applied_count += 1
+            continue
 
-        if search_content not in result_content:
-            all_applied = False
-            break
-
-        match_count = result_content.count(search_content)
-        if match_count > 1:
-            raise PatchParseError(
-                f"SEARCH content matched {match_count} locations; "
-                "The re-generated SEARCH string may contain additional lines "
-                "to make sure it is unique."
-            )
-
-        if isinstance(block, DeleteBlock):
-            result_content = _delete_complete_lines(result_content, search_content)
-        else:
-            result_content = result_content.replace(search_content, replace_content, 1)
-
-    if all_applied:
-        return result_content
-
-    # Fall back to line-based approach for complex cases
-    fuzzy_threshold = 0.8
-    buffer_lines = 40
-
-    # Convert StrPatch blocks to internal match format
-    matches = []
-    for block in patch.blocks:
+        # Keep consecutive fuzzy edits on the same line list and EOL convention.
+        if result_lines is None:
+            result_lines = re.split(r"\r?\n", result_content)
         start_line = getattr(block, "start_line", None) or 0
-        matches.append(
-            {
-                "startLine": start_line,
-                "searchContent": block.search,
-                "replaceContent": block.replace,
-            }
-        )
-
-    if not matches:
-        return original_content
-
-    # Detect line ending from original content
-    line_ending = "\r\n" if "\r\n" in original_content else "\n"
-    result_lines = re.split(r"\r?\n", original_content)
-    diff_results = []
-    applied_count = 0
-
-    # Sort replacements by start_line
-    replacements = [
-        {
-            "startLine": int(m.get("startLine", 0)),
-            "searchContent": m.get("searchContent", ""),
-            "replaceContent": m.get("replaceContent", ""),
-        }
-        for m in matches
-    ]
-    replacements.sort(key=lambda x: x["startLine"])
-
-    for replacement in replacements:
-        search_content = replacement["searchContent"]
-        replace_content = replacement["replaceContent"]
-        start_line = replacement["startLine"]
-
-        # Unescape markers
-        search_content = unescape_markers(search_content)
-        replace_content = unescape_markers(replace_content)
 
         # Strip line numbers if present
         has_all_line_numbers = (
@@ -570,9 +525,8 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         before_match = result_lines[:match_index]
         after_match = result_lines[match_index + len(search_lines) :]
         result_lines = before_match + indented_replace_lines + after_match
+        result_content = line_ending.join(result_lines)
         applied_count += 1
-
-    final_content = line_ending.join(result_lines)
 
     # Check if all results are successful (including no-change cases)
     has_failures = any(not result.get("success", False) for result in diff_results)
@@ -582,4 +536,4 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
             f"Patch application failed: search content not found in original, original_content={original_content}, patch={patch}"
         )
 
-    return final_content
+    return result_content

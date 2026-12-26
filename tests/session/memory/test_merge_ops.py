@@ -448,7 +448,77 @@ class TestApplyStrPatch:
         edit = SearchReplaceBlock(search="hello worle", replace="done")
         patch = StrPatch(blocks=[delete, edit] if delete_first else [edit, delete])
 
-        assert apply_str_patch("hello world\nB\ndelete this sentence\n", patch) == "done\nB"
+        assert apply_str_patch("hello world\nB\ndelete this sentence\n", patch) == "done\nB\n"
+
+    @pytest.mark.parametrize("eol", ["\n", "\r\n"])
+    @pytest.mark.parametrize("delete_first", [True, False])
+    def test_mixed_patch_preserves_line_after_exact_delete(self, eol, delete_first):
+        line = "Previously requested daily summaries of team meetings."
+        original = eol.join(["Meeting on Thursday.", line, "Tea.", "Keep this."])
+        delete = DeleteBlock(delete=line + eol)
+        edit = SearchReplaceBlock(search="Meeting on Thursdaz.", replace="Meeting on Tuesday.")
+        blocks = [delete, edit] if delete_first else [edit, delete]
+
+        assert apply_str_patch(original, StrPatch(blocks=blocks)) == eol.join(
+            ["Meeting on Tuesday.", "Tea.", "Keep this."]
+        )
+
+    def test_fuzzy_sibling_does_not_expand_exact_substring_replacement(self):
+        patch = StrPatch(
+            blocks=[
+                SearchReplaceBlock(search="Meeting on Thursdaz.", replace="Meeting on Tuesday."),
+                SearchReplaceBlock(search="coffee", replace="tea"),
+            ]
+        )
+
+        assert apply_str_patch("Meeting on Thursday.\nDrinks coffee black.", patch) == (
+            "Meeting on Tuesday.\nDrinks tea black."
+        )
+
+    @pytest.mark.parametrize(
+        ("first_block", "second_search"),
+        [
+            (DeleteBlock(delete="Team meeting every Fridaz."), "Team meeting every Mondaz."),
+            (
+                SearchReplaceBlock(
+                    search="Team meeting every Mondaz.\nTeam meeting every Fridaz.",
+                    replace="Weekly meeting.",
+                ),
+                "Weekly meetinh.",
+            ),
+        ],
+    )
+    def test_consecutive_fuzzy_edits_keep_original_crlf(self, first_block, second_search):
+        patch = StrPatch(
+            blocks=[
+                first_block,
+                SearchReplaceBlock(
+                    search=second_search, replace="Monday morning.\nMonday afternoon."
+                ),
+            ]
+        )
+
+        assert apply_str_patch("Team meeting every Monday.\r\nTeam meeting every Friday.", patch) == (
+            "Monday morning.\r\nMonday afternoon."
+        )
+
+    def test_fuzzy_replacement_crlf_does_not_change_other_lf_separators(self):
+        patch = StrPatch(
+            blocks=[
+                SearchReplaceBlock(
+                    search="Team meeting every Mondaz.",
+                    replace="New first line.\r\nNew second line.",
+                ),
+                SearchReplaceBlock(
+                    search="Team meeting every Fridaz.", replace="Friday afternoon."
+                ),
+            ]
+        )
+
+        original = "Team meeting every Monday.\nKeep this.\nTeam meeting every Friday."
+        assert apply_str_patch(original, patch) == (
+            "New first line.\r\nNew second line.\nKeep this.\nFriday afternoon."
+        )
 
     @pytest.mark.parametrize("delete", ["duplicate", "duplicate\n"])
     def test_duplicate_delete_is_rejected(self, delete):
