@@ -279,15 +279,35 @@ result = client.add_resource(
 
 ### 文件系统操作
 
+在个人资源下选择一个新目录。下面先写入文件，再列出目录并读回正文。
+`if_absent` 防止覆盖同名文件，`defer_processing` 跳过索引，保存后即可直接读取。
+
 ```python
 from openviking_sdk import SyncHTTPClient
 
 client = SyncHTTPClient(url="http://127.0.0.1:1933", api_key="your-user-key")
 client.initialize()
 
-client.mkdir(uri="viking://resources/demo-dir")
-print(client.ls(uri="viking://resources"))
-print(client.read(uri="viking://resources/demo-dir/example.md"))
+root = "viking://~/resources/demo-dir"
+uri = f"{root}/example.md"
+client.mkdir(uri=root)
+client.batch_write(
+    root,
+    [{"uri": uri, "content": "Hello OpenViking", "if_absent": True}],
+    options={"defer_processing": True},
+)
+print(client.ls(uri=root))
+print(client.read(uri=uri))  # Hello OpenViking
+```
+
+另行批量更新标签时，请使用已有索引且当前用户有权写入的文件。
+
+```python
+print(client.batch_set_tags(
+    ["viking://resources/demo-dir/a.md", "viking://resources/demo-dir/b.md"],
+    ["used_count+=1"],
+    mode="append",
+))
 ```
 
 ### 检索
