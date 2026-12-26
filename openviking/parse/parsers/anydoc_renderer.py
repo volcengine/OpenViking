@@ -609,6 +609,8 @@ class _AnyDocMarkdownRenderer:
                 parts.append(self._plain_text(inline.content))
             elif kind == "image":
                 parts.append(inline.alt or "")
+            elif kind == "math":
+                parts.append(self._escape_math_source(inline.text or "", context="heading"))
             elif kind == "line_break":
                 parts.append(" ")
         return "".join(parts)
