@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func testClient(t *testing.T, handler http.Handler) (*Client, func()) {
@@ -1318,6 +1319,67 @@ func TestExportOVPackWritesFile(t *testing.T) {
 		if _, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil); err == nil {
 			t.Fatalf("expected path traversal rejection for %q", badName)
 		}
+	}
+}
+
+func TestOVPackBundleFailsWhenTaskNotFound(t *testing.T) {
+	var taskRequests int
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/pack/export", "/api/v1/pack/backup":
+			body := readJSONBody(t, r)
+			if body["max_part_size"] != float64(1024) {
+				t.Fatalf("max_part_size = %#v", body["max_part_size"])
+			}
+			if body["wait"] != false {
+				t.Fatalf("wait = %#v", body["wait"])
+			}
+			writeOK(t, w, map[string]any{"task_id": "pack_missing", "status": "accepted"})
+		case "/api/v1/tasks/pack_missing":
+			taskRequests++
+			writeAPIError(t, w, http.StatusNotFound, "NOT_FOUND", map[string]any{
+				"resource": "pack_missing",
+				"type":     "task",
+			})
+		default:
+			t.Fatalf("unexpected path = %s", r.URL.Path)
+		}
+	}))
+	defer closeServer()
+
+	cases := []struct {
+		name string
+		call func(context.Context, string, string, *PackOptions) (string, error)
+	}{
+		{
+			name: "export",
+			call: func(ctx context.Context, uri, to string, opts *PackOptions) (string, error) {
+				return client.ExportOVPack(ctx, uri, to, opts)
+			},
+		},
+		{
+			name: "backup",
+			call: func(ctx context.Context, _, to string, opts *PackOptions) (string, error) {
+				return client.BackupOVPack(ctx, to, opts)
+			},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			taskRequests = 0
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			outDir := filepath.Join(t.TempDir(), "bundle")
+			if _, err := testCase.call(ctx, "resources/docs", outDir, &PackOptions{MaxPartSize: 1024}); err == nil {
+				t.Fatal("expected missing OVPack task to fail")
+			} else if !IsCode(err, "NOT_FOUND") || !strings.Contains(err.Error(), "pack_missing") {
+				t.Fatalf("error = %v, want NOT_FOUND naming pack_missing", err)
+			}
+			if taskRequests != 1 {
+				t.Fatalf("task requests = %d, want 1", taskRequests)
+			}
+		})
 	}
 }
 
