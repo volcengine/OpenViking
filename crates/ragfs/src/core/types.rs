@@ -185,6 +185,16 @@ pub struct GrepResult {
     pub count: usize,
 }
 
+/// Candidate-file grep results, including attempted scans in the concurrency window.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GrepFilesResult {
+    /// Matches in submission order; file paths are the full supplied paths.
+    #[serde(flatten)]
+    pub result: GrepResult,
+    /// Attempted candidate scans, including work already in flight when the limit was reached.
+    pub files_scanned: usize,
+}
+
 /// Tree traversal entry.
 ///
 /// Represents one flattened node in a recursive directory traversal.

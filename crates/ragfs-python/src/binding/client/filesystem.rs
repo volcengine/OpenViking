@@ -527,6 +527,51 @@ impl RAGFSBindingClient {
         })
     }
 
+    /// Search a list of files without traversing their parent directories.
+    /// Batches may run in parallel when all their mounts enable parallel grep.
+    /// Returns full input paths and the number of attempted file scans.
+    #[pyo3(signature = (paths, pattern, case_insensitive=false, node_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn grep_files(
+        &self,
+        py: Python<'_>,
+        paths: Vec<String>,
+        pattern: String,
+        case_insensitive: bool,
+        node_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        before_context: i32,
+        after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let mountable = self.mountable.clone();
+        let result = self
+            .run_scoped(py, fs_ctx, move || async move {
+                mountable.grep_files(
+                    &paths,
+                    &pattern,
+                    GrepOptions {
+                        case_insensitive,
+                        node_limit: node_limit.map(|n| n.max(0) as usize),
+                        before_context: before_context.max(0) as usize,
+                        after_context: after_context.max(0) as usize,
+                        max_threads: max_threads.map(|n| n.max(0) as usize),
+                        files_with_matches,
+                        ..GrepOptions::default()
+                    },
+                )
+                .await
+            })
+            .map_err(to_py_err)?;
+        Python::attach(|py| {
+            let dict = grep_result_to_py_dict(py, &result.result)?;
+            dict.bind(py).set_item("files_scanned", result.files_scanned)?;
+            Ok(dict.into())
+        })
+    }
+
     /// Recursively traverse a directory tree.
     ///
     /// Args:

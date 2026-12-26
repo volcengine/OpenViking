@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 from openviking.core.namespace import is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
-from openviking.pyagfs.exceptions import AGFSNotSupportedError
+from openviking.pyagfs.exceptions import AGFSInvalidOperationError, AGFSNotSupportedError
 from openviking.server.identity import RequestContext
 from openviking.storage.expr import FilterExpr, PathScope, RawDSL
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
@@ -696,8 +696,42 @@ class _GrepMixin:
         after_context: int = 0,
     ) -> Dict:
         """Execute regex matching in specified file list (vikingdb_then_fs Step 2)."""
-        compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
         real_ctx = self._ctx_or_default(ctx)
+
+        paths = [self._uri_to_path(uri, ctx=real_ctx) for uri in file_uris]
+        try:
+            native = await self._async_agfs.grep_files(
+                paths,
+                pattern=pattern,
+                case_insensitive=case_insensitive,
+                node_limit=None if node_limit == 0 and not files_with_matches else node_limit,
+                files_with_matches=files_with_matches,
+                before_context=before_context,
+                after_context=after_context,
+            )
+        except (AttributeError, AGFSNotSupportedError, NotImplementedError):
+            # Older bindings retain the existing per-file implementation.
+            compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
+        except AGFSInvalidOperationError as exc:
+            if str(exc).startswith("invalid operation: Invalid regex pattern:"):
+                raise InvalidArgumentError(f"Invalid grep pattern: {exc}") from exc
+            raise
+        else:
+            uris_by_path = dict(zip(paths, file_uris, strict=True))
+            matches = [
+                {
+                    "uri": uris_by_path[match["file"]],
+                    **{k: v for k, v in match.items() if k != "file"},
+                }
+                for match in native.get("matches", [])
+                if match.get("file") in uris_by_path
+            ]
+            return {
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": native.get("files_scanned", 0),
+            }
 
         results = []
         files_scanned = 0
