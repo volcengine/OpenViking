@@ -30,7 +30,7 @@ from openviking.service.task.handlers.directory_expire.targets import (
 from openviking.service.task.handlers.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker, set_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking_cli.exceptions import ConflictError, InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
 
@@ -413,3 +413,57 @@ async def test_upload_triggers_cleanup_once_per_day(
     assert kwargs["older_than"] == "2d"
     marker = f"viking://buckets/temp/alice/{temp_upload_store._TEMP_TTL_MARKER}"
     assert files[marker] == time.strftime("%Y%m%d", time.gmtime())
+
+
+@pytest.fixture
+def local_upload_store(monkeypatch, tmp_path):
+    config = SimpleNamespace(storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path))
+    monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
+    return temp_upload_store.TempUploadStore(
+        ServerConfig.model_validate({"temp_upload": {"shared_max_size_bytes": 4}})
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared", [False, True])
+async def test_oversize_upload_closes_before_unlink(
+    monkeypatch, tmp_path, shared, local_upload_store
+):
+    monkeypatch.setattr(
+        temp_upload_store, "_create_temp_file", lambda **kwargs: str(tmp_path / "staged")
+    )
+    real_open = temp_upload_store._open_binary_for_write
+    real_unlink = temp_upload_store.os.unlink
+    opened = []
+
+    def track_open(path):
+        handle = real_open(path)
+        opened.append(handle)
+        return handle
+
+    def windows_unlink(path):
+        if not opened[0].closed:
+            raise PermissionError("File is still open")
+        real_unlink(path)
+
+    monkeypatch.setattr(temp_upload_store, "_open_binary_for_write", track_open)
+    monkeypatch.setattr(temp_upload_store.os, "unlink", windows_unlink)
+    upload = _UploadFile([b"1234", b"5"])
+    with pytest.raises(InvalidArgumentError, match="exceeds size limit"):
+        if shared:
+            await temp_upload_store._stream_upload_to_local_temp(upload, 4)
+        else:
+            await local_upload_store._save_local(upload, _ctx())
+
+    assert opened[0].closed
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_aborted_local_upload_removes_partial_file(tmp_path, local_upload_store):
+    upload = SimpleNamespace(
+        filename="upload.md", read=AsyncMock(side_effect=[b"abc", RuntimeError("aborted")])
+    )
+    with pytest.raises(RuntimeError, match="aborted"):
+        await local_upload_store._save_local(upload, _ctx())
+    assert not list(tmp_path.iterdir())
