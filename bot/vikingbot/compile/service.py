@@ -21,6 +21,7 @@ from loguru import logger
 from openviking.core.namespace import classify_uri, relative_uri_path, uri_parts
 from openviking.core.skill_loader import validate_skill_format
 from openviking.models.model_error import ModelError, ModelErrorKind
+from openviking.parse.directory_scan import matches_path_exclude
 from openviking.utils.model_aimd import OfflineModelQueue
 from openviking.utils.path_safety import (
     safe_join_viking_uri,
@@ -664,12 +665,18 @@ class BotCompileService:
             await client.close()
 
         instruction = (request.instruction or "").strip()
+        exclude: list[str] = []
+        for pattern in request.exclude or []:
+            cleaned = str(pattern).strip().replace("\\", "/")
+            if cleaned and cleaned not in exclude:
+                exclude.append(cleaned)
         return SanitizedCompileRequest(
             **{
                 "from": sources,
                 "to": target,
                 "instruction": instruction or DEFAULT_COMPILE_INSTRUCTION,
                 "skill": canonical_skill,
+                "exclude": exclude,
                 "changes": changes,
                 "loop_turn": loop_turn,
                 "conversation_id": conversation_id,
@@ -1303,15 +1310,22 @@ class BotCompileService:
         self, client: VikingClient, request: SanitizedCompileRequest
     ) -> tuple[list[str], list[dict[str, str]]]:
         """Select unique full-scan and added/modified inputs and deleted-source notices."""
+        exclude = list(request.exclude or [])
         changes = request.changes
         if not (has_directory_plan(changes) and changes.get("head")):
             execution = (changes or {}).get("execution") or {}
             allow_empty = execution.get("mode", "full") == "full" and not (changes or {}).get(
                 "head"
             )
-            files = await self._list_source_files(client, request.from_, allow_empty=allow_empty)
+            files = await self._list_source_files(
+                client, request.from_, allow_empty=allow_empty, exclude=exclude
+            )
             return files, []
-        files = set(await self._list_source_files(client, changes["full_dirs"], allow_empty=True))
+        files = set(
+            await self._list_source_files(
+                client, changes["full_dirs"], allow_empty=True, exclude=exclude
+            )
+        )
         notices: dict[str, dict[str, str]] = {}
         roots = changes["diff_dirs"]
         if roots:
@@ -1326,6 +1340,14 @@ class BotCompileService:
                         uri == root or relative_uri_path(root, uri) for root in roots
                     ):
                         raise ValueError(f"Source inventory returned an out-of-scope URI: {uri}")
+                    if exclude and any(
+                        matches_path_exclude(
+                            relative_uri_path(root, uri) or uri.rsplit("/", 1)[-1], exclude
+                        )
+                        for root in roots
+                        if uri == root or relative_uri_path(root, uri)
+                    ):
+                        continue
                     if change["change_type"] in {"added", "modified"}:
                         files.add(uri)
                     elif change["change_type"] == "deleted":
@@ -1344,12 +1366,17 @@ class BotCompileService:
         roots: list[str],
         *,
         allow_empty: bool = False,
+        exclude: list[str] | None = None,
     ) -> list[str]:
         """List unique sources within the requested roots; full reprocessing permits empty roots."""
+        patterns = list(exclude or [])
 
         async def inventory(root: str) -> list[dict[str, Any]]:
             entry = await client.stat(root)
             if not entry.get("isDir", entry.get("is_dir", False)):
+                rel = relative_uri_path(root, root) or entry.get("name") or root.rsplit("/", 1)[-1]
+                if patterns and matches_path_exclude(str(rel), patterns):
+                    return []
                 return [{**entry, "uri": root}]
             entries = []
             pending, seen = [root], {root}
@@ -1364,6 +1391,9 @@ class BotCompileService:
                             raise ValueError(
                                 f"Source inventory returned an out-of-scope URI: {uri}"
                             )
+                        rel = relative_uri_path(root, uri)
+                        if patterns and rel and matches_path_exclude(rel, patterns):
+                            continue
                         entries.append(item)
                         if item.get("isDir", item.get("is_dir", False)) and uri not in seen:
                             pending.append(uri)
