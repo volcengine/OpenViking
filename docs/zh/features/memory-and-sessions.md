@@ -212,6 +212,22 @@ OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，co
 - **按次开启**：调用 `POST /api/v1/sessions/{id}/commit` 时传入布尔值 `enable_working_memory: true`（仅覆盖本次 commit，不改动其他策略字段；响应返回 `effective_enable_working_memory`）。
 - **按策略开启**：在 Studio 或会话/用户策略 API 中显式开启 `working_memory.enabled`。
 
+若要为没有已保存策略的用户设置部署默认值，请将以下配置合并到 `~/.openviking/ov.conf`，然后重启服务端。
+
+```json
+{
+  "server": {
+    "user_config_defaults": {
+      "memory_policy": {
+        "working_memory": {"enabled": true}
+      }
+    }
+  }
+}
+```
+
+`user_config_defaults` 应放在 `server` 下，而不是 `ov.conf` 根级。显式会话/用户策略和按次 commit 设置仍优先。
+
 各集成默认行为：
 
 | 集成 | 默认行为 | 显式开启方式 |
