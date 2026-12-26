@@ -42,6 +42,7 @@ class WebSearchBackendRegistry:
         brave_api_key: Optional[str] = None,
         exa_api_key: Optional[str] = None,
         tavily_api_key: Optional[str] = None,
+        context_api_key: Optional[str] = None,
     ) -> Optional[WebSearchBackend]:
         """
         Create a backend instance.
@@ -66,6 +67,8 @@ class WebSearchBackendRegistry:
             return backend_class(api_key=exa_api_key)
         elif name == "tavily":
             return backend_class(api_key=tavily_api_key)
+        elif name == "context":
+            return backend_class(api_key=context_api_key)
         else:
             return backend_class()
 
@@ -74,16 +77,17 @@ class WebSearchBackendRegistry:
         brave_api_key: Optional[str] = None,
         exa_api_key: Optional[str] = None,
         tavily_api_key: Optional[str] = None,
+        context_api_key: Optional[str] = None,
     ) -> WebSearchBackend:
         """
         Auto-select the best available backend.
 
-        Priority: tavily → exa → brave → ddgs
+        Priority: tavily → exa → brave → context → ddgs
         """
-        priority = ["tavily", "exa", "brave", "ddgs"]
+        priority = ["tavily", "exa", "brave", "context", "ddgs"]
 
         for name in priority:
-            backend = self.create(name, brave_api_key, exa_api_key, tavily_api_key)
+            backend = self.create(name, brave_api_key, exa_api_key, tavily_api_key, context_api_key)
             if backend and backend.is_available:
                 return backend
 

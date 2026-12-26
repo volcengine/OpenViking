@@ -708,6 +708,7 @@ class WebSearchConfig(BaseModel):
 
     api_key: str = ""  # Brave Search API key
     tavily_api_key: str = ""  # Tavily Search API key
+    context_api_key: str = ""  # Context.dev Search API key
     max_results: int = 5
 
 
