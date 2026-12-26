@@ -1,6 +1,7 @@
 """Merge grouped Markdown and resolve output path collisions with isolated file workers."""
 
 from collections import Counter
+from dataclasses import replace
 
 from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.compile.hashing import digest
@@ -148,6 +149,26 @@ async def resolve_files(runtime, documents):
         refs = sorted({ref for doc in items for ref in doc.source_refs})
         correction = ""
         try:
+            # Reuse only the exact same path and bytes from completed workers.
+            first = items[0]
+            if first.path.lower().endswith(".md") and all(
+                doc.path == first.path and doc.target_sha256 == first.target_sha256
+                for doc in items
+            ):
+                try:
+                    body = await runtime.files.sandbox.read_file_bytes(first.workspace_path)
+                    if body.decode("utf-8").strip():
+                        for doc in items[1:]:
+                            if (
+                                await runtime.files.sandbox.read_file_bytes(doc.workspace_path)
+                                != body
+                            ):
+                                break
+                        else:
+                            return [replace(first, source_refs=refs)]
+                except (OSError, UnicodeDecodeError):
+                    # An inconclusive probe leaves normal collision handling in charge.
+                    pass
             for _ in range(MAX_JOB_ATTEMPTS):
                 outputs = await runtime.generate(
                     f"reduce_merge-{digest(path)[:24]}",
