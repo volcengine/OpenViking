@@ -242,15 +242,32 @@ async def abstract(
     return Response(status="ok", result=result)
 
 
-@router.get("/overview")
+class OverviewMeta(BaseModel):
+    resolved_uri: str
+    fallback_to_parent: bool
+
+
+class OverviewResponse(Response):
+    meta: OverviewMeta
+
+
+@router.get("/overview", response_model=OverviewResponse | Response)
 async def overview(
     uri: str = Query(..., description="Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
+    with_meta: bool = Query(False, description="Include the source directory and fallback flag"),
 ):
     """Read L1 overview."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
+        if with_meta:
+            result, source = await service.fs.overview_with_source(uri, ctx=_ctx)
+            return OverviewResponse(
+                status="ok",
+                result=result,
+                meta=OverviewMeta(resolved_uri=source, fallback_to_parent=source != uri),
+            )
         result = await service.fs.overview(uri, ctx=_ctx)
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")

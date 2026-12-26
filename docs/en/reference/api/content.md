@@ -83,6 +83,8 @@ curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/
 }
 ```
 
+Set the optional boolean query parameter `with_meta=true` to include `meta.resolved_uri` (the source directory) and `meta.fallback_to_parent` (whether the input was a file). For example, `viking://resources/docs/api.md` resolves to `viking://resources/docs` with the flag set to `true`. By default the response omits `meta`.
+
 **Response fields**: `result` (overview Markdown string). Common errors: `400 INVALID_URI`/`INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.overview(uri)` · TypeScript `client.overview(uri)` · Go `client.Overview(ctx, uri)`

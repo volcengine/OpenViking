@@ -3371,6 +3371,13 @@ class _OpsMixin:
         If the caller points to a file, its parent directory is used instead so
         the endpoint remains usable for both file and directory URIs.
         """
+        content, _ = await self.overview_with_source(uri, ctx=ctx)
+        return content
+
+    async def overview_with_source(
+        self, uri: str, ctx: Optional[RequestContext] = None
+    ) -> tuple[str, str]:
+        """Read the L1 overview and return the directory URI it describes."""
         real_ctx = self._ctx_or_default(ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
@@ -3390,8 +3397,8 @@ class _OpsMixin:
                 safe_uri_for_log(str(uri)),
                 safe_uri_for_log(str(parent_uri)),
             )
-            return await self.overview(parent_uri, ctx=real_ctx)
-        return await self._read_directory_summary(uri, "overview", ctx=ctx)
+            return await self.overview_with_source(parent_uri, ctx=real_ctx)
+        return await self._read_directory_summary(uri, "overview", ctx=ctx), uri
 
     async def write_context(
         self,
