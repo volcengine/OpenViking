@@ -69,9 +69,13 @@ async def rerank_scores(
     if not client or not documents:
         return fallback
 
+    from openviking.session.memory.image_bucket import strip_memory_image_links
+
     rerank_query = query
     rerank_documents = [
-        (index, document) for index, document in enumerate(documents) if document.strip()
+        (index, text)
+        for index, text in enumerate(map(strip_memory_image_links, documents))
+        if text.strip()
     ]
     if not rerank_documents:
         return fallback

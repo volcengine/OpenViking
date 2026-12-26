@@ -63,7 +63,7 @@ export function turnMessages(decoded, cfg) {
       turn.payload || { role: turn.role, content: turn.content },
       turn.role,
       cfg,
-      { toolNameById: decoded.toolNames },
+      { toolNameById: decoded.toolNames, includeImages: !!turn.readImage },
     );
     if (!message) return message;
     return {
@@ -73,6 +73,28 @@ export function turnMessages(decoded, cfg) {
       ...(turn.createdAt ? { created_at: turn.createdAt } : {}),
     };
   });
+}
+
+// Read inside the session lock, after filtering and before the offline queue.
+async function resolveImages(messages, turns, log) {
+  for (const [i, message] of messages.entries()) {
+    if (!message || !turns[i].readImage) continue;
+    const parts = [];
+    for (const part of message.parts) {
+      if (part.type !== "image") {
+        parts.push(part);
+        continue;
+      }
+      try {
+        const url = await turns[i].readImage(part);
+        parts.push({ type: "image_url", image_url: { url } });
+      } catch {
+        log("capture_image_read_failed");
+      }
+    }
+    if (parts.length) message.parts = parts;
+    else messages[i] = null;
+  }
 }
 
 async function captureTurns(ctx, state, stateFile) {
@@ -107,6 +129,7 @@ async function captureTurns(ctx, state, stateFile) {
   // remembering; a batch it drops is settled.
   const wanted = cfg.captureMode !== "keyword"
     || messages.some((message) => message?.role === "user" && hasCaptureTrigger(messageText(message)));
+  if (wanted && decoded.turns.some(turn => turn.readImage)) await resolveImages(messages, decoded.turns, log);
   const sends = wanted ? messages.filter(Boolean) : [];
 
   let sent = 0;

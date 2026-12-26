@@ -1,7 +1,8 @@
 import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
-import host from "./host.mjs";
+import host, { untilAborted } from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
+import { createImageRecall } from "./recall-image.mjs";
 import {
   collectDeniedOvTools,
   createSessionPolicyStore,
@@ -34,6 +35,13 @@ export function apply(ctx, input = {}) {
   const policyStore = createSessionPolicyStore({ sessions: ctx.sessions });
   const policyFor = session => (session?.id ? policyStore.getSessionPolicy(session.id, session) : "normal");
 
+  let unsupported = false;
+  const skipMemory = session => (
+    policyFor(session) === "off"
+    || (config.skipSubagentSessions && session?.header?.origin === "subagent")
+  );
+  const images = createImageRecall(ctx, configFor, session => !unsupported && !skipMemory(session));
+
   const liveAgents = new Set();
   const agentPolicyState = new Map();
   let syncingTools = false;
@@ -48,6 +56,7 @@ export function apply(ctx, input = {}) {
   function syncAgentPolicy(agent) {
     if (!agent?.ctx?.tools || !agent.session) return;
     const mode = policyFor(agent.session);
+    if (mode === "off") images.reset(agent.session);
     if (mode === "normal") {
       disposeAgentPolicy(agent);
       return;
@@ -174,7 +183,6 @@ export function apply(ctx, input = {}) {
   ctx.effect(() => () => Promise.all([...open.values()].map(end)), "openvikingMemory.endSessions()");
 
   // DSH 0.1.5 and earlier emit `agent/created` without `source`.
-  let unsupported = false;
   const started = new WeakSet();
   // The listener must resolve to undefined: any other value bails the serial
   // dispatch and skips the listeners registered after this one. AgentLoop holds
@@ -213,7 +221,9 @@ export function apply(ctx, input = {}) {
     const prompt = promptText(decision.messages);
     if (!prompt) return decision;
     const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
-    const message = host.emit("agent/pre-step", output);
+    if (!output.context || signal.aborted || policyFor(agent.session) === "off") return decision;
+    const note = images.candidatesFor(agent.session, output.context);
+    const message = host.emit("agent/pre-step", note ? { context: output.context + "\n" + note } : output);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
     return message && !signal.aborted && policyFor(agent.session) !== "off"
@@ -221,24 +231,29 @@ export function apply(ctx, input = {}) {
       : decision;
   }, { prepend: true });
 
+  const readImage = async ({ attachment }) => {
+    const { ref, data } = await ctx.get("attachments").readImage(attachment);
+    return `data:${ref.mediaType};base64,${Buffer.from(data).toString("base64")}`;
+  };
   ctx.on("session/event", (session, event) => {
+    if (event?.type === "assistant/message") images.onMessage(session, event.data);
     if (unsupported || policyFor(session) !== "normal") return;
     const kind = event?.type === "compaction/start" ? "compaction/start"
       : CAPTURED_EVENTS.has(event?.type) ? "session/event" : "";
-    if (kind) run(kind, session, { event });
+    if (kind) run(kind, session, { event, readImage });
   });
 
   ctx.on("session/flush", async session => {
     await Promise.all(inFlight.get(session.id) || []);
   });
 
-  const skipMemory = session => (
-    policyFor(session) === "off"
-    || (config.skipSubagentSessions && session?.header?.origin === "subagent")
-  );
+  ctx.on("agent/turn-stopping", images.endTurn);
   const { guardVikingUri, noticeVikingUri } = createUriGuards(policyFor);
   ctx.on("tools/pre-execute", guardVikingUri);
-  ctx.on("tools/post-execute", noticeVikingUri);
+  ctx.on("tools/post-execute", async (exec, result, next) => {
+    const decision = await noticeVikingUri(exec, result, next);
+    return images.afterTool(exec, result, decision);
+  });
   ctx.on("tools/execute", (exec, next) => (
     unsupported || skipMemory(exec.agent?.session) ? next() : fillHistorySession(ctx.tools, exec, next, ctx.sessions)
   ));
@@ -251,19 +266,4 @@ export function apply(ctx, input = {}) {
   if (config.mcpEnabled === false) return;
   mountOpenVikingMcp(ctx, config);
   mountOpenVikingSkills(ctx);
-}
-
-// Resolve when `promise` settles or `signal` aborts, whichever comes first. An
-// abandoned startup keeps running and drops its injection.
-function untilAborted(promise, signal) {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.resolve();
-  return new Promise(resolve => {
-    const onAbort = () => resolve();
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.finally(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    });
-  });
 }

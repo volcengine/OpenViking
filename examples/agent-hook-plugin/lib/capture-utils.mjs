@@ -340,6 +340,8 @@ function extractPartsFromContent(content, options = {}) {
       parts.push(buildToolPart(block, "call", opts));
     } else if (isToolResultBlock(block)) {
       parts.push(buildToolPart(block, "result", opts));
+    } else if (opts.includeImages && block.type === "image") {
+      parts.push(block);
     } else {
       const text = blockToText(block, opts);
       if (text.trim()) parts.push({ type: "text", text });
@@ -413,7 +415,7 @@ function substituteToolPart(part, rules, role) {
  * never both keep and drop the same turn. Tool call/result parts get the
  * substitutions too, on their input values and output, so a redaction rule also
  * covers a secret that reached a command or its output; only text parts decide
- * the drop verdict, and a turn dropped on its text takes its tool parts with it.
+ * the drop verdict. Image-only turns use an empty caption for keep/drop rules.
  */
 export function filterCaptureParts(parts, role, cfg = {}) {
   const kept = [];
@@ -433,7 +435,7 @@ export function filterCaptureParts(parts, role, cfg = {}) {
   if (!compiled.rules.length || kept.length === 0) return blank;
 
   const textParts = kept.filter((part) => part.type === "text");
-  if (textParts.length === 0) {
+  if (textParts.length === 0 && !kept.some(part => part.type === "image")) {
     return { parts: kept.map((part) => substituteToolPart(part, compiled.rules, role)), dropped: false };
   }
 
@@ -536,20 +538,20 @@ export function hasCaptureTrigger(text) {
  * or drop. With `captureAssistantTurns` off only what the user wrote is sent:
  * no assistant message, no tool call and no tool result.
  */
-export function buildCaptureMessage(payload, role, cfg = {}, { toolNameById = {} } = {}) {
+export function buildCaptureMessage(payload, role, cfg = {}, { toolNameById = {}, includeImages = false } = {}) {
   const wireRole = normalizeCaptureRole(role);
   if (!wireRole) return null;
   const userOnly = cfg.captureAssistantTurns === false;
   if (userOnly && isAssistantSideCaptureRole(role)) return null;
 
-  const options = { toolMaxChars: cfg.captureToolMaxChars, toolNameById };
+  const options = { toolMaxChars: cfg.captureToolMaxChars, toolNameById, includeImages };
   let parts = extractPartsFromPayload(payload, options);
   if (parts.length === 0) {
     // Some hosts supply an array of plain strings: text, but no structured parts.
     const text = extractTextFromPayload(payload, options);
     if (text) parts = [{ type: "text", text }];
   }
-  if (userOnly) parts = parts.filter((part) => part?.type === "text");
+  if (userOnly) parts = parts.filter((part) => part.type === "text" || part.type === "image");
   const shaped = shapeCaptureParts(parts, wireRole, cfg).parts;
   return shaped.length ? { role: wireRole, parts: shaped } : null;
 }

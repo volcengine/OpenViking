@@ -3,7 +3,9 @@
 基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供持久上下文。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
 
 - **召回**：每个带有你输入的步骤开始前，把相关的记忆和技能加入对话。
-- **捕获**：把你的消息和助手的回复发送到 OpenViking，并提交为记忆。
+- **找回图片**。自动召回和主动检索都可以找到历史图片。明确要找哪张时，模型可以让插件直接在回答下方展示原图。描述缺失、无法确定是哪张，或需要回答画面细节时，视觉模型可以调用现有的 OpenViking `read` 工具查看候选图。看图和展示原图分别决定。仅展示时，插件按回答选中的图片 ID 加载原图，模型不会收到图片内容。图片受 DSH 附件数量和大小限制。
+- **保存对话**。开启自动捕获后，插件会把你的消息和助手的回复发给 OpenViking。只发图片、不写文字也会上传。服务端和视觉模型决定哪些内容会成为长期记忆。
+- **图片隐私**。断网时，插件可能先把图片保存在本机，等联网后重试。文字过滤器无法遮住截图里的手机号等敏感信息。
 - **工具与技能**：模型可以使用 OpenViking 工具（`mcp__openviking__search`、`read`、`remember`、`add_skill` 等），以及 `openviking-memory`、`openviking-skills`、`ov-experience-memory` 三个技能。
 - **URI 保护**：文件工具指向 `viking://` 路径时会被拦下，并提示改用对应的 OpenViking 工具；`bash` 或 `pwsh` 命令里带 `viking://` URI 时照常执行，只给模型附一条提示。
 

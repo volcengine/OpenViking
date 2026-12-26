@@ -117,6 +117,16 @@ Recall and profile context enter through the `agent/pre-step` waterfall as durab
 
 Recall runs on a pre-step whose entering batch contains user-authored input. The query is built only from those messages: user-role messages with `source.kind` absent or `user`. Messages that DSH or other plugins inject (`time-context`, `plugin:*` notices, this plugin's own blocks) and tool results are excluded, using the same rule capture uses. A batch made only of injected context sends no search request.
 
+### Recalled images
+
+Auto-recall and OpenViking `search`, `find` and `read` results can supply references to images in a memory card owner's bucket. The plugin assigns session-local IDs to these references. Receiving an ID does not download the image.
+
+The model decides independently whether to inspect an image and whether to show it. It uses the existing OpenViking `read` tool for visual questions or to distinguish plausible matches when the descriptions are ambiguous. A vision-capable model and MCP are required for inspection. When the user only needs a known original, the model can select its ID without sending pixels to the model.
+
+The plugin marks images it has already shown in the active session. On follow-ups, the model can inspect them again and is asked to avoid reposting them unless the user asks or the answer needs another visual reference.
+
+On supported DSH Web and Desktop hosts the model ends its reply with an `ov-images` fenced JSON array of selected IDs. The client hides the marker and shows those images below the answer. The plugin reuses attachments from this turn's reads or downloads the selected originals with the session's OpenViking credentials. DSH attachment limits and a three-second download deadline apply. The gallery uses DSH session projections and optional plugin records. Only attachment references go into the gallery record. The marker and retrieved image parts are excluded from automatic capture.
+
 ### How the tool surface is mounted
 
 `mcp.mjs` mounts `@deepseek-ai/dsh-mcp-client` on `servers/mcp-proxy.mjs`, the same stdio proxy every other OpenViking integration starts, so the model gets the server's full tool set instead of a hand-maintained subset and the transport behaves identically across harnesses. Pointing the bridge straight at the server's `/mcp` endpoint does not work: with `stateless_http=True` the server still answers `GET /mcp` with an idle 200 SSE stream, and once the MCP SDK client opens that standalone stream it stops resolving POST responses, so `tools/list` never returns. The proxy owns the transport itself and is unaffected.
@@ -161,6 +171,7 @@ The profile's `cordis.patch.yml` can also carry plugin config:
 - Agent startup (the serial `agent/created` event, which holds queued input until it settles) replays the offline queue, injects the session-start context through `agent.inject()`, and registers the per-session end commit. Startup runs once per agent. After a compaction, the next prompt's step carries the profile again.
 - `agent/pre-step` retrieves with what the user typed in the current step and appends a durable plugin message to that same step.
 - `session/event` captures user, assistant, and optionally tool-result messages without scraping a transcript.
+- User images, including image-only messages, follow the same capture and commit policy as text. DSH supplies the stored image bytes. The plugin sends them as `image_url` parts in message order and may queue them locally for offline retry. Text filters do not redact image pixels. Image storage and interpretation depend on the OpenViking server and its vision model.
 - The session is committed when a compaction starts (`compaction/start`, unless `autoCommitOnCompact` is off) and when the session ends (`session/dispose`, 3 s budget).
 - `skipSubagentSessions: true` excludes sessions marked with `header.origin: subagent` from automatic profile, recall, capture, and commit; it defaults to `false`.
 - `syncTurns: false` stops every new write: no captured messages, no compaction or end commit. Profile injection and recall are unaffected; it defaults to `true`.
