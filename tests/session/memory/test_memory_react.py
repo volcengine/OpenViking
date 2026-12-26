@@ -252,6 +252,41 @@ class TestExtractLoopDirectoryMerge:
     """Contract tests for directory proposal, scoped inspection, and confirmation."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("target_appears", [False, True], ids=["available", "occupied"])
+    async def test_rename_keeps_ordinary_card_destination(self, monkeypatch, target_appears):
+        extraction = _make_directory_extraction(monkeypatch, "json")
+        target = f"{_DM_ROOT}/products"
+        list_before_confirmation = extraction.fs.ls
+
+        async def list_directory(uri, **kwargs):
+            entries = await list_before_confirmation(uri, **kwargs)
+            if target_appears and uri == _DM_SOURCE:
+                extraction.fs.directories[target] = {}
+                extraction.fs.directories[_DM_ROOT]["products"] = True
+            return entries
+
+        monkeypatch.setattr(extraction.fs, "ls", list_directory)
+        rename = {"operation": "rename", "source_uri": _DM_SOURCE, "target_uri": target}
+        proposal = json.loads(extraction.plan())
+        proposal["directory_merges"] = [rename]
+        operations, _ = await extraction.run(
+            json.dumps(proposal),
+            _dm_tool("ls", _DM_SOURCE),
+            json.dumps({"directory_merges": [rename]}),
+        )
+
+        [directory_operation] = operations.directory_merges
+        assert directory_operation._status == ("target_exists" if target_appears else "pending")
+        [card] = [
+            operation
+            for operation in operations.upsert_operations
+            if any(uri.endswith("/flower.md") for uri in operation.uris)
+        ]
+        assert card.uris == [_DM_ORDINARY_CARD]
+        assert card.memory_fields["category"] == "products"
+        assert (f"{target}/probe.md" in _dm_write_uris(operations)) is not target_appears
+
+    @pytest.mark.asyncio
     async def test_directory_merge_fast_path_and_scoped_inspection_confirmation(self, monkeypatch):
         # 1. Invalid/non-existent target stays on the single-call fast path with prefetched inventory.
         ex = _make_directory_extraction(monkeypatch, "python")
