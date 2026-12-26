@@ -432,6 +432,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Print exact file content.",
             },
             HelpItem {
+                label: "ov read '~/memories/soul.md'",
+                description: "Quote ~ to keep your shell from expanding it to a local path.",
+            },
+            HelpItem {
                 label: "ov read viking://projects/acme/spec.md --offset 10 --limit 5",
                 description: "Read lines 11 through 15 (offset is zero-based).",
             },
@@ -2106,6 +2110,7 @@ fn localized_help_item_description<'a>(
         return description;
     }
     match label {
+        "ov read '~/memories/soul.md'" => "用引号包住路径，避免 shell 将 ~ 展开为本地目录。",
         "ov compile update weekly-wiki --auto-update false" => "暂停自动更新并保留调度计划。",
         "ov compile runs list weekly-wiki --limit 5" => "查看最近五次运行。",
         "ov compile rules --from viking://resources/standards" => "编译当前用户的规则。",

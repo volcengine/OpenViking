@@ -7,7 +7,7 @@ pub(crate) enum AttrsCommands {
     /// Get logical extended attributes
     Get {
         /// Viking URI to get attributes for
-        #[arg(value_name = "uri")]
+        #[arg(value_name = "uri", value_parser = super::parse_viking_uri)]
         uri: String,
         /// Optional attrs key, for example tags, memory, or memory.tags
         #[arg(value_name = "key")]
@@ -16,6 +16,7 @@ pub(crate) enum AttrsCommands {
     /// Update explicit retrieval tags metadata for a file or directory
     SetTags {
         /// Viking URI
+        #[arg(value_parser = super::parse_viking_uri)]
         uri: String,
         /// Comma-separated k=v tags, e.g. env=prod,team=search
         #[arg(long = "tags", value_delimiter = ',')]
@@ -30,7 +31,7 @@ pub(crate) enum AttrsCommands {
     /// Update explicit retrieval tags metadata for multiple URIs
     BatchSetTags {
         /// Viking URIs
-        #[arg(value_name = "uri", required = true, num_args = 1..)]
+        #[arg(value_name = "uri", required = true, num_args = 1.., value_parser = super::parse_viking_uri)]
         uris: Vec<String>,
         /// Comma-separated tag updates
         #[arg(long = "tags", value_delimiter = ',')]

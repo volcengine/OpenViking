@@ -73,6 +73,8 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ### 目录、文件与内容命令
 
+下表命令的 URI 参数以 `~`、`resources`、`user`、`agent` 或 `system` 为完整的第一段时，可省略 `viking://`。例如，`ov ls resources/` 等同于 `ov ls viking://resources/`。用 `ov read '~/memories/soul.md'` 读取个人文件时，请保留引号，避免 shell 将 `~` 展开为本地目录。简写不影响 `--from-file` 等本地路径参数。
+
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
 | `ov ls`（`list`） | `ov ls [uri]`（默认 `viking://`） `[-s/--simple] [-r/--recursive] [-a/--all] [-n/--node-limit 256] [--offset 0] [--limit <n>] [--sort-by name\|mtime] [--sort-order asc\|desc] [--include-abstract[=bool]] [--include-overview[=bool]] [-l/--abs-limit 256] [--overview-limit 4000] [-f/--fields <FIELDS>] [--tags k=v,...]` | 列出目录条目（`FIELDS`：`name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview`） |
