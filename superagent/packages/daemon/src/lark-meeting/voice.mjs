@@ -17,6 +17,7 @@ const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
 const BARGE_CHARS = 4; // "嗯" and "对" are listening noises
 const CHARS_PER_SECOND = 5; // until the word times are there
+const HEARD_MS = 3_000; // cut off sooner than this, a reply counts as not said at all
 const STOP = /^(停|别说了|不用说了|打住|等一下|等等|好了|stop)/i;
 
 export const notSent = (message) => Object.assign(new Error(`Not said: ${message}`), { code: 'not_sent' });
@@ -117,7 +118,7 @@ export class MeetingVoice {
     this.lines = [];
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
-    this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames }
+    this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames, total }
     this.said = [];
     this.saidAt = -Infinity;
     this.cut = ''; // where our speech broke off, for the next message
@@ -192,13 +193,13 @@ export class MeetingVoice {
 
   // Frames go out in real time, so those sent are what people heard.
   markCut() {
-    const { sentences, timed, index, frames: sent } = this.speaking;
+    const { sentences, timed, index, frames: sent, total } = this.speaking;
     const [head, tail] = splitAt(sentences[index], timed[index], (sent * FRAME_MS) / 1_000);
     const heard = sentences.slice(0, index).join('') + head;
     const rest = tail + sentences.slice(index + 1).join('');
     if (!bare(rest)) return; // only the silence at the end is missing
-    this.cut = bare(heard) ? `（你刚才的话被打断了。大家听到的是“${heard.trim()}”，没念出来的是“${rest.trim()}”）`
-      : `（你刚才的话刚开口就被打断了，没念出来的是“${rest.trim()}”）`;
+    this.cut = total * FRAME_MS < HEARD_MS ? `（你刚才的话刚开口就被打断了，当作完全没说：“${sentences.join('')}”）`
+      : `（你刚才的话被打断了。大家听到的是“${heard.trim()}”，没念出来的是“${rest.trim()}”）`;
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
@@ -237,7 +238,7 @@ export class MeetingVoice {
     const { signal } = control;
     turn.synthesis = control;
     const timed = sentences.map(() => []);
-    this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0 };
+    this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0, total: 0 };
     const clips = [];
     const clip = (index) => {
       if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
@@ -271,6 +272,7 @@ export class MeetingVoice {
           fresh = false;
           this.play(frame);
           this.speaking.frames += 1;
+          this.speaking.total += 1;
           due += FRAME_MS;
         }
       }

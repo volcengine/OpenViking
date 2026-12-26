@@ -65,20 +65,32 @@ test('a reply is spoken in real time, stops when talked over, and the next messa
   assert.equal(log.clears, 1);
   await sleep(700);
   assert.equal(log.frames, frames);
-  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话被打断了。大家听到的是“发好”，没念出来的是“了。还有一件事。最后一句”）']);
+  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
 });
 
 test('where speech broke off comes from the word times, across sentences', async (t) => {
-  // Every character takes 0.1 s.
-  const timed = (text) => [{ text, words: [...text].map((word, index) => ({ word, endTime: (index + 1) / 10 })) }];
-  const { it, log, hear } = voice(t, { seconds: 0.4, timed });
+  // Every character takes 1 s: the first sentence is 4 s.
+  const timed = (text) => [{ text, words: [...text].map((word, index) => ({ word, endTime: index + 1 })) }];
+  const { it, log, hear } = voice(t, { seconds: 4, timed });
   await it.say('发好了。还有一件事。', 2_000);
-  await sleep(650);
+  await sleep(5_500);
   hear('final', '等一下先说别的');
   await sleep(700);
   const [, heard, rest] = /听到的是“(.*)”，没念出来的是“(.*)”/.exec(log.sent[0]);
   assert.equal(heard + rest, '发好了。还有一件事。');
-  assert.ok(['发好了。还', '发好了。还有', '发好了。还有一'].includes(heard), heard);
+  assert.equal(heard, '发好了。还');
+});
+
+test('cut off within three seconds, a reply counts as not said at all', async (t) => {
+  const timed = (text) => [{ text, words: [...text].map((word, index) => ({ word, endTime: (index + 1) / 2 })) }];
+  for (const [ms, note] of [[2_600, /当作完全没说：“一二三四五六七八九十”/], [3_300, /听到的是“一二三四五六”，没念出来的是“七八九十”/]]) {
+    const { it, log, hear } = voice(t, { seconds: 5, timed });
+    await it.say('一二三四五六七八九十', 2_000);
+    await sleep(ms);
+    hear('final', '等一下先说别的');
+    await sleep(700);
+    assert.match(log.sent[0], note);
+  }
 });
 
 test('an interruption after the last word is not reported', async (t) => {
