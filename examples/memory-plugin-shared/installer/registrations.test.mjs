@@ -20,6 +20,7 @@ import {
 } from "../lib/install/host-json-config.mjs";
 import {
   mergeJsonHooks,
+  mergeJsonMcp,
   powershellArg,
   powershellCommand,
   renderClaudeStatusline,
@@ -149,6 +150,15 @@ test("win32 over a BOM file with a foreign hook and our POSIX entry: one PowerSh
   removeHostJsonConfigs({ hooksPath, mcpPath, os: "win32" });
   assert.deepEqual(readJson(hooksPath).hooks, { sessionStart: [foreign] });
   assert.equal(readJson(mcpPath).mcpServers.openviking, undefined);
+});
+
+test("migrate the legacy IPv6 loopback MCP endpoint but keep unrelated aliases", () => {
+  const server = { command: "node", args: ["mcp.mjs"] };
+  const merge = (url) => mergeJsonMcp({ mcpServers: { "ov-mcp-server": { url } } }, server).mcpServers;
+  assert.deepEqual(merge("http://[::1]:1933/mcp"), { openviking: server });
+  for (const url of ["http://[2001:db8::1]:1933/mcp", "http://[::1]:1934/mcp", "http://[::1]:1933/other"]) {
+    assert.deepEqual(merge(url), { "ov-mcp-server": { url }, openviking: server });
+  }
 });
 
 test("an mcp.json that does not parse stops the write before hooks.json changes", (t) => {
