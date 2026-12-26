@@ -16,6 +16,7 @@ const LATE_MS = 200;
 const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
 const BARGE_CHARS = 4; // "嗯" and "对" are listening noises
+const CHARS_PER_SECOND = 5; // until the word times are there
 const STOP = /^(停|别说了|不用说了|打住|等一下|等等|好了|stop)/i;
 
 export const notSent = (message) => Object.assign(new Error(`Not said: ${message}`), { code: 'not_sent' });
@@ -51,6 +52,25 @@ export function overlap(heard, said) {
   if (best < 2) return 0;
   return best + overlap(heard.slice(0, endHeard - best), said.slice(0, endSaid - best))
     + overlap(heard.slice(endHeard), said.slice(endSaid));
+}
+
+// `sentence` as [heard, not heard] after `seconds` of it. `timed` is what
+// synthesis told of its words; they are looked up in its text, which has the
+// spaces and punctuation they lack.
+export function splitAt(sentence, timed, seconds) {
+  if (!timed.length) {
+    const chars = [...sentence];
+    const heard = Math.floor(seconds * CHARS_PER_SECOND);
+    return [chars.slice(0, heard).join(''), chars.slice(heard).join('')];
+  }
+  const text = timed.map((part) => part.text).join('');
+  let at = 0;
+  for (const { word, endTime } of timed.flatMap((part) => part.words)) {
+    if (endTime > seconds) break;
+    const found = text.indexOf(word, at);
+    if (found >= 0) at = found + word.length;
+  }
+  return [text.slice(0, at), text.slice(at)];
 }
 
 // Reads ahead of whoever consumes it, so synthesis never waits for playback.
@@ -97,10 +117,10 @@ export class MeetingVoice {
     this.lines = [];
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
-    this.speaking = null; // what is being said: { control, audible }
+    this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames }
     this.said = [];
     this.saidAt = -Infinity;
-    this.cut = ''; // the sentence our speech broke off in
+    this.cut = ''; // where our speech broke off, for the next message
     this.speakable = false;
     this.why = 'the meeting audio is not connected';
     this.tail = Promise.resolve();
@@ -156,7 +176,7 @@ export class MeetingVoice {
   assemble() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      const text = [...this.lines, ...(this.cut ? [`（你刚才的话没念完，停在这句中间：${this.cut.slice(-200)}）`] : [])].join('\n');
+      const text = [...this.lines, ...(this.cut ? [this.cut] : [])].join('\n');
       this.lines = [];
       this.cut = '';
       this.onText(text);
@@ -166,8 +186,19 @@ export class MeetingVoice {
   interrupt() {
     if (!this.talking) return;
     this.speaking.control.abort();
-    this.cut = this.said.at(-1);
+    this.markCut();
     this.clear();
+  }
+
+  // Frames go out in real time, so those sent are what people heard.
+  markCut() {
+    const { sentences, timed, index, frames: sent } = this.speaking;
+    const [head, tail] = splitAt(sentences[index], timed[index], (sent * FRAME_MS) / 1_000);
+    const heard = sentences.slice(0, index).join('') + head;
+    const rest = tail + sentences.slice(index + 1).join('');
+    if (!bare(rest)) return; // only the silence at the end is missing
+    this.cut = bare(heard) ? `（你刚才的话被打断了。大家听到的是“${heard.trim()}”，没念出来的是“${rest.trim()}”）`
+      : `（你刚才的话刚开口就被打断了，没念出来的是“${rest.trim()}”）`;
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
@@ -205,10 +236,13 @@ export class MeetingVoice {
     const control = new AbortController();
     const { signal } = control;
     turn.synthesis = control;
-    this.speaking = { control, audible: false };
+    const timed = sentences.map(() => []);
+    this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0 };
     const clips = [];
     const clip = (index) => {
-      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], { ...this.speech, speaker, signal }));
+      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
+        ...this.speech, speaker, signal, onWords: (parts) => { timed[index] = parts; },
+      }));
       return clips[index];
     };
     let due = 0;
@@ -230,16 +264,20 @@ export class MeetingVoice {
           if (now - due > LATE_MS) due = now;
           else if (due > now) await sleep(due - now);
           if (signal.aborted) return;
-          if (fresh) this.said.push(sentences[index]);
+          if (fresh) {
+            this.said.push(sentences[index]);
+            Object.assign(this.speaking, { index, frames: 0 });
+          }
           fresh = false;
           this.play(frame);
+          this.speaking.frames += 1;
           due += FRAME_MS;
         }
       }
       if (!this.speaking.audible) throw notSent('speech synthesis returned no audio');
     } catch (error) {
       if (signal.aborted && this.speaking.audible) return;
-      if (this.speaking.audible) this.cut = this.said.at(-1);
+      if (this.speaking.audible) this.markCut();
       throw error;
     } finally {
       control.abort();

@@ -8,20 +8,25 @@ import { gzipSync } from 'node:zlib';
 import { LarkMeetingClient, Room, spokenLength } from '../src/lark-meeting/client.mjs';
 import { decode, encode, MeetingAudio } from '../src/lark-meeting/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/lark-meeting/speech.mjs';
-import { MeetingVoice, overlap, speakable, splitSentences } from '../src/lark-meeting/voice.mjs';
+import { MeetingVoice, overlap, speakable, splitAt, splitSentences } from '../src/lark-meeting/voice.mjs';
 import { childConfig, connectorInstances } from '../src/connectors/process.mjs';
 import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2 } = {}) {
+function voice(t, { seconds = 0.2, timed } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
     speech: { speaker: 'default' }, logger,
     play: () => { log.frames += 1; }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
-    async* synthesizer(text, { speaker }) { log.said.push(text); log.speakers.push(speaker); yield Buffer.alloc(seconds * 48_000); },
+    async* synthesizer(text, { speaker, onWords }) {
+      log.said.push(text);
+      log.speakers.push(speaker);
+      yield Buffer.alloc(seconds * 48_000);
+      if (timed) onWords(timed(text));
+    },
   });
   it.setSpeakable(true);
   t.after(() => it.close());
@@ -60,7 +65,39 @@ test('a reply is spoken in real time, stops when talked over, and the next messa
   assert.equal(log.clears, 1);
   await sleep(700);
   assert.equal(log.frames, frames);
-  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话没念完，停在这句中间：发好了。）']);
+  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话被打断了。大家听到的是“发好”，没念出来的是“了。还有一件事。最后一句”）']);
+});
+
+test('where speech broke off comes from the word times, across sentences', async (t) => {
+  // Every character takes 0.1 s.
+  const timed = (text) => [{ text, words: [...text].map((word, index) => ({ word, endTime: (index + 1) / 10 })) }];
+  const { it, log, hear } = voice(t, { seconds: 0.4, timed });
+  await it.say('发好了。还有一件事。', 2_000);
+  await sleep(650);
+  hear('final', '等一下先说别的');
+  await sleep(700);
+  const [, heard, rest] = /听到的是“(.*)”，没念出来的是“(.*)”/.exec(log.sent[0]);
+  assert.equal(heard + rest, '发好了。还有一件事。');
+  assert.ok(['发好了。还', '发好了。还有', '发好了。还有一'].includes(heard), heard);
+});
+
+test('an interruption after the last word is not reported', async (t) => {
+  const timed = (text) => [{ text, words: [{ word: text, endTime: 0.1 }] }];
+  const { it, log, hear } = voice(t, { seconds: 1, timed });
+  await it.say('发好了', 2_000);
+  await sleep(300);
+  hear('final', '那下一个问题');
+  await sleep(700);
+  assert.deepEqual([log.sent, log.clears], [['那下一个问题'], 1]);
+});
+
+test('a sentence splits at a time by its words as read out', () => {
+  const timed = [{ text: '用 OpenViking 零点五 吧. ', words: [['用', 0.2], ['OpenViking', 1], ['零', 1.3], ['点', 1.5], ['五', 1.7], ['吧', 1.9], ['.', 1.9]] },
+    { text: '明天发版', words: [['明天', 2.4], ['发版', 2.8]] }]
+    .map(({ text, words }) => ({ text, words: words.map(([word, endTime]) => ({ word, endTime })) }));
+  assert.deepEqual(splitAt('', timed, 1.6), ['用 OpenViking 零点', '五 吧. 明天发版']);
+  assert.deepEqual(splitAt('', timed, 2.5), ['用 OpenViking 零点五 吧. 明天', '发版']);
+  assert.deepEqual(splitAt('还没有时间戳的时候', [], 0.5), ['还没', '有时间戳的时候']);
 });
 
 test('its own voice from a loudspeaker is not a message', async (t) => {
@@ -163,11 +200,12 @@ test('speech frames', async () => {
 
 test('a 3.0 voice, the default, is synthesized through the 3.0 API', async () => {
   const urls = [];
-  const replies = [[429, 'busy'], [200, '{"event":"ready"}\n{"event":"audio","audio":"cGNt"}\n{"event":"final","is_final":true}\n'], [200, '{"event":"error","error":{"code":"x","message":"bad voice"}}\n']];
+  const replies = [[429, 'busy'], [200, '{"event":"ready"}\n{"event":"audio","audio":"cGNt"}\n{"event":"alignment","text":"好","words":[{"word":"好","endTime":0.2}]}\n{"event":"final","is_final":true}\n'], [200, '{"event":"error","error":{"code":"x","message":"bad voice"}}\n']];
   const fetchImpl = async (url) => { urls.push(url); const [status, body] = replies.shift(); return new Response(body, { status }); };
   const pcm = [];
-  for await (const chunk of synthesize('好', { apiKey: 'k', fetchImpl })) pcm.push(chunk.toString());
-  assert.deepEqual([pcm, urls.length], [['pcm'], 2]);
+  let words;
+  for await (const chunk of synthesize('好', { apiKey: 'k', fetchImpl, onWords: (parts) => { words = parts; } })) pcm.push(chunk.toString());
+  assert.deepEqual([pcm, urls.length, words], [['pcm'], 2, [{ event: 'alignment', text: '好', words: [{ word: '好', endTime: 0.2 }] }]]);
   assert.match(urls[1], /text-to-speech\/multi_male_yangguangqingnian_v3_uranus_bigtts\/streaming$/);
   await assert.rejects(synthesize('好', { apiKey: 'k', fetchImpl }).next(), /bad voice/);
 });

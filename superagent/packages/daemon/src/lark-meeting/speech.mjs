@@ -156,32 +156,42 @@ async function* lines(body) {
 function ttsRequest(text, speaker, apiKey) {
   if (speaker.includes('_v3_')) {
     return [`${TTS3_URL}/${encodeURIComponent(speaker)}/streaming`, { 'X-Api-Key': apiKey, 'X-Request-Id': randomUUID() },
-      { model_id: 'doubao-seed-tts-3.0', text, output_format: { format: 'pcm', sample_rate: 24_000 }, enable_inline_tag: false }];
+      { model_id: 'doubao-seed-tts-3.0', text, output_format: { format: 'pcm', sample_rate: 24_000 }, enable_inline_tag: false, enable_subtitle: true }];
   }
   return [TTS_URL, { 'X-Api-Key': apiKey, 'X-Api-Resource-Id': TTS_RESOURCE, 'X-Api-Request-Id': randomUUID() },
-    { user: { uid: 'ov-superagent' }, req_params: { text, speaker, audio_params: { format: 'pcm', sample_rate: 24_000 } } }];
+    { user: { uid: 'ov-superagent' }, req_params: { text, speaker, audio_params: { format: 'pcm', sample_rate: 24_000, enable_subtitle: true } } }];
 }
 
 // The sentence as 24 kHz, 16-bit mono PCM, in the chunks it arrives in.
-export async function* synthesize(text, { apiKey, speaker, signal, fetchImpl = globalThis.fetch }) {
+// onWords([{ text, words: [{ word, endTime }] }]) gets when each word is said, in
+// seconds from the start, once the audio is complete; a 3.0 voice's `text` has
+// numbers the way they are read.
+export async function* synthesize(text, { apiKey, speaker, signal, onWords = () => {}, fetchImpl = globalThis.fetch }) {
   const [url, headers, body] = ttsRequest(text, speaker || DEFAULT_SPEAKER, apiKey);
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetchImpl(url, {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
     });
+    const timed = [];
     let busy = response.status === 429 && attempt < BUSY_RETRY_MS.length;
     if (busy) await response.body?.cancel();
     else if (!response.ok) throw new Error(`speech synthesis HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
     else {
       for await (const line of lines(response.body)) {
-        const { code, message, data, audio, error } = JSON.parse(line);
+        const event = JSON.parse(line);
+        const { code, message, data, audio, error } = event;
+        const part = event.sentence ?? event;
+        if (part.words?.length) timed.push(part);
         if (error) throw new Error(`speech synthesis error ${error.code}: ${error.message}`);
         if (code === BUSY && attempt < BUSY_RETRY_MS.length) busy = true;
         else if (code && code !== 20000000) throw new Error(`speech synthesis error ${code}: ${message}`);
         else if (data || audio) yield Buffer.from(data || audio, 'base64');
       }
     }
-    if (!busy) return;
+    if (!busy) {
+      if (timed.length) onWords(timed);
+      return;
+    }
     await sleep(BUSY_RETRY_MS[attempt], undefined, { signal });
   }
 }
