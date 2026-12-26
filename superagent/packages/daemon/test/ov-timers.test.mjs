@@ -442,7 +442,7 @@ describe('OV timer storage', () => {
       action: 'create',
       decision_id: 'evt-create', title: 'Reminder', text: 'Check PR',
       schedule: { type: 'once', run_at_ms: nowMs }, delivery: { mode: 'owner' },
-    }, { authority: 'token' }));
+    }, { authority: 'token' }), /may already exist.*timer with action="list".*Write response lost/);
     assert.equal(repository.needsRefresh, true);
     assert.notEqual(connector.timer, null);
     await connector.tick();
