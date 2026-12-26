@@ -1,5 +1,6 @@
+import { receiptPanel } from './lark-receipts.js';
 import { toolCallLabel } from './tool-operation.js';
-import { createTraceDebug, isTurnActivity } from './trace-debug.js';
+import { createTraceDebug, deliveryState, isTurnActivity } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { lazyDetails, rememberOpen } from './disclosure.js';
 import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
@@ -66,7 +67,7 @@ const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
 }));
-const DELIVERY_TEXT = localized(() => ({ sent: t("已发送"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
+const DELIVERY_TEXT = localized(() => ({ sent: t("已发送"), receipt: t("回执已发送"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, cleanup: null, seq: 0 };
 function clearPageRefresh() {
@@ -2792,6 +2793,7 @@ async function renderChannel(seq, source) {
       h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, t("会话读取失败：{0}", errorText(chats.reason))) : null,
     profile,
+    isLark ? receiptPanel(api()) : null,
     h('section', { class: 'panel panel-gap' },
       h('div', { class: 'panel-toolbar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
       list, foot));
@@ -3453,7 +3455,7 @@ function buildTrace(rows) {
     if (kind === 'inbox.delivered') continue;
     if (kind.startsWith('delivery.')) {
       open.steps.push({ type: 'delivery', key: `d${row.id}`, row, mode: kind === 'delivery.silent' ? t("不回复") : DELIVERY_MODE[row.detail.action] ?? t("投递"),
-        text: row.summary, state: kind.slice('delivery.'.length) });
+        text: row.summary, state: deliveryState(row) });
       continue;
     }
     open.steps.push({ type: 'event', key: `e${row.id}`, row, text: EVENT_TITLE[kind] ?? row.title });
@@ -3494,7 +3496,7 @@ function stepView(step, openKeys) {
       (step.input || step.output || step.error) ? traceDetails(step.key, openKeys, head, body) : h('div', { class: 'trace-step-body flat' }, head));
   }
   if (step.type === 'delivery') {
-    const tone = step.state === 'sent' ? 'ok' : step.state === 'silent' ? 'ok' : 'warn';
+    const tone = ['sent', 'silent', 'receipt'].includes(step.state) ? 'ok' : 'warn';
     const inline = step.text && !step.text.includes('\n') && step.text.length <= 160;
     return h('div', { class: 'trace-step delivery' }, at, h('div', { class: 'trace-step-body flat' },
       h('span', { class: 'trace-head' }, h('span', { class: `trace-tag out ${tone}` }, step.mode),

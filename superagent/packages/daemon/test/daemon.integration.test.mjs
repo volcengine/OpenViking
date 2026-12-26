@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
+import { initializeLarkReceipts, readReceipts, saveReceipts } from '../src/lark-receipt-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { Harness } from '../src/harness.mjs';
 import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
@@ -271,6 +272,50 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.daemon.ovContext.client.context = context;
       await env.daemon.ovContext.checkpoint(env.daemon.store.getCognitionState().epoch);
     } finally { await env.stop(); }
+  });
+
+  it('only acknowledges Router-selected work and hot reloads Feishu settings', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
+    try {
+      const calls = [];
+      const connectors = env.daemon.actions.connectors;
+      const invoke = connectors.invoke.bind(connectors);
+      connectors.invoke = (connector, action, input) => {
+        if (action === 'message.react' || action === 'message.reaction.delete') {
+          calls.push([action, input.message_id]);
+          return { reaction_id: 'rx-' + input.message_id };
+        }
+        return invoke(connector, action, input);
+      };
+      initializeLarkReceipts(env.config.dataDir);
+      await env.waitFor(() => env.daemon.actions.receiptSettings?.enabled);
+      env.receive(textMessage({ messageId: 'om-thanks', text: '谢谢' }));
+      await env.waitForCodexInput(/om-thanks/);
+      const inputLine = id => env.codexInput().flatMap(entry => entry.text.split('\n'))
+        .find(line => line.includes('message_id=om-' + id));
+      assert.match(inputLine('thanks'), / receipt=OnIt\b/);
+      assert.deepEqual(calls, []);
+      for (const [name, group] of [['private', true], ['disabled', false], ['enabled', true]]) {
+        const expected = readReceipts(env.config.dataDir);
+        saveReceipts(env.config.dataDir, { ...expected, group }, expected);
+        await env.waitFor(() => env.daemon.actions.receiptSettings.group === group);
+        const chat = name === 'private' ? {} : { chatId: 'oc-group', chatType: 'group', mentions: [toBot] };
+        env.receive(textMessage({ ...chat, messageId: 'om-' + name, senderId: 'ou_mockOwner12345',
+          text: (name === 'private' ? '' : '@_user_1 ') + 'TASK check only ' + name }));
+        await env.waitFor(() => env.replies().some(args => args.some(value => value.includes('om-' + name))), 20_000);
+      }
+      assert.match(inputLine('private'), / receipt=OnIt\b/);
+      assert.doesNotMatch(inputLine('disabled'), / receipt=OnIt\b/);
+      assert.match(inputLine('enabled'), / receipt=OnIt\b/);
+      assert.ok(env.codexInput().every(entry => !entry.text.includes('Feishu working receipts enabled')));
+      await env.waitFor(() => calls.length === 4);
+      assert.deepEqual(calls, [
+        ['message.react', 'om-private'], ['message.reaction.delete', 'om-private'],
+        ['message.react', 'om-enabled'], ['message.reaction.delete', 'om-enabled'],
+      ]);
+    } finally {
+      await env.stop();
+    }
   });
 
   it('persists a raw event and steers the formatted line into the codex app-server', async () => {

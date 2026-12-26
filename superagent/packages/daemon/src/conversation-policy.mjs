@@ -415,6 +415,17 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
 
+// Keep the instructions in the Router policy. Only the short, per-input
+// capability flag changes when the operator toggles a Feishu setting.
+function receiptSection(config) {
+  if (!connectorsOf(config).includes('lark')) return '';
+  return '## Feishu working receipts\n\nOn a Feishu line marked `receipt=OnIt`, acknowledge work you take on directly, when appropriate, '
+    + 'with one temporary `OnIt` via `react_to_message` instead of text. Respect silence and privacy.'
+    + (config.scheduler === 'workers'
+      ? ' Creating a task or routing owner input handles that receipt for you. Set `acknowledge=false` for quiet work.'
+      : '');
+}
+
 // Inbox and worker scheduling protocols precede the active Soul.
 function inboxSection(config = {}) {
   return ['inbox', 'workers'].includes(config.scheduler) ? renderPrompt(config, 'inbox.md') : '';
@@ -543,6 +554,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     renderPrompt(config, 'mechanisms.md'),
     renderPrompt(config, 'events.md'),
     ...connectorSections(config),
+    receiptSection(config),
     ...externalSections(config, logger),
     bundledCliSection(config),
     renderPrompt(config, 'openviking.md'),

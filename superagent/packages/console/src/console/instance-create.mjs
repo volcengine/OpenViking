@@ -14,6 +14,7 @@ import * as platform from '../../../daemon/src/platform/index.mjs';
 import { OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
+import { initializeLarkReceipts } from '../../../daemon/src/lark-receipt-settings.mjs';
 import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
@@ -640,6 +641,7 @@ export function createInstanceCreator({
               });
             }
 
+            initializeLarkReceipts(dataDir);
             // Write default listen.json based on role preset.
             const listenLevel = role === 'qa' ? 'all' : 'mention';
             try {

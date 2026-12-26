@@ -67,6 +67,16 @@ Note that a OneBot account connects to every group it belongs to by default, all
 }
 ```
 
+## Automatic Feishu reactions {#lark-receipts}
+
+Instances created with `ovsa setup` or the console start with **Automatic reactions** and all four options enabled. Upgrades preserve saved preferences. Older instances without receipt settings keep automatic reactions off.
+
+Open **Channels → Feishu** in the console to configure direct chats and group chats separately. Changes save automatically and apply to the next message.
+
+The Router can use a temporary `OnIt` for work that takes time. When the Router creates a task or routes a follow-up to a worker, SuperAgent handles the receipt automatically. Context-only messages, quiet tasks and tasks that report privately to the owner do not trigger automatic receipts. Group requests must also pass the group rules and mention or reply to the bot.
+
+A receipt indicates that work has started. With automatic removal enabled, the reaction stays while a worker report awaits relay. Text fallback sends one short acknowledgement only when Feishu explicitly denies reaction permission and replies are allowed. Timeouts and uncertain results never trigger a fallback. With automatic reactions off, the assistant can still acknowledge requests according to its Soul.
+
 ## Attachments, cards and formatting {#attachments-and-cards}
 
 - **Lazy inbound media**: Incoming images, files, audio, and video arrive as lightweight references rather than bloating context; the model fetches them only when needed.

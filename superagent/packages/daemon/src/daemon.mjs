@@ -27,6 +27,7 @@ import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
+import { eligibleReceipt } from './actions/lark-receipts.mjs';
 import { ActionService } from './actions/service.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
@@ -562,6 +563,7 @@ export class PersonalAgentDaemon {
         // owner's direct lines while it is open.
         taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
           .filter(Boolean).join('\n'),
+        canAcknowledge: event => eligibleReceipt(this.actions, event),
         config: this.config,
         store: this.store,
         logger: this.logger,

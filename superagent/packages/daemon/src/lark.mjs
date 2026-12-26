@@ -369,12 +369,18 @@ export class LarkClient {
       // structured rejection of the reply itself proves it wasn't sent.
       const reply = (args[0] === 'im' && args[1] === '+messages-reply')
         || (args[0] === 'api' && args[1] === 'POST' && args[2]?.endsWith('/reply'));
-      if (reply) {
+      const reaction = args[0] === 'im' && args[1] === 'reactions' && args[2] === 'create';
+      if (reply || reaction) {
         let failure = parsed;
         if (!failure) {
           try { failure = JSON.parse(result.stderr); } catch {}
         }
-        if (failure?.ok === false && String(failure.error?.code) === '230011') {
+        // Only an explicit API permission denial proves the reaction was
+        // rejected and the target may still be answered. Never parse prose.
+        if (reaction && failure?.ok === false && String(failure.error?.code) === '99991672') {
+          throw Object.assign(new Error('Lark denied reaction permission.'), { code: 'reaction_rejected' });
+        }
+        if (reply && failure?.ok === false && String(failure.error?.code) === '230011') {
           throw Object.assign(new Error('Lark rejected the reply (230011): the original message was withdrawn.'),
             { code: 'message_recalled' });
         }

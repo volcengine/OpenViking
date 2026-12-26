@@ -365,6 +365,9 @@ test('conversation shows held group messages as context only', async () => {
       INSERT INTO activities (kind, title, inbound_seq, occurred_at_ms)
         VALUES ('message.received', 'Received', 12, 1), ('message.received', 'Received', 13, 2);
       UPDATE connector_events SET listen = 'held' WHERE seq = 8;
+      INSERT INTO activities (kind, title, inbound_seq, occurred_at_ms)
+        VALUES ('delivery.receipt', 'OnIt', 13, 3), ('delivery.receipt', 'Acknowledged', 5, 4),
+          ('delivery.receipt', 'OnIt', 11, 5);
     `);
     db.close();
 
@@ -372,6 +375,7 @@ test('conversation shows held group messages as context only', async () => {
     const bySeq = new Map(body.rounds.map((round) => [round.seq, round.decision]));
     assert.equal(bySeq.get(12), 'held');
     assert.equal(bySeq.get(13), 'processing');
+    assert.equal(bySeq.get(11), 'unrecorded');
     assert.equal(bySeq.get(5), 'silent');
     assert.equal(bySeq.get(8), 'covered');
     assert.equal(bySeq.get(10), 'queued');
@@ -2050,5 +2054,29 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
+  });
+});
+
+test('Lark receipts are per instance, validated, authenticated and protected against stale writes', async () => {
+  const route = '/api/instances/alpha/channels/lark/receipts';
+  const apiKey = 'receipt-test-key';
+  const headers = { authorization: 'Bearer ' + apiKey };
+  await withConsole(async ({ get, post, dataDir }) => {
+    assert.equal((await get(route)).status, 401);
+    const expected = { enabled: false, p2p: true, group: true, autoRemove: true, textFallback: true };
+    assert.deepEqual((await get(route, headers)).body, { writable: true, settings: expected });
+    const settings = { ...expected, enabled: true, group: false };
+    for (const invalid of [{}, { ...settings, p2p: 'false' }, { ...settings, unexpected: true }]) {
+      assert.equal((await post(route, { settings: invalid, expected })).status, 400);
+    }
+    assert.equal((await post(route, { settings, expected })).status, 200);
+    assert.equal((await post(route, { settings: expected, expected })).status, 409);
+    assert.deepEqual((await get(route, headers)).body.settings, settings);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'lark-receipts.json'), 'utf8')), settings);
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    const { body } = await get(route);
+    assert.equal(body.writable, false);
+    assert.equal((await post(route, { settings: body.settings, expected: body.settings })).status, 403);
   });
 });

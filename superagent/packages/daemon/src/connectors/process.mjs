@@ -238,7 +238,7 @@ export class ConnectorProcess {
       if (message.ok) pending.resolve(message.result);
       else {
         const error = new Error(message.error || `connector ${this.id} request failed`);
-        if (this.type === 'lark' && message.code === 'message_recalled') error.code = message.code;
+        if (this.type === 'lark' && ['message_recalled', 'reaction_rejected'].includes(message.code)) error.code = message.code;
         pending.reject(error);
       }
       return;

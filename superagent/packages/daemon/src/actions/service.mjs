@@ -12,6 +12,8 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
+import { acknowledgeTask, eligibleReceipt, workingReceipt } from './lark-receipts.mjs';
+import { watchReceipts } from '../lark-receipt-settings.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
@@ -324,8 +326,9 @@ export class ActionService {
       compact: typeof config?.compactTools === 'boolean' ? config.compactTools : null,
     });
     this.routerBudgetAuthority = null;
-    // One temporary working reaction per conversation, removed by a final
-    // delivery that settles its current freshness fence.
+    // A final delivery normally clears the working reaction of its conversation.
+    // Feishu receipts use numeric inbound seq keys so independent tasks
+    // in the same conversation cannot replace one another.
     this.temporaryReactions = new Map();
     // Removals of them still under way, which close() waits for.
     this.reactionRemovals = new Set();
@@ -338,6 +341,8 @@ export class ActionService {
     // runtime exists; null under the legacy scheduler.
     this.inbox = null;
     this.tasks = null;
+    this.receiptWork = new Set();
+    this.receiptWatcher = watchReceipts(config.dataDir, settings => { this.receiptSettings = settings; }, logger);
   }
 
   attachInbox(inbox) {
@@ -355,6 +360,7 @@ export class ActionService {
     modelFor = () => null, models = async () => null, taskChoice = null,
   } = {}) {
     this.tasks = tasks;
+    tasks.onReceiptEnd = () => queueMicrotask(() => { void this.clearTemporaryReactions('task_end'); });
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
@@ -591,6 +597,7 @@ export class ActionService {
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
+    const receipt = acknowledgeTask(this, task, rows, input);
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
     // runtime that cannot serve now, it starts where a task leaving it would.
@@ -600,7 +607,7 @@ export class ActionService {
     const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
     const delivery = tasks.reportsToOwner(task)
       ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
-      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
+      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''}${receipt || ' Acknowledge at most once if the active Soul calls for it.'} The result comes back as a [task report] input.`;
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
@@ -625,15 +632,16 @@ export class ActionService {
     } catch (error) {
       throw blocked(error.code ?? 'unknown_task', `${error.message}. ${NO_ACTION}`);
     }
+    const receipt = input.role === 'owner' ? acknowledgeTask(this, task, rows, input) : '';
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory.${receipt || ' Acknowledge at most once if the active Soul calls for it.'} The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }
     return {
-      text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
+      text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.${receipt}`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -1205,15 +1213,23 @@ export class ActionService {
   // A removal a turn's end started is forgotten from temporaryReactions at once,
   // so it is waited for here: the Connectors stop right after.
   async close() {
+    this.receiptWatcher?.close();
     await this.clearTemporaryReactions('shutdown');
+    await Promise.allSettled([...this.receiptWork]);
     await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
   }
 
-  // A turn that ended is no longer working on anything, whatever it delivered:
-  // its OnIt reactions go too. Each is forgotten at once, before any removal is
-  // awaited, so one a later turn sets is never taken for it.
+  // Drop each key before awaiting removal. A worker may retain the receipt
+  // across Router turns, including the interval before report delivery.
   async clearTemporaryReactions(reason, { keep = () => false } = {}) {
-    const scopes = [...this.temporaryReactions.keys()].filter((scope) => !keep(scope));
+    const scopes = [];
+    for (const [key, token] of this.temporaryReactions) {
+      if (reason === 'shutdown') scopes.push(key);
+      else if (token.seq != null) {
+        const state = this.tasks?.receiptState(token.seq);
+        if (state !== 'working' && (reason !== 'task_end' || state === 'finished')) scopes.push(key);
+      } else if (reason !== 'task_end' && !keep(key)) scopes.push(key);
+    }
     await Promise.allSettled(scopes.map((scope) => this.clearTemporaryReaction(scope, reason)));
   }
 
@@ -1434,6 +1450,7 @@ export class ActionService {
     // covered inputs does not finish the newest fence that work is based on.
     if (!superseded && row.conv_key && covers.some((other) => other.seq === row.seq)) {
       await this.clearTemporaryReaction(row.conv_key, 'silent');
+      await this.finishReceipts(covers.map(other => other.seq));
     }
     const waiting = superseded ? this.deliverWaiting(row.scope_key) : 0;
     try {
@@ -1762,7 +1779,8 @@ export class ActionService {
     }
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
-      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      caller: metadata.acknowledgement ? 'receipt' : caller.authority ? 'agent' : 'daemon',
+      retryUncertain: !metadata.acknowledgement && Boolean(spec.idempotent),
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
     });
@@ -1772,6 +1790,7 @@ export class ActionService {
         this.settleDecision(caller, fence, final);
         return { ...reservation.result, duplicate: true };
       }
+      if (metadata.acknowledgement) return { duplicate: true, status: reservation.status };
       if (reservation.status === 'FAILED') {
         throw blocked('delivery_failed', `Delivery blocked: an identical action was previously rejected. ${NO_ACTION}`);
       }
@@ -1787,12 +1806,16 @@ export class ActionService {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
     } catch (error) {
       // A rejection on retry cannot rule out delivery on an earlier timeout.
-      const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
+      const rejected = reservation.attempt === 1 && ((action === 'message.reply' && error?.code === 'message_recalled')
+        || (action === 'message.react' && error?.code === 'reaction_rejected'));
       if (rejected) caller.trace.rejected = true;
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
+    if (final && caller.authority && !metadata.notify && this.temporaryReactions.size) {
+      await this.finishReceipts([inboundSeq, ...(caller.covers ?? []).map(row => row.seq)]);
+    }
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.
@@ -2154,6 +2177,17 @@ export class ActionService {
     if (temporary && !fence.conv_key) throw blocked('invalid_input', 'temporary reaction scope could not be verified');
     const target = this.messageScope(connector, input.message_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
+    if (temporary) {
+      const event = this.store.inboundBySeq(responseTo.seq);
+      if (event?.connectorInstance === connector && event.messageId === input.message_id
+          && (eligibleReceipt(this, event) || this.temporaryReactions.has(event.seq))) {
+        const result = await workingReceipt(this, event, caller, fence);
+        if (result.pending || result.skipped || (result.duplicate && result.status)) {
+          return { text: 'Working receipt was skipped or already attempted. Do not acknowledge again.', data: result };
+        }
+        return this.deliveryResult(result, result.fallback ? 'working acknowledgement' : 'OnIt working reaction');
+      }
+    }
     const result = await this.deliver({
       caller, connector, action: 'message.react',
       input: { message_id: input.message_id, emoji_type: input.emoji_type },
@@ -2214,6 +2248,15 @@ export class ActionService {
     return { text, data: { ...result, ...(warning ? { delivery_warning: warning } : {}) } };
   }
 
+  async finishReceipts(seqs) {
+    for (const seq of seqs) {
+      if (this.temporaryReactions.has(seq) && this.tasks?.receiptState(seq) !== 'working') {
+        await this.clearTemporaryReaction(seq);
+      }
+    }
+    if (this.tasks && this.temporaryReactions.size) await this.clearTemporaryReactions('task_end');
+  }
+
   async rememberTemporaryReaction(scope, token) {
     const previous = this.temporaryReactions.get(scope);
     this.temporaryReactions.set(scope, token);
@@ -2225,7 +2268,7 @@ export class ActionService {
     const token = scope ? this.temporaryReactions.get(scope) : null;
     if (!token) return;
     this.temporaryReactions.delete(scope);
-    await this.deleteTemporaryReaction(token, scope, reason);
+    if (token.reactionId) await this.deleteTemporaryReaction(token, token.scope ?? scope, reason);
   }
 
   async deleteTemporaryReaction(token, scope, reason) {

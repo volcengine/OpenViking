@@ -709,3 +709,139 @@ test('a restart drops what the router had not taken up and keeps the request\'s 
   assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
   assert.equal(s.round(id).progress_sent, 1);
 });
+
+function receiptFixture(t, chatType = 'p2p', { send, content = 'Check only the latest commit', ...options } = {}) {
+  const s = setup(t, {
+    eventFields: { chatType, external: false, senderId: 'ou_owner', content },
+    connectorSend: send ?? ((_, action) => action === 'message.react' ? { reaction_id: 'rx' } : { message_id: 'om_sent' }),
+  });
+  s.service.receiptSettings = { enabled: true, p2p: true, group: true, autoRemove: true, textFallback: true, ...options };
+  s.connectors.mentionTarget = () => 'me';
+  s.react = () => s.call('react_to_message', {
+    message_id: s.accepted.messageId, decision_id: s.accepted.eventId, emoji_type: 'OnIt', temporary: true,
+  });
+  s.actions = () => s.connectors.calls.map(call => call.action);
+  return s;
+}
+
+for (const type of ['p2p', 'group']) {
+  test('Lark receipts: ' + type + ' requires Router work and obeys both switches and privacy', async t => {
+    for (const options of [{ enabled: false }, { [type]: false }, { quiet: true }, { private: true }]) {
+      const s = receiptFixture(t, type, options);
+      await s.start({ ...(options.quiet ? { acknowledge: false } : {}), ...(options.private ? { report_to_owner: true } : {}) });
+      await settle();
+      assert.deepEqual(s.actions(), []);
+    }
+    const s = receiptFixture(t, type, { autoRemove: false });
+    await s.start();
+    await settle();
+    await s.react();
+    await s.service.close();
+    assert.deepEqual(s.actions(), ['message.react']);
+  });
+}
+
+test('Lark receipts: a pending delegation and a Router tool call share one OnIt, even on late success', async t => {
+  let resolve;
+  const s = receiptFixture(t, 'p2p', { send: (_, action) => action === 'message.react'
+    ? new Promise(done => { resolve = done; }) : {} });
+  const id = await s.start();
+  await s.react();
+  assert.deepEqual(s.actions(), ['message.react']);
+  s.tasks.stop(id);
+  await settle();
+  resolve({ reaction_id: 'rx' });
+  await settle();
+  assert.deepEqual(s.actions(), ['message.react', 'message.reaction.delete']);
+});
+
+test('Lark receipts: a private owner notification leaves the original working indicator in place', async t => {
+  const s = receiptFixture(t, 'group', { content: '如何配置私聊提醒' });
+  await s.react();
+  await s.call('notify_owner', { decision_id: s.accepted.eventId, markdown: 'Please confirm' });
+  assert.deepEqual(s.actions(), ['message.react', 'message.send']);
+  await s.service.clearTemporaryReactions('turn_end');
+  assert.equal(s.actions().at(-1), 'message.reaction.delete');
+});
+
+test('Lark receipts: every trigger and owner follow-up survives worker exit until the report is relayed', async t => {
+  const s = receiptFixture(t, 'group', { content: '只输出表格' });
+  const add = id => s.store.ingest(chatEvent({ eventId: 'evt-' + id, chatId: GROUP, chatType: 'group',
+    senderId: 'ou_owner', messageId: 'om_' + id, threadId: 'omt_test_oncall', content: 'Check only the latest commit' })).inbound;
+  const second = add('second');
+  const id = await s.start({ trigger_ids: [s.accepted.eventId, second.eventId] });
+  const extra = add('extra');
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [extra.eventId], role: 'owner' });
+  await settle();
+  await s.service.clearTemporaryReactions('turn_end');
+  assert.deepEqual(s.actions(), Array(3).fill('message.react'));
+  await s.call('task_check', {}, s.turns[0].authority);
+  await s.report({ state: 'done', draft: 'Result' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  assert.equal(s.tasks.get(id).status, 'done');
+  await s.service.clearTemporaryReactions('turn_end');
+  assert.deepEqual(s.actions(), Array(3).fill('message.react'));
+  await s.call('reply_message', { message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: extra.eventId, covers: [s.accepted.eventId, second.eventId, extra.eventId], markdown: 'Result', task_ids: [id] });
+  assert.deepEqual(s.actions().slice(3), ['message.reply', ...Array(3).fill('message.reaction.delete')]);
+});
+
+test('Lark receipts: only a definite rejection can produce one localized fallback', async t => {
+  for (const code of ['ETIMEDOUT', 'ECONNREFUSED', '429', 'message_recalled', 'reaction_rejected']) {
+    for (const textFallback of [true, false]) {
+      const s = receiptFixture(t, 'p2p', { textFallback, send: (_, action) => {
+        if (action === 'message.react') throw Object.assign(new Error(code), { code });
+        return { message_id: 'om_reply' };
+      } });
+      await s.start();
+      await settle();
+      const rejected = code === 'reaction_rejected';
+      assert.equal(s.replies().length, Number(textFallback && rejected));
+      if (s.replies().length) assert.match(s.replies()[0].input.content.text, /working on it/);
+      const db = s.store.db;
+      assert.equal(db.prepare('SELECT status FROM outbox WHERE action=?').get('message.react').status, rejected ? 'FAILED' : 'UNCERTAIN');
+      assert.equal(s.store.activityOverview().attention, 0);
+      assert.equal(s.store.activityOverview().sentToday, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cognition_journal WHERE kind='outbound'").get().n, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM activities WHERE kind='delivery.sent'").get().n, 0);
+    }
+  }
+});
+
+test('Lark receipts: a newer decision fence does not duplicate the earlier working indicator', async t => {
+  const s = receiptFixture(t);
+  await s.react();
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-new', chatId: GROUP, chatType: 'p2p',
+    senderId: 'ou_owner', messageId: 'om_new', threadId: 'omt_test_oncall', content: 'Also read the appendix' })).inbound;
+  const result = await s.call('react_to_message', { message_id: s.accepted.messageId, decision_id: next.eventId,
+    emoji_type: 'OnIt', temporary: true });
+  assert.equal(result.data.duplicate, true);
+  assert.deepEqual(s.actions(), ['message.react']);
+  await s.service.close();
+});
+
+test('Lark receipts: passive groups and context-only routes stay quiet', async t => {
+  const s = receiptFixture(t, 'group');
+  s.connectors.mentionTarget = () => 'other';
+  const id = await s.start();
+  s.connectors.mentionTarget = () => 'me';
+  const line = s.store.ingest(chatEvent({ eventId: 'evt-context', chatId: GROUP, chatType: 'group',
+    messageId: 'om_context', threadId: 'omt_test_oncall' })).inbound;
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [line.eventId], role: 'context' });
+  await settle();
+  assert.deepEqual(s.actions(), []);
+});
+
+test('Lark receipts: a late denial never adds text after a final answer', async t => {
+  let reject;
+  const s = receiptFixture(t, 'p2p', { send: (_, action) => action === 'message.react'
+    ? new Promise((_, fail) => { reject = fail; }) : { message_id: 'om_answer' } });
+  const pending = s.react();
+  await settle();
+  await s.call('reply_message', { decision_id: s.accepted.eventId, message_id: s.accepted.messageId,
+    markdown: 'Result', reply_in_thread: true });
+  reject(Object.assign(new Error('denied'), { code: 'reaction_rejected' }));
+  await pending;
+  assert.deepEqual(s.actions(), ['message.react', 'message.reply']);
+});

@@ -36,6 +36,7 @@ const DEFINITIONS = Object.freeze({
   'task.reported': { category: 'agent', severity: 'info', priority: 57, title: 'worker 汇报结果' },
   'task.progress': { category: 'agent', severity: 'info', priority: 41, title: '任务中途进展' },
   'task.ended': { category: 'agent', severity: 'info', priority: 50, title: '任务结束' },
+  'delivery.receipt': { category: 'delivery', severity: 'info', priority: 20, title: '处理回执' },
   'delivery.queued': { category: 'delivery', severity: 'info', priority: 60, title: '等待发送' },
   'delivery.sent': { category: 'delivery', severity: 'success', priority: 70, title: '已回复' },
   'delivery.failed': { category: 'delivery', severity: 'error', priority: 100, title: '发送失败' },

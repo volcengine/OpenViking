@@ -81,6 +81,7 @@ export class Harness {
     isStopping = () => false,
     inbox = null,
     taskHint = null,
+    canAcknowledge = () => false,
     listen = null,
     canListMessages = () => false,
   }) {
@@ -105,6 +106,7 @@ export class Harness {
     this.inbox = inbox;
     // Workers scheduler: a line naming the tasks an input may belong to.
     this.taskHint = taskHint;
+    this.canAcknowledge = canAcknowledge;
     // The listen gate (listen.mjs): which group lines wake the model.
     this.listen = listen;
     // Whether the event's Connector can read the chat history the context
@@ -347,6 +349,7 @@ export class Harness {
     }
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
+      canAcknowledge: this.canAcknowledge(event),
       owner,
       mention,
       replyTo,

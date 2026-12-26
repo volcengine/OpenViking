@@ -368,6 +368,16 @@ describe('Lark IM operations', () => {
     return { lark, calls, tempDir };
   }
 
+  it('recognizes only an explicit reaction permission rejection, never a timeout or a rate limit', async t => {
+    const { lark, tempDir } = client();
+    t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    for (const code of [99991672, 429, 'ETIMEDOUT', 230011]) {
+      lark.registry.run = async () => ({ code: 1, stdout: '', stderr: JSON.stringify({ ok: false, error: { code } }) });
+      await assert.rejects(lark.reactMessage({ message_id: 'om_target1234567', emoji_type: 'OnIt' }),
+        error => (error.code === 'reaction_rejected') === (code === 99991672));
+    }
+  });
+
   it('reads large message pages before clipping content and distinguishes overflow from malformed JSON', async () => {
     const registry = new ProcessRegistry(quietLogger);
     // Generate the page in a real child so the normal stdout buffer is exercised.

@@ -467,6 +467,8 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
 
   // Verify final dataDir received staged telegram db, listen.json set to 'all' for qa, soul written, manifest updated
   const workDataDir = path.join(ctx.superagentHome, 'data', 'work');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(workDataDir, 'lark-receipts.json'), 'utf8')),
+    { enabled: true, p2p: true, group: true, autoRemove: true, textFallback: true });
   assert.equal(fs.readFileSync(path.join(workDataDir, 'telegram.sqlite3'), 'utf8'), 'staged-db');
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
   assert.equal(listenDoc['*'], 'all');

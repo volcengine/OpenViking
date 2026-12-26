@@ -294,6 +294,8 @@ export class Store {
         UNIQUE(connector, idempotency_key)
       );
 
+      CREATE INDEX IF NOT EXISTS outbox_inbound_action
+        ON outbox(inbound_seq, action);
       CREATE INDEX IF NOT EXISTS outbox_status_updated
         ON outbox(status, updated_at_ms);
       CREATE INDEX IF NOT EXISTS outbox_remote_message
@@ -796,9 +798,9 @@ export class Store {
     const startMs = start.getTime();
     const scalar = (sql, ...params) => number(this.db.prepare(sql).get(...params).count);
     return {
-      attention: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'UNCERTAIN'`),
+      attention: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'UNCERTAIN' AND caller != 'receipt'`),
       receivedToday: scalar(`SELECT COUNT(*) AS count FROM connector_events WHERE received_at_ms >= ?`, startMs),
-      sentToday: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'SENT' AND sent_at_ms >= ?`, startMs),
+      sentToday: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'SENT' AND caller != 'receipt' AND sent_at_ms >= ?`, startMs),
     };
   }
 
@@ -1475,13 +1477,15 @@ export class Store {
           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
         `).run(connector, action, idempotencyKey, JSON.stringify(payload), summary, caller,
           chatId, convKey, inboundSeq, now, now).lastInsertRowid);
-        this.appendCognitionJournal({
+        // A working indicator needs outbox idempotency, never a conversation
+        // turn or an entry in the model's history, even on uncertain delivery.
+        if (caller !== 'receipt') this.appendCognitionJournal({
           kind: 'outbound', status: 'PENDING', atMs: now, chatId, threadId, actor: 'me', text: summary,
           runtimeToken, dedupeKey: `outbox:${id}`,
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
       }
-      this.recordActivity({
+      if (caller !== 'receipt') this.recordActivity({
         eventKey: `outbox:${id}:${attempt}:queued`, kind: 'delivery.queued', conversationKey: convKey,
         inboundSeq, outboxId: id, status: 'PENDING', summary, occurredAtMs: now,
         metadata: { connector, action, attempt },
@@ -1504,7 +1508,7 @@ export class Store {
         WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status, remoteMessageId, `outbox:${id}`);
       this.recordActivity({
         eventKey: `outbox:${id}:${number(row.attempt_count)}:${status.toLowerCase()}`,
-        kind: `delivery.${status.toLowerCase()}`,
+        kind: row.caller === 'receipt' ? 'delivery.receipt' : `delivery.${status.toLowerCase()}`,
         conversationKey: row.conv_key, inboundSeq: row.inbound_seq === null ? null : number(row.inbound_seq),
         outboxId: id, status, summary: status === 'SENT' ? row.summary : String(error ?? ''), occurredAtMs: now,
         metadata: { connector: row.connector, action: row.action, attempt: number(row.attempt_count) },

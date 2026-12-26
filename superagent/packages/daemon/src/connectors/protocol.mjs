@@ -87,7 +87,7 @@ export function resultMessage(requestId, result = {}, error = null) {
     ok: error === null,
     ...(error === null
       ? { result: result === undefined ? null : result }
-      : { error: errorText, ...(error?.code === 'message_recalled' ? { code: error.code } : {}) }),
+      : { error: errorText, ...(['message_recalled', 'reaction_rejected'].includes(error?.code) ? { code: error.code } : {}) }),
   };
 }
 

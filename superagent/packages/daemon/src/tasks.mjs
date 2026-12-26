@@ -317,6 +317,7 @@ const COLUMNS = [
 const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
+  CREATE INDEX IF NOT EXISTS task_reports_round ON task_reports(task_id, round);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
@@ -536,6 +537,20 @@ export class TaskManager {
     return new Set(this.db.prepare(`SELECT COALESCE(r.origin_scope, t.origin_scope) AS scope FROM tasks t
       LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round WHERE t.status IN ('queued', 'running')`).all()
       .map((row) => row.scope).filter(Boolean));
+  }
+
+  // Every owner input belongs to its round, including a later follow-up.
+  // Worker exit hands work to the Router until it settles the report.
+  receiptState(seq) {
+    const row = this.db.prepare(`SELECT
+      (i.handed_back_at_ms IS NULL AND ((t.round = i.round AND t.status IN ('queued','running')) OR EXISTS (
+        SELECT 1 FROM task_reports r JOIN task_report_deliveries d ON d.report_id=r.id
+        WHERE r.task_id=i.task_id AND r.round=i.round AND d.settled_at_ms IS NULL
+      ))) AS working
+      FROM task_inputs i JOIN tasks t ON t.id=i.task_id
+      WHERE i.seq=? AND i.role='owner'
+      ORDER BY working DESC LIMIT 1`).get(seq);
+    return row ? (row.working ? 'working' : 'finished') : null;
   }
 
   // The live task that holds this input line as part of its request, if any.
@@ -1207,12 +1222,14 @@ export class TaskManager {
     this.db.prepare('UPDATE tasks SET status = ?, updated_at_ms = ?, ended_at_ms = ? WHERE id = ?')
       .run(status, this.now(), ENDED.has(status) ? this.now() : null, taskId);
     if (ENDED.has(status)) this.endRound(this.get(taskId), status);
+    else if (status === 'waiting') this.onReceiptEnd?.();
   }
 
   endRound(task, outcome) {
     if (!task) return;
     this.db.prepare('UPDATE task_rounds SET ended_at_ms = ?, outcome = ? WHERE task_id = ? AND round = ?')
       .run(this.now(), outcome, task.id, task.round ?? 1);
+    this.onReceiptEnd?.();
   }
 
   touch(taskId) {
@@ -2002,6 +2019,7 @@ export class TaskManager {
       offered += 1;
     }
     if (offered) this.flushReports();
+    if (ids.length) this.onReceiptEnd?.();
     return offered;
   }
 

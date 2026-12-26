@@ -186,6 +186,9 @@ test('a new AI colleague on Feishu that may read chats as the owner opens with t
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(asked, ['colleague'], 'the consent starts from the role\'s defaults');
   assert.equal(h.manifest().agents[0].scheduler, 'workers');
+  const receipts = path.join(h.manifest().agents[0].dataDir, 'lark-receipts.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(receipts, 'utf8')),
+    { enabled: true, p2p: true, group: true, autoRemove: true, textFallback: true });
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
   assert.equal(hello, '你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？');
   assert.match(h.written(), /飞书：它在私聊里问你要不要先看看你最近在做什么，回它就行/);
@@ -578,6 +581,7 @@ test('editing ordinary settings never probes OV or opens its form and preserves 
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(checked, []);
   assert.doesNotMatch(h.written(), /选择 OpenViking 连接|OpenViking 暂不可用/);
+  assert.equal(fs.existsSync(path.join(before.dataDir, 'lark-receipts.json')), false);
   assert.deepEqual(h.manifest().agents, [{ ...before, displayName: 'Renamed' }]);
 });
 

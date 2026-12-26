@@ -87,6 +87,7 @@ export function* deliveriesFor(db,columns,start,end) {
   const timestamp = fields.has('created_at_ms') ? 'coalesce(sent_at_ms,created_at_ms)' : 'sent_at_ms';
   for (const o of db.prepare('SELECT id,inbound_seq AS seq,action,status,sent_at_ms AS at,'+optional.join(',')
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
+    if (o.caller === 'receipt') continue;
     yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json)};
   }
 }
