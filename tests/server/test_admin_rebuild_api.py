@@ -593,8 +593,22 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
         await asyncio.gather(operation, return_exceptions=True)
 
 
+@pytest.fixture
+def preference_registry(monkeypatch):
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+    from openviking.system_assets import builtin_memory_templates_dir
+
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "preferences.yaml"))
+    monkeypatch.setattr(
+        "openviking.session.memory.memory_updater.get_default_registry", lambda: registry
+    )
+
+
 @pytest.mark.asyncio
-async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch):
+async def test_reindex_memory_l2_strips_memory_fields_from_abstract(
+    monkeypatch, preference_registry
+):
     from openviking.service.search.reindex import (
         ReindexExecutor,
         _ReindexCounters,
@@ -653,11 +667,13 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         msg.context_data["abstract"]
         == "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
     )
-    assert msg.message == raw_body
+    assert msg.message == "user\n\nfood_preference\n\n" + msg.context_data["abstract"]
 
 
 @pytest.mark.asyncio
-async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(monkeypatch):
+async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
+    monkeypatch, preference_registry
+):
     from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking_cli.exceptions import NotFoundError
 
