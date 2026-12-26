@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -442,23 +443,60 @@ class TestConfigWriting:
         }
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=2),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=2) as mock_choice,
             patch("openviking_cli.setup_wizard._wizard_ollama", return_value=(config, True)),
             patch("openviking_cli.setup_wizard._wizard_query_planner", return_value=None),
             patch(
                 "openviking_cli.setup_wizard._wizard_server",
                 return_value={"host": "127.0.0.1"},
             ),
+            patch(
+                "openviking_cli.setup_wizard.secrets.token_bytes", return_value=b"k" * 32
+            ) as mock_key,
             patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
-            patch("openviking_cli.setup_wizard._write_config", return_value=True) as mock_write,
+            patch("openviking_cli.setup_wizard._write_config", wraps=_write_config) as mock_write,
             patch("openviking_cli.setup_wizard._post_save_actions", return_value=None),
             patch("builtins.print"),
         ):
             assert run_init() == 0
 
-        expected = dict(config)
-        expected["server"] = {"host": "127.0.0.1"}
-        mock_write.assert_called_once_with(expected, config_path)
+            expected = dict(config)
+            expected["server"] = {"host": "127.0.0.1"}
+            mock_write.assert_called_once_with(expected, config_path)
+            meta_store = expected["storage"]["meta_store"]
+            assert meta_store["provider"] == "sqlite"
+            assert (
+                len(base64.b64decode(meta_store["params"]["encryption_key"], validate=True)) == 32
+            )
+            assert config_path.stat().st_mode & 0o777 == 0o600
+
+            original = json.loads(config_path.read_text())
+            original["storage"]["workspace"] = str(tmp_path / "existing-data")
+            original["storage"]["agfs"] = {"backend": "local"}
+            original["service_name"] = "existing-service"
+            original["encryption"] = {"enabled": False}
+            original["cache"] = {"backend": "memory"}
+            original["server"]["account_store"] = {"bootstrap_default_account": False}
+            config_path.write_text(json.dumps(original))
+            mock_choice.side_effect = [1, 2]
+            assert run_init() == 0
+
+            updated = json.loads(config_path.read_text())
+            assert updated["storage"] == original["storage"]
+            assert updated["server"] == original["server"]
+            for section in ("service_name", "encryption", "cache"):
+                assert updated[section] == original[section]
+            assert json.loads(config_path.with_suffix(".conf.bak").read_text()) == original
+
+            updated["storage"]["meta_store"]["params"]["encryption_key"] = "invalid-existing-key"
+            config_path.write_text(json.dumps(updated))
+            config["vlm"] = {"provider": "openai", "model": "new-llm"}
+            mock_choice.side_effect = [1, 2]
+            assert run_init() == 0
+            reconfigured = json.loads(config_path.read_text())
+            assert reconfigured["vlm"] == config["vlm"]
+            assert reconfigured["storage"] == updated["storage"]
+            mock_key.assert_called_once_with(32)
 
 
 # ---------------------------------------------------------------------------
