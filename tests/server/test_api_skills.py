@@ -221,6 +221,25 @@ async def test_skills_api_list_show_find_and_delete(client):
     assert missing_privacy_response.status_code == 404
 
 
+async def test_skill_revision_tracks_nested_attachments(watch_vfs, request_context):
+    from openviking.server.skill_history import skill_package_hash
+    from openviking.service.filesystem.service import FSService
+
+    root = "viking://agent/skills/revision-test"
+    attachment = f"{root}/scripts/lib/data/nested/config.json"
+    await watch_vfs.write_file(f"{root}/SKILL.md", "Test", ctx=request_context)
+    await watch_vfs.write_file(attachment, "{}", ctx=request_context)
+    original = await skill_package_hash(watch_vfs, request_context, root)
+
+    await watch_vfs.write_file(attachment, '{"version": 2}', ctx=request_context)
+    updated = await skill_package_hash(watch_vfs, request_context, root)
+    assert updated != original
+
+    await watch_vfs.write_file(f"{root}/.abstract.md", "Generated", ctx=request_context)
+    service = FSService(viking_fs=watch_vfs)
+    assert await skill_package_hash(service, request_context, root) == updated
+
+
 async def test_skill_ownership_and_change_history_survive_update_and_delete(client):
     shared_root = "viking://agent/skills"
     created = await client.post(
