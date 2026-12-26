@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping, Optional
 
+from openviking.core.index_metadata import validate_external_metadata, validate_metadata_mode
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
 
@@ -25,6 +26,8 @@ class IngestOptions:
     search_tag_mode: str = "replace"
     acl_update: AclUpdate | None = None
     item_root: dict[str, Any] | None = None
+    metadata: Optional[dict[str, Any]] = None
+    metadata_mode: str = "replace"
 
     @staticmethod
     def vector_search_tag_mode(mode: str) -> str:
@@ -32,22 +35,46 @@ class IngestOptions:
         return "replace" if mode == "clear" else mode
 
     @classmethod
+    def _normalize_metadata(
+        cls,
+        metadata: Mapping[str, Any] | None,
+        *,
+        mode: str = "replace",
+    ) -> tuple[Optional[dict[str, Any]], str]:
+        validate_metadata_mode(mode)
+        if mode == "clear":
+            return {}, "clear"
+        if metadata is None:
+            return None, "replace"
+        return validate_external_metadata(dict(metadata)), mode
+
+    @classmethod
     def from_search_tags(
         cls,
         tags: Iterable[str] | None,
         *,
         mode: str = "replace",
+        metadata: Mapping[str, Any] | None = None,
+        metadata_mode: str = "replace",
     ) -> "IngestOptions":
+        norm_meta, norm_meta_mode = cls._normalize_metadata(metadata, mode=metadata_mode)
         if mode == "clear":
-            return cls(search_tags=[], search_tag_mode="clear")
+            return cls(
+                search_tags=[],
+                search_tag_mode="clear",
+                metadata=norm_meta,
+                metadata_mode=norm_meta_mode,
+            )
         if tags is None:
-            return cls()
+            return cls(metadata=norm_meta, metadata_mode=norm_meta_mode)
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
         if mode == "replace" and not normalized_tags:
-            return cls()
+            return cls(metadata=norm_meta, metadata_mode=norm_meta_mode)
         return cls(
             search_tags=normalized_tags,
             search_tag_mode=mode,
+            metadata=norm_meta,
+            metadata_mode=norm_meta_mode,
         )
 
     @classmethod
@@ -56,7 +83,12 @@ class IngestOptions:
             return cls()
         if isinstance(value, IngestOptions):
             return replace(
-                cls.from_search_tags(value.search_tags, mode=value.search_tag_mode),
+                cls.from_search_tags(
+                    value.search_tags,
+                    mode=value.search_tag_mode,
+                    metadata=value.metadata,
+                    metadata_mode=value.metadata_mode,
+                ),
                 acl_update=value.acl_update,
                 item_root=value.item_root,
             )
@@ -64,6 +96,8 @@ class IngestOptions:
             cls.from_search_tags(
                 value.get("search_tags"),
                 mode=str(value.get("search_tag_mode", "replace")),
+                metadata=value.get("metadata"),
+                metadata_mode=str(value.get("metadata_mode", "replace")),
             ),
             acl_update=(
                 AclUpdate.model_validate(value["acl_update"])
@@ -79,4 +113,12 @@ class IngestOptions:
             "search_tag_mode": self.search_tag_mode,
             "acl_update": self.acl_update.model_dump(mode="json") if self.acl_update else None,
             **({"item_root": self.item_root} if self.item_root else {}),
+            **(
+                {
+                    "metadata": dict(self.metadata),
+                    "metadata_mode": self.metadata_mode,
+                }
+                if self.metadata is not None
+                else {}
+            ),
         }

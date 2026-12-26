@@ -6,11 +6,15 @@ import json
 import pytest
 
 from openviking.core.index_metadata import (
+    EXTERNAL_METADATA_MAX_BYTES,
     FileInfo,
     IndexMetadata,
+    build_internal_metadata,
     deserialize_index_metadata,
     file_size_from_metadata,
     merge_index_metadata,
+    serialize_index_metadata,
+    validate_external_metadata,
 )
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
@@ -20,6 +24,7 @@ from openviking.storage.queuefs.embedding_msg import (
     NoopPayload,
     UpdateFieldsPayload,
 )
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 def test_legacy_embedding_msg_without_account_id_is_rejected():
@@ -100,15 +105,54 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
     patch = FieldPatch({"description": description})
     existing = {
         "description": '{"other":{"nested":{"keep":1,"change":1},"list":[1]},'
-        '"file_info":{"format":"md","size":5}}',
+        '"file_info":{"format":"md","size":5,"created_by":"u1","updated_by":"u1"}}',
         "search_tags": ["team=search"],
     }
     updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
     assert deserialize_index_metadata(updated["description"]) == {
         "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "file_info": {"format": "md", "size": 123},
+        "file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u1"},
     }
     assert updated["search_tags"] == existing["search_tags"]
+
+    internal = serialize_index_metadata(
+        build_internal_metadata(
+            size=256,
+            created_by="u2",
+            updated_by="u2",
+            source={
+                "kind": "git",
+                "uri": "https://user:pass@github.com/org/repo?token=secret#frag",
+                "original_name": "repo",
+                "git": {"branch": "main", "commit": "abc123"},
+            },
+        )
+    )
+    after_internal = FieldPatch({"description": internal}).apply(updated)
+    assert deserialize_index_metadata(after_internal["description"])["file_info"] == {
+        "format": "md",
+        "size": 256,
+        "created_by": "u1",
+        "updated_by": "u2",
+    }
+    assert deserialize_index_metadata(after_internal["description"])["__source"] == {
+        "kind": "git",
+        "uri": "https://github.com/org/repo",
+        "original_name": "repo",
+        "git": {"branch": "main", "commit": "abc123"},
+    }
+    assert build_internal_metadata(
+        source={"kind": "upload", "uri": "/tmp/ov_upload/a.pdf", "original_name": "a.pdf"}
+    )["__source"] == {"kind": "upload", "original_name": "a.pdf"}
+    after_clear = FieldPatch({"description": "{}"}, {"description": "replace"}).apply(
+        after_internal
+    )
+    assert set(deserialize_index_metadata(after_clear["description"])) == {"file_info", "__source"}
+    for bad in ({"file_info": {}}, {"__x": 1}, {"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)}):
+        with pytest.raises(InvalidArgumentError):
+            validate_external_metadata(bad)
+    with pytest.raises(InvalidArgumentError):
+        merge_index_metadata(json.dumps({"a": "x" * 20_000}), json.dumps({"b": "y" * 20_000}))
 
 
 _CONTEXT = {

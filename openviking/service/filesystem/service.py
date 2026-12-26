@@ -17,6 +17,10 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import (
+    deserialize_index_metadata,
+    validate_external_metadata,
+)
 from openviking.core.item_search import (
     ITEM_ATTRS_OMITTED,
     declare_item,
@@ -542,9 +546,11 @@ class FSService:
         acl: AclSpec | Dict[str, Any] | None = None,
         as_item: bool = False,
         item_attrs: Any = ITEM_ATTRS_OMITTED,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> dict[str, Any] | None:
         """Create directory."""
         validate_item_declaration(as_item, item_attrs)
+        validated_metadata = validate_external_metadata(metadata) if metadata is not None else None
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
         directory_uri = VikingURI(uri).join(".abstract.md").parent.uri
@@ -557,6 +563,10 @@ class FSService:
             if description is not None:
                 raise InvalidArgumentError(
                     f"directory descriptions are not supported for namespace: {directory_uri}"
+                )
+            if validated_metadata is not None:
+                raise InvalidArgumentError(
+                    f"metadata is not supported for namespace: {directory_uri}"
                 )
             if as_item:
                 raise InvalidArgumentError(
@@ -597,7 +607,12 @@ class FSService:
                 ctx=ctx,
                 description=description,
                 lease_ref=lease,
-                ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
+                ingest_options=IngestOptions(
+                    acl_update=acl_update,
+                    item_root=item_root,
+                    metadata=validated_metadata,
+                    metadata_mode="replace",
+                ),
             )
             return declaration
 
@@ -1708,6 +1723,8 @@ class FSService:
         processing_mode: str = "semantic_and_vectors",
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         commit_content: Optional[Callable[..., Awaitable[Any]]] = None,
         resolve_conflicts: bool = False,
@@ -1736,6 +1753,8 @@ class FSService:
             processing_mode=processing_mode,
             tags=tags,
             tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
@@ -1868,21 +1887,43 @@ class FSService:
             ctx=ctx,
         )
 
-    async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
-        stat_result = await self.stat(uri, ctx=ctx)
-        namespace_policy = namespace_policy_for_uri(uri)
-        tags = (
-            await self._tags_attr(uri, ctx, is_dir=stat_result.get("isDir", False))
-            if namespace_policy.supports_tags
-            else []
+    async def batch_set_metadata(
+        self,
+        uris: list[str],
+        metadata: Optional[Dict[str, Any]],
+        mode: str,
+        recursive: bool,
+        ctx: RequestContext,
+    ) -> Dict[str, Any]:
+        """更新单条或批量 URI 的非索引外部元数据（不参与检索过滤）。"""
+        viking_fs = self._ensure_initialized()
+        coordinator = ContentWriteCoordinator(
+            viking_fs=viking_fs,
+            privacy_sanitizer=self._privacy_sanitizer,
         )
-        result = {
+        return await coordinator.batch_set_metadata(
+            uris=uris,
+            metadata=metadata,
+            mode=mode,
+            recursive=recursive,
+            ctx=ctx,
+        )
+
+    async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
+        """读取单 URI 的标签、元信息及记忆属性，复用现有 stat/read 权限检查。"""
+        stat_result = await self.stat(uri, ctx=ctx)
+        is_dir = bool(stat_result.get("isDir", False))
+        namespace_policy = namespace_policy_for_uri(uri)
+        if namespace_policy.supports_tags:
+            tags, metadata = await self._index_attrs(uri, ctx, is_dir=is_dir)
+        else:
+            tags, metadata = [], {}
+        result: Dict[str, Any] = {
             "uri": uri,
             "context_type": context_type_for_uri(uri),
-            "attrs": {"tags": tags},
+            "attrs": {"tags": tags, "metadata": metadata},
         }
-        if result["context_type"] == "memory" and not stat_result.get("isDir", False):
+        if result["context_type"] == "memory" and not is_dir:
             result["attrs"]["memory"] = self._clean_memory_attrs(await self.read(uri, ctx=ctx))
         return result
 
@@ -1895,22 +1936,28 @@ class FSService:
         attrs.pop("content", None)
         return attrs
 
-    async def _tags_attr(self, uri: str, ctx: RequestContext, *, is_dir: bool) -> list[str]:
+    async def _index_attrs(
+        self, uri: str, ctx: RequestContext, *, is_dir: bool
+    ) -> tuple[list[str], Dict[str, Any]]:
         if not self._vikingdb:
-            return []
+            return [], {}
 
-        # Tags are written per level (see ContentWriteCoordinator.set_tags): a
-        # directory carries them on its L0/L1 summary records, while a file carries
-        # them on its L2 content record. Mirror that here so the exact node's tags
-        # are read back instead of unrelated records. Eq("uri", ...) compiles to an
-        # exact path match (-d=0), avoiding prefix/subtree matches over the path field.
+        # Tags and index metadata live on L0/L1 summary records for directories
+        # and on L2 content records for files. Read both in a single exact-URI query.
         levels = [0, 1] if is_dir else [2]
         records = await VikingDBManagerProxy(self._vikingdb, ctx).filter(
             filter=And([Eq("uri", uri), In("level", levels)]),
             limit=10,
-            output_fields=["level", "search_tags"],
+            output_fields=["level", "search_tags", "description"],
         )
-        return extract_entry_tags(records, is_dir=is_dir)[0]
+        tags = extract_entry_tags(records, is_dir=is_dir)[0]
+        raw_desc: Optional[str] = None
+        if is_dir:
+            by_level = {r.get("level"): r.get("description") for r in records}
+            raw_desc = by_level.get(0) or by_level.get(1)
+        elif records:
+            raw_desc = records[0].get("description")
+        return tags, deserialize_index_metadata(raw_desc)
 
     async def _directory_index_records(self, uri: str, ctx: RequestContext) -> List[Dict[str, Any]]:
         """Read L0/L1 records and tags; propagate store errors."""

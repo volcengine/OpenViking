@@ -1572,6 +1572,8 @@ class SemanticProcessor(DequeueHandlerBase):
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
         write_embedding: EmbeddingWriter | None = None,
+        source: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1606,6 +1608,8 @@ class SemanticProcessor(DequeueHandlerBase):
             telemetry_id=telemetry_id,
             md5s=md5s,
             write_embedding=write_embedding,
+            source=source,
+            record_actor=record_actor,
         )
 
     async def _load_indexed_file_summaries(
@@ -1680,6 +1684,8 @@ class SemanticProcessor(DequeueHandlerBase):
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
         use_content: bool = False,
+        source: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1703,4 +1709,6 @@ class SemanticProcessor(DequeueHandlerBase):
             write_embedding=write_embedding,
             telemetry_id=telemetry_id,
             use_content=use_content,
+            source=source,
+            record_actor=record_actor,
         )

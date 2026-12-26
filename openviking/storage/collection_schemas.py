@@ -19,10 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
 from openviking.core.index_metadata import (
-    FileInfo,
-    IndexMetadata,
     deserialize_index_metadata,
-    file_size_from_metadata,
     merge_index_metadata,
 )
 from openviking.models.embedder.base import embed_compat
@@ -920,7 +917,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Write to vector database
                 try:
-                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
+                    preserve_metadata = bool(
+                        inserted_data.pop("_preserve_index_metadata", False)
+                        or inserted_data.pop("_preserve_file_size", False)
+                    )
+                    desc_external_mode = inserted_data.pop("_description_external_mode", "merge")
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -955,6 +956,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             merge_modes["search_tags"] = str(
                                 raw_upsert_options.get("search_tag_mode", "replace")
                             )
+                        if "description" in inserted_data and "description" not in merge_fields:
+                            merge_fields["description"] = inserted_data.pop("description")
+                            merge_modes["description"] = "merge"
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
@@ -988,25 +992,19 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
-                    elif preserve_file_size:
+                    elif preserve_metadata:
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
-                    if preserve_file_size and existing_records:
-                        # A failed stat must not clear a known size, including
-                        # when UPSERT replaces the complete stored record.
-                        previous = existing_records[0].get("description")
-                        description = merge_index_metadata(
-                            previous, inserted_data.get("description")
-                        )
-                        if deserialize_index_metadata(description):
-                            size = file_size_from_metadata(previous)
-                            if size is not None:
-                                description = merge_index_metadata(
-                                    description,
-                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                        if existing_records:
+                            previous = existing_records[0].get("description")
+                            incoming_desc = inserted_data.get("description")
+                            if deserialize_index_metadata(previous) or deserialize_index_metadata(
+                                incoming_desc
+                            ):
+                                inserted_data["description"] = merge_index_metadata(
+                                    previous, incoming_desc, external_mode=desc_external_mode
                                 )
-                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )

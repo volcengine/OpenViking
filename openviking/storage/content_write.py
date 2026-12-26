@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from openviking.concurrency import bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import validate_external_metadata, validate_metadata_mode
 from openviking.core.namespace import (
     classify_uri,
     context_type_for_uri,
@@ -319,6 +320,8 @@ class ContentWriteCoordinator:
         processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
         tags: list[str] | None = None,
         tag_mode: str = "replace",
+        metadata: dict[str, Any] | None = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
@@ -334,6 +337,8 @@ class ContentWriteCoordinator:
             processing_mode=processing_mode,
             tags=tags,
             tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
@@ -546,6 +551,8 @@ class ContentWriteCoordinator:
         processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
         tags: list[str] | None = None,
         tag_mode: str = "replace",
+        metadata: dict[str, Any] | None = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
@@ -571,10 +578,17 @@ class ContentWriteCoordinator:
             )
         if tags is not None and not namespace_policy.supports_tags:
             raise InvalidArgumentError(f"tags are not supported for namespace: {normalized_uri}")
+        if (
+            metadata is not None or metadata_mode == "clear"
+        ) and not namespace_policy.supports_tags:
+            raise InvalidArgumentError(f"metadata is not supported for namespace: {normalized_uri}")
         if acl is not None and not namespace_policy.supports_acl:
             raise InvalidArgumentError(f"ACL is not supported for namespace: {normalized_uri}")
+        validate_metadata_mode(metadata_mode)
         content = normalize_account_memory_template_write(normalized_uri, content, mode)
-        ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
+        ingest_options = IngestOptions.from_search_tags(
+            tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+        )
         if acl is not None:
             ingest_options = replace(
                 ingest_options,
@@ -582,7 +596,9 @@ class ContentWriteCoordinator:
             )
         authorized_ctx = replace(ctx, bypass_acl=True)
         if defer_processing and ingest_options != IngestOptions():
-            raise InvalidArgumentError("defer_processing does not support tags or ACL updates")
+            raise InvalidArgumentError(
+                "defer_processing does not support tags, metadata, or ACL updates"
+            )
         if defer_processing and resolve_conflicts:
             raise InvalidArgumentError("defer_processing does not support resolve_conflicts")
 
@@ -1293,7 +1309,16 @@ class ContentWriteCoordinator:
                 raise InvalidArgumentError(f"tags are not supported for namespace: {uri}")
             tag_mode = raw.get("tag_mode", "replace")
             self._validate_tag_mode(tag_mode)
-            ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
+            metadata = raw.get("metadata")
+            metadata_mode = raw.get("metadata_mode", "replace")
+            validate_metadata_mode(metadata_mode)
+            if (
+                metadata is not None or metadata_mode == "clear"
+            ) and not namespace_policy.supports_tags:
+                raise InvalidArgumentError(f"metadata is not supported for namespace: {uri}")
+            ingest_options = IngestOptions.from_search_tags(
+                tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+            )
             if (acl := raw.get("acl")) is not None:
                 if not namespace_policy.supports_acl:
                     raise InvalidArgumentError(f"ACL is not supported for namespace: {uri}")
@@ -1499,13 +1524,24 @@ class ContentWriteCoordinator:
             )
         return {"items": items_out, "failed": failed_out}
 
-    async def _apply_set_tags(
+    async def _apply_attr_mutation(
         self,
         targets: list[tuple[str, Exception | None]],
         *,
-        tags: list[str],
-        mode: str,
+        attr_name: str,
         recursive: bool,
+        is_noop: bool,
+        apply_store: Callable[
+            [
+                Any,
+                Optional[str],
+                Optional[list[int]],
+                Optional[list[tuple[str, Any]]],
+                Optional[Dict[str, Exception]],
+            ],
+            Awaitable[list[Dict[str, Any]]],
+        ],
+        build_ok: Callable[[str, list[str], int, str], Dict[str, Any]],
         ctx: RequestContext,
         strict: bool,
     ) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
@@ -1517,48 +1553,21 @@ class ContentWriteCoordinator:
             error = map_exception(exc, resource=target_uri)
             if error is None:
                 logger.debug(
-                    "Batch tag update failed",
+                    "Batch %s update failed",
+                    attr_name,
                     extra={
                         "target_id": safe_uri_for_log(target_uri),
                         "error_type": type(exc).__name__,
                     },
                 )
-                error = OpenVikingError("Tag update failed", code="INTERNAL")
+                error = OpenVikingError(f"{attr_name.capitalize()} update failed", code="INTERNAL")
             outcomes[target_uri] = (
                 False,
                 {"uri": target_uri, "error": {"code": error.code, "message": error.message}},
             )
 
-        try:
-            self._validate_tag_mode(mode)
-            if mode == "clear":
-                normalized_tags, storage_mode = [], "replace"
-            elif mode == "append":
-                normalized_tags, storage_mode = [normalize_search_tag(t) for t in tags], "append"
-            else:
-                normalized_tags, storage_mode = (
-                    normalize_search_tags(tags, discard_invalid=True),
-                    mode,
-                )
-        except Exception as tag_exc:
-            for target_uri, err in targets:
-                _fail(target_uri, err or tag_exc)
-            return [], [outcomes[u][1] for u, _ in targets]
-
         def _ok(uri: str, updated: list[str], skipped: int, root: str) -> None:
-            outcomes[uri] = (
-                True,
-                self._build_tags_result(
-                    uri=uri,
-                    updated_uris=updated,
-                    skipped_count=skipped,
-                    failed_count=0,
-                    root_uri=root,
-                    context_type=context_type_for_uri(uri),
-                    tags=normalized_tags,
-                    mode=mode,
-                ),
-            )
+            outcomes[uri] = (True, build_ok(uri, updated, skipped, root))
 
         acl_candidates: list[str] = []
         for target_uri, err in targets:
@@ -1567,7 +1576,11 @@ class ContentWriteCoordinator:
             elif not namespace_policy_for_uri(target_uri).supports_tags:
                 _fail(
                     target_uri,
-                    InvalidArgumentError(f"tags are not supported for namespace: {target_uri}"),
+                    InvalidArgumentError(
+                        f"{attr_name} are not supported for namespace: {target_uri}"
+                        if attr_name == "tags"
+                        else f"{attr_name} is not supported for namespace: {target_uri}"
+                    ),
                 )
             else:
                 acl_candidates.append(target_uri)
@@ -1616,8 +1629,8 @@ class ContentWriteCoordinator:
             flat_items: list[tuple[str, bool, str, str, list[int] | None]] = []
             recursive_items: list[str] = []
             for item_uri, is_dir, root_uri in preflight_items:
-                if mode == "replace" and not normalized_tags:
-                    _ok(item_uri, [], 1, root_uri)
+                if is_noop:
+                    _ok(item_uri, [], 1, item_uri if is_dir else root_uri)
                 elif is_dir and recursive:
                     recursive_items.append(item_uri)
                 else:
@@ -1638,23 +1651,19 @@ class ContentWriteCoordinator:
                     flat_items.append((item_uri, is_dir, root_uri, vec_uri, levels))
 
             if flat_items:
+                batch_errors: dict[str, Exception] = {}
                 try:
                     store = self._require_tag_store()
                     if len(flat_items) == 1:
                         _, _, _, vec_uri, levels = flat_items[0]
-                        kwargs: Dict[str, Any] = {"mode": storage_mode, "ctx": ctx}
-                        if levels is not None:
-                            kwargs["levels"] = levels
-                        updated_records = await store.update_search_tags(
-                            vec_uri, normalized_tags, **kwargs
-                        )
+                        updated_records = await apply_store(store, vec_uri, levels, None, None)
                     else:
-                        updated_records = await store.update_search_tags(
+                        updated_records = await apply_store(
+                            store,
                             None,
-                            normalized_tags,
-                            mode=storage_mode,
-                            targets=[(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
-                            ctx=ctx,
+                            None,
+                            [(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
+                            batch_errors,
                         )
                 except Exception as exc:
                     for item_uri, _, _, _, _ in flat_items:
@@ -1665,6 +1674,9 @@ class ContentWriteCoordinator:
                         if record.get("uri"):
                             records_by_uri[str(record["uri"])].append(record)
                     for item_uri, is_dir, root_uri, vec_uri, levels in flat_items:
+                        if vec_uri in batch_errors:
+                            _fail(item_uri, batch_errors[vec_uri])
+                            continue
                         matched = [
                             str(r["uri"])
                             for r in records_by_uri.get(vec_uri, [])
@@ -1677,7 +1689,7 @@ class ContentWriteCoordinator:
                             item_uri if is_dir else root_uri,
                         )
 
-            async def _apply_recursive(dir_uri: str) -> None:
+            async def _run_recursive(dir_uri: str) -> None:
                 try:
                     store = self._require_tag_store()
                     dir_targets = await self._collect_directory_tag_targets(uri=dir_uri, ctx=ctx)
@@ -1686,12 +1698,12 @@ class ContentWriteCoordinator:
                     await self._viking_fs._ensure_access_many(
                         [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
                     )
-                    updated_records = await store.update_search_tags(
+                    updated_records = await apply_store(
+                        store,
                         dir_uri.rstrip("/"),
-                        normalized_tags,
-                        mode=storage_mode,
-                        targets=[(str(t["uri"]), t.get("levels")) for t in dir_targets],  # type: ignore[misc]
-                        ctx=ctx,
+                        None,
+                        [(str(t["uri"]), t.get("levels")) for t in dir_targets],
+                        None,
                     )
                     applied = [str(r["uri"]) for r in updated_records if r.get("uri")]
                     matched_set = set(applied)
@@ -1701,12 +1713,141 @@ class ContentWriteCoordinator:
                     _fail(dir_uri, exc)
 
             if recursive_items:
-                await bounded_map(recursive_items, _apply_recursive, concurrency=4)
+                await bounded_map(recursive_items, _run_recursive, concurrency=4)
 
         return (
             [outcomes[u][1] for u, _ in targets if outcomes[u][0]],
             [outcomes[u][1] for u, _ in targets if not outcomes[u][0]],
         )
+
+    async def _apply_set_tags(
+        self,
+        targets: list[tuple[str, Exception | None]],
+        *,
+        tags: list[str],
+        mode: str,
+        recursive: bool,
+        ctx: RequestContext,
+        strict: bool,
+    ) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
+        try:
+            self._validate_tag_mode(mode)
+            if mode == "clear":
+                normalized_tags, storage_mode = [], "replace"
+            elif mode == "append":
+                normalized_tags, storage_mode = [normalize_search_tag(t) for t in tags], "append"
+            else:
+                normalized_tags, storage_mode = (
+                    normalize_search_tags(tags, discard_invalid=True),
+                    mode,
+                )
+        except Exception as tag_exc:
+            if strict:
+                raise tag_exc
+            failed: list[Dict[str, Any]] = []
+            for target_uri, err in targets:
+                exc = err or tag_exc
+                mapped = map_exception(exc, resource=target_uri) or OpenVikingError(
+                    "Tag update failed", code="INTERNAL"
+                )
+                failed.append(
+                    {"uri": target_uri, "error": {"code": mapped.code, "message": mapped.message}}
+                )
+            return [], failed
+
+        return await self._apply_attr_mutation(
+            targets,
+            attr_name="tags",
+            recursive=recursive,
+            is_noop=(mode == "replace" and not normalized_tags),
+            apply_store=lambda store, uri, levels, batch, _errors: store.update_search_tags(
+                uri,
+                normalized_tags,
+                mode=storage_mode,
+                ctx=ctx,
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+            ),
+            build_ok=lambda uri, updated, skipped, root: self._build_tags_result(
+                uri=uri,
+                updated_uris=updated,
+                skipped_count=skipped,
+                failed_count=0,
+                root_uri=root,
+                context_type=context_type_for_uri(uri),
+                tags=normalized_tags,
+                mode=mode,
+            ),
+            ctx=ctx,
+            strict=strict,
+        )
+
+    async def batch_set_metadata(
+        self,
+        *,
+        uris: list[str],
+        metadata: dict[str, Any] | None,
+        mode: str = "merge",
+        recursive: bool = False,
+        ctx: RequestContext,
+    ) -> Dict[str, Any]:
+        """Validate and update non-indexed external metadata across 1..50 URIs."""
+        if not 1 <= len(uris) <= 50:
+            raise InvalidArgumentError("uris must contain between 1 and 50 items")
+        validate_metadata_mode(mode)
+        if mode == "clear":
+            normalized_metadata: dict[str, Any] = {}
+            storage_mode = "replace"
+            is_noop = False
+        elif metadata is None:
+            normalized_metadata = {}
+            storage_mode = mode
+            is_noop = True
+        else:
+            normalized_metadata = validate_external_metadata(metadata)
+            storage_mode = mode
+            is_noop = mode == "merge" and not normalized_metadata
+
+        ordered: dict[str, Exception | None] = {}
+        for raw_uri in uris:
+            try:
+                normalized = validate_safe_viking_uri_path(
+                    validate_request_viking_uri(resolve_path_variables(raw_uri), ctx)
+                )
+                ordered.setdefault(normalized, None)
+            except Exception as exc:
+                ordered.setdefault(raw_uri, exc)
+
+        items_out, failed_out = await self._apply_attr_mutation(
+            list(ordered.items()),
+            attr_name="metadata",
+            recursive=recursive,
+            is_noop=is_noop,
+            apply_store=lambda store, uri, levels, batch, errors: store.update_index_metadata(
+                uri,
+                normalized_metadata,
+                mode=storage_mode,
+                ctx=ctx,
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+                **({"errors_by_uri": errors} if errors is not None else {}),
+            ),
+            build_ok=lambda uri, updated, skipped, root: {
+                "uri": uri,
+                "updated_uris": updated,
+                "root_uri": root,
+                "context_type": context_type_for_uri(uri),
+                "metadata": normalized_metadata,
+                "mode": mode,
+                "success_count": len(updated),
+                "skipped_count": skipped,
+                "failed_count": 0,
+                "metadata_updated": len(updated) > 0,
+            },
+            ctx=ctx,
+            strict=False,
+        )
+        return {"items": items_out, "failed": failed_out}
 
     def _build_write_result(
         self,
@@ -3026,7 +3167,7 @@ class ContentWriteCoordinator:
 
         deduped: list[dict[str, object]] = []
         seen: set[str] = set()
-        directory_levels: dict[str, set[int]] = {}
+        directory_levels: dict[str, set[int]] = {uri.rstrip("/"): {0, 1}}
         for entry in entries:
             entry_uri = entry.get("uri", "")
             if not entry_uri or is_watch_task_control_uri(entry_uri):

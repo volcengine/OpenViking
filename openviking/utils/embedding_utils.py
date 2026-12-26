@@ -8,7 +8,7 @@ Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 
 import asyncio
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -23,7 +23,13 @@ from openviking.core.context import (
     ResourceContentType,
     Vectorize,
 )
-from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
+from openviking.core.index_metadata import (
+    FileInfo,
+    SourceInfo,
+    build_internal_metadata,
+    merge_index_metadata,
+    serialize_index_metadata,
+)
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -93,7 +99,11 @@ def _apply_planned_field_patch(
 ) -> None:
     """Attach a MERGE patch without overwriting the exact-get base prematurely."""
 
-    if not embedding_msg or embedding_msg.action is not IndexAction.MERGE:
+    if not embedding_msg or field_patch is None:
+        return
+    if embedding_msg.action is not IndexAction.MERGE:
+        if field_patch.modes.get("description") == "replace":
+            embedding_msg.context_data["_description_external_mode"] = "replace"
         return
     patch_values = {
         field: value
@@ -114,6 +124,47 @@ def _apply_planned_field_patch(
     )
 
 
+def _apply_description_update(
+    embedding_msg,
+    description: str,
+    *,
+    external_mode: str = "merge",
+) -> None:
+    if not embedding_msg:
+        return
+    if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
+        patch = embedding_msg.field_patch
+        values = dict(patch.values) if patch else {}
+        modes = dict(patch.modes) if patch else {}
+        if "description" in values:
+            base_mode = modes.get("description", "merge")
+            values["description"] = merge_index_metadata(
+                values["description"], description, external_mode=external_mode
+            )
+            combined_mode = "replace" if "replace" in {base_mode, external_mode} else "merge"
+        else:
+            values["description"] = description
+            combined_mode = external_mode
+        if combined_mode == "replace":
+            modes["description"] = "replace"
+        else:
+            modes.pop("description", None)
+        embedding_msg.payload.field_patch = FieldPatch(
+            values,
+            modes,
+            patch.seed_fields if patch else {},
+        )
+        embedding_msg.context_data.pop("description", None)
+    else:
+        embedding_msg.context_data["description"] = merge_index_metadata(
+            embedding_msg.context_data.get("description"),
+            description,
+            external_mode=external_mode,
+        )
+        if external_mode == "replace":
+            embedding_msg.context_data["_description_external_mode"] = "replace"
+
+
 def _apply_ingest_options(
     embedding_msg,
     ingest_options: IngestOptions | None,
@@ -124,6 +175,12 @@ def _apply_ingest_options(
     if ingest_options.acl_update is not None:
         embedding_msg.context_data.setdefault("_upsert_options", {})["acl_update"] = (
             ingest_options.acl_update.model_dump(mode="json")
+        )
+    if ingest_options.metadata is not None:
+        _apply_description_update(
+            embedding_msg,
+            serialize_index_metadata(ingest_options.metadata),
+            external_mode=IngestOptions.vector_search_tag_mode(ingest_options.metadata_mode),
         )
     if ingest_options.search_tags is None:
         return
@@ -153,26 +210,31 @@ async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> 
         return {}
 
 
-def _apply_file_info(embedding_msg, size: Any) -> None:
+def _apply_file_info(
+    embedding_msg,
+    size: Any,
+    *,
+    actor_user_id: str | None = None,
+    source: SourceInfo | Mapping[str, Any] | None = None,
+) -> None:
     if not embedding_msg:
         return
-    file_info = FileInfo(size=size)
-    if file_info.size is None:
-        embedding_msg.context_data["_preserve_file_size"] = True
+    normalized_size = FileInfo(size=size).size
+    if normalized_size is None:
+        embedding_msg.context_data["_preserve_index_metadata"] = True
+    internal = build_internal_metadata(
+        size=normalized_size,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+        source=source,
+    )
+    if not internal:
         return
-    description = IndexMetadata(file_info=file_info).model_dump_json()
-    if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
-        patch = embedding_msg.field_patch
-        embedding_msg.payload.field_patch = FieldPatch(
-            {**(patch.values if patch else {}), "description": description},
-            patch.modes if patch else {},
-            patch.seed_fields if patch else {},
-        )
-        embedding_msg.context_data.pop("description", None)
-    else:
-        embedding_msg.context_data["description"] = merge_index_metadata(
-            embedding_msg.context_data.get("description"), description
-        )
+    _apply_description_update(
+        embedding_msg,
+        serialize_index_metadata(internal),
+        external_mode="merge",
+    )
 
 
 def queued_embedding_writer() -> EmbeddingWriter:
@@ -503,6 +565,8 @@ async def vectorize_directory_meta(
     md5s: Optional[Dict[int, str]] = None,
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
+    source: SourceInfo | Mapping[str, Any] | None = None,
+    record_actor: bool = True,
 ) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -574,7 +638,13 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg, ingest_options)
             marker = ".abstract.md" if level_int == 0 else ".overview.md"
             source_stat = await _stat_source(f"{uri.rstrip('/')}/{marker}", viking_fs, ctx)
-            _apply_file_info(msg, source_stat.get("size"))
+            actor_user_id = ctx.user.user_id if (record_actor and ctx and ctx.user) else None
+            _apply_file_info(
+                msg,
+                source_stat.get("size"),
+                actor_user_id=actor_user_id,
+                source=source,
+            )
             if not msg:
                 continue
             if level is ContextLevel.ABSTRACT:
@@ -637,6 +707,8 @@ async def vectorize_file(
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
     use_content: bool = False,
+    source: SourceInfo | Mapping[str, Any] | None = None,
+    record_actor: bool = True,
 ) -> bool:
     """
     Vectorize a single file.
@@ -847,6 +919,7 @@ async def vectorize_file(
 
         _apply_ingest_options(embedding_msg, ingest_options)
         _apply_scalar_overrides(embedding_msg, scalar_override)
+        _apply_planned_field_patch(embedding_msg, field_patch)
         if (
             context_type in _CONTENT_MATERIALIZED_TYPES
             and materialize_content
@@ -864,8 +937,13 @@ async def vectorize_file(
             and _is_text_content(file_name, content_type)
         ):
             embedding_msg.context_data["_message_is_full_content"] = True
-        _apply_planned_field_patch(embedding_msg, field_patch)
-        _apply_file_info(embedding_msg, source_stat.get("size"))
+        actor_user_id = ctx.user.user_id if (record_actor and ctx and ctx.user) else None
+        _apply_file_info(
+            embedding_msg,
+            source_stat.get("size"),
+            actor_user_id=actor_user_id,
+            source=source,
+        )
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

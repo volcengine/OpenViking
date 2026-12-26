@@ -18,7 +18,12 @@ from openviking.core.context import (
     ContextType,
     Vectorize,
 )
-from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
+from openviking.core.index_metadata import (
+    FileInfo,
+    build_internal_metadata,
+    file_size_from_metadata,
+    serialize_index_metadata,
+)
 from openviking.core.namespace import (
     classify_uri,
     content_owner_context_for_uri,
@@ -1171,7 +1176,7 @@ class ReindexExecutor:
             if size is None or size == file_size_from_metadata(record.fields.get("description")):
                 continue
             size_patch = FieldPatch(
-                {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
+                {"description": serialize_index_metadata(build_internal_metadata(size=size))}
             )
             if record_id in direct_actions:
                 action = direct_actions[record_id]
@@ -1243,6 +1248,7 @@ class ReindexExecutor:
                     ctx=owner_ctx,
                     source_contents=dict(snapshot.source_contents),
                     source_metadata=snapshot.source_metadata,
+                    record_actor=False,
                 )
         if plan.semantic_plan is not None:
             await self._enqueue_reindex_semantic_plan(
@@ -1913,6 +1919,7 @@ class ReindexExecutor:
                     file_content=body.encode("utf-8"),
                     write_embedding=self._enqueue_reindex_embedding,
                     viking_fs=viking_fs,
+                    record_actor=False,
                 )
                 if not enqueued:
                     raise OpenVikingError(
@@ -2127,6 +2134,7 @@ class ReindexExecutor:
                             ingest_options=ingest_options,
                             write_embedding=self._enqueue_reindex_embedding,
                             viking_fs=viking_fs,
+                            record_actor=False,
                         )
                     )
                 except (asyncio.CancelledError, LockError):

@@ -1967,22 +1967,14 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         return await backend.fetch_by_uri(uri)
 
-    async def update_search_tags(
+    async def _resolve_scalar_update_record_ids(
         self,
         uri: Optional[str],
-        tags: List[str],
         *,
-        mode: str,
         levels: Optional[List[int]] = None,
         targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
         ctx: RequestContext,
-    ) -> List[Dict[str, Any]]:
-        """Update search tags for one URI, a directory subtree, or an explicit target batch."""
-        if mode not in {"replace", "append"}:
-            raise ValueError(f"unsupported tag mode: {mode}")
-
-        from openviking.utils.tags import merge_search_tags
-
+    ) -> List[str]:
         if targets is None:
             if not uri:
                 return []
@@ -2033,10 +2025,22 @@ class VikingVectorIndexBackend:
                     allowed = set(target_levels)
                     records.extend(r for r in uri_records if r.get("level") in allowed)
 
-        record_ids = list(
-            dict.fromkeys(str(record["id"]) for record in records if record.get("id"))
-        )
+        return list(dict.fromkeys(str(record["id"]) for record in records if record.get("id")))
 
+    async def _update_records_by_targets(
+        self,
+        uri: Optional[str],
+        *,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+        transform: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]],
+        error_message: str,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
+    ) -> List[Dict[str, Any]]:
+        record_ids = await self._resolve_scalar_update_record_ids(
+            uri, levels=levels, targets=targets, ctx=ctx
+        )
         if not record_ids:
             return []
         full_records = await self.get(record_ids, ctx=ctx)
@@ -2044,10 +2048,52 @@ class VikingVectorIndexBackend:
             str(record["id"]): record for record in full_records if record.get("id") is not None
         }
         updated_records: List[Dict[str, Any]] = []
+        failed_uris: set[str] = set()
         for record_id_str in record_ids:
             full_record = full_records_by_id.get(record_id_str)
             if not full_record:
                 continue
+            record_uri = str(full_record.get("uri") or "")
+            if errors_by_uri is not None and record_uri in failed_uris:
+                continue
+            try:
+                updated = transform(full_record)
+            except InvalidArgumentError as exc:
+                if errors_by_uri is None:
+                    raise
+                failed_uris.add(record_uri)
+                errors_by_uri.setdefault(record_uri, exc)
+                continue
+            if updated is not None:
+                updated_records.append(updated)
+        if failed_uris:
+            updated_records = [
+                r for r in updated_records if str(r.get("uri") or "") not in failed_uris
+            ]
+        if not updated_records:
+            return []
+        written_ids = await self.upsert_many(updated_records, ctx=ctx)
+        if len(written_ids) != len(updated_records):
+            raise RuntimeError(error_message)
+        return updated_records
+
+    async def update_search_tags(
+        self,
+        uri: Optional[str],
+        tags: List[str],
+        *,
+        mode: str,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+    ) -> List[Dict[str, Any]]:
+        """Update search tags for one URI, a directory subtree, or an explicit target batch."""
+        if mode not in {"replace", "append"}:
+            raise ValueError(f"unsupported tag mode: {mode}")
+
+        from openviking.utils.tags import merge_search_tags
+
+        def _transform(full_record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             existing_tags = full_record.get("search_tags")
             try:
                 next_tags = (
@@ -2063,15 +2109,50 @@ class VikingVectorIndexBackend:
                     safe_uri_for_log(str(full_record.get("uri") or "")),
                     type(exc).__name__,
                 )
-                continue
-            updated_records.append({**full_record, "search_tags": next_tags})
+                return None
+            return {**full_record, "search_tags": next_tags}
 
-        if not updated_records:
-            return []
-        written_ids = await self.upsert_many(updated_records, ctx=ctx)
-        if len(written_ids) != len(updated_records):
-            raise RuntimeError("Failed to update search tags")
-        return updated_records
+        return await self._update_records_by_targets(
+            uri,
+            levels=levels,
+            targets=targets,
+            ctx=ctx,
+            transform=_transform,
+            error_message="Failed to update search tags",
+        )
+
+    async def update_index_metadata(
+        self,
+        uri: Optional[str],
+        metadata: Dict[str, Any],
+        *,
+        mode: str,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Update external index metadata (description JSON) without touching internal keys."""
+        if mode not in {"merge", "replace"}:
+            raise ValueError(f"unsupported metadata mode: {mode}")
+
+        from openviking.core.index_metadata import merge_index_metadata, serialize_index_metadata
+
+        incoming_json = serialize_index_metadata(metadata)
+        return await self._update_records_by_targets(
+            uri,
+            levels=levels,
+            targets=targets,
+            ctx=ctx,
+            transform=lambda rec: {
+                **rec,
+                "description": merge_index_metadata(
+                    rec.get("description"), incoming_json, external_mode=mode
+                ),
+            },
+            error_message="Failed to update index metadata",
+            errors_by_uri=errors_by_uri,
+        )
 
     async def query(
         self,

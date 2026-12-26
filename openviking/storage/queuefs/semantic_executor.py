@@ -217,7 +217,7 @@ class SemanticTreeExecutor:
         ingest_options: IngestOptions | None = None,
         coalesce_key: str = "",
         coalesce_version: int = 0,
-        source: Optional[Dict[str, str]] = None,
+        source: Optional[Dict[str, Any]] = None,
         generation_trigger: str = "semantic_refresh",
         aggregate_directory: bool = True,
         copy_source_uri: str = "",
@@ -1381,6 +1381,10 @@ class SemanticTreeExecutor:
                     # Only a summary of these same bytes is safe to retain.
                     if slot is not None and (slot.existing_fields or {}).get("md5") == file_md5:
                         summary_dict = {"name": file_name, "summary": slot.abstract}
+                if self._generation_trigger == "reindex":
+                    vectorize_kwargs["record_actor"] = False
+                if self._source is not None:
+                    vectorize_kwargs["source"] = self._source
                 enqueued = await self._processor._vectorize_single_file(
                     parent_uri=parent_uri,
                     context_type=self._context_type,
@@ -1556,8 +1560,18 @@ class SemanticTreeExecutor:
             ),
         }
         source_root = self._semantic_resource_root or self._root_uri
-        if dir_uri == source_root and self._source and "kind" in self._source:
-            metadata["source"] = self._source
+        dir_source = (
+            None
+            if (self._changes_provided and not self._recursive and self._semantic_plan is None)
+            else self._source
+        )
+        if (
+            dir_uri == source_root
+            and dir_source
+            and dir_source.get("kind")
+            and dir_source.get("uri")
+        ):
+            metadata["source"] = dir_source
         abstract_source = (
             self._source
             if self._source
@@ -1789,7 +1803,20 @@ class SemanticTreeExecutor:
                         }
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
+                    if self._generation_trigger == "reindex":
+                        directory_vector_kwargs["record_actor"] = False
                     if include_abstract or include_overview:
+                        dir_source = (
+                            None
+                            if (
+                                self._changes_provided
+                                and not self._recursive
+                                and self._semantic_plan is None
+                            )
+                            else self._source
+                        )
+                        if dir_source is not None:
+                            directory_vector_kwargs["source"] = dir_source
                         enqueued_levels = await self._processor._vectorize_directory(
                             dir_uri,
                             context_type=self._context_type,
