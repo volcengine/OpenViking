@@ -5,7 +5,7 @@ export function routerFeedback(command, requested, result) {
   if (!result.code && language === 'zh' && result.message) return result.message;
   if (!result.ok) {
     const reasons = {
-      stale: t("设置已在别处变更。请关闭抽屉后按最新值重试。"),
+      stale: t("设置已在别处变更。请核对最新设置后重试。"),
       runtime_unavailable: t("这个 Runtime 当前无法启动。"),
       model_invalid: t("模型名称无效。"),
       model_runtime_mismatch: t("请选择当前 Runtime 的模型。"),

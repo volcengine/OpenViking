@@ -276,7 +276,14 @@ test('narrow and short embedded viewports protect flex bands, auto-stack dense g
   assert.match(css, /@media\s*\(max-width:\s*820px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?minmax\(0,\s*1fr\)/);
   // Settings stack values and reveal their labels based on the available panel width.
   assert.match(css, /\.settings-flow\s*\{[^}]*container:\s*settings\s*\/\s*inline-size;/);
-  const narrowSettings = css.match(/@container settings \(max-width:\s*840px\)\s*\{([\s\S]*?)^\}/m)?.[1] ?? '';
+  assert.match(css, /\.settings-flow\s*\{[^}]*min-height:\s*100%;/);
+  // Short pages spread spare room across the overview and controls, keeping runtime tiles compact.
+  assert.match(css, /\.settings-flow:has\(> \.role-directory\[hidden\], \.role-empty\)\s*\{[^}]*--summary-grow:\s*1;/);
+  assert.match(css, /\.settings-execution\s*\{[^}]*flex-grow:\s*2;/);
+  assert.match(css, /--tile-padding:\s*clamp\(8px,[^;]+,\s*16px\);/);
+  assert.doesNotMatch(css, /--runtime-grow/);
+  assert.match(css, /\.role-brief p\s*\{[^}]*overflow-y:\s*auto/);
+  const narrowSettings = css.match(/@container settings \(max-width:\s*680px\)\s*\{([\s\S]*?)^\}/m)?.[1] ?? '';
   assert.match(narrowSettings, /\.settings-columns\s*\{[^}]*display:\s*none;/);
   assert.match(narrowSettings, /\.settings-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/);
   assert.match(narrowSettings, /\.settings-value\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/);

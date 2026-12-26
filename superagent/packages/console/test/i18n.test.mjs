@@ -52,6 +52,8 @@ test('language changes refresh existing labels and format Router feedback withou
       assert.ok(feedback.includes(value));
       assert.doesNotMatch(feedback, /\p{Script=Han}/u);
     }
+    assert.match(routerFeedback('model', 'example', { ok: false, code: 'stale' }), /latest settings/);
+    assert.doesNotMatch(routerFeedback('model', 'example', { ok: false, code: 'stale' }), /drawer|panel/i);
     assert.match(routerFeedback('model', 'example', { ok: false, code: 'model_unknown' }), /catalog/);
     assert.match(routerFeedback('model', 'example', { ok: false, message: '未能应用' }), /Could not apply/);
     assert.equal(routerFeedback('runtime', 'agy', { ok: false, code: 'apply_failed', details: { reason: 'agy: command not found' } }),
