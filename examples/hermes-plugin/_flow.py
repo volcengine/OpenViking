@@ -76,6 +76,7 @@ def child_env(provider):
         "RECALL_PEER_SCOPE": "actor" if setting("recall_scope") == "peer" else "all",
         "RECALL_COMPRESS": setting("recall_compress"),
         "RECALL_PREFER_ABSTRACT": "1" if setting("recall_prefer_abstract") else "0",
+        "CAPTURE_IMAGES": "1" if setting("capture_images") else "0",
         "CAPTURE_TOOL_RESULTS": "1", "TIMEOUT_MS": "6000",
     }
     recall_max_tokens = setting("recall_max_tokens")

@@ -58,12 +58,14 @@ const messageText = (message) => message.parts.filter((part) => part.type === "t
 
 /** The session message each decoded turn is sent as; null where a turn has nothing to send. */
 export function turnMessages(decoded, cfg) {
+  const imageBudget = decoded.inlineImages && cfg?.captureImages === true
+    ? { remaining: 8 * 1024 * 1024 } : undefined;
   return decoded.turns.map((turn) => {
     const message = buildCaptureMessage(
       turn.payload || { role: turn.role, content: turn.content },
       turn.role,
       cfg,
-      { toolNameById: decoded.toolNames },
+      { toolNameById: decoded.toolNames, imageBudget },
     );
     if (!message) return message;
     return {

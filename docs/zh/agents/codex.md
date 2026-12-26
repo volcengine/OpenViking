@@ -74,6 +74,12 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 - **Hook 信任**，见上文。
 - **召回摘要**：`recallCompress` 设为 `auto` 时，Codex 在可用时使用本地压缩器。见[召回摘要](plugin-development.md#召回摘要)。
 
+## 内嵌图片
+
+在 Codex Hook 环境中设置 `OPENVIKING_CAPTURE_IMAGES=1`，可在用户消息的文字通过采集过滤时一并发送内嵌的 PNG、JPEG、GIF 和 WebP 数据 URL。此功能默认关闭，需服务端 v0.6.0 或更新版本。文件路径、网络链接和纯图片消息会跳过。每条消息最多四张不同图片，单张上限 4 MiB，每次采集合计上限 8 MiB。
+
+仅在图片允许发送到该服务时启用。文字过滤无法遮盖图中信息。离线重试队列可能保存图片字节，服务端可将图片长期保存在用户记忆桶中。
+
 ## OpenViking 来源汇总
 
 插件会报告每次回答拿到了哪些 OpenViking 来源：自动召回，以及显式的 OpenViking MCP 或 `ov` CLI 查询。统计的是提供给模型的来源，不代表模型确实依赖了它们。

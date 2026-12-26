@@ -137,3 +137,27 @@ for (const directory of directories) {
     });
   }
 }
+
+test("Codex only sends opted-in inline images with retained user text", async () => {
+  const host = await loadHost("codex");
+  const url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lxoAAAAASUVORK5CYII=";
+  const image = (image_url) => ({ type: "input_image", image_url });
+  const input = (text) => ({ type: "input_text", text });
+  const turn = (role, content) => JSON.stringify({ type: "response_item", payload: { role, type: "message", content } });
+  const text = [
+    turn("user", [input("before"), image(url), input("after"), image(url)]),
+    turn("assistant", [input("reply"), image(url)]),
+    turn("user", [image(url)]),
+    turn("user", [input("keep"), image("file:///tmp/photo"), image("https://example.org/test.png"),
+      image("data:image/png;base64,!!"), image(url + "A".repeat(6 * 1024 * 1024))]),
+  ].join("\n");
+  const capture = (options) => {
+    const cfg = { ...buildConfigForTest("codex"), ...options };
+    const decoded = host.decode({ text, cfg });
+    return turnMessages(decoded, cfg).filter(Boolean).map(m => m.parts.map(p => p.text ?? p.image_url.url));
+  };
+  assert.deepEqual(capture({}), [["before", "after"], ["reply"], ["keep"]]);
+  assert.deepEqual(capture({ captureImages: true }), [["before", url, "after"], ["reply"], ["keep"]]);
+  assert.deepEqual(capture({ captureImages: true, captureAssistantTurns: false }), [["before", url, "after"], ["keep"]]);
+  assert.deepEqual(capture({ captureImages: true, captureFilters: ["d/^before/"] }), [["reply"], ["keep"]]);
+});

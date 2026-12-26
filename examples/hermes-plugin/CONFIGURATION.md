@@ -39,6 +39,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | `recall_timeout_seconds` | 4 | Recall request deadline; capped at 6 seconds within the process budget. |
 | `recall_compress` | `off` | `off`, `server`, or `auto`; no local compressor. |
 | `recall_prefer_abstract` | false | Prefer summaries when enabled. |
+| `capture_images` | false | Include inline user images with matching cleaned text. See [image capture](../../docs/en/agents/hermes.md#inline-images) for limits and privacy. |
 | `profile_token_budget` | 6000 | Session/peer profile budget. |
 | `commit_token_threshold` | 20000 | Server session policy token threshold. |
 

@@ -203,6 +203,27 @@ def test_capture_takes_user_words_without_skill_body(external_provider, monkeypa
     assert len(calls) == 1
 
 
+def test_capture_images_respects_profile_and_clean_user_text(external_provider, monkeypatch):
+    home, provider, bridge = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+    parts = [image, {"type": "text", "text": "caption"}]
+    messages = [{"role": "user", "content": parts}, {"role": "assistant", "content": "done"}]
+
+    def capture():
+        provider.sync_turn("caption", "done", messages=messages)
+        return calls[-1]["messages"][0]["content"]
+
+    assert capture() == "caption"
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("    capture_images: true\n")
+    assert bridge.child_env(provider)["OPENVIKING_CAPTURE_IMAGES"] == "1"
+    assert capture() == parts
+    parts[1]["text"] = "[skill body]\n\ncaption"
+    assert capture() == "caption"
+
+
 def test_unavailable_local_server_still_queues_writes(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     calls = []
