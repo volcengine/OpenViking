@@ -14,6 +14,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 from uuid import uuid4
 
@@ -192,6 +193,8 @@ class _PreparedInlineResource:
     artifact_ref: _InlineArtifactRef
     target: AgfsResourceTarget
     previous_abstract: str = ""
+    md5: str = ""
+    canonical_detail: bool = True
     ingest_options: IngestOptions = field(default_factory=IngestOptions)
 
 
@@ -671,6 +674,7 @@ class ContentWriteCoordinator:
             root_operation=root_operation,
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
+            pure_body=tags is None and acl is None,
             expected_timestamp_version=expected_timestamp_version,
         )
 
@@ -1645,11 +1649,12 @@ class ContentWriteCoordinator:
                         kwargs: Dict[str, Any] = {"mode": storage_mode, "ctx": ctx}
                         if levels is not None:
                             kwargs["levels"] = levels
-                        updated_records = await store.update_search_tags(
-                            vec_uri, normalized_tags, **kwargs
+                        updated_records = await self._update_tags_for_index(
+                            store, vec_uri, normalized_tags, **kwargs
                         )
                     else:
-                        updated_records = await store.update_search_tags(
+                        updated_records = await self._update_tags_for_index(
+                            store,
                             None,
                             normalized_tags,
                             mode=storage_mode,
@@ -1686,7 +1691,8 @@ class ContentWriteCoordinator:
                     await self._viking_fs._ensure_access_many(
                         [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
                     )
-                    updated_records = await store.update_search_tags(
+                    updated_records = await self._update_tags_for_index(
+                        store,
                         dir_uri.rstrip("/"),
                         normalized_tags,
                         mode=storage_mode,
@@ -1707,6 +1713,40 @@ class ContentWriteCoordinator:
             [outcomes[u][1] for u, _ in targets if outcomes[u][0]],
             [outcomes[u][1] for u, _ in targets if not outcomes[u][0]],
         )
+
+    async def _update_tags_for_index(self, store, uri, tags, **kwargs):
+        """显式标签操作会读改写整条记录，与同文件的最终索引写入互斥。"""
+        from openviking.parse.parsers.upload_utils import is_text_file
+        from openviking_cli.utils.config import get_openviking_config
+
+        update = partial(store.update_search_tags, uri, tags, **kwargs)
+        ctx = kwargs["ctx"]
+        items = kwargs.get("targets") or [(uri, kwargs.get("levels"))]
+        leaves = [
+            u
+            for u, levels in items
+            if levels is None and context_type_for_uri(u) == "resource" and is_text_file(u)
+        ]
+        if not leaves or not getattr(self._viking_fs, "_vector_config_resolver", None):
+            return await update()
+        config = get_openviking_config().semantic
+        if not config.short_lock_content_replace:
+            return await update()
+        paths = sorted({self._viking_fs._uri_to_path(u, ctx=ctx) for u in leaves})
+        agfs = self._viking_fs._async_agfs
+        guard = PathLockGuard(agfs)
+        try:
+            try:
+                await guard.acquire(
+                    lambda: agfs.pathlock_acquire_exact_batch(
+                        paths, timeout_secs=config.content_replace_lock_wait_secs
+                    )
+                )
+            except LockAcquisitionError as exc:
+                raise ResourceBusyError("Resource is being processed", uri=leaves[0]) from exc
+            return await run_to_completion(update)
+        finally:
+            await guard.close()
 
     def _build_write_result(
         self,
@@ -1959,7 +1999,10 @@ class ContentWriteCoordinator:
             artifact_ref=artifact_ref,
             target=target,
             previous_abstract=previous_abstract,
+            md5=inventory.entries[""].md5,
             ingest_options=IngestOptions.from_value(ingest_options),
+            canonical_detail=not rnfv.vectors.records_by_id
+            or set(rnfv.vectors.records_by_id) == {vector_record_id(ctx.account_id, uri, 2)},
         )
 
     @staticmethod
@@ -2121,6 +2164,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
+        pure_body: bool = False,
         expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
@@ -2143,14 +2187,29 @@ class ContentWriteCoordinator:
             )
 
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
+        from openviking.storage.short_content_write import eligible, observe_hold, supported_plan
+
+        short = (
+            pure_body
+            and self._semantic_processor is not None
+            and eligible(uri, context_type, mode, content, ingest_options, resolve_conflicts)
+        )
         try:
-            lease = await self._viking_fs._async_agfs.pathlock_acquire_exact(lock_path)
+            acquire = self._viking_fs._async_agfs.pathlock_acquire_exact
+            if short:
+                from openviking_cli.utils.config import get_openviking_config
+
+                budget = get_openviking_config().semantic.content_replace_lock_wait_secs
+                lease = await acquire(lock_path, timeout_secs=budget)
+            else:
+                lease = await acquire(lock_path)
         except LockAcquisitionError as exc:
             raise ResourceBusyError(
                 f"resource is busy and cannot be written now: {uri}",
                 uri=uri,
             ) from exc
 
+        held_since = monotonic() if short else None
         ingest_options = ingest_options or IngestOptions()
         lock_settled = False
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
@@ -2207,6 +2266,16 @@ class ContentWriteCoordinator:
 
             if is_new_file:
                 await ensure_resource_parent_directories(self._viking_fs, uri, ctx=ctx)
+            short = (
+                short
+                and prepared.canonical_detail
+                and supported_plan(prepared.plan, uri, final_bytes)
+            )
+            if short and not target_preexisting:
+                # 同名文件重建时不能将孤立的旧向量元数据并入新记录。
+                short = not await self._vikingdb.get_strict(
+                    [vector_record_id(ctx.account_id, uri, 2)], ctx=ctx
+                )
             await self._commit_content(
                 [uri],
                 lease,
@@ -2222,7 +2291,7 @@ class ContentWriteCoordinator:
                 await self._require_tag_store().update_search_tags(
                     uri, conflict_tags, mode="append", ctx=ctx
                 )
-            has_index_work = bool(
+            has_index_work = short or bool(
                 prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
             )
             if ingest_options.acl_update:
@@ -2232,12 +2301,13 @@ class ContentWriteCoordinator:
 
             written_bytes = len(final_bytes)
             work_status = "complete" if root_task_factory is None else "queued"
-            semantic_status = work_status if prepared.plan.file_refresh is not None else "skipped"
-            vector_status = (
+            semantic_status = (
                 work_status
-                if prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
+                if prepared.plan.file_refresh is not None
+                or (short and processing_mode != "vectors_only")
                 else "skipped"
             )
+            vector_status = work_status if has_index_work else "skipped"
             result = self._build_write_result(
                 uri=uri,
                 root_uri=root_uri,
@@ -2249,6 +2319,25 @@ class ContentWriteCoordinator:
                 vector_status=vector_status,
             )
             if root_task_factory is None:
+                if short:
+                    from openviking.storage.short_content_write import refresh_text
+
+                    await lock_guard.close()
+                    lock_settled = True
+                    observe_hold("content_write_commit_lock", held_since, ctx)
+                    held_since = None
+                    result.update(
+                        await refresh_text(
+                            self._viking_fs,
+                            self._vikingdb,
+                            self._require_semantic_processor(),
+                            uri,
+                            ctx,
+                            {"md5": prepared.md5, "processing_mode": processing_mode},
+                            final_bytes,
+                        )
+                    )
+                    return result
                 if has_index_work:
                     index = self._require_semantic_processor()
                     if prepared.plan.direct_index_actions:
@@ -2274,8 +2363,14 @@ class ContentWriteCoordinator:
                         await lock_guard.close()
                         await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)
                 return result
-            refresh = (
-                {
+            if short:
+                refresh = {
+                    "kind": "verified_text",
+                    "md5": prepared.md5,
+                    "processing_mode": processing_mode,
+                }
+            elif has_index_work:
+                refresh = {
                     "kind": "plan",
                     "plan": prepared.plan.after_content_commit().to_dict(),
                     "file_created": not target_preexisting,
@@ -2283,10 +2378,9 @@ class ContentWriteCoordinator:
                     if ingest_options is not None
                     else IngestOptions().to_dict(),
                 }
-                if has_index_work
-                else {"kind": "none"}
-            )
-            lock_handoff = await lock_guard.to_handoff() if has_index_work else None
+            else:
+                refresh = {"kind": "none"}
+            lock_handoff = await lock_guard.to_handoff() if has_index_work and not short else None
             await root_task_factory()
             root_dispatched = False
 
@@ -2300,7 +2394,7 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     telemetry_id=telemetry_id,
                     lock_handoff=lock_handoff,
-                    lock_scope="descendants",
+                    lock_scope="dispatch" if short else "descendants",
                     root_task_factory=root_task_factory,
                 )
                 root_dispatched = True
@@ -2320,6 +2414,8 @@ class ContentWriteCoordinator:
         finally:
             if not lock_settled:
                 await lock_guard.close()
+            if held_since is not None and short:
+                observe_hold("content_write_commit_lock", held_since, ctx)
 
     @staticmethod
     def _ensure_explicit_write_content_action(
