@@ -790,6 +790,27 @@ describe("OpenVikingClient", () => {
     expect(JSON.parse(String(fetcher.mock.calls[2]![1]?.body))).toEqual(memory);
   });
 
+  it.each([true, false])(
+    "preserves interrupted=%s in single and batch assistant messages",
+    async (interrupted) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => ok({}));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const message = { role: "assistant", content: "reply", interrupted };
+
+      await client.addMessage("session", message);
+      await client.batchAddMessages("session", [message]);
+
+      expect(
+        fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+      ).toEqual([message, { messages: [message] }]);
+    },
+  );
+
   it("preserves an explicitly empty session message", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
     const client = new OpenVikingClient({
