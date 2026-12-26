@@ -17,19 +17,38 @@
 .VPSidebarItem.level-1 > .item .text { font-size: 14px; }
 .VPSidebarItem.is-active > .item > .link { background: var(--vp-c-brand-soft); border-radius: 4px; padding-inline: 8px; margin-inline: -8px; }
 /* Proportional text for reading; editorial headings; monospace stays in code. */
-.vp-doc { font-size: 18px; line-height: 1.8; }
+/* Hierarchy comes from spacing first: headings sit far from the section they
+   end and close to the text they open, so size steps can stay small and no
+   divider is needed. Prose keeps a readable measure; code, tables and figures
+   use the full column. */
+.vp-doc { --ov-measure: 680px; --ov-leading: 1.7; font-size: 17px; line-height: var(--ov-leading); text-autospace: normal; }
+.vp-doc:lang(zh) { --ov-leading: 1.8; }
+.vp-doc :is(pre, code, kbd) { text-autospace: no-autospace; }
+.vp-doc > div > :is(p, ul, ol):not(:has(img)) { max-width: var(--ov-measure); }
 .vp-doc h1, .vp-doc h2, .vp-doc h3, .vp-doc h4 {
   font-family: var(--vp-font-family-display);
   font-optical-sizing: auto;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: -.01em;
+  text-wrap: balance;
 }
-.vp-doc h1 { font-size: 38px; line-height: 1.25; }
-.vp-doc h2 { font-size: 28px; line-height: 1.4; padding-top: 24px; margin-top: 40px; }
-.vp-doc h3 { font-size: 23px; line-height: 1.5; }
-.vp-doc p, .vp-doc li { line-height: 1.85; }
+.vp-doc:lang(zh) :is(h1, h2, h3, h4) { letter-spacing: 0; }
+.vp-doc h1 { font-size: 36px; line-height: 1.25; }
+.vp-doc h2 { font-size: 26px; line-height: 1.35; margin: 56px 0 12px; padding-top: 0; border-top: 0; }
+.vp-doc h2 .header-anchor { top: 0; }
+.vp-doc h3 { font-size: 20px; line-height: 1.4; margin: 36px 0 8px; }
+.vp-doc h4 { font-size: 17px; line-height: 1.5; margin: 24px 0 6px; }
+.vp-doc h2 + :is(p, ul, ol) { margin-top: 12px; }
+.vp-doc h3 + :is(p, ul, ol) { margin-top: 8px; }
+.vp-doc h4 + :is(p, ul, ol) { margin-top: 6px; }
+.vp-doc h2 + h3 { margin-top: 20px; }
+.vp-doc h3 + h4 { margin-top: 12px; }
+.vp-doc p, .vp-doc li { line-height: var(--ov-leading); text-wrap: pretty; }
 .vp-doc p { color: var(--vp-c-text-1); }
-.vp-doc table { font-size: 16px; line-height: 1.65; }
+.vp-doc table { font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+/* Keep short CJK labels from collapsing to two characters a line. Tables with
+   four or more columns are left to the browser to avoid forcing a scrollbar. */
+.vp-doc:lang(zh) tr:not(:has(> :nth-child(4))) > :is(th, td) { min-width: 8.5em; }
 .vp-doc table.ov-grouped-table { display: table; width: 100%; font-size: 14px; line-height: 1.55; border-collapse: collapse; }
 .vp-doc table.ov-grouped-table tr:nth-child(2n) { background: transparent; }
 .vp-doc table.ov-grouped-table th, .vp-doc table.ov-grouped-table td { padding: 7px 10px; vertical-align: top; }
@@ -37,7 +56,7 @@
 .vp-doc table.ov-grouped-table td.ov-key { white-space: nowrap; }
 .vp-doc table.ov-grouped-table td.ov-def { white-space: nowrap; color: var(--vp-c-text-2); }
 @media (max-width: 767px) { .vp-doc table.ov-grouped-table { display: block; overflow-x: auto; } }
-.vp-doc blockquote > p { font-size: 17px; }
+.vp-doc blockquote > p { font-size: 16px; }
 .vp-doc a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
 .vp-doc div[class*='language-'] code { font-size: 14px; line-height: 1.75; }
 .vp-doc :not(pre) > code { font-size: .84em; }
@@ -50,7 +69,7 @@
 .VPFooter { background: var(--vp-c-bg-alt); }
 .VPFooter .message, .VPFooter .copyright { font-size: 13px; }
 @media (min-width: 960px) { .VPDoc .content-container { max-width: 760px !important; } }
-@media (max-width: 767px) { .VPNavBarTitle .title::after { display: none; } .vp-doc { font-size: 17px; } .vp-doc h1 { font-size: 31px; } .vp-doc h2 { font-size: 25px; } .doc-breadcrumb { font-size: 12px; } }
+@media (max-width: 767px) { .VPNavBarTitle .title::after { display: none; } .vp-doc { font-size: 16px; } .vp-doc h1 { font-size: 30px; } .vp-doc h2 { font-size: 23px; margin-top: 48px; } .vp-doc h3 { font-size: 19px; margin-top: 32px; } .vp-doc h4 { font-size: 16px; } .doc-breadcrumb { font-size: 12px; } }
 
 /* Use identical geometry before hydration and on every route. VitePress adds
    .has-sidebar after rendering; it must not reposition the header children. */
