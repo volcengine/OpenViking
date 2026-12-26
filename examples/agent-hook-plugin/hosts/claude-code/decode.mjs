@@ -51,6 +51,19 @@ function normalizeBlock(block) {
   };
 }
 
+// Claude Code writes non-human user-role records for task reports, peer messages,
+// synthetic host prompts and subagent briefs. Legacy transcripts predate `origin`
+// and carry none of these markers, so only explicit markers suppress a user turn.
+function isHostAuthoredUserPrompt(record) {
+  if (record.isSidechain === true) return true;
+  const originKind = record.origin?.kind ?? record.message?.origin?.kind;
+  if (originKind !== undefined && originKind !== null) return originKind !== "human";
+  const turnOrigin = record.turnOrigin ?? record.message?.turnOrigin;
+  if (turnOrigin !== undefined && turnOrigin !== null) return turnOrigin !== "human";
+  const promptSource = record.promptSource ?? record.message?.promptSource;
+  return promptSource === "sdk";
+}
+
 function normalizeRecord(record) {
   if (!record || typeof record !== "object") return null;
   let role = record.role;
@@ -62,10 +75,13 @@ function normalizeRecord(record) {
     // Bookkeeping records (e.g. `api-request-blob`) repeat a message already in
     // the transcript; only user/assistant records are the conversation.
     if (record.type !== undefined && record.type !== "user" && record.type !== "assistant") return null;
-    hostAuthored = record.isCompactSummary === true || record.isMeta === true;
     role = record.message.role || role;
     content = record.message.content;
   }
+  hostAuthored =
+    record.isCompactSummary === true ||
+    record.isMeta === true ||
+    (normalizeCaptureRole(role) === "user" && isHostAuthoredUserPrompt(record));
   return {
     role,
     content: Array.isArray(content) ? content.map(normalizeBlock) : content,
