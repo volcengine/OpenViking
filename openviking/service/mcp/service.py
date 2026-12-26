@@ -1872,6 +1872,20 @@ class MCPService:
                 ) from exc
             raise
 
+    async def delete_mount_records(
+        self, ctx: RequestContext, *, user_id: str | None = None
+    ) -> None:
+        """Clean up mount metadata when an account or user is deleted."""
+        async with self._mount_store.lock(ctx):
+            if user_id is None:
+                await self._mount_store.remove("viking://", ctx, recursive=True)
+                return
+            user_root = f"viking://user/{user_id}"
+            await self._mount_store.remove(user_root, ctx, recursive=True)
+            records = await self._mount_store.list(ctx, tools_roots=(f"{user_root}/tools",))
+            for record in records:
+                await self._mount_store.remove(record.node_uri, ctx, recursive=False)
+
     async def unmount(
         self,
         node_uri: str,
