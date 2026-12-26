@@ -320,6 +320,39 @@ async def test_async_client_request_scoped_view_shares_transport_and_isolates_re
     ]
 
 
+@pytest.mark.asyncio
+async def test_request_scoped_view_sends_request_id_on_streamed_ovpack_downloads(
+    tmp_path, sdk_transport
+):
+    requests = []
+
+    def handle(request):
+        requests.append((request.url.path, request.headers.get("X-Request-ID")))
+        return httpx.Response(200, content=b"ovpack-bytes")
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(
+        url="http://localhost:1933",
+        extra_headers={"X-Request-ID": "client-default"},
+    )
+    await client.initialize()
+    scoped = client.with_options(request_id=" export-request ")
+    try:
+        export_path = await scoped.export_ovpack(
+            "viking://resources/demo", str(tmp_path / "demo.ovpack")
+        )
+        backup_path = await client.backup_ovpack(str(tmp_path / "backup-dir"))
+    finally:
+        await client.close()
+
+    assert Path(export_path).read_bytes() == b"ovpack-bytes"
+    assert Path(backup_path).read_bytes() == b"ovpack-bytes"
+    assert requests == [
+        ("/api/v1/pack/export", "export-request"),
+        ("/api/v1/pack/backup", "client-default"),
+    ]
+
+
 def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
     request_ids = []
 
