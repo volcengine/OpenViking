@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionEndpoint, callTool, listTools } from './client.mjs';
@@ -37,7 +38,7 @@ function decodeArguments(value) {
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : value;
 }
 
-export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFAULT_WRITE_TOOLS } = {}) {
+export function createMcpHandler(endpoint, { readOnly = false, listChanged = false, writeTools = DEFAULT_WRITE_TOOLS } = {}) {
   const withheld = readOnly ? new Set(writeTools) : null;
   const isWithheld = (name) => Boolean(withheld && withheld.has(String(name ?? '')));
   return async function handle(message, { signal } = {}) {
@@ -50,7 +51,7 @@ export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFA
     if (message.method === 'initialize') {
       return { jsonrpc: '2.0', id, result: {
         protocolVersion: message.params?.protocolVersion ?? '2025-06-18',
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged } },
         serverInfo: { name: 'personal-agent', version: '2.0.0' },
       } };
     }
@@ -178,10 +179,26 @@ async function serve() {
     PERSONAL_AGENT_SOCKET: args.socket ?? process.env.PERSONAL_AGENT_SOCKET,
     PERSONAL_AGENT_AUTHORITY: args.authority ?? process.env.PERSONAL_AGENT_AUTHORITY,
   }), {
+    listChanged: Boolean(args['tool-signal']),
     readOnly: args.readonly === '1' || args['read-only'] === '1' || args.readonly === 'true',
     ...(args['write-tools'] ? { writeTools: String(args['write-tools']).split(',').map(name => name.trim()).filter(Boolean) } : {}),
   });
-  await serveMcp({ input: process.stdin, output: process.stdout, handle });
+  const signal = args['tool-signal'];
+  let listed = false;
+  const notify = (now, before) => {
+    if (listed && now.mtimeMs !== before.mtimeMs) {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n');
+    }
+  };
+  if (signal) fs.watchFile(signal, { persistent: false, interval: 500 }, notify);
+  try {
+    await serveMcp({ input: process.stdin, output: process.stdout, handle: (message, options) => {
+      if (message?.method === 'tools/list') listed = true;
+      return handle(message, options);
+    } });
+  } finally {
+    if (signal) fs.unwatchFile(signal, notify);
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

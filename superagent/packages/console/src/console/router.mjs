@@ -3,7 +3,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
+import { CONSOLE_WORKER_PATH, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
 import { ServiceError } from './service.mjs';
 
 async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs, unavailableCode }) {
@@ -28,6 +28,12 @@ async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs,
   if (response.ok && result && typeof result === 'object') return result;
   if ([400, 404, 409].includes(response.status)) throw new ServiceError(response.status, result?.error ?? 'invalid_body');
   throw new ServiceError(503, 'router_unavailable');
+}
+
+export function callWorker(agent, fetchImpl, body) {
+  return callDaemonConsole(agent, fetchImpl, CONSOLE_WORKER_PATH, body, {
+    timeoutMs: 35_000, unavailableCode: body && body.action !== 'models' ? 'router_result_unknown' : 'router_unavailable',
+  });
 }
 
 export async function callRouter(agent, fetchImpl, body) {

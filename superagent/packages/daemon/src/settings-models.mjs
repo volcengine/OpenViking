@@ -30,6 +30,7 @@ export function cachedFileModels(runtime, directory, { hidden = false } = {}) {
   const { models = [] } = JSON.parse(fs.readFileSync(path.join(directory, 'models_cache.json'), 'utf8'));
   return models.filter((m) => hidden || (!m.hidden && (!m.visibility || m.visibility === 'list'))).map((m) => ({
     id: m.slug || m.id,
+    ...(m.isDefault === true || m.is_default === true ? { isDefault: true } : {}),
     defaultEffort: m.default_reasoning_level,
     efforts: (m.supported_reasoning_levels ?? []).map((e) => e.effort).filter(Boolean),
   })).filter((m) => modelIdPattern(runtime).test(m.id ?? ''));
@@ -153,6 +154,7 @@ async function discover(runtime, config, { hidden = false } = {}) {
 
 function cacheKey(runtime, config = {}, prefix = '') {
   const head = prefix ? `${prefix}:${runtime}` : runtime;
+  if (runtime === 'codex') return `${head}:${process.env.CODEX_HOME || ''}`;
   if (runtime === 'opencode') return `${head}:${config.opencodeBin || ''}`;
   if (runtime === 'agy') return `${head}:${config.agyBin || ''}`;
   if (runtime === 'traex') return `${head}:${config.traexBin || ''}`;
@@ -219,7 +221,7 @@ const FULL_LISTS = new Set(['codex', 'traex', 'pi', 'agy']);
  * or is empty, proves nothing about a model. Kept for 30 seconds.
  * @param {string} runtime - a worker runtime id.
  * @param {object} [config] - the daemon configuration (`agyBin`, `traexBin`).
- * @returns {Promise<Array<{id: string, efforts: string[]}>|null>}
+ * @returns {Promise<Array<{id: string, efforts: string[], isDefault?: boolean}>|null>}
  */
 export async function workerModels(runtime, config = {}) {
   if (!FULL_LISTS.has(runtime)) return null;
@@ -232,7 +234,9 @@ export async function workerModels(runtime, config = {}) {
       let models = null;
       try {
         const found = (await discover(runtime, config, { hidden: true })).filter((m) => modelIdPattern(runtime).test(m.id ?? ''));
-        models = found.length ? [...new Map(found.map((m) => [m.id, { id: m.id, efforts: m.efforts ?? [] }])).values()] : null;
+        models = found.length ? [...new Map(found.map((m) => [m.id, {
+          id: m.id, efforts: m.efforts ?? [], ...(m.isDefault ? { isDefault: true } : {}),
+        }])).values()] : null;
       } catch {
         models = null;
       } finally {

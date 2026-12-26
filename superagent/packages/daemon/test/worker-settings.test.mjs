@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
 import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
 import { applySettings, currentSettings } from '../src/settings-card.mjs';
+import { consoleWorkers } from '../src/console-workers.mjs';
 
 function memoryStore() {
   const map = new Map();
@@ -18,6 +19,143 @@ function settingsWith({ router = { runtime: 'codex', model: 'gpt-5.6-sol', effor
   const settings = new WorkerSettings({ store, config, router: () => state.router, now: () => clock.now });
   return { settings, store, state, clock };
 }
+
+describe('console Worker defaults', () => {
+  const request = async (modelsFor, router) => {
+    const { settings } = settingsWith({ router, config: { scheduler: 'workers' } });
+    const call = (body) => consoleWorkers({ config: settings.config, settings, tasks: { pump() {} }, generation: 'test', modelsFor, body });
+    const read = async () => (await call()).body;
+    const state = await read();
+    const save = (changes) => call({ action: 'defaults', expected: state.revision, runtime: '', model: '',
+      effort: '', fallback: '', taskChoice: '', slots: null, reservedSlots: null, ...changes });
+    return { read, save, state, settings };
+  };
+
+  it('rejects incompatible explicit and inherited efforts before writing any defaults', async () => {
+    const { read, save, state } = await request(async (runtime) => {
+      assert.equal(runtime, 'codex');
+      return [{ id: 'limited', efforts: ['low'] }, { id: 'gpt-5.6-sol', efforts: ['medium'] }];
+    });
+    for (const changes of [{ model: 'limited', effort: 'high' }, { model: 'limited' }, { effort: 'high' }]) {
+      const result = await save({ ...changes, fallback: 'off' });
+      assert.equal(result.status, 400);
+      assert.equal(result.body.error, 'invalid_worker_settings');
+      assert.deepEqual(await read(), state);
+    }
+    assert.equal((await save({ model: 'limited', effort: 'low' })).status, 200);
+  });
+
+  it('uses the selected runtime catalog and preserves concurrent edits during discovery', async () => {
+    const { save, settings } = await request(async (runtime) => {
+      assert.equal(runtime, 'pi');
+      settings.setModel('pi', 'vendor/newer');
+      return [{ id: 'vendor/model', efforts: ['low'] }];
+    });
+    const result = await save({ runtime: 'pi', model: 'vendor/model', effort: 'low' });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, 'router_settings_changed');
+    assert.equal(settings.own('pi').model, 'vendor/newer');
+  });
+
+  it('rejects a stale form if another writer commits just before the transaction starts', async () => {
+    const { save, settings } = await request(async () => [{ id: 'listed', efforts: ['low'] }]);
+    settings.store.transaction = (fn) => {
+      // Another connection held the write lock until BEGIN IMMEDIATE acquired it.
+      settings.setModel('codex', 'newer');
+      settings.write('slots', 7);
+      return fn();
+    };
+    const result = await save({ model: 'listed', effort: 'low', slots: 4 });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, 'router_settings_changed');
+    assert.deepEqual(settings.own('codex'), { model: 'newer', effort: '' });
+    assert.equal(settings.slotOverrides().slots, 7);
+  });
+
+  it('checks the full catalog even without effort, but keeps unique provider aliases', async () => {
+    const { read, save, state } = await request(async () => [{ id: 'vendor/model', efforts: [] }]);
+    assert.equal((await save({ runtime: null })).status, 400);
+    for (const effort of ['', 'low']) {
+      assert.equal((await save({ runtime: 'pi', model: 'missing', effort })).status, 400);
+      assert.deepEqual(await read(), state);
+    }
+    assert.equal((await save({ runtime: 'pi', model: 'model' })).status, 200);
+  });
+
+  it('allows global changes and reset while following a non-worker Router', async () => {
+    for (const runtime of ['opencode', 'copilot', 'droid', 'deerflow']) {
+      const { read, save, settings } = await request(assert.fail, { runtime });
+      assert.equal((await save({ model: 'custom' })).status, 400);
+      assert.equal((await save({ effort: 'high' })).status, 400);
+      assert.equal((await save({ runtime })).status, 400);
+      const result = await save({ slots: 5, reservedSlots: 1, fallback: 'codex', taskChoice: 'on' });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.slots, 5);
+      assert.equal(result.body.fallback, 'codex');
+      settings.setRuntime('codex');
+      settings.setModel('codex', 'custom');
+      const { revision: expected } = await read();
+      const restored = await save({ expected, reset: true });
+      assert.equal(restored.status, 200);
+      assert.equal(restored.body.runtime, '');
+      assert.equal(restored.body.overrides.codex.model, '');
+    }
+  });
+
+  it('checks inherited effort against the effective Router default without pinning it', async () => {
+    const catalog = [
+      { id: 'other', efforts: ['high'] },
+      { id: 'limited', efforts: ['low'], isDefault: true },
+    ];
+    for (const router of [
+      { runtime: 'pi', model: 'pi', resolvedModel: 'limited' },
+      { runtime: 'codex', model: '', resolvedModel: 'limited' },
+      { runtime: 'codex', model: '' },
+    ]) {
+      const { save, read, state, settings } = await request(async () => catalog, router);
+      assert.equal((await save({ effort: 'high' })).status, 400);
+      assert.deepEqual(await read(), state);
+      assert.equal((await save({ effort: 'low' })).status, 200);
+      assert.deepEqual(settings.own(router.runtime), { model: '', effort: 'low' });
+    }
+    const { save } = await request(async () => catalog, { runtime: 'codex', model: '', resolvedModel: 'other' });
+    assert.equal((await save({ effort: 'high' })).status, 200);
+  });
+
+  it('accepts an off-catalog Router model only while inherited, including after a runtime switch', async () => {
+    const router = { runtime: 'codex', model: 'private-router', effort: 'high' };
+    const { save, read, settings } = await request(async () => [{ id: 'listed', efforts: ['low'] }], router);
+    const change = async (patch) => save({ ...patch, expected: (await read()).revision });
+    assert.equal((await change({ effort: 'medium' })).status, 200);
+    assert.equal(settings.modelFor('codex').model, router.model);
+    assert.equal((await change({ model: router.model, effort: 'medium' })).status, 400);
+    assert.equal((await change({ model: 'listed', effort: 'low' })).status, 200);
+    assert.equal((await change({ model: '', effort: 'low' })).status, 200);
+    assert.equal((await change({ runtime: 'pi' })).status, 200);
+    assert.equal((await change({ runtime: '', effort: 'low' })).status, 200);
+    assert.deepEqual(settings.own('codex'), { model: '', effort: 'low' });
+    assert.equal((await change({ effort: 'bogus' })).status, 400);
+  });
+
+  it('allows unrelated slot changes after the inherited Router effort changes', async () => {
+    const router = { runtime: 'codex', model: 'base', effort: 'low' };
+    const { read, save } = await request(async () => [{ id: 'limited', efforts: ['low'] }], router);
+    assert.equal((await save({ model: 'limited' })).status, 200);
+    router.effort = 'high';
+    const state = await read();
+    const result = await save({ expected: state.revision, model: 'limited', slots: 4 });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.overrides, state.overrides);
+    assert.equal(result.body.slots, 4);
+  });
+
+  it('keeps the runtime effort list when the catalog gives no model-specific restrictions', async () => {
+    for (const catalog of [null, [{ id: 'custom', efforts: [] }]]) {
+      const { save } = await request(async () => catalog);
+      assert.equal((await save({ model: 'custom', effort: 'high' })).status, 200);
+    }
+  });
+});
 
 describe('classifyWorkerFailure', () => {
   it('tells a used-up quota from a passing failure and from one another runtime would share', () => {

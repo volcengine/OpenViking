@@ -441,13 +441,17 @@ describe('the models a task\'s worker may be asked onto', () => {
     });
     process.env.CODEX_HOME = home;
     fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [
-      { slug: 'gpt-6-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }] },
+      { slug: 'gpt-6-astra', visibility: 'list', is_default: true, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }] },
       { slug: 'gpt-5.6-sol', visibility: 'hide', supported_reasoning_levels: [{ effort: 'medium' }] },
     ] }));
     assert.deepEqual(await workerModels('codex'), [
-      { id: 'gpt-6-astra', efforts: ['low', 'ultra'] },
+      { id: 'gpt-6-astra', efforts: ['low', 'ultra'], isDefault: true },
       { id: 'gpt-5.6-sol', efforts: ['medium'] },
     ]);
+    // Changing CODEX_HOME must not reuse the previous catalog within its TTL.
+    process.env.CODEX_HOME = path.join(home, 'empty');
+    fs.mkdirSync(process.env.CODEX_HOME);
+    assert.equal(await workerModels('codex'), null);
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);

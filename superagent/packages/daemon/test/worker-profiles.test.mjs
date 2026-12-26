@@ -6,23 +6,39 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
+import { installedWorkerSkills, loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
 
 const base = (over = {}) => ({ id: 'dev', description: 'Implement features', runtime: 'claude', ...over });
 
-// os.homedir() reads $HOME on Linux, so a test can point it at a temp dir.
+// Isolate both skill roots on Windows and POSIX.
 function home(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-worker-profiles-'));
-  const previous = process.env.HOME;
-  process.env.HOME = dir;
+  const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const previous = process.env[key];
+  process.env[key] = dir;
   t.after(() => {
-    if (previous === undefined) delete process.env.HOME; else process.env.HOME = previous;
+    if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
     fs.rmSync(dir, { recursive: true, force: true });
   });
   return dir;
 }
 
 describe('worker profiles', () => {
+  it('discovers only selectable skills and prefers .agents without leaking instructions', (t) => {
+    const root = home(t);
+    for (const source of ['.agents', '.codex']) {
+      const directory = path.join(root, source, 'skills', 'review');
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, 'SKILL.md'), '---\r\ndescription: "From ' + source + '"\r\n---\r\nprivate body');
+    }
+    assert.deepEqual(installedWorkerSkills(), [{ name: 'review', description: 'From .agents', source: '.agents' }]);
+  });
+
+  it('supports inherited runtime and rejects invalid enabled flags', () => {
+    assert.doesNotThrow(() => validateWorkerProfiles([base({ runtime: 'inherit', enabled: false })]));
+    assert.throws(() => validateWorkerProfiles([base({ enabled: 'no' })]), /enabled/);
+  });
+
   it('validates the shape of the list: at most 16 profiles, 32 KiB in all', () => {
     assert.deepEqual(validateWorkerProfiles([]), []);
     assert.throws(() => validateWorkerProfiles(Array.from({ length: 17 }, (_, i) => base({ id: `p${i}` }))), /at most 16 profiles/);

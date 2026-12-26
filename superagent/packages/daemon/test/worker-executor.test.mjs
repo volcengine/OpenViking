@@ -160,6 +160,7 @@ describe('WorkerExecutor', () => {
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '原因是 A' }], usage: { input: 200, output: 20, cacheRead: 150 } } },
       { type: 'agent_settled' },
     ]);
+    config.workerToolSignal = path.join(dir, 'worker-tools.revision');
     const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: 'ark/deepseek', effort: 'medium' }) });
     const result = await executor.start({ task: task(), prompt: '[task t1] 查一下', authority: 'worker-token' }).done;
     assert.deepEqual(result, { text: '原因是 A', usage: { inputTokens: 300, cachedInputTokens: 200, outputTokens: 25 }, error: null, transient: false });
@@ -174,6 +175,7 @@ describe('WorkerExecutor', () => {
     assert.ok(call.argv.includes(PI_MCP_EXTENSION));
     assert.match(fs.readFileSync(arg('--append-system-prompt'), 'utf8'), /^## Worker\n\nYou are a worker for Vika\./);
     assert.equal(call.cwd, task().workdir);
+    assert.ok(!JSON.parse(call.mcp).args.includes('--tool-signal'));
     assert.deepEqual(JSON.parse(call.mcp).args.slice(-2), ['--authority', 'worker-token']);
     assert.equal(call.shellLimit, null, 'a worker shell is not capped like the router\'s');
     // but a command that never ends cannot hold the task, and the policy says so.

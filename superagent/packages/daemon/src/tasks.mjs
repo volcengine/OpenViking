@@ -385,6 +385,8 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    // Use task_create's catalog when a profile changes between turns.
+    modelsFor = null,
     // The mid-task progress gate (extensions/task-progress.mjs), when the
     // instance shares interim results (agents[].taskProgress).
     progress = null,
@@ -395,7 +397,7 @@ export class TaskManager {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, progress, reportNote });
+    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, modelsFor, progress, reportNote });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -1569,12 +1571,22 @@ export class TaskManager {
   // still names the runtime the task was asked onto: a profile moved to
   // another runtime leaves existing tasks on theirs. On quota fallback,
   // settingsFor keeps the model local and can carry over a supported effort.
-  refreshProfile(task) {
-    if (!task.worker_profile) return task;
+  profileForTurn(task) {
+    if (!task.worker_profile) return null;
     const profile = this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+    if (!profile) return null;
+    // Match task_create: inherited profiles follow new work, including quota fallback.
+    const runtime = profile.runtime === 'inherit' ? this.runtimes?.forNewWork?.() : profile.runtime;
+    return runtime === (task.asked_runtime ?? task.runtime) ? profile : null;
+  }
+
+  refreshProfile(task, catalog) {
+    const profile = this.profileForTurn(task);
     if (!profile) return task;
     const runtime = task.asked_runtime ?? task.runtime;
-    if (profile.runtime !== runtime) return task;
+    const entry = listedModel(catalog ?? [], profile.model);
+    // Keep the last selection if the edited ID is missing or ambiguous.
+    if (profile.model && catalog?.length && !entry) return task;
     // A model or effort this runtime already refused for the task stays
     // refused: asking it again every turn would only fail it again. An edit
     // that names another value is tried once more.
@@ -1585,9 +1597,9 @@ export class TaskManager {
       && (entry.runtime === runtime || entry.runtime === task.runtime));
     // task_create resolved the profile against the live catalog. Preserve
     // its spelling (including Pi's provider) for both accepted and refused IDs.
-    const matches = (id) => id && listedModel([{ id }], profile.model);
+    const matches = (id) => id && listedModel([{ id }], entry?.id ?? profile.model);
     const modelRefused = refused.some((entry) => entry.what === 'model' && entry.runtime === runtime && matches(entry.value));
-    const resolved = matches(task.asked_model) ? task.asked_model : profile.model;
+    const resolved = entry?.id ?? (matches(task.asked_model) ? task.asked_model : profile.model);
     const model = modelRefused ? null : resolved;
     const effort = effortRefused ? null : profile.effort;
     const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
@@ -1605,7 +1617,25 @@ export class TaskManager {
 
   async runTurn(task, { reserved = false } = {}) {
     task = this.leaveUnavailable(task);
-    task = this.refreshProfile(task);
+    const profile = this.profileForTurn(task);
+    let catalog;
+    if (this.modelsFor && profile?.model && profile.model !== task.asked_model) {
+      // Reserve capacity before yielding, without claiming inputs or starting a worker.
+      this.running.set(task.id, { reserved, startedAt: this.now(), handle: null });
+      try {
+        catalog = await this.modelsFor(task.asked_runtime ?? task.runtime);
+      } catch {
+        // Like task_create, allow custom IDs when discovery is unavailable.
+        catalog = null;
+      } finally {
+        this.running.delete(task.id);
+      }
+      if (this.stopped) return;
+      task = this.get(task.id);
+      if (!task || task.status === 'stopped') return this.pump();
+    }
+    // Re-read the profile after discovery in case it changed while we waited.
+    task = this.refreshProfile(task, catalog);
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);

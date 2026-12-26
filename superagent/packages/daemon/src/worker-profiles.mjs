@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from './runtime-catalog.mjs';
+import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, RUNTIME_IDS, staticModelRuntime } from './runtime-catalog.mjs';
 
 // The entry of a runtime's model list that `name` names: its id, in any
 // case, or for a provider/model id (Pi) the model part when only one
@@ -43,7 +44,10 @@ export function workerModelProblem(model, runtime) {
   return null;
 }
 
-const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills'];
+const workerDefinitions = RUNTIME_IDS.map(getRuntimeDefinition).filter((def) => def.capabilities.worker);
+const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills', 'enabled'];
+export const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
+
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const singleLine = (value, max) => typeof value === 'string' && value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const localPath = (value) => singleLine(value, 1024) && (value.startsWith('~/') || path.isAbsolute(value) || path.posix.isAbsolute(value));
@@ -63,12 +67,15 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
     if (typeof id !== 'string' || !NAME.test(id) || ids.has(id)) throw new Error(`${at}.id is invalid or repeated`);
     ids.add(id);
     if (!singleLine(description, 240)) throw new Error(`${at}.description must be one line of up to 240 characters`);
+    if (profile.enabled !== undefined && typeof profile.enabled !== 'boolean') throw new Error(at + '.enabled must be boolean');
+    const inherited = runtime === 'inherit';
     const def = typeof runtime === 'string' && getRuntimeDefinition(runtime);
-    if (!def?.capabilities?.worker || def.id !== runtime) throw new Error(`${at}.runtime must name a worker runtime`);
-    if (model !== undefined && (typeof model !== 'string' || workerModelProblem(model, runtime))) {
+    if (!inherited && (!def?.capabilities?.worker || def.id !== runtime)) throw new Error(`${at}.runtime must name a worker runtime`);
+    const candidates = inherited ? workerDefinitions : [def];
+    if (model !== undefined && (typeof model !== 'string' || candidates.every((item) => workerModelProblem(model, item.id)))) {
       throw new Error(`${at}.model is invalid for ${runtime}`);
     }
-    if (effort !== undefined && !def.efforts.includes(effort)) throw new Error(`${at}.effort is invalid for ${runtime}`);
+    if (effort !== undefined && !candidates.some((item) => item.efforts.includes(effort))) throw new Error(`${at}.effort is invalid for ${runtime}`);
     if (instructions !== undefined && (typeof instructions !== 'string' || !instructions.trim() || instructions.includes('\0') || instructions.length > 4096)) {
       throw new Error(`${at}.instructions must be nonempty text up to 4096 characters`);
     }
@@ -148,8 +155,41 @@ export function loadUsableWorkerProfiles(raw) {
     try {
       profiles.push(readProfileFiles(profile));
     } catch (error) {
-      unavailable.push({ id: profile.id, reason: error.message });
+      const entry = { id: profile.id, reason: error.message };
+      if (profile.enabled === false) entry.enabled = false;
+      unavailable.push(entry);
     }
   }
   return { profiles, unavailable };
+}
+
+// Match readProfileFiles' search order. Return only front matter summaries,
+// never the body or an arbitrary path supplied by a browser.
+export function installedWorkerSkills(home = os.homedir()) {
+  const entries = new Map();
+  for (const source of ['.agents', '.codex']) {
+    const root = path.join(home, source, 'skills');
+    let names;
+    try { names = fs.readdirSync(root); } catch { continue; }
+    for (const name of names) {
+      if (!NAME.test(name) || entries.has(name)) continue;
+      const file = path.join(root, name, 'SKILL.md');
+      let fd;
+      try {
+        if (!fs.statSync(file).isFile()) continue;
+        fd = fs.openSync(file, 'r');
+        const buffer = Buffer.alloc(8192);
+        const text = buffer.toString('utf8', 0, fs.readSync(fd, buffer));
+        const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? '';
+        const match = /^description:[ \t]*(.*)((?:\r?\n[ \t]+[^\r\n]*)*)/m.exec(header);
+        const first = match?.[1].trim() ?? '';
+        const description = /^[|>][-+]?$/.test(first)
+          ? match[2].trim().replace(/\s+/g, ' ') : first.replace(/^['"]|['"]$/g, '');
+        entries.set(name, { name, source, description: description.slice(0, 320) });
+      } catch { /* Missing or unreadable. */ } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+    }
+  }
+  return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -168,6 +168,30 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
 }
 
 describe('worker runtime handover', () => {
+  it('refreshes an inherited profile on the fallback only while new work still resolves there', async (t) => {
+    const { tasks, executor, settings } = setup(t);
+    settings.markUnavailable('codex', 'quota');
+    const profile = { id: 'dev', description: 'Code', runtime: 'inherit' };
+    tasks.config.workerProfiles = [profile];
+    // task_create resolves an inherited profile before recording the requested runtime.
+    const askedRuntime = settings.forNewWork();
+    assert.equal(askedRuntime, 'pi');
+    const task = tasks.create({ rows: [row()], title: 'Code', askedRuntime, workerProfile: profile.id });
+    async function nextRound(model, effort) {
+      tasks.report(task.id, { state: 'done', draft: 'done' });
+      executor.turns.at(-1).finish({ text: '', nativeSession: 'pi-session' });
+      await settle();
+      tasks.config.workerProfiles = [{ ...profile, model, effort }];
+      tasks.route(task.id, [row()], 'owner');
+      const next = executor.turns.at(-1).task;
+      return [next.runtime, next.model, next.effort, next.asked_model_runtime];
+    }
+    assert.deepEqual(await nextRound('vendor/updated', 'high'), ['pi', 'vendor/updated', 'high', 'pi']);
+    settings.clearUnavailable('codex');
+    assert.equal(settings.forNewWork(), 'codex');
+    assert.deepEqual(await nextRound('codex-only', 'low'), ['pi', 'vendor/updated', 'high', 'pi']);
+  });
+
   it('starts a task on the workers\' runtime, model and effort, and keeps them while it works', async (t) => {
     const { tasks, executor, settings, create } = setup(t);
     settings.setRuntime('pi');
