@@ -74,6 +74,45 @@ def make_adapter(vlm, default_model: str) -> VLMProviderAdapter:
     )
 
 
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (("search", "search"), "search"),
+        (("sea", "rch"), "search"),
+        (("echo", "echo"), "echoecho"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_streamed_tool_names_preserve_argument_deltas(names, expected):
+    chunks: list[SimpleNamespace] = []
+    for name, arguments in zip(names, ['{"query":"', 'viking"}'], strict=True):
+        chunk = stream_chunk("")
+        chunk.choices[0].delta.tool_calls = [
+            SimpleNamespace(
+                index=0,
+                id="" if chunks else "call_1",
+                function=SimpleNamespace(name=name, arguments=arguments),
+            )
+        ]
+        chunks.append(chunk)
+    chunks.append(stream_chunk(finish_reason="tool_calls"))
+    vlm = OpenAIVLM({"provider": "openai", "model": "test", "api_key": "test-key"})
+    attach_client(vlm, FakeCompletions(chunks=chunks))
+    tools = [
+        {"type": "function", "function": {"name": name}} for name in ("search", "echo", "echoecho")
+    ]
+    events = [
+        event
+        async for event in make_adapter(vlm, "test").chat_stream(
+            messages=[{"role": "user", "content": "look up viking"}], tools=tools
+        )
+    ]
+    response = events[-1].response
+    assert response is not None
+    (call,) = response.tool_calls
+    assert (call.id, call.name, call.arguments) == ("call_1", expected, {"query": "viking"})
+
+
 @pytest.mark.asyncio
 async def test_vlm_adapter_streams_openai_content_deltas():
     usage = SimpleNamespace(

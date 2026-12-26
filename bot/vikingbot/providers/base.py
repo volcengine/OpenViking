@@ -2,6 +2,7 @@
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Literal
 
@@ -55,6 +56,8 @@ def merge_stream_tool_call_delta(
     raw_tool_calls: dict[int, dict[str, Any]],
     delta_tool_call: Any,
     fallback_index: int | None = None,
+    *,
+    tool_names: Collection[str] = (),
 ) -> None:
     index = getattr(delta_tool_call, "index", None)
     if index is None:
@@ -71,7 +74,15 @@ def merge_stream_tool_call_delta(
         return
     name = getattr(function, "name", None)
     if name:
-        entry["name"] += name
+        combined = entry["name"] + name
+        # Providers can repeat a complete name on argument deltas. Keep equal
+        # fragments when they can still form a longer advertised tool name.
+        if (
+            name != entry["name"]
+            or name not in tool_names
+            or any(tool.startswith(combined) for tool in tool_names)
+        ):
+            entry["name"] = combined
     arguments = getattr(function, "arguments", None)
     if arguments:
         entry["arguments"] += arguments
