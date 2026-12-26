@@ -140,7 +140,7 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 	setAny(payload, "detail", opts.Detail)
 	setAny(payload, "dedup_turns", opts.DedupTurns)
 	if opts.ExcludeURIs != nil {
-		payload["exclude_uris"] = opts.ExcludeURIs
+		payload["exclude_uris"] = normalizeTarget(opts.ExcludeURIs)
 	}
 	setString(payload, "peer_scope", opts.PeerScope)
 	setAny(payload, "other_peer_penalty", opts.OtherPeerPenalty)
