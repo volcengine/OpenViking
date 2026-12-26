@@ -105,6 +105,9 @@ class CollectionAdapter(ABC):
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
     supports_item_search: bool = False
+    # One query can search several accounts, each named inside an OR. Set this only for a
+    # backend that has run such a filter: partitions and approximate indexes need one each.
+    supports_cross_account_query: bool = False
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False

@@ -35,6 +35,11 @@ class ReaderDirectories:
     branches: tuple[tuple[RequestContext, list[str], list[str]], ...]
     planned_query: TypedQuery | None = None
 
+    @property
+    def accounts(self) -> dict[str, RequestContext]:
+        """One reader for each account in this query."""
+        return {ctx.account_id: ctx for ctx, _, _ in self.branches}
+
 
 def resolve_retrieval_targets(
     target_uri: Union[str, List[str]],

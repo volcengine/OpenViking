@@ -14,9 +14,11 @@ from openviking.core.retrieval_targets import (
     resolve_retrieval_targets,
 )
 from openviking.models.embedder.base import embedder_supports_multimodal
+from openviking.server.identity import Role
 from openviking.service.view.model import ROOT, contains, path_key
 from openviking.service.view.operations import check_options, summary, summary_text
 from openviking.service.view.traversal import WINDOW_SIZE, window
+from openviking.storage.viking_fs._base import is_filter_only_query
 from openviking.utils.image_search import is_viking_uri
 from openviking.utils.search_filters import merge_context_type_filter
 from openviking_cli.exceptions import (
@@ -167,6 +169,14 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         key = source_ctx.account_id, bool(opts["image_url"] and not target)
         accounts.setdefault(key, []).append(branch)
 
+    # Accounts can share a query only if vector scores rank all their rows alike.
+    mergeable = (
+        len({account for account, _ in accounts}) > 1
+        and opts["search_type"] == "semantic"
+        and not opts["search_as_item"]
+        and not opts["events_time_decay_protection"]
+        and not is_filter_only_query(opts["query"], opts["image_url"])
+    )
     rerank = None
     limit = opts["limit"]
     if "session" in opts and not opts["image_url"] and not opts["search_as_item"]:
@@ -183,8 +193,15 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         best = [{} for _ in queries]
         details = [None for _ in queries]
         searched = []
-        calls, results = [], []
-        for branches in accounts.values():
+        groups = {}
+        for key, branches in accounts.items():
+            shared = None
+            if mergeable and all(reader.role != Role.GLOBAL for reader, *_ in branches):
+                shared = await fs._get_vector_store().shared_query_key(key[0])
+            groups.setdefault((shared, None if shared else key[0], key[1]), []).append(key)
+        calls, results, answers = [], [], {}
+        for keys in groups.values():
+            branches = [branch for key in keys for branch in accounts[key]]
             source_ctx, target, _, _, inside = branches[0]
             directories = tuple(
                 # Without an explicit target the reader's own defaults still apply.
@@ -198,11 +215,14 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                     dict(opts, ctx=source_ctx, target_uri=target, reader_directories=combined)
                 )
         for start in range(0, len(calls), WINDOW_SIZE):
-            # Accounts search side by side. The first account that fails decides the error.
+            # Queries run side by side. The first account that fails decides the error.
             results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))
-        for branches in accounts.values():
-            answers, results = results[: len(queries)], results[len(queries) :]
-            traced = any(result.query_results for result in answers)
+        for place, keys in enumerate(groups.values()):
+            found = results[place * len(queries) : (place + 1) * len(queries)]
+            answers.update(dict.fromkeys(keys, found))
+        # Accounts can use equal URIs, so each one's hits go through its own mounts.
+        for key, branches in accounts.items():
+            traced = any(result.query_results for result in answers[key])
             projections = {}
             for _, _, resolved, sources, _ in branches:
                 matched = {}
@@ -222,27 +242,29 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                             else matched.get(source, ())
                         )
                         searched.extend(m.project(d) for d in dirs for m in mounts)
-            for index, result in enumerate(answers):
+            for index, result in enumerate(answers[key]):
                 for detail in result.query_results or ():
                     details[index] = details[index] or detail
                 for category in ("memories", "resources", "skills"):
                     for hit in getattr(result, category):
+                        if hit.account_id not in (None, key[0]):
+                            continue
                         source = path_key(hit.uri)
                         while source.startswith(ROOT) and source != ROOT:
                             for mount in projections.get(source, ()):
                                 if mount.in_place and table.hides(mount, hit.uri):
                                     continue
                                 visible = mount.project(hit.uri)
-                                key = path_key(visible)
-                                known = best[index].get(key)
+                                known = best[index].get(path_key(visible))
                                 if known is None or known[1].score < hit.score:
-                                    best[index][key] = (
+                                    best[index][path_key(visible)] = (
                                         category,
                                         replace(
                                             hit,
                                             uri=visible,
                                             abstract=summary_text(hit.abstract, mount, table),
                                             overview=summary_text(hit.overview, mount, table),
+                                            account_id=None,
                                         ),
                                     )
                             source = source.rpartition("/")[0]

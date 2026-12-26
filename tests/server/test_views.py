@@ -360,6 +360,44 @@ async def test_accounts_searched_together_match_one_by_one(users, service, monke
     assert queries == ["ViewToken"]
 
 
+async def test_accounts_in_one_query_stay_apart(users, service, monkeypatch):
+    """All accounts use the same path, and one that has it too is not mounted."""
+    api, create = users
+    names, source = [f"team{i}" for i in range(10)], "viking://resources/pub"
+    for name in [*names, "stranger"]:
+        api.keys[name] = await api.manager.create_account(name, "owner")
+        await write(api, source + FILE, "ViewToken " + name, name)
+    await create([{"From": source, "Account": n, "To": f"{SHARED}/{n}"} for n in names], names)
+    store = service.viking_fs._get_vector_store()
+    native, running, peak, kept = store.search_in_tenant, [], [], ["account_id"]
+
+    async def search(ctx, **kwargs):
+        running.append(1)
+        peak.append(len(running))
+        rows = await native(ctx, **kwargs)
+        running.pop()
+        # The summary tells which account a row came from.
+        rows = [{**row, "abstract": row.get("account_id", ctx.account_id)} for row in rows]
+        return [{k: v for k, v in row.items() if k in kept or k != "account_id"} for row in rows]
+
+    monkeypatch.setattr(store, "search_in_tenant", search)
+    body = {"query": "ViewToken", "level": [2], "score_threshold": -1}
+
+    async def find(**kwargs):
+        peak.clear()
+        found = await api("POST", "/search/find", json={**body, "limit": 20}, **kwargs)
+        return found if kwargs else {hit["uri"]: hit["abstract"] for hit in found["resources"]}
+
+    expected = {f"{SHARED}/{name}{FILE}": name for name in names}
+    assert await find() == expected and len(peak) == 1
+    # A hit that does not name its account is never shown.
+    kept.clear()
+    assert (await find(status=500))["code"] == "INTERNAL"
+    # A store that cannot combine accounts is asked once for each, eight at a time.
+    monkeypatch.setattr(store._shared_adapter, "supports_cross_account_query", False)
+    assert await find() == expected and len(peak) == 10 and max(peak) == 8
+
+
 async def test_session_search_matches_the_same_files_without_a_view(mixed, service, monkeypatch):
     api, create = mixed
     copy, work = "viking://user/assistant/resources/copy", SHARED + "/work"

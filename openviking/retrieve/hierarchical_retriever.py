@@ -23,6 +23,7 @@ from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManager
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import parse_duration_ms
+from openviking_cli.exceptions import InternalError
 from openviking_cli.retrieve.types import (
     ContextType,
     MatchedContext,
@@ -173,6 +174,11 @@ class HierarchicalRetriever:
             context_type = ContextType.RESOURCE.value
 
         search_limit = limit * self.RERANK_CANDIDATE_MULTIPLIER if use_rerank else limit
+        accounts = reader_directories.accounts if reader_directories else {ctx.account_id: ctx}
+        merged = len(accounts) > 1
+        if merged:
+            # An address has one record per level. Fetch enough for `limit` different addresses.
+            search_limit *= len(set(level or ContextLevel))
         with telemetry.measure("search.vector_retrieval"):
             if search_type == "keywords":
                 vector_results = await vector_proxy.search_by_keywords_in_tenant(
@@ -198,18 +204,23 @@ class HierarchicalRetriever:
         telemetry.count("vector.searches", 1)
         telemetry.count("vector.scored", len(vector_results))
         telemetry.count("vector.scanned", len(vector_results))
+        if merged and any(row.get("account_id") not in accounts for row in vector_results):
+            # Without its account, a hit could be shown under another account's mount.
+            raise InternalError("The vector store returned a hit of an account not searched")
 
         # Recall scores already include event decay from the vector engine.
-        # Keep the highest-scored hit for each URI before model reranking.
-        collected_by_uri: Dict[str, Dict[str, Any]] = {}
+        # Keep the highest-scored hit for each URI before model reranking. Rows name their
+        # account only when several share the query, since accounts can use equal URIs.
+        collected_by_uri: Dict[tuple[Optional[str], str], Dict[str, Any]] = {}
         for result in vector_results:
             uri = result.get("uri", "")
             if not uri:
                 continue
             score = self._finite_score(result.get("_score", 0.0))
-            previous = collected_by_uri.get(uri)
+            key = result.get("account_id"), uri
+            previous = collected_by_uri.get(key)
             if previous is None or score > previous["_score"]:
-                collected_by_uri[uri] = {**result, "_score": score}
+                collected_by_uri[key] = {**result, "_score": score}
 
         candidates = sorted(
             collected_by_uri.values(), key=lambda candidate: candidate["_score"], reverse=True
@@ -238,14 +249,17 @@ class HierarchicalRetriever:
         final = matched[:limit]
 
         elapsed_ms = (time.monotonic() - t0) * 1000
-        get_stats_collector().record_query(
-            account_id=ctx.account_id,
-            context_type=context_type or "unknown",
-            result_count=len(final),
-            scores=[m.score for m in final],
-            latency_ms=elapsed_ms,
-            rerank_used=rerank_used,
-        )
+        # Each account's statistics count one query and only its own hits.
+        for account_id in accounts:
+            scores = [m.score for m in final if not merged or m.account_id == account_id]
+            get_stats_collector().record_query(
+                account_id=account_id,
+                context_type=context_type or "unknown",
+                result_count=len(scores),
+                scores=scores,
+                latency_ms=elapsed_ms,
+                rerank_used=rerank_used,
+            )
 
         return QueryResult(
             query=query,
@@ -328,6 +342,7 @@ class HierarchicalRetriever:
                     origin_score=c.get("_origin_score"),
                     time_score=c.get("_time_score"),
                     size=file_size_from_metadata(c.get("description")),
+                    account_id=c.get("account_id"),
                 )
             )
 
