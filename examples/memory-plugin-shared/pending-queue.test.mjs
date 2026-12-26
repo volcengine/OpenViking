@@ -32,6 +32,30 @@ test("replayPending sends queued entries and removes them after success", async 
   });
 });
 
+test("offline session starts preserve the whole turn and its previous HTTP retry count", async () => {
+  await withPendingDir(async () => {
+    const now = Date.now();
+    const question = { role: "user", content: "When?" };
+    const answer = { role: "assistant", content: "At noon." };
+    await enqueue("addMessage", "offline", question, { createdAt: now });
+    await enqueue("addMessage", "offline", answer, { createdAt: now + 1 });
+
+    await replayPending(async () => ({ ok: false, status: 503 }), () => {});
+    for (let i = 0; i < 3; i++) {
+      await replayPending(async () => ({ ok: false, status: 0 }), () => {});
+    }
+    assert.deepEqual((await listPending()).map(({ entry }) => entry.retries), [1, 0]);
+
+    const delivered = [];
+    await replayPending(async (_path, init) => {
+      delivered.push(JSON.parse(init.body));
+      return { ok: true };
+    }, () => {});
+    assert.deepEqual(delivered, [question, answer]);
+    assert.deepEqual(await listPending(), []);
+  });
+});
+
 test("enqueue deduplicates identical payloads", async () => {
   await withPendingDir(async () => {
     const payload = { role: "user", parts: [{ type: "text", text: "same" }] };

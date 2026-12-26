@@ -19,7 +19,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | 会话进行中 | 首次写入后注册一次服务端自动提交策略（需服务端 ≥ 0.4.14） | 待提交 100,000 tokens（Hermes 为 20,000）或空闲 1,800 秒（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`） |
 | 压缩前 | 捕获并提交；压缩或恢复后注入 `session_history` 提示 | 开启（`autoCommitOnCompact`） |
 | 会话结束 | 捕获并提交 | 开启（宿主支持会话结束事件时） |
-| 写入失败 | 将可重试失败（`408`/`429`/`5xx`/网络异常）写入本地离线队列（编码宿主默认 `~/.openviking/pending`；OpenClaw、Hermes、magpie 使用独立目录），下次会话启动重放（至少一次投递） | 保留 7 天（每次启动最多 50 条，Kimi Code 为 2 条；单条最多重试 3 次） |
+| 写入失败 | 将可重试失败（`408`/`429`/`5xx`/网络异常）写入本地离线队列（编码宿主默认 `~/.openviking/pending`；OpenClaw、Hermes、magpie 使用独立目录），下次会话启动重放（至少一次投递） | 保留 7 天，每次启动最多重放 50 条（Kimi Code 为 2 条）。每条最多重试 3 次，仅收到可重试的 HTTP 响应时计次。 |
 | 文件/Shell 访问 `viking://` | 拦截本地文件工具并引导改用 OpenViking 工具；Shell 命令附带提示放行 | 开启（工具 Hook 支持时） |
 | 工具与 skill | 服务端 MCP 工具；可用范围、随插件安装的 skill 和配置因宿主而异 | 见下文 |
 

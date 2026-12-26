@@ -4,8 +4,8 @@
  * When the OpenViking server is temporarily unreachable, write operations
  * (addMessage, commitSession) serialize their payloads to
  * `~/.openviking/pending/` as JSON files. The queue is replayed in small
- * batches, either at session-start (consuming retry budgets, with
- * maxRetries/TTL) or by a long-running drainer that passes
+ * batches, either at session-start (counting only retryable HTTP responses
+ * toward the retry limit) or by a long-running drainer that passes
  * `consumeRetries: false` so transient failures stay retryable.
  *
  * Each file contains: { type, sessionId, payload, createdAt, retries, dedupKey }
@@ -13,7 +13,7 @@
  * Config (env vars):
  *   OPENVIKING_PENDING_DIR         pending queue directory
  *                                  (default: ~/.openviking/pending)
- *   OPENVIKING_PENDING_MAX_RETRIES max retry attempts per item (default: 3)
+ *   OPENVIKING_PENDING_MAX_RETRIES max retryable HTTP responses per item (default: 3)
  *   OPENVIKING_PENDING_TTL_DAYS    max age in days before stale cleanup
  *                                  (default: 7)
  *   OPENVIKING_PENDING_REPLAY_LIMIT max items replayed per session-start
@@ -458,7 +458,9 @@ export async function replayPending(fetchJSON, log, options = {}) {
       await dequeue(claimedFilename, options);
       skipped++;
     } else {
-      if (consumeRetries) {
+      // Starting new sessions while offline must not exhaust the first queued
+      // message's retries. With no HTTP response, only the queue TTL applies.
+      if (consumeRetries && Number(res.status) > 0) {
         await incrementRetry(claimedFilename, entry, options);
       } else {
         const released = await releaseClaim(claimedFilename, options);
