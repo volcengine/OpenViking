@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from contextlib import aclosing
 from dataclasses import replace
 from fnmatch import fnmatchcase
@@ -419,13 +420,46 @@ async def listing(service, native, ctx, *, uri, **opts):
     return ListingPage(result, more)
 
 
+_GLOB_TOKEN = re.compile(r"\\(.)|\[([!^]|(?![!^]))(\][^\]]*|[^\]]+)\]|(.)", re.DOTALL)
+
+
+def _check_glob(pattern):
+    """Reject what RAGFS cannot parse, also in a part that no mount is asked about."""
+    depth = bad = 0
+    for _, _, chars, token in _GLOB_TOKEN.findall(pattern):
+        depth += (token == "{") - (token == "}")
+        ranges = re.findall(r"(.)((?:-.)+)", chars, re.DOTALL)
+        bad |= depth < 0 or token in ("[", "\\") or any(min(e[1::2]) < s for s, e in ranges)
+    if bad or depth:
+        raise InvalidArgumentError(f"invalid glob pattern: error parsing glob '{pattern}'")
+
+
 def _segment_matches(segment, pattern):
-    # RAGFS accepts alternatives within a path component (e.g. {work,shop}).
-    left, brace, rest = pattern.partition("{")
-    if brace and "}" in rest:
-        choices, _, right = rest.partition("}")
-        return any(fnmatchcase(segment, left + part + right) for part in choices.split(","))
-    return fnmatchcase(segment, pattern)
+    """Match one path component like RAGFS, whose braces can repeat and nest."""
+    # RAGFS compares bytes. Follow all reachable offsets at once, so nothing backtracks.
+    segment, pattern = (text.encode().decode("latin-1") for text in (segment, pattern))
+    here, groups, last = {0}, [], ""
+    for escaped, negated, chars, token in _GLOB_TOKEN.findall(pattern):
+        if token == "{":
+            groups.append((here, [], last))
+        elif token and token in ",}" and groups:
+            start, ends, before = groups[-1]
+            if last not in ("{", ","):  # RAGFS ignores an empty alternative.
+                ends.append(here)
+            here = start if token == "," or not ends else set().union(*ends)
+            if token == "}":
+                groups.pop()
+                token = token if ends else before
+        elif token == "*":
+            here = {end for start in here for end in range(start, len(segment) + 1)}
+        else:
+            one = f"[{negated and '!'}{chars}]" if chars else token
+            here = {i for i in here if i < len(segment)}
+            here = {i + 1 for i in here if escaped == segment[i] or fnmatchcase(segment[i], one)}
+        last = token
+    if groups:
+        raise InvalidArgumentError("Braces must close within one part of a glob path in a view")
+    return len(segment) in here
 
 
 def _patterns(pattern, prefix):
@@ -483,6 +517,8 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         return await native(uri=uri, ctx=replace(ctx, view=None), **opts)
     top = mounts[0]
     one = top if not many and path_key(start) not in table.children else None
+    if not (grep or one):
+        _check_glob(opts["pattern"])
 
     def remaining():
         return limit - len(hits) if limit and limit > 0 else None

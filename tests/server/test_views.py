@@ -267,6 +267,11 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
     files = [top + p for p in ("alpha/a.md", "vendor/own.md", f"vendor/work{FILE}", "zeta/z.md")]
     tree = [row["uri"] for row in await api("GET", "/fs/tree", params={"uri": top})]
     assert {uri for uri in tree if uri.endswith(".md") and "/." not in uri} == set(files)
+    # Braces repeat and nest, also in the part of the path that only the view names.
+    for pattern in ("{ven,x}{dor,y}/{work,none}/*.md", "{x,v{x,endor}}/w[!x]rk/{notes,late}.md"):
+        body = {"uri": top, "pattern": pattern}
+        assert (await api("POST", "/search/glob", json=body))["matches"] == [files[2]]
+    await api("POST", "/search/glob", json={"uri": top, "pattern": "{vendor/work"}, status=400)
     find = {"query": "ViewToken", "target_uri": top, "level": [2], "score_threshold": -1}
     for limit in (3, 50):
         page = {"uri": top, "node_limit": limit}
@@ -278,6 +283,35 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
             hits = (await api("POST", "/search/" + op, json=body))[key]
             uris = {hit if op == "glob" else hit["uri"] for hit in hits}
             assert uris <= set(files) and len(uris) == min(limit, 4), op
+
+
+async def test_a_glob_pattern_is_checked_like_without_a_view(users, monkeypatch):
+    api, create = users
+    top, names = "viking://resources/", ("alpha", "alpha1", "beta")
+    for name in names:
+        await write(api, f"{top}g/{name}{FILE}", "x")
+    await create([{"From": f"{top}g/{name}", "To": f"{top}v/{name}"} for name in names])
+
+    async def glob(pattern, view):
+        body = {"pattern": pattern, "uri": top + ("v" if view else "g")}
+        headers = {"X-API-Key": api.keys["assistant"], **(SELECT if view else {})}
+        reply = await api.client.post(BASE + "/search/glob", json=body, headers=headers)
+        result = reply.json()["result"] or {}
+        return reply.status_code, [uri[len(top) + 1 :] for uri in result.get("matches", ())]
+
+    refused = ("a[1", "a}1", "a{1", "[z-a]", "[b-c-a]", "[!]", "none/[un", "none/{un", "none/a}")
+    for pattern in refused:
+        assert await glob(pattern + FILE, True) == await glob(pattern + FILE, False) == (400, [])
+    for pattern in (
+        "alpha{1,{}}",
+        "alpha{{},1}",
+        "alpha{,1}",
+        "alpha{}",
+        "[]a]*",
+        "[a-b]*",
+        "\\alpha",
+    ):
+        assert await glob(pattern + FILE, True) == await glob(pattern + FILE, False)
 
 
 async def test_limited_search_stops_once_the_page_is_full(mixed, service, monkeypatch):
