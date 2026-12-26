@@ -201,10 +201,13 @@ Replaces an entire Skill package in place (not a rename or partial patch; conten
 | `temp_file_id` | Body | string | Conditional | `null` | Replacement upload ID from `POST /api/v1/resources/temp_upload` |
 | `from_source` | Body | bool | Conditional | `false` | Re-fetch recorded Git repo, ref, and subdir from `.source.json` (cannot combine with `data` or `temp_file_id`) |
 | `target_uri` | Body | string | No | `null` | Skills root to try first (same private → shared fallback as Get Skill) |
+| `expected_revision` | Body | string | No | `null` | Replace only if the package still matches the supplied `revision`. A mismatch returns `409 CONFLICT` without replacing the package. |
 | `source_metadata` | Body | object | No | Auto-generated | Updated source metadata written to `.source.json` |
 | `wait` | Body | bool | No | `false` | Wait for background summarization and indexing; prefer polling `task_id` |
 | `timeout` | Body | float | No | `null` | Deprecated: accepted and ignored |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
+
+Before editing, call `get_skill(..., include_files=True, include_integrity=True)` for the same Skills root. Pass the returned `revision` to `update_skill` via `options={"expected_revision": revision}`. The audit field `current_revision` uses a different hash. The integrity limits above apply, and regenerating summaries can change the manifest. On conflict, reload and reconcile before retrying. Omit the option for unconditional replacement.
 
 **Request**
 
