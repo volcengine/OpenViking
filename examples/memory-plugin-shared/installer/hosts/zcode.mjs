@@ -60,9 +60,10 @@ export default createConfigHost({
     ctx.info(`${t("ZCode skills installed:", "ZCode skill 已安装：")} ${sel.paths.skills}`);
   },
   removeConfigs(ctx, sel) {
-    // A failed write stops the uninstall before the runtime the entries point at is removed.
+    // Throws on a config that does not parse: its entries would be left running a script that is gone.
+    hostJsonConfig.readJson(sel.paths.config);
     const cleaned = cleanZcodeConfig(ctx.readText(sel.paths.config), { isWindows: ctx.platform.isWindows });
-    if (cleaned !== null) ctx.writeText(sel.paths.config, cleaned, { mode: 0o644 });
+    if (cleaned !== null) ctx.writeText(sel.paths.config, cleaned);
     ctx.remove(sel.paths.hooks);
     ctx.remove(sel.paths.mcp);
   },

@@ -5,6 +5,9 @@ import json
 import orjson
 import pytest
 from aiohttp import web
+from conftest import mcp_tool
+
+from openviking_gateway.proxy import context_override
 
 CHAT = "/v1/chat/completions"
 
@@ -78,6 +81,33 @@ async def test_override_only_narrows_tool_access(running_gateway):
     assert not await offered("off", {"gateway_tools": False})
     await profile({"gateway_tools": False})
     assert not await offered("on", {"gateway_tools": True})
+
+
+async def test_override_can_only_turn_read_only_tools_on(running_gateway):
+    app, client, admin, key, seen, _ = running_gateway
+    app.state.test_backend["catalog"] = [
+        {**mcp_tool("find", {}), "annotations": {"readOnlyHint": True}},
+        mcp_tool("write", {}),
+    ]
+
+    async def offered(session, context=None):
+        response = await client.post(
+            CHAT, headers=headers(key, session, context), json=message("Save a note")
+        )
+        assert response.status_code == 200, response.text
+        return {tool["function"]["name"] for tool in orjson.loads(seen[-1][1]).get("tools", [])}
+
+    profile = {"name": "Default", "gateway_tools": True}
+    assert (
+        await client.put("/admin/policies/default", headers=admin, json=profile)
+    ).status_code == 200
+    assert await offered("open") == {"openviking_find", "openviking_write"}
+    assert await offered("narrowed", {"tools_read_only": True}) == {"openviking_find"}
+    profile["tools_read_only"] = True
+    assert (
+        await client.put("/admin/policies/default", headers=admin, json=profile)
+    ).status_code == 200
+    assert await offered("widened", {"tools_read_only": False}) == {"openviking_find"}
 
 
 @pytest.mark.parametrize(
@@ -206,6 +236,46 @@ async def test_large_stored_settings_keep_working(running_gateway):
         CHAT, headers=headers(key, "large-override", {"recall": False}), json=message("Hi")
     )
     assert response.status_code == 200, response.text
+
+
+def test_override_only_lowers_limits():
+    saved = {
+        "name": "Default",
+        "tool_max_rounds": 10,
+        "tool_timeout_seconds": 30,
+        "tool_result_bytes": 65536,
+        "tool_total_seconds": 540,
+        "tool_total_tokens": 131072,
+        "recall_timeout": 2,
+    }
+
+    def applied(override):
+        return context_override(saved, json.dumps(override))[0]
+
+    lifted = {
+        "tool_max_rounds": None,
+        "tool_timeout_seconds": 120,
+        "tool_result_bytes": 1048576,
+        "tool_total_seconds": None,
+        "tool_total_tokens": None,
+        "recall_timeout": 30,
+    }
+    assert {name: applied(lifted)[name] for name in lifted} == {
+        name: value for name, value in saved.items() if name != "name"
+    }
+    lowered = {
+        "tool_max_rounds": 2,
+        "tool_timeout_seconds": 5,
+        "tool_result_bytes": 4096,
+        "tool_total_seconds": 60,
+        "tool_total_tokens": 4096,
+        "recall_timeout": 0.5,
+    }
+    assert {name: applied(lowered)[name] for name in lowered} == lowered
+    # A profile without a limit leaves the header free to set one.
+    unlimited = {**saved, "tool_total_seconds": None}
+    merged, _ = context_override(unlimited, json.dumps({"tool_total_seconds": 900}))
+    assert merged["tool_total_seconds"] == 900
 
 
 async def test_conversation_keeps_the_policy_it_started_with(running_gateway):

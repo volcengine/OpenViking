@@ -4,6 +4,7 @@
 """Tests for resource management endpoints."""
 
 import asyncio
+import json
 import zipfile
 from datetime import datetime
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.resources import AddResourceRequest
 from openviking.storage.queuefs.named_queue import QueueError, QueueStatus
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
@@ -393,21 +395,26 @@ async def test_add_resource_rejects_events_only_telemetry(
 
 
 async def test_add_resource_with_to(
-    client: httpx.AsyncClient, sample_markdown_file, upload_temp_dir
+    client: httpx.AsyncClient, service, sample_markdown_file, upload_temp_dir
 ):
-    target = "viking://resources/custom/sample"
-    content = sample_markdown_file.read_text()
+    target = "viking://resources/custom/nested/sample"
     response = await client.post(
         "/api/v1/resources",
         json={"temp_file_id": sample_markdown_file.name, "to": target, "wait": True},
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"]["root_uri"] == target
-    response = await client.get(
+    assert response.status_code == 200 and response.json()["result"]["root_uri"] == target
+    read = await client.get(
         "/api/v1/content/read", params={"uri": f"{target}/{sample_markdown_file.name}"}
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"].strip() == content.strip()
+    assert read.status_code == 200
+    assert read.json()["result"].strip() == sample_markdown_file.read_text().strip()
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.resources.wait_processed()
+    ids = [
+        vector_record_id(ctx.account_id, f"viking://resources/{p}", level=0)
+        for p in ("custom", "custom/nested")
+    ]
+    assert len(await service.vikingdb_manager.get_strict(ids, ctx=ctx)) == 2
 
 
 @pytest.mark.parametrize("archive_state", ["valid", "invalid", "bad_crc", "io_error"])
@@ -479,6 +486,15 @@ async def test_add_resource_with_home_alias_resources_parent_initializes_root(
     archive_path = upload_temp_dir / "user_short_docs.zip"
     with zipfile.ZipFile(archive_path, "w") as zf:
         zf.writestr("user_short_docs/readme.md", "# hello\n")
+    (upload_temp_dir / f"{archive_path.name}.ov_upload.meta").write_text(
+        json.dumps(
+            {
+                "account": "default",
+                "user": "default",
+                "original_filename": archive_path.name,
+            }
+        )
+    )
 
     resp = await client.post(
         "/api/v1/resources",
@@ -585,7 +601,9 @@ async def test_add_resource_non_wait_same_name_preserves_both_files(
         assert response.json()["result"].strip() == content
 
 
-async def test_wait_processed_separates_account_work_from_runtime(client, monkeypatch):
+async def test_wait_processed_separates_account_work_from_runtime(client, app, monkeypatch):
+    from openviking.server.auth import get_request_context
+
     path = "/api/v1/system/wait"
     queue_status = {
         "Semantic": QueueStatus(
@@ -596,23 +614,29 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     }
     manager = SimpleNamespace(
         check_status=AsyncMock(return_value=queue_status),
-        wait_complete=AsyncMock(return_value={}),
+        wait_complete=AsyncMock(return_value=queue_status),
     )
     has_work = AsyncMock(side_effect=[True, False, RuntimeError("private storage error")])
-    monkeypatch.setattr("openviking.service.resource_service.get_queue_manager", lambda: manager)
+    monkeypatch.setattr("openviking.service.resource.service.get_queue_manager", lambda: manager)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: SimpleNamespace(has_work=has_work),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.asyncio", SimpleNamespace(sleep=AsyncMock())
+        "openviking.service.resource.service.asyncio", SimpleNamespace(sleep=AsyncMock())
     )
 
     runtime = await client.post(path, json={})
-    assert runtime.status_code == 200
-    assert runtime.json()["result"] == {}
+    assert runtime.status_code == 200, runtime.text
+    assert runtime.json()["result"]["Semantic"]["errors"] == [{"message": "private queue error"}]
+    manager.wait_complete.assert_awaited_once()
 
-    account = await client.post(path, json={"scope": "account"})
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_request_context,
+        lambda: RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER),
+    )
+    account = await client.post(path, json={})
     assert account.status_code == 200, account.text
     assert account.json()["result"]["Semantic"] == {
         "processed": 4,
@@ -623,7 +647,7 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     has_work.assert_awaited_with(account_id="default", exclude_inline=True)
     manager.check_status.assert_awaited_once_with(account_id="default")
 
-    failed = await client.post(path, json={"scope": "account"})
+    failed = await client.post(path, json={})
     assert failed.status_code == 503, failed.text
     assert "private storage error" not in failed.text
 
@@ -842,7 +866,7 @@ async def test_shared_temp_upload_failed_consume_is_retryable(
     read_bytes = service.viking_fs.read_file_bytes
 
     async def fail_shared_read(uri, **kwargs):
-        if uri.startswith("viking://upload/"):
+        if uri.startswith("viking://buckets/temp/"):
             raise OSError("shared content temporarily unavailable")
         return await read_bytes(uri, **kwargs)
 

@@ -17,6 +17,11 @@ from openviking.prompts import render_prompt
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.image_search import prepare_image_bytes_for_model
 from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
+from openviking.utils.model_aimd import (
+    explicit_model_error_kind,
+    raise_semantic_model_errors,
+    record_summary_degradation,
+)
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
 
@@ -301,14 +306,26 @@ async def generate_image_summary(
 
         # Call VLM
         async with llm_sem or asyncio.Semaphore(1):
+            try:
+                model_image = await asyncio.to_thread(
+                    prepare_image_bytes_for_model,
+                    image_bytes,
+                    config=getattr(config, "image", None),
+                )
+            except ValueError as e:
+                record_summary_degradation(
+                    e,
+                    summary_type="image",
+                    account_id=ctx.account_id if ctx is not None else None,
+                )
+                logger.info(
+                    "Image model input preparation failed; using default summary error_type=%s degraded=true",
+                    type(e).__name__,
+                )
+                return {"name": file_name, "summary": "Image summary generation failed"}
             response = await vlm.get_vision_completion_async(
                 prompt=prompt,
-                images=[
-                    prepare_image_bytes_for_model(
-                        image_bytes,
-                        config=getattr(config, "image", None),
-                    )
-                ],
+                images=[model_image],
             )
 
         logger.debug("Image summary received length=%d", len(response))
@@ -324,6 +341,11 @@ async def generate_image_summary(
             return {"name": file_name, "summary": f"Unsupported image format: {str(e)}"}
         raise
     except Exception as e:
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(e) is None:
+            raise
+        record_summary_degradation(
+            e, summary_type="image", account_id=ctx.account_id if ctx is not None else None
+        )
         logger.info(
             "Image summary generation failed; using default summary error_type=%s degraded=true",
             type(e).__name__,
@@ -498,6 +520,11 @@ async def _generate_media_summary(
     except (_InvalidMediaContentError, _MediaTooLargeError):
         return result
     except Exception as error:
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None:
+            raise
+        record_summary_degradation(
+            error, summary_type=media_type, account_id=ctx.account_id if ctx is not None else None
+        )
         error_type, status, code, _ = _exception_metadata(error)
         logger.info(
             "Media understanding failed; using empty summary media_type=%s degraded=true",

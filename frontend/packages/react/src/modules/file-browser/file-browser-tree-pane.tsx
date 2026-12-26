@@ -1,32 +1,29 @@
 import { Button } from '@arco-design/web-react';
-import {
-  displayNameFromUri,
-  nameFromUri,
-} from '../../shared/directory-tree/rows.js';
+import { nameFromUri } from '../../shared/directory-tree/rows.js';
 import { tagData } from '../../shared/monitoring/data.js';
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
 import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 
 import { useMemo, type ReactNode, type Ref } from 'react';
-import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
-import { FileBrowserActionBar } from '../../components/file-browser-action-bar/index.js';
-import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/index.js';
-import { FileTree } from '../../components/file-tree/index.js';
+import { FileBrowserActionBar } from '../../components/file-browser-action-bar/file-browser-action-bar.js';
+import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/types.js';
+import { InternalFileTree } from '../../components/file-tree/file-tree.js';
 import type {
-  FileTreeEntryRow,
   FileTreeHandle,
   FileTreeLabels,
-  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import { FileBrowserToolbar } from './file-browser-toolbar.js';
-import { WikiBookIcon } from '../../icons/index.js';
-import { DashboardIndicator } from './dashboard-indicator.js';
-import { fileTypeIcon } from './fs-icon.js';
+import {
+  FILE_BROWSER_TREE_SLOTS,
+  FileBrowserTreeSlotsContext,
+  type FileBrowserTreeSlotsContextValue,
+} from './file-browser-tree-slots.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
 import type { FileBrowserDashboardLabels } from './types.js';
+import { useStableCallback } from './use-stable-callback.js';
 
 /**
  * 左栏：内置操作栏、搜索行与目录树。
@@ -44,15 +41,12 @@ export interface FileBrowserTreePaneProps {
   entries: Pick<
     FileBrowserActionBarProps,
     | 'agentConnect'
-    | 'agentConnectOpen'
-    | 'onAgentConnectOpenChange'
-    | 'onConnectAgent'
-    | 'onConnectAgentIntent'
+    | 'connectAgent'
     | 'onImportResources'
-    | 'renderImportResources'
+    | 'importDisabled'
+    | 'importResources'
     | 'labels'
   >;
-  locale: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
   onSearch: () => void;
   onAdvancedSearch: () => void;
@@ -60,7 +54,6 @@ export interface FileBrowserTreePaneProps {
   browser: FileBrowserApi;
   rootUri: string;
   treeLabels: FileTreeLabels | undefined;
-  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
   footer?: ReactNode;
   searchPlaceholder: string;
   advancedLabel: string;
@@ -73,7 +66,6 @@ function FileBrowserTreePaneContent({
   treeRef,
   treeScrollRef,
   entries,
-  locale,
   dashboardLabels,
   onSearch,
   onAdvancedSearch,
@@ -81,7 +73,6 @@ function FileBrowserTreePaneContent({
   browser,
   rootUri,
   treeLabels,
-  getTreeRowAttributes,
   searchPlaceholder,
   advancedLabel,
   refreshLabel,
@@ -94,15 +85,29 @@ function FileBrowserTreePaneContent({
       ),
     [browser.rows],
   );
+  const openDashboard = useStableCallback(browser.actions.openDashboard);
+  const slotContext = useMemo<FileBrowserTreeSlotsContextValue>(
+    () => ({
+      dashboards: browser.dashboards,
+      dashboardLabels,
+      openDashboard,
+    }),
+    [browser.dashboards, dashboardLabels, openDashboard],
+  );
+  const operations = useMemo(
+    () => ({
+      select: browser.actions.select,
+      loadMore: browser.actions.loadMore,
+      retry: browser.actions.retry,
+    }),
+    [browser.actions.select, browser.actions.loadMore, browser.actions.retry],
+  );
+  const handleToggleExpand = useStableCallback(browser.actions.toggleExpand);
   const spans = browser.treeMonitoring.map((operation) => operation.span);
   tagData(spans[0]?.binding, rows, spans);
   return (
     <>
-      <FileBrowserActionBar
-        {...entries}
-        locale={locale}
-        className="ov-file-browser__entries"
-      />
+      <FileBrowserActionBar {...entries} className="ov-file-browser__entries" />
 
       <FileBrowserToolbar
         onSearch={onSearch}
@@ -135,45 +140,20 @@ function FileBrowserTreePaneContent({
             </Button>
           </div>
         ) : null}
-        <FileTree
-          ref={treeRef}
-          search={false}
-          refresh={false}
-          locale={locale}
-          rows={rows}
-          rowTrailingPosition="viewport-end-scroll"
-          rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
-          selectedId={browser.selectedId}
-          isReady={browser.isReady}
-          labels={treeLabels}
-          getRowAttributes={getTreeRowAttributes}
-          renderDirectoryIcon={(row: FileTreeEntryRow) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
-              <WikiBookIcon width={14} height={14} />
-            ) : null;
-          }}
-          renderRowIcon={(row: FileTreeEntryRow) =>
-            fileTypeIcon(displayNameFromUri(row.uri))
-          }
-          renderRowTrailing={(row) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard ? (
-              <DashboardIndicator
-                dashboard={dashboard}
-                locale={locale}
-                labels={dashboardLabels}
-                onOpen={browser.actions.openDashboard}
-              />
-            ) : null;
-          }}
-          onToggleExpand={(row) => void browser.actions.toggleExpand(row)}
-          operations={{
-            select: browser.actions.select,
-            loadMore: browser.actions.loadMore,
-            retry: browser.actions.retry,
-          }}
-        />
+        <FileBrowserTreeSlotsContext.Provider value={slotContext}>
+          <InternalFileTree
+            ref={treeRef}
+            rows={rows}
+            rowTrailingPosition="viewport-end-scroll"
+            rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
+            selectedKey={browser.selectedId}
+            treeLoading={!browser.isReady}
+            labels={treeLabels}
+            slots={FILE_BROWSER_TREE_SLOTS}
+            onToggleExpand={(row) => void handleToggleExpand(row)}
+            operations={operations}
+          />
+        </FileBrowserTreeSlotsContext.Provider>
       </div>
     </>
   );
@@ -185,7 +165,6 @@ export function FileBrowserTreePane(props: FileBrowserTreePaneProps) {
       <ErrorBoundary
         monitoringRegion="directory"
         message={useRenderErrors().tree}
-        locale={props.locale}
         resetKeys={[props.rootUri]}
       >
         <FileBrowserTreePaneContent {...props} />

@@ -634,6 +634,9 @@ func TestSearchContextSendsContextOptionsAndRejectsModeOverride(t *testing.T) {
 func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := readJSONBody(t, r)
+		if body["expected_timestamp_version"] != float64(0) {
+			t.Fatalf("timestamp version = %#v", body["expected_timestamp_version"])
+		}
 		if body["processing_mode"] != "vectors_only" || body["future_flag"] != float64(0) || body["wait"] != true || !reflect.DeepEqual(body["tags"], []any{}) || body["tag_mode"] != "replace" || body["use_snapshot"] != true || body["resolve_conflicts"] != true {
 			t.Fatalf("body = %#v", body)
 		}
@@ -649,6 +652,8 @@ func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 		UseSnapshot:      true,
 		ResolveConflicts: true,
 		Extra:            map[string]any{"future_flag": 0},
+
+		ExpectedTimestampVersion: new(int64),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -684,6 +689,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 					"acl_mode": "restricted",
 					"entries":  []any{map[string]any{"principal": "group:engineering", "level": "write"}},
 				},
+
+				"expected_timestamp_version": float64(0),
 			}) {
 				t.Fatalf("operation = %#v", operations[0])
 			}
@@ -708,6 +715,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 			Tags:           []string{"team=search"},
 			TagMode:        "append",
 			ACL:            &ACLSpec{ACLMode: "restricted", Entries: []ACLEntry{{Principal: "group:engineering", Level: "write"}}},
+
+			ExpectedTimestampVersion: new(int64),
 		},
 	}
 	for _, wait = range []*bool{nil, Bool(false), Bool(true)} {
@@ -1174,9 +1183,13 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	partBytes := []byte("PART-1-DATA")
 	manifestBytes := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"part-0001.ovpack"}]}`)
 	var importBody map[string]any
+	var backupBody map[string]any
 	uploadSeq := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v1/pack/backup":
+			backupBody = readJSONBody(t, r)
+			_, _ = w.Write([]byte("OVPACK"))
 		case "/api/v1/pack/export":
 			body := readJSONBody(t, r)
 			if body["uri"] != "viking://resources/docs" {
@@ -1226,7 +1239,7 @@ func TestExportOVPackWritesFile(t *testing.T) {
 				"status": "ok",
 				"result": map[string]any{"temp_file_id": fmt.Sprintf("shared_%d", uploadSeq)},
 			})
-		case "/api/v1/pack/import":
+		case "/api/v1/pack/import", "/api/v1/pack/restore":
 			importBody = readJSONBody(t, r)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1258,6 +1271,13 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
 	}
+	if _, err := client.BackupOVPack(context.Background(), outPath, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantBackup := map[string]any{"include_vectors": false}
+	if !reflect.DeepEqual(backupBody, wantBackup) {
+		t.Fatalf("backup body = %v, want %v", backupBody, wantBackup)
+	}
 
 	// Multi-part bundle export + auto-detected bundle import.
 	bundleDir := filepath.Join(directory, "docs-bundle")
@@ -1281,6 +1301,12 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if importBody["manifest_temp_file_id"] != "shared_1" {
 		t.Fatalf("importBody = %#v", importBody)
+	}
+	if _, err := client.RestoreOVPack(context.Background(), outPath, &ImportPackOptions{OnConflict: "skip", VectorMode: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	if importBody["type"] != nil || importBody["on_conflict"] != "skip" || importBody["vector_mode"] != "auto" {
+		t.Fatalf("restore body = %v", importBody)
 	}
 
 	// Path traversal in manifest.json must be rejected before uploading.

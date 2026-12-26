@@ -25,3 +25,32 @@ def make_test_ctx(
     if user is None:
         user = make_test_user(account_id, user_id)
     return RequestContext(user=user, role=role)
+
+
+def make_fake_search(*, find=None, find_skills=None, **extra):
+    """Build a fake SearchService whose find_scopes dispatches to find/find_skills."""
+    from types import SimpleNamespace
+
+    ns = SimpleNamespace(find=find, find_skills=find_skills, **extra)
+
+    async def find_scopes(query, ctx, scopes, *, image_url=None, search_type="semantic"):
+        results = []
+        for s in scopes:
+            kw = {"ctx": ctx, **{k: v for k, v in s.items() if k != "kind"}}
+            try:
+                fn = ns.find_skills if s.get("kind") == "find_skills" else ns.find
+                if fn is ns.find:
+                    kw["image_url"] = image_url
+                results.append(await fn(query=query, search_type=search_type, **kw))
+            except Exception as exc:
+                results.append(exc)
+        return results
+
+    ns.find_scopes = find_scopes
+    return ns
+
+
+def patch_context_search(monkeypatch, service, *, find=None, find_skills=None):
+    """Patch find_scopes on a real SearchService for context assembler tests."""
+    fake = make_fake_search(find=find, find_skills=find_skills)
+    monkeypatch.setattr(service.search, "find_scopes", fake.find_scopes)

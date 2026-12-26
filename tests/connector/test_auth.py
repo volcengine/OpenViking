@@ -220,7 +220,7 @@ async def test_queue_auth_failure_cleanup_and_prepared_results(
     from unittest.mock import AsyncMock
 
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
     from openviking_cli.session.user_id import UserIdentifier
 

@@ -8,7 +8,7 @@ import { LazyContent } from '../../shared/lazy-content.js';
 import { PreviewLoading, PreviewQueryState } from './preview-query-state.js';
 import { PreviewHistoryTabs } from './preview-history-tabs.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
-import type { DashboardQuery } from './use-dashboard-query.js';
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import type { DiffLine } from './preview-diff.js';
 import type { Locale } from '../../shared/locale.js';
 const load = async () => ({

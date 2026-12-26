@@ -25,7 +25,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 from urllib.parse import quote, unquote
 
 import yaml
@@ -58,18 +58,60 @@ KNOWN_EXTENSIONS.update(CODE_EXTENSIONS)
 KNOWN_EXTENSIONS.update(DOCUMENTATION_EXTENSIONS)
 KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 
-# Markdown link/image in one pass: optional leading "!" marks images.
-# Scope (per spec, YAGNI): only inline [..](..)/![..](..) are handled. Reference-style
-# links, HTML, and links inside fenced/indented code blocks are NOT excluded — a
-# code-block link to an existing relative .md could be rewritten. Acceptable for now.
-# NOTE: `[^)]+` stops at the first ")", so a target whose filename literally
-# contains ")" is captured truncated; it then fails the on-disk existence check
-# and is left unchanged (conservative). Such filenames are unsupported.
-_MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
 # Keep the original query and fragment spelling while resolving the local path.
 _MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
+# Inline `(dest[ "title"])` (group 1) with fallback for untitled paths with spaces (group 2).
+_MD_TARGET_RE = re.compile(
+    r"\([ \t]*(<[^<>\r\n]*>|(?:[^\s()\\]|\\.|\([^\s()\\]*\))+)"
+    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'))?[ \t]*\)"""
+    r"|\(([^)\r\n]+)\)"
+)
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
+
+
+def _iter_markdown_link_targets(
+    content: str, protected: List[Tuple[int, int]]
+) -> Iterator[Tuple[bool, int, int]]:
+    """Yield non-overlapping (is_image, dest_start, dest_end) spans in order."""
+    n, p_idx, last_link_end, i = len(content), 0, -1, 0
+    openers: List[Tuple[int, bool]] = []
+    while i < n:
+        while p_idx < len(protected) and protected[p_idx][1] <= i:
+            p_idx += 1
+        if p_idx < len(protected) and protected[p_idx][0] <= i:
+            p_start, p_end = protected[p_idx]
+            if "\n" in content[p_start:p_end]:
+                openers.clear()
+            i = p_end
+            continue
+        ch = content[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+        elif ch == "!" and i + 1 < n and content[i + 1] == "[":
+            openers.append((i, True))
+            i += 2
+        elif ch == "[":
+            openers.append((i, False))
+            i += 1
+        elif ch == "]" and openers:
+            open_pos, is_image = openers.pop()
+            match = (
+                _MD_TARGET_RE.match(content, i + 1)
+                if (is_image or last_link_end <= open_pos)
+                else None
+            )
+            if match is not None:
+                if is_image:
+                    yield True, match.start() + 1, match.end() - 1
+                else:
+                    yield False, *match.span(1 if match.group(1) is not None else 2)
+                    last_link_end = match.end()
+                i = match.end()
+            else:
+                i += 1
+        else:
+            i += 1
 
 
 def _smart_stem(path_or_name: str | Path) -> str:
@@ -888,10 +930,9 @@ class MarkdownParser(BaseParser):
                         skipped_images += 1
                         continue
 
-                    # Get filename and deduplicate
-                    filename = resolved_path.name
-                    unique_filename = self._deduplicate_filename(filename, used_names)
-                    used_names.add(unique_filename)
+                    # Normalize whitespace to underscores and deduplicate
+                    filename = Path(normalize_storage_path_segments(resolved_path.name))
+                    unique_filename = self._reserve_name(filename.stem, filename.suffix, used_names)
 
                     # Write next to the markdown file
                     viking_path = f"{md_dir}/{unique_filename}"
@@ -1025,30 +1066,15 @@ class MarkdownParser(BaseParser):
         return is_valid_image(image_bytes, source_path)
 
     @staticmethod
-    def _deduplicate_filename(filename: str, used_names: set[str]) -> str:
-        """
-        Generate a unique filename by appending _1, _2, etc. when collision occurs.
-
-        Args:
-            filename: Original filename
-            used_names: Set of already used filenames
-
-        Returns:
-            Unique filename
-        """
-        if filename not in used_names:
-            return filename
-
-        path_obj = Path(filename)
-        stem = path_obj.stem
-        suffix = path_obj.suffix
+    def _reserve_name(stem: str, suffix: str, used_names: set[str]) -> str:
+        """Reserve a sibling name, numbering duplicates before the explicit file suffix."""
+        name = f"{stem}{suffix}"
         counter = 1
-
-        while True:
-            new_filename = f"{stem}_{counter}{suffix}"
-            if new_filename not in used_names:
-                return new_filename
+        while name in used_names:
+            name = f"{stem}_{counter}{suffix}"
             counter += 1
+        used_names.add(name)
+        return name
 
     def _sanitize_for_path(self, text: str, max_length: int = 50) -> str:
         safe = re.sub(
@@ -1226,19 +1252,17 @@ class MarkdownParser(BaseParser):
         out: List[str] = []
         last = 0
         protected = _protected_ranges(content)
-        for match in _MD_LINK_RE.finditer(content):
-            bang, text, link = match.group(1), match.group(2), match.group(3)
-            if not bang and any(start <= match.start() < end for start, end in protected):
+        for is_image, dest_start, dest_end in _iter_markdown_link_targets(content, protected):
+            link = content[dest_start:dest_end]
+            if is_image and await self._ingest_will_handle_image(link, rewrite_ctx):
                 continue
-            out.append(content[last : match.start()])
-            if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
-                new_link = link
-            else:
-                new_link = await self._rewrite_single_link(
-                    link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
-                )
-            out.append(f"{bang}[{text}]({new_link})")
-            last = match.end()
+            new_link = await self._rewrite_single_link(
+                link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
+            )
+            if new_link != link:
+                out.append(content[last:dest_start])
+                out.append(new_link)
+                last = dest_end
         out.append(content[last:])
         rewritten = "".join(out)
 
@@ -1473,6 +1497,12 @@ class MarkdownParser(BaseParser):
 
         pending = []
         buffered_section = None
+        used_names: set[str] = set()
+
+        def reserve_path(stem: str, suffix: str) -> str:
+            # Reserve final names after merging, scoped to this sibling group.
+            name = self._reserve_name(stem, suffix, used_names)
+            return f"{parent_dir}/{name}"
 
         async def flush_buffered() -> None:
             nonlocal buffered_section
@@ -1481,7 +1511,7 @@ class MarkdownParser(BaseParser):
                     ops,
                     content,
                     headings,
-                    parent_dir,
+                    reserve_path,
                     buffered_section,
                     max_size,
                     min_size,
@@ -1496,7 +1526,7 @@ class MarkdownParser(BaseParser):
             if chars < min_size:
                 if pending and sum(t for _, _, t in pending) + chars > max_size:
                     await flush_buffered()
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
                 pending.append((name, content_text, chars))
                 continue
@@ -1507,7 +1537,7 @@ class MarkdownParser(BaseParser):
                 # Try merge with pending
                 if self._can_merge(pending, chars, max_size, has_children):
                     pending.append((name, content_text, chars))
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
                     continue
 
@@ -1516,7 +1546,7 @@ class MarkdownParser(BaseParser):
                     sec = self._merge_pending_into_next_section(pending, sec)
                     pending = []
                 else:
-                    await self._save_merged(ops, parent_dir, pending)
+                    await self._save_merged(ops, reserve_path, pending)
                     pending = []
             else:
                 await flush_buffered()
@@ -1543,7 +1573,7 @@ class MarkdownParser(BaseParser):
                 pending = []
             else:
                 await flush_buffered()
-                await self._save_merged(ops, parent_dir, pending)
+                await self._save_merged(ops, reserve_path, pending)
                 pending = []
 
         await flush_buffered()
@@ -1599,7 +1629,7 @@ class MarkdownParser(BaseParser):
         ops: List[_LayoutOp],
         content: str,
         headings: List[Tuple[int, int, str, int]],
-        parent_dir: str,
+        reserve_path: Callable[[str, str], str],
         section: Dict[str, Any],
         max_size: int,
         min_size: int,
@@ -1610,11 +1640,11 @@ class MarkdownParser(BaseParser):
 
         # Fits in one file (character budget)
         if len(content_text) <= max_size:
-            ops.append(_LayoutOp("write", f"{parent_dir}/{name}.md", content_text))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content_text))
             return
 
         # Create directory and handle children or split
-        section_dir = f"{parent_dir}/{name}"
+        section_dir = reserve_path(name, "")
         ops.append(_LayoutOp("mkdir", section_dir, exist_ok=True))
 
         if has_children:
@@ -1679,8 +1709,7 @@ class MarkdownParser(BaseParser):
         count = len(names)
         max_len = self.MAX_MERGED_FILENAME_LENGTH
 
-        # Build a content-aware hash from ALL section names AND indices to guarantee
-        # uniqueness even when different merge groups share the same heading names.
+        # Groups with identical titles and character counts can still share a hash.
         full_key = "_".join(f"{n}:{i}" for n, _, i in sections)
         hash_suffix = hashlib.sha256(full_key.encode()).hexdigest()[:8]
 
@@ -1701,7 +1730,10 @@ class MarkdownParser(BaseParser):
         return name or "merged"
 
     async def _save_merged(
-        self, ops: List[_LayoutOp], parent_dir: str, sections: List[Tuple[str, str, int]]
+        self,
+        ops: List[_LayoutOp],
+        reserve_path: Callable[[str, str], str],
+        sections: List[Tuple[str, str, int]],
     ) -> None:
         """Plan merged sections as a single file with smart naming into ``ops``.
 
@@ -1716,9 +1748,9 @@ class MarkdownParser(BaseParser):
             max_size = self.config.max_section_chars
             parts = self._smart_split_content(content, max_size)
             for i, part in enumerate(parts, 1):
-                ops.append(_LayoutOp("write", f"{parent_dir}/{name}_{i}.md", part))
+                ops.append(_LayoutOp("write", reserve_path(f"{name}_{i}", ".md"), part))
         else:
-            ops.append(_LayoutOp("write", f"{parent_dir}/{name}.md", content))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content))
 
     def _get_section_info(
         self,

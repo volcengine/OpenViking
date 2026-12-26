@@ -5,7 +5,7 @@ import {
   readPreviewHistory,
 } from './preview-history-data.js';
 import { diffLines } from './preview-diff.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import type { PreviewHistoryProps } from './preview-history.js';
 import type { PreviewHistoryEntry } from './preview-workflow-types.js';
 

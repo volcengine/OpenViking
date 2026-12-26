@@ -2,8 +2,8 @@
 #
 # OpenViking Memory Plugin shared installer for Claude Code, Codex, Cursor,
 # TRAE / TRAE CN, TraeCode CLI 2.0, ZCode, Kimi Code, CodeBuddy Code,
-# Qoder CLI, GitHub Copilot CLI, OpenCode, pi, DeepSeek Harness (dsh) and
-# DeepSeek Harness Desktop.
+# Qoder CLI, GitHub Copilot CLI, MiniMax Code, OpenCode, pi, DeepSeek Harness (dsh)
+# and DeepSeek Harness Desktop.
 #
 # In short:
 #   - Open source. This script and every OpenViking file it installs are
@@ -78,6 +78,7 @@
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
 #   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
 #              mcp-config.json, skills
+#   mcode      $MINIMAX_DATA_DIR (default ~/.minimax): hooks.json, mcp.json, skills
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
@@ -85,8 +86,8 @@
 #              command inside DeepSeek Harness.app, while Desktop is quit
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
-# Cursor, TRAE, TRAE CN, ZCode, Antigravity and GitHub Copilot run their hooks from
-# ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
+# Cursor, TRAE, TRAE CN, ZCode, Antigravity, GitHub Copilot and MiniMax Code run their hooks from
+# ~/.openviking/agent-integrations, where Kimi Code keeps its install helper and
 # CodeBuddy Code and Qoder CLI their managed marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
 # a harness installs from it.
@@ -98,11 +99,14 @@
 # check fails. The docs site holds the latest release only, so there the answer
 # names it.
 #
-# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and
-# GitHub Copilot with
+# Uninstall: every harness above, with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
-# The other harnesses with the commands the install prints at the end, such as
-#   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking
+# Without --yes and --harness it asks, with the harnesses that have OpenViking
+# preselected. It lists what it removes before removing it. The CLI is removed
+# only when selected (cli). A harness it cannot finish, such as one whose own
+# CLI is missing, does not stop the others: the command to finish it is printed
+# and the exit status is 1. Once no agent has the plugin, the installer's and the
+# plugins' own files under ~/.openviking go too; ovcli.conf, data and logs stay.
 #
 # Optional check (needs github.com; the install does not): the docs site
 # publishes this script and the core on every change to the main branch as
@@ -153,7 +157,7 @@ openviking_install() {
     # Git Bash, MSYS2 and Cygwin on Windows: the Windows installer is install.ps1.
     MINGW*|MSYS*|CYGWIN*)
       err "$(t 'This installer is for macOS and Linux. On Windows, run this in PowerShell:' '此安装器用于 macOS 和 Linux。在 Windows 上，请在 PowerShell 中运行：')"
-      err "  irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex"
+      err "  irm https://openviking.ai/install.ps1 | iex"
       return 1
       ;;
   esac

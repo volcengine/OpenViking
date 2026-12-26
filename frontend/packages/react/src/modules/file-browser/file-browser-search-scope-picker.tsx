@@ -55,6 +55,7 @@ function ScopePicker({
   return (
     <div
       role="group"
+      data-ov-popover-layer=""
       className="ov-file-browser-search__scope-picker"
       onKeyDownCapture={(event) => {
         if (!open || event.key !== 'Escape') return;
@@ -66,11 +67,12 @@ function ScopePicker({
       <Popover
         trigger="click"
         position="bl"
+        unmountOnExit
         popupVisible={open}
         onVisibleChange={setOpen}
         className="ov-file-browser-search__scope-popover"
-        style={{ maxWidth: 'none' }}
-        triggerProps={{ showArrow: false }}
+        getPopupContainer={(node) => node.parentElement ?? document.body}
+        triggerProps={{ style: { maxWidth: 'none' } }}
         content={
           open ? (
             <FileBrowserSearchScopeDraft
@@ -87,7 +89,9 @@ function ScopePicker({
                 close();
               }}
             />
-          ) : null
+          ) : (
+            <span />
+          )
         }
       >
         <button

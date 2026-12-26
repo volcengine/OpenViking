@@ -24,7 +24,7 @@ export function useFileBrowserResourceActions({
   inRoot,
   rootCheck,
   callerSignal,
-  confirmLeave,
+  confirmNavigation,
   setActiveKey,
   selectUri,
   onSelect,
@@ -70,7 +70,7 @@ export function useFileBrowserResourceActions({
     };
   }, [navigationSequence, cancelRootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
-    async (resource, options) => {
+    async (resource, options, onSelected) => {
       const uri = requestUri(resource);
       const sequence = ++navigationSequence.current;
       cancelReveal();
@@ -99,6 +99,7 @@ export function useFileBrowserResourceActions({
       if (options?.view !== 'dashboard' || !isActiveUri(uri)) {
         chooseUri(uri);
       }
+      onSelected?.(uri);
       return options?.reveal === false ? true : reveal(uri);
     },
     [
@@ -122,12 +123,14 @@ export function useFileBrowserResourceActions({
         if (row.disabled || row.selectable === false) {
           return;
         }
-        if (row.uri === activeUri && isOpen) {
+        const { allowed: leave } = confirmNavigation(row.uri);
+        const sequence = navigationSequence.current;
+        if (row.uri === activeUri) {
           notifySelect(row);
+          if (!isOpen && row.type === 'directory') void openTree(row.uri);
           return;
         }
-        const sequence = ++navigationSequence.current;
-        const leave = row.uri === activeUri || confirmLeave();
+
         const target =
           leave === true ? row : (await leave) && findCurrentRow(row.id);
         if (
@@ -153,8 +156,7 @@ export function useFileBrowserResourceActions({
         // 立刻记录它。
         onAnchorChange?.(target.uri, undefined);
         // Report the user's selection before an asynchronous tree expansion.
-        chooseUri(target.uri);
-        notifySelect(target);
+        chooseUri(target.uri, target);
         if (target.type === 'directory') {
           void openTree(target.uri);
         }
@@ -166,23 +168,25 @@ export function useFileBrowserResourceActions({
       reveal,
       cancelReveal,
       openDashboard: (uri) => {
-        const leave = (isOpen && uri === activeUri) || confirmLeave();
-        if (leave === true) {
-          // Opening a dashboard is a navigation of its own: a link still waiting on its
-          // root check must not pull the preview back afterwards.
-          //
-          // 打开仪表盘本身就是一次导航：仍在等待根校验的链接不能事后把预览拉回去。
+        const { allowed: leave, current: valid } = confirmNavigation(
+          uri,
+          isOpen && uri === activeUri ? undefined : 'dashboard',
+        );
+        if (leave === true && valid()) {
           cancelReveal();
-          navigationSequence.current += 1;
           openDashboard(uri);
-        } else if (leave) {
-          void leave.then((confirmed) => {
-            if (confirmed) {
-              cancelReveal();
-              navigationSequence.current += 1;
-              openConfirmedDashboard(uri);
-            }
-          });
+        } else if (typeof leave !== 'boolean') {
+          void leave.then(
+            (confirmed) => {
+              if (confirmed && valid()) {
+                cancelReveal();
+                openConfirmedDashboard(uri);
+              }
+            },
+            () => {
+              /* A failed leave check keeps the existing resource. */
+            },
+          );
         }
       },
       setPreviewKey: (key) => {
@@ -199,7 +203,7 @@ export function useFileBrowserResourceActions({
       cancelReveal,
       chooseUri,
       closeDashboard,
-      confirmLeave,
+      confirmNavigation,
       findCurrentRow,
       isOpen,
       navigateResource,

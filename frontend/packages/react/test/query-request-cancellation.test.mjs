@@ -61,21 +61,19 @@ test('explicit caller abort detaches its observer without cancelling another tre
 test('queued abort never starts transport and does not consume a request slot', async () => {
   let client;
   const pending = deferred();
-  const fetch = recordingFetch(() => pending.promise);
+  const fetch = recordingFetch(() => pending.promise.then(() => ok([])));
   const queryClient = new QueryClient();
   function Probe() {
     client = useOvClient();
     return null;
   }
   const view = await mount(
-    h(
-      OpenVikingProvider,
-      { fetch, queryClient, requestConcurrency: { [ls]: 1 } },
-      h(Probe),
-    ),
+    h(OpenVikingProvider, { fetch, queryClient }, h(Probe)),
   );
   try {
-    const first = client.request({ method: 'GET', path: ls });
+    const active = [0, 1, 2].map((offset) =>
+      client.request({ method: 'GET', path: ls, query: { offset } }),
+    );
     const controller = new AbortController();
     const queued = client.request({
       method: 'GET',
@@ -86,9 +84,9 @@ test('queued abort never starts transport and does not consume a request slot', 
     await settle();
     controller.abort();
     await rejected;
-    assert.equal(fetch.calls.length, 1);
-    pending.resolve(await ok([]));
-    await first;
+    assert.equal(fetch.calls.length, 3);
+    pending.resolve();
+    await Promise.all(active);
   } finally {
     await view.unmount();
     queryClient.clear();
@@ -102,9 +100,10 @@ test('retry delays release the directory lane and actual retries rejoin it', asy
     defaultOptions: { queries: { retry: 1, retryDelay: 100 } },
   });
   const fetch = recordingFetch((call) =>
-    call.uri === 'other'
-      ? blocker.promise
-      : fetch.calls.filter((item) => item.uri !== 'other').length === 1
+    call.uri?.startsWith('other')
+      ? blocker.promise.then(() => ok([]))
+      : fetch.calls.filter((item) => !item.uri?.startsWith('other')).length ===
+          1
         ? Promise.resolve(new Response('temporary', { status: 503 }))
         : ok([]),
   );
@@ -114,34 +113,28 @@ test('retry delays release the directory lane and actual retries rejoin it', asy
     return null;
   }
   const view = await mount(
-    h(
-      OpenVikingProvider,
-      { fetch, queryClient, requestConcurrency: { [ls]: 1 } },
-      h(Probe),
-    ),
+    h(OpenVikingProvider, { fetch, queryClient }, h(Probe)),
   );
   try {
-    const other = client.request({
-      method: 'GET',
-      path: ls,
-      query: { uri: 'other' },
-    });
+    const others = [1, 2, 3].map((n) =>
+      client.request({ method: 'GET', path: ls, query: { uri: `other-${n}` } }),
+    );
     await settle();
     assert.equal(
-      fetch.calls[1].uri,
-      'other',
-      'retry backoff must leave the lane available',
+      fetch.calls.filter((item) => item.uri?.startsWith('other')).length,
+      3,
+      'retry backoff must leave all 3 lanes available',
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
     assert.equal(
       fetch.calls.length,
-      2,
-      'retry queues behind the active request',
+      4,
+      'retry queues behind the active requests',
     );
-    await act(async () => blocker.resolve(await ok([])));
-    await other;
+    await act(async () => blocker.resolve());
+    await Promise.all(others);
     await settle();
-    assert.equal(fetch.calls.length, 3);
+    assert.equal(fetch.calls.length, 5);
   } finally {
     await view.unmount();
     queryClient.clear();

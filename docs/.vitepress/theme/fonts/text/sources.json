@@ -1,0 +1,34 @@
+{
+  "packages": [
+    {
+      "family": "Inter",
+      "package": "@fontsource-variable/inter",
+      "version": "6.0.0",
+      "license": "OFL-1.1",
+      "tarball_sha256": "488d83ff4cb31a1aa1de726094c3d19f190d220e6f15c1b580ff15f9a773c045"
+    },
+    {
+      "family": "Noto Sans SC",
+      "package": "@fontsource-variable/noto-sans-sc",
+      "version": "6.0.0",
+      "license": "OFL-1.1",
+      "tarball_sha256": "8243063a67fab53e13cbca14ea058393ad1b1dfc8a8da02711faf254ab6af0bc"
+    },
+    {
+      "family": "Halant",
+      "package": "@fontsource/halant",
+      "version": "6.0.0",
+      "license": "OFL-1.1",
+      "tarball_sha256": "ed55a4cc09e699517f23e2c7147bb23907892b8569e0b918fe175b880fc49fb3"
+    }
+  ],
+  "files": [
+    {
+      "family": "Paper Mono",
+      "file": "paper-mono-regular.woff2",
+      "url": "https://raw.githubusercontent.com/paper-design/paper-mono/391e8031bd46736d3bf3c3426bf34785fa94077b/fonts/webfonts/PaperMono-Regular.woff2",
+      "license": "OFL-1.1",
+      "sha256": "4c1cc1af147088ffd26374f48a4c61c7e5373ae65fd8f6c071ec7ad39365989b"
+    }
+  ]
+}

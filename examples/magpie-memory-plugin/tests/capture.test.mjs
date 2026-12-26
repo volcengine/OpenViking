@@ -74,6 +74,13 @@ test("capture uses one flow cursor and configures server commit policy once", as
   assert.equal(policies.length, 1);
   assert.equal(policies[0].method, "PATCH");
   assert.ok(policies[0].body.auto_commit_policy.pending_token_threshold > 0);
+  // Codex context fragments neither block the first-turn binding nor reach the session.
+  const env = { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>\n  <cwd>/example</cwd>\n</environment_context>" }] };
+  const codex = await f.request({ model: "test-model", store: false, input: [env, user(), { type: "configuration_update", reasoning: { effort: "high" } }] },
+    f.context({ protocol: "responses", session: "codex" }));
+  await captureResponse({ status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: assistant().content }] }] },
+    { ...codex.ctx, success: true }, f.cfg);
+  assert.deepEqual(texts(f.writes.slice(4)), [question, assistant().content]);
   assert.equal(f.calls.filter((call) => call.path.endsWith("/commit")).length, 0);
 });
 

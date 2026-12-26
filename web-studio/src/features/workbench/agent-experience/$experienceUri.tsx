@@ -1,404 +1,379 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { getRouteApi, Link } from '@tanstack/react-router'
-import {
-  ArrowLeftIcon,
-  BarChart3Icon,
-  BrainCircuitIcon,
-  ClipboardIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
-  GitBranchIcon,
-  LoaderCircleIcon,
-  RefreshCwIcon,
-} from 'lucide-react'
-import * as React from 'react'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
+import { ChevronRightIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import { toast } from 'sonner'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
-import { isOvClientError } from '#/shared/api/ov-client/index'
-import { copyTextToClipboard } from '#/shared/lib/clipboard'
+import { LazyFilePreview } from '#/features/workbench/resources/components/lazy-file-preview'
+import { fetchFsStat } from '#/features/workbench/resources/lib/api'
+import { fileNameFromUri } from '#/shared/lib/viking-uri'
 import { Button } from '#/shared/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '#/shared/ui/card'
-
-import { OutcomeDistribution } from '#/features/workbench/agent-experience/components/outcome-distribution'
-import { SourceTracePanel } from '#/features/workbench/agent-experience/components/source-trace-panel'
-import { TimeRangePicker } from '#/features/workbench/agent-experience/components/time-range-picker'
-import { TrajectoryList } from '#/features/workbench/agent-experience/components/trajectory-list'
-import { TrajectoryPreviewSheet } from '#/features/workbench/agent-experience/components/trajectory-preview-sheet'
-import {
-  fetchContent,
   fetchOutcomeDistribution,
+  fetchSourceTrajectories,
   fetchTrajectories,
-} from '#/features/workbench/agent-experience/lib/api'
-import {
-  getExperienceDisplayName,
-  resolveTimeRange,
-} from '#/features/workbench/agent-experience/lib/experience'
-import type {
-  TimeRange,
-  TimeRangePreset,
-  TrajectoryItem,
-  TrajectoryPage,
-} from '#/features/workbench/agent-experience/lib/types'
+} from './lib/api'
+import { resolveTimeRange } from './lib/experience'
+
+const PAGE_LIMIT = 20
+const DAY_OPTIONS = [0, 7, 30] as const
 
 const routeApi = getRouteApi('/agent-experience/$experienceUri')
 
-type DetailTab = 'impact' | 'source'
-
-const DETAIL_TABS: readonly DetailTab[] = ['impact', 'source']
-
-function getErrorMessage(error: unknown): string {
-  if (isOvClientError(error) || error instanceof Error) {
-    return error.message
-  }
-  return String(error)
+export function ExperienceDetailRoute() {
+  const { experienceUri } = routeApi.useParams()
+  const { identityScopeKey } = useAppConnection()
+  return (
+    <ExperienceDetail
+      key={`${identityScopeKey}:${experienceUri}`}
+      experienceUri={experienceUri}
+    />
+  )
 }
 
-export function ExperienceDetailRoute() {
-  const { t, i18n } = useTranslation('agentExperiencePage')
+function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
+  const { t } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
-  const params = routeApi.useParams()
-  // The router percent-encodes path params when building hrefs and decodes
-  // them again on match, so `params.experienceUri` is the raw `viking://` URI.
-  const experienceUri = params.experienceUri
+  const navigate = useNavigate()
+  const [tab, setTab] = useState<'impact' | 'source'>('impact')
+  const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(0)
+  const timeRange = resolveTimeRange(days)
 
-  const [activeTab, setActiveTab] = React.useState<DetailTab>('impact')
-  const [timeRangePreset, setTimeRangePreset] =
-    React.useState<TimeRangePreset>('all')
-  const [timeRange, setTimeRange] = React.useState<TimeRange>(() =>
-    resolveTimeRange('all'),
-  )
-  const [selectedTrajectory, setSelectedTrajectory] =
-    React.useState<TrajectoryItem | null>(null)
-
-  const handleTimeRangeChange = (preset: TimeRangePreset, range: TimeRange) => {
-    setTimeRangePreset(preset)
-    setTimeRange(preset === 'custom' ? range : resolveTimeRange(preset))
+  const openResource = (uri: string) => {
+    void navigate({
+      to: '/filesystem',
+      search: uri.endsWith('/') ? { uri } : { file: uri },
+    })
   }
 
-  const contentQuery = useQuery({
-    queryFn: ({ signal }) => fetchContent(experienceUri, signal),
-    queryKey: ['agent-experience-content', identityScopeKey, experienceUri],
-    staleTime: 60_000,
+  const file = useQuery({
+    queryKey: ['agent-experience-file', identityScopeKey, experienceUri],
+    queryFn: () => fetchFsStat(experienceUri, { throwOnError: true }),
   })
 
-  const outcomeQuery = useQuery({
-    enabled: activeTab === 'impact',
-    queryFn: ({ signal }) =>
-      fetchOutcomeDistribution({
-        experienceUri,
-        signal,
-        timeRange,
-      }),
+  const outcomes = useQuery({
+    enabled: tab === 'impact',
     queryKey: [
       'agent-experience-outcomes',
       identityScopeKey,
       experienceUri,
-      timeRange.preset,
-      timeRange.startDate,
-      timeRange.endDate,
+      timeRange,
     ],
+    queryFn: ({ signal }) =>
+      fetchOutcomeDistribution({ experienceUri, timeRange, signal }),
     retry: false,
   })
 
-  const trajectoriesQuery = useInfiniteQuery<
-    TrajectoryPage,
-    Error,
-    { pages: TrajectoryPage[]; pageParams: number[] },
-    readonly unknown[],
-    number
-  >({
-    enabled: activeTab === 'impact',
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) =>
-      lastPage.hasMore ? lastPage.offset + lastPage.items.length : undefined,
-    queryFn: ({ pageParam, signal }) =>
-      fetchTrajectories({
-        experienceUri,
-        offset: pageParam,
-        signal,
-        timeRange,
-      }),
+  const trajectories = useInfiniteQuery({
+    enabled: tab === 'impact',
     queryKey: [
       'agent-experience-trajectories',
       identityScopeKey,
       experienceUri,
-      timeRange.preset,
-      timeRange.startDate,
-      timeRange.endDate,
+      timeRange,
     ],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      fetchTrajectories({
+        experienceUri,
+        offset: pageParam,
+        limit: PAGE_LIMIT,
+        timeRange,
+        signal,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.items.length > 0
+        ? lastPage.offset + lastPage.items.length
+        : undefined,
     retry: false,
   })
 
-  const trajectories =
-    trajectoriesQuery.data?.pages.flatMap((page) => page.items) ?? []
-  const trajectoryTotal = trajectoriesQuery.data?.pages[0]?.total ?? 0
-  const hasMoreTrajectories = Boolean(trajectoriesQuery.hasNextPage)
-  const experienceName = getExperienceDisplayName(experienceUri)
-  const outcomeErrorMessage = outcomeQuery.error
-    ? getErrorMessage(outcomeQuery.error)
-    : undefined
-  const trajectoryErrorMessage = trajectoriesQuery.error
-    ? getErrorMessage(trajectoriesQuery.error)
-    : undefined
+  const sources = useQuery({
+    enabled: tab === 'source',
+    queryKey: ['agent-experience-sources', identityScopeKey, experienceUri],
+    queryFn: ({ signal }) => fetchSourceTrajectories(experienceUri, signal),
+    retry: false,
+  })
 
-  const handleCopyUri = () => {
-    void copyTextToClipboard(experienceUri)
-      .then(() => {
-        toast.success(t('detail.copied'))
-      })
-      .catch(() => {
-        toast.error(t('detail.copyFailed'))
-      })
-  }
+  const trajectoryItems =
+    trajectories.data?.pages.flatMap((page) => page.items) ?? []
+  const distribution = outcomes.data?.distribution ?? []
+  const sourceItems = sources.data ?? []
+  const totalOutcomes = distribution.reduce((sum, item) => sum + item.count, 0)
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-6">
-      <header className="grid gap-3">
-        <div>
-          <Button
-            render={<Link to="/agent-experience" />}
-            nativeButton={false}
-            size="xs"
-            variant="ghost"
-            className="-ml-2 text-muted-foreground"
-          >
-            <ArrowLeftIcon className="size-3.5" />
-            {t('detail.back')}
-          </Button>
-        </div>
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <BrainCircuitIcon className="size-4.5" />
-          </div>
-          <div className="min-w-0">
-            <h1
-              className="truncate text-xl font-semibold tracking-tight"
-              title={experienceName}
-            >
-              {experienceName}
-            </h1>
-            <div className="flex items-center gap-1.5">
-              <code
-                className="min-w-0 truncate text-xs text-muted-foreground"
-                title={experienceUri}
-              >
-                {experienceUri}
-              </code>
-              <Button
-                type="button"
-                aria-label={t('detail.copyUri')}
-                size="icon-xs"
-                variant="ghost"
-                onClick={handleCopyUri}
-              >
-                <ClipboardIcon className="size-3.5" />
-              </Button>
-              <Button
-                render={
-                  <Link
-                    rel="noreferrer noopener"
-                    search={{ file: experienceUri }}
-                    target="_blank"
-                    to="/filesystem"
-                  />
-                }
-                nativeButton={false}
-                aria-label={t('detail.openFilesystem')}
-                title={t('detail.openFilesystem')}
-                size="icon-xs"
-                variant="ghost"
-              >
-                <ExternalLinkIcon className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)]">
-        <Card
+    <div className="flex min-w-0 flex-col gap-4">
+      <header className="flex flex-wrap items-center gap-3">
+        <Button
+          render={<Link to="/agent-experience" />}
+          nativeButton={false}
+          variant="ghost"
           size="sm"
-          className="gap-0 bg-background shadow-none ring-border/70"
         >
-          <CardHeader className="border-b border-border/60">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
-                <CardTitle className="truncate text-base">
-                  {t('detail.contentTitle')}
-                </CardTitle>
-              </div>
+          {t('detail.back')}
+        </Button>
+        <h1 className="min-w-0 truncate text-xl font-semibold">
+          {fileNameFromUri(experienceUri)}
+        </h1>
+      </header>
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
+        <div className="flex h-[min(65vh,640px)] min-w-0 flex-col overflow-hidden rounded-lg border">
+          {file.isError ? (
+            <div className="grid gap-2 p-4" role="alert">
+              {file.error.message}
               <Button
-                type="button"
-                aria-label={t('refresh')}
-                size="icon-xs"
-                variant="ghost"
-                disabled={contentQuery.isFetching}
-                onClick={() => void contentQuery.refetch()}
+                variant="outline"
+                size="sm"
+                className="w-fit"
+                onClick={() => void file.refetch()}
               >
-                <RefreshCwIcon
-                  className={
-                    contentQuery.isFetching ? 'animate-spin' : undefined
-                  }
-                />
+                {t('refresh')}
               </Button>
             </div>
-          </CardHeader>
-          <CardContent className="px-0">
-            {contentQuery.isLoading ? (
-              <div className="flex min-h-64 items-center justify-center gap-2 px-6 text-sm text-muted-foreground">
-                <LoaderCircleIcon className="size-4 animate-spin" />
-                {t('detail.contentLoading')}
-              </div>
-            ) : contentQuery.isError ? (
-              <div className="grid min-h-64 place-items-center gap-2 px-6 text-center">
-                <p className="font-medium">{t('detail.contentLoadFailed')}</p>
-                <p className="max-w-md text-sm text-muted-foreground">
-                  {getErrorMessage(contentQuery.error)}
-                </p>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => void contentQuery.refetch()}
-                >
-                  {t('refresh')}
-                </Button>
-              </div>
-            ) : (
-              <div className="max-h-[75vh] overflow-y-auto px-6 py-6 sm:px-8">
-                <div className="prose prose-sm max-w-none break-words prose-headings:font-semibold prose-headings:tracking-tight prose-h2:text-lg prose-p:leading-7 prose-li:leading-7 prose-hr:border-border dark:prose-invert dark:prose-pre:bg-muted/40">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {contentQuery.data || ''}
-                  </ReactMarkdown>
+          ) : file.data ? (
+            <LazyFilePreview
+              file={file.data}
+              readOnly
+              showCloseButton={false}
+              onClose={() => {}}
+              onNavigate={openResource}
+            />
+          ) : (
+            <p role="status" className="p-4">
+              {t('detail.contentLoading')}
+            </p>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+          <Tabs
+            value={tab}
+            onValueChange={(next) =>
+              setTab(next === 'source' ? 'source' : 'impact')
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <TabsList>
+                <TabsTrigger value="impact">
+                  {t('detail.impactTab')}
+                </TabsTrigger>
+                <TabsTrigger value="source">
+                  {t('detail.sourcesTab')}
+                </TabsTrigger>
+              </TabsList>
+              {tab === 'impact' ? (
+                <div className="flex items-center gap-1">
+                  {DAY_OPTIONS.map((option) => (
+                    <Button
+                      key={option}
+                      size="sm"
+                      variant={days === option ? 'secondary' : 'ghost'}
+                      onClick={() => setDays(option)}
+                    >
+                      {option === 0
+                        ? t('detail.allTime')
+                        : option === 7
+                          ? t('detail.last7Days')
+                          : t('detail.last30Days')}
+                    </Button>
+                  ))}
                 </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card size="sm" className="bg-background shadow-none ring-border/70">
-          <CardHeader className="gap-4">
-            <div className="flex gap-5 border-b border-border/60">
-              {DETAIL_TABS.map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  aria-pressed={activeTab === tab}
-                  className={
-                    activeTab === tab
-                      ? 'flex items-center gap-2 whitespace-nowrap border-b-2 border-primary px-1 pb-3 text-sm font-medium text-foreground'
-                      : 'flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-1 pb-3 text-sm text-muted-foreground transition-colors hover:text-foreground'
-                  }
-                  onClick={() => setActiveTab(tab)}
-                >
-                  {tab === 'impact' ? (
-                    <BarChart3Icon className="size-4" />
-                  ) : (
-                    <GitBranchIcon className="size-4" />
-                  )}
-                  {tab === 'impact'
-                    ? t('detail.tabImpact')
-                    : t('detail.tabSource')}
-                </button>
-              ))}
-            </div>
-            <div className="grid gap-3">
-              <CardDescription>
-                {activeTab === 'impact'
-                  ? t('detail.analysisDescription')
-                  : t('detail.sourceDescription')}
-              </CardDescription>
-              {activeTab === 'impact' ? (
-                <TimeRangePicker
-                  onChange={handleTimeRangeChange}
-                  preset={timeRangePreset}
-                  range={timeRange}
-                />
               ) : null}
             </div>
-          </CardHeader>
-          <CardContent className="grid gap-5 px-5 pb-5">
-            {activeTab === 'impact' ? (
-              <>
-                <section className="grid gap-3">
-                  <h3 className="text-sm font-medium">
-                    {t('detail.outcomeTitle')}
-                  </h3>
-                  {outcomeQuery.isLoading ? (
-                    <div className="flex min-h-16 items-center gap-2 text-sm text-muted-foreground">
-                      <LoaderCircleIcon className="size-4 animate-spin" />
-                      {t('detail.loadingMore')}
-                    </div>
-                  ) : outcomeQuery.isError ? (
-                    <div className="grid min-h-16 place-items-center gap-2 text-center">
-                      <p className="text-sm text-muted-foreground">
-                        {outcomeErrorMessage}
-                      </p>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => void outcomeQuery.refetch()}
-                      >
-                        {t('refresh')}
-                      </Button>
-                    </div>
-                  ) : outcomeQuery.data ? (
-                    <OutcomeDistribution
-                      distribution={outcomeQuery.data.distribution}
-                    />
-                  ) : null}
-                </section>
 
-                <section className="grid gap-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-medium">
-                      {t('detail.trajectoriesTitle')}
-                    </h3>
-                    <span className="text-xs text-muted-foreground">
-                      {t('detail.rangeUtcHint')}
+            <TabsContent value="impact" className="mt-4 flex flex-col gap-5">
+              <section className="flex flex-col gap-2">
+                <h2 className="text-sm font-medium">
+                  {t('detail.outcomesTitle')}
+                </h2>
+                {outcomes.isPending ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t('detail.loading')}
+                  </p>
+                ) : outcomes.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 text-xs text-destructive"
+                  >
+                    <span>
+                      {outcomes.error.message || t('detail.loadFailed')}
                     </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void outcomes.refetch()}
+                    >
+                      {t('detail.retry')}
+                    </Button>
                   </div>
-                  <TrajectoryList
-                    errorMessage={trajectoryErrorMessage}
-                    hasMore={hasMoreTrajectories}
-                    isLoading={trajectoriesQuery.isLoading}
-                    isLoadingMore={trajectoriesQuery.isFetchingNextPage}
-                    items={trajectories}
-                    language={i18n.language}
-                    onLoadMore={() => void trajectoriesQuery.fetchNextPage()}
-                    onRetry={() => void trajectoriesQuery.refetch()}
-                    onSelect={setSelectedTrajectory}
-                    total={trajectoryTotal}
-                  />
-                </section>
-              </>
-            ) : (
-              <SourceTracePanel
-                experienceUri={experienceUri}
-                onSelect={setSelectedTrajectory}
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                ) : distribution.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('detail.empty')}
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {distribution.map((item) => {
+                      const ratio =
+                        totalOutcomes > 0
+                          ? Math.round((item.count / totalOutcomes) * 100)
+                          : 0
+                      return (
+                        <div
+                          key={item.outcome}
+                          className="flex items-center gap-3 text-xs"
+                        >
+                          <span className="w-20 shrink-0 text-muted-foreground">
+                            {t(`detail.outcomes.${item.outcome}`)}
+                          </span>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${ratio}%` }}
+                            />
+                          </div>
+                          <span className="w-10 shrink-0 text-right tabular-nums">
+                            {item.count}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
 
-      <TrajectoryPreviewSheet
-        language={i18n.language}
-        onClose={() => setSelectedTrajectory(null)}
-        trajectory={selectedTrajectory}
-      />
+              <section className="flex flex-col gap-2">
+                <h2 className="text-sm font-medium">
+                  {t('detail.trajectoriesTitle')}
+                </h2>
+                {trajectories.isPending ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t('detail.loading')}
+                  </p>
+                ) : trajectories.isError && trajectoryItems.length === 0 ? (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 text-xs text-destructive"
+                  >
+                    <span>
+                      {trajectories.error.message || t('detail.loadFailed')}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void trajectories.refetch()}
+                    >
+                      {t('detail.retry')}
+                    </Button>
+                  </div>
+                ) : trajectoryItems.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('detail.empty')}
+                  </p>
+                ) : (
+                  <div className="flex flex-col divide-y">
+                    {trajectoryItems.map((item) => (
+                      <button
+                        key={item.uri}
+                        type="button"
+                        className="flex w-full items-center gap-2 py-2 text-left text-sm hover:bg-muted/50"
+                        onClick={() => openResource(item.uri)}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium">
+                            {item.name}
+                          </div>
+                          {item.description ? (
+                            <div className="truncate text-xs text-muted-foreground">
+                              {item.description}
+                            </div>
+                          ) : null}
+                        </div>
+                        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {trajectories.isFetchNextPageError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 pt-2 text-xs text-destructive"
+                  >
+                    <span>
+                      {trajectories.error.message || t('detail.loadFailed')}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void trajectories.fetchNextPage()}
+                    >
+                      {t('detail.retry')}
+                    </Button>
+                  </div>
+                ) : trajectories.hasNextPage ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={trajectories.isFetchingNextPage}
+                    onClick={() => void trajectories.fetchNextPage()}
+                  >
+                    {t('detail.loadMore')}
+                  </Button>
+                ) : null}
+              </section>
+            </TabsContent>
+
+            <TabsContent value="source" className="mt-4 flex flex-col gap-2">
+              {sources.isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('detail.loading')}
+                </p>
+              ) : sources.isError ? (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 text-xs text-destructive"
+                >
+                  <span>{sources.error.message || t('detail.loadFailed')}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void sources.refetch()}
+                  >
+                    {t('detail.retry')}
+                  </Button>
+                </div>
+              ) : sourceItems.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('detail.empty')}
+                </p>
+              ) : (
+                <div className="flex flex-col divide-y">
+                  {sourceItems.map((item) => (
+                    <button
+                      key={item.uri}
+                      type="button"
+                      className="flex w-full items-center gap-2 py-2 text-left text-sm hover:bg-muted/50"
+                      onClick={() => openResource(item.uri)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">
+                          {fileNameFromUri(item.uri)}
+                        </div>
+                        {item.reason ? (
+                          <div className="truncate text-xs text-muted-foreground">
+                            {item.reason}
+                          </div>
+                        ) : null}
+                      </div>
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
     </div>
   )
 }

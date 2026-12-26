@@ -93,8 +93,27 @@ impl PathLockManager {
         Ok(result.to_string())
     }
 
+    /// Recognize a retired capability after an invalidated lease was cleaned up.
+    ///
+    /// The binding still resolves a release capability before calling
+    /// [`PathLockManager::release`], so expose the same idempotent transition for
+    /// callers that hold only the lease reference.
+    pub fn is_retired_lease_capability(&self, lease_ref: &str, ownership_ref: &str) -> bool {
+        self.lease_registry
+            .retired_matches(lease_ref, ownership_ref)
+    }
+
     /// Release an owned lease.
     pub async fn release(&self, lease: &OwnedPathLockLease) -> PathLockResult<()> {
+        // A lease invalidated at its confirmation deadline may already have been
+        // cleaned up by the heartbeat. Its late release is a no-op, not a new
+        // capability mismatch.
+        if self
+            .lease_registry
+            .retired_matches(&lease.lease.lease_ref, &lease.ownership_ref)
+        {
+            return Ok(());
+        }
         let owner = self
             .lease_registry
             .resolve(&lease.lease.lease_ref)
@@ -135,6 +154,12 @@ impl PathLockManager {
         lease: &OwnedPathLockLease,
         lock_paths: &[String],
     ) -> PathLockResult<()> {
+        if self
+            .lease_registry
+            .retired_matches(&lease.lease.lease_ref, &lease.ownership_ref)
+        {
+            return Ok(());
+        }
         let owner = self
             .lease_registry
             .resolve(&lease.lease.lease_ref)
@@ -186,6 +211,9 @@ impl PathLockManager {
                 )));
             }
         }
+        // Once an invalidated entry is cleaned up, retain only enough identity to
+        // make a later release from the original owner idempotent.
+        let retired_ownership = entry.invalidation.map(|_| entry.ownership_ref.clone());
         if let Some(window) = cleanup_window {
             let Some(invalidation) = entry.invalidation else {
                 return Ok(false);
@@ -197,6 +225,9 @@ impl PathLockManager {
                     "pathlock cleanup retry window exhausted; forgetting local lease");
                 lease_registry.unpublish(lease_ref, &owner)?;
                 owner_registry.rollback_insert(lease_ref);
+                if let Some(ownership_ref) = retired_ownership {
+                    lease_registry.retire(lease_ref, &ownership_ref);
+                }
                 return Ok(true);
             }
         }
@@ -263,6 +294,11 @@ impl PathLockManager {
         }
 
         let removed = !owner_registry.entries.contains_key(lease_ref);
+        if removed {
+            if let Some(ownership_ref) = retired_ownership {
+                lease_registry.retire(lease_ref, &ownership_ref);
+            }
+        }
         if let Some(error) = first_error {
             if ownership_ref.is_some() || !removed {
                 return Err(error);
@@ -270,5 +306,4 @@ impl PathLockManager {
         }
         Ok(removed)
     }
-
 }

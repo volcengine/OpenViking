@@ -1,11 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Event-loop safety and cleanup-throttle tests for temporary HTTP uploads."""
+"""Tests for the temp bucket upload store and day-bucket cleanup."""
 
 import json
 import time
-import uuid
-from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -15,26 +14,25 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.filesystem.service import FSService
+from openviking.service.task import emit as task_emit_module
+from openviking.service.task.emit import TaskEmitter
+from openviking.service.task.handlers.directory_expire.calendar import CalendarCleanup
+from openviking.service.task.handlers.directory_expire.memory import MemoryBucketCleanup
+from openviking.service.task.handlers.directory_expire.message import DirectoryTaskMessage
+from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
+from openviking.service.task.handlers.directory_expire.targets import (
+    DIRECTORY_TASK_ACCOUNT_RESOURCE_ID,
+    DIRECTORY_TASK_RESOURCE_ID,
+    DirectoryTaskTarget,
+    TargetStats,
+)
+from openviking.service.task.handlers.directory_expire.temp import TempBucketCleanup
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking_cli.exceptions import ConflictError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
-
-
-@pytest.fixture(autouse=True)
-def no_active_pack_uploads():
-    @asynccontextmanager
-    async def lock_upload_dir(uri, ctx):
-        yield None
-
-    async def task_uses_shared_dir(vfs, uri, ctx):
-        return False
-
-    store = temp_upload_store.TempUploadStore
-    with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(store, "_lock_shared_upload_dir", staticmethod(lock_upload_dir))
-        patches.setattr(store, "_task_uses_shared_dir", staticmethod(task_uses_shared_dir))
-        yield patches
 
 
 class _UploadFile:
@@ -47,623 +45,371 @@ class _UploadFile:
         return next(self._chunks, b"")
 
 
-def _make_upload_id(created_at: float) -> str:
-    """Build a valid shared upload id whose embedded timestamp is created_at."""
-    return f"{int(created_at * 1000):013d}-{uuid.uuid4().hex}"
-
-
-def _bucket_entry(bucket: str) -> dict:
-    """A top-level YYYYMMDDHH bucket directory entry."""
-    return {"isDir": True, "uri": f"{temp_upload_store._SHARED_UPLOAD_ROOT}/{bucket}"}
-
-
-def _bucket_for(created_at: float) -> str:
-    return time.strftime("%Y%m%d%H", time.gmtime(created_at))
-
-
-def _flat_entry(created_at: float) -> dict:
-    """A legacy flat <ms-ts>-<uuid> upload directory entry (pre-bucket)."""
-    upload_id = _make_upload_id(created_at)
-    return {"isDir": True, "uri": f"{temp_upload_store._SHARED_UPLOAD_ROOT}/{upload_id}"}
-
-
-def _reset_state() -> None:
-    temp_upload_store._SHARED_CLEANUP_DUE_AT.clear()
-    temp_upload_store._SHARED_CLEANUP_PENDING.clear()
-    while not temp_upload_store._SHARED_CLEANUP_QUEUE.empty():
-        temp_upload_store._SHARED_CLEANUP_QUEUE.get_nowait()
-        temp_upload_store._SHARED_CLEANUP_QUEUE.task_done()
+def _ctx(user_id: str = "alice") -> RequestContext:
+    return RequestContext(user=UserIdentifier("account-a", user_id), role=Role.USER)
 
 
 @pytest.mark.asyncio
-async def test_save_local_offloads_cleanup_writes_and_metadata(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    calls: list[str] = []
-    real_to_thread = temp_upload_store.asyncio.to_thread
-
-    async def recording_to_thread(func, /, *args, **kwargs):
-        calls.append(getattr(func, "__name__", type(func).__name__))
-        return await real_to_thread(func, *args, **kwargs)
-
+async def test_save_local_writes_owner_metadata(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     config = SimpleNamespace(
         storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path),
         temp_upload=SimpleNamespace(ttl_seconds=3600, shared_max_size_bytes=1024),
     )
     monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
-    monkeypatch.setattr(temp_upload_store.asyncio, "to_thread", recording_to_thread)
-
     store = temp_upload_store.TempUploadStore(config)
-    temp_file_id = await store.save_upload(_UploadFile([b"hello ", b"world"]), "local", object())
+    ctx = _ctx()
+
+    temp_file_id = await store.save_upload(_UploadFile([b"hello ", b"world"]), "local", ctx)
 
     assert (tmp_path / temp_file_id).read_bytes() == b"hello world"
-    assert (tmp_path / f"{temp_file_id}.ov_upload.meta").is_file()
-    assert "_cleanup_local_temp_files" in calls
-    assert "_open_binary_for_write" in calls
-    assert "write" in calls
-    assert "_write_json" in calls
-    assert "_close_file" in calls
+    meta = json.loads((tmp_path / f"{temp_file_id}.ov_upload.meta").read_text())
+    assert meta["account"] == "account-a"
+    assert meta["user"] == "alice"
+    resolved = await store.resolve_for_consume(temp_file_id, ctx)
+    assert resolved.local_path == str(tmp_path / temp_file_id)
 
 
 @pytest.mark.asyncio
-async def test_resolve_local_offloads_filesystem_validation(
+async def test_resolve_local_rejects_other_user(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    calls: list[str] = []
-    real_to_thread = temp_upload_store.asyncio.to_thread
-
-    async def recording_to_thread(func, /, *args, **kwargs):
-        calls.append(getattr(func, "__name__", type(func).__name__))
-        return await real_to_thread(func, *args, **kwargs)
-
-    config = SimpleNamespace(storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path))
-    uploaded = tmp_path / "upload.md"
-    uploaded.write_text("hello", encoding="utf-8")
+    config = SimpleNamespace(
+        storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path),
+        temp_upload=SimpleNamespace(ttl_seconds=3600, shared_max_size_bytes=1024),
+    )
     monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
-    monkeypatch.setattr(temp_upload_store.asyncio, "to_thread", recording_to_thread)
+    store = temp_upload_store.TempUploadStore(config)
+    temp_file_id = await store.save_upload(_UploadFile([b"secret"]), "local", _ctx("alice"))
 
-    store = temp_upload_store.TempUploadStore(SimpleNamespace(temp_upload=SimpleNamespace()))
-    resolved = await store.resolve_for_consume("upload.md", object())
-
-    assert resolved.local_path == str(uploaded)
-    assert "_resolve_local" in calls
-
-
-def test_schedule_deduplicates_and_waits_until_the_next_expiry(monkeypatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=12 * 60 * 60))
-    )
-    monkeypatch.setattr(store, "_ensure_shared_cleanup_worker", lambda: None)
-    _reset_state()
-    due = 1_800_000_000.0
-    current = due - 1
-    monkeypatch.setattr(temp_upload_store.time, "time", lambda: current)
-    account_a = SimpleNamespace(account_id="account-a")
-    account_b = SimpleNamespace(account_id="account-b")
-    temp_upload_store._SHARED_CLEANUP_DUE_AT["account-a"] = due
-
-    store._schedule_shared_cleanup(account_a)
-    assert temp_upload_store._SHARED_CLEANUP_QUEUE.empty()
-    store._schedule_shared_cleanup(account_b)
-    store._schedule_shared_cleanup(account_b)
-    assert temp_upload_store._SHARED_CLEANUP_QUEUE.qsize() == 1
-
-    current = due
-    store._schedule_shared_cleanup(account_a)
-    store._schedule_shared_cleanup(account_a)
-    queue = temp_upload_store._SHARED_CLEANUP_QUEUE
-    try:
-        assert queue.qsize() == 2
-        assert temp_upload_store._SHARED_CLEANUP_PENDING == {"account-a", "account-b"}
-        assert [queue.get_nowait()[2], queue.get_nowait()[2]] == ["account-b", "account-a"]
-        queue.task_done()
-        queue.task_done()
-    finally:
-        _reset_state()
-
-
-def test_schedule_releases_pending_when_queue_is_full(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=12 * 60 * 60))
-    )
-    monkeypatch.setattr(store, "_ensure_shared_cleanup_worker", lambda: None)
-    monkeypatch.setattr(
-        temp_upload_store,
-        "_SHARED_CLEANUP_QUEUE",
-        temp_upload_store.Queue(maxsize=1),
-    )
-    temp_upload_store._SHARED_CLEANUP_DUE_AT.clear()
-    temp_upload_store._SHARED_CLEANUP_PENDING.clear()
-    temp_upload_store._SHARED_CLEANUP_QUEUE.put_nowait((store, SimpleNamespace(), "occupied"))
-
-    store._schedule_shared_cleanup(SimpleNamespace(account_id="account-a"))
-
-    assert "account-a" not in temp_upload_store._SHARED_CLEANUP_PENDING
-    queue = temp_upload_store._SHARED_CLEANUP_QUEUE
-    assert queue.get_nowait()[2] == "occupied"
-    queue.task_done()
-    try:
-        store._schedule_shared_cleanup(SimpleNamespace(account_id="account-a"))
-        assert queue.get_nowait()[2] == "account-a"
-        queue.task_done()
-    finally:
-        _reset_state()
+    with pytest.raises(PermissionDeniedError):
+        await store.resolve_for_consume(temp_file_id, _ctx("bob"))
 
 
 @pytest.mark.asyncio
-async def test_cleanup_stops_at_first_live_upload(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
-    )
-    _reset_state()
-    now = time.time()
-    expired_a = _flat_entry(now - 7200)
-    expired_b = _flat_entry(now - 5400)
-    live_created = now - 60
-    live = _flat_entry(live_created)
-
-    removed: list[str] = []
-    list_calls: list = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            list_calls.append((sort_by, sort_order))
-            return [expired_a, expired_b, live]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            assert auto_pathlock is False
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    # Listing is requested name-ascending (oldest-first).
-    assert list_calls == [("name", "asc")]
-    assert removed == [expired_a["uri"], expired_b["uri"]]
-    assert removed_count == 2
-    assert scanned == 3
-    assert listed == 3
-    # due_at is the live upload's expiry, and it is stored on the account.
-    assert next_due == pytest.approx(live_created + 3600)
-    assert temp_upload_store._SHARED_CLEANUP_DUE_AT["account-a"] == pytest.approx(
-        live_created + 3600
-    )
-
-
-@pytest.mark.asyncio
-async def test_cleanup_full_page_expired_clears_due_at(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
-    )
-    _reset_state()
-    now = time.time()
-    entries = [_flat_entry(now - 7200), _flat_entry(now - 5400)]
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return entries
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    assert removed_count == 2
-    assert listed == 2
-    # Everything expired: due_at cleared for a fresh listing next time.
-    assert next_due is None
-    assert "account-a" not in temp_upload_store._SHARED_CLEANUP_DUE_AT
-
-
-@pytest.mark.asyncio
-async def test_cleanup_remove_failure_clears_due_at_and_stops(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
-    )
-    _reset_state()
-    now = time.time()
-    first = _flat_entry(now - 7200)
-    second = _flat_entry(now - 5400)
-    temp_upload_store._SHARED_CLEANUP_DUE_AT["account-a"] = now + 999
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return [first, second]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    assert removed_count == 0
-    assert next_due is None
-    assert "account-a" not in temp_upload_store._SHARED_CLEANUP_DUE_AT
-
-
-@pytest.mark.asyncio
-async def test_cleanup_skips_invalid_dirs_by_default(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
-    )
-    _reset_state()
-    now = time.time()
-    invalid = {"isDir": True, "uri": f"{temp_upload_store._SHARED_UPLOAD_ROOT}/not-an-id"}
-    expired = _flat_entry(now - 7200)
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return [invalid, expired]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, _ = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    # Invalid dir is left untouched; only the valid expired upload is removed.
-    assert removed == [expired["uri"]]
-    assert removed_count == 1
-    assert scanned == 1
-    assert listed == 2
-
-
-@pytest.mark.asyncio
-async def test_cleanup_removes_invalid_dirs_when_enabled(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600, cleanup_invalid_dirs=True))
-    )
-    _reset_state()
-    now = time.time()
-    invalid = {"isDir": True, "uri": f"{temp_upload_store._SHARED_UPLOAD_ROOT}/not-an-id"}
-    expired = _flat_entry(now - 7200)
-    live_created = now - 60
-    live = _flat_entry(live_created)
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return [invalid, expired, live]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            assert auto_pathlock is False
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    # Invalid dir removed alongside the expired legacy upload; the legacy group
-    # stops at the first live upload. Groups are processed independently, so the
-    # removal order across groups is not asserted here.
-    assert set(removed) == {invalid["uri"], expired["uri"]}
-    assert removed_count == 2
-    assert scanned == 2
-    assert listed == 3
-    assert next_due == pytest.approx(live_created + 3600)
-
-
-@pytest.mark.asyncio
-async def test_cleanup_invalid_dir_remove_failure_does_not_stop_scan(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_save_shared_uses_day_bucket_and_owner_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600, cleanup_invalid_dirs=True))
-    )
-    _reset_state()
-    now = time.time()
-    invalid = {"isDir": True, "uri": f"{temp_upload_store._SHARED_UPLOAD_ROOT}/not-an-id"}
-    expired = _flat_entry(now - 7200)
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return [invalid, expired]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            if uri == invalid["uri"]:
-                raise RuntimeError("boom")
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    # A failed invalid-dir remove is logged but must not abort the expiry scan:
-    # the valid expired upload is still removed and due_at is cleared normally.
-    assert removed == [expired["uri"]]
-    assert removed_count == 1
-    assert next_due is None
-    assert "account-a" not in temp_upload_store._SHARED_CLEANUP_DUE_AT
-
-
-@pytest.mark.asyncio
-async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, no_active_pack_uploads
-):
-    no_active_pack_uploads.undo()
-    _reset_state()
     vfs = local_viking_fs(tmp_path / "agfs")
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
-    writer = TaskTracker(PersistentTaskStore(vfs._async_agfs))
-    reader_store = PersistentTaskStore(vfs._async_agfs)
-    reader = TaskTracker(reader_store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: reader)
-    task_reads = AsyncMock(wraps=reader_store._read)
-    monkeypatch.setattr(reader_store, "_read", task_reads)
-
-    owner = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ROOT)
-    cleaner = RequestContext(user=UserIdentifier("account-a", "bob"), role=Role.ROOT)
-    for ctx in (owner, cleaner):
-        await writer.create(
-            "add_resource",
-            "viking://resources/example",
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-        )
-
-    now = time.time()
-    expired = [_bucket_entry(_bucket_for(now - hours * 3600))["uri"] for hours in (5, 4)]
-    live = _bucket_entry(_bucket_for(now))["uri"]
-    for uri in [*expired, live]:
-        await vfs.write_file_bytes(f"{uri}/fixture/content", b"upload", ctx=owner)
+    monkeypatch.setattr(
+        temp_upload_store.TempUploadStore,
+        "_maybe_trigger_temp_cleanup",
+        AsyncMock(),
+    )
     store = temp_upload_store.TempUploadStore(
-        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=3600))
+        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=2 * 24 * 3600))
     )
-    listed, scanned, removed, next_due = await store._cleanup_shared_uploads(cleaner)
-    assert (listed, scanned, removed) == (3, 3, 2)
-    assert next_due == temp_upload_store._shared_bucket_start(_bucket_for(now)) + 7200
-    task_reads.assert_not_awaited()
-    for uri in expired:
-        assert not await vfs.exists(uri, ctx=owner)
-    assert await vfs.exists(live, ctx=owner)
+    ctx = _ctx()
 
-    upload_store = temp_upload_store.TempUploadStore(
-        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0))
-    )
-    upload_id = f"{_bucket_for(now - 3 * 3600)}-{uuid.uuid4().hex}"
-    monkeypatch.setattr(temp_upload_store, "_new_shared_upload_id", lambda: upload_id)
-    temp_file_id = await upload_store.save_upload(_UploadFile([b"pack"]), "shared", owner)
-    async with store.hold_pack_upload(temp_file_id, owner) as (directory, lease):
-        task = await writer.create(
-            "pack_import", directory, account_id=owner.account_id, user_id=owner.user.user_id
-        )
-        await store.record_pack_task(directory, task.task_id, owner, lease_ref=lease)
+    temp_file_id = await store.save_upload(_UploadFile([b"hello"]), "shared", ctx)
 
-    _, _, removed, _ = await store._cleanup_shared_uploads(cleaner)
-    assert removed == 0
-    assert await vfs.exists(directory, ctx=owner)
-    assert task_reads.await_count == 1
-    assert task_reads.await_args.args[0].endswith(f"/alice/{task.task_id}.json")
+    upload_id = temp_file_id.removeprefix("shared_")
+    day, nonce = upload_id.split("-", 1)
+    directory = f"viking://buckets/temp/alice/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
+    assert await vfs.read_file_bytes(f"{directory}/content", ctx=ctx) == b"hello"
+    meta = json.loads(await vfs.read_file(f"{directory}/meta", ctx=ctx))
+    assert meta["account"] == "account-a"
+    assert meta["user"] == "alice"
+    assert meta["storage_uri"] == f"{directory}/content"
 
-    await writer.complete(task.task_id, {}, account_id=owner.account_id, user_id=owner.user.user_id)
-    task_reads.reset_mock()
-    _, _, removed, _ = await store._cleanup_shared_uploads(cleaner)
-    assert removed == 1
-    assert not await vfs.exists(directory, ctx=owner)
-    assert await vfs.exists(live, ctx=owner)
-    assert task_reads.await_count == 1
+    reference = await store.resolve_shared_reference(temp_file_id, ctx)
+    assert reference is not None
+    assert reference.user_id == "alice"
+    assert reference.content_uri == f"{directory}/content"
+    with pytest.raises(PermissionDeniedError):
+        await store.resolve_shared_reference(temp_file_id, _ctx("bob"))
 
 
 @pytest.mark.asyncio
-async def test_cleanup_buckets_not_starved_by_live_legacy(monkeypatch: pytest.MonkeyPatch):
-    # Legacy ids (13-digit prefix) sort before buckets (10-digit prefix), so in
-    # a single mixed listing a still-live legacy upload appears first. Bucket and
-    # legacy groups are processed independently, so an expired bucket must still
-    # be removed even though the legacy group stopped at a live entry.
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
+async def test_shared_upload_chunks_round_trip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
+    monkeypatch.setattr(
+        temp_upload_store.TempUploadStore,
+        "_maybe_trigger_temp_cleanup",
+        AsyncMock(),
     )
-    _reset_state()
-    now = time.time()
-    live_legacy = _flat_entry(now - 60)  # legacy, still valid
-    expired_bucket = _bucket_entry(_bucket_for(now - 5 * 3600))  # bucket, expired
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            # Emulate name-ascending: legacy (1...) before bucket (2...).
-            return [live_legacy, expired_bucket]
-
-        async def remove_files(
-            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
-        ):
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
-    )
-
-    # The expired bucket is removed; the live legacy upload is preserved and its
-    # expiry becomes due_at (earliest live expiry across groups).
-    assert removed == [expired_bucket["uri"]]
-    assert removed_count == 1
-    assert next_due is not None
-
-
-@pytest.mark.asyncio
-async def test_read_shared_meta_uses_bucket_path_for_new_id(monkeypatch, tmp_path):
-    config = ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0))
-    viking_fs = local_viking_fs(tmp_path / "agfs")
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: viking_fs)
-    ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ROOT)
-    content = b"stored upload"
-    upload_id = await temp_upload_store.TempUploadStore(config).save_upload(
-        _UploadFile([content]), "shared", ctx
-    )
-    bucket, leaf = upload_id.removeprefix("shared_").split("-", 1)
-    assert len(bucket) == 10 and bucket.isdigit()
-    assert len(leaf) == 32
-    directory = f"viking://upload/{bucket}/{leaf}"
-    assert await viking_fs.read_file_bytes(f"{directory}/content", ctx=ctx) == content
-    reader = AsyncMock(wraps=viking_fs.read_file)
-    monkeypatch.setattr(viking_fs, "read_file", reader)
-
-    resolved = await temp_upload_store.TempUploadStore(config).resolve_shared_reference(
-        upload_id, ctx
-    )
-
-    assert resolved.original_filename == "upload.md"
-    assert resolved.content_uri == f"{directory}/content"
-    reader.assert_awaited_once_with(f"{directory}/meta", ctx=ctx)
-
-    # Uploads exceeding _SHARED_STORAGE_CHUNK_SIZE stream in bounded chunks and round-trip cleanly.
     monkeypatch.setattr(temp_upload_store, "_SHARED_STORAGE_CHUNK_SIZE", 8)
-    large_content = b"0123456789abcdefXYZ"
-    chunked_id = await temp_upload_store.TempUploadStore(config).save_upload(
-        _UploadFile([large_content[:10], large_content[10:]]), "shared", ctx
+    store = temp_upload_store.TempUploadStore(ServerConfig())
+    ctx = _ctx()
+    content = b"0123456789abcdefXYZ"
+
+    temp_file_id = await store.save_upload(
+        _UploadFile([content[:10], content[10:]]), "shared", ctx
     )
-    c_bucket, c_leaf = chunked_id.removeprefix("shared_").split("-", 1)
-    c_dir = f"viking://upload/{c_bucket}/{c_leaf}"
-    assert await viking_fs.read_file_bytes(f"{c_dir}/content/0", ctx=ctx) == large_content[:8]
-    assert await viking_fs.read_file_bytes(f"{c_dir}/content/1", ctx=ctx) == large_content[8:16]
-    assert await viking_fs.read_file_bytes(f"{c_dir}/content/2", ctx=ctx) == large_content[16:]
-    chunked_ref = await temp_upload_store.TempUploadStore(config).resolve_shared_reference(
-        chunked_id, ctx
-    )
-    assert chunked_ref.meta["chunk_count"] == 3
-    resolved_chunked = await temp_upload_store.TempUploadStore(config).resolve_for_consume(
-        chunked_id, ctx
-    )
+    upload_id = temp_file_id.removeprefix("shared_")
+    day, nonce = upload_id.split("-", 1)
+    directory = f"viking://buckets/temp/alice/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
+    assert await vfs.read_file_bytes(f"{directory}/content/0", ctx=ctx) == content[:8]
+    assert await vfs.read_file_bytes(f"{directory}/content/1", ctx=ctx) == content[8:16]
+    assert await vfs.read_file_bytes(f"{directory}/content/2", ctx=ctx) == content[16:]
+
+    resolved = await store.resolve_for_consume(temp_file_id, ctx)
     try:
-        assert Path(resolved_chunked.local_path).read_bytes() == large_content
-    finally:
-        await resolved_chunked.cleanup()
-
-    async with temp_upload_store.TempUploadStore(config).hold_pack_uploads(
-        [upload_id, chunked_id], ctx
-    ) as leases:
-        assert leases == [(f"viking://upload/{bucket}", None)]
-
-
-@pytest.mark.asyncio
-async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_path):
-    viking_fs = local_viking_fs(tmp_path / "agfs")
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: viking_fs)
-    ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ROOT)
-    stored_id = _make_upload_id(time.time())
-    upload_id = f"shared_{stored_id}"
-    directory = f"viking://upload/{stored_id}"
-    content = b"legacy content"
-    await viking_fs.write_file_bytes(f"{directory}/content", content, ctx=ctx)
-    await viking_fs.write_file(
-        f"{directory}/meta",
-        json.dumps(
-            {
-                "version": 1,
-                "temp_file_id": upload_id,
-                "account": ctx.account_id,
-                "user": ctx.user.user_id,
-                "storage_uri": f"{directory}/content",
-                "original_filename": "legacy.md",
-                "file_ext": ".md",
-            }
-        ),
-        ctx=ctx,
-    )
-    reader = AsyncMock(wraps=viking_fs.read_file)
-    monkeypatch.setattr(viking_fs, "read_file", reader)
-
-    resolved = await temp_upload_store.TempUploadStore(ServerConfig()).resolve_for_consume(
-        upload_id, ctx
-    )
-    try:
-        assert resolved.original_filename == "legacy.md"
         assert Path(resolved.local_path).read_bytes() == content
-        reader.assert_awaited_once_with(f"{directory}/meta", ctx=ctx)
     finally:
         await resolved.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_hold_pack_uploads_locks_day_bucket_and_records_task(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
+    monkeypatch.setattr(
+        temp_upload_store.TempUploadStore,
+        "_maybe_trigger_temp_cleanup",
+        AsyncMock(),
+    )
+    store = temp_upload_store.TempUploadStore(ServerConfig())
+    ctx = _ctx()
+    temp_file_id = await store.save_upload(_UploadFile([b"pack"]), "shared", ctx)
+    upload_id = temp_file_id.removeprefix("shared_")
+    day, _ = upload_id.split("-", 1)
+    day_dir = f"viking://buckets/temp/alice/{day[:4]}/{day[4:6]}/{day[6:8]}"
+
+    async with store.hold_pack_uploads([temp_file_id], ctx) as leases:
+        assert [uri for uri, _ in leases] == [day_dir]
+        lease = leases[0][1]
+        await store.record_pack_task(day_dir, "task-1", ctx, lease_ref=lease)
+        assert await vfs.exists(f"{day_dir}/.ovpack-tasks/task-1", ctx=ctx)
+
+
+@pytest.mark.asyncio
+async def test_cleanup_full_restore_uploads_after_success(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
+    store = temp_upload_store.TempUploadStore(ServerConfig())
+    ctx = RequestContext(user=UserIdentifier("account-a", "root"), role=Role.ROOT)
+
+    temp_file_id = await store.save_full_restore_upload(_UploadFile([b"restore"]), ctx)
+    upload_id = temp_file_id.removeprefix("full_restore_")
+    directory = f"viking://upload/.full-restore/{upload_id}"
+    assert await vfs.exists(f"{directory}/content", ctx=ctx)
+
+    await store.cleanup_full_restore_uploads([temp_file_id], ctx)
+    assert not await vfs.exists(directory, ctx=ctx)
+
+
+@pytest.mark.asyncio
+async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
+    alice, bob, carol = _ctx("alice"), _ctx("bob"), _ctx("carol")
+    admin_a = RequestContext(user=UserIdentifier("account-a", "admin-a"), role=Role.ADMIN)
+    admin_b = RequestContext(user=UserIdentifier("account-a", "admin-b"), role=Role.ADMIN)
+    old_a = "viking://buckets/temp/alice/2026/12/20/up-old"
+    live_a = "viking://buckets/temp/alice/2026/12/21/up-live"
+    old_b = "viking://buckets/temp/bob/2026/12/20/up-old"
+    old_c = "viking://user/carol/memories/events/2026/12/20"
+    for uri, ctx in (
+        (f"{old_a}/content", alice),
+        (f"{live_a}/content", alice),
+        (f"{old_b}/content", bob),
+        (f"{old_c}/evt.md", carol),
+    ):
+        await vfs.write_file(uri, "x", ctx=ctx)
+
+    enqueued: list[dict] = []
+    set_task_tracker(TaskTracker(store=FileTaskWorkStore(vfs._async_agfs)))
+    monkeypatch.setattr(
+        task_emit_module,
+        "get_queue_manager",
+        lambda: SimpleNamespace(
+            DIRECTORY_TASK="DirectoryTask",
+            enqueue=AsyncMock(side_effect=lambda _q, payload: enqueued.append(payload)),
+        ),
+    )
+    emitter = TaskEmitter(vfs)
+    members = [
+        {"user_id": "admin-a", "role": "admin"},
+        {"user_id": "alice", "role": "user"},
+        {"user_id": "bob", "role": "user"},
+        {"user_id": "carol", "role": "user"},
+        {"user_id": "global-ro", "role": "global"},
+    ]
+    fs = FSService(viking_fs=vfs)
+    real_ls = fs.ls
+
+    async def flaky_sessions_ls(uri, *args, **kwargs):
+        if uri == "viking://user/bob/sessions":
+            raise RuntimeError("session root unavailable")
+        return await real_ls(uri, *args, **kwargs)
+
+    monkeypatch.setattr(fs, "ls", flaky_sessions_ls)
+    processor = DirectoryTaskProcessor(
+        fs,
+        vfs,
+        sessions=SimpleNamespace(delete=AsyncMock()),
+        list_users_page=AsyncMock(return_value={"users": members, "total": len(members)}),
+    )
+    try:
+        with pytest.raises(PermissionDeniedError):
+            await emitter.emit_directory_expire(alice, target="temp", older_than="1d", scope="account")
+        acct = await emitter.emit_directory_expire(
+            admin_a, target="all", older_than="1d", scope="account"
+        )
+        assert acct.resource_id == DIRECTORY_TASK_ACCOUNT_RESOURCE_ID
+        with pytest.raises(ConflictError):
+            await emitter.emit_directory_expire(
+                admin_b, target="all", older_than="1d", scope="account"
+            )
+        user_task = await emitter.emit_directory_expire(
+            alice, target=DirectoryTaskTarget.TEMP, older_than="1d"
+        )
+        assert user_task.resource_id == DIRECTORY_TASK_RESOURCE_ID
+
+        cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
+        u_msg = DirectoryTaskMessage.from_dict({**enqueued[-1], "cutoff_ms": cutoff_ms})
+        u_res = await processor.execute(u_msg)
+        assert u_res["scope"] == "user" and "users" not in u_res
+        assert u_res["targets"]["temp"]["deleted"] == 1
+        assert not await vfs.exists(old_a, ctx=alice) and await vfs.exists(old_b, ctx=bob)
+
+        a_msg = DirectoryTaskMessage.from_dict({**enqueued[0], "cutoff_ms": cutoff_ms})
+        a_res = await processor.execute(a_msg)
+        assert a_res["scope"] == "account" and a_res["users"] == {"scanned": 4, "failed": 1}
+        assert a_res["targets"]["events"]["failed"] == 0
+        assert a_res["targets"]["sessions"]["failed"] == 1
+        assert a_res["targets"]["temp"]["deleted"] == 1 and a_res["targets"]["events"]["deleted"] == 1
+        assert not await vfs.exists(old_b, ctx=bob) and not await vfs.exists(old_c, ctx=carol)
+        assert await vfs.exists(live_a, ctx=alice)
+    finally:
+        set_task_tracker(None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["events", "temp", "memory_bucket"])
+@pytest.mark.parametrize(
+    ("cutoff", "expired_days", "retained_days", "future_month"),
+    [
+        (
+            "2026-11-01T00:00:00+00:00",
+            ("2026/10/30", "2026/10/31"),
+            ("2026/11/01", "2026/11/02"),
+            "2026/12",
+        ),
+        (
+            "2027-01-01T00:00:00+00:00",
+            ("2026/12/30", "2026/12/31"),
+            ("2027/01/01", "2027/01/02"),
+            "2027/02",
+        ),
+        (
+            "2024-03-01T12:00:00+00:00",
+            ("2024/02/28", "2024/02/29"),
+            ("2024/03/01", "2024/03/02"),
+            "2024/04",
+        ),
+        (
+            "2026-12-20T12:00:00+00:00",
+            (),
+            ("2026/12/20", "2026/12/21"),
+            "2027/01",
+        ),
+    ],
+    ids=["month-end", "year-end", "leap-day", "no-expired-days"],
+)
+async def test_cleanup_only_locks_and_deletes_expired_days(
+    scope, cutoff, expired_days, retained_days, future_month, monkeypatch, watch_vfs, watch_tracker
+):
+    vfs = watch_vfs
+    ctx = _ctx()
+    if scope == "events":
+        root = "viking://user/alice/memories/events"
+        cleanup = CalendarCleanup(FSService(viking_fs=vfs), page_size=1)
+    elif scope == "temp":
+        root = "viking://buckets/temp/alice"
+        cleanup = TempBucketCleanup(vfs)
+    else:
+        root = "viking://buckets/user/alice/memory"
+        cleanup = MemoryBucketCleanup(vfs)
+
+    old_days = [f"{root}/{day}" for day in expired_days]
+    live_days = [f"{root}/{day}" for day in retained_days]
+    keep_files = [f"{root}/{retained_days[0][:7]}/keep.txt", f"{root}/2021/02/29/keep.txt"]
+    if expired_days:
+        keep_files.append(f"{root}/{expired_days[0][:4]}/keep.txt")
+    for uri in [*(f"{day}/entry.txt" for day in old_days + live_days), *keep_files]:
+        await vfs.write_file(uri, "keep", ctx=ctx)
+    for period in ("2020/03", future_month):
+        await vfs.mkdir(f"{root}/{period}", ctx=ctx)
+
+    vector_store = SimpleNamespace(delete_uris=AsyncMock(return_value=0))
+    monkeypatch.setattr(vfs, "vector_store", vector_store)
+    live_lease = await vfs.pathlock_tree(live_days[0], ctx=ctx)
+    lock_batch = AsyncMock(wraps=vfs.async_agfs.pathlock_acquire_batch)
+    monkeypatch.setattr(vfs.async_agfs, "pathlock_acquire_batch", lock_batch)
+    stats = TargetStats()
+    cutoff_ms = int(datetime.fromisoformat(cutoff).timestamp() * 1000)
+
+    try:
+        await cleanup.clean(ctx, cutoff_ms, stats)
+    finally:
+        await vfs.async_agfs.pathlock_release(live_lease)
+
+    tree_paths = {
+        request["path"]
+        for call in lock_batch.await_args_list
+        for request in call.args[0]
+        if request["kind"] == "tree"
+    }
+    assert tree_paths == {vfs._uri_to_path(day, ctx=ctx) for day in old_days}
+    assert stats.failed == 0, stats.errors
+    assert stats.deleted == len(old_days)
+    assert stats.skipped == len(live_days)
+    for uri in [*keep_files, *(f"{day}/entry.txt" for day in live_days)]:
+        assert await vfs.read_file_bytes(uri, ctx=ctx) == b"keep"
+    for uri in old_days:
+        assert not await vfs.exists(uri, ctx=ctx)
+    for period in ("2020", "2020/03", future_month, *(day[:7] for day in expired_days)):
+        assert await vfs.exists(f"{root}/{period}", ctx=ctx)
+
+    if scope in {"temp", "memory_bucket"}:
+        vector_store.delete_uris.assert_not_awaited()
+    else:
+        deleted = {
+            call.args[1][0]: call.kwargs["recursive"]
+            for call in vector_store.delete_uris.await_args_list
+        }
+        assert deleted == dict.fromkeys(old_days, True)
+
+
+@pytest.mark.asyncio
+async def test_upload_triggers_cleanup_once_per_day(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    files: dict[str, str] = {}
+
+    class _FakeVfs:
+        async def read_file(self, uri, ctx=None):
+            return files.get(uri, b"")
+
+        async def write_file(self, uri, content, ctx=None, auto_pathlock=True):
+            files[uri] = content
+
+        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+            files.pop(uri, None)
+
+    service = SimpleNamespace(task_emitter=SimpleNamespace(emit_directory_expire=AsyncMock()))
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
+    monkeypatch.setattr(temp_upload_store, "get_service_or_none", lambda: service)
+    store = temp_upload_store.TempUploadStore(
+        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=2 * 24 * 3600))
+    )
+    ctx = _ctx()
+
+    await store._maybe_trigger_temp_cleanup(ctx)
+    await store._maybe_trigger_temp_cleanup(ctx)
+
+    service.task_emitter.emit_directory_expire.assert_awaited_once()
+    kwargs = service.task_emitter.emit_directory_expire.await_args.kwargs
+    assert kwargs["target"] == DirectoryTaskTarget.TEMP
+    assert kwargs["older_than"] == "2d"
+    marker = f"viking://buckets/temp/alice/{temp_upload_store._TEMP_TTL_MARKER}"
+    assert files[marker] == time.strftime("%Y%m%d", time.gmtime())

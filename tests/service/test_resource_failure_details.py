@@ -9,8 +9,8 @@ import pytest
 from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.server.identity import RequestContext, Role
 from openviking.server.responses import response_from_result
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_domain import TaskRecord, TaskStatus
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.domain import TaskRecord, TaskStatus
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking_cli.exceptions import OpenVikingError
@@ -108,7 +108,7 @@ async def test_failed_resource_wait_exposes_queue_work_errors(
     monkeypatch, watch_vfs, work_code, expected_status, expected_code
 ):
     """Embedding/semantic queue errors keep uri/brief/code in the wait=true envelope."""
-    monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _: False)
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
     monkeypatch.setattr("openviking.connector.routing.is_git_repo_url", lambda _: False)
 
     work_error = {
@@ -124,7 +124,7 @@ async def test_failed_resource_wait_exposes_queue_work_errors(
     task.result = {"queue_status": {"Embedding": {"error_count": 1, "errors": [work_error]}}}
 
     tracker = SimpleNamespace(wait=AsyncMock(return_value=task))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
 
     service = ResourceService(
         viking_fs=watch_vfs,

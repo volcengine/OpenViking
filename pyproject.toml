@@ -43,6 +43,7 @@ dependencies = [
     "markdown-it-py>=3,<5",
     "jsonschema>=4.23.0",
     "httpx>=0.25.0",
+    "httpx2>=2.5,<3",
     "pdfplumber>=0.10.0",
     "scrapy>=2.11.0",
     "trafilatura>=1.12.0",
@@ -56,7 +57,7 @@ dependencies = [
     "json-repair>=0.25.0",
     "apscheduler>=3.11.0",
     "volcengine>=1.0.216",
-    "volcengine-python-sdk[ark]>=5.0.3",
+    "volcengine-ark-runtime>=5.0.65",
     "fastapi>=0.128.0",
     "uvicorn>=0.39.0",
     "xxhash>=3.0.0",
@@ -91,8 +92,8 @@ dependencies = [
     "loguru>=0.7.3",
     "cryptography>=48.0.1",
     "argon2-cffi>=23.0.0",
-    "lark-oapi>=1.5.3",
-    "mcp>=1.27,<2",
+    "lark-oapi>=1.7.0",
+    "mcp>=2.3,<3",
     "pathspec>=1.1.1",
     "grep-ast==0.9.0",
     "tree-sitter-language-pack==1.13.3",
@@ -196,7 +197,7 @@ bot = [
   "ddgs>=9.0.0",
   "tavily-python>=0.5.0",
   "py-machineid>=1.0.0",
-  "mcp>=1,<2",
+  "mcp>=2.3,<3",
   # All optional features included by default
   "langfuse>=3.0.0",
   "python-telegram-bot[socks]>=21.0",
@@ -207,6 +208,10 @@ bot = [
   "opensandbox>=0.1.5",
   "opensandbox-server>=0.1.6",
   "agent-sandbox>=0.0.23",
+  # agent-sandbox requires volcengine-python-sdk>=4.0.17; pin the meta-package
+  # release so bot installs cannot mix in the old 5.0.14 monolithic wheel that
+  # ships overlapping volcenginesdkarkruntime files.
+  "volcengine-python-sdk>=5.0.65",
   "fusepy>=3.0.1",
   "opencode-ai>=0.1.0a0",
   # Auth dependencies
@@ -231,7 +236,7 @@ opengauss = [
 ]
 
 pgvector = [
-    "psycopg2-binary>=2.9,<3",
+    "psycopg[binary,pool]>=3.2,<4",
 ]
 
 [project.urls]

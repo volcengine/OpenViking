@@ -18,15 +18,13 @@ import {
   resolveDirectoryPermission,
 } from './directory-state.js';
 import type { VikingBotInteractionTargetRequest } from './directory-picker-types.js';
-import type { VikingBotInteractionProps } from './types.js';
+import type { InteractionViewProps } from './types.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import { InteractionHeader } from './interaction-header.js';
 
 export function TargetInteraction({
   request,
   labels,
-  locale,
   disabled,
   submitting,
   error: hostError,
@@ -34,10 +32,9 @@ export function TargetInteraction({
   onSubmit,
   onCancel,
   onPrevious,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: VikingBotInteractionTargetRequest;
   labels: InteractionLabels;
-  locale: Locale;
 }) {
   const id = useId();
   const [showMessage, toastHolder, clearMessages] = useMessage();
@@ -45,7 +42,7 @@ export function TargetInteraction({
   const formRef = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
-  const [uri, setUri] = useState(request.initialUri ?? '');
+  const [uri, setUri] = useState(request.defaultUri ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{
     code: 'submitFailed';
@@ -65,7 +62,7 @@ export function TargetInteraction({
     request.directoryPicker.permission,
   );
   const submit = async () => {
-    if (blocked || busy.current) return;
+    if (!onSubmit || blocked || busy.current) return;
     if (!uri.trim()) {
       showMessage('error', {
         id: 'target-directory-required',
@@ -95,7 +92,7 @@ export function TargetInteraction({
         window.requestAnimationFrame(() => focusError(formRef.current));
         return;
       }
-      await onSubmit?.(answer);
+      await onSubmit(answer);
     } catch (cause) {
       if (mounted.current) setError({ code: 'submitFailed', cause });
     } finally {
@@ -128,7 +125,7 @@ export function TargetInteraction({
           onCancel={
             onCancel
               ? () => {
-                  change(request.initialUri ?? '');
+                  change(request.defaultUri ?? '');
                   onCancel();
                 }
               : undefined
@@ -153,7 +150,7 @@ export function TargetInteraction({
                 picker={request.directoryPicker}
                 value={uri}
                 labels={labels}
-                locale={locale}
+
                 triggerRef={trigger}
                 disabled={blocked}
                 onConfirm={change}
@@ -183,7 +180,6 @@ export function TargetInteraction({
               title={labels.submitFailed}
               error={error?.cause}
               identity={hostError ?? error}
-              locale={locale}
             >
               {failure}
             </ErrorNotification>
@@ -192,7 +188,7 @@ export function TargetInteraction({
         <InteractionActions
           labels={labels}
           onPrevious={onPrevious}
-          submitDisabled={!uri.trim()}
+          submitDisabled={!onSubmit || !uri.trim()}
           disabled={blocked}
           submitting={Boolean(pending || submitting)}
         />

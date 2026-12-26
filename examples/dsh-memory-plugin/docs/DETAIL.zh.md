@@ -24,7 +24,7 @@ curl -fsSL https://openviking.ai/install | bash
 Windows 上（Beta）在 PowerShell 中运行：
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 安装器需要 Node.js 18 或更高版本（Windows 上为 22 或更高）。它会找到 Desktop，作为 `dsh-desktop` harness 安装进去。运行前先打开一次 Desktop 让它创建 profile，安装期间退出 Desktop：macOS 上用 ⌘Q，Windows 上从托盘图标退出。关闭窗口只是把它隐藏起来。

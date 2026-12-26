@@ -1082,6 +1082,26 @@ async def test_anthropic_count_tokens_ignores_session_tool_state_without_client_
     assert not after_real.tools_active and after_real.body["tools"] == []
 
 
+async def test_count_does_not_start_the_session(setup_kernel, credential, policy):
+    kernel, store, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    body = request_body("anthropic", False)
+    header = {"x-openviking-session": "counted-first"}
+    counted = await kernel.prepare(
+        body, "anthropic", header, credential, {"id": "counted"}, policy, counting=True
+    )
+    assert counted.tools_active
+    assert await store.replay.read(counted.scope, counted.session, [""]) == {}
+    # The conversation's first real request, not a count before it, sets what it keeps.
+    real = await kernel.prepare(
+        body, "anthropic", header, credential, {"id": "real"}, {**policy, "max_tokens": 800}
+    )
+    assert real.session == counted.session and real.tools_active
+    assert real.root["upstream_id"] == "real" and real.root["policy"]["max_tokens"] == 800
+    stored = await store.replay.read(real.scope, real.session, [""])
+    assert {kind for kind, _ in stored} >= {"root", "tools"}
+
+
 @pytest.mark.parametrize(
     "extra",
     [{"store": True}, {"previous_response_id": "old"}, {"background": True}, {"conversation": "c"}],

@@ -1,4 +1,4 @@
-"""Fictional OpenViking gateway trial. Uses Python 3 standard library only."""
+"""Fictional OpenViking Context API trial. Uses Python 3 standard library only."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ parser.add_argument('phase', choices=['capture', 'recall'])
 parser.add_argument('--language', choices=['zh', 'en'], default='zh')
 parser.add_argument('--run', default='v1', help='Use a fresh value for another experiment')
 args = parser.parse_args()
-base = os.environ.get('GATEWAY_URL', 'http://127.0.0.1:1933/gateway').rstrip('/')
+base = os.environ.get('GATEWAY_URL', 'http://127.0.0.1:1933/context').rstrip('/')
 key = os.environ.get('GATEWAY_KEY')
 model = os.environ.get('GATEWAY_MODEL')
 if not key or not model:

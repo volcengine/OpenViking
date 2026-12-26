@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """MCP (Model Context Protocol) endpoint for OpenViking server.
 
-Exposes OpenViking tools (filesystem, retrieval, memory, watch management,
-health) to Claude Code (or any MCP client) via streamable HTTP; the
+Exposes OpenViking tools (filesystem, retrieval, memory)
+to Claude Code (or any MCP client) via streamable HTTP; the
 `@mcp.tool` registrations below are the authoritative list.
 
 Mounted on the FastAPI app at /mcp. The MCP session manager lifecycle is
@@ -29,7 +29,7 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     AudioContent,
@@ -44,7 +44,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from openviking.core.item_search import validate_item_search_request
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    validate_item_declaration,
+    validate_item_search_options,
+)
+from openviking.core.namespace import classify_uri
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_targets import default_target_directories
@@ -55,14 +60,9 @@ from openviking.core.uri_validation import (
     validate_request_viking_uri,
 )
 from openviking.parse.mode import ParseMode, normalize_parse_mode
-from openviking.privacy.operations import (
-    build_privacy_tree,
-    privacy_field_metadata,
-    resolve_privacy_field,
-)
-from openviking.privacy.service import AUTO_CATEGORY
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
+from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.retrieve.context_assembler import (
     DEFAULT_MAX_TOKENS,
     MAX_EXCLUDE_URIS,
@@ -73,11 +73,8 @@ from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import (
     _build_request_context,
     _extract_api_key,
-    get_api_key_manager_or_raise,
-    is_personal_api_key_auth,
     normalize_actor_peer_header,
     resolve_identity,
-    should_expose_user_key,
 )
 from openviking.server.dependencies import get_server_config, get_service
 from openviking.server.error_mapping import map_exception
@@ -92,19 +89,21 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
-from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
-from openviking.service.rule_service import RuleSearchRequest
-from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
+from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
+from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
+from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclSpec
+from openviking.storage.internal_names import is_storage_internal_name
 from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
+from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.search_filters import resolve_context_types
 from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import validate_event_time_decay_request
 from openviking_cli.exceptions import (
-    FailedPreconditionError,
     InvalidArgumentError,
+    InvalidURIError,
     NotFoundError,
     OpenVikingError,
     PermissionDeniedError,
@@ -263,42 +262,38 @@ class _IdentityASGIMiddleware:
 # MCP server tools (aligned with vikingbot/agent/tools/ov_file.py)
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
-    "openviking",
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    stateless_http=True,
-)
+mcp = MCPServer("openviking")
 
 # Each static profile describes the tool's most consequential supported mode.
 _READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _LIVE_CONTEXT_READ_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 _DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=False,
 )
 _RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _OPEN_WORLD_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -351,8 +346,8 @@ def _mcp_error_results(*, structured_output: bool = True):
                 }
             return CallToolResult(
                 content=[TextContent(type="text", text=message)],
-                structuredContent=structured if structured_output else None,
-                isError=True,
+                structured_content=structured if structured_output else None,
+                is_error=True,
             )
 
         # Keep the schema and metadata produced by the literal @mcp.tool
@@ -369,205 +364,6 @@ def _mcp_error_results(*, structured_output: bool = True):
     return decorator
 
 
-# -- account directory and resource ACL ------------------------------------
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def list_users(
-    context: Context,
-    query: str = "",
-    limit: Annotated[int, Field(ge=1)] = 100,
-    page: Annotated[int, Field(ge=1)] = 1,
-    include_credentials: bool = False,
-) -> dict[str, Any]:
-    """Find users to grant access to in the caller's account. Returns user_id and
-    matching total by default, including for administrators. query matches a
-    substring of user_id. include_credentials=true returns all keys to ROOT,
-    the caller's own key and masked prefixes to ADMIN, and only the caller's own
-    key to USER authenticated with a personal API key. Other users' keys and
-    prefixes are omitted for USER. Credential disclosure is forbidden in trusted mode.
-    Resource manage permission does not grant account administrator privileges.
-    """
-    ctx = _get_ctx()
-    if include_credentials and ctx.role not in (Role.USER, Role.ADMIN, Role.ROOT):
-        raise PermissionDeniedError("include_credentials requires USER, ADMIN or ROOT role")
-    request = context.request_context.request
-    if include_credentials and not should_expose_user_key(request):
-        raise PermissionDeniedError("Credential disclosure is disabled in trusted auth mode")
-    manager = get_api_key_manager_or_raise(request)
-    result = await manager.list_users_page(
-        ctx.account_id,
-        limit=limit,
-        page=page,
-        query_filter=query,
-        expose_key=include_credentials
-        and (ctx.role != Role.USER or is_personal_api_key_auth(request, ctx)),
-        mask_keys=ctx.role != Role.ROOT,
-        hide_other_keys=ctx.role == Role.USER,
-        viewer_account_id=ctx.account_id,
-        viewer_user_id=ctx.user.user_id,
-    )
-    fields = ("user_id", "role", "api_key", "key_prefix") if include_credentials else ("user_id",)
-    return {
-        "users": [{key: user[key] for key in fields if key in user} for user in result["users"]],
-        "total": result["total"],
-    }
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def list_groups(context: Context) -> dict[str, Any]:
-    """List group IDs that can be granted resource access in the caller's account.
-    Available to all account users; does not disclose group membership.
-    """
-    ctx = _get_ctx()
-    manager = get_api_key_manager_or_raise(context.request_context.request)
-    groups = await manager.get_groups(ctx.account_id)
-    return {"groups": [{"group_id": group["group_id"]} for group in groups]}
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def get_acl(uri: str) -> dict[str, Any]:
-    """Read a shared resource's full ACL (direct, inherited, effective grants).
-    Requires manage permission on that resource, or account ADMIN role.
-    """
-    ctx = _get_ctx()
-    return await get_service().fs.get_acl(_resolve_mcp_workspace_uri(uri, ctx), ctx=ctx)
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def set_acl(uri: str, acl: AclSpec) -> dict[str, Any]:
-    """Set a shared resource's ACL; requires manage permission before the change.
-    entries replaces direct grants; omitted entries preserves them. Each entry
-    has principal (user:<id>, group:<id>, or user:*) and level (read/write/manage).
-    acl_mode=inherit adds parent grants; restricted uses only direct grants.
-    Reset with acl={"acl_mode":"inherit","entries":[]}. A restricted ACL can
-    remove your own access. Account ADMIN retains implicit management access.
-    """
-    ctx = _get_ctx()
-    return await get_service().fs.set_acl(
-        _resolve_mcp_workspace_uri(uri, ctx),
-        [entry.to_dict() for entry in acl.entries] if acl.entries is not None else None,
-        ctx=ctx,
-        acl_mode=acl.acl_mode,
-    )
-
-
-# -- privacy ---------------------------------------------------------------
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def privacy_tree(
-    category: Annotated[
-        Optional[str], Field(description="Only list this category, e.g. credential or skill")
-    ] = None,
-) -> dict[str, Any]:
-    """Find saved API keys, tokens and other private fields for the current user.
-    Use when you need to check whether a GitHub PAT or a skill's api_key is saved.
-    Returns categories, targets, active versions, configured flags and complete
-    {{ov_privacy:...}} references, plus each target's description when it has one,
-    never secret values or history. Pass a returned
-    reference to privacy_resolve when you need the actual value for a task.
-    The automatically created entries of the auto category are left out unless
-    you pass category="auto".
-    """
-    ctx = _get_ctx()
-    return await build_privacy_tree(
-        get_service().privacy_configs,
-        ctx,
-        category,
-        omit_unless_named=frozenset({AUTO_CATEGORY}),
-    )
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def privacy_resolve(
-    reference: Annotated[
-        str,
-        Field(
-            min_length=1,
-            max_length=2048,
-            description="Copy the entire {{ov_privacy:...}} placeholder unchanged, or supply one field-level Privacy URI. Omit surrounding text such as Authorization: Bearer.",
-        ),
-    ],
-) -> dict[str, Any]:
-    """Turn an {{ov_privacy:...}} placeholder into its actual API key or token.
-    When a SKILL.md, document or tool result contains, for example,
-    {{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}},
-    and the task needs that credential, pass the whole placeholder as reference.
-    Use the returned value in the API's Authorization header or credential field;
-    do not send the placeholder itself as a key. Returns one current field owned
-    by the caller. Keep references in saved documents and do not echo the secret
-    in chat. If you do not know the reference, use privacy_tree first. To use a
-    credential in a shell command without reading it, run
-    `ov privacy run --env NAME='<reference>' -- <command>` instead.
-    """
-    ctx = _get_ctx()
-    return await resolve_privacy_field(get_service().privacy_configs, ctx, reference)
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def privacy_upsert(
-    category: Annotated[str, Field(description="Credential category, e.g. credential or skill")],
-    target_key: Annotated[
-        str, Field(description="Credential target, e.g. github or the skill name")
-    ],
-    values: Annotated[
-        dict[str, Any],
-        Field(
-            description='Fields to save, e.g. {"pat": "user-provided-token"}. A value may be a whole credential reference you were given, to copy that field\'s value. Unspecified fields are preserved.'
-        ),
-    ],
-    description: Annotated[
-        Optional[str],
-        Field(
-            max_length=500,
-            description="Short note on what the credential is for, e.g. GitHub PAT for the acme org. Omit to keep the current one.",
-        ),
-    ] = None,
-) -> dict[str, Any]:
-    """Save a credential the user supplies, e.g. a GitHub PAT or a skill's api_key.
-    For a GitHub PAT use category="credential", target_key="github", values={"pat":
-    "<user-provided-token>"}. Creates the target or merges the supplied fields;
-    updating pat preserves other fields such as username. Changed values create
-    and activate a version; this does not rotate keys at GitHub or other providers.
-    To save or rotate a credential you only hold as a reference, pass the
-    reference you were given, unchanged, as the value; the server copies its
-    current value and removes the source if it was a temporary entry. Pass
-    description to record what the target is for; privacy_tree shows it.
-    Returns updated-field metadata and
-    {{ov_privacy:...}} references, never values. Use those references instead of
-    embedding the key in saved documents or memory.
-    """
-    ctx = _get_ctx()
-    privacy = get_service().privacy_configs
-    if privacy is None:
-        raise FailedPreconditionError("Privacy configuration service is unavailable")
-    labels = None
-    if description is not None:
-        # The service replaces labels wholesale; keep the target's other labels.
-        meta = await privacy.get_meta(ctx, category, target_key)
-        labels = {**(meta.labels if meta is not None else {}), "description": description}
-    current = await privacy.patch_values(
-        ctx, category, target_key, values, updated_by=ctx.user.user_id, labels=labels
-    )
-    return {
-        "owner_user_id": ctx.user.user_id,
-        "category": category,
-        "target_key": target_key,
-        "version": current.version,
-        "fields": privacy_field_metadata(
-            ctx, category, target_key, {field: current.values[field] for field in values}
-        ),
-    }
-
-
 # -- find_mcp_tools / invoke_mcp_tool ---------------------------------------------------------
 
 
@@ -575,7 +371,7 @@ async def privacy_upsert(
 @mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS, structured_output=False)
 async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
     """
-    Semantically retrieve candidate MCP tools for the user's intent.
+    Search external MCP tools registered in OpenViking. For built-in Compile, Privacy and Watch operations, prefer the ov-cli skill when available.
     Returns ranked tools with routing URI, revision, score, and complete MCP definitions including inputSchema and annotations.
     Choose a tool, fill arguments according to its inputSchema, then call invoke_mcp_tool with the returned uri as tool_uri.
     No additional read is needed.
@@ -590,7 +386,7 @@ async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
     payload = {"tools": tools, "total": len(tools)}
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
-        structuredContent=payload,
+        structured_content=payload,
     )
 
 
@@ -604,8 +400,8 @@ async def invoke_mcp_tool(
     """
     Execute an MCP tool using its definition URI or exact <server>/<tool>.json reference as tool_uri.
     OpenViking resolves the server and credentials internally.
-    Short references are matched in the current user's and shared agent tools spaces.
-    If both spaces contain the tool, use its full definition URI to disambiguate.
+    Short references use the current user's tool first, then the shared agent tool if not found.
+    Use a full definition URI to select a specific space.
     timeout_seconds overrides the per-call timeout, which defaults to 60 seconds.
     The upstream tool may have external side effects and calls are not retried.
 
@@ -648,6 +444,14 @@ _SEARCH_LEVEL_DESCRIPTION = (
     "In mode='list', filter indexed representation levels: "
     "0=abstract, 1=overview, 2=detail/content; ignored in mode='context'."
 )
+_SEARCH_MODE_DESCRIPTION = (
+    "'list' returns ranked hits with tags (optional read_content). "
+    "'context' returns assembled text without tags (optional detail)."
+)
+_SEARCH_AS_ITEM_DESCRIPTION = (
+    "Commercial VikingDB, mode='list' only. Return Item roots with max (default) or sum aggregation. "
+    "Ignores session context. Omit read_content and events_time_decay_protection."
+)
 _EVENTS_TIME_DECAY_DESCRIPTION = (
     "Apply updated_at-based recency decay after an unpenalized protection window; "
     "use '0' or a non-negative integer plus m, h, or d (for example, 2d), and "
@@ -665,9 +469,7 @@ _PURPOSE_DESCRIPTION = (
     "'chat' or 'coding' instead of limit; ignored when quotas is given."
 )
 _DETAIL_DESCRIPTION = (
-    "In mode='context', pin every category to abstract, overview, or full detail instead "
-    "of its default ('auto'); entries still drop to a lower tier when the token budget "
-    "runs short."
+    "Omit in mode='list'. In mode='context', set the detail level within the token budget."
 )
 _QUERY_EXPANSION_DESCRIPTION = (
     "In mode='context' with session_id, 'auto' may expand the query using session "
@@ -686,9 +488,9 @@ _SEARCH_ARGS_DESCRIPTION = (
     '{"bm25_k1": >0, "bm25_b": 0..1, "post_process_input_limit": limit..2000000}.'
 )
 _DETAIL_BY_CATEGORY_DESCRIPTION = (
-    "In mode='context', request abstract, overview, or full detail per category "
-    "(events, entities, preferences, experiences, resources, skills, or memories); "
-    "do not combine with a non-auto detail value."
+    "Omit in mode='list'. In mode='context', set abstract, overview, or full per category "
+    "(events, entities, preferences, experiences, resources, skills, or memories). "
+    "Do not combine with a non-auto detail value."
 )
 _DEDUP_TURNS_DESCRIPTION = (
     "In mode='context' with session_id, suppress URIs served with content within "
@@ -762,13 +564,14 @@ async def find(
     """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
         args = validate_search_args(
             args, search_type="semantic", limit=limit or 10, search_as_item=search_as_item
-        )
-        validate_item_search_request(
-            search_as_item,
-            read_content=read_content,
-            events_time_decay_protection=events_time_decay_protection,
         )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
@@ -782,7 +585,8 @@ async def find(
         since=None,
         until=None,
         time_field=None,
-        tags=None if search_as_item else tags,
+        tags=tags,
+        search_as_item=search_as_item,
     )
     skill_only = resolve_context_types(context_type) == [ContextType.SKILL.value]
     if target_uri:
@@ -815,7 +619,8 @@ async def find(
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
-            **({"search_as_item": True, "args": args, "item_tags": tags} if search_as_item else {}),
+            search_as_item=search_as_item,
+            args=args,
         )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -833,7 +638,10 @@ _MCP_CONTEXT_ONLY_ALIASES = {
 async def search(
     query: str,
     search_type: SearchType = "semantic",
-    target_uri: str = "",
+    target_uri: Annotated[
+        str,
+        Field(description="Only in mode='list'. Limit hits to this URI."),
+    ] = "",
     session_id: Optional[str] = None,
     limit: int = 10,
     min_score: Optional[float] = None,
@@ -849,7 +657,10 @@ async def search(
         Optional[List[str]],
         Field(description=_TAG_FILTER_DESCRIPTION),
     ] = None,
-    mode: Literal["list", "context"] = "list",
+    mode: Annotated[
+        Literal["list", "context"],
+        Field(description=_SEARCH_MODE_DESCRIPTION),
+    ] = "list",
     query_expansion: Annotated[
         Literal["off", "auto"],
         Field(description=_QUERY_EXPANSION_DESCRIPTION),
@@ -902,7 +713,10 @@ async def search(
         int,
         Field(ge=1, le=20, description=_REWRITE_MAX_BULLETS_DESCRIPTION),
     ] = 6,
-    read_content: bool = False,
+    read_content: Annotated[
+        bool,
+        Field(description="Only in mode='list'. Include stored content with ranked hits."),
+    ] = False,
     events_time_decay_protection: Annotated[
         Optional[str],
         Field(description=_EVENTS_TIME_DECAY_DESCRIPTION),
@@ -911,45 +725,47 @@ async def search(
         Optional[Dict[str, Any]],
         Field(description=_SEARCH_ARGS_DESCRIPTION),
     ] = None,
-    search_as_item: bool = False,
+    search_as_item: Annotated[bool, Field(description=_SEARCH_AS_ITEM_DESCRIPTION)] = False,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Retrieval with optional session context and intent analysis.
+    """Search memories, resources, and skills.
 
-    ``mode="list"`` returns ranked memories, resources, and skills with URI,
-    abstract, and score. ``mode="context"`` returns an injection-ready,
-    token-budgeted context block. List results include matched tags; assembled
-    context does not expose tag metadata.
-    ``target_uri`` is only supported in list mode. ``read_content`` only expands
-    stored content; use ``read`` explicitly to execute a Live Context node.
-    On commercial VikingDB, list mode with ``search_as_item=true`` returns Item roots with max scores.
-    Item mode supports sum aggregation and skips session context and content reads.
+    - mode="list" (default) returns ranked results. Omit detail and detail_by_category.
+    - mode="context" returns assembled context. Omit read_content and target_uri.
+
+    For Live Context, use mode="list", tags=["node_type=live_context"], and level=[2].
+    Call read(uri=...) to execute the node. read_content does not execute it.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
-        validate_item_search_request(
-            search_as_item,
-            mode=mode,
-            read_content=read_content,
-            events_time_decay_protection=events_time_decay_protection,
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                mode=mode,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        if search_type == "keywords" and not query.strip():
+            raise ValueError("query must not be empty when search_type='keywords'")
+        if args is not None and mode != "list":
+            raise ValueError("args are only supported in mode='list'")
+        args = validate_search_args(
+            args, search_type=search_type, limit=limit, search_as_item=search_as_item
         )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
-    if search_type == "keywords" and not query.strip():
-        raise InvalidArgumentError("query must not be empty when search_type='keywords'")
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
         since=None,
         until=None,
         time_field=None,
-        tags=None if search_as_item else tags,
+        tags=tags,
+        search_as_item=search_as_item,
     )
     if mode == "context":
-        if args is not None:
-            raise InvalidArgumentError("args are only supported in mode='list'")
         if read_content:
             raise InvalidArgumentError("read_content is only supported in mode='list'")
         if target_uri:
@@ -1034,13 +850,6 @@ async def search(
     if error:
         raise InvalidArgumentError(error)
 
-    try:
-        args = validate_search_args(
-            args, search_type=search_type, limit=limit, search_as_item=search_as_item
-        )
-    except ValueError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
-
     if target_uri:
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
     session = None
@@ -1063,35 +872,9 @@ async def search(
         level=level,
         events_time_decay_protection=events_time_decay_protection,
         args=args,
-        **({"search_as_item": True, "item_tags": tags} if search_as_item else {}),
+        search_as_item=search_as_item,
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def rule_search(
-    task_context: Annotated[str, Field(min_length=1, max_length=64_000)],
-    rule_probability_threshold: Annotated[float, Field(ge=0.0, le=1.0)] = 0.65,
-) -> str:
-    """Retrieve active OpenViking Rules applicable to a concrete task context.
-
-    Include the task goal, object, planned action, known facts, and material
-    unknowns in ``task_context``. Returned Rules are constraints, not evidence
-    that an unobserved applicability condition is true. Evaluate every Rule's
-    ``applies_when`` and ``exception`` before applying it.
-    """
-    result = await get_service().rules.search_rules(
-        RuleSearchRequest(
-            task_context=task_context,
-            rule_probability_threshold=rule_probability_threshold,
-        ),
-        ctx=_get_ctx(),
-    )
-    rendered = result.get("rendered") if isinstance(result, dict) else None
-    if isinstance(rendered, str) and rendered.strip():
-        return rendered
-    return json.dumps(result, ensure_ascii=False)
 
 
 def _hit_uri(ctx_type: str, uri: str) -> str:
@@ -1163,6 +946,7 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
                 "tags": getattr(m, "search_tags", []),
                 "origin_score": getattr(m, "origin_score", None),
                 "time_score": getattr(m, "time_score", None),
+                "size": getattr(m, "size", None) if uri == m.uri and item_uuid is None else None,
             }
             if item_uuid is not None:
                 item.update(
@@ -1188,7 +972,7 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
     contents: dict[str, str] = {}
     if read_content:
         contents = await service.fs.read_visible_many(
-            [item["uri"] for item in items], ctx=ctx, acl_checked=True
+            [item["uri"] for item in items], ctx=ctx, bypass_acl=True
         )
 
     lines = []
@@ -1197,7 +981,8 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
         uri = item["uri"]
         tag_suffix = _format_tags(item["tags"])
         score = f"score {item['score']:g}" if "item_uuid" in item else f"{item['score'] * 100:.0f}%"
-        line = f"- [{item['type']} {score}] {uri}{tag_suffix}\n    {abstract}"
+        size_suffix = f" (size={item['size']} bytes)" if item["size"] is not None else ""
+        line = f"- [{item['type']} {score}] {uri}{size_suffix}{tag_suffix}\n    {abstract}"
         if "item_uuid" in item:
             metadata = {
                 key: item[key]
@@ -1262,7 +1047,7 @@ def _sniff_mcp_image_mime_type(data: bytes) -> Optional[str]:
 
 def _mcp_image_content(data: bytes, mime_type: str) -> ImageContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return ImageContent(type="image", data=encoded, mimeType=mime_type)
+    return ImageContent(type="image", data=encoded, mime_type=mime_type)
 
 
 def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
@@ -1283,7 +1068,7 @@ def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
 
 def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return AudioContent(type="audio", data=encoded, mimeType=mime_type)
+    return AudioContent(type="audio", data=encoded, mime_type=mime_type)
 
 
 def _mcp_download_hint(uri: str) -> str:
@@ -1311,7 +1096,9 @@ async def read(
     limit: int = -1,
     raw: bool = False,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead.
+
+    Never open Privacy files to obtain a field reference. Use `ov privacy reference` if the CLI is available."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a
@@ -1465,12 +1252,12 @@ async def read(
                 blocks.append(TextContent(type="text", text=result))
             elif isinstance(result, CallToolResult):
                 has_tool_result = True
-                is_error = is_error or result.isError
+                is_error = is_error or result.is_error
                 blocks.extend(result.content)
             else:
                 blocks.append(result)
         if has_tool_result:
-            return CallToolResult(content=blocks, isError=is_error)
+            return CallToolResult(content=blocks, is_error=is_error)
         return blocks
 
     parts = []
@@ -1610,7 +1397,7 @@ async def ls(
     """List one sorted directory page or return the requested file itself.
 
     Args:
-        uri: File or directory URI; defaults to "viking://" like tree and glob.
+        uri: File or directory URI; defaults to viking:// like tree and glob.
         recursive: Whether to recursively list descendants.
         offset: Number of visible entries to skip.
         limit: Optional maximum number of entries.
@@ -1808,15 +1595,12 @@ async def remember(messages: list[StoreMessage]) -> str:
     ctx = _get_ctx()
     session_id = f"mcp-store-{uuid.uuid4().hex[:12]}"
     session = await service.sessions.open(session_id, ctx, auto_create=True)
-    added = 0
-    for msg in messages:
-        if msg.content:
-            add_async = getattr(session, "add_message_async", None)
-            if callable(add_async):
-                await add_async(msg.role, [TextPart(text=msg.content)])
-            else:
-                session.add_message(msg.role, [TextPart(text=msg.content)])
-            added += 1
+    specs = [
+        {"role": msg.role, "parts": [TextPart(text=msg.content)]} for msg in messages if msg.content
+    ]
+    if specs:
+        await session.add_messages_async(specs)
+    added = len(specs)
     result = await service.sessions.commit_async(session_id, ctx)
     task_id = result.get("task_id")
     if not task_id:
@@ -1849,6 +1633,7 @@ async def write(
     resolve_conflicts: bool = False,
     use_snapshot: bool = False,
     defer_processing: bool = False,
+    expected_timestamp_version: Annotated[Optional[int], Field(strict=True, ge=0)] = None,
 ) -> str:
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
 
@@ -1860,10 +1645,15 @@ async def write(
       Markdown file in replace mode (including its create alias); defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
+    - expected_timestamp_version: require a nonnegative integer version from HTTP
+      read(with_meta=true), ov read --with-meta, or an SDK versioned read.
+      Checked under the write lock; a mismatch fails without writing. Omit or use
+      null to disable the check; zero is valid, and empty strings are rejected.
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL
       requires manage on the target, or its parent for a new file. Omit to preserve
-      existing ACL or inherit on creation.
+      existing ACL or inherit on creation. For permission-only changes, use
+      `ov acl` if available. Writing empty content can erase the file.
 
     Writable scopes: viking://resources/, viking://user/{user_id}/, viking://agent/. The viking://~ home alias expands to the caller's user root. The managed user subtrees skills/, peers/, privacy/ and sessions/ are read-only. Do not write inside a skill package under viking://agent/skills/ either: a plain write skips installation, so the skill's abstract, overview and source metadata go stale. Change a skill with the add_skill tool. After a write, semantic search indexes refresh in the background; pass wait=true to block until search reflects the change."""
     # An explicit ACL uses the kernel's manage check before any content is written.
@@ -1881,6 +1671,7 @@ async def write(
         resolve_conflicts=resolve_conflicts,
         use_snapshot=use_snapshot,
         defer_processing=defer_processing,
+        expected_timestamp_version=expected_timestamp_version,
     )
     written = result.get("written_bytes", 0)
     message = (
@@ -2172,8 +1963,6 @@ async def add_resource(
     service = get_service()
     ctx = _get_ctx()
 
-    from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
-
     try:
         validate_item_declaration(
             as_item,
@@ -2456,7 +2245,7 @@ async def add_skill(
     This is the only MCP tool that creates or changes a skill. To update one, read its
     SKILL.md, revise the whole text, and call add_skill again with the same name and the same
     ``target_uri``; do not use the write or edit tools on files inside a skill package, and do
-    not use forget or a directory move to delete or rename one -- remove a skill with
+    not use rm or mv to delete or rename one -- remove a skill with
     ``ov skills remove <name>`` or ``DELETE /api/v1/skills/{name}``, and rename it by
     installing it under the new name and removing the old one.
 
@@ -2589,82 +2378,6 @@ async def add_skill(
     return prose
 
 
-# -- watch management ------------------------------------------------------
-# MCP exposes the minimum closure: list + cancel. Pause/resume/trigger and
-# the unified `update` verb are intentionally NOT exposed — they're either
-# low-value for agents or invite unwanted autonomous decisions. Power users
-# should reach for the REST API or the `ov task watch *` CLI (`pause`,
-# `resume`, `trigger`, `update --interval`, etc.) for those operations.
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def list_watches() -> str:
-    """List watch tasks (auto-refresh subscriptions) visible to the current user."""
-    service = get_service()
-    ctx = _get_ctx()
-    wm = getattr(service, "watch_manager", None)
-    if wm is None:
-        return _mcp_failure("Error: Watch service not initialized")
-    # get_all_tasks does not raise PermissionDeniedError — it silently filters
-    # tasks the caller cannot see (watch_manager.py:596-624), so we just
-    # accept the filtered list.
-    tasks = await wm.get_all_tasks(
-        ctx.account_id,
-        ctx.user.user_id,
-        str(ctx.role),
-        active_only=False,
-    )
-    if not tasks:
-        return "No watch tasks."
-    lines = []
-    for t in tasks:
-        status = "active" if t.is_active else "paused"
-        nxt = t.next_execution_time.isoformat() if t.next_execution_time else "n/a"
-        lines.append(
-            f"- {t.to_uri or '(no uri)'}  interval={t.watch_interval:g}m  {status}  next={nxt}"
-        )
-    return "\n".join(lines)
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def cancel_watch(to_uri: str) -> str:
-    """Cancel a watch task by its target URI (e.g. "viking://resources/volcengine/OpenViking")."""
-    from openviking.resource import watch_manager as _wm_mod
-
-    service = get_service()
-    ctx = _get_ctx()
-    to_uri = _resolve_mcp_workspace_uri(to_uri, ctx)
-    wm = getattr(service, "watch_manager", None)
-    if wm is None:
-        return _mcp_failure("Error: Watch service not initialized")
-    task = await wm.get_task_by_uri(
-        to_uri,
-        ctx.account_id,
-        ctx.user.user_id,
-        str(ctx.role),
-    )
-    if task is None:
-        return _mcp_failure(f"No watch task found for {to_uri}")
-    try:
-        # Return value (bool) is intentionally ignored: delete_task returns
-        # False only when the task was removed between our lookup and the
-        # delete call (a concurrent cancel from another caller). In that case
-        # the post-condition the caller wanted ("no watch on this URI") still
-        # holds, so we report the same success message either way. Permission
-        # errors still surface via the explicit except below.
-        _ = await wm.delete_task(
-            task.task_id,
-            ctx.account_id,
-            ctx.user.user_id,
-            str(ctx.role),
-        )
-    except _wm_mod.PermissionDeniedError as exc:
-        return _mcp_failure(PermissionDeniedError(str(exc), resource=to_uri))
-    return f"Watch cancelled: {to_uri}"
-
-
 # -- grep ------------------------------------------------------------------
 
 
@@ -2686,6 +2399,9 @@ async def grep(
     strict: bool = False,
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
+
+    Each file heading includes its complete size in bytes after decryption
+    when available, to help choose full or partial reads. Unknown sizes are omitted.
 
     Multiple patterns are searched concurrently, each with its own node_limit.
     If a pattern reaches the limit, more matches may exist. Increase node_limit
@@ -2745,6 +2461,7 @@ async def grep(
 
     merged: dict[str, list[tuple]] = {}
     tags_by_uri: dict[str, List[str]] = {}
+    sizes_by_uri: dict[str, int] = {}
     total = 0
     capped_patterns: list[str] = []
     capped_candidate_patterns: list[str] = []
@@ -2762,6 +2479,8 @@ async def grep(
         total += len(matches)
         for m in matches:
             m_uri = m.get("uri", "?")
+            if m.get("size") is not None:
+                sizes_by_uri[m_uri] = m["size"]
             if include_tags:
                 tags_by_uri[m_uri] = m.get("tags", [])
             merged.setdefault(m_uri, []).append((m.get("line", "?"), m.get("content", ""), p))
@@ -2794,7 +2513,9 @@ async def grep(
     for m_uri, hits in merged.items():
         hits.sort(key=lambda x: int(x[0]) if str(x[0]).isdigit() else 0)
         tag_suffix = _format_tags(tags_by_uri.get(m_uri)) if include_tags else ""
-        lines.append(f"\n{m_uri}{tag_suffix}")
+        size = sizes_by_uri.get(m_uri)
+        size_suffix = f" (size={size} bytes)" if size is not None else ""
+        lines.append(f"\n{m_uri}{size_suffix}{tag_suffix}")
         for line_no, content, p in hits:
             lines.append(f"  L{line_no} [{p}]: {content}")
     if failures:
@@ -2917,34 +2638,73 @@ async def glob(pattern: str, uri: str = "viking://", node_limit: int = 100) -> s
     return "\n".join(lines)
 
 
-# -- forget ----------------------------------------------------------------
+# -- rm / mv ---------------------------------------------------------------
+
+
+def _resolve_mcp_mutation_uri(uri: str, ctx: RequestContext) -> str:
+    # Validate before alias expansion, which can strip a query from a user URI.
+    try:
+        validate_safe_viking_uri_path(uri)
+    except ValueError as exc:
+        raise InvalidURIError(uri, str(exc)) from exc
+    return _resolve_mcp_workspace_uri(uri, ctx)
+
+
+def _resolve_mcp_move_uri(uri: str, ctx: RequestContext) -> str:
+    """Limit both ends of a move to descendants of resource and memory roots."""
+    resolved = _resolve_mcp_mutation_uri(uri, ctx)
+    path = classify_uri(resolved)
+    if is_watch_task_control_uri(resolved) or any(
+        is_storage_internal_name(part)
+        or part in ABSTRACT_OVERVIEW_FILENAMES
+        or part == ".relations.json"
+        for part in path.parts
+    ):
+        raise PermissionDeniedError("Cannot modify OpenViking metadata directly", resource=resolved)
+    if path.scope == "resources" and len(path.parts) > 1:
+        return resolved
+    index = path.content_index
+    if (
+        path.scope == "user"
+        and index is not None
+        and path.parts[index] in {"memories", "resources"}
+        and len(path.parts) > index + 1
+    ):
+        return resolved
+    raise PermissionDeniedError(
+        "Only resources and memories below their roots can be moved", resource=resolved
+    )
 
 
 @_mcp_error_results()
 @mcp.tool(annotations=_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def forget(uri: str, recursive: bool = False) -> str:
-    """Permanently delete a viking:// URI from OpenViking. Irreversible — confirm with user before calling.
+async def rm(uri: str, recursive: bool = False) -> str:
+    """Permanently delete a viking:// URI subject to the caller's filesystem permissions.
 
-    Deleting a skill directory this way leaves the skill's stored privacy values behind:
-    remove a skill with ``ov skills remove <name>`` or ``DELETE /api/v1/skills/{name}``."""
-    service = get_service()
+    This deletes immediately. Show the exact URI and get user approval before calling.
+    Set recursive=true only with explicit approval to delete the directory and all its contents.
+    Use the skill removal API for installed skills. Deleting a skill directory leaves its
+    stored privacy values behind.
+    """
     ctx = _get_ctx()
-    resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
-    await service.fs.rm(resolved_uri, ctx=ctx, recursive=recursive)
-    return f"Deleted: {resolved_uri}"
+    resolved = _resolve_mcp_mutation_uri(uri, ctx)
+    await get_service().fs.rm(resolved, ctx=ctx, recursive=recursive)
+    return f"Deleted: {resolved}"
 
 
-# -- health ----------------------------------------------------------------
+@_mcp_error_results()
+@mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
+async def mv(from_uri: str, to_uri: str) -> str:
+    """Move or rename a resource or memory. Supply the full destination URI including its name.
 
-
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def health() -> str:
-    """Check whether the OpenViking server is healthy."""
-    try:
-        service = get_service()
-        return f"OpenViking is healthy (service initialized, storage: {type(service.viking_fs).__name__})"
-    except Exception as e:
-        return f"OpenViking is unhealthy: {e}"
+    Like ov mv, this merges directories and overwrites files at matching paths.
+    Moving a resource into memories does not transfer its Watch subscriptions.
+    """
+    ctx = _get_ctx()
+    source = _resolve_mcp_move_uri(from_uri, ctx)
+    target = _resolve_mcp_move_uri(to_uri, ctx)
+    await get_service().fs.mv(source, target, ctx=ctx)
+    return f"Moved: {source} -> {target}"
 
 
 # ---------------------------------------------------------------------------
@@ -3078,6 +2838,9 @@ def create_mcp_app() -> ASGIApp:
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
-    starlette_app = mcp.streamable_http_app()
+    starlette_app = mcp.streamable_http_app(
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     handler = starlette_app.routes[0].app
     return _IdentityASGIMiddleware(handler)

@@ -425,7 +425,7 @@ class Harness:
     def stream(self, pod, body, key="key-a", headers=None):
         with httpx.stream(
             "POST",
-            self.url(pod) + "/gateway/v1/chat/completions",
+            self.url(pod) + "/context/v1/chat/completions",
             json=body,
             headers={"Authorization": "Bearer " + key, **(headers or {})},
             timeout=100,
@@ -509,9 +509,9 @@ class Harness:
         self.kubectl("delete", "namespace", self.namespace, "--wait=false", check=False, timeout=30)
 
 
-CHAT = "/gateway/v1/chat/completions"
-MODELS = "/gateway/v1/models"
-ADMIN = "/gateway/admin"
+CHAT = "/context/v1/chat/completions"
+MODELS = "/context/v1/models"
+ADMIN = "/context/admin"
 
 
 def digest(value):

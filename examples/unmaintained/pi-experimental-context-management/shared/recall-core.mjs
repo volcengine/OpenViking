@@ -1,7 +1,6 @@
 // GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { compressRecallContext } from "./recall-compress-core.mjs";
 
@@ -60,28 +59,8 @@ function scaleQuotas(limit, weights) {
   return quotas;
 }
 
-function legacyMemoryQuotas(limit) {
-  return {
-    ...scaleQuotas(limit, { events: 10, entities: 10, preferences: 3 }),
-    experiences: 0,
-  };
-}
-
 function codingQuotas(limit) {
   return scaleQuotas(limit, CODING_QUOTA_WEIGHTS);
-}
-
-export function buildRecallEndpointBody(cfg = {}) {
-  const limit = Math.max(Number(cfg.recallLimit || DEFAULT_CONTEXT_LIMIT), 1);
-  const body = {
-    query: "",
-    quotas: legacyMemoryQuotas(limit),
-    max_chars: Math.max(Number(cfg.recallMaxContentChars || 0) * limit, 1000),
-    min_score: Number.isFinite(Number(cfg.scoreThreshold)) ? Number(cfg.scoreThreshold) : 0.35,
-    render: true,
-  };
-  if (cfg.recallPeerScope === "actor") body.peer_scope = "actor";
-  return body;
 }
 
 /**
@@ -169,18 +148,6 @@ export function contextRequestTimeoutMs(cfg = {}, body = {}) {
   if (!wantsRewrite && !wantsExpansion) return undefined;
   const floor = wantsRewrite ? SERVER_REWRITE_REQUEST_TIMEOUT_MS : EXPANSION_REQUEST_TIMEOUT_MS;
   return Math.max(Number(cfg.timeoutMs) || 0, floor);
-}
-
-/**
- * Strip the context-face fields a pre-context server rejects, converting the
- * token budget back to v1's character budget.
- */
-export function downgradeToRecallBody(contextBody = {}, cfg = {}) {
-  const body = buildRecallEndpointBody(cfg);
-  body.query = contextBody.query || "";
-  body.max_chars = Math.max(1000, Math.floor(Number(contextBody.max_tokens || 1600) * 4));
-  if (contextBody.peer_scope) body.peer_scope = contextBody.peer_scope;
-  return body;
 }
 
 function clampScore(v) {
@@ -384,67 +351,9 @@ async function buildFallbackInjectionBlock(fetchJSON, items, cfg, actorPeerId = 
   return lines.join("\n");
 }
 
-const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-
 function stateFile(name) {
   const override = String(process.env.OPENVIKING_STATE_DIR || "").trim();
   return override ? join(override, name) : join(homedir(), ".openviking", "state", name);
-}
-
-async function readJsonFile(path) {
-  try { return JSON.parse(await readFile(path, "utf8")); } catch { return null; }
-}
-
-async function writeJsonFile(path, value) {
-  try {
-    await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, JSON.stringify(value));
-    await rename(tmp, path);
-  } catch { /* best effort */ }
-}
-
-/**
- * Hooks are one-shot processes, so "this server has no context face" has to be
- * remembered on disk or every turn pays for a rejected request.
- */
-export async function isContextFaceLegacy(path = stateFile("context-face.json"), now = Date.now()) {
-  const cached = await readJsonFile(path);
-  return Boolean(cached?.legacyUntil && Number(cached.legacyUntil) > now);
-}
-
-export async function markContextFaceLegacy(path = stateFile("context-face.json"), now = Date.now()) {
-  await writeJsonFile(path, { legacyUntil: now + LEGACY_CACHE_TTL_MS });
-}
-
-/**
- * A `peer_scope` the server rejects is remembered the same way, but unlike the
- * context face this one is not a silent capability probe: dropping the field
- * widens recall from the caller's own peer to the whole user root, so doctor
- * reads this file back and warns.
- */
-export function peerScopeMemoPath() {
-  return stateFile("peer-scope.json");
-}
-
-export async function readPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
-  const cached = await readJsonFile(path);
-  if (!cached?.legacyUntil || Number(cached.legacyUntil) <= now) return null;
-  return cached;
-}
-
-export async function markPeerScopeDowngrade(scope, status, path = peerScopeMemoPath(), now = Date.now()) {
-  await writeJsonFile(path, {
-    legacyUntil: now + LEGACY_CACHE_TTL_MS,
-    scope: String(scope || ""),
-    status: Number(status) || 0,
-    at: now,
-  });
-}
-
-function looksLikeUnknownField(res) {
-  const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
-  return text.includes("extra") || text.includes("mode") || text.includes("unexpected");
 }
 
 function wrapContext(body) {
@@ -457,17 +366,15 @@ function wrapContext(body) {
 }
 
 /**
- * Server-assembled context: the context face when the deployment has it, else
- * the deprecated /recall preset. Returns the injection block, "" when there was
- * nothing relevant, or null when no server-side path was usable at all.
+ * Server-assembled context via `POST /api/v1/search/search` (`mode="context"`).
+ * Returns the injection block, "" when there was nothing relevant, or null
+ * when server-side context assembly was unavailable.
  */
 export async function buildServerAssembledBlock(fetchJSON, cfg, query, options = {}) {
   const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
   const log = options.log || (() => {});
 
-  const block = await recallViaContextFace(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
-  if (block !== null) return block;
-  return recallViaEndpoint(fetchJSON, cfg, query, actorPeerId, log);
+  return recallViaContextFace(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
 }
 
 /**
@@ -479,7 +386,6 @@ export async function buildServerAssembledBlock(fetchJSON, cfg, query, options =
 export async function fetchAssembledContext(fetchJSON, cfg, query, options = {}) {
   const actorPeerId = options.actorPeerId || "";
   const log = options.log || (() => {});
-  if (await isContextFaceLegacy(options.legacyCachePath)) return null;
 
   const body = buildContextSearchBody(cfg, options);
   body.query = query;
@@ -490,12 +396,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 
   if (!res.ok) {
     const status = res.status || 0;
-    if ((status === 400 || status === 422) && looksLikeUnknownField(res)) {
-      await markContextFaceLegacy(options.legacyCachePath);
-      log("recall_context_face_unsupported", { status });
-    } else {
-      log("recall_context_face_error", { status });
-    }
+    log("recall_context_face_error", { status });
     return null;
   }
 
@@ -516,8 +417,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 }
 
 /**
- * Entry field compatibility: the context face returns `category`/`text`, while
- * the deprecated /recall v1 shape used `type` plus `content`/`summary`.
+ * Normalize an assembled context entry into a consistent shape.
  */
 export function normalizeContextEntry(entry = {}) {
   return {
@@ -567,56 +467,6 @@ async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   return wrapContext(injected);
 }
 
-async function recallViaEndpoint(fetchJSON, cfg, query, actorPeerId = "", log = () => {}) {
-  const body = buildRecallEndpointBody(cfg);
-  body.query = query;
-  const res = await postRecall(fetchJSON, body, { actorPeerId, log });
-  if (!res.ok) {
-    log("recall_endpoint_fallback", { status: res.status || 0 });
-    return null;
-  }
-  const rendered = String(res.result?.rendered || "").trim();
-  if (!rendered) return "";
-  return wrapContext(rendered);
-}
-
-export async function postRecall(fetchJSON, body, opts = {}) {
-  const actorPeerId = opts.actorPeerId || "";
-  const log = opts.log || (() => {});
-  const memoPath = opts.peerScopeMemoPath;
-  const request = { ...body };
-
-  // A remembered downgrade is still a downgrade: recall runs wider than the
-  // caller asked for, so the memo doubles as the doctor's evidence.
-  if (request.peer_scope && await readPeerScopeDowngrade(memoPath)) {
-    delete request.peer_scope;
-  }
-
-  const res = await fetchJSON("/api/v1/search/recall", {
-    method: "POST",
-    body: JSON.stringify(request),
-  }, { actorPeerId });
-  if (!request.peer_scope || (res.status !== 400 && res.status !== 422)) {
-    return res;
-  }
-  // Only an unknown-field rejection means "this server predates peer_scope".
-  // Retrying every other 400/422 without it silently widens the search from
-  // the caller's own peer to the whole user root.
-  if (!looksLikeUnknownField(res)) {
-    log("recall_peer_scope_error", { status: res.status || 0 });
-    return res;
-  }
-
-  const downgraded = { ...request };
-  delete downgraded.peer_scope;
-  await markPeerScopeDowngrade(String(request.peer_scope), res.status || 0, memoPath);
-  log("recall_peer_scope_downgrade", { status: res.status || 0 });
-  return fetchJSON("/api/v1/search/recall", {
-    method: "POST",
-    body: JSON.stringify(downgraded),
-  }, { actorPeerId });
-}
-
 /**
  * Recall, plus whatever is still filed under the peer this workspace used
  * before the identity rule changed.
@@ -648,7 +498,7 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
   if (!trimmed) return null;
 
   // Assembly happens server-side when the deployment offers the context face;
-  // older servers fall through to /recall, then to raw find.
+  // older servers fall through to raw find.
   const serverBlock = await buildServerAssembledBlock(fetchJSON, cfg, trimmed, {
     ...options,
     actorPeerId,
