@@ -34,17 +34,10 @@ from openviking_cli.exceptions import (
 from openviking_cli.session.user_id import UserIdentifier
 
 
-def view_request(request):
-    path = request.url.path.rstrip("/")
-    return (
-        "x-openviking-view" in request.headers
-        or path == "/api/v1/views"
-        or path.startswith("/api/v1/views/")
-    )
-
-
 async def capture_owner(request, identity):
-    if identity.view_owner is None and view_request(request):
+    path = request.url.path + "/"
+    selected = "x-openviking-view" in request.headers or path.startswith("/api/v1/views/")
+    if identity.view_owner is None and selected:
         repository(request)
         identity.view_owner = await _owner(
             request, identity.account_id or "default", identity.user_id or "default"
@@ -114,10 +107,6 @@ async def _credentials(keys, manager):
     return source_users
 
 
-async def _model(service, account):
-    return (await service.vector_config_resolver.resolve(account)).embedding_profile
-
-
 async def _check_name(viking_fs, target, ctx):
     """A mounted directory must not hide one the owner already has, even an unreadable one."""
     path = viking_fs._uri_to_path(target, ctx=ctx)
@@ -167,7 +156,7 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
             raise at_mount(index, "From", error)
     result = definition.model_copy(update={"mounts": mounts}).model_dump(by_alias=True)
     table = MountTable.load(result, list(grantors.values()), *owner)
-    model = None
+    model = service.vector_config_resolver.embedding_profile
     checked = set()
     places = [(i, spec) for i, spec in enumerate(mounts) for _ in expand(spec.source)]
     for (index, spec), mount in zip(places, table.mounts.values(), strict=True):
@@ -176,8 +165,7 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
                 await _check_name(service.viking_fs, mount.target, native)
         if mount.grant and mount.grant.admin and spec.account not in checked:
             checked.add(spec.account)
-            model = model or await _model(service, ctx.account_id)
-            if await _model(service, spec.account) != model:
+            if await model(spec.account) != await model(ctx.account_id):
                 raise mount_error(index, "Account", "Incompatible embedding models")
         check = (mount.source, mount.grant, mount.access == "rw")
         if check in checked:

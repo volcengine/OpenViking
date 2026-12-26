@@ -174,7 +174,7 @@ class HierarchicalRetriever:
             context_type = ContextType.RESOURCE.value
 
         search_limit = limit * self.RERANK_CANDIDATE_MULTIPLIER if use_rerank else limit
-        accounts = reader_directories.accounts if reader_directories else {ctx.account_id: ctx}
+        accounts = reader_directories.acl_enabled if reader_directories else (ctx.account_id,)
         merged = len(accounts) > 1
         if merged:
             # An address has one record per level. Fetch enough for `limit` different addresses.

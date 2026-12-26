@@ -24,18 +24,6 @@ from openviking.service.view.operations import (
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.utils.uri import VikingURI
 
-
-async def window(jobs, run):
-    tasks = [asyncio.create_task(run(job)) for job in jobs]
-    try:
-        return [await task for task in tasks]
-    except BaseException:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
-
-
 WINDOW_SIZE = 8
 # Source users read with one query, ahead of the windows that need them.
 PRELOAD_SIZE = 64
@@ -104,19 +92,6 @@ def project_row(entry, mount, table, opts, *, display_root=None):
         else:
             row[key] = summary_text(row[key], mount, table, opts[limit])
     return row
-
-
-async def mapped_page(native, bound, table, opts, *, display_root=None):
-    from openviking.service.filesystem.service import ListingPage
-
-    if bound.mount.native:
-        return await native(uri=bound.uri, ctx=bound.ctx, **opts)
-    options = dict(opts, abs_limit=2**31 - 1, overview_limit=2**31 - 1)
-    page = await native(uri=bound.uri, ctx=bound.ctx, **options)
-    rows = [
-        project_row(e, bound.mount, table, opts, display_root=display_root) for e in page.entries
-    ]
-    return ListingPage(rows, page.has_more)
 
 
 class _MergedListing:
@@ -351,7 +326,12 @@ async def listing(service, native, ctx, *, uri, **opts):
         return await native(uri=uri, ctx=replace(ctx, view=None), **opts)
     if root not in table.children:
         bound = await ctx.view.bind(uri, ctx)
-        return await mapped_page(native, bound, table, opts, display_root=uri)
+        if bound.mount.native:
+            return await native(uri=bound.uri, ctx=bound.ctx, **opts)
+        options = dict(opts, abs_limit=2**31 - 1, overview_limit=2**31 - 1)
+        page = await native(uri=bound.uri, ctx=bound.ctx, **options)
+        rows = [project_row(e, bound.mount, table, opts, display_root=uri) for e in page.entries]
+        return ListingPage(rows, page.has_more)
     offset, limit = opts["offset"], opts["node_limit"]
     if limit == 0:
         return ListingPage([], False)

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from functools import partial
 
@@ -18,7 +19,7 @@ from openviking.models.embedder.base import embedder_supports_multimodal
 from openviking.server.identity import Role
 from openviking.service.view.model import ROOT, contains, path_key
 from openviking.service.view.operations import check_options, summary, summary_text
-from openviking.service.view.traversal import WINDOW_SIZE, window
+from openviking.service.view.traversal import WINDOW_SIZE
 from openviking.storage.viking_fs._base import is_filter_only_query
 from openviking.utils.image_search import is_viking_uri
 from openviking.utils.search_filters import merge_context_type_filter
@@ -28,6 +29,21 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
 )
 from openviking_cli.retrieve import ContextType, FindResult
+
+
+async def window(jobs, run):
+    """Run a few jobs at a time. The first that fails, in order, cancels the rest."""
+    results, jobs = [], list(jobs)
+    for start in range(0, len(jobs), WINDOW_SIZE):
+        tasks = [asyncio.create_task(run(job)) for job in jobs[start : start + WINDOW_SIZE]]
+        try:
+            results += [await task for task in tasks]
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+    return results
 
 
 def distinct_paths(routes):
@@ -171,38 +187,29 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
             target = list(sources)
             if full_default and all(m.in_place for m, _ in routes):
                 target = ""
-            resolved = resolve_retrieval_targets(target, source_ctx)
+            directories = resolve_retrieval_targets(target, source_ctx).target_directories
             if source_ctx.data_access:
                 allowed = source_ctx.data_access.effective_targets
-                inside = [d for d in allowed if any(contains(s, d) for s in sources)]
-                resolved = replace(resolved, target_directories=inside)
+                directories = [d for d in allowed if any(contains(s, d) for s in sources)]
             acl = await acl_enabled(source_ctx)
-            await fs._ensure_retrieval_scope(
-                resolved.target_directories, source_ctx, acl_enabled=acl
-            )
-        except (PermissionDeniedError, NotFoundError):
-            if mount.grant:
+            await fs._ensure_retrieval_scope(directories, source_ctx, acl_enabled=acl)
+        except Exception as exc:
+            refused = isinstance(exc, (PermissionDeniedError, NotFoundError))
+            failed = mount.grant and mount.grant.admin and not isinstance(exc, InvalidArgumentError)
+            if failed or (refused and mount.grant):
                 ctx.view.skipped.add(mount.grant)
             raise
         inside = [uri for _, path in routes for uri in hidden.get(path, ())]
-        return source_ctx, target, resolved, sources, inside
+        return source_ctx, target, directories, sources, inside
 
     await ctx.view.preload_source_users(grant for grant, _ in readers)
-    jobs = list(readers.values())
-    prepared = []
-    for start in range(0, len(jobs), 8):
-        prepared += await window(
-            jobs[start : start + 8],
-            lambda routes: guard(
-                [getattr(routes[0][0].grant, "account", ctx.account_id)], prepare, routes
-            ),
-        )
+    prepared = await window(readers.values(), prepare)
     accounts = {}
     for branch in prepared:
-        source_ctx, target, resolved = branch[:3]
+        source_ctx, target, directories = branch[:3]
         # A search checks its hits against one policy, so a reader with a policy searches alone.
         key = source_ctx.account_id, bool(opts["image_url"] and not target), source_ctx.data_access
-        if resolved.target_directories:
+        if directories:
             accounts.setdefault(key, []).append(branch)
 
     # Accounts can share a query only if vector scores rank all their rows alike.
@@ -239,14 +246,14 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                 read = store.shared_query_key
                 shared = await guard(key[:1], ctx.view.once, key[0], read, key[0])
             groups.setdefault((shared, None if shared else key[0], *key[1:]), []).append(key)
-        calls, results, answers = [], [], {}
+        calls, answers = [], {}
         for keys in groups.values():
             branches = [branch for key in keys for branch in accounts[key]]
             source_ctx, target, _, _, inside = branches[0]
             directories = tuple(
                 # Without an explicit target the reader's own defaults still apply.
-                (c, resolved.target_directories, inside)
-                for c, _, resolved, _, inside in branches
+                (c, paths, inside)
+                for c, _, paths, _, inside in branches
             )
             combined = len(branches) > 1 or rerank or any(queries) or inside
             acl = {reader.account_id: await acl_enabled(reader) for reader, *_ in branches}
@@ -257,9 +264,8 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                 scope = ReaderDirectories(directories, acl, query) if combined else None
                 options["reader_directories"] = scope
                 calls.append(partial(guard, names, native, **options))
-        for start in range(0, len(calls), WINDOW_SIZE):
-            # Queries run side by side. The first account that fails decides the error.
-            results += await window(calls[start : start + WINDOW_SIZE], lambda call: call())
+        # Queries run side by side. The first account that fails decides the error.
+        results = await window(calls, lambda call: call())
         for place, keys in enumerate(groups.values()):
             found = results[place * len(queries) : (place + 1) * len(queries)]
             answers.update(dict.fromkeys(keys, found))
@@ -267,10 +273,10 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         for key, branches in accounts.items():
             traced = any(result.query_results for result in answers[key])
             projections = {}
-            for _, _, resolved, sources, _ in branches:
+            for _, _, directories, sources, _ in branches:
                 matched = {}
                 if traced:
-                    for d in resolved.target_directories:
+                    for d in directories:
                         ancestor = path_key(d)
                         while ancestor.startswith(ROOT) and ancestor != ROOT:
                             if ancestor in sources:
@@ -279,11 +285,7 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                 for source, mounts in sources.items():
                     projections.setdefault(source, []).extend(mounts)
                     if traced:
-                        dirs = (
-                            resolved.target_directories
-                            if source == ROOT
-                            else matched.get(source, ())
-                        )
+                        dirs = matched.get(source, ())
                         searched.extend(m.project(d) for d in dirs for m in mounts)
             for index, result in enumerate(answers[key]):
                 for detail in result.query_results or ():

@@ -33,14 +33,9 @@ class ReaderDirectories:
     """
 
     branches: tuple[tuple[RequestContext, list[str], list[str]], ...]
-    # The ACL switch of every account, read once for the whole request.
+    # Every account in this query, with its ACL switch, read once for the whole request.
     acl_enabled: dict[str, bool]
     planned_query: TypedQuery | None = None
-
-    @property
-    def accounts(self) -> dict[str, RequestContext]:
-        """One reader for each account in this query."""
-        return {ctx.account_id: ctx for ctx, _, _ in self.branches}
 
 
 def resolve_retrieval_targets(

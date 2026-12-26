@@ -2470,7 +2470,7 @@ class VikingVectorIndexBackend:
         request_now: Optional[datetime] = None,
     ) -> List[Dict[str, Any]]:
         readers = isinstance(target_directories, ReaderDirectories)
-        merged = readers and len(target_directories.accounts) > 1
+        merged = readers and len(target_directories.acl_enabled) > 1
         acl_enabled = not readers and await self._acl_enabled(ctx)
         scope_filter = self._build_scope_filter(
             ctx=ctx,
