@@ -255,7 +255,7 @@ curl -X POST http://localhost:1933/api/v1/content/write \
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `root_uri` | Body | string | 是 | — | 包含全部目标的已存在 Resource 或 Memory 目录 |
+| `root_uri` | Body | string | 是 | — | 包含全部目标的已有目录，须位于资源命名空间下或记忆类型目录内。例如先创建 `viking://~/resources/imports`。直接使用 `viking://~/resources` 会返回 `400 INVALID_ARGUMENT`。 |
 | `operations` | Body | array | 是 | — | 写入项列表（`root_uri` 下的规范 URI 不可重复且须属同一 context type，见下表） |
 | `wait` | Body | boolean | 否 | `true` | 是否等待 `content_batch_write` 任务完成（`false` 返回 `task_id`） |
 | `use_snapshot` | Body | boolean | 否 | `false` | 释放锁前将成功写入合并保存为一个快照 |
@@ -324,6 +324,13 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 **返回字段**：`root_uri`、`created`、`updated`、`unchanged`、可选 `conflicts`（`skip_conflicts=true` 时保留 CAS 详情）、`semantic_status`、`vector_status`、`queue_status`，以及 `task_id`（`wait=false` 时返回，轮询 `GET /api/v1/tasks/{task_id}`；`wait=true` 时省略并返回 `"complete"`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
 
 **SDK**：Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
+
+#### 恢复中断的批量写入
+
+服务在开始写入前检查全部前置条件。写入期间如果存储出错，之前成功的文件可能已经提交。例如，写入 `a.md` 成功、写入 `b.md` 失败后，用相同的完整正文重试，`a.md` 可能出现在 `updated` 中，`b.md` 则出现在 `created` 中。
+
+- 请求失败或未收到响应时，读回受影响的文件。已达到预期内容的文件可以跳过。若目标由多人共享，先核对其他人的修改，再用 `expected_sha256` 或 `if_absent` 重试。重复提交 `append` 可能导致正文重复。
+- 分页导入时，确认所有目标的处理结果后再推进来源游标。使用 `wait=false` 时，轮询返回的任务直到完成。使用 `skip_conflicts=true` 时，单独处理 `conflicts` 中跳过的目标。
 
 ## 检索标签
 

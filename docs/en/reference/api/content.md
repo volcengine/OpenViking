@@ -255,7 +255,7 @@ Writes multiple files under one existing Resource or Memory directory (`root_uri
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `root_uri` | Body | string | Yes | — | Existing Resource or Memory directory containing all targets |
+| `root_uri` | Body | string | Yes | — | Existing directory containing all targets, below the resource namespace or inside a memory type directory. For example, create `viking://~/resources/imports` first. Using `viking://~/resources` itself returns `400 INVALID_ARGUMENT`. |
 | `operations` | Body | array | Yes | — | File write items (unique canonical file URIs below `root_uri`, same context type; see below) |
 | `wait` | Body | boolean | No | `true` | Wait for `content_batch_write` completion (`false` returns `task_id`) |
 | `use_snapshot` | Body | boolean | No | `false` | Save successful writes in one snapshot before releasing locks |
@@ -324,6 +324,13 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 **Response fields**: `root_uri`, `created`, `updated`, `unchanged`, optional `conflicts` (when `skip_conflicts=true`, preserving CAS details), `semantic_status`, `vector_status`, `queue_status`, and `task_id` (present when `wait=false`; poll `GET /api/v1/tasks/{task_id}`; omitted when `wait=true` with `"complete"` statuses). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
 
 **SDK**: Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
+
+#### Recovering an interrupted batch
+
+All guards are checked before writing starts. A later storage error can still leave earlier files committed. For example, if writing `a.md` succeeds and writing `b.md` fails, a retry with the same full contents can report `a.md` in `updated` and `b.md` in `created`.
+
+- After an error or a lost response, read the affected targets. Skip files already at the intended contents. For shared targets, reconcile other changes before retrying with `expected_sha256` or `if_absent`. Replaying an `append` can duplicate text.
+- For a paginated import, advance the source cursor only when every intended target is accounted for. With `wait=false`, poll the returned task to completion. With `skip_conflicts=true`, handle skipped targets in `conflicts` separately.
 
 ## Retrieval Tags
 
