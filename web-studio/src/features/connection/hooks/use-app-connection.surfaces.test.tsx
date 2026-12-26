@@ -3,12 +3,11 @@ import {
   AppConnectionProvider,
   useAppConnection,
 } from '#/features/connection/hooks/use-app-connection'
-import { OvClientError } from '#/shared/api/ov-client/index'
+import { OvClientError, ovClient } from '#/shared/api/ov-client/index'
 import { savedDataIdentities } from '#/features/connection/lib/profiles'
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import * as storage from '#/features/connection/lib/credential-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ovClient } from '#/shared/api/ov-client/index'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
