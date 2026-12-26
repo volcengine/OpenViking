@@ -1609,14 +1609,20 @@ def test_vectors_only_upsert_preserves_existing_custom_scalars():
     assert "vector" not in action.upsert_fields
 
 
-def test_vectors_only_restore_with_complete_index_does_not_reembed():
-    from openviking.storage.context_update_plan import (
-        ContentState,
-        IndexState,
-        build_context_update_plan,
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_md5", ["same", "different", ""])
+async def test_vectors_only_restore_reuses_only_verified_file_vectors(stored_md5):
+    from openviking.storage.context_update_plan import ContentState, build_context_update_plan
+    from openviking.storage.index_action import IndexAction
+    from openviking.storage.resource_rnfv import (
+        FormalTreeSnapshot,
+        NewArtifactSnapshot,
+        NewEntry,
+        RequestIntent,
+        RNFVSnapshot,
+        VectorIndexSnapshot,
+        VectorRecordSnapshot,
     )
-    from openviking.storage.resource_diff import ResourceDiffEntry, ResourceDiffResult
-    from openviking.storage.resource_rnfv import RequestIntent, VectorRecordSnapshot
 
     root = "viking://resources/repo"
     record = VectorRecordSnapshot(
@@ -1624,23 +1630,24 @@ def test_vectors_only_restore_with_complete_index_does_not_reembed():
         root + "/a.py",
         "a.py",
         2,
-        {"md5": "same", "abstract": "old", "search_tags": ["scope=old"]},
+        {"md5": stored_md5, "abstract": "old", "search_tags": ["scope=old"]},
     )
+    request = RequestIntent(root, "vectors_only")
+    snapshot = RNFVSnapshot(
+        request,
+        NewArtifactSnapshot({"a.py": NewEntry(md5="same")}),
+        FormalTreeSnapshot({}),
+        VectorIndexSnapshot({record.record_id: record}, frozenset({"id", "uri", "level", "md5"})),
+    )
+    diff = await resource_diff.resolve_resource_diff(
+        snapshot, store=AsyncMock(), artifact_ref=object(), target=AsyncMock()
+    )
+    assert diff.entries["a.py"].content_state is ContentState.RESTORE
     plan = build_context_update_plan(
         root_uri=root,
         context_type="resource",
-        request=RequestIntent(root, "vectors_only"),
-        diff=ResourceDiffResult(
-            {
-                "a.py": ResourceDiffEntry(
-                    "a.py",
-                    ContentState.RESTORE,
-                    IndexState.COMPLETE,
-                    new_kind="file",
-                    md5="same",
-                )
-            }
-        ),
+        request=request,
+        diff=diff,
         new_kinds={"": "directory", "a.py": "file"},
         artifact_paths={"a.py": "repository/a.py"},
         records={record.record_id: record},
@@ -1652,7 +1659,13 @@ def test_vectors_only_restore_with_complete_index_does_not_reembed():
         (action.operation.value, action.relative_path) for action in plan.content_tree_actions
     ] == [("upsert", "a.py")]
     assert plan.semantic_plan is None
-    assert plan.direct_index_actions == ()
+    if stored_md5 == "same":
+        assert plan.direct_index_actions == ()
+    else:
+        (action,) = plan.direct_index_actions
+        assert action.action is IndexAction.UPSERT
+        assert action.record_id == record.record_id
+        assert action.md5 == "same"
 
 
 def test_vectors_only_unchanged_file_with_extra_level_only_deletes_conflict():
