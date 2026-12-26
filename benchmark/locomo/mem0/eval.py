@@ -169,10 +169,10 @@ def _verify_openclaw_user(base_url: str, expected_user: str, max_retries: int = 
 
 
 CATEGORY_NAMES = {
-    1: "single-hop",
-    2: "multi-hop",
-    3: "temporal",
-    4: "world-knowledge",
+    1: "multi-hop",
+    2: "temporal",
+    3: "open-domain",
+    4: "single-hop",
     5: "adversarial",
 }
 
