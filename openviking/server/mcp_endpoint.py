@@ -86,6 +86,7 @@ from openviking.server.local_input_guard import (
 )
 from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.routers.search import context_only_fields_error, resolve_search_filter
+from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
@@ -2688,6 +2689,7 @@ async def rm(uri: str, recursive: bool = False) -> str:
     """
     ctx = _get_ctx()
     resolved = _resolve_mcp_mutation_uri(uri, ctx)
+    reject_generic_skill_mutation(resolved, "rm")
     await get_service().fs.rm(resolved, ctx=ctx, recursive=recursive)
     return f"Deleted: {resolved}"
 
