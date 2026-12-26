@@ -193,6 +193,13 @@ def _write_linked_memory(memory_file: MemoryFile) -> str:
     if not memory_type and memory_file.uri:
         memory_type = MemoryUpdater.memory_type_from_uri(memory_file.uri)
     schema = get_default_registry().get("cases") if memory_type == "cases" else None
+    if (
+        schema
+        and schema.fields
+        and not any(field.name in memory_file.extra_fields for field in schema.fields)
+    ):
+        # A plain-text case has no structured fields to rebuild its body from.
+        return MemoryFileUtils.write(memory_file)
     return MemoryFileUtils.write(
         memory_file, content_template=schema.content_template if schema else None
     )
