@@ -214,6 +214,14 @@ class VikingURI:
         return VikingURI.normalize(uri_or_id)
 
 
+def _normalize_uri_argument(uri: str) -> str:
+    """Normalize a URI argument while preserving empty input for server validation."""
+    stripped = uri.strip()
+    if not stripped:
+        return uri
+    return VikingURI.normalize(stripped)
+
+
 class Session:
     def __init__(self, client: "AsyncHTTPClient", session_id: str):
         self._client = client
@@ -3009,7 +3017,7 @@ class AsyncHTTPClient:
         """Create a snapshot of the current workspace state."""
         body: Dict[str, Any] = {"message": message, "branch": branch}
         if paths is not None:
-            body["paths"] = paths
+            body["paths"] = [_normalize_uri_argument(path) for path in paths]
         if author_name is not None:
             body["author_name"] = author_name
         if author_email is not None:
@@ -3035,7 +3043,7 @@ class AsyncHTTPClient:
             "dry_run": dry_run,
         }
         if project_dir is not None:
-            body["project_dir"] = project_dir
+            body["project_dir"] = _normalize_uri_argument(project_dir)
         if message is not None:
             body["message"] = message
         if author_name is not None:
@@ -3054,7 +3062,7 @@ class AsyncHTTPClient:
         """Fetch commit metadata (path=None) or a blob's {oid, size, bytes} (path=<uri>)."""
         params: Dict[str, Any] = {"target_ref": target_ref}
         if path is not None:
-            params["path"] = path
+            params["path"] = _normalize_uri_argument(path)
         response = await self._request("GET", "/api/v1/snapshot/show", params=params)
 
         if path is None:
@@ -3082,7 +3090,7 @@ class AsyncHTTPClient:
         """Walk commit history newest-first, skipping ``offset`` matches."""
         params: Dict[str, Any] = {"branch": branch, "limit": limit, "offset": offset}
         if paths:
-            params["paths"] = paths
+            params["paths"] = [_normalize_uri_argument(path) for path in paths]
         response = await self._request(
             "GET",
             "/api/v1/snapshot/log",
@@ -3098,7 +3106,7 @@ class AsyncHTTPClient:
         from_ref: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Compare one file between two snapshot refs."""
-        params: Dict[str, Any] = {"path": path, "to": to_ref}
+        params: Dict[str, Any] = {"path": _normalize_uri_argument(path), "to": to_ref}
         if from_ref is not None:
             params["from"] = from_ref
         response = await self._request(
@@ -3118,7 +3126,12 @@ class AsyncHTTPClient:
         limit: int = 100,
     ) -> Dict[str, Any]:
         """Page changed source URIs under directories; a null base means an empty tree."""
-        params: Dict[str, Any] = {"paths": paths, "to": to_ref, "offset": offset, "limit": limit}
+        params: Dict[str, Any] = {
+            "paths": [_normalize_uri_argument(path) for path in paths],
+            "to": to_ref,
+            "offset": offset,
+            "limit": limit,
+        }
         if from_ref is not None:
             params["from"] = from_ref
         response = await self._request("GET", "/api/v1/snapshot/diff-paths", params=params)
