@@ -43,14 +43,19 @@ button { font: inherit; color: inherit; }
 
 .b-h { font-family: var(--th-font-display); color: var(--th-ink); margin: 0; font-weight: 500; line-height: 1.15; letter-spacing: 0; text-wrap: balance; }
 .b-h1 { font-size: clamp(38px, 5.5vw, 64px); margin: 0 0 24px; }
-.b-h2 { font-size: clamp(28px, 3.6vw, 40px); margin: 64px 0 20px; }
-.b-h3 { font-size: clamp(22px, 2.4vw, 28px); margin: 48px 0 16px; }
-.b-h4 { font-size: 20px; margin: 32px 0 12px; }
+/* Spacing carries the hierarchy: wide above a heading, tight below it. */
+.b-h2 { font-size: clamp(25px, 2.4vw, 30px); line-height: 1.25; margin: 64px 0 14px; }
+.b-h3 { font-size: clamp(20px, 1.8vw, 23px); line-height: 1.3; margin: 40px 0 10px; }
+.b-h4 { font-size: 18px; line-height: 1.4; margin: 28px 0 6px; }
+.b-h2 + .b-h3 { margin-top: 20px; }
+.b-h3 + .b-h4 { margin-top: 12px; }
+/* Prose keeps a readable measure; figures, code and tables use the full column. */
+.b-article > :is(.b-p, .b-lead, .b-ul, .b-ol, .b-dl) { max-width: var(--th-prose); }
 .b-eyebrow { display: block; font-family: var(--th-font-mono); font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--th-mute); margin-bottom: 12px; font-weight: 500; }
 
 .b-p { margin: 0 0 1.1em; text-wrap: pretty; }
 .b-p--drop::first-letter { font-family: var(--th-font-display); font-size: 4.6em; line-height: 0.85; float: left; padding: 0.05em 0.1em 0 0; font-weight: 500; color: var(--th-accent); }
-.b-lead { font-size: clamp(20px, 2.2vw, 24px); line-height: 1.45; margin: 0 0 32px; color: var(--th-ink); text-wrap: pretty; }
+.b-lead { font-size: clamp(19px, 1.7vw, 21px); line-height: 1.55; margin: 0 0 32px; color: var(--th-ink); text-wrap: pretty; }
 .b-small { font-size: 0.85em; color: var(--th-mute); }
 
 .b-strong { font-weight: 500; }
@@ -75,7 +80,7 @@ button { font: inherit; color: inherit; }
 .b-a__ext { display: inline-block; width: 0.75em; height: 0.75em; margin-left: 2px; transform: translateY(-2px); opacity: 0.72; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; fill: none; overflow: visible; }
 
 .b-ul, .b-ol { margin: 0 0 1.4em; padding-left: 1.6em; }
-.b-ul .b-li, .b-ol .b-li { margin: 0.4em 0; }
+.b-ul .b-li, .b-ol .b-li { margin: 0.4em 0; text-wrap: pretty; }
 .b-ul--check { list-style: none; padding-left: 0; }
 .b-ul--check .b-li { padding-left: 1.6em; position: relative; }
 .b-ul--check .b-li::before { content: '✓'; position: absolute; left: 0; color: var(--th-accent); font-weight: 500; }
@@ -89,6 +94,8 @@ button { font: inherit; color: inherit; }
 .b-pre__lang { text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.6; }
 .b-pre__lang::before { content: attr(data-lang); }
 .b-pre__body { display: flex; align-items: flex-start; overflow-x: auto; font-family: var(--th-font-mono); font-size: 13.5px; line-height: 1.48; tab-size: 2; }
+/* Show operators as typed: === and => must not merge into ligatures. */
+.b-pre__body, .b-code, .runtime-io-demo__code { font-variant-ligatures: none; }
 .b-pre__gutter { flex: 0 0 auto; padding: 14px 0 14px 14px; color: var(--th-mute); opacity: 0.5; user-select: none; text-align: right; }
 .b-pre__ln { display: block; min-width: 2ch; line-height: inherit; }
 .b-pre__code { flex: 1 0 auto; margin: 0; padding: 14px; overflow: visible; font: inherit; line-height: inherit; tab-size: inherit; }
@@ -200,7 +207,7 @@ button { font: inherit; color: inherit; }
 .b-figure--frame .b-figure__media { padding: 8px; background: var(--th-bg-2); }
 .b-figure--bleed { margin-left: calc(50% - 50vw); margin-right: calc(50% - 50vw); }
 .b-figure--bleed .b-figure__media { border-radius: 0; border-left: 0; border-right: 0; }
-.b-figure__cap { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; font-size: 13px; color: var(--th-mute); font-family: var(--th-font-mono); }
+.b-figure__cap { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; font-size: 13.5px; line-height: 1.6; color: var(--th-mute); }
 .b-figure__cap-credit { opacity: 0.7; }
 
 .b-callout { margin: 24px 0; padding: 18px 22px; border: 1px solid var(--th-line); border-radius: var(--th-radius); background: var(--th-bg-2); border-left: 2px solid var(--th-accent); }
@@ -228,14 +235,14 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
 @media (max-width: 720px) { .b-cols--2, .b-cols--3 { grid-template-columns: 1fr; gap: 24px; } }
 
 .b-table-wrap { overflow-x: auto; margin: 28px 0; border: 1px solid var(--th-line); border-radius: var(--th-radius); }
-.b-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.b-table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .b-table th, .b-table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--th-line); }
-.b-table thead th { background: var(--th-bg-2); font-family: var(--th-font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--th-mute); font-weight: 500; }
+.b-table thead th { background: var(--th-bg-2); font-size: 13px; color: var(--th-mute); font-weight: 500; }
 .b-table tr:last-child td { border-bottom: 0; }
 
-.b-toc { font-family: var(--th-font-mono); font-size: 12.5px; line-height: 1.6; }
+.b-toc { font-size: 13px; line-height: 1.6; }
 .b-toc__head { display: flex; align-items: start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.b-toc__title { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--th-mute); }
+.b-toc__title { font-size: 12px; color: var(--th-mute); }
 .b-toc__hint { margin-top: 2px; color: var(--th-mute); font-size: 10.5px; letter-spacing: 0.06em; opacity: 0.72; }
 .b-toc__toggle { flex: 0 0 auto; border: 1px solid var(--th-line); border-radius: 999px; background: var(--th-bg-2); color: var(--th-mute); cursor: pointer; font-family: var(--th-font-mono); font-size: 11px; line-height: 1; padding: 5px 8px; }
 .b-toc__toggle:hover { color: var(--th-ink); border-color: var(--th-accent); }
@@ -347,7 +354,7 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
 /* hero */
 .b-hero { padding: 96px 24px 64px; max-width: 1280px; margin: 0 auto; }
 .b-hero__eyebrow { font-family: var(--th-font-mono); font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--th-mute); margin-bottom: 20px; }
-.b-hero__title { font-family: var(--th-font-display); font-size: clamp(48px, 8vw, 96px); line-height: 1.08; letter-spacing: 0; margin: 0 0 24px; max-width: 14ch; text-wrap: balance; font-weight: 500; }
+.b-hero__title { font-family: var(--th-font-display); font-size: clamp(48px, 8vw, 96px); line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 24px; max-width: 14ch; text-wrap: balance; font-weight: 500; }
 .b-hero__lede { font-size: clamp(18px, 1.8vw, 22px); line-height: 1.5; max-width: 56ch; color: var(--th-mute); margin: 0 0 32px; }
 .b-hero__meta { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-family: var(--th-font-mono); font-size: 12px; color: var(--th-mute); letter-spacing: 0.06em; }
 .b-hero__meta span { display: inline-flex; align-items: center; gap: 8px; }
@@ -425,8 +432,8 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
 .b-post__cover img { width: 100%; height: 100%; object-fit: cover; }
 .b-post__head { max-width: 1280px; margin: 0 auto; padding: 0 24px 0; }
 .b-post__eyebrow { font-family: var(--th-font-mono); font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--th-mute); margin-bottom: 20px; display: flex; gap: 16px; align-items: center; }
-.b-post__title { font-family: var(--th-font-display); font-size: clamp(40px, 5.8vw, 72px); line-height: 1.14; letter-spacing: 0; margin: 0 0 20px; font-weight: 500; text-wrap: balance; }
-.b-post__sub { font-size: clamp(18px, 1.8vw, 22px); line-height: 1.45; color: var(--th-mute); margin: 0 0 36px; max-width: 68ch; }
+.b-post__title { font-family: var(--th-font-display); font-size: clamp(38px, 4.2vw, 56px); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 20px; font-weight: 500; text-wrap: balance; }
+.b-post__sub { font-size: clamp(17px, 1.5vw, 20px); line-height: 1.55; text-wrap: balance; color: var(--th-mute); margin: 0 0 36px; max-width: 68ch; }
 .b-post__byline { display: flex; gap: 24px; align-items: center; padding: 20px 0; border-top: 1px solid var(--th-line); border-bottom: 1px solid var(--th-line); margin-bottom: 56px; flex-wrap: wrap; }
 .b-author { display: flex; align-items: center; gap: 12px; }
 .b-author__avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--th-bg-2); }
@@ -498,6 +505,7 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --th-radius: 2px;
   --th-shadow: 0 4px 12px rgba(26, 26, 26, 0.06);
   --th-measure: 720px;
+  --th-prose: 660px;
   --th-tk-st: #6b4c3b;
   --th-tk-kw: #1B365D;
   --th-mark-bg: color-mix(in oklab, #c1d7ff 58%, transparent);
@@ -563,6 +571,7 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --th-radius: 2px;
   --th-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   --th-measure: 720px;
+  --th-prose: 660px;
   --th-tk-st: #c9956b;
   --th-tk-kw: #7b9ec4;
   --th-mark-bg: color-mix(in oklab, var(--th-accent) 18%, #1a1917);
@@ -608,12 +617,14 @@ html[lang="zh"][data-theme="washi"] {
   --th-font-display: var(--font-display);
   --th-font-body: var(--font-body);
   --th-measure: 760px;
+  --th-prose: 720px; /* 40 characters at 18px */
 }
 
+/* No global tracking: it would also pull apart Latin words in mixed text. */
 html[lang="zh"] body {
   font-size: 18px;
-  line-height: 1.85;
-  letter-spacing: 0.02em;
+  line-height: 1.8;
+  text-autospace: normal;
   line-break: loose;
   word-break: normal;
 }
@@ -627,15 +638,29 @@ html[lang="zh"] .b-lead,
 html[lang="zh"] .b-hero__lede,
 html[lang="zh"] .b-post__sub,
 html[lang="zh"] .b-card__excerpt {
-  line-height: 1.58;
-  letter-spacing: 0.03em;
+  line-height: 1.65;
   overflow-wrap: break-word;
   text-wrap: pretty;
 }
 
-html[lang="zh"] :is(.b-h, .b-post__title, .b-card__title, .b-post__navcard__title) {
+/* The index deck is one short sentence; keep its two lines even. */
+html[lang="zh"] .b-hero__lede { text-wrap: balance; }
+
+/* Noto Serif SC ships in bold only; bring the Latin serif up to its weight. */
+html[lang="zh"] :is(.b-h, .b-hero__title, .b-post__title, .b-card__title, .b-post__navcard__title, .b-pull) {
+  font-weight: 650;
   letter-spacing: 0;
 }
+
+html[lang="zh"] :is(.b-h2, .b-h3) { line-height: 1.4; }
+html[lang="zh"] .b-post__title { line-height: 1.25; }
+
+/* Wide tracking is a Latin small-caps device; CJK labels only need a little. */
+html[lang="zh"] :is(.b-eyebrow, .b-hero__eyebrow, .b-hero__meta, .b-post__eyebrow, .b-post__times, .b-post__navcard__dir, .b-card__meta, .b-callout__label, .b-footer) {
+  letter-spacing: 0.04em;
+}
+
+html[lang="zh"] :is(pre, code, kbd, .b-pre) { text-autospace: no-autospace; }
 
 html[lang="zh"] :is(.b-article, .b-post__head, .b-card__body, .b-hero) {
   word-break: normal;
