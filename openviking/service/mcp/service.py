@@ -38,6 +38,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
 )
+from openviking.utils.network_guard import ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
@@ -599,6 +600,8 @@ class MCPService:
         url = server["url"]
         if server.get("query_params"):
             url = urlsplit(url)._replace(query=urlencode(server["query_params"])).geturl()
+        # Recheck stored endpoints on every connection, including tool calls.
+        await asyncio.to_thread(ensure_public_remote_target, url)
         try:
             async with httpx2.AsyncClient(headers=headers, timeout=timeout) as http_client:
                 async with Client(

@@ -218,6 +218,9 @@ async def test_session_failure_preserves_underlying_errors(monkeypatch, error, e
         raise error
         yield
 
+    monkeypatch.setattr(
+        "openviking.utils.network_guard._resolve_host_addresses", lambda host: {"8.8.8.8"}
+    )
     monkeypatch.setattr("openviking.service.mcp.service.streamable_http_client", failing_transport)
     service = MCPService(None)
     with pytest.raises(UnavailableError) as raised:
