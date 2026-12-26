@@ -25,7 +25,12 @@ from openviking.core.index_metadata import (
     file_size_from_metadata,
     merge_index_metadata,
 )
-from openviking.models.embedder.base import embed_compat
+from openviking.models.embedder.base import (
+    EmbeddingInput,
+    embed_compat,
+    embedder_supports_multimodal,
+    extract_text_from_content,
+)
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
@@ -592,6 +597,44 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         )
 
     @staticmethod
+    async def _resolve_non_empty_embedding_input(
+        embedder: Any, message: EmbeddingInput, ctx_data: Dict[str, Any]
+    ) -> Optional[EmbeddingInput]:
+        """Keep usable inputs intact, including images supported by the bound account."""
+        if extract_text_from_content(message).strip():
+            return message
+        if (
+            isinstance(message, list)
+            and any(
+                isinstance(part, dict)
+                and part.get("type") in {"image", "image_url", "video", "audio"}
+                for part in message
+            )
+            and await embedder_supports_multimodal(embedder)
+        ):
+            return message
+
+        # Image-only resources in vectors_only have no summary. Prefer a filename
+        # over description, which may contain serialized IndexMetadata.
+        name = ctx_data.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        uri = ctx_data.get("uri")
+        if isinstance(uri, str) and uri.strip():
+            tail = uri.rstrip("/").rsplit("/", 1)[-1].strip()
+            if tail:
+                return tail
+        abstract = ctx_data.get("abstract")
+        if isinstance(abstract, str) and abstract.strip():
+            return abstract.strip()
+        description = ctx_data.get("description")
+        if isinstance(description, str):
+            desc = description.strip()
+            if desc and not (desc.startswith("{") and desc.endswith("}")):
+                return desc
+        return None
+
+    @staticmethod
     def _embedding_uri(embedding_msg: Optional[EmbeddingMsg]) -> Optional[str]:
         if embedding_msg is None:
             return None
@@ -796,6 +839,17 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 # Generate embedding vector(s)
                 if embedder:
                     try:
+                        embed_input = await self._resolve_non_empty_embedding_input(
+                            embedder, embedding_msg.message, inserted_data
+                        )
+                        if embed_input is None:
+                            logger.info(
+                                "skipping empty embedding input context=%s",
+                                self._embedding_delivery_log_context(embedding_msg),
+                            )
+                            self._merge_request_stats(queue_stats_id, processed=1)
+                            return ProcessResult.success(delivery)
+
                         import time as _time
 
                         _embed_t0 = _time.monotonic()
@@ -819,7 +873,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         ):
                             result = await embed_compat(
                                 embedder,
-                                embedding_msg.message,
+                                embed_input,
                                 is_query=False,
                             )
                         self._breaker_open_last_log_at.pop(account_id, None)
