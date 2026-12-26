@@ -26,22 +26,28 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
   const state = defaults(settings, generation);
   if (state.revision !== body.expected) return failure('router_settings_changed');
   const target = runtime || state.router.runtime;
+  const supported = isWorkerRuntime(target);
   const validCount = (n, min) => n === null || (Number.isInteger(n) && n >= min && n <= MAX_WORKER_SLOTS);
-  if ((runtime !== '' && !isWorkerRuntime(runtime)) || !isWorkerRuntime(target)
+  if ((runtime !== '' && !isWorkerRuntime(runtime)) || (!supported && (model !== '' || effort !== ''))
     || typeof model !== 'string' || (model && workerModelProblem(model, target))
     || (effort !== '' && !settings.efforts(target).includes(effort))
     || !['', 'off', ...WORKER_RUNTIMES].includes(fallback) || !['', 'on', 'off'].includes(taskChoice)
     || !validCount(slots, 1) || !validCount(reservedSlots, 0)) return failure('invalid_worker_settings', 400);
-  // A blank field inherits from the Router only on its own runtime. A full
-  // reset must remain possible even when model discovery is unavailable.
+  // A Router change can invalidate an inherited effort. Only revalidate
+  // the catalog when changing the selection, not when editing global limits.
+  const own = state.overrides[target];
+  const changed = reset === true || runtime !== state.runtime || model !== own?.model || effort !== own?.effort;
   const router = target === state.router.runtime ? state.router : null;
   const effectiveModel = model || (router?.model === target ? '' : router?.model);
   const effectiveEffort = effort || router?.effort;
-  if ((model || effort) && effectiveModel && effectiveEffort) {
+  if (changed && (model || effort) && effectiveModel) {
     const catalog = await modelsFor(target, settings.config);
     if (defaults(settings, generation).revision !== state.revision) return failure('router_settings_changed');
-    const levels = listedModel(catalog ?? [], effectiveModel)?.efforts;
-    if (levels?.length && !levels.includes(effectiveEffort)) return failure('invalid_worker_settings', 400);
+    const entry = listedModel(catalog ?? [], effectiveModel);
+    if (catalog?.length && !entry) return failure('invalid_worker_settings', 400);
+    if (effectiveEffort && entry?.efforts?.length && !entry.efforts.includes(effectiveEffort)) {
+      return failure('invalid_worker_settings', 400);
+    }
   }
   settings.together(() => {
     if (reset === true) {
@@ -52,8 +58,10 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
     }
     if (state.runtime !== runtime) settings.setRuntime(runtime || null);
     if (state.fallback !== fallback) settings.setFallback(fallback || null);
-    settings.setModel(target, model);
-    settings.setEffort(target, effort);
+    if (supported) {
+      settings.setModel(target, model);
+      settings.setEffort(target, effort);
+    }
     settings.setTaskChoice(taskChoice);
     settings.write('slots', slots ?? '');
     settings.write('reserved_slots', reservedSlots ?? '');
@@ -74,12 +82,22 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
       if (current?.scheduler !== 'workers' || current.dataDir !== config.dataDir
         || profileRevision(current.workerProfiles) !== expected) refuse('router_settings_changed');
       if (!Array.isArray(profiles)) refuse('invalid_worker_profiles', 400);
+      const previous = new Map(current.workerProfiles.map((p) => [p.id, p]));
       try {
         validateWorkerProfiles(profiles);
-        validateWorkerProfiles(profiles.map((p) => p.runtime === 'inherit' ? { ...p, runtime: preferred } : p));
+        // Validate the entire persisted list above, but only bind new, changed
+        // or re-enabled selections to today's preferred runtime. An existing
+        // incompatible profile must not block editing its neighbours or disabling it.
+        for (const profile of profiles) {
+          if (profile.runtime !== 'inherit' || profile.enabled === false) continue;
+          const prior = previous.get(profile.id);
+          if (prior?.runtime === 'inherit' && prior.enabled !== false
+            && prior.model === profile.model && prior.effort === profile.effort) continue;
+          validateWorkerProfiles([{ ...profile, runtime: preferred }]);
+        }
       } catch { refuse('invalid_worker_profiles', 400); }
       for (const profile of profiles) {
-        const prior = current.workerProfiles.find((item) => item.id === profile.id);
+        const prior = previous.get(profile.id);
         if ((profile.instructionsFile && profile.instructionsFile !== prior?.instructionsFile)
           || profile.skills?.some((skill) => /[\\/]/.test(skill) && !prior?.skills?.includes(skill))) {
           refuse('local_profile_path', 400);

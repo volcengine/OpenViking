@@ -1557,6 +1557,25 @@ test('worker editor shares card settings and updates live profiles across the au
   });
 });
 
+test('an incompatible inherited profile does not block unrelated edits or disabling', async () => {
+  await withWorkerConsole(async ({ read, save, workerSettings }) => {
+    const route = '/worker-profiles';
+    const write = async (profiles) => (await save(route, { profiles, expected: (await read(route)).revision })).status;
+    const inherited = { id: 'review', runtime: 'inherit', effort: 'high', description: 'Review' };
+    const other = { id: 'build', runtime: 'codex', description: 'Build' };
+    assert.equal(await write([inherited]), 200);
+    workerSettings.setRuntime('agy');
+    assert.equal(await write([inherited, other]), 200);
+    assert.equal(await write([inherited, { ...other, description: 'Updated' }]), 200);
+    assert.equal(await write([inherited]), 200);
+    assert.equal(await write([{ ...inherited, effort: 'low' }]), 400);
+    assert.equal(await write([{ ...inherited, enabled: false }]), 200);
+    assert.equal(await write([inherited]), 400);
+    assert.equal(await write([{ ...inherited, enabled: false, effort: 'bogus' }]), 400);
+    assert.equal(await write([]), 200);
+  });
+});
+
 test('a busy manifest leaves the profile draft retryable without publishing a change', async () => {
   await withWorkerConsole(async ({ config, read, save }) => {
     const route = '/worker-profiles';

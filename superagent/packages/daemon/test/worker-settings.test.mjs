@@ -21,9 +21,9 @@ function settingsWith({ router = { runtime: 'codex', model: 'gpt-5.6-sol', effor
 }
 
 describe('console Worker defaults', () => {
-  const request = async (modelsFor) => {
-    const { settings } = settingsWith({ config: { scheduler: 'workers' } });
-    const call = (body) => consoleWorkers({ config: settings.config, settings, tasks: {}, generation: 'test', modelsFor, body });
+  const request = async (modelsFor, router) => {
+    const { settings } = settingsWith({ router, config: { scheduler: 'workers' } });
+    const call = (body) => consoleWorkers({ config: settings.config, settings, tasks: { pump() {} }, generation: 'test', modelsFor, body });
     const read = async () => (await call()).body;
     const state = await read();
     const save = (changes) => call({ action: 'defaults', expected: state.revision, runtime: '', model: '',
@@ -57,8 +57,50 @@ describe('console Worker defaults', () => {
     assert.equal(settings.own('pi').model, 'vendor/newer');
   });
 
+  it('checks the full catalog even without effort, but keeps unique provider aliases', async () => {
+    const { read, save, state } = await request(async () => [{ id: 'vendor/model', efforts: [] }]);
+    assert.equal((await save({ runtime: null })).status, 400);
+    for (const effort of ['', 'low']) {
+      assert.equal((await save({ runtime: 'pi', model: 'missing', effort })).status, 400);
+      assert.deepEqual(await read(), state);
+    }
+    assert.equal((await save({ runtime: 'pi', model: 'model' })).status, 200);
+  });
+
+  it('allows global changes and reset while following a non-worker Router', async () => {
+    for (const runtime of ['opencode', 'copilot', 'droid', 'deerflow']) {
+      const { read, save, settings } = await request(assert.fail, { runtime });
+      assert.equal((await save({ model: 'custom' })).status, 400);
+      assert.equal((await save({ effort: 'high' })).status, 400);
+      assert.equal((await save({ runtime })).status, 400);
+      const result = await save({ slots: 5, reservedSlots: 1, fallback: 'codex', taskChoice: 'on' });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.slots, 5);
+      assert.equal(result.body.fallback, 'codex');
+      settings.setRuntime('codex');
+      settings.setModel('codex', 'custom');
+      const { revision: expected } = await read();
+      const restored = await save({ expected, reset: true });
+      assert.equal(restored.status, 200);
+      assert.equal(restored.body.runtime, '');
+      assert.equal(restored.body.overrides.codex.model, '');
+    }
+  });
+
+  it('allows unrelated slot changes after the inherited Router effort changes', async () => {
+    const router = { runtime: 'codex', model: 'base', effort: 'low' };
+    const { read, save } = await request(async () => [{ id: 'limited', efforts: ['low'] }], router);
+    assert.equal((await save({ model: 'limited' })).status, 200);
+    router.effort = 'high';
+    const state = await read();
+    const result = await save({ expected: state.revision, model: 'limited', slots: 4 });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.overrides, state.overrides);
+    assert.equal(result.body.slots, 4);
+  });
+
   it('keeps the runtime effort list when the catalog gives no model-specific restrictions', async () => {
-    for (const catalog of [null, [{ id: 'custom', efforts: [] }], [{ id: 'other', efforts: ['low'] }]]) {
+    for (const catalog of [null, [{ id: 'custom', efforts: [] }]]) {
       const { save } = await request(async () => catalog);
       assert.equal((await save({ model: 'custom', effort: 'high' })).status, 200);
     }

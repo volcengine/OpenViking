@@ -222,6 +222,8 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   // Dual-theme scrollbar & shadow validity (no light-dark() around multi-value shadows or dark-only scrollbars)
   assert.doesNotMatch(css, /scrollbar-color:\s*rgb\(255 255 255/);
   assert.doesNotMatch(css, /box-shadow:\s*light-dark\(/);
+  // A flexing log list otherwise grows to its full content height on a narrow screen.
+  assert.match(css, /@media\s*\(max-width: 760px\)[\s\S]*?\.page-workspace\[data-view-page="logs"\] \.log-list\s*\{[^}]*flex: none;[^}]*height: 60dvh;[^}]*min-height: 260px;/);
   // Single :root definition with >=3:1 interactive control border (--line-2)
   assert.equal((css.match(/^:root\s*\{/gm) ?? []).length, 1, 'console.css should maintain a single :root token block');
   assert.match(css, /--line-2:\s*light-dark\(#8995a8,\s*#5c667a\);/);

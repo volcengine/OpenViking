@@ -574,7 +574,9 @@ export class WorkerExecutor {
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
-        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
+        // Only the router offers task_create. Worker MCP servers have a fixed tool list.
+        config: { ...this.config, workerToolSignal: undefined },
+        task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));

@@ -11,6 +11,20 @@ const defaults = {
   overrides: { codex: { model: '', effort: 'medium' }, pi: { model: 'other-model', effort: '' } },
 };
 
+test('worker efforts use case-insensitive catalog ids and only unambiguous provider aliases', () => {
+  const def = { efforts: ['low', 'high'] };
+  const catalog = [{ id: 'a/small', efforts: ['low'] }];
+  assert.deepEqual(workerEfforts(def, catalog, 'A/SMALL'), ['low']);
+  assert.deepEqual(workerEfforts(def, catalog, 'small'), ['low']);
+  assert.deepEqual(workerEfforts(def, [...catalog, { id: 'b/small' }], 'small'), def.efforts);
+});
+
+test('following a non-worker Router does not borrow model overrides', () => {
+  const change = workerDefaultsChange({ ...defaults, router: { runtime: 'copilot' } }, { runtime: '' });
+  assert.equal(change.model, '');
+  assert.equal(change.effort, '');
+});
+
 test('inline Worker model changes preserve revision, inherited runtime and advanced settings', () => {
   assert.deepEqual(workerDefaultsChange(defaults, { model: 'router-model' }), {
     expected: 'before', runtime: '', model: 'router-model', effort: 'medium',

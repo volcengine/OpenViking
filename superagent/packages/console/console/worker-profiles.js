@@ -100,13 +100,23 @@ export function workerDefaultsChange(state, changes) {
   const { router, overrides, fallback, taskChoice, slots, reservedSlots, revision } = state;
   // Never carry the previous runtime's model or effort to a different one.
   const runtime = changes.runtime ?? state.runtime;
-  const own = overrides[runtime || router.runtime];
+  const own = overrides[runtime || router.runtime] ?? { model: '', effort: '' };
   return { runtime, fallback, taskChoice, slots, reservedSlots, expected: revision,
     model: changes.model ?? own.model, effort: changes.effort ?? own.effort };
 }
 
+// Match the daemon's listedModel: a short provider name must be unambiguous.
+function catalogModel(catalog, model) {
+  const id = model?.toLowerCase();
+  if (!id) return null;
+  const exact = catalog.find((item) => item.id.toLowerCase() === id);
+  if (exact) return exact;
+  const matches = catalog.filter((item) => item.id.split('/').slice(1).join('/').toLowerCase() === id);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function workerEfforts(def, catalog, model) {
-  const entry = catalog.find((item) => item.id === model);
+  const entry = catalogModel(catalog, model);
   return (def?.efforts ?? []).filter((level) => !entry?.efforts?.length || entry.efforts.includes(level));
 }
 
@@ -179,6 +189,10 @@ export function workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, run
 
   function chooseModel(model) {
     if (!snapshot || saving) return;
+    if (model && catalog.length && !catalogModel(catalog, model)) {
+      report(t("模型不在当前目录中，请刷新后重试。"), 'bad');
+      return;
+    }
     const { own, baseModel, baseEffort } = choices();
     const levels = workerEfforts(definition, catalog, model || baseModel);
     const effort = own.effort || baseEffort;
@@ -507,6 +521,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       onChange: syncModel,
     });
     let invalidEffort = false;
+    let invalidModel = false;
     let reset = false;
     let seq = 0;
     let model = '';
@@ -516,9 +531,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       refreshChoices();
     }, 'draft');
     const effort = createSelect({ label: t("推理档位"), options: [], onChange: () => {
-      invalidEffort = false;
-      effort.trigger.removeAttribute('aria-invalid');
-      if (feedback.textContent === t("请选择可用的推理档位。")) feedback.textContent = '';
+      refreshChoices();
     } });
     async function syncModel() {
       const request = ++seq;
@@ -537,14 +550,23 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       let catalog = [];
       refreshChoices = (wanted = effort.value) => {
         if (model) names.add(model);
-        picker.sync({ models: ['', ...names], inherited, model }, true, model || inherited);
+        invalidModel = Boolean(defaults && model && catalog.length && !catalogModel(catalog, model));
+        const caption = invalidModel ? t("{0}（不支持）", model) : model || inherited;
+        picker.sync({ models: ['', ...names], inherited, model }, !!def, caption);
+        picker.nodes[0].setAttribute('aria-invalid', String(invalidModel));
         const levels = workerEfforts(def, catalog, model || inheritedModel);
-        const options = [['', [inherit, inheritedEffort].filter(Boolean).join(' · ')], ...levels.map((level) => [level, level])];
-        invalidEffort = Boolean(wanted && !levels.includes(wanted));
-        if (invalidEffort) options.push([wanted, t("{0}（不支持）", wanted), { disabled: true }]);
+        const conflict = defaults && model && inheritedEffort && !levels.includes(inheritedEffort);
+        const inheritedLabel = [inherit, inheritedEffort].filter(Boolean).join(' · ');
+        const options = [['', conflict ? t("{0}（不支持）", inheritedLabel) : inheritedLabel],
+          ...levels.map((level) => [level, level])];
+        invalidEffort = wanted ? !levels.includes(wanted) : Boolean(conflict);
+        if (wanted && invalidEffort) options.push([wanted, t("{0}（不支持）", wanted), { disabled: true }]);
         effort.setOptions(options, wanted || '');
         effort.setDisabled(!levels.length && !wanted);
         effort.trigger.setAttribute('aria-invalid', String(invalidEffort));
+        if (defaults && (invalidEffort || invalidModel)) fields.querySelector('.worker-more').open = true;
+        if ((!invalidModel && feedback.textContent === t("模型不在当前目录中，请刷新后重试。"))
+          || (!invalidEffort && feedback.textContent === t("请选择可用的推理档位。"))) feedback.textContent = '';
       };
       refreshChoices(saved.effort || '');
       try {
@@ -555,7 +577,6 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         refreshChoices();
       } catch { /* The runtime's static options and custom ids still work. */ }
     }
-    void syncModel();
     const instructions = h('textarea', { id: 'role-instructions', rows: 10, maxlength: 4096,
       readonly: !!profile.instructionsFile, placeholder: t("写明执行步骤、权限边界、异常处理和交付要求，可分条编写。") },
       profile.instructionsFile ?? profile.instructions ?? '');
@@ -663,13 +684,18 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       button(t("取消"), modal.dismiss), submit);
     const form = h('form', { class: 'router-change', onsubmit: (event) => {
       event.preventDefault();
-      if (invalidEffort) {
+      const own = state.overrides[baseRuntime];
+      const keepSelection = defaults
+        ? !reset && runtime.value === state.runtime && model === own?.model && effort.value === own?.effort
+        : runtime.value === 'inherit' && (enabled.value === 'off' || (original?.runtime === 'inherit'
+          && original.enabled !== false && model === (original.model ?? '') && effort.value === (original.effort ?? '')));
+      if ((invalidModel || invalidEffort) && !keepSelection) {
         const more = fields.querySelector('details.worker-more');
         if (more) more.open = true;
         fields.querySelector('.role-expand[aria-pressed="true"]')?.click();
         feedback.className = 'router-change-feedback bad';
-        feedback.textContent = t("请选择可用的推理档位。");
-        effort.trigger.focus();
+        feedback.textContent = invalidModel ? t("模型不在当前目录中，请刷新后重试。") : t("请选择可用的推理档位。");
+        (invalidModel ? picker.nodes[0] : effort.trigger).focus();
         return;
       }
       if (defaults) {
@@ -691,6 +717,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
     const draft = () => JSON.stringify([runtime.value, model, effort.value,
       ...(defaults ? [fallback.value, slots.value, reserved.value, taskChoice(), reset]
         : [id.value, enabled.value, description.value, instructions.value, skills.values()])]);
+    void syncModel();
     const initial = draft();
     dirty = () => draft() !== initial || slots.validity.badInput || reserved.validity.badInput;
     slot.replaceChildren(form);

@@ -2119,7 +2119,7 @@ html:has(.settings-modal[open]) { overflow: hidden; }
 .settings-modal .worker-field :is(.select-trigger, .settings-model-btn):is(:hover:not(:disabled), [aria-expanded="true"]) {
   border-color: var(--conv-accent); background: var(--conv-accent-soft);
 }
-.settings-modal .worker-field .select-trigger[aria-invalid="true"] { border-color: var(--red); }
+.settings-modal .worker-field :is(.select-trigger, .draft-model-btn)[aria-invalid="true"] { border-color: var(--red); }
 .worker-field .select-caret { width: 18px; height: 18px; stroke: var(--conv-accent); stroke-width: 2.4; }
 .worker-field .settings-model-btn::after { border-color: var(--conv-accent); width: 7px; height: 7px; margin-right: 5px; }
 .settings-modal .select-menu[popover] {
@@ -6284,6 +6284,11 @@ html, body {
   }
   .page-workspace[data-view-page="tasks"] .column-list {
     overflow-y: visible;
+  }
+  .page-workspace[data-view-page="logs"] .log-list {
+    flex: none;
+    height: 60dvh;
+    min-height: 260px;
   }
   .page-workspace[data-view-page="channels"] .page-workspace-body,
   .page-workspace[data-view-page="channel-detail"] .page-workspace-body,
