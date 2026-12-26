@@ -63,10 +63,10 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
   )
   const agentIntegrationsHref = `https://docs.openviking.ai/${
     currentLanguage === 'zh-CN' ? 'zh' : 'en'
-  }/agent-integrations/01-overview`
+  }/agents/overview`
   const opensourceApiHref = `https://docs.openviking.ai/${
     currentLanguage === 'zh-CN' ? 'zh' : 'en'
-  }/api/01-overview`
+  }/reference/api/overview`
   const [crossDeviceVerifyOpen, setCrossDeviceVerifyOpen] =
     React.useState(false)
   const {

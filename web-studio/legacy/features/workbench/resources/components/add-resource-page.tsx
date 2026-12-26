@@ -128,8 +128,8 @@ export function AddResourceForm({
   const [additionalOptions, setAdditionalOptions] =
     useState<AdditionalResourceOptionsValue>(DEFAULT_ADDITIONAL_OPTIONS)
   const feishuConfigurationUrl = i18n.resolvedLanguage?.startsWith('zh')
-    ? 'https://docs.openviking.ai/zh/guides/01-configuration#feishu'
-    : 'https://docs.openviking.ai/en/guides/01-configuration#feishu'
+    ? 'https://docs.openviking.ai/zh/reference/config/server#feishu'
+    : 'https://docs.openviking.ai/en/reference/config/server#feishu'
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [dirPickerOpen, setDirPickerOpen] = useState(false)
 

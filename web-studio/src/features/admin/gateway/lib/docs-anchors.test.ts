@@ -13,18 +13,11 @@ const DOCS = new URL('../../../../../../docs/', import.meta.url)
 
 const LANGUAGES = ['en', 'zh']
 
-/**
- * Every page of the gateway docs section: the entry and deployment pages,
- * which keep their `guides/` paths, and the gateway folder.
- */
-const SECTION_PAGES = [
-  'guides/15-gateway',
-  'guides/22-gateway-operations',
-  ...readdirSync(new URL('en/gateway/', DOCS))
-    .filter((name) => name.endsWith('.md'))
-    .sort()
-    .map((name) => `gateway/${name.slice(0, -3)}`),
-]
+/** Every page of the gateway docs section. */
+const SECTION_PAGES = readdirSync(new URL('en/agents/gateway/', DOCS))
+  .filter((name) => name.endsWith('.md'))
+  .sort()
+  .map((name) => `agents/gateway/${name.slice(0, -3)}`)
 
 function pageUrl(language: string, page: string) {
   return new URL(`${language}/${page}.md`, DOCS)
@@ -73,7 +66,7 @@ describe.each(LANGUAGES)('%s gateway docs', (language) => {
 describe('gateway docs languages', () => {
   it('have the same gateway pages', () => {
     const pages = (language: string) =>
-      readdirSync(new URL(`${language}/gateway/`, DOCS))
+      readdirSync(new URL(`${language}/agents/gateway/`, DOCS))
         .filter((name) => name.endsWith('.md'))
         .sort()
     expect(pages('zh')).toEqual(pages('en'))

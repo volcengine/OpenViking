@@ -67,7 +67,7 @@ export function ExperienceSetupGuide() {
             <Button
               render={
                 <a
-                  href={`https://docs.openviking.ai/${docsLanguage}/agent-integrations/01-overview`}
+                  href={`https://docs.openviking.ai/${docsLanguage}/agents/overview`}
                   target="_blank"
                   rel="noopener noreferrer"
                 />

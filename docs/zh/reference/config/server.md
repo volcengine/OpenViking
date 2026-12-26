@@ -636,7 +636,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-def"><code>max_depth: 10</code></td>
       <td><code>max_concurrent: 4</code>（全局共享）、<code>max_files</code>（Understanding 路由生效）</td>
     </tr>
-    <tr>
+    <tr id="feishu">
       <td class="ov-key"><code>feishu</code> / <code>anydoc</code></td>
       <td class="ov-def"><code>open.feishu.cn</code> / <code>true</code></td>
       <td>飞书导入与 Office/EPUB 解析（其余内置：<code>image</code>、<code>audio</code>、<code>video</code>、<code>markdown</code>、<code>html</code>、<code>text</code>、<code>webfeed</code>）</td>

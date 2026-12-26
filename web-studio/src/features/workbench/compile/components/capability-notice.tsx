@@ -69,7 +69,7 @@ export function CapabilityNotice({
         {unconfigured && (
           <a
             className="underline underline-offset-4"
-            href={`https://docs.openviking.ai/${i18n.language.startsWith('zh') ? 'zh' : 'en'}/api/23-agent-runtime`}
+            href={`https://docs.openviking.ai/${i18n.language.startsWith('zh') ? 'zh' : 'en'}/reference/api/agents-and-bot`}
             target="_blank"
             rel="noreferrer"
           >
