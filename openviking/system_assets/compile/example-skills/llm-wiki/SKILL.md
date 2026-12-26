@@ -1,11 +1,6 @@
 ---
 name: llm-wiki
 description: Compile source materials into a new LLM Wiki or incrementally update an existing one. Detect conflicting claims within and across sources and against existing Wiki pages, and flag `unfixed` conflicts on the affected pages.
-compile:
-  map: [references/write-pages.md, references/conflict-spec.md]
-  reduce: [references/write-pages.md, references/merge-pages.md, references/conflict-spec.md]
-  root_index: true
-  cite_markers: true
 ---
 
 # LLM Wiki
@@ -27,6 +22,6 @@ audience, language and depth. Otherwise write in the sources' main language.
 | `scripts/plan_pages.py` | Lists each source document with its L0 or L1 summary and the marker that cites each file |
 | `scripts/resolve_citations.py` | Turns a page's source markers into links and writes its Sources list |
 
-A compile worker receives an assignment with its sources or drafts, and its stage procedure as
-the stage task. An agent that received the whole task (`from`, `to`, this Skill and no
-assignment) is the coordinator and follows `references/coordinator.md`.
+- Always maintain a root `index.md` that lists every page of the Wiki (when running under the compile pipeline, the pipeline generates `index.md` after all stages finish).
+
+A compile worker receives an assignment with its sources or drafts: follow `references/write-pages.md` and `references/conflict-spec.md` when drafting pages from sources, and also follow `references/merge-pages.md` when merging drafts (use the inlined copies provided in the prompt when available instead of re-reading them). An agent that received the whole task (`from`, `to`, this Skill and no assignment) is the coordinator and follows `references/coordinator.md`.

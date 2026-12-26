@@ -5,30 +5,21 @@ import type {
   Protocol,
   Upstream,
   UpstreamInput,
-  Vendor,
 } from '#/features/admin/gateway/lib/api'
 import {
-  PROTOCOLS,
   UPSTREAM_DEFAULTS,
-  VENDORS,
-  VENDOR_PROTOCOLS,
-  baseUrlAfterSwitch,
-  baseUrlChanged,
   baseUrlCorrection,
-  defaultBaseUrl,
+  destinationChanged,
   endpointPreview,
   isValidBaseUrl,
   mayShadow,
-  protocolFor,
   reorderPriorities,
   replayReasoningSetting,
   replaysReasoning,
   routingOrder,
   servedModels,
-  supportsProtocol,
   toUpstreamInput,
   upstreamUrl,
-  usesDefaultBaseUrl,
   validateUpstream,
 } from '#/features/admin/gateway/lib/upstream-schema'
 
@@ -147,96 +138,6 @@ it('lists models and alias names once', () => {
   expect(
     servedModels({ models: ['a', 'b'], aliases: { b: 'x', c: 'y' } }),
   ).toEqual(['a', 'b', 'c'])
-})
-
-describe('protocols per provider', () => {
-  it('offers every protocol for Generic, DeepSeek and both Arks, and at least one everywhere', () => {
-    for (const vendor of ['generic', 'deepseek', 'ark', 'byteplus'] as const) {
-      expect(VENDOR_PROTOCOLS[vendor], vendor).toEqual(PROTOCOLS)
-    }
-    for (const vendor of VENDORS) {
-      expect(VENDOR_PROTOCOLS[vendor].length, vendor).toBeGreaterThan(0)
-    }
-  })
-
-  it.each([
-    ['anthropic', 'anthropic', true],
-    ['anthropic', 'chat', false],
-    ['openai', 'anthropic', false],
-    ['openai', 'responses', true],
-    ['deepseek', 'anthropic', true],
-    ['deepseek', 'responses', true],
-  ] as const)('%s offers %s: %s', (vendor, protocol, offered) => {
-    expect(supportsProtocol(vendor, protocol)).toBe(offered)
-  })
-
-  it.each([
-    ['openai', 'responses', 'responses'],
-    ['openai', 'anthropic', 'chat'],
-    ['anthropic', 'chat', 'anthropic'],
-    ['anthropic', 'responses', 'anthropic'],
-    ['deepseek', 'responses', 'responses'],
-    ['generic', 'anthropic', 'anthropic'],
-  ] as const)('switching to %s from %s picks %s', (vendor, current, next) => {
-    expect(protocolFor(vendor, current)).toBe(next)
-  })
-
-  it('treats a provider id it does not know like Generic', () => {
-    const vendor = 'newcomer' as Vendor
-    for (const protocol of PROTOCOLS) {
-      expect(supportsProtocol(vendor, protocol), protocol).toBe(true)
-      expect(protocolFor(vendor, protocol)).toBe(protocol)
-    }
-  })
-})
-
-describe('default base URLs', () => {
-  it.each([
-    ['generic', 'chat', ''],
-    ['anthropic', 'anthropic', 'https://api.anthropic.com'],
-    ['openai', 'responses', 'https://api.openai.com/v1'],
-    ['deepseek', 'chat', 'https://api.deepseek.com'],
-    ['deepseek', 'responses', 'https://api.deepseek.com'],
-    ['deepseek', 'anthropic', 'https://api.deepseek.com/anthropic'],
-    ['ark', 'anthropic', 'https://ark.cn-beijing.volces.com/api/compatible'],
-    ['byteplus', 'responses', 'https://ark.ap-southeast.bytepluses.com/api/v3'],
-    ['newcomer', 'chat', ''],
-  ] as const)('%s + %s → %s', (vendor, protocol, url) => {
-    expect(defaultBaseUrl(vendor as Vendor, protocol)).toBe(url)
-  })
-
-  it('recognizes the default with or without a trailing slash', () => {
-    const openai = { vendor: 'openai', protocol: 'chat' } as const
-    expect(
-      usesDefaultBaseUrl({ ...openai, base_url: 'https://api.openai.com/v1/' }),
-    ).toBe(true)
-    expect(
-      usesDefaultBaseUrl({ ...openai, base_url: 'https://llm.example.com' }),
-    ).toBe(false)
-    expect(
-      usesDefaultBaseUrl({ ...openai, base_url: '', vendor: 'generic' }),
-    ).toBe(true)
-  })
-
-  it('fills the new default only over an empty or default URL', () => {
-    const generic = { vendor: 'generic', protocol: 'chat' } as const
-    expect(
-      baseUrlAfterSwitch({ ...generic, base_url: '' }, 'openai', 'chat'),
-    ).toBe('https://api.openai.com/v1')
-    const deepseek = {
-      vendor: 'deepseek',
-      protocol: 'chat',
-      base_url: 'https://api.deepseek.com',
-    } as const
-    expect(baseUrlAfterSwitch(deepseek, 'deepseek', 'anthropic')).toBe(
-      'https://api.deepseek.com/anthropic',
-    )
-    expect(baseUrlAfterSwitch(deepseek, 'generic', 'chat')).toBe('')
-    const custom = { ...deepseek, base_url: 'https://proxy.example.com' }
-    expect(baseUrlAfterSwitch(custom, 'byteplus', 'chat')).toBe(
-      'https://proxy.example.com',
-    )
-  })
 })
 
 describe('base URLs', () => {
@@ -364,36 +265,19 @@ describe('validateUpstream', () => {
     })
   })
 
-  it('rejects a protocol the provider does not offer', () => {
-    expect(
-      validateUpstream(input({ vendor: 'openai', protocol: 'anthropic' }))
-        .protocol,
-    ).toEqual({
-      key: 'validation.protocolUnsupported',
-      values: { vendor: 'openai', protocol: 'anthropic' },
-    })
-    expect(
-      validateUpstream(
-        input({
-          vendor: 'deepseek',
-          protocol: 'anthropic',
-          base_url: 'https://api.deepseek.com/anthropic',
-        }),
-      ),
-    ).toEqual({})
-  })
-
   it('checks name, URL and numbers', () => {
     const errors = validateUpstream(
       input({
         name: '',
         base_url: 'not a url',
+        models_url: '/v1/models',
         cache_min_tokens: -1,
       }),
     )
     expect(Object.keys(errors).sort()).toEqual([
       'base_url',
       'cache_min_tokens',
+      'models_url',
       'name',
     ])
   })
@@ -463,13 +347,20 @@ describe('URL corrections and changed secrets', () => {
     expect(baseUrlCorrection(exact)).toBeUndefined()
     expect(validateUpstream(exact)).toEqual({})
   })
-  it('recognizes address changes but ignores trailing slashes', () => {
-    expect(baseUrlChanged({ base_url: stored.base_url + '/' }, stored)).toBe(
-      false,
-    )
-    expect(baseUrlChanged({ base_url: 'https://other.example' }, stored)).toBe(
-      true,
-    )
+  it('recognizes a new destination for the key', () => {
+    const models_url = 'https://lists.example.com/models'
+    const changed = (patch: Partial<UpstreamInput>) =>
+      destinationChanged({ base_url: stored.base_url, ...patch }, stored)
+    expect(changed({ base_url: stored.base_url + '/' })).toBe(false)
+    expect(changed({ base_url: 'https://other.example' })).toBe(true)
+    expect(changed({ models_url })).toBe(true)
+    // Only a list that was not there before receives the key anew.
+    expect(
+      destinationChanged(
+        { base_url: stored.base_url, models_url: null },
+        { ...stored, models_url },
+      ),
+    ).toBe(false)
   })
   it('reads redacted upstream details without header names', () => {
     expect(

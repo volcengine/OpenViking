@@ -9,9 +9,7 @@ incremental citations intact.
 from __future__ import annotations
 
 import json
-import posixpath
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
@@ -80,39 +78,6 @@ def cited_uris(text: str) -> set[str]:
         for target in link_targets(text)
         if target.startswith("viking://")
     }
-
-
-def resolve_source_links(
-    text: str, sources: Iterable[str], roots: Iterable[str] = (), *, relative: bool = True
-) -> set[str]:
-    """Return the source URIs a page cites, mapping unique relative links to source URIs."""
-    known = set(sources)
-    cited = {uri for uri in cited_uris(text) if uri in known}
-    if not relative:
-        return cited
-    normalized_roots = [root.rstrip("/") for root in roots if root]
-    for target in link_targets(text):
-        path = target.split("#", 1)[0].split("?", 1)[0]
-        if path in cited:
-            continue
-        if path in known:
-            cited.add(path)
-            continue
-        if not path or "://" in path:
-            continue
-        relative_path = posixpath.normpath(path.lstrip("/"))
-        if relative_path in ("", ".") or relative_path.startswith(".."):
-            continue
-        candidates = {
-            f"{root}/{relative_path}"
-            for root in normalized_roots
-            if f"{root}/{relative_path}" in known
-        }
-        if not candidates:
-            candidates = {uri for uri in known if uri.endswith("/" + relative_path)}
-        if len(candidates) == 1:
-            cited.add(candidates.pop())
-    return cited
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -233,9 +198,13 @@ def _rewrite_conflicts(tail: str, replace) -> str:
 def resolve(text: str, sources: dict[int, Source]) -> str:
     """Replace ``[[sN]]`` markers in the page body with numbered links and rebuild Sources.
 
-    Markers in trailing ``CONFLICTS_CONTENT`` records are replaced too. Preserves existing
-    citations and numbering on incremental updates.
+    Pages without any ``[[sN]]`` marker or numbered ``viking://`` citation are returned
+    untouched so custom Skills keep their own layout. Markers in trailing
+    ``CONFLICTS_CONTENT`` records are replaced too, preserving existing citations on
+    incremental updates.
     """
+    if not MARKER.search(text) and not _NUMBERED_LINK.search(text):
+        return text
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
 
@@ -294,19 +263,39 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
 
 def to_markers(text: str, sources: dict[int, Source]) -> str:
-    """Return the page with its source links written as markers.
+    """Return the page with numbered source citations written as short markers.
 
-    A link to a known source becomes the marker of that source, so a worker that merges
-    pages copies short markers instead of long URIs. Links to other targets stay as written.
+    Only numbered links such as ``[1](viking://...)`` become markers so Skills that write
+    human-readable links like ``[Title](viking://...)`` keep their link text untouched.
     """
     by_uri = {source.uri: source for source in sources.values()}
-    link = re.compile(r"\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)")
 
     def replace(match: re.Match) -> str:
         source = by_uri.get(match.group(2).rstrip(".,;:"))
         return marker(source.number) if source else match.group(0)
 
-    return link.sub(replace, text)
+    return _NUMBERED_LINK.sub(replace, text)
+
+
+def compress_draft(text: str, sources: dict[int, Source]) -> str:
+    """Compress numbered citations in a draft body and drop its Sources list only when used.
+
+    Drafts that do not use numbered citations or ``[[sN]]`` markers in their body—including
+    drafts whose only ``viking://`` links live inside a Sources section—are returned intact.
+    """
+    body, tail = _split_conflict_tail(text)
+    cleaned_body, _, _ = _extract_sources_section(body)
+    compressed_body = to_markers(cleaned_body, sources)
+    compressed_tail = to_markers(tail, sources) if tail else ""
+    if (
+        compressed_body == cleaned_body
+        and not MARKER.search(cleaned_body)
+        and not MARKER.search(tail)
+    ):
+        return text
+    if compressed_tail:
+        return (compressed_body + "\n\n" if compressed_body else "") + compressed_tail
+    return compressed_body + "\n" if compressed_body else ""
 
 
 __all__ = [
@@ -317,10 +306,10 @@ __all__ = [
     "Source",
     "cited_numbers",
     "cited_uris",
+    "compress_draft",
     "link_targets",
     "marker",
     "resolve",
-    "resolve_source_links",
     "sources_of",
     "strip_sources_section",
     "to_markers",

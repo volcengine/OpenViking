@@ -123,6 +123,24 @@ API Key 使用 --api-key-env 从已有环境变量读取，或通过 --api-key-s
 
 </AgentPrompt>
 
+## 卸载
+
+运行：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cli
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cli
+```
+
+:::
+
+卸载会移除全局安装的 `@openviking/cli`；`~/.openviking/ovcli.conf` 和已保存的语言设置保持不变。
+
 ## 常见问题
 
 | 现象 | 处理方式 |

@@ -1,8 +1,8 @@
 ---
-description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
+description: 部署 OpenViking 上下文 API（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
 ---
 
-# OpenViking 网关运维与排障
+# OpenViking 上下文 API 运维与排障
 
 面向运维人员，覆盖部署、反代、管理密钥与加密、Redis 多副本、观测与排障。完整字段见[网关配置参考](../../reference/config/gateway.md)，接口见[网关管理 API](../../reference/api/gateway.md)。
 
@@ -12,8 +12,8 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 
 | 形态 | 适用场景 | 启动方式 | 默认地址 |
 | --- | --- | --- | --- |
-| **嵌入 Server** | 自建 Server，免额外进程 | `ov.conf` 设 `gateway.enabled: true` | `http://127.0.0.1:1933/gateway` |
-| **独立运行** | 对接已有或云端 OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/gateway` |
+| **嵌入 Server** | 自建 Server，免额外进程 | `ov.conf` 设 `gateway.enabled: true` | `http://127.0.0.1:1933/context` |
+| **独立运行** | 对接已有或云端 OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/context` |
 
 ## 嵌入部署 {#embedded-deployment}
 
@@ -22,7 +22,7 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 默认关闭，任选一种开启（数据存 `<storage.workspace>/gateway`）：
 1. **CLI 向导**：`openviking-server init` 开启同端口网关并重启。
 2. **配置文件**：`ov.conf` 加 `{"gateway": {"enabled": true}}` 并重启。
-3. **Studio**：API Key 模式下 `root` 点 **OpenViking 网关 → 开启网关**（需单 worker 且 `ov.conf` 可写）。
+3. **Studio**：API Key 模式下 `root` 点 **上下文 API → 开启网关**（需单 worker 且 `ov.conf` 可写）。
 
 ### Docker Compose {#docker-compose}
 
@@ -30,7 +30,7 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 
 ### 嵌入 Helm Chart {#embedded-helm}
 
-`deploy/helm/openviking` 保持 `replicaCount: 1` 并启用（加密继承 `config.encryption`，详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)）：
+`deploy/helm/openviking` 保持 `replicaCount: 1` 并启用（加密继承 `config.encryption`，详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)）：
 
 ```yaml
 gateway:
@@ -80,7 +80,7 @@ helm upgrade --install gateway ./deploy/helm/openviking-gateway \
 
 ## 路由、反向代理与对外地址 {#reverse-proxy}
 
-将整站转发至 Server（1933）或独立网关（1935），无需路径分流，并配置 **`public_url`**（不含 `/gateway`）：
+将整站转发至 Server（1933）或独立网关（1935），无需路径分流，并配置 **`public_url`**（不含 `/context`）。按路径分流的反代须转发 `/context`，上传和下载链接固定使用该前缀：
 
 ```caddyfile
 ov.example.com {
@@ -90,7 +90,7 @@ ov.example.com {
 }
 ```
 
-反代必须满足 4 条（见[加密与公网访问](../../operate/security/encryption-and-proxy.md)）：**关闭响应缓冲**（流式 15 秒心跳）、**请求体 ≥ 256 MiB**、**读取超时 ≥ 600 秒**、**对 `/gateway/uploads` 和 `/gateway/downloads` 剥离日志查询串**。
+反代必须满足 4 条（见[加密与公网访问](../../operate/security/encryption-and-proxy.md)）：**关闭响应缓冲**（流式 15 秒心跳）、**请求体 ≥ 256 MiB**、**读取超时 ≥ 600 秒**、**对 `/context/uploads` 和 `/context/downloads` 剥离日志查询串**。
 
 ## 密钥、管理密钥与加密 {#keys-and-encryption}
 
@@ -136,8 +136,32 @@ config:
 
 | 方向 | 关键请求/响应头 | 说明 |
 | --- | --- | --- |
-| **前置 → 网关** | `Authorization: Bearer`、`X-OpenViking-Upstream-URL`、`X-OpenViking-Upstream-Key`、`X-OpenViking-Request-Id` | 转发上游前自动剥离全部 `X-OpenViking-*` |
-| **网关 → 前置** | `X-OpenViking-Request-Id`、`X-OpenViking-Degraded`、`X-OpenViking-Error-Reason`、`X-OpenViking-Error-Origin`、`X-OpenViking-Upstream-Attempted` | **仅** `Upstream-Attempted: 0` 可安全重试；无 `Error-Reason` 的非 2xx 来自服务商 |
+| **前置 → 网关** | `Authorization: Bearer`、`X-OpenViking-Upstream-URL`、`X-OpenViking-Upstream-Key`、`X-OpenViking-Request-Id`；开启 `trusted_host_headers: true` 时还有 `X-OpenViking-Resource-Id`、`X-OpenViking-Request-Source`、`X-OpenViking-Probe` | 转发上游前自动剥离全部 `X-OpenViking-*` |
+| **网关 → 前置** | `X-OpenViking-Request-Id`、`X-OpenViking-Degraded`、`X-OpenViking-Error-Reason`、`X-OpenViking-Error-Origin`、`X-OpenViking-Upstream-Attempted`、`X-OpenViking-Upstream-Id`（作出响应的上游，百分号编码） | **仅** `Upstream-Attempted: 0` 可安全重试；无 `Error-Reason` 的非 2xx 来自服务商 |
+
+开启 `trusted_host_headers: true` 后，`X-OpenViking-Resource-Id` 还用于隔离 OpenViking 熔断、工具列表与封存缓存，一个网关可服务多个 OpenViking；`X-OpenViking-Probe: true` 使请求成为普通模型调用，不添加也不保存任何内容。网关无法分辨这些请求头由谁设置：须用网络策略只放行前置服务，并由前置服务覆盖或删除客户端发来的同名请求头。
+
+### 前置服务下发上游与配置 {#host-routing}
+
+开启 `host_routing: true`（要求 `trusted_host_headers: true` 且 `management_api: false`）后，前置服务可随每个请求下发上游与配置字段，无需保存在网关：
+
+| 请求头 | 值 |
+| --- | --- |
+| `X-OpenViking-Upstreams` | JSON 数组，最多 16 项、8,192 字节，每项为[上游字段](../../reference/config/gateway.md#upstream-settings)加唯一 `id`（`[A-Za-z0-9._:-]{1,128}`）与 `api_key`，`auth_mode` 仅限 `managed`。取代已保存的上游和默认上游，并忽略 `X-OpenViking-Upstream-URL` |
+| `X-OpenViking-Profile` | JSON 对象，最多 2,048 字节，内容为[配置字段](../../reference/config/gateway.md#context-profile-settings)，替换请求所用配置的同名字段；允许时 `X-OpenViking-Context` 仍在其上生效 |
+
+```text
+X-OpenViking-Upstreams: [{"id":"svc-a.chat","protocol":"chat","base_url":"https://models.example.com/v1","api_key":"<provider-key>","models":["example-model"],"priority":1,"failover":true}]
+X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
+```
+
+对话和已保存的 Responses 按 `id` 固定上游，同一上游须始终使用同一 `id`。请求头无效时返回 `400 host_upstreams_invalid` / `host_profile_invalid`，最多指出字段名。下发的密钥仅用于本次请求，绝不保存、记录或返回。使用前可调用[前置服务上游检查](../../reference/api/gateway.md#host-upstream-checks)测试上游。
+
+> **警告**：网关直接采信这两个请求头，且 `/context/host/` 无需凭证。须用网络策略只放行前置服务；前置服务须删除客户端发来的这两个请求头，且不转发 `/context/host/` 及旧前缀的 `/gateway/host/`；地址由用户填写时须设置 `upstream_egress: public`。
+
+### 上游地址限制 {#upstream-egress}
+
+默认允许连接任意上游地址。`upstream_egress: public` 要求 HTTPS，并拒绝私有、回环、链路本地（含云元数据）与保留地址：保存上游、加载 `default_upstreams` 时检查，建立连接时再检查全部 DNS 解析结果（`upstream_address_blocked`）。可信服务商使用内网 DNS 时，将其完整域名加入 `upstream_egress_exempt_hosts`，如 `["ark.cn-beijing.volces.com"]`；列出的域名可解析到任意地址，因此只列 DNS 由你控制的域名。`openviking_url` 不受限制。
 
 ## 观测、日志轮转与状态行 {#monitoring}
 
@@ -152,7 +176,7 @@ config:
 
 - **顺序**：独立部署先升 OpenViking Server（≥ `0.4.16`）；启用 `prices`/`currency`/`failover` 前先升齐所有网关副本。
 - **切换存储与止损**：SQLite 切 Redis 需重建上游、配置与 `ovgw_` 密钥；紧急止损可移除代理路由或缩容为 0。
-- **旧版迁移**：从旧版 sidecar / 0.5 迁移先备份，执行 `openviking-server init` → **Update gateway** 清理废弃字段并切客户端至 `/gateway` 路径，首次启动保留旧加密密钥完成转换。
+- **旧版迁移**：从旧版 sidecar / 0.5 迁移先备份，执行 `openviking-server init` → **Update Context API** 清理废弃字段并切客户端至 `/context` 路径，首次启动保留旧加密密钥完成转换。
 
 ## 排障速查 {#troubleshooting}
 
@@ -165,6 +189,7 @@ config:
 | `management_key must resolve to at least 32 characters` | 管理密钥不足 32 字符或 `$VAR` 未导出 |
 | `Gateway data is encrypted` / `holds data encrypted by ... 0.5` | 恢复原加密配置与根密钥（0.5 迁移首次启动需带旧密钥） |
 | `does not support trusted authentication` / 探测失败 | OpenViking 须为 `api_key` 模式且可达，或独立网关改绑 `127.0.0.1` |
+| `host_routing requires trusted_host_headers: true and management_api: false` | 按要求设置这两项，或关闭 [`host_routing`](#host-routing) |
 | Studio 提示**未开启网关（404）** / **密钥无效（401）** | 开 `gateway.enabled: true` 重启，或更新连接密钥 / `openviking_url` |
 | 上游/配置只读（`management_key_required`） | 点**输入网关管理密钥**解锁 |
 
@@ -177,6 +202,8 @@ config:
 | 403 `oauth_credential_unsupported` / `coding_plan_disabled` | 换 API Key（拒 Claude 订阅）或在 Studio 放行 Coding Plan |
 | 403 `model_not_allowed` / `upstream_url_not_allowed` / 404 `no_matching_upstream` | 核对允许模型、协议、已启用上游与 `X-OpenViking-Upstream-URL` |
 | 400 `peer_invalid` / `context_override_invalid` / 403 `context_override_not_allowed` | 核对请求头格式与配置 `client_overrides` 开关 |
+| 400 `host_upstreams_invalid` / `host_profile_invalid` | 修正前置服务下发的请求头，见[前置服务下发上游与配置](#host-routing) |
+| 403 `upstream_address_blocked` | 改用 HTTPS 公网地址，或豁免可信的内网 DNS 域名，见[上游地址限制](#upstream-egress) |
 | 503 `secret_seal_failed` / 502 `secret_unseal_failed` | 见[密钥封存](overview.md#sealing-errors) |
 | 413 `body_too_large` / 426 | 查 `max_body_bytes`（256 MiB）与反代上限；426 为 Codex 自动回退 HTTP 属正常 |
 | 503 `gateway_overloaded` / `store_unavailable` | 达并发上限或 Redis 异常，按 `Retry-After` 重试 |
@@ -196,7 +223,7 @@ config:
 | --- | --- |
 | 首次缓存命中率下降 | 查 `upstream_changed`、`ark_cache_parameters_changed`、系统提示词含动态时间戳或中转丢弃缓存字段 |
 | 压缩失败（`compaction_failed`） | 在上游配真实**上下文窗口**；`summary_incomplete` 调大摘要上限，`still_over_threshold` 调小摘要上限，失败后冷却 60 秒 |
-| 文件上传/下载失败 | 配可达 `public_url` 并反代 `/gateway/uploads`、`/gateway/downloads`（或改 `mcp_file_links: direct`） |
+| 文件上传/下载失败 | 配可达 `public_url` 并反代 `/context/uploads`、`/context/downloads`（或改 `mcp_file_links: direct`） |
 | 其他降级标记 | `memory_store_failure` 查存储、`unsafe_json` 原样透传、`hidden_tool_loop_failed` 查工具超时与上游日志 |
 
 ### Redis 不可用 {#redis-unavailable}

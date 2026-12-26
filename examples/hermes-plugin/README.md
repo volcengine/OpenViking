@@ -55,6 +55,6 @@ New instances prefer ports 1934–1953; existing instances may keep 1933. The se
 
 Turns captured while the local server starts are queued for replay at the next session start or compaction restart. MCP discovery can finish before a cold local server is ready; if tools are absent, run `/reload-mcp` after the server becomes available.
 
-Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
+Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs and shows one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
 
 See [CONFIGURATION.md](CONFIGURATION.md) for settings and credentials and [DEVELOPMENT.md](DEVELOPMENT.md) for architecture and validation.

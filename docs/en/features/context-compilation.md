@@ -58,26 +58,16 @@ Key operational behavior:
 - **Image source limits**: Compile sends images up to 2,048 px on the long edge and 3.75 MiB inline (larger static images are resized/compressed while citations keep the original URI). Downloads fail precheck above 20 MiB, and images above 24 million pixels are rejected before decoding.
 - **Studio and retries**: Web Studio exposes `/compile`, `/compile/new`, and `/compile/tasks/<task_id>`. List cursors are signed with a process-local key (invalidated on restart and not portable across replicas). For HTTP retries, reuse the same `Idempotency-Key` with identical parameters (changed params return `409`; completed/cancelled records expire after 24 hours, failed records after 7 days). To change the Compile storage backend or `bot.compile.worker_concurrency`, see [Server Configuration](../reference/config/server.md).
 
-## Tell the pipeline how a Skill works
+## How the pipeline executes a Skill
 
-The built-in pipeline gives each source shard to one worker. A compile with several shards then groups the drafts and merges the drafts that cover one subject. By default a planner model reads the Skill and writes the instructions of each stage. A Skill can declare its own worker procedures in the frontmatter of `SKILL.md`:
+Built-in and custom Skills run through the same pipeline without special frontmatter declarations:
 
-```yaml
-compile:
-  map: [references/write-pages.md, references/conflict-spec.md]
-  reduce: [references/write-pages.md, references/merge-pages.md, references/conflict-spec.md]
-  root_index: true
-  cite_markers: true
-```
+- **Source clustering and sharding**: When inputs exceed one worker budget, planning clusters source documents by topic so related documents share a Map shard. Planning does not prescribe output directories, file names, or page types; workers follow the Skill and any attached files (for example `references/OKF_CONFIG.yaml`) directly.
+- **Map, Shuffle, Reduce**: Each shard is drafted by a worker. When multiple shards or existing target content require consolidation, Shuffle pre-merges drafts sharing a path or title, groups remaining cross-shard drafts by topic, and hands each group to Reduce with the full Skill.
+- **Root index and link repair**: When the Skill calls for a root `index.md`, the pipeline generates it after all stages finish (grouped by directory when pages live in subdirectories, or by frontmatter `type` when flat at the root) and repairs miscounted relative Markdown links before publication.
+- **Short source citation markers**: For Wiki targets, workers may cite assigned sources with short `[[sN]]` markers; the pipeline expands used markers into links and a `## Sources` section in-process, while leaving pages without markers untouched.
 
-- `map` and `reduce` list the Skill files that hold the procedure of a worker in that stage. Their text becomes the stage task of the worker.
-- With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
-- `root_index: true` makes the pipeline write the root `index.md` from the pages, so no worker writes it.
-- `cite_markers: true` lets workers cite sources as short `[[sN]]` markers that the pipeline resolves into links and a `## Sources` section in-process.
-
-A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it.
-
-For a Wiki target, every source must be cited by a finished page. A worker whose pages do not cite an assigned source is asked once more to cite it or to skip it with a reason, and the same check asks a merge worker to keep every source its drafts cited. Skipped sources appear in the result warnings. Workers have no shell by default; set `bot.sandbox.allow_compile_exec = true` (with `allow_exec: true` on Direct) if a custom Skill requires running scripts. The built-in LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
+A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it. Workers have no shell by default; set `bot.sandbox.allow_compile_exec = true` (with `allow_exec: true` on Direct) if a custom Skill requires running scripts. The built-in LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
 
 ## Troubleshooting
 

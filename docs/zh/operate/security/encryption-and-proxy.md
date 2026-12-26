@@ -115,7 +115,7 @@ hexdump -C ./data/agfs/your-file | head -1
 
 ## 公网访问、反向代理与 TLS
 
-OpenViking 在 1933 端口统一提供 REST API、MCP、OAuth、`.well-known/*`、Web Studio（`/studio`）以及内嵌网关（`/gateway`）。OAuth 2.1 MCP 客户端（Claude.ai、Claude Desktop、ChatGPT、Cursor）强制要求公网 HTTPS，生产环境亦应全程启用 TLS。
+OpenViking 在 1933 端口统一提供 REST API、MCP、OAuth、`.well-known/*`、Web Studio（`/studio`）以及内嵌上下文 API（`/context`）。OAuth 2.1 MCP 客户端（Claude.ai、Claude Desktop、ChatGPT、Cursor）强制要求公网 HTTPS，生产环境亦应全程启用 TLS。
 
 ### 1. 先启用认证，再开放反代
 
@@ -139,7 +139,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
    OPENVIKING_PUBLIC_BASE_URL=https://ov.your-domain.com
    OV_ACME_EMAIL=admin@your-domain.com
    ```
-2. 在 `Caddyfile` 中添加域名块（自动覆盖 `/studio`、`/mcp` 与 `/gateway`）：
+2. 在 `Caddyfile` 中添加域名块（自动覆盖 `/studio`、`/mcp` 与 `/context`）：
    ```caddyfile
    {$OPENVIKING_PUBLIC_BASE_URL} {
        reverse_proxy openviking:{$OPENVIKING_SERVER_PORT:1933}
@@ -190,7 +190,7 @@ server {
 
 - **OAuth origin / `WWW-Authenticate`：** `OPENVIKING_PUBLIC_BASE_URL` → `oauth.issuer` → `X-Forwarded-Proto` + `X-Forwarded-Host` → `Host`。（授权服务 issuer 在启动时按“环境变量 → `oauth.issuer` → `http://127.0.0.1:1933`”顺序确定；若同时配置 `oauth.issuer` 请保持一致。）
 - **MCP 上传 URL：** `OPENVIKING_PUBLIC_BASE_URL` → `server.public_base_url` → 转发头 → `Host` → 监听地址。
-- **旧端口 `:1934`：** 仅用于兼容早期 Compose 入口；1933 端口现已承载含 `/gateway` 在内的所有接口，新部署可直接移除 `1934` 映射。
+- **旧端口 `:1934`：** 仅用于兼容早期 Compose 入口；1933 端口现已承载含 `/context` 在内的所有接口，新部署可直接移除 `1934` 映射。
 
 ### 5. TLS 算法与后量子（PQC）检查
 

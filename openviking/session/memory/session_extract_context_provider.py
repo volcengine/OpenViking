@@ -25,6 +25,10 @@ from openviking.session.memory.extraction_output_protocol.prompt_fragments impor
     DIRECTORY_INSPECTION_RULES,
     DIRECTORY_SELECTION_RULES,
 )
+from openviking.session.memory.image_bucket import (
+    contains_memory_bucket_image_uri,
+    is_memory_bucket_image_uri,
+)
 from openviking.session.memory.memory_isolation_handler import (
     MemoryIsolationHandler,
     RoleScope,
@@ -163,9 +167,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 self.messages,
                 get_vlm=self._get_vision_vlm,
                 logger=logger,
+                viking_fs=self._viking_fs,
+                ctx=self._ctx,
             )
             self._extract_context = None
-            self._output_language = self._detect_language()
         self._vision_messages_prepared = True
 
     def _get_vision_vlm(self):
@@ -218,6 +223,24 @@ class SessionExtractContextProvider(ExtractContextProvider):
                     return True
         return False
 
+    def _memory_bucket_owner_id(self) -> Optional[str]:
+        return getattr(getattr(self._ctx, "user", None), "user_id", None)
+
+    def _conversation_contains_memory_bucket_image_uri(self) -> bool:
+        user_id = self._memory_bucket_owner_id()
+        for message in self.messages or []:
+            content = getattr(message, "content", None)
+            if content and contains_memory_bucket_image_uri(content, user_id=user_id):
+                return True
+            for part in getattr(message, "parts", []) or []:
+                text = getattr(part, "text", None)
+                if text and contains_memory_bucket_image_uri(text, user_id=user_id):
+                    return True
+                url = getattr(part, "url", None)
+                if isinstance(url, str) and is_memory_bucket_image_uri(url, user_id=user_id):
+                    return True
+        return False
+
     def instruction(self) -> str:
         output_language = self._output_language
         tools = "the available tools (read/search)"
@@ -253,6 +276,18 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
+        memory_image_uri_handling = (
+            """
+
+## Image URI Handling
+- Image links such as `[Image](viking://buckets/user/{user_id}/memory/...)` reference original images stored from this conversation. If the user says a durable fact, judgment, preference, or event about an image, extract that memory into whichever enabled memory type its schema best fits.
+- Preserve image references as markdown links in visible memory content when useful. Example: the conversation contains `[Image](viking://buckets/user/{user_id}/memory/2026/01/02/0123456789abcdef.png)` and the user asks to remember it -> write the same `[Image](viking://buckets/user/...)` markdown link.
+- Keep the `viking://buckets/user/{user_id}/memory/...` URI intact when preserving an image link.
+- Do NOT claim you inspected, OCRed, or opened the image file unless the conversation explicitly provides that fact.
+"""
+            if self._conversation_contains_memory_bucket_image_uri()
+            else ""
+        )
         read_rule = ""
         if not (directory_maintenance and self._eager_prefetch):
             read_rule = (
@@ -275,7 +310,7 @@ All memory content MUST be written in {output_language}.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.
-{resource_uri_handling}
+{resource_uri_handling}{memory_image_uri_handling}
 
 ## Self and Peer Memory
 When a memory item describes the current user, omit peer_id.

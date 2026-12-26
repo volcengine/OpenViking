@@ -18,14 +18,27 @@ def write_text_pdf(path: Path, lines: list[str]) -> None:
     stream = (
         "BT /F1 12 Tf 20 TL 50 750 Td " + " T* ".join(f"({line}) Tj" for line in lines) + " ET"
     ).encode("ascii")
+    write_pdf_streams(path, stream)
+
+
+def write_pdf_streams(path: Path, *streams: bytes, cmap: bytes = b"") -> None:
+    """Write one page per content stream, sharing a single font and optional CMap."""
+    to_unicode = b" /ToUnicode 4 0 R" if cmap else b""
+    first_page = 5 if cmap else 4
+    kids = b" ".join(b"%d 0 R" % (first_page + 2 * i) for i in range(len(streams)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(streams), kids),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica" + to_unicode + b" >>",
     ]
+    if cmap:
+        objects.append(b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream")
+    for stream in streams:
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] "
+            b"/Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % (len(objects) + 2)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     payload = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for index, obj in enumerate(objects, 1):

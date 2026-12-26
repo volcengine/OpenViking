@@ -85,7 +85,8 @@ it('keeps gateway management in its Root group and highlights every gateway subp
       />
     </SidebarProvider>,
   )
-  const gateway = screen.getByRole('link', { name: /Gateway.*Beta/ })
+  const gateway = screen.getByRole('link', { name: 'Context API' })
+  expect(screen.queryByText('Beta')).toBeNull()
   const configuration = screen.getByRole('link', {
     name: 'General configuration',
   })
@@ -109,7 +110,7 @@ it('only shows Gateway management in local development', () => {
     </SidebarProvider>,
   )
   expect(screen.queryByRole('link', { name: 'Model configuration' })).toBeNull()
-  expect(screen.getByRole('link', { name: /Gateway.*Beta/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Context API' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'User & API Keys' })).toBeNull()
 })
 
@@ -123,5 +124,5 @@ it('does not expose Gateway to an Account Admin even when the service supports i
       />
     </SidebarProvider>,
   )
-  expect(screen.queryByRole('link', { name: /Gateway.*Beta/ })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Context API' })).toBeNull()
 })

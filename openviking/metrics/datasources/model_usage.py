@@ -159,6 +159,7 @@ class VLMEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
+        provider_usage: dict | None = None,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -178,6 +179,7 @@ class VLMEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 
@@ -202,6 +204,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
+        provider_usage: dict | None = None,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
@@ -216,6 +219,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 

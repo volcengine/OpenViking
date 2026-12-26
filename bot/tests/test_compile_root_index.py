@@ -28,7 +28,7 @@ def runtime():
         write_file=AsyncMock(side_effect=lambda path, text: drafts.__setitem__(path, text)),
     )
     client = SimpleNamespace(
-        list_resources=AsyncMock(return_value=[]),
+        tree=AsyncMock(return_value=[]),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
     )
     return SimpleNamespace(
@@ -43,7 +43,7 @@ def runtime():
 async def test_the_index_lists_the_compiled_pages_and_the_one_already_in_the_target(runtime):
     old_index = b"---\ntype: index\ntitle: Old\n---\n\n# Old\n"
     runtime.drafts["a.md"] = page("A", "About A.", "entity")
-    runtime.client.list_resources.return_value = [
+    runtime.client.tree.return_value = [
         {"uri": f"{TARGET}/old.md", "isDir": False},
         {"uri": f"{TARGET}/index.md", "isDir": False},
     ]
@@ -63,6 +63,12 @@ async def test_the_index_lists_the_compiled_pages_and_the_one_already_in_the_tar
     assert "- [A](<a.md>) — About A." in runtime.drafts[INDEX_PATH]
     assert "- [Old](<old.md>) — About the old page." in runtime.drafts[INDEX_PATH]
     assert documents[-1].target_sha256 == content_hash(old_index)
+
+    # When pages live in subdirectories, the root index automatically groups by directory.
+    runtime.drafts["engineering/a.md"] = page("A", "About A.", "entity")
+    await finalize.add_root_index(runtime, [Document("engineering/a.md", "engineering/a.md")])
+    assert "## engineering" in runtime.drafts[INDEX_PATH]
+    assert "## Entity" not in runtime.drafts[INDEX_PATH]
 
 
 def test_the_index_groups_pages_by_type_and_names_its_subject():

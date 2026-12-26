@@ -78,6 +78,9 @@ def child_env(provider):
         "RECALL_PREFER_ABSTRACT": "1" if setting("recall_prefer_abstract") else "0",
         "CAPTURE_TOOL_RESULTS": "1", "TIMEOUT_MS": "6000",
     }
+    recall_max_tokens = setting("recall_max_tokens")
+    if recall_max_tokens is not None:
+        values["RECALL_MAX_TOKENS"] = recall_max_tokens
     env.update({"OPENVIKING_" + key: str(value) for key, value in values.items()})
     env["HERMES_HOME"] = str(home)
     return env
@@ -87,6 +90,7 @@ class Flow:
     def __init__(self, provider):
         self.provider = provider
         self._warned = False
+        self._notified = False
 
     def run(self, event, payload, *, deadline=None):
         provider = self.provider
@@ -95,10 +99,14 @@ class Flow:
         node = find_node()
         problem = bridge_problem() if node else "Node.js is not available"
         if problem:
+            message = f"OpenViking automatic context is off: {problem}. Run `hermes memory setup openviking`."
             if not self._warned:
-                logger.warning("OpenViking automatic context is off: %s. Run `hermes memory setup openviking`; "
-                               "MCP tools remain available.", problem)
+                logger.warning("%s", message)
                 self._warned = True
+            # Gateways attach their notice sink per turn, so one sent at `start` would be dropped.
+            if event == "prompt" and not self._notified:
+                self._notified = True
+                provider._notify_user(message)
             return ""
         remaining = min(DEADLINE_SECONDS, deadline - time.monotonic()) if deadline is not None else DEADLINE_SECONDS
         if remaining <= 0:

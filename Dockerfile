@@ -19,6 +19,8 @@ COPY frontend/ ../frontend/
 COPY web-studio/package.json web-studio/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm,id=npm-${TARGETPLATFORM} npm ci
 COPY web-studio/ ./
+# Studio bundles the provider catalog and its icons from the docs.
+COPY docs/images/providers/ ../docs/images/providers/
 RUN npm run build -- --base=/studio/ \
  && test -f dist/index.html
 

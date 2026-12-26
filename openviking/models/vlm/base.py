@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.models.model_error import chat_finish_error, model_error_kind
+from openviking.observability.provider_usage import failure_facts, missing_usage, provider_facts
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -257,6 +258,8 @@ class VLMBase(ABC):
         duration_seconds: float = 0.0,
         prompt_cached_tokens: int = 0,
         completion_reasoning_tokens: int = 0,
+        *,
+        response: Any = None,
     ) -> None:
         """Update token usage
 
@@ -319,6 +322,7 @@ class VLMBase(ABC):
 
             VLMEventDataSource.record_call(
                 provider=str(provider),
+                provider_usage=provider_facts(self, response),
                 model_name=str(model_name),
                 duration_seconds=float(duration_seconds),
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),
@@ -355,6 +359,7 @@ class VLMBase(ABC):
             root_context = get_root_observability_context()
             VLMEventDataSource.record_call(
                 provider=str(self.provider),
+                provider_usage=failure_facts(self),
                 model_name=str(self.model or "unknown"),
                 duration_seconds=max(float(duration_seconds), 0.0),
                 prompt_tokens=None,
@@ -403,6 +408,7 @@ class VLMBase(ABC):
             with bind_vlm_usage_error(error):
                 self.update_token_usage(
                     model_name=self.model or self._default_usage_model,
+                    response=response,
                     provider=self.provider,
                     prompt_tokens=usage.prompt_tokens,
                     completion_tokens=usage.completion_tokens,
@@ -413,6 +419,8 @@ class VLMBase(ABC):
                 )
         elif error:
             self.record_failed_call(duration_seconds=duration_seconds, error=error)
+        else:
+            missing_usage(self, response, duration_seconds=duration_seconds)
         if error:
             raise error
 

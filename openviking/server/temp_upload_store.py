@@ -17,13 +17,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskTarget
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import (
@@ -38,7 +39,6 @@ if TYPE_CHECKING:
 
 _CHUNK_SIZE = 1024 * 1024
 _SHARED_STORAGE_CHUNK_SIZE = 8 * 1024 * 1024
-_BUCKET_TEMP_ROOT = "viking://buckets/temp"
 _ADMIN_FULL_RESTORE_ROOT = "viking://upload/.full-restore"
 _TEMP_TTL_MARKER = ".scan.ovttl"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
@@ -164,7 +164,7 @@ def _shared_day_dir_uri(user_id: str, upload_id: str) -> str:
     if split is None:
         raise PermissionDeniedError("Invalid temporary upload ID.")
     day, _ = split
-    return f"{_BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}"
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}"
 
 
 def _shared_upload_dir_uri(user_id: str, upload_id: str) -> str:
@@ -172,9 +172,7 @@ def _shared_upload_dir_uri(user_id: str, upload_id: str) -> str:
     if split is None:
         raise PermissionDeniedError("Invalid temporary upload ID.")
     day, nonce = split
-    return (
-        f"{_BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
-    )
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
 
 
 def _parse_full_restore_temp_file_id(temp_file_id: str) -> Optional[str]:
@@ -545,7 +543,7 @@ class TempUploadStore:
             return
         try:
             vfs = get_viking_fs()
-            marker_uri = f"{_BUCKET_TEMP_ROOT}/{ctx.user.user_id}/{_TEMP_TTL_MARKER}"
+            marker_uri = f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}/{_TEMP_TTL_MARKER}"
             today = _utc_day()
             try:
                 current = await vfs.read_file(marker_uri, ctx=ctx)
@@ -565,12 +563,12 @@ class TempUploadStore:
             await vfs.write_file(marker_uri, today, ctx=ctx, auto_pathlock=False)
             try:
                 service = get_service_or_none()
-                if service is None or getattr(service, "fs", None) is None:
+                if service is None or getattr(service, "task_emitter", None) is None:
                     raise RuntimeError("OpenViking service is unavailable")
                 days = max(1, math.ceil(self.temp_cfg.ttl_seconds / 86400))
-                await service.fs.emit_directory_expire(
+                await service.task_emitter.emit_directory_expire(
                     ctx,
-                    scope=DirectoryTaskScope.TEMP,
+                    target=DirectoryTaskTarget.TEMP,
                     older_than=f"{days}d",
                 )
             except ConflictError:

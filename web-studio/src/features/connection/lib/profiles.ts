@@ -1,3 +1,4 @@
+import type * as Credentials from './credential-storage'
 import type { WorkbenchIdentity } from '#/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -190,17 +191,28 @@ export function connectionProfileFingerprint(
   ])
 }
 
-function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
-  if (!raw) return null
+// A name edit must preserve fields that the in-memory view normalizes away.
+function profileDocument(raw: string | null) {
   try {
-    const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object') return null
-    const { activeId, profiles, deletedIds } = value as {
-      activeId?: unknown
-      profiles?: unknown
-      deletedIds?: unknown
-    }
-    if (!Array.isArray(profiles)) return null
+    const value = raw && JSON.parse(raw)
+    if (Array.isArray(value?.profiles))
+      return value as {
+        activeId?: unknown
+        profiles: unknown[]
+        deletedIds?: unknown
+      }
+  } catch {
+    // A damaged catalogue falls back to the initial connection.
+  }
+}
+
+export function parseProfilesRecord(
+  raw: string | null,
+): ConnectionProfiles | null {
+  const doc = profileDocument(raw)
+  if (!doc) return null
+  try {
+    const { activeId, profiles, deletedIds } = doc
     const valid = profiles.filter(isConnectionProfile)
     const unique = valid
       .filter(
@@ -222,6 +234,76 @@ function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
     }
   } catch {
     return null
+  }
+}
+
+export function editProfile(
+  current: ConnectionProfiles,
+  draft: ConnectionProfile,
+  connection: ConnectionDraft,
+) {
+  const profiles = current.profiles.slice()
+  const index = profiles.findIndex((p) => p.id === draft.id)
+  const previous = index < 0 ? undefined : profiles[index].connection
+  const keep =
+    previous &&
+    connectionProfileFingerprint(previous) ===
+      connectionProfileFingerprint(draft.connection)
+  const entry = { ...draft, name: draft.name.trim(), connection }
+  if (!keep) {
+    delete entry.workbenchIdentity
+    delete entry.managementAccountId
+  }
+  if (index < 0) profiles.push(entry)
+  else profiles[index] = entry
+  const renameOnly =
+    keep &&
+    previous.baseUrl === connection.baseUrl &&
+    previous.authMode === connection.authMode
+  return { next: { ...current, profiles }, index, renameOnly }
+}
+
+// Persist only the name, then adopt just the committed record in this window.
+export async function renameProfile(
+  next: ConnectionProfiles,
+  index: number,
+  storage: Pick<
+    typeof Credentials,
+    | 'readCredentialStorage'
+    | 'writeCredentialStorage'
+    | 'flushCredentialStorage'
+  >,
+) {
+  const { id, name } = next.profiles[index]
+  const slot = PROFILES_STORAGE_KEY
+  try {
+    storage.writeCredentialStorage(
+      slot,
+      JSON.stringify(next),
+      (stored, incoming) => {
+        const latest = profileDocument(stored)
+        if (!latest) return incoming
+        const valid = latest.profiles.filter(isConnectionProfile)
+        if (!valid.length && !cleanDeletedIds(latest.deletedIds).length)
+          return incoming
+        const saved = valid.find((p) => p.id === id)
+        if (!saved) return stored!
+        saved.name = name
+        return JSON.stringify(latest)
+      },
+    )
+    await storage.flushCredentialStorage()
+    const latest = parseProfilesRecord(storage.readCredentialStorage(slot))
+    if (!latest) return
+    const saved = latest.profiles.find((p) => p.id === id)
+    if (!saved)
+      return id === next.activeId
+        ? undefined
+        : removeConnectionProfile(next, id)
+    next.profiles[index] = saved
+    return next
+  } catch {
+    // The editor awaits flush and reports write failures.
   }
 }
 
@@ -318,7 +400,10 @@ export function mergeConnectionProfiles(
   const fingerprints = new Set<string>()
   const add = (profile: ConnectionProfile) => {
     const fingerprint = connectionProfileFingerprint(profile.connection)
-    if (ids.has(profile.id) || fingerprints.has(fingerprint)) return
+    // Clearing rotated keys can give two existing profiles the same fingerprint.
+    const keepById = !profile.connection.apiKey && storedById.has(profile.id)
+    if (ids.has(profile.id) || (!keepById && fingerprints.has(fingerprint)))
+      return
     profiles.push(profile)
     ids.add(profile.id)
     fingerprints.add(fingerprint)

@@ -13,6 +13,7 @@ import {
   rememberStudioMode,
   resolveStudioMode,
 } from '#/features/connection/lib/studio-mode'
+import * as storage from '#/features/connection/lib/credential-storage'
 import { createConnectionHealthHeaders } from '#/features/connection/lib/auth'
 import type {
   AppConnectionContextValue,
@@ -38,6 +39,7 @@ import {
   synchronizeConnectionRuntime,
   synchronizeResolvedDataIdentity,
 } from '#/features/connection/lib/connection-runtime'
+import { forgetRejectedKey } from '#/features/connection/lib/rejected-key'
 import type { ServerMode } from '#/features/connection/lib/health'
 import {
   fetchServerHealth,
@@ -50,12 +52,13 @@ import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
   changedProfileIds,
-  connectionProfileFingerprint,
+  editProfile,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
   removeConnectionProfile,
+  renameProfile,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
 import type {
@@ -723,35 +726,25 @@ export function AppConnectionProvider({
       saveProfile: (profile) => {
         if (!isValidConnectionUrl(profile.connection.baseUrl))
           throw new Error(i18n.t('studio:profiles.invalidUrl'))
-        const previous = profilesRef.current!.profiles.find(
-          (entry) => entry.id === profile.id,
-        )
-        const keepSurfaces =
-          previous &&
-          connectionProfileFingerprint(previous.connection) ===
-            connectionProfileFingerprint(profile.connection)
-        const normalized = {
-          ...profile,
-          ...(!keepSurfaces
-            ? { workbenchIdentity: undefined, managementAccountId: undefined }
-            : {}),
-          name: profile.name.trim(),
-          connection: normalizeConnectionDraft(
-            normalizeProfileConnection(profile.connection),
-          ),
-        }
         const current = profilesRef.current!
-        const exists = current.profiles.some((p) => p.id === profile.id)
-        storeProfiles({
-          ...current,
-          profiles: exists
-            ? current.profiles.map((p) =>
-                p.id === profile.id ? normalized : p,
-              )
-            : [...current.profiles, normalized],
-        })
-        if (profile.id === current.activeId)
-          activateConnection(normalized.connection)
+        const normalized = normalizeConnectionDraft(
+          normalizeProfileConnection(profile.connection),
+        )
+        const { next, index, renameOnly } = editProfile(
+          current,
+          profile,
+          normalized,
+        )
+        if (renameOnly) {
+          void renameProfile(next, index, storage).then((saved) => {
+            if (!saved || profilesRef.current !== current) return
+            profilesRef.current = saved
+            setProfileState(saved)
+          })
+          return
+        }
+        storeProfiles(next)
+        if (profile.id === current.activeId) activateConnection(normalized)
       },
       activateProfile: (id) => {
         const current = profilesRef.current!
@@ -835,7 +828,26 @@ export function AppConnectionProvider({
             'data',
             signal,
             serverMode,
-          )
+          ).catch(async (error: unknown) => {
+            assertCurrentConnection()
+            if (
+              serverMode === 'api_key' &&
+              requested.apiKey &&
+              requested.apiKey !== connection.apiKey &&
+              normalizeOvClientError(error).statusCode === 401
+            ) {
+              await forgetRejectedKey(
+                profilesRef.current!,
+                requested,
+                storage,
+                (next) => {
+                  profilesRef.current = next
+                  setProfileState(next)
+                },
+              )
+            }
+            throw error
+          })
           assertCurrentConnection()
           const verifiedIdentity = resolveSwitchedIdentity(
             requested,
