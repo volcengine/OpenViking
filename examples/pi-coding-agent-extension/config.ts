@@ -1,6 +1,6 @@
 import { readManifestVersion } from "./shared/credentials.mjs";
 import { toMcpProxyConfig } from "./shared/mcp-proxy-config.mjs";
-import { buildPluginConfig } from "./shared/plugin-config.mjs";
+import { buildPluginConfig, loadPluginSettings } from "./shared/plugin-config.mjs";
 
 /** The version the User-Agent reports, read from the manifest the gate checks. */
 export const EXTENSION_VERSION = readManifestVersion(new URL("./package.json", import.meta.url));
@@ -57,6 +57,7 @@ export interface OVConfig {
   bypassSession: boolean;
   bypassSessionPatterns: string[];
   logLevel: "silent" | "error" | "info";
+  showStatus: boolean;
   debugLogPath: string;
 }
 
@@ -75,6 +76,7 @@ export function loadConfig(cwd: string = process.cwd()): OVConfig {
 
   return {
     ...config,
+    showStatus: loadPluginSettings("pi", process.env, { cwd }).showStatus !== false,
     // `bypassSessionPatterns` is the name the shared matcher reads and every
     // other harness spells; `bypassPatterns` was this extension's own and is
     // still accepted. Both hold the same list so either can be inspected.

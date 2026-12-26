@@ -97,7 +97,12 @@ The settings below are specific to pi or behave differently on pi. They live in 
 | `captureToolResults`     | `false`    | Declared in the shared schema, but this extension never reads it: capture keeps every structured tool part, so tool results are captured either way, bounded by `captureToolMaxChars` |
 | `commitTokenThreshold`   | `100000`   | Pending-token threshold the server commits at (set as the session's auto-commit policy); not used with takeover on |
 | `logLevel`               | `"error"`  | `"silent"`, `"error"`, or `"info"`                                      |
+| `showStatus`             | `true`     | Set `false` to hide the OV status in terminal and RPC hosts             |
 | `debugLogPath`           | `""`       | Write JSON Lines debug records to this path; empty disables the log      |
+
+To hide the status in a terminal or an RPC client, put
+`{ "plugin": { "pi": { "showStatus": false } } }` in `ovcli.conf`, then reload
+the extension. Recall, capture, MCP tools, and the `/viking` command remain active.
 
 ### Recall injection ledger
 
