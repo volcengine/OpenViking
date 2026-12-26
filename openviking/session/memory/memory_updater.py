@@ -1038,7 +1038,15 @@ class MemoryUpdater:
                     uri for uri in op.memory_fields["case_uris"] if uri not in unavailable_link_uris
                 ]
 
-        # Distribute resolved_links to corresponding upsert operations
+        # Fan-out can point at a sibling that hasn't been written yet. Merge
+        # split links with inherited relations once the live endpoints are known.
+        split_targets = {uri for targets in split_replacements.values() for uri in targets}
+        if split_targets:
+            operations.resolved_links = [
+                link
+                for link in operations.resolved_links
+                if link.from_uri not in split_targets and link.to_uri not in split_targets
+            ]
         self._distribute_links_to_operations(operations)
 
         from openviking.observability.reporting.facts import bind_memory_type
@@ -1082,11 +1090,12 @@ class MemoryUpdater:
             for source_uri, target_uri in uri_remap.items()
             if target_uri not in failed_upsert_uris
         }
+        upserted_uris = set(result.written_uris + result.edited_uris)
         invalid_replacement_sources = await self._invalid_replacement_sources(
             active_uri_remap,
             directory_replacements=directory_replacements,
             planned_upsert_uris=planned_upsert_uris,
-            successful_upsert_uris=set(result.written_uris + result.edited_uris),
+            successful_upsert_uris=upserted_uris,
             scheduled_delete_uris={
                 file.uri for file in operations.delete_file_contents if file.uri
             },
@@ -1099,19 +1108,25 @@ class MemoryUpdater:
             if source_uri not in invalid_replacement_sources
         }
         operations.delete_replacements = active_uri_remap
-        active_split_replacements = {
-            source_uri: [target for target in targets if target not in failed_upsert_uris]
-            for source_uri, targets in split_replacements.items()
-        }
+        # Each child may hold distinct facts. Only a complete split can replace
+        # its source and inherit the source's relations.
         active_split_replacements = {
             source_uri: targets
-            for source_uri, targets in active_split_replacements.items()
-            if targets
+            for source_uri, targets in split_replacements.items()
+            if all(uri in upserted_uris and uri not in failed_upsert_uris for uri in targets)
         }
-        # A detected split whose derived files all failed to write must not lose
-        # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
-        upserted_uris = set(result.written_uris + result.edited_uris)
+        if failed_split_sources:
+            # Do not publish split lineage as backlinks on a retained source.
+            original_links = [
+                link
+                for link in original_links
+                if not (
+                    link.link_type == "derived_from"
+                    and link.to_uri in failed_split_sources
+                    and link.from_uri in planned_upsert_uris
+                )
+            ]
         upserts_by_case_key: dict[str, set[str]] = {}
         for uri in upserted_uris:
             upserts_by_case_key.setdefault(_same_batch_delete_conflict_key(uri), set()).add(uri)
@@ -1119,6 +1134,13 @@ class MemoryUpdater:
             remap_stored_links(original_links, active_uri_remap),
             active_split_replacements,
         )
+        deferred_links = [
+            link
+            for link in operations.resolved_links
+            if (link.from_uri in split_targets or link.to_uri in split_targets)
+            and link.from_uri not in failed_upsert_uris
+            and link.to_uri not in failed_upsert_uris
+        ]
         link_migration_failed = not await self._inherit_deleted_link_relations(
             operations,
             result,
@@ -1126,6 +1148,7 @@ class MemoryUpdater:
             lease_ref=self._transaction_handle,
             split_replacements=active_split_replacements,
             pure_delete_uris=pure_delete_uris,
+            deferred_links=deferred_links,
         )
         # Computed before the reset below: on failure every source whose
         # migration was scheduled must skip its delete.
@@ -1141,7 +1164,11 @@ class MemoryUpdater:
             active_uri_remap = {}
             active_split_replacements = {}
             operations.delete_replacements = {}
-            operations.resolved_links = original_links
+            operations.resolved_links = [
+                link
+                for link in original_links
+                if link.from_uri not in split_targets and link.to_uri not in split_targets
+            ]
 
         # Apply delete operations (delete_file_contents is List[MemoryFile])
         # Skip deletes whose URI was just written in the same batch — this happens when the
@@ -1200,6 +1227,15 @@ class MemoryUpdater:
                     extra={"error_type": type(e).__name__},
                 )
                 result.add_error(delete_uri, e)
+
+        # The returned operations no longer carry the original split lineage.
+        # Replaying them must not turn a retained source into a standalone delete.
+        if split_replacements:
+            operations.delete_file_contents = [
+                file
+                for file in operations.delete_file_contents
+                if file.uri not in split_replacements or file.uri in result.deleted_uris
+            ]
 
         await self._sync_resource_refs_for_result(result, ctx, lease_ref=self._transaction_handle)
 
@@ -2047,11 +2083,12 @@ class MemoryUpdater:
         lease_ref: Any = None,
         split_replacements: Optional[Dict[str, List[str]]] = None,
         pure_delete_uris: Optional[set[str]] = None,
+        deferred_links: Optional[List[StoredLink]] = None,
     ) -> bool:
         uri_remap = dict(getattr(operations, "delete_replacements", {}) or {})
         split_map = dict(split_replacements or {})
         pure_delete_uris = pure_delete_uris or set()
-        if not uri_remap and not split_map and not pure_delete_uris:
+        if not uri_remap and not split_map and not pure_delete_uris and not deferred_links:
             return True
         viking_fs = self._get_viking_fs()
         if not viking_fs:
@@ -2176,6 +2213,14 @@ class MemoryUpdater:
                 )
 
         written_or_edited = set(result.written_uris + result.edited_uris)
+        # Existing endpoints are handled by _apply_links_to_existing_files.
+        # These records come from this batch, not from a deleted source.
+        for link in deferred_links or []:
+            for uri, kind in ((link.from_uri, "links"), (link.to_uri, "backlinks")):
+                if uri in written_or_edited:
+                    inherited_by_uri.setdefault(uri, {"links": [], "backlinks": []})[kind].append(
+                        ("", link.model_dump())
+                    )
         implicit_migration_source_by_target = {
             operation.uris[0]: operation.old_memory_file_content.uri
             for operation in operations.upsert_operations
@@ -2185,7 +2230,14 @@ class MemoryUpdater:
             and operation.old_memory_file_content
             and operation.old_memory_file_content.uri
         }
-        for uri, link_groups in inherited_by_uri.items():
+        # Write children before repointing their neighbors. A missing child
+        # is a failed replacement, unlike a concurrently removed neighbor.
+        split_targets = {uri for targets in split_map.values() for uri in targets}
+        endpoints = list(inherited_by_uri)
+        if split_targets:
+            endpoints.sort(key=lambda uri: uri not in split_targets)
+        for uri in endpoints:
+            link_groups = inherited_by_uri[uri]
             if (
                 uri in stale_uris
                 or context_type_for_uri(uri) != "memory"
@@ -2207,6 +2259,8 @@ class MemoryUpdater:
             try:
                 content = await viking_fs.read_file(uri, ctx=ctx)
                 if not content:
+                    if uri in split_targets:
+                        raise FileNotFoundError("Empty split target during link migration")
                     continue
                 mf = MemoryFileUtils.read(content, uri=uri)
                 from openviking.session.memory.utils.link_renderer import LinkRenderer
@@ -2244,6 +2298,9 @@ class MemoryUpdater:
                 if uri not in written_or_edited:
                     result.add_edited(uri)
             except (NotFoundError, FileNotFoundError) as e:
+                if uri in split_targets:
+                    result.add_error(uri, e)
+                    return False
                 # Benign: a linked neighbor may have been deleted in the same
                 # batch. Link inheritance is best-effort, so warn and skip.
                 logger.info(
@@ -2260,6 +2317,8 @@ class MemoryUpdater:
                     extra={"error_type": type(e).__name__},
                 )
                 result.add_error(uri, e)
+                if uri in split_targets:
+                    return False
                 completed = False
         return completed
 

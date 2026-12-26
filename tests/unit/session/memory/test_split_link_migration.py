@@ -37,7 +37,7 @@ def _link(from_uri: str, to_uri: str, link_type: str = "related_to") -> dict:
     }
 
 
-def _build_split_operations(delete_replacements=None):
+def _build_split_operations(failed, fail_link_write=False):
     """add x3 + delete(source): one memory file split into three derived files.
 
     The source carries one forward link (source -> profile) and one backlink
@@ -72,30 +72,34 @@ def _build_split_operations(delete_replacements=None):
         memory_type="events",
         links=[_link(event_uri, source_uri)],
     )
-    new_files = [
-        MemoryFile(uri=uri, content=f"hobby part {index}", memory_type="preferences")
-        for index, uri in enumerate(new_uris, start=1)
-    ]
-
     files = {
         source_uri: MemoryFileUtils.write(source_file),
         profile_uri: MemoryFileUtils.write(profile_file),
         event_uri: MemoryFileUtils.write(event_file),
     }
-    for uri, file_content in zip(new_uris, new_files, strict=False):
-        files[uri] = MemoryFileUtils.write(file_content)
 
-    mock_viking_fs = MagicMock()
-    mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: files[uri])
+    async def read_file(uri, ctx=None):
+        if uri not in files:
+            raise FileNotFoundError(uri)
+        return files[uri]
 
     async def write_file(uri, content, ctx=None, **kwargs):
+        if fail_link_write and uri == new_uris[1] and uri in files:
+            raise FileNotFoundError("simulated missing child during link migration")
+        if uri in failed:
+            raise OSError("simulated write failure")
         files[uri] = content
 
-    mock_viking_fs.write_file = AsyncMock(side_effect=write_file)
-
-    updater = MemoryUpdater(registry=MagicMock())
+    mock_viking_fs = MagicMock()
+    mock_viking_fs.read_file = read_file
+    mock_viking_fs.write_file = write_file
+    registry = MagicMock()
+    schema = registry.get.return_value
+    schema.fields = []
+    schema.content_template = None
+    schema._account_content_template = False
+    updater = MemoryUpdater(registry=registry)
     updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
-    updater._apply_upsert = AsyncMock(return_value=None)
     updater._apply_delete = AsyncMock()
     updater._vectorize_memories = AsyncMock()
     updater._submit_directory_changes = AsyncMock()
@@ -103,7 +107,7 @@ def _build_split_operations(delete_replacements=None):
     operations = ResolvedOperations(
         upsert_operations=[
             ResolvedOperation(
-                memory_fields={"name": f"hobby_part_{index}"},
+                memory_fields={"name": f"hobby_part_{index}", "content": f"hobby part {index}"},
                 memory_type="preferences",
                 uris=[uri],
             )
@@ -112,15 +116,22 @@ def _build_split_operations(delete_replacements=None):
         delete_file_contents=[source_file],
         errors=[],
         resolved_links=[],
-        delete_replacements=delete_replacements or {},
+        delete_replacements={},
     )
     return updater, operations, files, source_uri, new_uris, profile_uri, event_uri
 
 
 @pytest.mark.asyncio
-async def test_n_way_split_migrates_source_links_to_derived_files():
+@pytest.mark.parametrize(
+    "failed_indices,fail_link_write",
+    [((), False), ((1,), False), ((0, 2), False), ((0, 1, 2), False), ((), True)],
+)
+async def test_n_way_split_migrates_source_links_only_after_all_writes_succeed(
+    failed_indices, fail_link_write
+):
     """add xN + delete(source) with derived_from links: neighbors are re-pointed
     at the derived files and no dangling reference survives."""
+    failed = set()
     (
         updater,
         operations,
@@ -129,7 +140,7 @@ async def test_n_way_split_migrates_source_links_to_derived_files():
         new_uris,
         profile_uri,
         event_uri,
-    ) = _build_split_operations()
+    ) = _build_split_operations(failed, fail_link_write)
     operations.resolved_links = [
         StoredLink(
             from_uri=uri,
@@ -141,10 +152,35 @@ async def test_n_way_split_migrates_source_links_to_derived_files():
         for uri in new_uris
     ]
 
+    failed.update(new_uris[i] for i in failed_indices)
+    original_files = files.copy()
+
     result = await updater.apply_operations(operations, MagicMock())
+
+    if failed or fail_link_write:
+        assert source_uri not in result.deleted_uris
+        updater._apply_delete.assert_not_awaited()
+        assert set(result.written_uris) == set(new_uris) - failed
+        assert failed | {source_uri} <= {uri for uri, _ in result.errors}
+        for uri, content in original_files.items():
+            assert files[uri] == content
+        assert not operations.delete_file_contents
+        if fail_link_write:
+            assert new_uris[1] in {uri for uri, _ in result.errors}
+            return
+        for uri in set(new_uris) - failed:
+            child = MemoryFileUtils.read(files[uri], uri=uri)
+            assert not child.links and not child.backlinks
+        return
 
     assert result.deleted_uris == [source_uri]
     assert result.errors == []
+
+    for uri in new_uris:
+        child = MemoryFileUtils.read(files[uri], uri=uri)
+        siblings = set(new_uris) - {uri}
+        assert {link["to_uri"] for link in child.links} == siblings | {profile_uri}
+        assert {link["from_uri"] for link in child.backlinks} == siblings | {event_uri}
 
     # In-batch links no longer reference the deleted source.
     endpoints = {(link.from_uri, link.to_uri) for link in operations.resolved_links}
