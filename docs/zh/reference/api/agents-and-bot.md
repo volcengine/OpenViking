@@ -699,6 +699,10 @@ curl -X POST http://localhost:1933/bot/v1/compile/cmp_0123456789abcdef/cancel \
 
 由 `compile_api.base_url` 指向的外部 Agent Runtime 执行服务实现。OpenViking 调用下列端点时会透传 `X-API-Key`、`X-OpenViking-Account`、`X-OpenViking-User`、可选 `X-OpenViking-Actor-Peer` / `X-Tt-Logid`，以及配置了 `compile_api.gateway_token` 时的 `X-Gateway-Token`。
 
+创建成功返回 HTTP `202` 和非空 `session_id`。查询、取消和归档成功返回 HTTP `200`。查询返回 `200` 仅说明请求成功，任务结果由响应体的 `status` 决定。
+
+创建或查询超时、HTTP 状态码不符合约定、响应无效或查询得到 `failed` 时，内核停止请求执行进度，按开始快照回滚目标目录，不推进增量进度。Task 和运行记录通过 `meta.error_code` 保留错误码。用户停止任务时，内核只对已知会话尝试一次取消，即使 Runtime 仍返回 `cancelling` 也继续本地回滚。
+
 ### 创建 Runtime 执行任务
 
 `POST /runtime/v1/tasks` · 权限：`透传 X-API-Key + 可选 X-Gateway-Token`
@@ -818,7 +822,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/cancel" \
 
 `POST /runtime/v1/tasks/archive` · 权限：`透传 X-API-Key + 可选 X-Gateway-Token`
 
-当 Runtime 会话进入 `completed`、`failed` 或 `cancelled` 后由 OpenViking 尽力调用的幂等空操作，调用失败不会改变任务终态。
+OpenViking 在本地提交或回滚前尝试归档已知会话。归档失败不改变任务终态。
 
 **请求参数**
 

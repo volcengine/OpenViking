@@ -65,7 +65,7 @@ from openviking.service.compile.snapshot_cleanup import (
     KEEP_SUCCESS_RUNS,
     CompileSnapshotCleanup,
 )
-from openviking.service.external_task.service import SUBMIT_EXHAUSTED, ExternalTaskSnapshot
+from openviking.service.external_task.service import ExternalTaskSnapshot
 from openviking.service.task.domain import (
     DeletedTask,
     TaskPatch,
@@ -1077,21 +1077,6 @@ class CompileLifecycle:
         runs = await self._store.list_runs(account_id, owner_user_id, compile_name, task_id=task_id)
         return runs[0] if runs else None
 
-    async def record_run_failure(self, task: TaskRecord, message: str) -> None:
-        """Save the sanitized error for a running named compile without restoring its output."""
-        name = self._compile_name(task)
-        if not name:
-            return
-        scope = (task.account_id, self._owner_user_id(task), name, task.task_id)
-        changes = {"status": "failed", "finished_at": time.time(), "error": message}
-        if measured := _run_runtime_meta(task):
-            # Replacing metadata must preserve snapshot references.
-            run = await self.get_run(*scope)
-            if run is None:
-                return
-            changes["meta"] = {**run["meta"], **measured}
-        await self._store.update_run(*scope, changes, expected={"status": "running"})
-
     async def cancel_queued_run(self, task: TaskRecord) -> None:
         meta = (task.meta.get("request") or {}).get("compile") or {}
         name, owner = meta.get("compile_name"), meta.get("owner_user_id")
@@ -1750,62 +1735,82 @@ class CompileLifecycle:
     async def _finish_with_retries(
         self, task: Any, snapshot: ExternalTaskSnapshot
     ) -> ExternalTaskSnapshot:
-        """Finalize the run, allowing submit failures to settle after lock retries."""
+        """Retry lock contention against the same frozen run without resubmitting Runtime."""
         name = self._compile_name(task)
         scope = (task.account_id, self._owner_user_id(task), name, task.task_id) if name else ()
-        skip_rollback = snapshot.stage == SUBMIT_EXHAUSTED and "external_task_id" not in task.auth
         retries = task.meta.get("rollback_lock_retries", 0)
-        if (
-            not skip_rollback
-            and scope
-            and isinstance(retries, int)
-            and retries >= ROLLBACK_LOCK_MAX_RETRIES
-        ):
+        if scope and retries >= ROLLBACK_LOCK_MAX_RETRIES:
             await self._refresh_checkpoint(task)
             if self._checkpoint(task).get("phase") == "rollback_exhausted":
                 return await self._fail_blocked_rollback(task, snapshot, scope)
-        submission_retry_delays = iter((1, 3))
-        while True:
-            try:
-                async with self._admission(task):
-                    await self._refresh_checkpoint(task)
-                    # Early cancellation can skip run registration.
-                    if "baseline" not in self._checkpoint(task):
-                        await self.record_queued(task)
-                    async with self._lock_run(*scope) if scope else nullcontext():
-                        return await self._finish(task, snapshot, skip_rollback=skip_rollback)
-            except (LockAcquisitionError, ResourceBusyError, ValueError) as exc:
-                if not is_compile_lock_conflict(exc):
+        try:
+            async with self._admission(task):
+                await self._refresh_checkpoint(task)
+                if "baseline" not in self._checkpoint(task):
+                    await self.record_queued(task)
+                async with self._lock_run(*scope) if scope else nullcontext():
+                    return await self._finish(task, snapshot)
+        except (LockAcquisitionError, ResourceBusyError, ValueError) as exc:
+            if not is_compile_lock_conflict(exc):
+                raise
+            if (
+                snapshot.status == "completed"
+                and task.status != TaskStatus.CANCELLING
+                and self._checkpoint(task).get("phase") != "rolling_back"
+            ):
+                if not isinstance(exc, LockAcquisitionError):
                     raise
-                if skip_rollback:
-                    submission_delay = next(submission_retry_delays, None)
-                    if submission_delay is None:
-                        logger.warning(
-                            "Compile submission failure exceeded run finalization lock retries",
-                            extra={"task_id": task.task_id, "error_type": type(exc).__name__},
-                        )
-                        return snapshot
-                    await asyncio.sleep(submission_delay)
-                    continue
-                if (
-                    snapshot.status == "completed"
-                    and task.status != TaskStatus.CANCELLING
-                    and self._checkpoint(task).get("phase") != "rolling_back"
-                ):
-                    if not isinstance(exc, LockAcquisitionError):
-                        raise
-                    return ExternalTaskSnapshot(status="running", stage="committing")
-                delay = lock_retry_delay(retries, ROLLBACK_LOCK_MAX_RETRIES)
-                if delay is None:
-                    await self._refresh_checkpoint(task)
-                    if scope:
-                        await self._save_checkpoint(task, {"phase": "rollback_exhausted"})
-                    return await self._fail_blocked_rollback(task, snapshot, scope)
-                update = {"rollback_lock_retries": retries + 1}
-                await self._patch_task(task, TaskPatch(meta=update))
-                task.meta.update(update)
-                await asyncio.sleep(delay)
-                return ExternalTaskSnapshot(status="cancelling", stage="cancelling")
+                return ExternalTaskSnapshot(status="running", stage="committing")
+            delay = lock_retry_delay(retries, ROLLBACK_LOCK_MAX_RETRIES)
+            if delay is None:
+                await self._refresh_checkpoint(task)
+                if scope:
+                    await self._save_checkpoint(task, {"phase": "rollback_exhausted"})
+                return await self._fail_blocked_rollback(task, snapshot, scope)
+            update = {"rollback_lock_retries": retries + 1}
+            await self._patch_task(task, TaskPatch(meta=update))
+            task.meta.update(update)
+            await asyncio.sleep(delay)
+            return ExternalTaskSnapshot(status="cancelling", stage="cancelling")
+
+    async def fail_unfinished_run(
+        self, task: TaskRecord, snapshot: ExternalTaskSnapshot
+    ) -> ExternalTaskSnapshot:
+        """Close a run after cleanup fails, preserving the first error and any racing terminal result."""
+        run = await self._read_run(task)
+        if run["status"] in TERMINAL:
+            return self._finished_snapshot(run, snapshot.error_code)
+        code = snapshot.error_code or _FINALIZE_FAILED
+        message = sanitize_error(snapshot.error_message or "Compile cleanup failed")
+        logger.error("Compile rollback incomplete, task_id=%s", task.task_id)
+        result = {"rollback_incomplete": True, "start_snapshot": run["meta"]["start_snapshot"]}
+        changes = {
+            "status": "failed",
+            "finished_at": time.time(),
+            "error": message,
+            "result": result,
+            "meta": {**run["meta"], **_run_runtime_meta(task, snapshot), "error_code": code},
+        }
+        name = self._compile_name(task)
+        if name:
+            if not await self._store.update_run(
+                task.account_id,
+                self._owner_user_id(task),
+                name,
+                task.task_id,
+                changes,
+                expected={"status": run["status"]},
+            ):
+                current = await self._read_run(task)
+                if current["status"] in TERMINAL:
+                    return self._finished_snapshot(current)
+                raise ResourceBusyError("Compile run changed during cleanup")
+        else:
+            run.update(changes)
+            await self._save_run(task, run)
+        return ExternalTaskSnapshot(
+            status="failed", result=result, error_code=code, error_message=message
+        )
 
     async def _fail_blocked_rollback(
         self, task: Any, snapshot: ExternalTaskSnapshot, scope: tuple
@@ -1829,6 +1834,7 @@ class CompileLifecycle:
                 "rollback_incomplete": True,
                 "start_snapshot": run["meta"]["start_snapshot"],
             }
+            run["meta"]["error_code"] = snapshot.error_code or _ROLLBACK_LOCK_EXHAUSTED
             run.update(status="failed", result=result, error=message, finished_at=time.time())
             run["meta"].update(_run_runtime_meta(task, snapshot))
             run["error"] = sanitize_error(message)
@@ -1843,7 +1849,7 @@ class CompileLifecycle:
             )
             return ExternalTaskSnapshot(
                 status="failed",
-                error_code=_ROLLBACK_LOCK_EXHAUSTED,
+                error_code=run["meta"]["error_code"],
                 error_message=message,
                 result=result,
             )
@@ -1860,13 +1866,10 @@ class CompileLifecycle:
 
     @staticmethod
     def _finished_snapshot(run: dict, error_code: str | None = None) -> ExternalTaskSnapshot:
-        """Replay the saved outcome, preferring a local rollback failure over the Runtime code."""
+        """Replay the saved outcome with its original Runtime cause, including incomplete rollback."""
         result = run.get("result")
-        if (
-            run["status"] == "failed"
-            and isinstance(result, dict)
-            and result.get("rollback_incomplete") is True
-        ):
+        error_code = (run.get("meta") or {}).get("error_code") or error_code
+        if not error_code and isinstance(result, dict) and result.get("rollback_incomplete"):
             error_code = _ROLLBACK_LOCK_EXHAUSTED
         return ExternalTaskSnapshot(
             status=run["status"],
@@ -1875,9 +1878,7 @@ class CompileLifecycle:
             error_message=run.get("error"),
         )
 
-    async def _finish(
-        self, task: Any, snapshot: ExternalTaskSnapshot, *, skip_rollback: bool
-    ) -> ExternalTaskSnapshot:
+    async def _finish(self, task: Any, snapshot: ExternalTaskSnapshot) -> ExternalTaskSnapshot:
         from openviking.service.task.tracker import get_task_tracker
 
         run = await self._read_run(task)
@@ -1894,7 +1895,7 @@ class CompileLifecycle:
         # Finalization can replace the Runtime snapshot.
         measured = _run_runtime_meta(task, snapshot)
         if (
-            not task.has_compile_dependency_failure()
+            not task.has_compile_failure()
             and await get_task_tracker().is_cancellation_requested(
                 task.task_id, account_id=task.account_id, user_id=task.user_id
             )
@@ -1981,26 +1982,25 @@ class CompileLifecycle:
                             committed_at=self._checkpoint(task)["target_committed_at"],
                         )
             if snapshot.status in {"failed", "cancelled"}:
-                if not skip_rollback:
-                    # A publication snapshot is not a completed rollback checkpoint.
-                    if (
-                        self._checkpoint(task).get("phase") != "rolling_back"
-                        and not self._checkpoint(task).get("terminal_status")
-                        and meta["finish_snapshot"]
-                    ):
-                        meta["finish_snapshot"] = None
-                        await self._save_run(task, run, sync_status=False)
-                    await self._save_checkpoint(
-                        task,
-                        {
-                            "phase": "rolling_back",
-                            "terminal_status": snapshot.status,
-                            "run_outcome_pending": True,
-                        },
-                    )
-                    if meta["start_snapshot"] and not meta["finish_snapshot"]:
-                        ctx = await self.task_ctx(task)
-                        await run_to_completion(lambda: self._rollback(target, task, run, ctx))
+                # A publication snapshot is not a completed rollback checkpoint.
+                if (
+                    self._checkpoint(task).get("phase") != "rolling_back"
+                    and not self._checkpoint(task).get("terminal_status")
+                    and meta["finish_snapshot"]
+                ):
+                    meta["finish_snapshot"] = None
+                    await self._save_run(task, run, sync_status=False)
+                await self._save_checkpoint(
+                    task,
+                    {
+                        "phase": "rolling_back",
+                        "terminal_status": snapshot.status,
+                        "run_outcome_pending": True,
+                    },
+                )
+                if meta["start_snapshot"] and not meta["finish_snapshot"]:
+                    ctx = await self.task_ctx(task)
+                    await run_to_completion(lambda: self._rollback(target, task, run, ctx))
                 run["result"] = None
                 run["error"] = "; ".join(
                     filter(None, [snapshot.error_message or snapshot.status, run.get("error")])
@@ -2013,9 +2013,7 @@ class CompileLifecycle:
             if _is_retryable_finalize_error(exc):
                 raise
             # Publish a terminal Run instead of leaving it stuck in "committing".
-            terminal_status = (
-                snapshot.status if snapshot.status in {"failed", "cancelled"} else "failed"
-            )
+            rollback_incomplete = snapshot.status in {"failed", "cancelled"}
             message = "; ".join(
                 filter(
                     None,
@@ -2026,19 +2024,24 @@ class CompileLifecycle:
                 "Compile finalization failed; publishing terminal run",
                 extra={
                     "task_id": task.task_id,
-                    "status": terminal_status,
+                    "status": "failed",
                     "error_type": type(exc).__name__,
                 },
             )
             snapshot = ExternalTaskSnapshot(
-                status=terminal_status,
+                status="failed",
                 error_code=snapshot.error_code or _FINALIZE_FAILED,
                 error_message=message,
             )
-            if terminal_status == "failed":
-                run["result"] = None
-                run["error"] = message
+            run["result"] = (
+                {"rollback_incomplete": True, "start_snapshot": meta["start_snapshot"]}
+                if rollback_incomplete
+                else None
+            )
+            run["error"] = message
         run["status"] = snapshot.status
+        if snapshot.status == "failed":
+            meta["error_code"] = snapshot.error_code or "UNKNOWN"
         # Publish the terminal Run after progress settles so recovery can still cancel
         # and compensate a baseline whose checkpoint write was interrupted.
         await self._finish_progress(task, run)
@@ -2055,7 +2058,7 @@ class CompileLifecycle:
         return ExternalTaskSnapshot(
             status=run["status"],
             result=run.get("result") or snapshot.result,
-            error_code=snapshot.error_code,
+            error_code=meta.get("error_code") or snapshot.error_code,
             error_message=run.get("error"),
         )
 

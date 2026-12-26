@@ -26,7 +26,6 @@ from openviking.service.compile.targets import (
     new_run,
 )
 from openviking.service.external_task.service import (
-    SUBMIT_EXHAUSTED,
     ExternalTaskError,
     ExternalTaskResultSaveError,
     ExternalTaskService,
@@ -1094,7 +1093,7 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
         await connection.run_sync(tables[2].metadata.create_all)
         for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
             await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
-        for column in ("noop_reason", "token_usage", "model_id"):
+        for column in ("noop_reason", "error_code", "token_usage", "model_id"):
             await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
@@ -1329,7 +1328,7 @@ async def test_changes_new_roots_and_updated_configuration_do_not_rewrite_frozen
     assert run["params"]["instruction"] is None
 
 
-@pytest.mark.parametrize("status", ["failed", "cancelled", "OperationConflict"])
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
 async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
     setup, status, compile_metric_events
 ):
@@ -1348,18 +1347,6 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
         status=status,
         error_message="Bad request sk-secret_value Authorization: Bearer bearer-secret",
     )
-    if status == "OperationConflict":
-        task.stage = "submitting"
-        rejected = await CompileService.on_cancel(
-            SimpleNamespace(),
-            task,
-            external_task_id=None,
-            payload={},
-            private_payload={},
-            connection={},
-            failure=ExternalTaskError(status, snapshot.error_message, transient=False),
-        )
-        snapshot, status = rejected.snapshot, "failed"
     task.auth = {}
     outcome = await setup.lifecycle.on_finish(task, snapshot)
     run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
@@ -1379,31 +1366,28 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
 
 
 @pytest.mark.parametrize(
-    ("http_status", "code"),
+    ("http_status", "code", "reentry"),
     [
-        (401, "AuthenticationError"),
-        (401, "GatewayApiKeyExpired"),
-        (403, "AccessDenied"),
-        (None, "UNAUTHENTICATED"),
+        (401, "AuthenticationError", "on_cancel"),
+        (401, "GatewayApiKeyExpired", "on_finish"),
+        (403, "AccessDenied", "cleanup_failure"),
+        (401, "UNAUTHENTICATED", "none"),
     ],
 )
-@pytest.mark.parametrize("reentry", ["none", "before_cancel", "during_finish", "cleanup_failure"])
 async def test_runtime_auth_rejection_finishes_run_without_resubmission(
     setup, registered, monkeypatch, tmp_path, http_status, code, reentry
 ):
     _, name, template = registered
     message = "The API key in the request is missing or invalid"
-    response_status = http_status or 401
     request = AsyncMock(
-        return_value=httpx.Response(
-            response_status, json={"error": {"code": code, "message": message}}
-        )
+        return_value=httpx.Response(http_status, json={"error": {"code": code, "message": message}})
     )
     monkeypatch.setattr(httpx.AsyncClient, "request", request)
     client = CompileAPIClient(_CompileEndpoint("http://runtime.invalid", "", 1, 100))
     with pytest.raises(ExternalTaskError) as exc:
         await client.create({}, connection={}, idempotency_key=template.task_id)
-    assert exc.value.code == code and exc.value.http_status == response_status
+    assert exc.value.code == code and exc.value.http_status == http_status
+    message = f"HTTP {http_status} /runtime/v1/tasks: {message}"
 
     owner = {"account_id": template.account_id, "user_id": template.user_id}
     params: dict[str, object] = {"path": str(tmp_path / "tasks.db")}
@@ -1426,29 +1410,15 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         assert await setup.lifecycle.on_start(task) == "proceed"
         await tracker.patch_task(task.task_id, TaskPatch(stage="submitting"), **owner)
         failure: Exception | None = exc.value
-        if http_status is None:
-            await tracker.patch_task(
-                task.task_id,
-                TaskPatch(auth={"external_cleanup_failure": {"code": code, "message": message}}),
-                **owner,
-            )
-            failure = None
-        if reentry in {"before_cancel", "during_finish"}:
-            method = "on_cancel" if reentry == "before_cancel" else "on_finish"
+        if reentry in {"on_cancel", "on_finish"}:
             with monkeypatch.context() as interruption:
                 interruption.setattr(
-                    provider, method, AsyncMock(side_effect=OSError("cleanup interrupted"))
+                    provider, reentry, AsyncMock(side_effect=OSError("cleanup interrupted"))
                 )
                 with pytest.raises(OSError, match="cleanup interrupted"):
                     await external.cancel_recovered(task.task_id, failure=failure, **owner)
             auth = await tracker.get_task_auth(task.task_id, **owner)
             assert auth["external_cleanup_failure"].get("http_status") == http_status
-            if http_status is None:
-                saved = auth["external_cleanup_failure"]
-                saved.pop("http_status", None)
-                await tracker.patch_task(
-                    task.task_id, TaskPatch(auth={"external_cleanup_failure": saved}), **owner
-                )
             await tracker.close()
             tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
             await tracker.load()
@@ -1475,35 +1445,11 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         run = await setup.store.get_run("acme", "alice", name, task.task_id)
         assert durable is not None and run is not None
         assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert durable.meta["error_code"] == run["meta"]["error_code"] == code
         assert durable.error == f"{code}: {message}"
         assert run["error"] == message and run["finished_at"] is not None
     finally:
         await tracker.close()
-
-
-async def test_transient_runtime_failure_still_recovers_uncertain_submission(setup):
-    task = make_task(setup)
-    task.stage = "submitting"
-    provider = SimpleNamespace(
-        submit=AsyncMock(return_value="session"),
-        cancel=AsyncMock(return_value=ExternalTaskSnapshot(status="cancelled")),
-    )
-    failure = ExternalTaskError(
-        "AuthenticationError", "upstream unavailable", transient=True, http_status=503
-    )
-    result = await CompileService.on_cancel(
-        provider,
-        task,
-        external_task_id=None,
-        payload={},
-        private_payload={},
-        connection={},
-        failure=failure,
-    )
-    provider.submit.assert_awaited_once()
-    provider.cancel.assert_awaited_once()
-    assert result.external_task_id == "session"
-    assert result.terminal_snapshot.status == "failed"
 
 
 async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered):
@@ -2219,10 +2165,11 @@ async def test_progress_publication_recovers_after_state_write_failure(
 
 
 @pytest.mark.parametrize("lock_failures", [1, 3])
-async def test_submit_exhaustion_skips_rollback(setup, registered, monkeypatch, lock_failures):
+async def test_submit_timeout_rolls_back_after_lock_contention(
+    setup, registered, monkeypatch, lock_failures
+):
     _, name, task = registered
     await setup.lifecycle.on_start(task)
-    setup.files.pathlock_acquire_tree = AsyncMock()
     lock_error = LockAcquisitionError("Compile admission is locked")
     acquire = setup.files.pathlock_acquire_exact
     failures_left = lock_failures
@@ -2237,20 +2184,16 @@ async def test_submit_exhaustion_skips_rollback(setup, registered, monkeypatch, 
     monkeypatch.setattr(setup.files, "pathlock_acquire_exact", acquire_lock)
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     snapshot = ExternalTaskSnapshot(
-        status="failed", stage=SUBMIT_EXHAUSTED, error_message="ConnectTimeout"
+        status="failed", error_code="UNAVAILABLE", error_message="ConnectTimeout"
     )
+    for _ in range(lock_failures):
+        assert (await setup.lifecycle.on_finish(task, snapshot)).status == "cancelling"
     result = await setup.lifecycle.on_finish(task, snapshot)
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
-    assert result.status == "failed"
-    if lock_failures == 3:
-        assert result == snapshot
-        assert run["status"] == "running" and run["finished_at"] is None
-    else:
-        assert run["status"] == "failed"
-        assert run["error"] == "ConnectTimeout" and run["finished_at"] is not None
-    setup.files.pathlock_acquire_tree.assert_not_awaited()
-    setup.fs.restore.assert_not_awaited()
-    assert setup.fs.commits == [[TARGET, SOURCE]]
+    assert result.status == run["status"] == "failed"
+    assert run["meta"]["error_code"] == "UNAVAILABLE"
+    assert run["error"] == "ConnectTimeout" and run["finished_at"] is not None
+    setup.fs.restore.assert_awaited_once()
 
 
 @pytest.mark.parametrize("status,scheduling_fails", [("failed", False), ("cancelled", True)])
@@ -2323,7 +2266,7 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
         monkeypatch.setattr(setup.files, "pathlock_acquire_tree", AsyncMock(side_effect=error))
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     external = ExternalTaskService()
-    provider = CompileService(Mock(), external, setup.fs)
+    provider = CompileService(CompileApiConfig(), external, setup.fs)
     provider.configure_lifecycle(setup.lifecycle)
     external.register(provider)
     terminal = ExternalTaskSnapshot(
@@ -2358,7 +2301,9 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     assert failed.status is TaskStatus.FAILED and failed.meta["rollback_lock_retries"] == 60
     assert failed.result == {"rollback_incomplete": True, "start_snapshot": baseline}
     assert failed.error == save_failure.await_args.args[1]
-    assert failed.error.startswith("COMPILE_ROLLBACK_LOCK_EXHAUSTED:")
+    assert failed.error.startswith(
+        "COMPILE_ROLLBACK_LOCK_EXHAUSTED:" if cancelled else "RUNTIME_FAILED:"
+    )
     if not cancelled:
         run = await setup.store.get_run("acme", "alice", registered[1], task.task_id)
         assert run["status"] == "failed"

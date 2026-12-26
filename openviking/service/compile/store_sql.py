@@ -50,6 +50,7 @@ _RUN_META = (
     "finish_snapshot",
     "skill_snapshot_id",
     "noop_reason",
+    "error_code",
     "token_usage",
     "model_id",
 )
@@ -103,7 +104,7 @@ def _decode(row, fields, keys) -> dict:
             result[key] = {
                 name: row[name]
                 for name in names
-                if name not in ("token_usage", "model_id") or row[name] is not None
+                if name not in ("token_usage", "model_id", "error_code") or row[name] is not None
             }
         else:
             result[key] = row[names[0]]

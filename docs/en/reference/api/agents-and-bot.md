@@ -699,6 +699,10 @@ curl -X POST http://localhost:1933/bot/v1/compile/cmp_0123456789abcdef/cancel \
 
 External HTTP endpoints implemented by the Agent Runtime service configured at `compile_api.base_url`. OpenViking invokes these routes with forwarded `X-API-Key`, `X-OpenViking-Account`, `X-OpenViking-User`, optional `X-OpenViking-Actor-Peer` / `X-Tt-Logid`, and optional `X-Gateway-Token` when `compile_api.gateway_token` is configured.
 
+Creation requires HTTP `202` and a nonempty `session_id`. Status, cancellation, and archival require HTTP `200`. A successful status request can report a failed task. Read the `status` field to determine the outcome.
+
+If creation or polling times out, returns an unexpected HTTP status or invalid response, or reports `failed`, the kernel stops polling and restores the target from its starting snapshot without advancing incremental progress. The Task and run retain the error code in `meta.error_code`. On a user stop, the kernel attempts cancellation once for a known session and proceeds with local rollback even if Runtime returns `cancelling`.
+
 ### Create Runtime Task
 
 `POST /runtime/v1/tasks` · Auth: `Forwarded X-API-Key + optional X-Gateway-Token`
@@ -818,7 +822,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/cancel" \
 
 `POST /runtime/v1/tasks/archive` · Auth: `Forwarded X-API-Key + optional X-Gateway-Token`
 
-Best-effort idempotent no-op called by OpenViking once a Runtime session reaches `completed`, `failed`, or `cancelled`. Failures do not alter the task's terminal state.
+OpenViking attempts to archive a known session before committing or rolling back local changes. Archival failures leave the task outcome unchanged.
 
 **Parameters**
 

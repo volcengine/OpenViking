@@ -893,13 +893,21 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 
 
 @pytest.mark.parametrize(
-    ("role", "runtime_failure"),
-    [(role, None) for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
-    + [(Role.USER, (method, 424)) for method in ("get", "cancel")]
-    + [(Role.USER, (method, 404)) for method in ("create", "get", "cancel")],
+    "role,method,status,code",
+    [(role, None, None, "UNKNOWN") for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
+    + [
+        (Role.USER, "create", None, "UNAVAILABLE"),
+        (Role.USER, "create", 503, "CompileDependencyFailed"),
+        (Role.USER, "get", 404, "ResourceNotExist"),
+        (Role.USER, "get", 429, "ModelRateLimited"),
+        (Role.USER, "get", 202, "CompileDependencyFailed"),
+        (Role.USER, "get", 200, "ModelRateLimited"),
+        (Role.USER, "cancel", 424, "CompileDependencyFailed"),
+        (Role.USER, "archive", None, None),
+    ],
 )
 async def test_configuration_runs_full_isolation_and_failure_recovery(
-    service, app, client, monkeypatch, role, runtime_failure
+    service, app, client, monkeypatch, role, method, status, code
 ):
     ensure_target = service.fs.ensure_compile_target
     runtime_client = service.compile._client
@@ -936,35 +944,47 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert "Choose another directory" in nested.json()["error"]["message"]
     assert runtime.calls == []
 
-    async def execute(payload, key):
+    async def execute(payload, key, *, archive_cancel=False):
         response = await client.post(
             "/api/v1/compile", json=payload, headers={"Idempotency-Key": key}
         )
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
-        failure = runtime_failure if runtime.status == "failed" else None
-        cancelling = failure is not None and failure[0] == "cancel"
+        failure = method if runtime.status == "failed" else None
+        cancelling = archive_cancel or failure == "cancel" or (failure == "get" and status == 429)
         if cancelling:
             await tracker.register_work(task_id, "compile", "ExternalTask", **owner)
             await tracker.start_work(task_id, "compile", **owner)
 
-            async def interrupt_poll(*args, **kwargs):
-                await tracker.cancel(task_id, **owner)
-                raise asyncio.CancelledError()
+            async def request_stop(*args, **kwargs):
+                stopped = await client.post(f"/api/v1/tasks/{task_id}/cancel")
+                assert stopped.status_code == 200, stopped.text
+                if failure == "get":
+                    return cancelled
+                if failure == "cancel":
+                    raise asyncio.CancelledError()
 
-            runtime.get.side_effect = interrupt_poll
+            if archive_cancel:
+                runtime.archive.side_effect = request_stop
+            else:
+                stop_at = runtime.get if failure == "cancel" else runtime.cancel
+                stop_at.side_effect = request_stop
         with monkeypatch.context() as fault:
             if failure:
-                method, status = failure
-                code = "ResourceNotExist" if status == 404 else "CompileDependencyFailed"
-                body = {"error": {"code": code, "message": "Runtime request failed"}}
-                request = AsyncMock(return_value=httpx.Response(status, json=body))
-                fault.setattr(httpx.AsyncClient, "request", request)
+                if status is None:
+                    request = AsyncMock(side_effect=httpx.ReadTimeout("submit timeout"))
+                else:
+                    body = {"error": {"code": code, "message": "Runtime request failed"}}
+                    if status in (200, 202):
+                        body.update(status="failed", stage="failed")
+                    request = AsyncMock(return_value=httpx.Response(status, json=body))
+                fault.setattr(httpx.AsyncHTTPTransport, "handle_async_request", request)
                 fault.setattr(runtime, method, getattr(runtime_client(), method), raising=False)
             await service.compile._tasks.execute(task_id, **owner)
             if failure:
                 request.assert_awaited_once()
         if cancelling:
+            assert await tracker.is_cancellation_requested(task_id, **owner)
             await tracker.mark_work_done(task_id, "compile", **owner)
         for call in commit.await_args_list:
             executor = call.kwargs["ctx"]
@@ -1052,29 +1072,39 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     preserved = await service.fs.read(f"{TARGET}/page.md", ctx)
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "another update", ctx=ctx)
     cancel_meta = {"token_usage": {"input_tokens": 31}, "model_id": "ep-test"}
-    if runtime_failure == ("get", 424):
+    if method == "get":
         cancelled = CompileSessionStatus(status="cancelled", stage="cancelled", meta=cancel_meta)
         runtime.cancel = AsyncMock(return_value=cancelled)
-    runtime.status = "failed"
-    failed = await execute({"compile_name": compile_name}, "compile-failed-execution")
-    assert failed.status == "failed"
+    runtime.status = "completed" if method == "archive" else "failed"
+    failed = await execute(
+        {"compile_name": compile_name},
+        "compile-failed-execution",
+        archive_cancel=method == "archive",
+    )
+    expected_status = "cancelled" if method in {"cancel", "archive"} else "failed"
+    assert failed.status == expected_status
     after_failure = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert after_failure["progress"] == state_before_full["progress"]
     assert after_failure["last_run_time"] == failed.created_at
     assert after_failure["last_task_id"] == failed.task_id
-    assert after_failure["last_task_status"] == "failed"
+    assert after_failure["last_task_status"] == expected_status
     assert await service.fs.read(f"{TARGET}/page.md", ctx) == preserved
     assert not await service.viking_fs.exists(f"{TARGET}/partial.md", ctx=ctx)
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)
-    assert failed_run["meta"]["finish_snapshot"] is not None
-
-    if runtime_failure:
-        assert failed_run["status"] == "failed"
-        reason = f"HTTP {runtime_failure[1]}"
-        assert reason in failed.error and reason in failed_run["error"]
-        if runtime_failure == ("get", 424):
+    assert failed_run["status"] == expected_status
+    assert failed_run["finished_at"] is not None and failed_run["meta"]["finish_snapshot"]
+    if code and method != "cancel":
+        assert failed.meta["error_code"] == failed_run["meta"]["error_code"] == code
+    if method == "get" and status == 200:
+        runtime.cancel.assert_not_awaited()
+        assert "Runtime request failed" in failed.error
+    elif status is not None and method != "cancel":
+        assert f"HTTP {status}" in failed.error and f"HTTP {status}" in failed_run["error"]
+        if method == "get":
             runtime.cancel.assert_awaited_once()
             assert cancel_meta.items() <= failed_run["meta"].items()
+    if method:
+        runtime.archive.side_effect = None
         runtime.status, runtime.get.side_effect = "completed", None
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")
         successor = await execute({"compile_name": compile_name}, "compile-after-runtime-failure")
