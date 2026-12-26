@@ -57,7 +57,7 @@ const run = (server, args, extraEnv = {}) => {
     .then((code) => ({ code, stdout: stdout.text, stderr: stderr.text }));
 };
 
-test('the announcement names an older published preview instead of an upgrade', () => {
+test('the announcement names an older published version instead of an upgrade', () => {
   const stale = upgradeAnnouncement({ skippedOlder: true, staleVersion: '0.5.0', version: '0.6.0', release: '/r/0.6.0' });
   assert.match(stale, /0\.5\.0/);
   assert.match(stale, /older than the installed 0\.6\.0/);

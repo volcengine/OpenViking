@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 # Read function definitions only; never run the installer's main entrypoint.
 $ErrorActionPreference = 'Stop'
-$installer = Join-Path $PSScriptRoot 'install-preview.ps1'
+$installer = Join-Path $PSScriptRoot 'install-windows.ps1'
 $tokens = $null
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$errors)
@@ -81,7 +81,7 @@ try {
         Expect-Throw { Release-Path $releaseRoot $version } 'Invalid release version'
         $passed++
     }
-    $safe = Release-Path $releaseRoot '0.4.0-windows-preview-abcdef'
+    $safe = Release-Path $releaseRoot '0.4.0-windows-abcdef'
     Assert ([IO.Path]::GetDirectoryName($safe) -eq $releaseRoot) 'valid version escaped root'
 
     # A junction at a release destination must not be reused or traversed.
@@ -98,10 +98,10 @@ try {
     # Same failure code as a previous native command must still fail self-check.
     $checkRoot = Join-Path $work 'check'
     [void][IO.Directory]::CreateDirectory($checkRoot)
-    Set-Content -LiteralPath (Join-Path $checkRoot 'superagent-preview.ps1') -Value 'param($Action); exit 7'
+    Set-Content -LiteralPath (Join-Path $checkRoot 'superagent.ps1') -Value 'param($Action); exit 7'
     $global:LASTEXITCODE = 7
     Expect-Throw { Test-Release $checkRoot } 'exited 7'
-    Set-Content -LiteralPath (Join-Path $checkRoot 'superagent-preview.ps1') -Value 'param($Action)'
+    Set-Content -LiteralPath (Join-Path $checkRoot 'superagent.ps1') -Value 'param($Action)'
     $global:LASTEXITCODE = 7
     Test-Release $checkRoot
     $passed += 2

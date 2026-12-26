@@ -4,15 +4,15 @@
 # OpenViking SuperAgent installer for Windows x64. The steps and the words are scripts/install.sh's:
 # verify, unpack, self-check, install, then say what comes next.
 #
-#   .\install-preview.ps1 -File superagent-<version>-win32-x64.zip
-#   .\install-preview.ps1 -File <zip> -Destination D:\superagent-test   # isolated copy
+#   .\install-windows.ps1 -File superagent-<version>-win32-x64.zip
+#   .\install-windows.ps1 -File <zip> -Destination D:\superagent-test   # isolated copy
 #
 # The default install uses the POSIX layout under ~\.ov-superagent: releases\<version>,
 # the `current` link, the `rollback` link, bin\ov-superagent.cmd, and ~\.ov-superagent\bin on the
 # user PATH. -Destination instead installs exactly into that new directory and
 # changes nothing else, which is what side-by-side testing and CI use.
 #
-# With no -File, download from the Windows preview channel (checksum required).
+# With no -File, download from the Windows channel (checksum required).
 #   irm https://openviking.ai/superagent/install.ps1 | iex
 #   irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 # The channel is published to the TOS bucket and to GitHub Releases: both are
@@ -253,10 +253,19 @@ function Get-BundledNode([string]$root) {
     return $null
 }
 
-# What the package declares about itself.
+# What the package declares about itself. A release installed from the preview
+# channel named this file windows-preview.json; Update-PreviousReleases renames
+# it, so this fallback only covers a directory the rename could not reach.
+function Get-MetadataPath([string]$root) {
+    foreach ($name in @('release.json', 'windows-preview.json')) {
+        $candidate = Join-Path $root $name
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
 function Read-Metadata([string]$root) {
-    $file = Join-Path $root 'windows-preview.json'
-    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    $file = Get-MetadataPath $root
+    if (-not $file) { return $null }
     try { return Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } catch { return $null }
 }
 
@@ -424,16 +433,16 @@ function Expand-Package([string]$archivePath, [string]$stageDir) {
 # The package's own runtime must start before anything points at it: a CPU or
 # system-library mismatch surfaces here and an existing install is untouched.
 function Test-Release([string]$root) {
-    $preview = Join-Path $root 'superagent-preview.ps1'
-    if (Test-Path -LiteralPath $preview) {
+    $check = Join-Path $root 'superagent.ps1'
+    if (Test-Path -LiteralPath $check) {
         $global:LASTEXITCODE = 0
         # irm | iex works under the default Windows execution policy too.
         # Keep PSScriptRoot intact in the package check, without changing the
         # caller's policy or requiring a globally installed PowerShell 7.
         $hostExe = (Get-Process -Id $PID).Path
-        & $hostExe -NoProfile -ExecutionPolicy Bypass -File $preview -Action check
+        & $hostExe -NoProfile -ExecutionPolicy Bypass -File $check -Action check
         if ($LASTEXITCODE -ne 0) {
-            throw "superagent-preview.ps1 -Action check exited $LASTEXITCODE"
+            throw "superagent.ps1 -Action check exited $LASTEXITCODE"
         }
         return
     }
@@ -461,7 +470,7 @@ function Test-OpenViking([string]$root) {
         Ok (M 'OpenViking 已就绪' 'OpenViking is ready')
         return
     }
-    Warn (M 'OpenViking 检查未通过：装完按 docs\windows-preview.md 配置连接' 'OpenViking check failed: connect a service as docs\windows-preview.md describes')
+    Warn (M 'OpenViking 检查未通过：装完按 docs\windows-package.md 配置连接' 'OpenViking check failed: connect a service as docs\windows-package.md describes')
     $detail = [string]::Join(' ', @($result.Output | Where-Object { $_ }))
     if ($detail) { Note $detail }
 }
@@ -498,13 +507,13 @@ function Assert-SameRelease([string]$stageDir, [string]$existing) {
 }
 
 # Reinstalling the same build must not look hung. The build writes the exact
-# commit into windows-preview.json, and extracting it twice produces the same
+# commit into release.json, and extracting it twice produces the same
 # file count and byte size, so those two cheap checks identify the same release.
 # Hashing all 24k files twice (Assert-SameRelease) took minutes and printed
 # nothing; keep it for a tree whose metadata or shape differs.
 function Release-Identity([string]$dir) {
-    $meta = Join-Path $dir 'windows-preview.json'
-    if (-not (Test-Path -LiteralPath $meta -PathType Leaf)) { return $null }
+    $meta = Get-MetadataPath $dir
+    if (-not $meta) { return $null }
     try {
         $json = Get-Content -LiteralPath $meta -Raw | ConvertFrom-Json
         return "$($json.version)|$($json.commit)|$($json.node)"
@@ -542,7 +551,7 @@ const walk = (directory) => {
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
     const relative = path.relative(root, full).split(path.sep).join("/");
-    if (relative === "windows-preview.json") continue;
+    if (relative === "release.json" || relative === "windows-preview.json") continue;
     if (entry.isDirectory()) { walk(full); continue; }
     const data = fs.readFileSync(full);
     hash.update(relative); hash.update("\0"); hash.update(String(data.length)); hash.update("\0"); hash.update(data);
@@ -561,12 +570,56 @@ function Test-SameRelease([string]$stageDir, [string]$existing) {
     # Same version and same shape still is not proof: a byte-edited file keeps
     # both. Compare the digest the build recorded for this tree.
     $meta = $null
-    try { $meta = Get-Content -LiteralPath (Join-Path $stageDir 'windows-preview.json') -Raw | ConvertFrom-Json } catch { return $false }
+    try { $meta = Get-Content -LiteralPath (Get-MetadataPath $stageDir) -Raw | ConvertFrom-Json } catch { return $false }
     if (-not $meta.treeSha256) { return $false }
     $node = Join-Path $stageDir 'runtime\node.exe'
     if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { return $false }
     $digest = Get-ReleaseTreeDigest $existing $node
     return [bool]$digest -and $digest -eq $meta.treeSha256
+}
+
+# ---- Coming from the preview channel ---------------------------------------
+# Machines installed from the preview channel keep releases that name their
+# metadata windows-preview.json, while the console reports a release's version,
+# platform and commit from release.json. Rename it in every release kept under
+# releases/, so `current`, `rollback` and the version they report survive the
+# move to this channel. Best effort: a directory the account cannot write is
+# still readable under its old name (publisher.mjs knows that name).
+function Update-PreviousReleases([string]$releasesRoot) {
+    if (-not (Test-Path -LiteralPath $releasesRoot -PathType Container)) { return 0 }
+    $migrated = 0
+    foreach ($dir in @(Get-ChildItem -LiteralPath $releasesRoot -Directory -Force -ErrorAction SilentlyContinue)) {
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $old = Join-Path $dir.FullName 'windows-preview.json'
+        if (-not (Test-Path -LiteralPath $old -PathType Leaf)) { continue }
+        $new = Join-Path $dir.FullName 'release.json'
+        try {
+            if (Test-Path -LiteralPath $new -PathType Leaf) {
+                # This build wrote the new name already; the old one is stale.
+                Remove-Item -LiteralPath $old -Force
+            } else {
+                Move-Item -LiteralPath $old -Destination $new
+                $migrated++
+            }
+        } catch {
+            Warn (M "旧版本目录 $(Short $dir.FullName) 的元数据改名失败，版本信息仍按旧文件名读取" "could not rename the metadata of $(Short $dir.FullName); its version is still read under the old name")
+        }
+    }
+    return $migrated
+}
+
+# An install killed before its cleanup leaves its staging directory under
+# releases/. The deploy lock is held here, so none of these belongs to a running
+# install and all of them can go.
+function Remove-StaleStaging([string]$releasesRoot) {
+    if (-not (Test-Path -LiteralPath $releasesRoot -PathType Container)) { return 0 }
+    $removed = 0
+    foreach ($dir in @(Get-ChildItem -LiteralPath $releasesRoot -Directory -Force -ErrorAction SilentlyContinue)) {
+        if ($dir.Name -notlike '.pending-*') { continue }
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        try { Remove-Item -LiteralPath $dir.FullName -Recurse -Force; $removed++ } catch { }
+    }
+    return $removed
 }
 
 # ---- Install --------------------------------------------------------------
@@ -674,9 +727,9 @@ function Complete-VersionQuery($query) {
     } catch { return '' } finally { $query.Client.Dispose() }
 }
 
-# Where packages are published: the TOS bucket (<base>/windows-preview/latest/version,
-# <base>/windows-preview/<version>/<file>) and GitHub Releases
-# (<github>/openviking-superagent-latest/windows-preview-version,
+# Where packages are published: the TOS bucket (<base>/windows/latest/version,
+# <base>/windows/<version>/<file>) and GitHub Releases
+# (<github>/openviking-superagent-latest/windows-version,
 # <github>/openviking-superagent-windows@<version>/<file>). -DownloadBase or
 # OV_SUPERAGENT_DOWNLOAD_BASE replaces the bucket and then is the only source,
 # unless OV_SUPERAGENT_GITHUB_BASE names GitHub as well. OV_SUPERAGENT_SOURCE
@@ -695,11 +748,11 @@ function Get-DownloadSources {
     $tos = $tos.TrimEnd('/')
     Assert-DownloadBase $tos 'DownloadBase'
     $github = if (Test-Path Env:OV_SUPERAGENT_GITHUB_BASE) { $env:OV_SUPERAGENT_GITHUB_BASE } elseif ($explicit) { '' } else { 'https://github.com/volcengine/OpenViking/releases/download' }
-    $sources = @(@{ Name = 'tos'; Latest = "$tos/windows-preview/latest/version"; Prefix = "$tos/windows-preview/" })
+    $sources = @(@{ Name = 'tos'; Latest = "$tos/windows/latest/version"; Prefix = "$tos/windows/" })
     if ($github) {
         $github = $github.TrimEnd('/')
         Assert-DownloadBase $github 'OV_SUPERAGENT_GITHUB_BASE'
-        $entry = @{ Name = 'github'; Latest = "$github/openviking-superagent-latest/windows-preview-version"; Prefix = "$github/openviking-superagent-windows@" }
+        $entry = @{ Name = 'github'; Latest = "$github/openviking-superagent-latest/windows-version"; Prefix = "$github/openviking-superagent-windows@" }
         $sources = if ($env:OV_SUPERAGENT_SOURCE -eq 'github') { @($entry) + $sources } else { $sources + @($entry) }
     }
     return ,$sources
@@ -998,8 +1051,21 @@ if ($Isolated) {
             }
         }
     } catch { $InstallerState.Lease = $null }
+    # The lock is held: anything staged under releases/ is from an install that
+    # died, and releases from the preview channel still carry its metadata name.
+    $releasesRoot = Join-Path $SuperAgentHome 'releases'
+    $staged = Remove-StaleStaging $releasesRoot
+    if ($staged) {
+        $what = if ($staged -eq 1) { 'a staging directory an interrupted install left behind' } else { "$staged staging directories an interrupted install left behind" }
+        Note (M "清掉 $staged 个上次中断留下的安装目录" "removed $what")
+    }
+    $migrated = Update-PreviousReleases $releasesRoot
+    if ($migrated) {
+        $what = if ($migrated -eq 1) { '1 release installed from the preview channel now uses release.json' } else { "$migrated releases installed from the preview channel now use release.json" }
+        Ok ("$(M '迁移' 'Migrate ')  ${GRAY}" + (M "$migrated 个预览通道装的版本目录改用 release.json" $what) + "${RESET}")
+    }
     try {
-        $InstallerState.Stage = Join-Path (Join-Path $SuperAgentHome 'releases') ".pending-$PID"
+        $InstallerState.Stage = Join-Path $SuperAgentHome 'releases' ".pending-$PID"
         [void][IO.Directory]::CreateDirectory($InstallerState.Stage)
     } catch { Die (M "写不了 $(Short $SuperAgentHome)：$($_.Exception.Message)" "cannot write $(Short $SuperAgentHome)`: $($_.Exception.Message)") }
 }
@@ -1015,10 +1081,6 @@ if ($metadata) {
     if ($metadata.platform -and $metadata.platform -ne $Platform) {
         $found = $metadata.platform
         Die (M "安装包不是给 $Platform 的：$found" "the package is not for $Platform`: $found")
-    }
-    if ($metadata.channel -and $metadata.channel -ne 'windows-preview') {
-        $found = $metadata.channel
-        Die (M "安装包不是 Windows 预览包：$found" "the package is not a Windows preview: $found")
     }
     $version = $metadata.version
 }
@@ -1076,8 +1138,8 @@ $configFile = if ($env:OV_SUPERAGENT_CONFIG) { $env:OV_SUPERAGENT_CONFIG } else 
 # `ov-superagent`, so it names its own start command. A default install is managed
 # by `ov-superagent`, whose console runs this same installer with -NoSetup.
 if ($Isolated) {
-    $isolatedStart = Short (Join-Path $Place 'superagent-preview.ps1')
-    Note (M "下一步：按 docs\windows-preview.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-preview.md describes, then run $isolatedStart -Action start")
+    $isolatedStart = Short (Join-Path $Place 'superagent.ps1')
+    Note (M "下一步：按 docs\windows-package.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-package.md describes, then run $isolatedStart -Action start")
 } elseif (Test-Path -LiteralPath $configFile) {
     if ($changed -and $previous) {
         Note (M "运行中的实例还在旧版本上：执行 ovsa restart 换到 $version" "running instances are on the old release: ovsa restart moves them to $version")

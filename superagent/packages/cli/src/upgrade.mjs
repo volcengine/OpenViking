@@ -9,7 +9,7 @@ import { t } from './i18n.mjs';
 import { prepareConsole, runConsoleJob } from './console-client.mjs';
 
 // What the blocking step amounts to, for the terminal that ran it. A published
-// preview can be older than the installed release (the Windows channel only
+// release can be older than the installed one (the Windows channel only
 // publishes some builds); the console keeps the newer one, and saying
 // "published" there would describe a downgrade nobody wanted.
 export function upgradeAnnouncement(state) {
@@ -18,7 +18,7 @@ export function upgradeAnnouncement(state) {
     const stale = state.staleVersion ? ` ${state.staleVersion}` : '';
     return t(
       `发布通道的最新版本${stale} 比当前${version} 旧，已保持当前版本（${state.release}）\n`,
-      `The published preview${stale} is older than the installed${version}; kept it (${state.release})\n`,
+      `The published version${stale} is older than the installed${version}; kept it (${state.release})\n`,
     );
   }
   return state.published

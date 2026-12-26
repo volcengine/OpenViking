@@ -16,7 +16,7 @@ export function capabilitiesFor(implementation) {
   const hostId = implementation.hostPlatformId;
   const artifact = artifactPlatforms[upgradeArtifactId(hostId)];
   // `release` publishes tar.gz archives the console installs itself, so it needs
-  // the POSIX release layout; `installer` publishes Windows ZIP previews through
+  // the POSIX release layout; `installer` publishes the Windows ZIP through
   // the PowerShell installer the release ships (see console/src/windows-installer.mjs).
   const upgrade = artifact?.upgrade === 'installer'
     || (artifact?.upgrade === 'release' && implementation.supportsShellScripts === true);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import nodeTest from 'node:test';
 import { cleanPm2ControlEnv } from '../src/pm2.mjs';
-// The Windows preview does not ship the console (docs/windows.md), so its
+// The Windows package does not ship the console (docs/windows-package.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
   const fn = rest.pop();

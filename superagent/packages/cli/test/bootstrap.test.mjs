@@ -176,7 +176,7 @@ test('the real installer carries the line the bootstrap checks for', () => {
     .replace(/\r\n/g, '\n').split('\n').slice(0, 6);
   assert.ok(head[0].startsWith('#!'));
   assert.ok(head.includes('# OpenViking SuperAgent installer.'));
-  const windows = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/install-preview.ps1', import.meta.url)), 'utf8')
+  const windows = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/install-windows.ps1', import.meta.url)), 'utf8')
     .replace(/^﻿/, '').replace(/\r\n/g, '\n').split('\n').slice(0, 6);
   assert.ok(windows.some(line => line.startsWith('# OpenViking SuperAgent installer for Windows')));
   const ps1 = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/bootstrap.ps1', import.meta.url)));

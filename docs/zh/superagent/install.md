@@ -10,7 +10,7 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 
 | 项目 | 要求 |
 | --- | --- |
-| **操作系统与基础依赖** | macOS / Linux / WSL2（x64 或 arm64），需具备 `sh`、`curl`、`tar` 和 `sha256sum`（或 `shasum`），暂不支持 musl / Alpine。Windows 10/11 x64（预览版）需 PowerShell 5.1 或 7，普通用户权限即可，不需要管理员权限。Node、npm、PM2 和 lark-cli 均随安装包附带，无需单独安装。 |
+| **操作系统与基础依赖** | macOS / Linux / WSL2（x64 或 arm64），需具备 `sh`、`curl`、`tar` 和 `sha256sum`（或 `shasum`），暂不支持 musl / Alpine。Windows 10/11 x64 需 PowerShell 5.1 或 7，普通用户权限即可，不需要管理员权限。Node、npm、PM2 和 lark-cli 均随安装包附带，无需单独安装。 |
 | **OpenViking 服务** | 一个当前机器可访问的本地或远端 OpenViking 服务，准备好地址与凭证（或由向导导入已有配置）。尚未部署见 [快速开始](../getting-started/quickstart.md)。 |
 | **编程 Agent（Runtime）** | 至少准备一个可用的编程 Agent，具体前置条件见下表。 |
 | **聊天账号** | 飞书需使用手机号注册账号或企业账号；通过豆包账号登录的飞书无法获取应用凭证（`tenant_access_token`）。其他渠道按 `ovsa setup` 提示准备凭证。 |

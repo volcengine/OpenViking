@@ -18,10 +18,12 @@ import {
 
 const execFile = promisify(execFileCallback);
 export const RELEASE_METADATA = 'release.json';
-// A Windows preview package describes itself in windows-preview.json; both files
-// name the version, platform and commit the console reports.
-export const WINDOWS_RELEASE_METADATA = 'windows-preview.json';
-const RELEASE_METADATA_FILES = [RELEASE_METADATA, WINDOWS_RELEASE_METADATA];
+// Releases installed from the Windows preview channel named their metadata
+// windows-preview.json. The installer renames it on the next install, but a
+// directory kept from then may still hold that name, and its version, platform
+// and commit are what the console reports and a rollback returns to.
+export const LEGACY_RELEASE_METADATA = 'windows-preview.json';
+const RELEASE_METADATA_FILES = [RELEASE_METADATA, LEGACY_RELEASE_METADATA];
 
 function isInside(parent, child) {
   const relative = path.relative(parent, child);
