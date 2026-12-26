@@ -130,7 +130,7 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 | `invoke_mcp_tool` | Execute an upstream tool chosen via `find_mcp_tools`; preserves `content`, `structuredContent`, and `isError` without retries | `tool_uri`, `arguments`, `timeout_seconds` (default 60) |
 | `find` | Fast semantic search without session context. `context_type="skill"` alone returns one package-level hit pointing to `SKILL.md` across user and account (`viking://agent/skills`) skills | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags` (`k=v`), `read_content`, `events_time_decay_protection` |
 | `search` | Deep semantic search. `mode="context"` assembles injection-ready context (replaces `recall`); `list` mode also merges skill packages after `limit` | `query`, `mode` (`list`/`context`), `target_uri` (list), `session_id`, `limit`, `min_score`, `level` (list), `context_type`, `tags`, `events_time_decay_protection`, plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` / `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty` / `other_peer_penalties`, `rewrite` (`off`/`auto`) |
-| `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` or `uris`, `offset`, `limit` (lines), `raw` |
+| `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` or `uris`, `offset`, `limit` (lines), `raw`, `max_tokens`, `cursor` (opt-in bounded text pages) |
 | `download` | Return a short-lived single-use `curl` URL for the original bytes of a single file (any type; directories unsupported) | `uri` |
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | Indented recursive directory tree (use `list` for one level, `glob` for patterns) | `uri`, `level_limit` (3), `node_limit` (1000), `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
@@ -154,6 +154,56 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 - Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (or request-level `feishu_app_id`/`feishu_app_secret` matching the issuing app).
 
 ## Key Tool Workflows
+
+### Bounded stored-text reads
+
+`read(uri="viking://resources/large.md", max_tokens=2000)` opts into lossless
+single-file text pages. Ordinary reads keep their existing return format. Enable
+this mode with a dedicated random key in the server configuration:
+
+```json
+{"server": {"read_cursor_signing_key": "${OV_READ_CURSOR_KEY}"}}
+```
+
+Provision a random key of at least 32 UTF-8 bytes through your deployment's secret
+management; do not reuse an API key. Every worker and replica must use the same
+key. The server does not generate a process-local fallback. Restarting with the
+same key preserves cursors; changing it invalidates them. The cursor itself is
+portable between workers with the same key, caller scope, and visible data. This
+does not change backend process/sharing limits; full multi-instance shared-storage
+integration has not been verified. Cursors have no time-based expiry and confer no permission: each page repeats the normal authorized visible read.
+
+To rotate the key, coordinate the cutover for the entire MCP endpoint. Drain or
+pause traffic while replacing the key, then resume only when all serving workers
+and replicas use the new key, or switch traffic atomically to a set already
+using it. Do not serve old- and new-key replicas concurrently behind the same
+endpoint: a cursor issued by one may be rejected by the other. Only one key is
+active on each server; there is no old-key grace period.
+
+A cursor signed with the previous key returns `INVALID_ARGUMENT`. If a cursor
+is rejected after rotation, discard the pages already collected for that read
+and restart with the original URI and budget but without `cursor`. Do not retry
+the rejected cursor or append pages from the new read to the old ones.
+
+The result is one JSON text block containing `uri`, `content`, `version`,
+`has_more`, and `next_cursor`, without a duplicate structured result. Continue
+with the same `uri`, `max_tokens`, and returned `cursor`. Concatenate the decoded
+`content` fields without trimming to recover the exact visible text, including
+CRLF and portions of oversized lines. EOF returns `has_more=false` and a null cursor.
+
+The budget uses OpenViking's text-token estimator on the complete serialized JSON,
+including escaping and metadata, not a model-specific tokenizer or JSON-RPC
+framing. Each page is also limited to 1 MiB of UTF-8 JSON. An insufficient budget
+fails rather than returning a non-advancing page. Version checks hash the same
+visible string used to form the page; changed text returns `FAILED_PRECONDITION`
+and requires restarting without a cursor. This detects content changes, not a
+historical storage revision; each page still reads and hashes the full visible file
+under existing read limits. It does not promise lower storage I/O or an atomic
+filesystem snapshot. Missing files and revoked access retain their normal errors.
+
+Page mode rejects batch `uris`, non-default `offset`/`limit`, `raw=true`, media, Live Context,
+and delegated or ACL-bypass reads. A cursor is bound to the canonical URI, caller
+scope and budget; switching any of these requires a new read.
 
 ### Before Deleting and Moving (`rm`, `mv`)
 
