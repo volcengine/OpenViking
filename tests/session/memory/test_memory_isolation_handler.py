@@ -223,6 +223,127 @@ class TestGetReadScope:
 
         assert dirs == ["viking://user/support_bot/memories/cases"]
 
+    async def test_render_schema_directories_peer_only_messages_exclude_self_for_peer_schemas(
+        self,
+    ):
+        from openviking.session.memory.dataclass import MemoryTypeSchema
+
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", peer_id="github.com-acme-repo"),
+            create_message("assistant", peer_id="github.com-acme-repo"),
+        ]
+        extract_ctx = create_mock_extract_context(messages)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"github.com-acme-repo"},
+        )
+        peer_schema = MemoryTypeSchema(
+            memory_type="entities",
+            filename_template="{{ category }}/{{ name }}.md",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            peer_enabled=True,
+        )
+        self_only_schema = MemoryTypeSchema(
+            memory_type="cases",
+            filename_template="{{ case_name }}.md",
+            directory="viking://user/{{ user_space }}/memories/cases",
+            peer_enabled=False,
+        )
+
+        assert handler.render_schema_directories(peer_schema) == [
+            "viking://user/support_bot/peers/github.com-acme-repo/memories/entities"
+        ]
+        assert handler.render_schema_directories(self_only_schema) == [
+            "viking://user/support_bot/memories/cases"
+        ]
+        assert handler.get_read_scope().allow_self is False
+
+        from openviking.session.memory.dataclass import MemoryFile
+        from openviking.session.memory.extract_loop import ExtractLoop
+        from openviking.session.memory.schema_model_generator import DeleteId, SchemaModelGenerator
+        from openviking.session.memory.session_extract_context_provider import (
+            SessionExtractContextProvider,
+        )
+
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            isolation_handler=handler,
+            ctx=ctx,
+            viking_fs=MagicMock(),
+            vlm_config=MagicMock(),
+        )
+        instruction = provider.instruction()
+        assert "Self memory is not a write target for peer-scoped memory types" in instruction
+        assert "When a memory item describes the current user, omit peer_id." not in instruction
+
+        real_extract_ctx = provider.get_extract_context()
+        global_uri = "viking://user/support_bot/memories/entities/oss/global.md"
+        peer_uri = (
+            "viking://user/support_bot/peers/github.com-acme-repo/memories/entities/oss/peer.md"
+        )
+        global_pid = real_extract_ctx.page_id_map.get_page_id(global_uri)
+        peer_pid = real_extract_ctx.page_id_map.get_page_id(peer_uri)
+        provider.read_file_contents[global_uri] = MemoryFile(
+            uri=global_uri, memory_type="entities", content="global"
+        )
+        provider.read_file_contents[peer_uri] = MemoryFile(
+            uri=peer_uri, memory_type="entities", content="peer"
+        )
+        loop = ExtractLoop(
+            vlm=MagicMock(model="mock"),
+            viking_fs=MagicMock(),
+            ctx=ctx,
+            context_provider=provider,
+            isolation_handler=handler,
+        )
+        loop._extract_context = real_extract_ctx
+        ops_model = SchemaModelGenerator(
+            [peer_schema, self_only_schema]
+        ).create_structured_operations_model(handler.get_read_scope())
+        ops = ops_model(
+            delete_ids=[
+                DeleteId(delete_page_id=global_pid, replacement_page_id=None),
+                DeleteId(delete_page_id=peer_pid, replacement_page_id=None),
+            ]
+        )
+        resolved, _ = await loop.resolve_operations(ops)
+        assert [f.uri for f in resolved.delete_file_contents] == [peer_uri]
+
+    def test_self_only_handler_keeps_self_target_when_peer_messages_present(self):
+        from openviking.session.memory.dataclass import MemoryTypeSchema, ResolvedOperation
+
+        ctx = create_ctx(user_id="support_bot")
+        messages = [create_message("user", peer_id="github.com-acme-repo")]
+        extract_ctx = create_mock_extract_context(messages)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+        )
+        peer_schema = MemoryTypeSchema(
+            memory_type="entities",
+            filename_template="oss/demo.md",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            peer_enabled=True,
+        )
+        operation = ResolvedOperation(
+            old_memory_file_content=None,
+            memory_fields={},
+            memory_type="entities",
+            uris=[],
+        )
+
+        assert handler.get_read_scope().allow_self is True
+        assert handler.render_schema_directories(peer_schema) == [
+            "viking://user/support_bot/memories/entities"
+        ]
+        assert handler.calculate_memory_uris(peer_schema, operation, extract_ctx) == [
+            "viking://user/support_bot/memories/entities/oss/demo.md"
+        ]
+
 
 class TestFillIdentityFields:
     """Tests for fill_identity_fields."""
@@ -1067,6 +1188,49 @@ class TestCalculateMemoryUris:
         assert uris == ["viking://user/support_bot/peers/web-visitor-bob/memories/preferences"]
         assert operation.memory_fields["user_id"] == "support_bot"
         assert operation.memory_fields["peer_id"] == "web-visitor-bob"
+
+    @patch("openviking.session.memory.memory_isolation_handler.generate_uri")
+    def test_calculate_memory_uris_missing_peer_id_routes_to_unique_peer_under_default_policy(
+        self, mock_generate_uri
+    ):
+        mock_generate_uri.side_effect = lambda **kwargs: (
+            f"viking://user/{kwargs.get('user_space')}/memories/entities/oss/demo.md"
+        )
+
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", "project turn", peer_id="github.com-acme-repo"),
+            create_message("assistant", "ack", peer_id="github.com-acme-repo"),
+        ]
+        extract_ctx = create_mock_extract_context(messages)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"github.com-acme-repo"},
+        )
+
+        from openviking.session.memory.dataclass import MemoryTypeSchema, ResolvedOperation
+
+        schema = MemoryTypeSchema(
+            memory_type="entities",
+            filename_template="oss/demo.md",
+            directory="viking://user/{user_space}/memories/entities",
+        )
+        operation = ResolvedOperation(
+            old_memory_file_content=None,
+            memory_fields={},
+            memory_type="entities",
+            uris=[],
+        )
+
+        uris = handler.calculate_memory_uris(schema, operation, extract_ctx)
+
+        assert uris == [
+            "viking://user/support_bot/peers/github.com-acme-repo/memories/entities/oss/demo.md"
+        ]
+        assert operation.memory_fields["user_id"] == "support_bot"
+        assert operation.memory_fields["peer_id"] == "github.com-acme-repo"
 
     @patch("openviking.session.memory.memory_isolation_handler.generate_uri")
     def test_calculate_memory_uris_missing_peer_id_ignores_assistant_peer_when_self_absent(
