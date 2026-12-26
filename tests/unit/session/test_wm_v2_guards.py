@@ -406,6 +406,25 @@ class TestWmRecoverOpsFromRaw:
         assert "new bug" in ops["Open Issues"]["items"]
         assert "another issue" in ops["Open Issues"]["items"]
 
+    def test_recover_bracketed_append_before_truncated_item(self):
+        raw = (
+            r'{"Files & Context": {"op": "APPEND", "items": ['
+            r'"[notes](notes.md) says \"use x[0]\"", "next.md", "unfinished'
+        )
+        ops = wm.wm_recover_ops_from_raw(raw)
+        assert ops["Files & Context"]["items"] == ['[notes](notes.md) says "use x[0]"', "next.md"]
+        merged = wm.merge_wm_sections(_make_wm(files_and_context="- old.md"), ops)
+        assert '- old.md\n- [notes](notes.md) says "use x[0]"\n- next.md' in merged
+
+    def test_recover_append_stops_at_real_array_end(self):
+        raw = (
+            '{"Open Issues": {"op": "APPEND", "items": ["[new] verify date"]}, '
+            '"Errors & Corrections": {"op": "APPEND", "items": ["wrong date"]}'
+        )
+        ops = wm.wm_recover_ops_from_raw(raw)
+        assert ops["Open Issues"]["items"] == ["[new] verify date"]
+        assert ops["Errors & Corrections"]["items"] == ["wrong date"]
+
     def test_recover_mixed_ops(self):
         raw = (
             '"Session Title": {"op": "KEEP"}, '
