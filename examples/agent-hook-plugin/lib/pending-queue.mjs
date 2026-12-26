@@ -216,6 +216,7 @@ export async function enqueue(type, sessionId, payload, options = {}) {
       flag: "wx",
       mode: PENDING_FILE_MODE,
     });
+    pendingMetadata.invalidate(filename, options);
     return { ok: true, path: filename, dedupKey };
   } catch (err) {
     if (err?.code !== "EEXIST") {
@@ -228,6 +229,70 @@ export async function enqueue(type, sessionId, payload, options = {}) {
     return { ok: true, path: duplicate.filename, deduped: true, dedupKey };
   }
   return { ok: false, error: `pending file exists but dedup entry was not readable: ${filename}`, dedupKey };
+}
+
+/**
+ * Cache queue metadata without retaining message payloads. Queue writers
+ * derive canonical filenames from type, session and payload; new files and
+ * retry renames are still discovered from disk on every lookup.
+ */
+function createPendingMetadataLookup() {
+  let previousDir;
+  let known = new Map();
+  const lookup = async function pendingMetadata(options = {}) {
+    const dir = getPendingDir(options);
+    const previous = dir === previousDir ? known : new Map();
+    const current = new Map();
+    let files;
+    try {
+      await recoverStaleProcessing(dir);
+      files = await readdir(dir);
+    } catch {
+      return [];
+    }
+    const entries = [];
+    for (const name of files) {
+      if (!name.endsWith(".json")) continue;
+      let entry = previous.get(name);
+      if (entry !== undefined) {
+        current.set(name, entry);
+      } else {
+        try {
+          const stored = await readEntry(dir, name);
+          entry = {
+            type: stored.type,
+            sessionId: stored.sessionId,
+            createdAt: stored.createdAt,
+            retries: stored.retries,
+            dedupKey: stored.dedupKey,
+          };
+          if (/^[a-f0-9]{64}$/.test(stored.dedupKey)
+              && name === pendingFilename(stored.dedupKey, stored.retries)) {
+            current.set(name, entry);
+          }
+        } catch {
+          continue; // A concurrent claim or a partially written file can be retried.
+        }
+      }
+      entries.push({ filename: name, entry });
+    }
+    previousDir = dir;
+    known = current;
+    return entries;
+  };
+  // A deleted canonical filename may be reused by a later enqueue with newer
+  // metadata, so mutations must invalidate its cached row.
+  lookup.invalidate = (filename, options = {}) => {
+    const dir = getPendingDir(options);
+    if (dir === previousDir) known.delete(filename);
+  };
+  return lookup;
+}
+
+const pendingMetadata = createPendingMetadataLookup();
+
+export function lookupPendingMetadata(options = {}) {
+  return pendingMetadata(options);
 }
 
 /**
@@ -303,6 +368,7 @@ export async function dequeue(filename, options = {}) {
   const dir = getPendingDir(options);
   try {
     await unlink(join(dir, filename));
+    pendingMetadata.invalidate(filename, options);
     return true;
   } catch {
     return false;
@@ -320,6 +386,7 @@ export async function incrementRetry(filename, entry, options = {}) {
   if (entry.retries > maxRetries) {
     try {
       await unlink(join(dir, filename));
+      pendingMetadata.invalidate(filename, options);
     } catch {
       // Best effort.
     }
@@ -339,6 +406,8 @@ export async function incrementRetry(filename, entry, options = {}) {
     });
     await rename(join(dir, tmpFilename), join(dir, newFilename));
     await unlink(join(dir, filename)).catch(() => {});
+    pendingMetadata.invalidate(filename, options);
+    pendingMetadata.invalidate(newFilename, options);
     return true;
   } catch {
     await unlink(join(dir, tmpFilename)).catch(() => {});
@@ -530,7 +599,7 @@ export async function hasPendingWrites(sessionId, options = {}) {
  */
 export async function enqueueCommitAfterWrites(sessionId, payload = {}, options = {}) {
   let lastWrite = 0;
-  for (const { filename, entry } of await listPending(options)) {
+  for (const { filename, entry } of await pendingMetadata(options)) {
     if (entry.sessionId !== sessionId) continue;
     if (entry.type === "addMessage") lastWrite = Math.max(lastWrite, entry.createdAt || 0);
     else if (entry.type === "commitSession") await dequeue(filename, options);
