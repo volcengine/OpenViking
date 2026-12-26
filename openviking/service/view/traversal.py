@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Traverse visible paths in order. Never authorize the next grant speculatively."""
+"""Traverse visible paths in order. A source is read only after its grant was checked."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import asyncio
 from contextlib import aclosing
 from dataclasses import replace
 from fnmatch import fnmatchcase
+from functools import cached_property
+from itertools import islice, takewhile
 
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.service.view.model import ROOT, contains, parent, path_key
@@ -34,29 +36,51 @@ async def window(jobs, run):
 
 
 WINDOW_SIZE = 8
+# Source users read with one query, ahead of the windows that need them.
+PRELOAD_SIZE = 64
 
 
 async def batches(view, jobs, run, remaining, *, stop=None):
-    """Drain each ordered window before opening another authorization range.
+    """Run ordered windows of jobs and yield each result in order.
 
     A limited search starts with one job and doubles: the first may already fill the page.
+    A job whose source is not approved runs alone, so it fails only if its turn comes.
     """
     width = 1 if stop or remaining() is not None else WINDOW_SIZE
-    pending = iter(jobs)
-    job = next(pending, None)
-    while job is not None and not (stop and stop(job)):
+    pending, queue = iter(jobs), []
+
+    def done():
         room = remaining()
-        if room is not None and room <= 0:
-            break
+        return not queue or room is not None and room <= 0 or stop and stop(queue[0])
+
+    while True:
+        room = remaining()
         capacity = width if room is None else min(width, room)
-        grant = job[0]
-        batch = []
-        while job is not None and len(batch) < capacity and not (stop and stop(job)):
-            if job[0] != grant and not (view.approved(grant) and view.approved(job[0])):
+        if len(queue) < capacity:
+            queue += islice(pending, PRELOAD_SIZE if width > 1 else 1)
+        if done():
+            return
+        if width > 1:
+            await view.preload_source_users(job[0] for job in queue)
+        size = 1
+        for job in queue[1:capacity]:
+            known = job[0] == queue[0][0] or view.approved(queue[0][0]) and view.approved(job[0])
+            if not known or stop and stop(job):
                 break
-            batch.append(job)
-            job = next(pending, None)
-        yield await window(batch, run)
+            size += 1
+        tasks = [asyncio.create_task(run(job)) for job in queue[:size]]
+        try:
+            for task in tasks:
+                # The results so far may be enough. Then a later job must not fail the request.
+                if done():
+                    return
+                result = await task
+                queue.pop(0)
+                yield result
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         width = min(width * 2, WINDOW_SIZE)
 
 
@@ -197,23 +221,37 @@ class _MergedListing:
                 ]
         return sorted(paths, key=self._key, reverse=self.descending and not self.by_time)
 
+    @cached_property
+    def _leaves(self):
+        """The mounts without others inside, in the order in which a walk by name reaches them."""
+        leaves = [
+            m
+            for m in self.table.descendants(self.root)
+            if m.target not in self.table.children and self._in_range(m.target)
+        ]
+        leaves.sort(
+            key=lambda m: [self._key(name) for name in m.target.split("/")],
+            reverse=self.descending and not self.by_time,
+        )
+        return leaves, {m.target: place for place, m in enumerate(leaves)}
+
     async def _first(self, path):
         """Open several inner mounts at once, without speculating on an unchecked grant."""
         if path not in self.tasks:
             view = self.ctx.view
             grant = self.table.mounts[path].grant
-            waiting = [
-                m.target
-                for m in self.table.descendants(self.root)
-                if m.target not in self.tasks
-                and m.target not in self.table.children
-                and self._in_range(m.target)
-                and (m.grant == grant or (view.approved(m.grant) and view.approved(grant)))
-            ]
-            start = waiting.index(path)
+            leaves, places = self._leaves
+            ahead = leaves[places[path] :][:PRELOAD_SIZE]
+            waiting = [m for m in ahead if m.target not in self.tasks]
             size = WINDOW_SIZE if self.need is None or self.need > 32 else 1
-            for target in waiting[start : start + size]:
-                self.tasks[target] = asyncio.create_task(self._page(target, 0))
+            if size > 1 or self.tasks:
+                await view.preload_source_users(m.grant for m in waiting)
+            known = takewhile(
+                lambda m: m.grant == grant or view.approved(grant) and view.approved(m.grant),
+                waiting,
+            )
+            for mount in islice(known, size):
+                self.tasks[mount.target] = asyncio.create_task(self._page(mount.target, 0))
         return await self.tasks[path]
 
     async def _page(self, path, offset):
@@ -588,10 +626,10 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
             (job[0].grant if job[0] else None, job)
             for job in sorted(parts, key=lambda job: _rel_path_sort_key(job[1], start))
         )
-        async for group in batches(
-            ctx.view, ordered, lambda item: search(item[1]), lambda: None, stop=full
-        ):
-            for result in group:
+        async with aclosing(
+            batches(ctx.view, ordered, lambda item: search(item[1]), lambda: None, stop=full)
+        ) as results:
+            async for result in results:
                 for entry in result[key]:
                     matches.setdefault(path_key(entry_uri(entry)), entry)
         return {key: sorted(matches.values(), key=order)}
@@ -599,12 +637,13 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
     async def each():
         """Like the native service, search every start directory and keep their order."""
         for scope in scopes:
-            yield [await pattern_search(service, native, ctx, uri=scope, **opts)]
+            yield await pattern_search(service, native, ctx, uri=scope, **opts)
 
-    async for group in each() if many else batches(ctx.view, clusters(), run, remaining):
-        if one and len(group) == 1:
-            return group[0]
-        for result in group:
+    stream = each() if many else batches(ctx.view, clusters(), run, remaining)
+    async with aclosing(stream) as results:
+        async for result in results:
+            if one:
+                return result
             if grep:
                 stats["files_scanned"] = stats.get("files_scanned", 0) + result.get(
                     "files_scanned", 0

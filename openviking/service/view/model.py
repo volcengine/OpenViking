@@ -355,7 +355,6 @@ class RequestView:
         self.table = table
         self.manager = manager
         self._source_users: dict[tuple[str, str], tuple | None] = {}
-        self._approved: set[Grant] = set()
         # Subscriptions that recall leaves out after their source rejected this request.
         self.skipped: set[Grant | None] = set()
         # Recall clears the summaries of unnamed directories itself, after reranking.
@@ -389,8 +388,15 @@ class RequestView:
             return self._vectors[key]
 
     def approved(self, grant: Grant | None) -> bool:
-        """Only a successful grant check may open a traversal window."""
-        return grant is None or grant in self._approved
+        """Whether this request read the source user, who still holds what the view was given."""
+        if grant is None:
+            return True
+        snapshot = self._source_users.get(grant.source_user)
+        return bool(
+            snapshot
+            and snapshot[2] == grant.user_pk
+            and (not grant.admin or snapshot[0] == Role.ADMIN)
+        )
 
     @property
     def complete(self) -> bool:
@@ -460,14 +466,9 @@ class RequestView:
         if key not in self._source_users:
             # Concurrent first reads of one grant may repeat the query. They read the same rows.
             self._source_users[key] = (await self.manager.view_sources([key]))[key]
-        snapshot = self._source_users[key]
-        if (
-            not snapshot
-            or snapshot[2] != grant.user_pk
-            or (grant.admin and snapshot[0] != Role.ADMIN)
-        ):
+        if not self.approved(grant):
             raise PermissionDeniedError("View source authorization expired. Recreate the view.")
-        self._approved.add(grant)
+        snapshot = self._source_users[key]
         return RequestContext(
             user=UserIdentifier(*key),
             role=Role.parse(snapshot[0]),

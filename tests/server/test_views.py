@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """View behavior at the HTTP and MCP boundaries."""
 
+import asyncio
 import json
 import random
 import secrets
@@ -27,6 +28,7 @@ from openviking.service.task.handlers.directory_expire.processor import Director
 from openviking.service.task.handlers.directory_expire.targets import directory_task_roots
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.view.model import MountTable, RequestView
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 
 pytestmark = pytest.mark.asyncio
@@ -261,6 +263,70 @@ async def test_limited_search_stops_once_the_page_is_full(mixed, service, monkey
             body = {"uri": SHARED, "pattern": pattern, "node_limit": limit}
             assert (await api("POST", "/search/" + op, json=body))["count"] == (limit or 16)
             assert search.await_count == directories
+
+
+async def test_sources_are_checked_together_and_fail_in_turn(users, service, monkeypatch):
+    api, create = users
+    names = [f"u{i}" for i in range(10)]
+    for name in names:
+        api.keys[name] = await api.manager.register_user("team", name)
+        text = "ViewToken\nViewToken" if name == "u1" else "ViewToken"
+        await write(api, f"viking://user/{name}/resources/pub{FILE}", text, name)
+    mounts = [{"From": f"viking://user/{n}/resources/pub", "To": f"{SHARED}/{n}"} for n in names]
+    await create(mounts, names)
+    checks = AsyncMock(side_effect=api.manager.view_sources)
+    monkeypatch.setattr(api.manager, "view_sources", checks)
+    broken, started, running, peak = [], [], [], []
+
+    def watch(name):
+        native = getattr(service.viking_fs, name)
+
+        async def call(uri, *args, **kwargs):
+            started.append(uri)
+            running.append(uri)
+            peak.append(len(running))
+            await asyncio.sleep(0.01)
+            running.remove(uri)
+            if any(f"/{name}/" in uri for name in broken):
+                raise PermissionDeniedError("broken source")
+            return await native(uri, *args, **kwargs)
+
+        monkeypatch.setattr(service.viking_fs, name, call)
+
+    async def grep(limit=None, **kwargs):
+        body = {"uri": SHARED, "pattern": "ViewToken", "node_limit": limit}
+        return await api("POST", "/search/grep", json=body, **kwargs)
+
+    async def tree(**kwargs):
+        params = {"uri": SHARED, "recursive": True, "sort_by": "name", "sort_order": "desc"}
+        return await api("GET", "/fs/ls", params=params, **kwargs)
+
+    watch("grep")
+    watch("tree")
+    for read in (grep, tree):
+        peak.clear()
+        checks.reset_mock()
+        await read()
+        assert max(peak) == 8 and checks.await_count == 1
+    # u1 and u2 start together. Once u1 fills the page, nothing that happens to u2 matters.
+    broken.append("u2")
+    assert (await grep(limit=3))["count"] == 3
+    assert "broken" in (await grep(limit=4, status=403))["message"]
+    # An expired source fails when its turn comes, before any later source is read.
+    broken.clear()
+    await remove_user(api, "u2")
+    assert (await grep(limit=3))["count"] == 3
+    for read, before in ((grep, 2), (tree, 7)):
+        started.clear()
+        assert "expired" in (await read(status=403))["message"]
+        assert len(started) == before
+    # Sources that a full page never reaches are not even checked.
+    await write(api, "viking://resources/a.md", "first")
+    await create([at("viking://resources"), *mounts[3:]], names[3:])
+    checks.reset_mock()
+    body = {"uri": "viking://resources", "pattern": "**/*.md", "node_limit": 1}
+    assert (await api("POST", "/search/glob", json=body))["count"] == 1
+    assert checks.await_count == 0
 
 
 async def test_accounts_searched_together_match_one_by_one(users, service, monkeypatch):
