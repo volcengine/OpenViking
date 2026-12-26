@@ -74,6 +74,7 @@ class UpdateRunRequest(WireModel):
     changes: dict
     expected: Mapping[str, Any] | None = None
     replace: bool = False
+    sync_status: bool = True
 
 
 class DeleteRunRequest(WireModel):
@@ -260,6 +261,7 @@ class HTTPCompileStore:
         changes: dict,
         expected: Mapping[str, Any] | None = None,
         replace: bool = False,
+        sync_status: bool = True,
     ) -> bool:
         return await self._http.request(
             COMPILE_ROUTES["update_run"],
@@ -271,6 +273,7 @@ class HTTPCompileStore:
                 changes=changes,
                 expected=expected,
                 replace=replace,
+                sync_status=sync_status,
             ),
         )
 

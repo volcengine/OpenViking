@@ -400,6 +400,7 @@ _COMPILE_RUNTIME_ARGS = {
                 "archive_failure",
                 "cancel",
                 "cancel_immediate",
+                "cancel_timeout",
                 "poll_failure",
                 "connect_timeout",
                 "read_timeout",
@@ -418,44 +419,27 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     """Runtime calls retain args, identity, and request ID through polling, cancellation, and recovery."""
     forwarded = []
 
-    class FakeResponse:
-        def __init__(self, body, status_code=202):
-            self._body = body
-            self.status_code = status_code
-            self.is_success = status_code < 400
+    async def session_request(_client, method, url, headers, json):
+        forwarded.append({"method": method, "url": url, "body": json, "headers": headers})
+        if url.endswith("/runtime/v1/tasks"):
+            return httpx.Response(202, json={"session_id": "ma-session-1"})
+        status = "cancelled" if url.endswith("/runtime/v1/tasks/cancel") else "running"
+        return httpx.Response(
+            200,
+            json={
+                "status": status,
+                "stage": f"compile: {status}",
+                "error": None,
+                "meta": {"token_usage": {"total_tokens": 12}},
+            },
+        )
 
-        def json(self):
-            return self._body
-
-    class FakeClient:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return None
-
-        async def request(self, method, url, headers, json):
-            forwarded.append({"method": method, "url": url, "body": json, "headers": headers})
-            if url.endswith("/runtime/v1/tasks"):
-                return FakeResponse({"session_id": "ma-session-1"})
-            status = "cancelled" if url.endswith("/runtime/v1/tasks/cancel") else "running"
-            return FakeResponse(
-                {
-                    "status": status,
-                    "stage": f"compile: {status}",
-                    "error": None,
-                    "meta": {"token_usage": {"total_tokens": 12}},
-                }
-            )
-
-    monkeypatch.setattr(compile_service_module.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(httpx.AsyncClient, "request", session_request)
     tasks = ExternalTaskService()
     service = CompileService(
         CompileApiConfig(
             base_url="https://compile.example.com",
+            http_timeout_seconds=2,
         ),
         tasks,
         SimpleNamespace(ensure_compile_target=AsyncMock()),
@@ -606,6 +590,8 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
         "read_timeout": httpx.ReadTimeout,
     }.get(finish)
 
+    completed = {"status": "completed", "stage": "done", "result": {"ok": True}}
+
     async def runtime_request(_client, method, url, headers, json):
         nonlocal polls
         assert headers["X-Tt-Logid"] == connection["request_id"]
@@ -615,41 +601,41 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
             if task_id == rejected_id:
                 rejected_submissions.append(task_id)
                 if submit_timeout is not None:
-                    assert len(rejected_submissions) <= 3
                     raise submit_timeout("")
-                return FakeResponse(
-                    {"error": {"code": rejection_code, "message": "submission rejected"}},
-                    status_code=409 if "conflict" in finish else 422,
+                return httpx.Response(
+                    409 if "conflict" in finish else 422,
+                    json={"error": {"code": rejection_code, "message": "submission rejected"}},
                 )
             submitted.append(task_id)
-            return FakeResponse({"session_id": task_id})
+            return httpx.Response(202, json={"session_id": task_id})
         task_id = json["session_id"]
         assert not (submit_timeout is not None and task_id == rejected_id)
         assert json == {"session_id": task_id, **({"args": args} if args else {})}
         if url.endswith("/runtime/v1/tasks/archive"):
             archived.append(task_id)
-            return FakeResponse({}, status_code=503 if finish == "archive_failure" else 200)
+            return httpx.Response(503 if finish == "archive_failure" else 200, json={})
         if task_id != first.task_id:
-            return FakeResponse({"status": "completed", "stage": "done", "result": {"ok": True}})
+            return httpx.Response(200, json=completed)
         if url.endswith("/cancel"):
             cancel_entered.set()
+            if finish == "cancel_timeout":
+                await asyncio.Event().wait()
             await release.wait()
             if finish == "cancel_immediate":
-                return FakeResponse({"status": "cancelled", "stage": "cancelled"})
-            return FakeResponse({"status": "cancelling", "stage": "cancelling"})
-        if cancel_entered.is_set():
-            return FakeResponse({"status": "cancelled", "stage": "cancelled"})
+                return httpx.Response(200, json={"status": "cancelled", "stage": "cancelled"})
+            return httpx.Response(200, json={"status": "cancelling", "stage": "cancelling"})
+        assert not cancel_entered.is_set(), "Runtime polling must stop after cancellation"
         polls += 1
         if polls == 1:
             # Runtime queueing is already submitted work, unlike OV queueing.
-            return FakeResponse({"status": "pending", "stage": "queued"})
+            return httpx.Response(200, json={"status": "pending", "stage": "queued"})
         entered.set()
         await release.wait()
         if finish == "poll_failure":
-            return FakeResponse({"detail": "status unavailable"}, status_code=503)
-        return FakeResponse({"status": "completed", "stage": "done", "result": {"ok": True}})
+            return httpx.Response(503, json={"detail": "status unavailable"})
+        return httpx.Response(200, json=completed)
 
-    monkeypatch.setattr(FakeClient, "request", runtime_request)
+    monkeypatch.setattr(httpx.AsyncClient, "request", runtime_request)
 
     async def create(user="alice", target="viking://resources/wiki", account="acct"):
         return await tasks.create(
@@ -701,7 +687,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     assert (await state(other_account)).status == TaskStatus.COMPLETED
     assert await queue.dequeue_raw() is None
 
-    if finish in {"cancel", "cancel_immediate"}:
+    if finish in {"cancel", "cancel_immediate", "cancel_timeout"}:
         await tracker.cancel(first.task_id, account_id="acct", user_id="alice")
         await asyncio.wait_for(cancel_entered.wait(), timeout=5)
         assert (await state(first)).status == TaskStatus.CANCELLING
@@ -733,6 +719,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     expected = {
         "cancel": TaskStatus.CANCELLED,
         "cancel_immediate": TaskStatus.CANCELLED,
+        "cancel_timeout": TaskStatus.CANCELLED,
         "restart_cancel": TaskStatus.CANCELLED,
         "poll_failure": TaskStatus.FAILED,
     }.get(finish, TaskStatus.COMPLETED)
@@ -743,7 +730,8 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
         # Recovery may replay a cancellation whose final ACK was lost.
         await tasks.cancel_recovered(first.task_id, "acct", "alice")
     if expected == TaskStatus.FAILED:
-        assert "UNAVAILABLE" in (await state(first)).error
+        assert "CompileDependencyFailed" in (await state(first)).error
+        assert polls == 2
         assert cancel_entered.is_set()
     await queue.dequeue()
     assert (await state(waiting)).status == TaskStatus.COMPLETED
@@ -771,7 +759,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     assert failed.error.startswith(("UNAVAILABLE" if submit_timeout else rejection_code) + ":")
     assert "cleanup_error" not in failed.meta
     expected_submissions = 0 if finish == "recovered_conflict" else 1
-    assert len(rejected_submissions) == (3 if submit_timeout else expected_submissions)
+    assert len(rejected_submissions) == expected_submissions
     assert not await queue.snapshot()
     after_rejection = await create()
     await queue.dequeue()

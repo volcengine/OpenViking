@@ -757,9 +757,16 @@ class FileTaskWorkStore(TaskWorkStore):
     async def get_task_statuses(
         self,
         items: Sequence[tuple[str, str, str]],
+        *,
+        bypass_cache: bool = False,
     ) -> dict[tuple[str, str, str], TaskStatus]:
         statuses: dict[tuple[str, str, str], TaskStatus] = {}
         for task_id, account_id, user_id in dict.fromkeys(items):
+            if bypass_cache:
+                task = await self.get_durable_task(task_id, account_id=account_id, user_id=user_id)
+                if task is not None:
+                    statuses[(task_id, account_id, user_id)] = task.status
+                continue
             task = await self._load_task(task_id, account_id, user_id)
             if task is None:
                 continue
