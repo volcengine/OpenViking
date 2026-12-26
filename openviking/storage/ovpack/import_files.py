@@ -3,18 +3,32 @@
 """File metadata participation in OVPack imports."""
 
 from abc import ABC, abstractmethod
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import AsyncContextManager, AsyncIterator
+
+from openviking.storage.ovpack.backup_files import validate_metadata_path
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 class FileImportHandler(ABC):
-    @abstractmethod
-    async def prepare(self, uri: str, content: bytes) -> bool:
-        """Prepare matching files or raise if they are invalid."""
+    """Own one metadata file and its state associated with imported files."""
+
+    metadata_path: str
 
     @abstractmethod
-    async def has_metadata(self, uri: str) -> bool:
-        """Identify existing metadata, including orphaned records."""
+    def prepare(
+        self,
+        data: bytes | None,
+        *,
+        source_root: str,
+        target_root: str,
+        file_paths: set[str],
+    ) -> None:
+        """Validate metadata and map source paths before any mutation.
+
+        data is None when this type is absent from the archive. file_paths
+        contains every archived file path relative to source_root, across parts.
+        """
 
     @abstractmethod
     def writing(self, uri: str) -> AsyncContextManager[None]:
@@ -26,34 +40,47 @@ class FileImportHandler(ABC):
 
 
 class ImportFiles:
-    """Route files to the first matching metadata handler."""
+    """Coordinate registered metadata types throughout an import."""
 
     def __init__(self, handlers: list[FileImportHandler]) -> None:
-        self.handlers = handlers
-        self.routes: dict[str, tuple[FileImportHandler | None, FileImportHandler | None]] = {}
+        self.handlers: dict[str, FileImportHandler] = {}
+        for handler in handlers:
+            path = handler.metadata_path
+            validate_metadata_path(path)
+            if path in self.handlers:
+                raise ValueError(f"Duplicate OVPack import handler: {path}")
+            self.handlers[path] = handler
 
-    async def validate(self, uri: str, content: bytes) -> None:
-        selected = None
-        for handler in self.handlers:
-            if await handler.prepare(uri, content):
-                selected = handler
-                break
-        previous = None
-        for handler in self.handlers:
-            if handler is not selected and await handler.has_metadata(uri):
-                previous = handler
-                break
-        self.routes[uri] = previous, selected
+    def prepare(
+        self,
+        files: dict[str, bytes],
+        *,
+        source_root: str,
+        target_root: str,
+        file_paths: set[str],
+    ) -> None:
+        unsupported = files.keys() - self.handlers.keys()
+        if unsupported:
+            raise InvalidArgumentError(
+                f"Unsupported OVPack import metadata: {', '.join(sorted(unsupported))}"
+            )
+        for path, handler in self.handlers.items():
+            handler.prepare(
+                files.get(path),
+                source_root=source_root,
+                target_root=target_root,
+                file_paths=file_paths,
+            )
 
     @asynccontextmanager
     async def writing(self, uri: str) -> AsyncIterator[None]:
-        previous, selected = self.routes[uri]
-        async with (
-            previous.writing(uri) if previous else nullcontext(),
-            selected.writing(uri) if selected else nullcontext(),
-        ):
+        # Every handler participates, including absent types that may need to
+        # remove old metadata. Later failures unwind earlier handlers as well.
+        async with AsyncExitStack() as stack:
+            for handler in self.handlers.values():
+                await stack.enter_async_context(handler.writing(uri))
             yield
 
     async def finish(self, root_uri: str) -> None:
-        for handler in self.handlers:
+        for handler in self.handlers.values():
             await handler.finish(root_uri)

@@ -48,11 +48,11 @@ OPENVIKING_CLI_CONFIG_FILE=./ov-b.conf ov find "关键结论" --uri viking://res
 
 ## 迁移实时上下文节点
 
-`ov export` 原样保存实时上下文节点的文件头和正文，不执行 MCP 工具，也不导出挂载数据库。
+`ov export` 原样保存节点文件，并将挂载记录写入 `_ovpack/live_context_nodes.jsonl`，与账号 backup/restore 共用格式及完整性校验。只导出目录内实际归档文件对应的记录，不包含孤立记录。分片包的元数据放在第一片，计入分片大小预算。
 工具 URI 不会自动改写，MCP 注册和凭据也不会随包迁移；执行节点前需在目标环境注册相应 MCP。
 
-单文件和分片 `ov import` 都会校验实时节点的文件结构，并按实际目标路径重建挂载记录，节点正文保持原样。
-缺少 MCP、工具或参数不匹配时，记录包含节点和工具的警告，继续导入；可通过 `ov mcps mounts` 查看节点可用性，参数不匹配显示为 `INVALID`，缺少 MCP 或工具显示为 `REMOVED`。执行节点时仍严格校验工具与参数。包损坏、路径非法、节点结构不合法或文件写入失败仍会终止导入。
+单文件和分片 `ov import` 都会在写入前校验 JSONL 记录及其与归档文件的对应关系，再将节点 URI 映射到实际目标路径。`user_id`、`created_at`、`input_revision`、参数及节点配置保持原样。导入导出不连接远端 MCP，也不刷新工具版本；私有工具引用必须属于当前导入用户，也允许引用共享 agent 工具。
+导入后可通过 `ov mcps mounts` 查看可用性，执行时校验工具与参数。没有 JSONL 元数据的旧包按普通文件导入，不再从文件头重建挂载记录；迁移挂载关系需从源端重新导出。
 
 `--on-conflict skip` 跳过已有目标，不补建挂载记录。覆盖导入会清理被普通文件替换或已删除节点的记录。
 单个文件写入失败时恢复其原挂载记录；已完成的文件和记录保留，修复原因后可重新覆盖导入。
@@ -82,7 +82,7 @@ ov backup ./backups/acme --max-part-size 256MB --max-download-mbps 20
 ov restore ./backups/acme --on-conflict overwrite
 ```
 
-普通 `backup` 默认保存 MCP 注册表原文件，以及当前账号全部实时上下文挂载记录（包括孤立记录）。注册表位于 `_ovpack/mcps.json`、`_ovpack/mcps/{user_id}.json`，挂载记录位于 `_ovpack/live_context_nodes.jsonl`，manifest 的 `backup_files` 清单保存文件路径、大小和 SHA-256。分片时这些内部文件只放在第一片，计入分片大小预算；超出第一片预算则报错。`--full` 的格式与行为不变。
+普通 `backup` 默认保存 MCP 注册信息，以及当前账号全部实时上下文挂载记录（包括孤立记录）。全部注册表合并为 `_ovpack/mcps.json`：`agent` 保存共享注册表，`user/{user_id}` 保存各用户私有注册表，每项保留完整的 `version`、`servers` 等字段。没有注册表时写入 `{}`。挂载记录位于 `_ovpack/live_context_nodes.jsonl`，manifest 的 `backup_files` 清单保存文件路径、大小和 SHA-256。分片时这些内部文件只放在第一片，计入分片大小预算；超出第一片预算则报错。`--full` 的格式与行为不变。旧的注册表分文件格式不再读取，请重新生成普通备份。
 
 `restore` 保留 `user_id`、`created_at`、`input_revision`、参数及 Privacy 引用，不连接远端 MCP，不按目标工具重建挂载记录。tool 文件和已持久化的 Privacy 凭据随业务文件恢复；外部凭据服务与远端 MCP 服务本身不在备份范围内。源端已有的工具缺失、节点缺失或 `REVIEW` 状态不会被自动修复。
 

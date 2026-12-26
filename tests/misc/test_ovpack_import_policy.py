@@ -1703,7 +1703,7 @@ async def test_account_backup_and_restore_restricted_acl(
         )
         if multipart:
             await pack.backup_ovpack_bundle(
-                ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=include_acl
+                ctx=admin, output_dir=str(acl_archive), max_part_size=2, include_acl=include_acl
             )
             parts = list(acl_archive.glob("*.ovpack"))
         else:

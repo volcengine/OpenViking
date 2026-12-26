@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterator
 
-from openviking.storage.ovpack.backup_files import validate_backup_path
+from openviking.storage.ovpack.backup_files import validate_metadata_path
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_INDEX_RECORDS_PATH,
@@ -408,7 +408,7 @@ def _validate_internal_members(
         for entry in backup_files:
             if not isinstance(entry, dict) or "path" not in entry:
                 raise InvalidArgumentError("Invalid OVPack backup file entry")
-            validate_backup_path(entry["path"])
+            validate_metadata_path(entry["path"])
             expected_files.add(
                 internal_zip_path(base_name, f"{OVPACK_INTERNAL_DIR}/{entry['path']}")
             )

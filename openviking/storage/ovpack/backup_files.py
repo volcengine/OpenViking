@@ -1,24 +1,40 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Integrity checks for internal backup files."""
+"""Integrity checks for archive metadata and account backup path policy."""
 
 import zipfile
 from typing import Any
 
-from openviking.core.identifiers import validate_user_id
-from openviking.storage.ovpack.format import OVPACK_INTERNAL_DIR, internal_zip_path, sha256_hex
+from openviking.storage.ovpack.format import (
+    OVPACK_DENSE_FILENAME,
+    OVPACK_INDEX_RECORDS_FILENAME,
+    OVPACK_INTERNAL_DIR,
+    OVPACK_MANIFEST_FILENAME,
+    internal_zip_path,
+    sha256_hex,
+    validate_ovpack_rel_path,
+)
 from openviking_cli.exceptions import InvalidArgumentError
 
 LIVE_CONTEXT_PATH = "live_context_nodes.jsonl"
+MCP_REGISTRY_PATH = "mcps.json"
+
+
+def validate_metadata_path(path: str) -> None:
+    """Keep extension metadata separate from the archive's built-in files."""
+    if not isinstance(path, str) or "\x00" in path:
+        raise InvalidArgumentError(f"Invalid OVPack metadata path: {path}")
+    validate_ovpack_rel_path(path, allow_root=False)
+    if path.split("/", 1)[0] in {
+        OVPACK_MANIFEST_FILENAME,
+        OVPACK_INDEX_RECORDS_FILENAME,
+        OVPACK_DENSE_FILENAME,
+    }:
+        raise InvalidArgumentError(f"Reserved OVPack metadata path: {path}")
 
 
 def validate_backup_path(path: str) -> None:
-    if not isinstance(path, str) or not (
-        path in {"mcps.json", LIVE_CONTEXT_PATH}
-        or (
-            path.startswith("mcps/") and path.endswith(".json") and not validate_user_id(path[5:-5])
-        )
-    ):
+    if not isinstance(path, str) or path not in {MCP_REGISTRY_PATH, LIVE_CONTEXT_PATH}:
         raise InvalidArgumentError(f"Invalid OVPack backup file path: {path}")
 
 
@@ -35,7 +51,7 @@ def read_backup_files(
         if not isinstance(entry, dict) or set(entry) != {"path", "size", "sha256"}:
             raise InvalidArgumentError("Invalid OVPack backup file entry")
         path = entry["path"]
-        validate_backup_path(path)
+        validate_metadata_path(path)
         if path in files:
             raise InvalidArgumentError(f"Duplicate OVPack backup file: {path}")
         zip_path = internal_zip_path(base_name, f"{OVPACK_INTERNAL_DIR}/{path}")
@@ -49,6 +65,4 @@ def read_backup_files(
         ):
             raise InvalidArgumentError(f"OVPack backup file integrity mismatch: {path}")
         files[path] = data
-    if LIVE_CONTEXT_PATH not in files:
-        raise InvalidArgumentError(f"Missing OVPack backup file: {LIVE_CONTEXT_PATH}")
     return files

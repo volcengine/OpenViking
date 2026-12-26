@@ -48,11 +48,11 @@ Import structured trees into their matching parent (e.g. `viking://user/alice/me
 
 ## Migrate Live Context Nodes
 
-`ov export` preserves live context frontmatter and body unchanged, without invoking MCP tools or exporting the mount database.
+`ov export` preserves node files unchanged and saves their mount records in `_ovpack/live_context_nodes.jsonl`, using the same format and integrity checks as account backup/restore. Only records for files in the exported subtree are included; orphaned records are omitted. Bundles store this metadata in the first part and count it against the part size limit.
 Tool URIs are not rewritten, and MCP registrations and credentials are not migrated. Register the referenced MCPs in the target environment before executing nodes.
 
-Single-file and multi-part `ov import` validate live node file structure and rebuild mount records at the actual destination paths, preserving node content.
-Missing MCPs, missing tools, or invalid arguments produce warnings identifying the node and tool, while import continues. Inspect availability with `ov mcps mounts`: incompatible arguments show as `INVALID`, and missing MCPs or tools show as `REMOVED`. Execution still validates tools and arguments strictly. Corrupt archives, unsafe paths, malformed node structure, and file write failures still stop import.
+Single-file and multi-part `ov import` validate the JSONL records and their correspondence to archived files before writing, then map node URIs to the destination paths. They preserve `user_id`, `created_at`, `input_revision`, arguments, and node settings. Export/import do not contact MCP servers or refresh tool revisions. Private tool references must belong to the importing user; shared agent tools are also allowed.
+Inspect availability with `ov mcps mounts`; execution validates tools and arguments. Archives without JSONL metadata import as ordinary files: mount records are not reconstructed from frontmatter. Re-export from the source to migrate bindings.
 
 `--on-conflict skip` leaves existing targets and their mount records unchanged. Overwrite removes records for nodes replaced by ordinary files or deleted from the target.
 Failed file writes restore their previous mount records; completed files and records remain. Resolve the failure and retry with overwrite.
@@ -82,7 +82,7 @@ ov backup ./backups/acme --max-part-size 256MB --max-download-mbps 20
 ov restore ./backups/acme --on-conflict overwrite
 ```
 
-Ordinary `backup` includes verbatim MCP registry files and all mount records in the current account, including orphaned records. Registries are stored at `_ovpack/mcps.json` and `_ovpack/mcps/{user_id}.json`; mounts are stored at `_ovpack/live_context_nodes.jsonl`. The manifest's `backup_files` list records paths, sizes, and SHA-256 hashes. Bundles store these files only in the first part and count their bytes against its size budget; exceeding that budget fails. The `--full` format and behavior are unchanged.
+Ordinary `backup` includes MCP registrations and all mount records in the current account, including orphaned records. All registries are combined in `_ovpack/mcps.json`: `agent` holds the shared registry and `user/{user_id}` holds each private registry, preserving the complete document including `version` and `servers`. Accounts without registry files produce `{}`. Mounts are stored at `_ovpack/live_context_nodes.jsonl`. The manifest's `backup_files` list records paths, sizes, and SHA-256 hashes. Bundles store these files only in the first part and count their bytes against its size budget; exceeding that budget fails. The `--full` format and behavior are unchanged. The previous separate-registry-file format is no longer accepted; regenerate those ordinary backups.
 
 `restore` preserves `user_id`, `created_at`, `input_revision`, arguments, and Privacy references without contacting MCP servers or rebuilding records against target tools. Tool files and persisted Privacy credentials travel with business files. External credential services and remote MCP servers are not backed up. Existing missing tools, missing nodes, or `REVIEW` states are not automatically repaired.
 

@@ -234,6 +234,7 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             include_vectors=include_vectors,
             max_single_file_bytes=self.max_single_file_bytes,
+            mount_store=self._mount_store,
         )
 
     async def export_ovpack_bundle(
@@ -258,6 +259,7 @@ class PackService:
             include_vectors=include_vectors,
             on_part_ready=on_part_ready,
             output_dir=output_dir,
+            mount_store=self._mount_store,
         )
 
     async def backup_ovpack(
@@ -373,7 +375,7 @@ class PackService:
         )
 
     def _import_files(self, viking_fs: VikingFS, ctx: RequestContext) -> ImportFiles:
-        return ImportFiles([LiveContextImport(self._mcp_service, viking_fs, ctx)])
+        return ImportFiles([LiveContextImport(self._mount_store, viking_fs, ctx)])
 
     async def _backup_metadata(self, ctx: RequestContext) -> BackupMetadata:
         user_ids = [ctx.user.user_id]
