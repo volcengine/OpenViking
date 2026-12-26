@@ -37,9 +37,11 @@ function rowSeqs(row, detail) {
 export function readConversation(agent, { before = null, limit = 30 } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
+    const hasListen = reader.all('PRAGMA table_info(connector_events)').some(({ name }) => name === 'listen');
     const messages = reader.all(`
       SELECT a.id, a.inbound_seq, a.occurred_at_ms, a.source_type, a.source_name, a.summary,
-             a.source_ref, e.chat_id, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json
+             a.source_ref, e.chat_id, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json,
+             ${hasListen ? 'e.listen' : 'NULL'} AS listen
       FROM activities a LEFT JOIN connector_events e ON e.seq = a.inbound_seq
       WHERE a.kind = 'message.received' ${before ? 'AND a.id < ?' : ''}
       ORDER BY a.id DESC LIMIT ?`, ...(before ? [before, limit + 1] : [limit + 1]));
@@ -153,7 +155,8 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
                 : decided?.outcome === 'delivered' ? (decided.covered_by ? 'covered' : 'recorded')
                   : isQueued ? 'queued'
                     : completed ? 'unrecorded'
-                      : 'processing';
+                      : message.listen === 'held' && !started ? 'held'
+                        : 'processing';
       const epoch = epochs.get(message.inbound_seq) ?? lastEpoch;
       lastEpoch = epoch;
       const coveredBy = decided?.covered_by_seq ?? null;

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, AsyncIterator
 
 from openviking.core.namespace import canonical_user_root
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.scopes import (
-    ScopeStats,
+from openviking.service.task.handlers.directory_expire.targets import (
+    TargetStats,
     async_iter_expired_calendar_days,
     record_cleanup_failure,
 )
@@ -52,7 +52,7 @@ class CalendarCleanup:
         self,
         ctx: "RequestContext",
         cutoff_ms: int,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
         try:
             cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
@@ -74,7 +74,7 @@ class CalendarCleanup:
         root_uri: str,
         ctx: "RequestContext",
         cutoff_date: date,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
         async for day_uri, _ in async_iter_expired_calendar_days(
             root_uri,

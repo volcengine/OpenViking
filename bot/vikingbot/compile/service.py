@@ -938,7 +938,7 @@ class BotCompileService:
                 pipeline.warnings.append(warning)
             for shard in packer.flush():
                 yield shard
-            await pipeline.plan_pages(
+            await pipeline.plan_sources(
                 readable,
                 deleted=[notice["uri"] for notice in deleted],
                 heads=heads,

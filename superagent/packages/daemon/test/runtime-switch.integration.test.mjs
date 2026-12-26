@@ -45,7 +45,8 @@ describe('/runtime in the middle of a turn', { skip: process.platform === 'win32
       // The handed-on turn: notice, then the request, once (the history in
       // front of it ends before it).
       assert.match(second.text, /\[daemon notice\] \/runtime switched from codex to you while codex was working\./);
-      assert.equal(count(second.text, /message_id=om-hold/g), 1);
+      assert.equal(count(second.text, /^\[chat=[^\]\n]* message_id=om-hold event=/gm), 1);
+      assert.match(second.text, /\[daemon preferences message_id=om-hold: no sender preferences for this line\]/);
       assert.ok(second.text.indexOf('[daemon notice]') < second.text.indexOf('message_id=om-hold'));
       assert.doesNotMatch(second.text, /om-switch/, 'the command itself is not model input');
     } finally {

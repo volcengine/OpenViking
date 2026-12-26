@@ -18,7 +18,7 @@ async function fixture(t, options = {}) {
   const writes = [];
   const seen = [];
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
-    'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
+    'usage', 'interactionDeclined', 'settingsChanged', 'contextCompacted', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
     timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
   const feed = frame => driver.receive(`${JSON.stringify(frame)}\n`);
@@ -74,6 +74,14 @@ test('legacy main session requests the worker composition', async t => {
   const f = await fixture(t, { config: { scheduler: 'legacy' } });
   const descriptor = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
   assert.equal(dshHost(f.config).offers.get(descriptor.ticket).spec.role, 'worker');
+});
+
+test('DSH closes failed compactions too, but only success resets history, turn or not', async t => {
+  const f = await fixture(t);
+  f.event('compaction/end', { compactionId: 'other' }, 'other-session');
+  f.event('compaction/end', { compactionId: 'failed', error: ['aborted'] });
+  f.event('compaction/end', { compactionId: 'done' });
+  assert.equal(f.seen.filter(([name]) => name === 'contextCompacted').length, 1);
 });
 
 test('consumption before ACK is recognized; turn/end alone does not finish', async t => {

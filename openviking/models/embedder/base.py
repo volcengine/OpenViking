@@ -355,6 +355,8 @@ class EmbedderBase(ABC):
         prompt_tokens: int | None,
         completion_tokens: int | None,
         duration_seconds: float = 0.0,
+        *,
+        response: Any = None,
     ) -> None:
         """Update token usage
 
@@ -374,12 +376,14 @@ class EmbedderBase(ABC):
         try:
             from openviking.metrics.datasources import EmbeddingEventDataSource
             from openviking.observability.context import get_root_observability_context
+            from openviking.observability.provider_usage import provider_facts
             from openviking.telemetry import get_ingestion_source_type
 
             root_context = get_root_observability_context()
 
             EmbeddingEventDataSource.record_call(
                 provider=str(provider),
+                provider_usage=provider_facts(self, response),
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),
                 prompt_tokens=prompt_tokens,

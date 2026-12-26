@@ -119,8 +119,47 @@ function parseSkillBlock(block) {
     .map((line) => ({ key: skillLineKey(line), line }));
 }
 
-export function composeTurnSkills(items, { seen = null } = {}) {
-  const lines = items.map((item) => String(item.text));
+export function renderPreferences({ line, owner, sender, reference, clearSender }) {
+  const blocks = [];
+  if (owner) blocks.push(`<memory who="owner" type="preferences">\n${owner}\n</memory>`);
+  if (sender) blocks.push(`<memory who="sender" type="preferences">\n${sender}\n</memory>`);
+  if (!blocks.length && !reference && !clearSender) return '';
+  let scope = 'standing preferences for this line';
+  if (reference) scope = `same sender as ${reference}, reuse their sender preferences`;
+  else if (clearSender) scope = 'no sender preferences for this line';
+  return [`[daemon preferences ${line}: ${scope}]`, ...blocks].join('\n');
+}
+
+// Only the contiguous run of one authenticated sender. Reference the line
+// with the full block, never another reference. Even an empty read (including
+// a timeout) replaces the snapshot so a restored preference is sent again.
+export function composeTurnInput(items, { seen = null, previous = null } = {}) {
+  const reports = [];
+  let preferences = previous;
+  const lines = items.map((item) => {
+    const current = item.preferences;
+    let block = '';
+    let owner = null;
+    let sender = null;
+    if (current) {
+      const prior = preferences?.revision === current.revision ? preferences : null;
+      if (current.owner !== prior?.owner) owner = current.owner;
+      const reference = current.sender && current.senderKey && current.senderKey === prior?.senderKey
+        && current.sender === prior.sender && prior.line;
+      if (!reference) sender = current.sender;
+      // A fresh batch can still see earlier senders in the transcript. Omit
+      // the marker only when the previous binding was already known empty.
+      const clearSender = !current.sender && (!preferences || Boolean(preferences.sender));
+      block = renderPreferences({ line: current.line, owner, sender, reference, clearSender });
+      preferences = { ...current, line: reference || current.line };
+    } else if (preferences) {
+      // Keep the sender boundary across notices, but drop the key and
+      // reference so the next sender must supply a fresh binding.
+      preferences = { owner: preferences.owner, sender: preferences.sender, revision: preferences.revision };
+    }
+    if (item.onAttached) reports.push(() => item.onAttached(Boolean(owner), Boolean(sender)));
+    return [String(item.text), block, item.recall].filter(Boolean).join('\n');
+  });
   const known = new Set(seen ?? []);
   const added = [];
   const addedKeys = [];
@@ -135,17 +174,20 @@ export function composeTurnSkills(items, { seen = null } = {}) {
     }
   }
   if (added.length) lines.push(render(added));
-  return { text: lines.join('\n'), skillKeys: addedKeys };
+  return { text: lines.join('\n'), skillKeys: addedKeys, preferences, reports };
 }
 
 export function withTurnSkills(items, options = {}) {
-  return composeTurnSkills(items, options).text;
+  return composeTurnInput(items, options).text;
 }
 
-export function deliveryItem({ text, seq = null, receiptId, skills = null }) {
+export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached }) {
   const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  if (preferences) item.preferences = preferences;
+  if (recall) item.recall = recall;
+  if (onAttached) item.onAttached = onAttached;
   return typeof skills === 'string' && skills.trim() ? { ...item, skills: skills.trim() } : item;
 }
 
@@ -361,31 +403,66 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 // here they sit next to the line they lead up to, so whom it answers can be
 // read off them. They are history, not inputs: no event= to decide on, but a
 // message_id= to reply or react to (a held line is shown nowhere else), and each one
-// clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
-// when the chat has that many, so a busy chat still shows what led up to it.
+// clipped. On returning to a scope, pad sparse increments with older lines.
 const CONTEXT_MAX = 20;
-const CONTEXT_MIN = 5;
+const CONTEXT_IDLE_MS = 30 * 60_000;
+const CONTEXT_COLD_MIN = 5;
+const CONTEXT_RETURN_MIN = 2;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
+// How many lines a scope's block shows at least. One per harness, in delivery order.
+export class ContextPadding {
+  recent = new Map();
+  previous = null;
+
+  reset() {
+    this.recent.clear();
+    this.previous = null;
+  }
+
+  next(scope, reliableCompactionEvents, now = Date.now()) {
+    // Refresh insertion order so expiry only scans the oldest entries.
+    for (const [key, at] of this.recent) {
+      if (now - at < CONTEXT_IDLE_MS) break;
+      this.recent.delete(key);
+    }
+    const active = this.recent.delete(scope);
+    const continuous = this.previous === scope;
+    this.recent.set(scope, now);
+    this.previous = scope;
+    if (!active) return CONTEXT_COLD_MIN;
+    return continuous && reliableCompactionEvents ? 0 : CONTEXT_RETURN_MIN;
+  }
+}
+
 export function scopeContext(store, event, inboundSeq, options = {}) {
-  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
+  if (event.chatType !== 'group' || !event.chatId) {
+    if (options.padding) options.padding.previous = event.scopeKey;
+    return '';
+  }
+  const batch = (options.batch ?? [{ seq: inboundSeq, messageType: event.messageType }])
+    .filter((input) => !NOT_SAID.has(input.messageType));
+  if (batch.length === 0) return '';
   // Context only helps: a failure to read it never holds up the line.
   try {
-    return contextBlock(store, event, inboundSeq, options);
+    return contextBlock(store, event, inboundSeq, { ...options, batch });
   } catch {
     return '';
   }
 }
 
-function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false, config = null }) {
+function contextBlock(store, event, inboundSeq, {
+  isOwner = () => false, canList = false, config = null, batch, padding = null, reliableCompactionEvents = false,
+}) {
   const threadId = event.threadId ?? null;
   const { rows, total } = store.catchUp({
-    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX,
+    batch: batch.map((input) => input.seq),
+    min: padding?.next(event.scopeKey, reliableCompactionEvents) ?? CONTEXT_COLD_MIN,
   });
   let lines = rows.map((item) => contextLine(store, item, isOwner));
-  // Fewer than the floor means the whole thread is shown: open it with its root.
-  if (threadId && rows.length < CONTEXT_MIN && event.threadRootId) {
+  if (threadId && rows.length < CONTEXT_COLD_MIN && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
     if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
@@ -398,7 +475,7 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
       + (canList ? `; ${historyTool} reads the earlier ones` : '')
-    : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
+    : `the last ${lines.length} lines before ${batch.length > 1 ? 'the end of this batch' : 'it'} in this ${scope}, oldest first`;
   return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }
 

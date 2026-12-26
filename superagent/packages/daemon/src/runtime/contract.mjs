@@ -29,7 +29,9 @@
  * @property {(info: TurnInfo | UnstartedInfo) => void} onTurnAbandoned
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
- * @typedef {{text: string, seq: number|null, receiptId?: string}} DeliveryItem
+ * @typedef {{line: string, revision: number, owner?: string, sender?: string, senderKey: string|null}} Preferences
+ * @typedef {{text: string, seq: number|null, receiptId?: string, skills?: string, recall?: string,
+ *   preferences?: Preferences, onAttached?: (ownerShown: boolean, senderShown: boolean) => void}} DeliveryItem
  * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn. A turn
  *   whose process was lost reports the prompt and the steers the CLI had taken; a steer it never took
  *   is queued again for the next turn and is not in the report. A turn a stop ended reports the whole

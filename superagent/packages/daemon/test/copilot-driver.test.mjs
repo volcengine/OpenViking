@@ -15,7 +15,7 @@ const config = {
 };
 
 const HOST_EVENTS = [
-  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'fatal',
+  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'contextCompacted', 'fatal',
 ];
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 // A call that is to reject while the script goes on: awaited, it still does.
@@ -331,6 +331,16 @@ describe('Copilot driver: the sends of a turn', () => {
     await cli.next('session.abort', {});
     await cli.send(cli.event('session.idle', { aborted: true }));
     assert.equal(names(seen).at(-1), 'next ended');
+  });
+
+  it('reports only successful compaction, also after session.idle', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
+    await cli.send(cli.event('session.compaction_complete', { success: false }), cli.event('session.idle'));
+    assert.equal(names(seen).at(-1), 'ended');
+    await cli.send(cli.event('session.compaction_complete', { success: true }));
+    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
   });
 
   it('usage: each model call\'s input is the context so far; its output adds up over the turn', async () => {

@@ -202,6 +202,8 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     const { notification } = params;
     if (notification.type === 'settings_updated') {
       settingsUpdated(notification.settings);
+    } else if (notification.type === 'session_compacted') {
+      if (notification.summaryId) host.contextCompacted();
     } else if (link.turn) {
       onTurnNotification(link.turn, notification);
     }

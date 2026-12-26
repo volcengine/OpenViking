@@ -23,7 +23,7 @@ const config = {
 
 const HOST_EVENTS = [
   'modelWorking', 'text', 'note', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
-  'openVikingLoaded', 'fatal',
+  'openVikingLoaded', 'contextCompacted', 'fatal',
 ];
 const LAUNCH = { dir: '/tmp/unused', authorityToken: 'token', systemPrompt: 'POLICY', resume: null, model: '', effort: '' };
 const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
@@ -284,6 +284,35 @@ describe('app-server driver: a turn', () => {
     assert.deepEqual(names(seen), ['acknowledged']);
     await cli.notify(...completed('turn-1'));
     assert.deepEqual(names(seen), ['acknowledged', 'ended']);
+  });
+
+  it('reports a completed compaction once, in a turn or after it, ignoring other threads and failed items', async () => {
+    const { cli, seen } = await liveTurn();
+    const params = { threadId: 'th-1', turnId: 'turn-1', item: { type: 'contextCompaction', id: 'c' } };
+    const compactions = () => seen.filter(([name]) => name === 'contextCompacted').length;
+    await cli.notify('item/completed', { ...params, threadId: 'old' });
+    await cli.notify('item/completed', { ...params, item: { ...params.item, status: 'failed' } });
+    assert.equal(compactions(), 0);
+    await cli.notify('item/completed', params);
+    await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-1' });
+    assert.equal(compactions(), 1);
+    await cli.notify(...completed('turn-1'));
+    await cli.notify('item/completed', params);
+    assert.equal(compactions(), 2);
+  });
+
+  it('accepts both compaction protocols across turns on one connection', async () => {
+    for (const createDriver of [createCodexDriver, createTraexDriver]) {
+      const { driver, cli, seen, turn } = await liveTurn({ createDriver });
+      const item = { type: 'contextCompaction', id: 'c1' };
+      await cli.notify('item/completed', { threadId: 'th-1', turnId: 'turn-1', item });
+      await cli.notify(...completed('turn-1'));
+      driver.prompt('next', turn);
+      await cli.answer(cli.calls('turn/start')[1], { turn: { id: 'turn-2' } });
+      await cli.notify(...completed('turn-2'));
+      await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-2' });
+      assert.equal(names(seen).filter(name => name === 'contextCompacted').length, 2);
+    }
   });
 
   it('reports reasoning, each message, tools with their label and server, and the last call\'s usage', async () => {

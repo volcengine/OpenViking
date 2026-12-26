@@ -283,10 +283,15 @@ openviking-server --config /path/to/ov.conf
       <td>本地数据根目录</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8"><code>storage.agfs</code></td>
+      <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
       <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code>、<code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>grep_respect_ignore_files</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>普通 LocalFS grep 是否读取忽略规则。<code>local</code> 和 <code>local_to_nas</code> 默认都遵守忽略规则，<code>null</code> 按 <code>true</code> 处理。显式设为 <code>false</code> 时跳过探测，被 <code>.ignore</code>、<code>.gitignore</code> 或 Git exclude 规则排除的文件会进入搜索范围。隐藏文件过滤、搜索范围、深度限制和权限检查继续生效。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>content_cache</code></td>
@@ -539,6 +544,7 @@ openviking-server --config /path/to/ov.conf
     "session_auto_commit": { "enabled": false, "idle_backend": "local" }
   },
   "queue_workers": {
+    "idle_poll_interval_seconds": 0.2,
     "add_resource": { "max_concurrent": 4 },
     "external_parse": { "max_concurrent": 4 },
     "reindex": { "max_concurrent": 4 },
@@ -604,10 +610,15 @@ openviking-server --config /path/to/ov.conf
       <td><code>service_name</code>、<code>cache.instance</code>（Redis 须 <code>default_ttl_seconds: 0</code>）、<code>publisher_separate_process: true</code>、<code>session_consumer_concurrency: 8</code></td>
     </tr>
     <tr>
-      <td class="ov-group"><code>queue_workers</code></td>
+      <td class="ov-group" rowspan="2"><code>queue_workers</code></td>
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code>（外任务 <code>10</code>）</td>
       <td><code>add_resource</code>、<code>external_parse</code>、<code>reindex</code>、<code>session_commit</code>、<code>external_task</code>（修改须重启）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
+      <td class="ov-def"><code>0.2</code></td>
+      <td>所有队列没有可领取消息时的空闲轮询间隔，单位为秒，实际等待上下浮动 10% 以错开不同进程的轮询（修改须重启）。并发满载时，任务完成后立即继续尝试领取；其他情况沿用轮询等待。原生重试在退回队列前等待 1 秒；Semantic 因普通锁冲突生成替代消息时，在投递前等待 1 秒。熔断器和 handoff 恢复退避仍按原有规则执行。</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>

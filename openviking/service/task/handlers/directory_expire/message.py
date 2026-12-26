@@ -7,15 +7,18 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict
 
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskScope
+
 
 @dataclass
 class DirectoryTaskMessage:
     task_id: str
-    scope: str
+    target: str
     older_than_days: int
     cutoff_ms: int
     account_id: str
     user_id: str
+    scope: str = DirectoryTaskScope.USER.value
     _task_work_id: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -25,7 +28,7 @@ class DirectoryTaskMessage:
     def from_dict(cls, payload: Dict[str, Any]) -> "DirectoryTaskMessage":
         if not isinstance(payload, dict):
             raise ValueError("directory task queue payload must be an object")
-        required = ("task_id", "scope", "account_id", "user_id")
+        required = ("task_id", "target", "account_id", "user_id")
         missing = [name for name in required if not payload.get(name)]
         if missing:
             raise ValueError(f"Missing required directory task fields: {missing}")
@@ -40,10 +43,11 @@ class DirectoryTaskMessage:
         data = {key: value for key, value in payload.items() if key in known}
         return cls(
             task_id=str(payload["task_id"]),
-            scope=str(payload["scope"]),
+            target=str(payload["target"]),
             older_than_days=older_than_days,
             cutoff_ms=cutoff_ms,
             account_id=str(payload["account_id"]),
             user_id=str(payload["user_id"]),
+            scope=str(payload.get("scope") or DirectoryTaskScope.USER.value),
             _task_work_id=str(data.get("_task_work_id") or ""),
         )

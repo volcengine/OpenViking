@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.bucket import BucketCalendarCleanup
+from openviking.service.task.handlers.directory_expire.bucket import BucketCalendarCleanup
 from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.viking_fs import LS_ALL_NODES
 

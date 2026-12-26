@@ -64,6 +64,19 @@
           "$ref": "#/$defs/AGFSCoordinationConfig",
           "description": "Native coordination for leader leases and revisions; defaults to memory."
         },
+        "grep_respect_ignore_files": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": true,
+          "description": "Read .ignore and Git ignore rules during ordinary LocalFS grep. Both local and local_to_nas treat null as true. Hidden-file filtering is independent.",
+          "title": "Grep Respect Ignore Files"
+        },
         "impl": {
           "default": null,
           "description": "[Deprecated] Legacy AGFS binding implementation selector. Ignored by RAGFS.",
@@ -348,6 +361,7 @@
       "type": "object"
     },
     "AnydocConfig": {
+      "description": "Configuration for the shared anydoc Office converter.",
       "properties": {
         "enabled": {
           "default": true,
@@ -389,6 +403,7 @@
       "type": "object"
     },
     "AudioConfig": {
+      "description": "Configuration for audio parsing.\n\nAttributes:\n    enable_transcription: Whether to transcribe speech to text\n    transcription_model: Model to use (e.g., \"whisper-large-v3\")\n    language: Audio language (None for auto-detection)\n    extract_metadata: Whether to extract audio metadata",
       "properties": {
         "enable_transcription": {
           "default": true,
@@ -513,6 +528,7 @@
       "type": "object"
     },
     "CodeConfig": {
+      "description": "Configuration for code parsing.\n\nAttributes:\n    extract_functions: Legacy compatibility field; ignored by the fixed skeleton route\n    extract_classes: Legacy compatibility field; ignored by the fixed skeleton route\n    extract_imports: Legacy compatibility field; ignored by the fixed skeleton route\n    include_comments: Legacy compatibility field; ignored by the fixed skeleton route\n    max_line_length: Legacy compatibility field; ignored by the fixed skeleton route\n    language_hint: Legacy compatibility field; ignored by the fixed skeleton route\n    max_token_limit: Legacy compatibility field; ignored by the fixed skeleton route\n    truncation_strategy: Legacy compatibility field; ignored by the fixed skeleton route\n    warn_on_truncation: Legacy compatibility field; ignored by the fixed skeleton route\n    github_raw_domain: Domain for GitHub raw content (raw.githubusercontent.com)",
       "properties": {
         "azure_devops_domains": {
           "default": null,
@@ -888,6 +904,7 @@
       "type": "object"
     },
     "DirectoryConfig": {
+      "description": "Configuration for directory parsing.\n\nAttributes:\n    preserve_structure: Whether to preserve nested directory structure when\n        adding directory resources. When True (default), files maintain their\n        relative path hierarchy. When False, all files are flattened to a\n        single level under the resource root.\n    max_files: Optional maximum number of selected files admitted by one\n        Understanding or Feishu directory import. None (default) means unlimited.\n    max_depth: Maximum nested directory depth below an Understanding directory\n        import root.\n    max_concurrent: Maximum concurrent Understanding jobs shared by all\n        directory imports in one service event loop.",
       "properties": {
         "enabled": {
           "default": true,
@@ -2025,6 +2042,7 @@
       "type": "object"
     },
     "FeishuConfig": {
+      "description": "Configuration for Feishu/Lark document parsing.\n\nAttributes:\n    app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)\n    app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)\n    domain: Feishu API domain\n    max_rows_per_sheet: Maximum rows per sheet for spreadsheets\n    max_records_per_table: Maximum records per table for bitable\n    download_images: Whether to download images from documents\n    request_timeout: HTTP request timeout in seconds",
       "properties": {
         "app_id": {
           "default": "",
@@ -2507,6 +2525,7 @@
       "type": "object"
     },
     "HTMLConfig": {
+      "description": "Configuration for HTML parsing.\n\nAttributes:\n    extract_text_only: Whether to extract only text content\n    preserve_structure: Whether to preserve HTML structure\n    clean_html: Whether to clean HTML tags and attributes\n    extract_metadata: Whether to extract metadata (title, description)",
       "properties": {
         "clean_html": {
           "default": true,
@@ -2563,6 +2582,7 @@
       "type": "object"
     },
     "ImageConfig": {
+      "description": "Configuration for image parsing.\n\nAttributes:\n    enable_ocr: Whether to perform OCR text extraction, not implemented\n    enable_vlm: Whether to use VLM for visual understanding\n    ocr_lang: Language for OCR (e.g., \"chi_sim\", \"eng\")\n    vlm_model: VLM model to use (e.g., \"gpt-4-vision\")\n    preview_max_dimension: Maximum dimension for preview resizing (resize if larger)\n    max_file_size_mb: Maximum file size before triggering large image processing\n    max_tile_dimension_px: Maximum dimension for individual tiles\n    tile_overlap_px: Number of pixels to overlap between tiles\n    large_image_threshold_dimension: Dimension threshold for large image detection",
       "properties": {
         "enable_ocr": {
           "default": false,
@@ -2927,6 +2947,7 @@
       "type": "object"
     },
     "MarkdownConfig": {
+      "description": "Configuration for Markdown parsing.\n\nAttributes:\n    preserve_links: Whether to preserve hyperlinks in output\n    extract_frontmatter: Whether to REMOVE YAML frontmatter from the stored\n        document body. Frontmatter is parsed into the parse result metadata\n        regardless. Off by default: the parsed metadata is never persisted, so\n        removing the block would silently lose those fields.\n    include_metadata: Whether to include file metadata\n    max_heading_depth: Maximum heading depth to include in structure",
       "properties": {
         "enabled": {
           "default": true,
@@ -3292,6 +3313,7 @@
       "type": "object"
     },
     "PDFConfig": {
+      "description": "Configuration for PDF parsing.\n\nSupports three strategies:\n- \"local\": Use pdfplumber for local PDF→Markdown conversion\n- \"mineru\": Use MinerU API for remote PDF→Markdown conversion\n- \"auto\": Try MinerU if configured, then fall back to local\n\nAttributes:\n    strategy: Parsing strategy (\"local\" | \"mineru\" | \"auto\")\n    mineru_endpoint: MinerU API endpoint URL\n    mineru_timeout: MinerU request timeout in seconds\n    mineru_bodys: Additional MinerU API request fields\n    mineru_token: Optional bearer token for the hosted MinerU v4 API",
       "properties": {
         "enabled": {
           "default": true,
@@ -4025,6 +4047,13 @@
         "external_task": {
           "$ref": "#/$defs/QueueWorkerConfig"
         },
+        "idle_poll_interval_seconds": {
+          "default": 0.2,
+          "description": "Seconds to wait after finding no claimable QueueFS message, before jitter",
+          "exclusiveMinimum": 0,
+          "title": "Idle Poll Interval Seconds",
+          "type": "number"
+        },
         "reindex": {
           "$ref": "#/$defs/QueueWorkerConfig"
         },
@@ -4500,6 +4529,7 @@
       "type": "object"
     },
     "SemanticConfig": {
+      "description": "Configuration for semantic processing (overview/abstract generation).\n\nControls prompt budget limits and output size constraints for the\nSemanticProcessor pipeline.",
       "properties": {
         "abstract_max_chars": {
           "default": 256,
@@ -4621,6 +4651,7 @@
       "type": "object"
     },
     "TextConfig": {
+      "description": "Configuration for plain text parsing.\n\nAttributes:\n    detect_language: Whether to detect language automatically\n    split_by_paragraphs: Whether to split by paragraphs\n    max_paragraph_length: Maximum paragraph length before splitting\n    preserve_line_breaks: Whether to preserve original line breaks",
       "properties": {
         "detect_language": {
           "default": true,
@@ -5721,6 +5752,7 @@
       "type": "object"
     },
     "VideoConfig": {
+      "description": "Configuration for video parsing.\n\nAttributes:\n    extract_frames: Whether to extract key frames\n    frame_interval: Seconds between frame extraction\n    enable_transcription: Whether to transcribe audio track\n    enable_vlm_description: Whether to use VLM for scene description\n    max_duration: Maximum video duration to process (seconds)",
       "properties": {
         "enable_transcription": {
           "default": true,
@@ -6024,6 +6056,7 @@
       "type": "object"
     },
     "WebFeedConfig": {
+      "description": "Configuration for whole-site ingestion via sitemap / RSS / Atom feeds.\n\nUsed by WebFeedAccessor (and its single-page detect-and-suggest helper).\nEach setting can be overridden per call via add_resource ``args`` (e.g.\n``args={\"max_pages\": 50}``).\n\nAttributes:\n    max_pages: Hard cap on the number of pages mirrored per site.\n    max_concurrency: Max concurrent page fetches.\n    request_timeout: Per-request timeout in seconds.\n    politeness_delay: Delay (seconds) before each page fetch, to be polite.\n    same_host_only: Only ingest URLs on the same host as the feed.\n    respect_robots: Honor robots.txt Disallow rules (and discover sitemaps).\n    max_depth: Max recursion depth when following <sitemapindex> entries.\n    suggest_feed: When adding a single webpage, probe for a sitemap/RSS and\n        append a one-line hint suggesting whole-site ingestion (never auto-crawls).\n    suggest_timeout: Hard timeout (seconds) for that single-page probe.",
       "properties": {
         "enabled": {
           "default": true,

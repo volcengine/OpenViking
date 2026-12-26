@@ -441,6 +441,9 @@ class SemanticProcessor(DequeueHandlerBase):
                 await self._cleanup_local_artifact(msg)
                 return ProcessResult.failed(f"Pathlock recovery retry limit reached: {error}")
             msg.lock_handoff_retry = payload["lock_handoff_retry"]
+        else:
+            # Back off before publishing a replacement for an ordinary lock conflict.
+            await asyncio.sleep(1.0)
         try:
             await work.reenqueue_after_error()
             self._merge_request_stats(msg.telemetry_id, requeue_count=1)

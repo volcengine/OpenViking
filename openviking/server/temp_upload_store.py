@@ -24,7 +24,7 @@ from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskTarget
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import (
@@ -574,12 +574,12 @@ class TempUploadStore:
             await vfs.write_file(marker_uri, today, ctx=ctx, auto_pathlock=False)
             try:
                 service = get_service_or_none()
-                if service is None or getattr(service, "fs", None) is None:
+                if service is None or getattr(service, "task_emitter", None) is None:
                     raise RuntimeError("OpenViking service is unavailable")
                 days = max(1, math.ceil(self.temp_cfg.ttl_seconds / 86400))
-                await service.fs.emit_directory_expire(
+                await service.task_emitter.emit_directory_expire(
                     ctx,
-                    scope=DirectoryTaskScope.TEMP,
+                    target=DirectoryTaskTarget.TEMP,
                     older_than=f"{days}d",
                 )
             except ConflictError:

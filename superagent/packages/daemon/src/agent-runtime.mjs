@@ -91,6 +91,7 @@ export class AgentRuntime {
     this.onTurnStopped = options.onTurnStopped ?? null;
     this.onAvailable = options.onAvailable ?? null;
     this.onAuthorityChanged = options.onAuthorityChanged ?? null;
+    this.onContextCompacted = options.onContextCompacted ?? null;
     this.onRuntimeSelected = options.onRuntimeSelected ?? null;
     this.persistRuntimePreference = options.persistRuntimePreference ?? null;
     // Rereads the soul before an explicit session reset or runtime switch.
@@ -133,6 +134,7 @@ export class AgentRuntime {
   }
 
   get threadId() { return this.backend?.threadId ?? null; }
+  get capabilities() { return this.backend?.capabilities ?? getRuntimeDefinition(this.runtime)?.capabilities; }
   // `null` is a real value now: it means the model has no effort override. Only
   // an absent one falls back to the transport default.
   get effort() {
@@ -171,6 +173,9 @@ export class AgentRuntime {
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),
       onAvailable: () => this._backendAvailable(source.backend),
+      onContextCompacted: () => {
+        if (source.backend === this.backend) this.onContextCompacted?.();
+      },
       authorityToken: cognition.authorityToken,
       cognitionEpoch: cognition.epoch,
       ...overrides,
@@ -578,7 +583,6 @@ export class AgentRuntime {
   }
 
   _snapshot(models) {
-    const definition = getRuntimeDefinition(this.runtime);
     const state = this.state;
     const work = this.workStatus;
     const snapshot = {
@@ -589,7 +593,7 @@ export class AgentRuntime {
       model: this.model,
       resolvedModel: this.backend?.resolvedModel ?? '',
       effort: this.effort,
-      capabilities: this.backend?.capabilities ?? definition.capabilities,
+      capabilities: this.capabilities,
       queued: state.queued ?? 0,
       work: Object.freeze({
         ...work,
@@ -656,7 +660,7 @@ export class AgentRuntime {
           const threadId = await this._replaceSession({ catchUp: true });
           return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
         } finally {
-          this._goOn(cut);
+          await this._goOn(cut);
         }
       }
       if (request.kind === 'new-session') {
@@ -670,7 +674,7 @@ export class AgentRuntime {
           this.notice = null;
           return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
         } finally {
-          this._goOn(cut);
+          await this._goOn(cut);
         }
       }
       if (request.kind === 'reload-soul') {
@@ -1094,7 +1098,7 @@ export class AgentRuntime {
         // caller retry a completed authority hand-off.
         this.logger.warn('runtime_switch_journal_write_failed', { error: error.message });
       }
-      const resumedInputs = this._goOn(cut, { from: previousRuntime, to: target.runtime });
+      const resumedInputs = await this._goOn(cut, { from: previousRuntime, to: target.runtime });
       return {
         runtimeChanged: true,
         runtime: target.runtime,
@@ -1112,7 +1116,7 @@ export class AgentRuntime {
       // The switch failed after the previous runtime's turn was interrupted:
       // that runtime stays, and so does the work, where it was.
       if (cut && this.backend === previous) {
-        const resumed = this._goOn(cut, { from: previousRuntime, to: target.runtime, failed: true });
+        const resumed = await this._goOn(cut, { from: previousRuntime, to: target.runtime, failed: true });
         if (cut.resume) error.resumedInputs = resumed;
       }
       throw error;
@@ -1134,7 +1138,7 @@ export class AgentRuntime {
   // unstarted ones with a seq, are the decision ledger's to rebuild
   // (_resumeCut), and a task's receipt goes back to the task, which offers it
   // again. Returns how many inputs the ledger resumed.
-  _goOn(cut, { from, to, failed = false } = {}) {
+  async _goOn(cut, { from, to, failed = false } = {}) {
     this._endCut(cut);
     let unstarted = cut.unstarted;
     let resumed = 0;
@@ -1147,9 +1151,9 @@ export class AgentRuntime {
         }
       }
       unstarted = unstarted.filter((item) => item.seq === null && item.receiptId === undefined);
-      resumed = this._resumeCut(cut, { from, to, failed });
+      resumed = await this._resumeCut(cut, { from, to, failed });
     }
-    this._handOn(unstarted);
+    if (!this.stopping) this._handOn(unstarted);
     return resumed;
   }
 
@@ -1174,16 +1178,17 @@ export class AgentRuntime {
   // anything that arrived meanwhile: admission is still closed, so they start
   // its first turn, behind a one-time notice. Which ones go on, and the
   // notice, are the decision ledger's (resumeInterrupted). Returns how many.
-  _resumeCut(cut, { from, to, failed = false }) {
+  async _resumeCut(cut, { from, to, failed = false }) {
     const inboundSeqs = [...cut.inboundSeqs].sort((a, b) => a - b);
     if (inboundSeqs.length === 0 || this.stopping || !this.backend) return 0;
     let plan = null;
     try {
-      plan = this.resumeInterrupted?.({ inboundSeqs, from, to, failed }) ?? null;
+      plan = await this.resumeInterrupted?.({ inboundSeqs, from, to, failed }) ?? null;
     } catch (error) {
       this.logger.warn('runtime_switch_resume_failed', { error: error.message });
       return 0;
     }
+    if (this.stopping || !this.backend) return 0;
     const items = plan?.items ?? [];
     if (items.length === 0) return 0;
     const batches = [items];

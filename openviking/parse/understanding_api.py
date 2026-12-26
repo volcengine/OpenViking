@@ -848,7 +848,9 @@ class UnderstandingAPI(BaseParser):
 
     async def _resolve_lark_file(self, kwargs: Dict[str, Any]) -> Dict[str, str]:
         from openviking.connector.auth import current_feishu_token
+        from openviking.parse.feishu_import import expand_mentions
 
+        expand_mentions(kwargs, use_understanding=True)
         token_provider = current_feishu_token.get()
         if token_provider is not None:
             return {"user_access_token": await asyncio.to_thread(token_provider.get_token)}

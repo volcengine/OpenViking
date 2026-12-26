@@ -305,6 +305,12 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(processingStarted.tagKind, 'processing');
   assert.equal(processingStarted.tagTone, 'running');
 
+  const held = resolveDecisionPresentation({ decision: 'held' });
+  assert.equal(held.isRunning, false);
+  assert.equal(held.isQuiet, true);
+  assert.equal(held.tagKind, 'held');
+  assert.equal(held.iconKind, 'silent');
+
   const processingPending = resolveDecisionPresentation({ decision: 'processing', started: false, replies: [], tasks: [] });
   assert.equal(processingPending.isRunning, true);
   assert.equal(processingPending.tagKind, 'pending');

@@ -1,5 +1,5 @@
 import { toolCallLabel } from './tool-operation.js';
-import { createTraceDebug } from './trace-debug.js';
+import { createTraceDebug, isTurnActivity } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { lazyDetails, rememberOpen } from './disclosure.js';
 import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
@@ -28,6 +28,9 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { h } from './dom.js';
+import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
+import { settingsChannels } from './settings-channels.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -48,7 +51,7 @@ const RUNTIME_BRANDS = new Map([
   ['deerflow', 'deerflow.svg'],
 ]);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', deerflow: 'DeerFlow', volc: 'Ark' };
-const CHANNEL_LABELS = localized(() => ({ lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") }));
+
 // The three modes are nested, not parallel: inbox queues a message that arrives while the
 // model works; workers keeps that inbox and adds independent worker sessions for tasks.
 // The labels are the config values (agents[].scheduler) so the console, the manifest and
@@ -154,22 +157,6 @@ function activeScrollContainer() {
   return null;
 }
 
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs ?? {})) {
-    if (value == null || value === false) continue;
-    if (key === 'class') el.className = value;
-    else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
-    else if (key === 'style') el.setAttribute('style', value);
-    else el.setAttribute(key, value === true ? '' : value);
-  }
-  for (const child of children.flat(Infinity)) {
-    if (child == null || child === false) continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return el;
-}
-
 const pad = (n) => String(n).padStart(2, '0');
 function time(ms, { date = false } = {}) {
   if (!ms) return '—';
@@ -214,24 +201,9 @@ function logo(runtime, size = '') {
     : runtimeLabel(runtime).slice(0, 1));
 }
 
-const CHANNEL_BRAND = new Set(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
-// A mailbox Connector is `email-<name>`; the rest are named after their IM.
-const channelType = (id) => (/^email-/.test(id) ? 'email' : id);
-function channelLabel(id) {
-  const type = channelType(id);
-  const label = CHANNEL_LABELS[type] ?? id;
-  return type === 'email' && id !== type ? `${label} · ${id.slice('email-'.length)}` : label;
-}
 function reviewChannelLabel(source, connector) {
   if (!connector || !source || source === channelType(connector)) return channelLabel(connector || source || '');
   return (CHANNEL_LABELS[source] ?? source) + ' · ' + connector;
-}
-
-function channelLogo(id, size = 'sm') {
-  const type = channelType(id);
-  return h('span', { class: `logo ${size} ${CHANNEL_BRAND.has(type) ? 'brand-tile channel-tile' : ''}` }, CHANNEL_BRAND.has(type)
-    ? h('img', { src: `/brand/${type}.svg`, alt: '' })
-    : channelLabel(id).slice(0, 1));
 }
 
 function runtimeIcon(runtime) {
@@ -781,7 +753,7 @@ async function renderConversation(seq) {
               h('span', {}, t("{0} 采样", time(ctx.at)))),
           ] : [
             h('div', { class: 'conv-ctx-line' }, h('b', {}, t("上下文余量")), h('span', { class: 'muted' }, t("暂无余量数据"))),
-            h('div', { class: 'conv-ctx-meta' }, ctx ? t("{0} 没有上报上下文窗口，暂无余量数据。", runtimeLabel(ctx.runtime)) : t("当前会话还没有采样，暂无数据。")),
+            h('div', { class: 'conv-ctx-meta' }, ctx ? t("{0} 没有上报上下文窗口，暂无余量数据。", runtimeLabel(ctx.runtime)) : t("等待下一次上下文采样。")),
           ])),
       h('div', { class: 'conv-summary-div', 'aria-hidden': 'true' }),
       h('div', { class: 'conv-summary-meta' },
@@ -1040,6 +1012,7 @@ const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
   task: ['↗', t("交给 Worker"), 'task'],
   silent: ['○', t("不回复"), 'silent'],
+  held: ['○', t("未唤醒"), 'silent'],
   reaction: ['☺', t("用表情回应"), 'reaction'],
   processing: ['◌', t("等待处理结果"), 'running'],
   queued: ['◌', t("排队中"), 'queued'],
@@ -1055,6 +1028,7 @@ const DECISION_TAG_LABELS = localized(() => ({
   pending: t("待处理"),
   queued: t("排队等待"),
   silent: t("已静默"),
+  held: t("仅作上下文"),
   reaction: t("已回应"),
   covered: t("已合并"),
   recorded: t("已记录"),
@@ -2498,8 +2472,7 @@ async function renderSettings(seq) {
   const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, t("暂无数据"));
-  const connectorById = new Map((statusData?.connectors ?? []).map((item) => [item.id, item]));
-  const primary = connectorById.get(data.channel) ?? null;
+  const { primary, others } = settingsChannels(data, statusData);
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
@@ -2570,7 +2543,6 @@ async function renderSettings(seq) {
       h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
   }
 
-  const otherChannels = data.connectors.filter((id) => id !== data.channel);
   const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
   const memoryAndChannels = card(t("记忆与消息渠道"),
     h('div', { class: 'panel-head-links' },
@@ -2581,13 +2553,11 @@ async function renderSettings(seq) {
       conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
     kvRow(t("主渠道"), h('span', { class: 'inline-value' },
       channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
-      primary ? connectorChip(primary) : unread)),
-    ...otherChannels.map((id, index) => {
-      const item = connectorById.get(id);
-      return kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
-        channelInline(id, CHANNEL_LABELS[id] ?? id),
-        item ? connectorChip(item) : null));
-    }));
+      primary?.state ? connectorChip(primary) : unread)),
+    ...others.map((item, index) =>
+      kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
+        channelInline(channelType(item.id), channelLabel(item.id)),
+        item.state ? connectorChip(item) : null))));
 
   show(
     pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
@@ -2619,12 +2589,6 @@ async function renderChannels(seq) {
   if (chat) return renderChat(seq, source, chat);
   if (source) return renderChannel(seq, source);
   return renderChannelList(seq);
-}
-
-const CONNECTOR_STATE = localized(() => ({ connected: [t("已连接"), 'ok'], offline: [t("实例未运行"), 'bad'], unknown: [t("未知"), ''], stopped: [t("未连接"), 'warn'], reconnecting: [t("重连中"), 'warn'] }));
-function stateChip(item) {
-  const [text, tone] = CONNECTOR_STATE[item?.state] ?? [t("未连接（{0}）", item?.state ?? t("未知")), 'warn'];
-  return h('span', { class: `chip ${tone}` }, h('span', { class: `dot ${tone}`.trim() }), text);
 }
 
 function chatsBySource(chats, source) {
@@ -2679,7 +2643,7 @@ async function renderChannelList(seq) {
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
       const stats = sources?.[item.id];
       const head = h('div', { class: 'channel-card-head' },
-        ...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null));
+        ...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null, avatarImg));
       heads.set(item.id, head);
       return h('a', { class: `channel-card ${item.primary ? 'primary' : ''}`, href: `#/channels/${encodeURIComponent(item.id)}` },
         head,
@@ -2703,31 +2667,8 @@ async function renderChannelList(seq) {
   }
   for (const item of data.connectors) {
     if (channelType(item.id) !== 'lark') continue;
-    heads.get(item.id)?.replaceChildren(...channelCardHead(item, data.displayName, fresh));
+    heads.get(item.id)?.replaceChildren(...channelCardHead(item, data.displayName, fresh, avatarImg));
   }
-}
-
-// Which bot a channel card stands for: its avatar and name on the platform where
-// the platform tells us (Lark), the instance's name elsewhere, with the channel as
-// a badge and the account the Connector reported at check.
-function channelCardHead(item, displayName, lark) {
-  const bot = lark?.bot ?? null;
-  const name = bot?.name || displayName || channelLabel(item.id);
-  // Only Lark tells us the bot's own name; elsewhere this is the instance's.
-  const named = bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
-  const initial = name.slice(0, 1);
-  const avatar = bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial);
-  const role = item.primary ? t("主渠道") : t("附加渠道");
-  return [
-    h('span', { class: 'bot-avatar' }, avatar, h('span', { class: 'bot-badge', title: channelLabel(item.id) }, channelLogo(item.id, 'xs'))),
-    h('div', { class: 'grow' },
-      h('div', { class: 'channel-card-title' },
-        h('b', { title: named || name }, name),
-        item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
-      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, `${channelLabel(item.id)} · ${role}`),
-      item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
-    stateChip(item),
-  ];
 }
 
 const CHAT_TYPES = localized(() => ({ group: t("群聊"), p2p: t("私聊"), doc_comment: t("文档评论") }));
@@ -2760,7 +2701,7 @@ async function renderChannel(seq, source) {
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const connector = channels.value.connectors.find((item) => item.id === source);
-  const label = CHANNEL_LABELS[source] ?? source;
+  const label = channelLabel(source);
   if (!connector) {
     show(pageHead(label, [instanceName()], h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
       h('div', { class: 'note-box' }, t("这个实例没有配置这个渠道。")));
@@ -3401,7 +3342,7 @@ const ACTIVITY_POLL_MS = 2_000;
 const ACTIVITY_MAX_ROWS = 4_000;
 const ACTIVITY_FILTERS = localized(() => ([['all', t("全部")], ['turns', t("只看回合")], ['issues', t("只看异常")]]));
 const DELIVERY_MODE = localized(() => ({ 'message.send': t("发送"), 'message.reply': t("回复"), 'message.react': t("表情"), 'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情") }));
-const EVENT_TITLE = localized(() => ({ 'task.created': t("新建 Worker"), 'task.reopened': t("给已有任务开启新一轮"), 'task.handed_back': t("Worker 退回消息"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
+const EVENT_TITLE = localized(() => ({ 'agent.context_compacted': t("上下文已压缩"), 'task.created': t("新建 Worker"), 'task.reopened': t("给已有任务开启新一轮"), 'task.handed_back': t("Worker 退回消息"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
 const LOOSE_TAG = localized(() => ({ message: [t("收到"), 'info'], task: [t("任务"), ''], timer: [t("定时"), ''], system: [t("系统"), ''], delivery: [t("投递"), ''], inbox: [t("收件"), ''], command: [t("命令"), ''], connector: [t("渠道"), ''] }));
 
 const shortTool = (name, input) => toolCallLabel(name, input) || t("工具");
@@ -3463,9 +3404,7 @@ function buildTrace(rows) {
       if (row.detail.input) open.steps.push({ type: 'input', key: `in${row.id}`, row, text: row.detail.input });
       continue;
     }
-    const turnRow = kind.startsWith('agent.') || (open && (kind.startsWith('delivery.') || kind === 'inbox.delivered'
-      || (kind.startsWith('task.') && row.inboundSeq != null)));
-    if (!turnRow || kind === 'agent.decision_missing' && !open) {
+    if (!isTurnActivity(row, open)) {
       items.push({ type: 'loose', key: `r${row.id}`, row, firstId: row.id, lastId: row.id });
       continue;
     }
@@ -3517,7 +3456,7 @@ function buildTrace(rows) {
         text: row.summary, state: kind.slice('delivery.'.length) });
       continue;
     }
-    open.steps.push({ type: 'event', key: `e${row.id}`, row });
+    open.steps.push({ type: 'event', key: `e${row.id}`, row, text: EVENT_TITLE[kind] ?? row.title });
   }
   // Messages a turn took up show inside it, not again on their own.
   return items.filter((item) => !(item.type === 'loose' && item.claimed));
@@ -3576,7 +3515,7 @@ function stepView(step, openKeys) {
   const row = step.row;
   return h('div', { class: 'trace-step event' }, at, traceDetails(step.key, openKeys,
     h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` },
-      EVENT_TITLE[row.kind] ?? row.title ?? row.kind), h('span', { class: 'trace-preview' }, oneLine(row.summary, 200))),
+      step.text ?? row.kind), h('span', { class: 'trace-preview' }, oneLine(row.summary, 200))),
     () => h('pre', {}, pretty(row))));
 }
 
@@ -3832,7 +3771,7 @@ async function renderActivityEvents(seq) {
     if (!query) return true;
     if (item.type === 'loose') {
       const row = item.row;
-      return [row.title, row.summary, row.sourceName, row.kind].join(' ').toLowerCase().includes(query);
+      return [EVENT_TITLE[row.kind], row.title, row.summary, row.sourceName, row.kind].join(' ').toLowerCase().includes(query);
     }
     return [chatLabel(item.chat), item.meta.runtime, item.meta.model, ...item.messages.map((row) => row.summary),
       ...item.steps.flatMap((step) => [step.name, step.text, step.input])].join(' ').toLowerCase().includes(query);

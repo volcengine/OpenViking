@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Scope, cutoff, and calendar-directory primitives for directory maintenance tasks."""
+"""Target, cutoff, and calendar-directory primitives for directory maintenance tasks."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from openviking_cli.utils import get_logger
 
 DIRECTORY_EXPIRE_TASK_TYPE = "directory_expire"
 DIRECTORY_TASK_RESOURCE_ID = "directory_task"
+DIRECTORY_TASK_ACCOUNT_RESOURCE_ID = "directory_task:account"
 DAY_MS = 86_400_000
 MAX_ERROR_SAMPLES = 20
 
@@ -36,7 +37,14 @@ IterChildDirs = Callable[[str, RequestContext], AsyncIterator[tuple[str, str]]]
 
 
 class DirectoryTaskScope(str, Enum):
-    """The caller-owned parts of the directory tree that may be expired."""
+    """Ownership scope targeted by a directory maintenance task."""
+
+    USER = "user"
+    ACCOUNT = "account"
+
+
+class DirectoryTaskTarget(str, Enum):
+    """Data targets in the directory tree that may be expired."""
 
     EVENTS = "events"
     SESSIONS = "sessions"
@@ -45,17 +53,17 @@ class DirectoryTaskScope(str, Enum):
     ALL = "all"
 
 
-AVAILABLE_SCOPES: tuple[DirectoryTaskScope, ...] = (
-    DirectoryTaskScope.EVENTS,
-    DirectoryTaskScope.SESSIONS,
-    DirectoryTaskScope.TEMP,
-    DirectoryTaskScope.MEMORY_BUCKET,
+AVAILABLE_TARGETS: tuple[DirectoryTaskTarget, ...] = (
+    DirectoryTaskTarget.EVENTS,
+    DirectoryTaskTarget.SESSIONS,
+    DirectoryTaskTarget.TEMP,
+    DirectoryTaskTarget.MEMORY_BUCKET,
 )
 
 
 @dataclass
-class ScopeStats:
-    """Counts and bounded error samples for one requested scope."""
+class TargetStats:
+    """Counts and bounded error samples for one requested target."""
 
     scanned: int = 0
     deleted: int = 0
@@ -96,7 +104,7 @@ async def async_iter_expired_calendar_days(
     cutoff_date: date,
     iter_child_dirs: IterChildDirs,
     *,
-    stats: Optional[ScopeStats] = None,
+    stats: Optional[TargetStats] = None,
 ) -> AsyncIterator[tuple[str, date]]:
     """Yield ``(day_uri, day_date)`` for every ``YYYY/MM/DD`` bucket strictly
     earlier than ``cutoff_date``.
@@ -148,7 +156,7 @@ async def async_iter_expired_calendar_days(
 
 
 def record_cleanup_failure(
-    stats: ScopeStats,
+    stats: TargetStats,
     uri: str,
     exc: Exception,
     *,
@@ -192,14 +200,27 @@ def normalize_scope(scope: DirectoryTaskScope | str) -> DirectoryTaskScope:
         ) from exc
 
 
-def resolve_scopes(scope: DirectoryTaskScope | str) -> tuple[DirectoryTaskScope, ...]:
-    normalized = normalize_scope(scope)
-    if normalized is DirectoryTaskScope.ALL:
-        return AVAILABLE_SCOPES
-    if normalized not in AVAILABLE_SCOPES:
+def normalize_target(target: DirectoryTaskTarget | str) -> DirectoryTaskTarget:
+    if isinstance(target, DirectoryTaskTarget):
+        return target
+    try:
+        return DirectoryTaskTarget(target)
+    except (TypeError, ValueError) as exc:
+        allowed = ", ".join(item.value for item in DirectoryTaskTarget)
         raise InvalidArgumentError(
-            "scope is not implemented",
-            details={"scope": normalized.value},
+            f"target must be one of: {allowed}",
+            details={"target": str(target)},
+        ) from exc
+
+
+def resolve_targets(target: DirectoryTaskTarget | str) -> tuple[DirectoryTaskTarget, ...]:
+    normalized = normalize_target(target)
+    if normalized is DirectoryTaskTarget.ALL:
+        return AVAILABLE_TARGETS
+    if normalized not in AVAILABLE_TARGETS:
+        raise InvalidArgumentError(
+            "target is not implemented",
+            details={"target": normalized.value},
         )
     return (normalized,)
 

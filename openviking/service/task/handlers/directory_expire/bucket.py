@@ -8,8 +8,8 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, AsyncIterator
 
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.scopes import (
-    ScopeStats,
+from openviking.service.task.handlers.directory_expire.targets import (
+    TargetStats,
     async_iter_expired_calendar_days,
     record_cleanup_failure,
 )
@@ -39,7 +39,7 @@ class BucketCalendarCleanup:
         self,
         ctx: "RequestContext",
         cutoff_ms: int,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
         try:
             cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
@@ -58,7 +58,7 @@ class BucketCalendarCleanup:
         root_uri: str,
         ctx: "RequestContext",
         cutoff_date: date,
-        stats: ScopeStats,
+        stats: TargetStats,
     ) -> None:
         async def _iter_child_dirs(uri: str, ctx: RequestContext) -> AsyncIterator[tuple[str, str]]:
             for name, child_uri in await self._child_dirs(uri, ctx):
@@ -74,7 +74,7 @@ class BucketCalendarCleanup:
             await self._delete_day_safely(day_uri, ctx, stats)
 
     async def _delete_day_safely(
-        self, day_uri: str, ctx: "RequestContext", stats: ScopeStats
+        self, day_uri: str, ctx: "RequestContext", stats: TargetStats
     ) -> None:
         guard = PathLockGuard(self._viking_fs.async_agfs)
         try:

@@ -175,6 +175,12 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
       if (update.sessionUpdate === 'user_message_chunk' || update.sessionUpdate === 'agent_message_chunk') {
         link.replay.messages += 1;
       }
+    } else if (update.sessionUpdate === 'compaction_update') {
+      // Updates are upserts: a completed one may come again.
+      const { compactionId, status } = update;
+      if (status !== 'completed' || !compactionId || compactionId === link.compactionId) return;
+      link.compactionId = compactionId;
+      host.contextCompacted();
     } else if (link.turn) {
       onTurnUpdate(link.turn, update);
     }
@@ -284,7 +290,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     async connect() {
       const initialized = await request('initialize', {
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
         clientInfo: { name: 'ov-superagent', version: '1' },
       }, timeouts.startTimeoutMs);
       return dialect.checkAgent(initialized);
