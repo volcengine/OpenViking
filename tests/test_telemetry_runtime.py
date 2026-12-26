@@ -553,8 +553,12 @@ def test_init_otel_log_handler_forwards_headers(
 ):
     import logging
 
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    try:
+        from opentelemetry.sdk.logs import LoggerProvider
+        from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
+    except ImportError:
+        from opentelemetry.sdk._logs import LoggerProvider
+        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 
     exporter = InMemoryLogRecordExporter()
     exporter_factory = Mock(return_value=exporter)
