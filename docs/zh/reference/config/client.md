@@ -100,6 +100,11 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
       <td>trusted 部署使用的用户身份头（<code>X-OpenViking-User</code>）</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>view</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>默认视图名称。移除或设为 null 可清除。 (<code>X-OpenViking-View</code>)</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>actor_peer_id</code></td>
       <td class="ov-def"><code>null</code></td>
       <td>默认 Actor Peer 标识头（<code>X-OpenViking-Actor-Peer</code>）</td>

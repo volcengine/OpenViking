@@ -16,6 +16,7 @@ description: OpenViking HTTP API 与 Python/TypeScript/Go SDK 的连接认证、
 | `X-OpenViking-Account` | 账号 ID；用于 `trusted`/`dev` 模式或透传身份的网关（`api_key` 模式忽略） |
 | `X-OpenViking-User` | 用户 ID；用于 `trusted`/`dev` 模式或透传身份的网关（`api_key` 模式忽略） |
 | `X-OpenViking-Actor-Peer` | 可选的委托调用方 Peer ID |
+| `X-OpenViking-View` | 可选的视图名称，见[视图 API](views.md) |
 | `X-Request-ID` | 客户端传入的请求关联 ID |
 
 - 仅当 `auth_mode` 与 `server.root_api_key` 均未设置时自动进入 `dev` 模式并跳过认证；`/health` 和 `/ready` 始终无需认证。
@@ -286,6 +287,13 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | PUT / DELETE | `/api/v1/acl` | 替换或清空资源的直接 ACL |
 | POST | `/api/v1/acl/grant` | 设置单个 principal 的直接权限级别 |
 | POST | `/api/v1/acl/revoke` | 删除单个 principal 的直接授权 |
+
+### [视图](views.md)
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET / POST | `/api/v1/views` | 列出当前用户的视图，或创建、替换视图 |
+| GET / DELETE | `/api/v1/views/{name}` | 查看或删除视图定义 |
 
 ### [隐私配置](privacy.md)
 

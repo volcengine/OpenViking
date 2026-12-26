@@ -21,6 +21,7 @@ ov [全局选项] <命令> [参数] [命令选项]
 | `--account` | `<account>` | `ovcli.conf` `account` | 本次命令覆盖 `X-OpenViking-Account` 请求头 |
 | `--user` | `<user>` | `ovcli.conf` `user` | 本次命令覆盖 `X-OpenViking-User` 请求头 |
 | `--actor-peer-id` | `<id>` | `ovcli.conf` `actor_peer_id` | 指定 `X-OpenViking-Actor-Peer` 作用域请求头 |
+| `--view` | `<name>` | `ovcli.conf` `view` | 本次命令选择视图（`X-OpenViking-View`），见[视图](../../features/views.md) |
 | `--sudo` | 开关 | `false` | 使用 `ovcli.conf` 中的 `root_api_key`；**仅支持** `admin`、`system`、`reindex`、`task status`、`task list` |
 | `--profile` | 开关 | `false` | 请求服务端返回 cProfile 性能数据（`profile=1`，需服务端开启 `server.profile_enabled`） |
 | `-V`, `--version` | 开关 | — | 打印 CLI 版本 |
@@ -122,7 +123,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
-| `ov grep` | `ov grep <pattern> [-u/--uri <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | 正文模式搜索（`-u` 可重复，默认 `viking://`；`-l` 仅输出匹配文件 URI） |
+| `ov grep` | `ov grep <pattern> -u <uri> [-u <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | 用 `-u` 指定非根起点。省略起点或指定 `viking://`、`viking:///` 时，CLI 会直接拒绝。`-u` 可以重复使用。`-l` 仅输出匹配文件的 URI。 |
 | `ov glob` | `ov glob <pattern> [-u/--uri <uri>]... [-n/--node-limit 256] [-s/--simple] [--tags k=v,...] [-f/--fields <FIELDS>]` | 路径通配匹配（`FIELDS`：`name,uri,path,type,size,mode,mtime,locked,id,tags`） |
 
 ## 会话与记忆
@@ -231,6 +232,17 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `ov acl grant` | `ov acl grant <uri> --principal <principal> --level <level>` | 为主体授予权限 |
 | `ov acl revoke` | `ov acl revoke <uri> --principal <principal>` | 撤销主体的直接授权 |
 | `ov acl rm` | `ov acl rm <uri>` | 移除 URI 上的显式 ACL 覆盖 |
+
+### `ov view`
+
+管理当前用户的视图定义，无需选择视图。定义格式见[视图](../../features/views.md)。
+
+| 命令 | 语法与主要选项 | 用途 |
+|---|---|---|
+| `ov view create` | `ov view create -f <file> [--source-key-env <NAME>]...` | 从 JSON 定义创建或替换视图；`--source-key-env` 指定存放来源用户 API Key 的环境变量，每个来源用户传一次 |
+| `ov view list` | `ov view list` | 列出视图名称 |
+| `ov view get` | `ov view get <name>` | 查看视图定义 |
+| `ov view delete` | `ov view delete <name>` | 删除视图定义，保留来源数据 |
 
 ### `ov privacy`
 
