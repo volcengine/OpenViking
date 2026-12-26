@@ -201,14 +201,18 @@ class HierarchicalRetriever:
         # Recall scores already include event decay from the vector engine.
         # Keep the highest-scored hit for each URI before model reranking.
         collected_by_uri: Dict[str, Dict[str, Any]] = {}
-        for result in vector_results:
-            uri = result.get("uri", "")
+        for hit in vector_results:
+            uri = hit.get("uri", "")
             if not uri:
                 continue
-            score = self._finite_score(result.get("_score", 0.0))
+            score = self._finite_score(hit.get("_score", 0.0))
             previous = collected_by_uri.get(uri)
             if previous is None or score > previous["_score"]:
-                collected_by_uri[uri] = {**result, "_score": score}
+                collected_by_uri[uri] = {
+                    **hit,
+                    "_score": score,
+                    "abstract": hit.get("abstract") or "",
+                }
 
         candidates = sorted(
             collected_by_uri.values(), key=lambda candidate: candidate["_score"], reverse=True
@@ -219,7 +223,7 @@ class HierarchicalRetriever:
         if rerank_used:
             rerank = await self._rerank_scores(
                 query.query,
-                [str(candidate.get("abstract", "")) for candidate in candidates],
+                [str(candidate["abstract"]) for candidate in candidates],
                 scores,
             )
             scores, reranked = rerank.scores, rerank.reranked
