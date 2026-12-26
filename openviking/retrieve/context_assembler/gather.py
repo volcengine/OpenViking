@@ -31,11 +31,7 @@ from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
 from openviking.utils.search_filters import merge_context_type_filter
-from openviking_cli.exceptions import (
-    InvalidArgumentError,
-    NotFoundError,
-    PermissionDeniedError,
-)
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils.logger import get_logger
 
@@ -239,7 +235,7 @@ async def _find_in_view(
             skipped = len(view.skipped)
             try:
                 return _name_source_categories(view, await getattr(service.search, method)(**call))
-            except (PermissionDeniedError, NotFoundError) as exc:
+            except Exception as exc:
                 # One unavailable subscription must not hide everything else.
                 if len(view.skipped) == skipped:
                     raise

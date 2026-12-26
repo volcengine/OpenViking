@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.namespace_policy import is_file_only_namespace
@@ -139,20 +140,42 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     async def acl_enabled(reader):
         return await ctx.view.once(reader.account_id, fs._acl_enabled, reader)
 
+    def source_of(mount, path):
+        source = mount.source_uri(path)
+        return canonical_user_root(ctx) if source == ROOT + "user" else source
+
+    own = replace(ctx, view=None)
+    if own.role == Role.GLOBAL and (mine := [source_of(m, p) for m, p in paths if not m.grant]):
+        # Authorize the owner's directories together, so a denied one is left out as without a view.
+        own = fs.authorize_read(own, resolve_retrieval_targets(mine, own).target_directories)
+
+    async def guard(accounts, call, *args, **kwargs):
+        """Let recall retry without other accounts that fail. An explicit search reports it."""
+        try:
+            return await call(*args, **kwargs)
+        except Exception as exc:
+            failed = {g for g, _ in readers if g and g.admin and g.account in accounts}
+            # The first account embeds for all of them. If only that failed, keep the others.
+            alone = accounts[0] == ctx.account_id and exc in ctx.view._vector_errors.values()
+            if not (alone or failed & ctx.view.skipped or isinstance(exc, InvalidArgumentError)):
+                ctx.view.skipped.update(failed)
+            raise
+
     async def prepare(routes):
         mount, path = routes[0]
         sources = {}
         try:
-            source_ctx = (await ctx.view.bind(path, ctx)).ctx
+            source_ctx = (await ctx.view.bind(path, ctx)).ctx if mount.grant else own
             for mount, path in routes:
-                source = mount.source_uri(path)
-                if source == ROOT + "user":
-                    source = canonical_user_root(source_ctx)
-                sources.setdefault(path_key(source), []).append(mount)
+                sources.setdefault(path_key(source_of(mount, path)), []).append(mount)
             target = list(sources)
             if full_default and all(m.in_place for m, _ in routes):
                 target = ""
             resolved = resolve_retrieval_targets(target, source_ctx)
+            if source_ctx.data_access:
+                allowed = source_ctx.data_access.effective_targets
+                inside = [d for d in allowed if any(contains(s, d) for s in sources)]
+                resolved = replace(resolved, target_directories=inside)
             acl = await acl_enabled(source_ctx)
             await fs._ensure_retrieval_scope(
                 resolved.target_directories, source_ctx, acl_enabled=acl
@@ -168,21 +191,31 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     jobs = list(readers.values())
     prepared = []
     for start in range(0, len(jobs), 8):
-        prepared += await window(jobs[start : start + 8], prepare)
+        prepared += await window(
+            jobs[start : start + 8],
+            lambda routes: guard(
+                [getattr(routes[0][0].grant, "account", ctx.account_id)], prepare, routes
+            ),
+        )
     accounts = {}
     for branch in prepared:
-        source_ctx, target = branch[:2]
-        key = source_ctx.account_id, bool(opts["image_url"] and not target)
-        accounts.setdefault(key, []).append(branch)
+        source_ctx, target, resolved = branch[:3]
+        # A search checks its hits against one policy, so a reader with a policy searches alone.
+        key = source_ctx.account_id, bool(opts["image_url"] and not target), source_ctx.data_access
+        if resolved.target_directories:
+            accounts.setdefault(key, []).append(branch)
 
     # Accounts can share a query only if vector scores rank all their rows alike.
     mergeable = (
-        len({account for account, _ in accounts}) > 1
+        len({account for account, *_ in accounts}) > 1
         and opts["search_type"] == "semantic"
         and not opts["search_as_item"]
         and not opts["events_time_decay_protection"]
         and not is_filter_only_query(opts["query"], opts["image_url"])
     )
+    # Reranking asks for more candidates below, so check the limit of the request here.
+    names = "query search_type image_url limit args search_as_item events_time_decay_protection"
+    opts["args"] = service._validate_options(**{name: opts[name] for name in names.split()})
     rerank = None
     limit = opts["limit"]
     if "session" in opts and not opts["image_url"] and not opts["search_as_item"]:
@@ -203,8 +236,9 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         for key, branches in accounts.items():
             shared = None
             if mergeable and all(reader.role != Role.GLOBAL for reader, *_ in branches):
-                shared = await ctx.view.once(key[0], store.shared_query_key, key[0])
-            groups.setdefault((shared, None if shared else key[0], key[1]), []).append(key)
+                read = store.shared_query_key
+                shared = await guard(key[:1], ctx.view.once, key[0], read, key[0])
+            groups.setdefault((shared, None if shared else key[0], *key[1:]), []).append(key)
         calls, results, answers = [], [], {}
         for keys in groups.values():
             branches = [branch for key in keys for branch in accounts[key]]
@@ -216,14 +250,16 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
             )
             combined = len(branches) > 1 or rerank or any(queries) or inside
             acl = {reader.account_id: await acl_enabled(reader) for reader, *_ in branches}
+            names = [key[0] for key in keys]
+            options = dict(opts, ctx=source_ctx, target_uri=target)
+            options["embed"] = partial(guard, names[:1], opts["embed"])
             for query in queries:
                 scope = ReaderDirectories(directories, acl, query) if combined else None
-                calls.append(
-                    dict(opts, ctx=source_ctx, target_uri=target, reader_directories=scope)
-                )
+                options["reader_directories"] = scope
+                calls.append(partial(guard, names, native, **options))
         for start in range(0, len(calls), WINDOW_SIZE):
             # Queries run side by side. The first account that fails decides the error.
-            results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))
+            results += await window(calls[start : start + WINDOW_SIZE], lambda call: call())
         for place, keys in enumerate(groups.values()):
             found = results[place * len(queries) : (place + 1) * len(queries)]
             answers.update(dict.fromkeys(keys, found))

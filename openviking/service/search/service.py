@@ -494,7 +494,8 @@ class SearchService:
             query=query,
             search_type=search_type,
             image_url=image_url,
-            limit=limit,
+            # A view already checked the limit of the request, before raising it to rerank.
+            limit=0 if execute or reader_directories else limit,
             args=args,
             search_as_item=search_as_item,
             events_time_decay_protection=events_time_decay_protection,

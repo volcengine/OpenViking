@@ -15,6 +15,7 @@ import pytest_asyncio
 from fastapi import Depends
 from fastapi.routing import APIRoute
 
+from openviking.core.global_policy import parse_global_policy
 from openviking.models.embedder.base import EmbedResult
 from openviking.models.rerank import RerankClient
 from openviking.server.app import create_app
@@ -430,6 +431,44 @@ async def test_accounts_in_one_query_stay_apart(users, service, monkeypatch):
     assert await find() == expected and len(peak) == 10 and max(peak) == 8
 
 
+async def test_a_global_reader_finds_what_it_finds_without_a_view(users, service, monkeypatch):
+    api, create = users
+    body = {"user_id": "runner", "role": "global"}
+    user = await api("POST", "/admin/accounts/team/users", "root", view=False, json=body)
+    api.keys["runner"] = user["user_key"]
+    secret = HOME + "/secret"
+    for folder in (HOME, HOME + "/open", secret, DOCS):
+        await write(api, folder + FILE, "ViewToken " + folder)
+    await service.resources.wait_processed()
+    policy = parse_global_policy(
+        "---\ntype: global-access-policy\nschema_version: 1\ndefault: deny\nrules:\n"
+        "  - {effect: allow, path: resources/personal, recursive: true}\n"
+        "  - {effect: deny, path: resources/personal/secret, recursive: true}\n---\n"
+    )
+    policies = service.viking_fs._data_policy_service
+    monkeypatch.setattr(policies, "for_owner", lambda ctx, owner=None: policy)
+    moved = SHARED + "/docs"
+    await create([OWN, {"From": DOCS, "To": moved}], user="runner")
+
+    async def find(targets, view, status=200):
+        if not view:
+            targets = [DOCS if uri == moved else uri for uri in targets]
+        body = {"query": "ViewToken", "target_uri": targets, "score_threshold": -1, "limit": 50}
+        found = await api("POST", "/search/find", "runner", view=view, json=body, status=status)
+        if status == 200:
+            hits = {(hit["uri"], hit["level"]) for hit in found["resources"]}
+            return {(uri.replace(DOCS, moved), level) for uri, level in hits}
+
+    expected = await find([HOME, moved], False)
+    assert {(folder + FILE, 2) for folder in (HOME, HOME + "/open", moved)} <= expected
+    assert not any("secret" in uri for uri, _ in expected)
+    for targets in ([HOME], [moved], [HOME, moved], [secret, moved]):
+        for ordered in (targets, targets[::-1]):
+            assert await find(ordered, True) == await find(ordered, False) != set()
+    for view in (False, True):
+        await find([secret], view, status=403)
+
+
 async def test_session_search_matches_the_same_files_without_a_view(mixed, service, monkeypatch):
     api, create = mixed
     copy, work = "viking://user/assistant/resources/copy", SHARED + "/work"
@@ -468,6 +507,12 @@ async def test_session_search_matches_the_same_files_without_a_view(mixed, servi
     assert view == native
     found, prompts, queries = view
     assert len(prompts) == 1 and queries == ["ViewToken a", "b"]
+    # Reranking doubles the candidates. Arguments still follow the limit of the request.
+    for value, reason in ((15, "Keyword search is not supported"), (5, "search limit (10)")):
+        body = {"query": "ViewToken", "search_type": "keywords", "limit": 10}
+        body["args"] = {"post_process_input_limit": value}
+        error = await api("POST", "/search/search", json=body, status=400)
+        assert reason in error["message"]
     assert found["resources"] and found["provenance"]
     body = {"query": "ViewToken", "target_uri": [HOME, work], "include_provenance": True}
     found = await api("POST", "/search/search", json=body)
