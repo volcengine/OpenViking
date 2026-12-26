@@ -8,11 +8,10 @@ Expected input layout:
     knowledge-graph/
       entities/
         <entity-id>.md
-      relations.jsonl
+      relations.jsonl or relations/<source-id>.md
 
-The script validates the graph before writing anything: ``relations.jsonl``
-must exist and contain valid JSON objects, every entity file must have a stable
-``id`` and ``title``, and every relation endpoint must resolve to an entity.
+Before writing HTML the script validates entity IDs and titles, parses each
+edge as JSON and checks that both endpoints resolve to entities.
 The generated HTML embeds all graph data and entity content; D3 is loaded from
 its public CDN when the page opens.
 
@@ -236,72 +235,81 @@ def load_entities(root: Path) -> dict[str, Entity]:
     return entities
 
 
-def _required_relation_string(data: Mapping[str, Any], key: str, line_number: int) -> str:
+def _required_relation_string(data: Mapping[str, Any], key: str, location: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise KnowledgeGraphError(
-            f"relations.jsonl 第 {line_number} 行缺少非空字符串字段 {key!r}", exit_code=3
-        )
+        raise KnowledgeGraphError(f"{location}缺少非空字符串字段 {key!r}", exit_code=3)
     return value.strip()
 
 
-def load_relations(root: Path, entities: Mapping[str, Entity]) -> list[Relation]:
-    relations_path = root / "relations.jsonl"
-    if not relations_path.is_file():
-        raise KnowledgeGraphError(
-            f"目录中没有 relations.jsonl：{relations_path}\n"
-            "请传入 Knowledge Graph 的产物目录，而不是 knowledge-graph 编译技能目录。",
-            exit_code=2,
-        )
-    try:
-        lines = relations_path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise KnowledgeGraphError(f"无法读取 {relations_path}：{exc}", exit_code=3) from exc
+def _relation_lines(root: Path) -> Iterable[tuple[Path, int, str]]:
+    flat = root / "relations.jsonl"
+    pages = sorted(p for p in (root / "relations").glob("*.md") if not p.name.startswith("."))
+    has_flat = flat.is_file()
+    if has_flat and pages:
+        raise KnowledgeGraphError("不能同时使用 relations.jsonl 和 relations/*.md", exit_code=3)
+    if not has_flat and not pages:
+        raise KnowledgeGraphError(f"{root} 中没有 relations.jsonl 或 relations/*.md", exit_code=2)
 
+    for path in pages or [flat]:
+        try:
+            lines = path.read_text(encoding="utf-8").rstrip().splitlines()
+        except (OSError, UnicodeError) as exc:
+            raise KnowledgeGraphError(f"无法读取 {path}：{exc}", exit_code=3) from exc
+        if path != flat:
+            if len(lines) < 3 or lines[0].strip() != "```jsonl" or lines[-1].strip() != "```":
+                raise KnowledgeGraphError(f"{path} 应包含一个 JSONL 代码块", exit_code=3)
+            lines = lines[1:-1]
+        if not any(line.strip() for line in lines):
+            raise KnowledgeGraphError(f"{path} 中没有关系记录", exit_code=3)
+        for number, line in enumerate(lines, start=1 if path == flat else 2):
+            yield path, number, line
+
+
+def load_relations(root: Path, entities: Mapping[str, Entity]) -> list[Relation]:
     relations: list[Relation] = []
     labels_by_predicate: dict[str, str] = {}
-    for line_number, raw_line in enumerate(lines, start=1):
+    for path, line_number, raw_line in _relation_lines(root):
         if not raw_line.strip():
             continue
+        location = f"{path.relative_to(root)} 第 {line_number} 行"
         try:
             data = json.loads(raw_line)
         except json.JSONDecodeError as exc:
-            raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行不是有效 JSON：{exc.msg}", exit_code=3
-            ) from exc
+            raise KnowledgeGraphError(f"{location}不是有效 JSON：{exc.msg}", exit_code=3) from exc
         if not isinstance(data, dict):
-            raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行必须是 JSON 对象", exit_code=3
-            )
-        source = _required_relation_string(data, "from", line_number)
-        target = _required_relation_string(data, "to", line_number)
-        predicate = _required_relation_string(data, "relation", line_number)
+            raise KnowledgeGraphError(f"{location}必须是 JSON 对象", exit_code=3)
+        source = _required_relation_string(data, "from", location)
+        target = _required_relation_string(data, "to", location)
+        predicate = _required_relation_string(data, "relation", location)
+        if path.suffix == ".md" and source != path.stem:
+            raise KnowledgeGraphError(f"{location}的起点实体与文件名不一致", exit_code=3)
         label = data.get("label", predicate)
         if not isinstance(label, str) or not label.strip():
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行的 label 必须是非空字符串",
+                f"{location}的 label 必须是非空字符串",
                 exit_code=3,
             )
         label = label.strip()
         if not _RELATION_RE.fullmatch(predicate):
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行的 relation 必须是 snake_case：{predicate}",
+                f"{location}的 relation 必须是 snake_case：{predicate}",
                 exit_code=3,
             )
         if source not in entities:
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行引用了不存在的起点实体：{source}",
+                f"{location}引用了不存在的起点实体：{source}",
                 exit_code=3,
             )
         if target not in entities:
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行引用了不存在的终点实体：{target}",
+                f"{location}引用了不存在的终点实体：{target}",
                 exit_code=3,
             )
         evidence_value = data.get("evidence")
         if not isinstance(evidence_value, list) or not evidence_value:
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行的 evidence 必须是非空数组",
+                f"{location}的 evidence 必须是非空数组",
                 exit_code=3,
             )
         evidence = tuple(
@@ -309,21 +317,18 @@ def load_relations(root: Path, entities: Mapping[str, Entity]) -> list[Relation]
         )
         if not evidence or len(evidence) != len(evidence_value):
             raise KnowledgeGraphError(
-                f"relations.jsonl 第 {line_number} 行的 evidence 只能包含非空字符串",
+                f"{location}的 evidence 只能包含非空字符串",
                 exit_code=3,
             )
         previous_label = labels_by_predicate.setdefault(predicate, label)
         if previous_label != label:
             raise KnowledgeGraphError(
-                f"关系 {predicate!r} 使用了不一致的 label：{previous_label!r} / {label!r}",
+                f"{location}的关系 {predicate!r} 使用了不一致的 label：{previous_label!r} / {label!r}",
                 exit_code=3,
             )
         relations.append(
             Relation(source, target, predicate, label, evidence, line_number=line_number)
         )
-
-    if not relations:
-        raise KnowledgeGraphError(f"{relations_path} 中没有关系记录", exit_code=3)
 
     merged: dict[tuple[str, str, str], Relation] = {}
     for relation in relations:
@@ -565,13 +570,6 @@ def generate(input_path: Path, output_path: Path, title: str | None = None) -> P
     root = input_path.expanduser().resolve()
     if not root.is_dir():
         raise KnowledgeGraphError(f"输入路径不是目录：{root}", exit_code=2)
-    relations_path = root / "relations.jsonl"
-    if not relations_path.is_file():
-        raise KnowledgeGraphError(
-            f"目录中没有 relations.jsonl：{relations_path}\n"
-            "请传入 Knowledge Graph 的产物目录，而不是 knowledge-graph 编译技能目录。",
-            exit_code=2,
-        )
     entities = load_entities(root)
     relations = load_relations(root, entities)
     graph = build_graph(entities, relations)
@@ -585,7 +583,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="校验 OpenViking Knowledge Graph 产物并生成酷炫的交互式 HTML。"
     )
-    parser.add_argument("path", type=Path, help="包含 entities/ 和 relations.jsonl 的本地目录")
+    parser.add_argument("path", type=Path, help="包含实体和关系文件的本地图谱目录")
     parser.add_argument(
         "-o",
         "--output",
