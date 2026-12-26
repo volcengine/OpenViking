@@ -238,11 +238,16 @@ async def check_index_consistency(
         return IndexConsistencyReport(expected=expectations, missing_records=())
 
     if found_levels_by_uri is None:
+        # An index that cannot be read is not an empty index. Callers use this
+        # report to gate export and to answer consistency queries, so backend
+        # failures must surface instead of turning every expected record into a
+        # false "missing" one.
         records_by_uri = await fetch_records_by_targets(
             vector_store,
             ((item.uri, item.level) for item in expectations),
             ctx,
             output_fields=["uri", "level"],
+            strict_errors=True,
         )
         found_levels_by_uri = {
             uri: {level for record in records if (level := _record_level(record)) is not None}
