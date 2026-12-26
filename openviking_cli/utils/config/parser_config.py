@@ -736,7 +736,15 @@ class SemanticConfig:
     memory_chunk_overlap: int = 200
     """Legacy setting retained for configuration compatibility; unused by memory vectorization."""
 
+    short_lock_content_replace: bool = False
+    """普通资源文本覆盖在提交正文后释放文件锁。"""
+
+    content_replace_lock_wait_secs: float = 1.5
+    """短锁模式的前台写锁等待预算，部署时应低于请求超时。"""
+
     def __post_init__(self):
+        if not 0 < self.content_replace_lock_wait_secs <= 5:
+            raise ValueError("content_replace_lock_wait_secs must be in (0, 5]")
         if self.overview_sample_limit <= 0:
             raise ValueError("overview_sample_limit must be positive")
         if not 0 < self.freshness_refresh_ratio <= 1:

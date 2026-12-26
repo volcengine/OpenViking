@@ -34,7 +34,8 @@ logger = get_logger(__name__)
 
 
 class ContentWriteProcessor(DequeueHandlerBase):
-    def __init__(self, viking_fs: Any, vikingdb: Any = None) -> None:
+    def __init__(self, viking_fs: Any, vikingdb: Any = None, semantic_processor=None) -> None:
+        self._semantic_processor = semantic_processor
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
 
@@ -339,6 +340,19 @@ class ContentWriteProcessor(DequeueHandlerBase):
     ) -> tuple[Dict[str, Any], bool]:
         refresh = msg.refresh
         kind = str(refresh.get("kind") or "none")
+        if kind == "verified_text":
+            from openviking.storage.short_content_write import refresh_text
+            from openviking.utils.model_aimd import offline_model_scope
+
+            with offline_model_scope():
+                return await refresh_text(
+                    self._viking_fs,
+                    self._vikingdb,
+                    self._semantic_processor,
+                    msg.resource_id,
+                    ctx,
+                    refresh,
+                ), False
         if kind == "none":
             return {}, False
 

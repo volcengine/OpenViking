@@ -941,7 +941,9 @@ class OpenVikingService:
             )
             self._queue_manager.get_queue(
                 self._queue_manager.CONTENT_WRITE,
-                dequeue_handler=ContentWriteProcessor(self._viking_fs, self._vikingdb_manager),
+                dequeue_handler=ContentWriteProcessor(
+                    self._viking_fs, self._vikingdb_manager, self._queue_manager.semantic_processor
+                ),
                 allow_create=True,
             )
             self._queue_manager.get_queue(

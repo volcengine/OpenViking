@@ -687,9 +687,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             return self._embedding_failed(None, f"Invalid embedding message: {exc}")
         return await self._apply_message(message, delivery=data)
 
-    async def write_embedding(self, message: EmbeddingMsg) -> bool:
+    async def write_embedding(self, message: EmbeddingMsg, *, publish=None) -> bool:
         """Apply a vector mutation in the caller, including any model call."""
-        result = await self._apply_message(message)
+        result = (
+            await self._apply_message(message, publish=publish)
+            if publish
+            else await self._apply_message(message)
+        )
         if result.outcome is not ProcessOutcome.SUCCESS:
             from openviking_cli.exceptions import OpenVikingError
 
@@ -731,7 +735,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
 
-    async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
+    async def _apply_message(
+        self, embedding_msg: EmbeddingMsg, *, delivery=None, publish=None
+    ) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
         request_failed_message: Optional[str] = None
         execute_started_at: float | None = None
@@ -919,6 +925,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     return self._embedding_failed(embedding_msg, error_msg)
 
                 # Write to vector database
+                if publish is not None:
+                    return ProcessResult.success(await publish(inserted_data))
+
                 try:
                     preserve_file_size = inserted_data.pop("_preserve_file_size", False)
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
