@@ -763,7 +763,6 @@ class EmbeddingConfig(BaseModel):
         from openviking.models.embedder import (
             CohereDenseEmbedder,
             DashScopeDenseEmbedder,
-            GeminiDenseEmbedder,
             JinaDenseEmbedder,
             LiteLLMDenseEmbedder,
             LocalDenseEmbedder,
@@ -778,6 +777,13 @@ class EmbeddingConfig(BaseModel):
             VolcengineSparseEmbedder,
             VoyageDenseEmbedder,
         )
+
+        # Resolved only when actually requested, so a non-Gemini provider never pulls
+        # in google-genai (see openviking.models.embedder.__getattr__ for the lazy load).
+        if provider == "gemini":
+            from openviking.models.embedder import GeminiDenseEmbedder
+        else:
+            GeminiDenseEmbedder = None
 
         if provider == "litellm" and LiteLLMDenseEmbedder is None:
             raise ValueError("LiteLLM is not installed. Install it with: pip install litellm")

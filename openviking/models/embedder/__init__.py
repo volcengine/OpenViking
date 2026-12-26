@@ -30,11 +30,6 @@ from openviking.models.embedder.base import (
 )
 from openviking.models.embedder.cohere_embedders import CohereDenseEmbedder
 from openviking.models.embedder.dashscope_embedders import DashScopeDenseEmbedder
-
-try:
-    from openviking.models.embedder.gemini_embedders import GeminiDenseEmbedder
-except ImportError:
-    GeminiDenseEmbedder = None  # google-genai not installed
 from openviking.models.embedder.jina_embedders import JinaDenseEmbedder
 from openviking.models.embedder.local_embedders import LocalDenseEmbedder
 
@@ -56,6 +51,24 @@ from openviking.models.embedder.volcengine_embedders import (
     VolcengineSparseEmbedder,
 )
 from openviking.models.embedder.voyage_embedders import VoyageDenseEmbedder
+
+
+def __getattr__(name: str):
+    """Lazily resolve GeminiDenseEmbedder so importing this package (e.g. via
+    `openviking.models.embedder.base`) doesn't pull in google-genai and its
+    transitive deps (grpc, protobuf, google-auth) unless Gemini is actually used.
+    """
+    if name == "GeminiDenseEmbedder":
+        try:
+            from openviking.models.embedder.gemini_embedders import (
+                GeminiDenseEmbedder as _GeminiDenseEmbedder,
+            )
+        except ImportError:
+            _GeminiDenseEmbedder = None  # google-genai not installed
+        globals()["GeminiDenseEmbedder"] = _GeminiDenseEmbedder
+        return _GeminiDenseEmbedder
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     # Cohere implementations
