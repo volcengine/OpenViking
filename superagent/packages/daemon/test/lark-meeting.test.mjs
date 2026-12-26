@@ -227,13 +227,13 @@ const GUEST = { id: 'ou_guest', user_type: 1, status: 2, is_external: true };
 const BOT = { id: 'ou_bot', user_type: 10, status: 2 };
 
 async function meeting(t) {
-  const world = { meetings: [{ meeting_id: 'm1' }], people: [OWNER, BOT], events: [], said: [] };
+  const world = { meetings: [{ meeting_id: 'm1' }], people: [OWNER, BOT], events: [], said: [], counts: 0 };
   const lark = {
     profile: 'p',
     preflight: async () => ({ version: '1', owner: { id: 'ou_owner', target: { user_id: 'ou_owner' } } }),
     async runJson(args) {
       if (args.includes('+meeting-list-active')) return { data: { meetings: world.meetings } };
-      if (args.includes('get')) return { data: { meeting: { participants: world.people } } };
+      if (args.includes('get')) { world.counts += 1; await world.slow; return { data: { meeting: { participants: world.people } } }; }
       return { data: { url: 'wss://meeting' } };
     },
   };
@@ -243,7 +243,7 @@ async function meeting(t) {
     createAudio: () => { const end = Promise.withResolvers(); return { connect: async () => {}, closed: end.promise, close: () => end.resolve({ reason: 'closed' }) }; },
   });
   world.client = client;
-  world.hear = async (text) => { world.onVoice(); world.onText(text); await sleep(10); return world.events.at(-1); };
+  world.hear = async (text) => { world.onVoice(); await sleep(10); world.onText(text); return world.events.at(-1); };
   world.send = (chat, text = '发了') => client.sendMessage({ chat_id: chat, content: { type: 'markdown', text } });
   await client.preflight();
   client.startSubscription((line) => world.events.push(JSON.parse(line)));
@@ -268,16 +268,29 @@ test('speech is the owner\'s only while the owner is alone in the meeting', asyn
   assert.equal(unknown.private, false);
 });
 
-test('a message to the meeting is spoken, unless it is long, private with company, or late', async (t) => {
+test('a message does not wait for the headcount; the last one says whose it is', async (t) => {
+  const world = await meeting(t);
+  const { promise, resolve } = Promise.withResolvers();
+  world.slow = promise;
+  world.people = [OWNER, GUEST, BOT];
+  assert.equal((await world.hear('在吗')).conversation.type, 'p2p');
+  resolve();
+  await sleep(10);
+  assert.equal((await world.hear('在吗')).conversation.type, 'group');
+});
+
+test('a message to the meeting is spoken without a headcount, unless it is long or late', async (t) => {
   const world = await meeting(t);
   assert.match((await world.send('m1:owner')).message_id, /^m1:owner:said:/);
   await assert.rejects(world.send('m1:owner', '这是一句很长的话。'.repeat(20)), { code: 'not_sent', message: /too long/ });
   world.people = [OWNER, GUEST];
-  await assert.rejects(world.send('m1:owner'), { code: 'not_sent', message: /not alone/ });
+  const counts = world.counts;
+  await world.send('m1:owner', '有人来了也说');
+  assert.equal(world.counts, counts);
   await world.client.replyMessage({ message_id: 'm1:room:123', content: { text: '大家好' } });
   await assert.rejects(world.send('m2:room'), { code: 'not_sent', message: /over/ });
   await assert.rejects(world.send('owner'), { code: 'not_sent' });
-  assert.deepEqual(world.said, ['发了', '大家好']);
+  assert.deepEqual(world.said, ['发了', '有人来了也说', '大家好']);
 });
 
 test('the audio is let go when the meeting is no longer shared with the owner', async (t) => {

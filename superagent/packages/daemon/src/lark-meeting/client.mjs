@@ -8,8 +8,9 @@
 //
 // A meeting is two chats. `<meeting>:owner` is a direct chat, used while the
 // owner is the only person there; `<meeting>:room` is a group whose lines name
-// nobody, because a mixed recording cannot. What answers the first is not read
-// out once somebody else has joined.
+// nobody, because a mixed recording cannot. Speech waits for no headcount: who
+// is there is read in the background, and what may be said with others there is
+// for the agent's rules (agent/connectors/lark-meeting.md) to decide.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eventMessage } from '../connectors/protocol.mjs';
 import { safeError } from '../logger.mjs';
@@ -66,9 +67,9 @@ class Call {
       logger: client.logger,
       play: (pcm) => this.audio?.play(pcm),
       clear: () => this.audio?.clear(),
-      // Counted while they are still speaking, so it costs the message no time.
-      onVoice: () => { this.counting = this.count(); },
-      onText: (text) => void this.heard(text),
+      // Counted while they are still speaking; the message does not wait for it.
+      onVoice: () => void this.count(),
+      onText: (text) => this.heard(text),
     });
   }
 
@@ -129,9 +130,7 @@ class Call {
     this.audio?.close();
   }
 
-  async heard(text) {
-    await (this.counting ?? this.count());
-    this.counting = null;
+  heard(text) {
     const alone = this.room.private;
     const chat = `${this.meeting}:${alone ? 'owner' : 'room'}`;
     // Unique and increasing, also across a restart of this process.
@@ -151,13 +150,7 @@ class Call {
     });
   }
 
-  async say(side, text, voice) {
-    if (side === 'owner') {
-      await this.count();
-      if (!this.room.private) throw notSent('the owner is not alone in the meeting any more');
-    }
-    await this.voice.say(text, SPEAK_WITHIN_MS, voice);
-  }
+  say(text, voice) { return this.voice.say(text, SPEAK_WITHIN_MS, voice); }
 }
 
 export class LarkMeetingClient {
@@ -249,7 +242,7 @@ export class LarkMeetingClient {
     }
     const call = this.calls.get(meeting);
     if (!call) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(side, text, content?.voice);
+    await call.say(text, content?.voice);
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }
