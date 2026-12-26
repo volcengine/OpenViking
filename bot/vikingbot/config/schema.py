@@ -1171,6 +1171,9 @@ class Config(BaseSettings):
     def get_provider_name(self, model: str | None = None) -> str | None:
         """Get the registry name of the matched provider (e.g. "deepseek", "openrouter")."""
         _, name = self._match_provider(model)
+        effective_model = (model or self.agents.model or "").lower()
+        if name in ("openai", "litellm") and "deepseek" in effective_model:
+            return "deepseek"
         return name
 
     def get_api_key(self, model: str | None = None) -> str | None:
