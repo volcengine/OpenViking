@@ -708,8 +708,10 @@ pub(crate) async fn validate_candidate_config_with_role(
     config: &Config,
     require_api_key: bool,
 ) -> Result<Option<ApiKeyRole>> {
-    let config = config.clone().resolve_connection_env(false)?;
+    let mut config = config.clone().resolve_connection_env(false)?;
     config.validate_runtime_values()?;
+    // Admin requests refuse a view, and the selected one may be gone.
+    config.view = None;
 
     let api_key = non_empty_option(config.api_key.as_deref());
     if require_api_key && api_key.is_none() {
