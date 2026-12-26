@@ -1457,7 +1457,7 @@ class FileTaskWorkStore(TaskWorkStore):
             return
         for account in accounts:
             raw_account_id = account.get("name")
-            if not raw_account_id:
+            if not raw_account_id or not account.get("isDir"):
                 continue
             account_id = str(raw_account_id)
             for user_id in await self._owner_users(account_id):
