@@ -1582,7 +1582,6 @@ async def test_cleanup_checks_owner_then_executor_task(setup, registered):
 
 
 async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup):
-    setup.lifecycle.keep_success_runs = 0
     record = new_record(PARAMS)
     compile_name = await setup.store.create("acme", "alice", record, compile_name="wiki")
     tasks = []
@@ -1596,7 +1595,7 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
         tasks.append(task)
     # The oldest run still owns unsettled Work and must remain available for recovery.
     setup.tracker.tasks[tasks[0].task_id].status = TaskStatus.RUNNING
-    now = 15 * 24 * 3600 + 250
+    now = 30 * 24 * 3600 + 250
     removed = 0
     for _ in range(1, len(tasks) + 1):
         removed += await setup.lifecycle.delete_expired(now=now, limit=1)
