@@ -3,6 +3,7 @@
 
 import { WorkerSettings } from '../../daemon/src/worker-settings.mjs';
 import { saveWorkerProfiles } from '../../daemon/src/console-workers.mjs';
+import { InstanceLock } from '../../daemon/src/lock.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -1553,6 +1554,26 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
     assert.equal((await write([profile])).status, 200);
     assert.deepEqual(rawAgent().workerProfiles, [profile]);
+  });
+});
+
+test('a busy manifest leaves the profile draft retryable without publishing a change', async () => {
+  await withWorkerConsole(async ({ config, read, save }) => {
+    const route = '/worker-profiles';
+    const before = await read(route);
+    const profiles = [{ id: 'review', description: 'Review', runtime: 'codex' }];
+    const change = { expected: before.revision, profiles };
+    const lock = new InstanceLock(config.manifestPath + '.lock');
+    lock.acquire();
+    try {
+      const result = await save(route, change);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'busy');
+      assert.deepEqual(config.workerProfiles, []);
+      assert.equal((await read(route)).revision, before.revision);
+    } finally { lock.release(); }
+    assert.equal((await save(route, change)).status, 200);
+    assert.deepEqual((await read(route)).profiles, profiles);
   });
 });
 

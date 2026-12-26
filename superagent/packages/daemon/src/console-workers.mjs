@@ -93,7 +93,10 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
       if (profiles.length) value.agents[index].workerProfiles = profiles;
       else delete value.agents[index].workerProfiles;
     });
-  } catch (error) { return error.response ?? failure('router_config_not_saved'); }
+  } catch (error) {
+    if (error.code === 'lock_held') return failure('busy');
+    return error.response ?? failure('router_config_not_saved');
+  }
   config.workerProfiles = loaded;
   config.unavailableWorkerProfiles = [];
   return ok({ revision: profileRevision(profiles) });
