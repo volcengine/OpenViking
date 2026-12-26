@@ -22,7 +22,7 @@ from openviking.service.pack.service import PackService
 from openviking.storage.acl import AclEntry, AclLevel, AclManager, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.format import sha256_file
@@ -117,7 +117,7 @@ async def dumps(tmp_path):
         await manager.load()
         config = manager_over_source(MemoryConfigSource())
         await config.initialize()
-        mounts = LiveContextMountStore(tmp_path / name / "mounts.db")
+        mounts = SQLiteLiveContextMountStore(tmp_path / name / "mounts.db")
         vectors = AclStore(config, manager, source=isinstance(fs, FakeBackupVikingFS))
         vectors.validate_restore_contract = AsyncMock()
         runtime = SimpleNamespace(vectordb="fake", dedicated_vectordb=False)

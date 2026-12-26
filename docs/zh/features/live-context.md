@@ -89,11 +89,10 @@ ov read viking://resources/onboarding-live-context-v1/status.md
 
 “实时”意味着每次完整读取按需查询上游，上游不会主动推送变更，Agent 已生成的历史回答也不会自动刷新。
 
-体验结束后按顺序卸载节点并移除 Server：
+体验结束后，一次删除样例 MCP 和关联实时上下文节点：
 
 ```bash
-ov mcps unmount viking://resources/onboarding-live-context-v1/status.md --wait
-ov mcps remove onboarding-live-v1
+ov mcps remove onboarding-live-v1 --unmount
 ```
 
 ## 管理 Server、同步与挂载（`ov mcps`）
@@ -132,6 +131,14 @@ ov mcps mounts --status REVIEW,INVALID,REMOVED,UNKNOWN
 | `REMOVED` | 上游已删除该工具 | 改绑替代工具或 `ov mcps unmount` |
 | `UNKNOWN` | 无法检查本地工具定义 | 检查 Server 注册并重新同步 |
 
+### 删除 Server
+
+`ov mcps remove <name> [-p <tools-root>]` 在存在关联挂载时返回 `CONFLICT`，拒绝删除。加 `--unmount` 后，先删除全部关联实时上下文节点和挂载记录，再删除 MCP；其他空间的同名 MCP 不受影响。
+
+```bash
+ov mcps remove -p viking://agent/tools weather --unmount
+```
+
 ## 读取语义与 Agent 动态发现
 
 实时调用**仅在完整读取时触发**（REST/CLI 的 `offset=0, limit=-1` 或 MCP 默认 `read`）：
@@ -168,6 +175,11 @@ arranger.live_context(
     arguments={"city": "Beijing"},
     tags=["domain=weather"],
 )
+arranger.file(
+    "weather-guide.md",
+    content="# 天气查询指南\n\n使用 beijing-weather.md 查询北京当前天气。\n",
+    tags=["domain=weather"],
+)
 raise SystemExit(arranger.main())
 ```
 
@@ -181,9 +193,13 @@ python arrange.py apply --prune --wait
 ```
 
 `ContextArranger` 规则：
+- `file(path, content, tags=...)` 声明静态文本文件，支持 Markdown；`live_context(...)` 声明 MCP 实时节点，同一个 arrangement 可以混合管理两者。
+- 静态文件按声明内容完整写入，内容或标签变化时更新；实际文件内容被手工修改时也会在 `plan` 中显示为 `UPDATE`。
 - `plan` 计算 `CREATE`、`UPDATE`、`DELETE`、`UNCHANGED`（加 `--show-unchanged` 展示）和 `CONFLICT`（目标存在但不归当前编排实例（arrangement）管理）。
 - `apply` 默认只创建与更新，将待删节点标为 `PENDING DELETE`；显式传 `--prune` 才会删除归属当前编排实例（由 `ov-cac-owner`、`ov-cac-kind` 与指纹标签标识）的多余节点。
 - `root_uri` 支持账号共享的 `viking://resources` 或规范化的用户私有 `viking://user/<user_id>/resources`。请勿让两个声明不同的编排实例在重叠目录下使用相同名称。
+
+一个 `ContextArranger` 只管理自己 `root_uri` 下、带有其 owner 标签的静态文件和实时节点。静态文件与实时节点不能在同一 URI 上直接互换类型，必须先删除原资源再重新声明。
 
 ### Studio Arranger
 

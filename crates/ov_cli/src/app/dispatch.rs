@@ -236,11 +236,16 @@ pub(super) async fn dispatch(
                     )
                     .await
                 }
-                McpCommands::Remove { name, target_uri } => {
+                McpCommands::Remove {
+                    name,
+                    target_uri,
+                    unmount,
+                } => {
                     commands::mcps::remove(
                         &client,
                         &name,
                         target_uri.as_deref(),
+                        unmount,
                         ctx.output_format,
                         ctx.compact,
                     )
@@ -346,6 +351,8 @@ pub(super) async fn dispatch(
                     status,
                     tool,
                     target_uri,
+                    offset,
+                    limit,
                 } => {
                     commands::mcps::mounts(
                         &client,
@@ -353,6 +360,8 @@ pub(super) async fn dispatch(
                         &status,
                         tool.as_deref(),
                         target_uri.as_deref(),
+                        offset,
+                        limit,
                         ctx.output_format,
                         ctx.compact,
                     )

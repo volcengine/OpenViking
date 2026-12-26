@@ -17,7 +17,7 @@ description: 使用 OVPack v3 导出、导入和跨服务迁移上下文子树�
 | 命令 | 调用权限 | 打包范围 |
 | --- | --- | --- |
 | `ov export` / `ov import` | `USER` 或 `ADMIN`（源读 + 目标父目录写） | 单个目录根：`viking://resources/...`、`viking://user/...` 或 `viking://agent/...` |
-| `ov backup` / `ov restore` | 仅 `ROOT` 或单管理员账号的 `ADMIN` | 组合打包：`resources`、全部 `user/{id}`（含 sessions）与 `agent` |
+| `ov backup` / `ov restore` | 仅单用户账号的 `ROOT` 或 `ADMIN` | `resources`、全部 `user/{id}`（含 sessions）、`agent`、MCP 注册表与实时上下文挂载记录 |
 
 范围边界：
 - **不包含**：运行态文件（`temp`/`queue`/`upload`/锁/watch 控制文件）、账号与 API Key 注册表、路径 ACL（恢复沿用目标 ACL）、快照 Git 历史。
@@ -46,6 +46,17 @@ OPENVIKING_CLI_CONFIG_FILE=./ov-b.conf ov find "关键结论" --uri viking://res
 
 结构化目录须导入对应父目录（如 `viking://user/alice/memories` → `viking://user/alice/`），避免路径段重复。
 
+## 迁移实时上下文节点
+
+`ov export` 原样保存节点文件，并将挂载记录写入 `_ovpack/live_context_nodes.jsonl`，与账号 backup/restore 共用格式及完整性校验。只导出目录内实际归档文件对应的记录，不包含孤立记录。分片包的元数据放在第一片，计入分片大小预算。
+工具 URI 不会自动改写，MCP 注册和凭据也不会随包迁移；执行节点前需在目标环境注册相应 MCP。
+
+单文件和分片 `ov import` 都会在写入前校验 JSONL 记录及其与归档文件的对应关系，再将节点 URI 映射到实际目标路径。`user_id`、`created_at`、`input_revision`、参数及节点配置保持原样。导入导出不连接远端 MCP，也不刷新工具版本；私有工具引用必须属于当前导入用户，也允许引用共享 agent 工具。
+导入后可通过 `ov mcps mounts` 查看可用性，执行时校验工具与参数。没有 JSONL 元数据的旧包按普通文件导入，不再从文件头重建挂载记录；迁移挂载关系需从源端重新导出。
+
+`--on-conflict skip` 跳过已有目标，不补建挂载记录。覆盖导入会清理被普通文件替换或已删除节点的记录。
+单个文件写入失败时恢复其原挂载记录；已完成的文件和记录保留，修复原因后可重新覆盖导入。
+
 ## 稠密向量快照与一致性检查
 
 默认导出不含向量，目标端自动重算。若两端使用**完全一致的纯稠密（dense）Embedding 配置**（provider、model、维度与参数相同），可携带向量快照加速冷迁移（Hybrid 索引不支持）：
@@ -71,17 +82,23 @@ ov backup ./backups/acme --max-part-size 256MB --max-download-mbps 20
 ov restore ./backups/acme --on-conflict overwrite
 ```
 
-恢复到 API Key 认证服务：Root Key 不可直接调租户 pack 接口。新账号先由 Root 创建账号及临时管理员，用其 Admin Key 确认目标仅有空 scope 目录后执行 `ov restore --on-conflict overwrite`；恢复完成后再按原 `user_id` 注册其余成员（签发新 Key，不复用源密钥）。
+普通 `backup` 默认保存 MCP 注册信息，以及当前账号全部实时上下文挂载记录（包括孤立记录）。全部注册表合并为 `_ovpack/mcps.json`：`agent` 保存共享注册表，`user/{user_id}` 保存各用户私有注册表，每项保留完整的 `version`、`servers` 等字段。没有注册表时写入 `{}`。挂载记录位于 `_ovpack/live_context_nodes.jsonl`，manifest 的 `backup_files` 清单保存文件路径、大小和 SHA-256。分片时这些内部文件只放在第一片，计入分片大小预算；超出第一片预算则报错。`--full` 的格式与行为不变。旧的注册表分文件格式不再读取，请重新生成普通备份。
+
+`restore` 保留 `user_id`、`created_at`、`input_revision`、参数及 Privacy 引用，不连接远端 MCP，不按目标工具重建挂载记录。tool 文件和已持久化的 Privacy 凭据随业务文件恢复；外部凭据服务与远端 MCP 服务本身不在备份范围内。源端已有的工具缺失、节点缺失或 `REVIEW` 状态不会被自动修复。
+
+恢复到 API Key 认证服务：Root Key 不可直接调租户 pack 接口。先创建单用户目标账号，管理员的 `user_id` 必须与源端一致，再用其 Admin Key 执行 `ov restore --on-conflict overwrite`；账号与 API Key 不自动恢复。
+
+备份与恢复期间须暂停所有写入，包括 MCP 注册、挂载与 Privacy 修改。恢复先完成业务文件，再替换注册表文件集合，最后在 SQLite 事务内替换挂载记录。空 JSONL 会清除目标旧记录；旧普通包未声明 `backup_files` 时沿用文件恢复行为，不清空注册表与挂载记录。文件、注册表与数据库之间没有全局事务，失败后保持停写，用同一归档 `overwrite` 重试。
 
 ## 冲突策略与校验
 
 | `--on-conflict` | `ov import` | `ov restore` |
 | --- | --- | --- |
-| `fail`（默认） | 目标已存在报 `409 CONFLICT` | scope 根存在即拒绝 |
-| `overwrite` | 替换已有目录并重建索引 | 替换同路径，并**删除声明 scope 内包中不存在的目标独有路径** |
-| `skip` | 跳过整个 root（不逐文件合并） | scope 存在即跳过 |
+| `fail`（默认） | 目标已存在报 `409 CONFLICT` | scope 根、非空注册表或挂载记录存在即拒绝 |
+| `overwrite` | 替换已有目录并重建索引 | 替换文件及附属数据，并**删除声明 scope 内包中不存在的目标独有路径** |
+| `skip` | 跳过整个 root（不逐文件合并） | 有冲突即整次跳过 |
 
-- **写前整包校验**：修改目标前自动验证单根、路径安全、manifest v3、逐文件 SHA-256 及向量兼容性。
+- **写前整包校验**：修改目标前自动验证单根、路径安全、manifest v3、逐文件 SHA-256、内部备份文件、注册表结构与 owner、JSONL 记录及向量兼容性；重复节点 URI 直接报错。
 - **无自动回滚**：覆盖重要数据前务必先备份；写入中途失败或取消可用同一包以 `--on-conflict overwrite` 重跑补齐。任务完成前标记 `target_may_be_partial: true`，待后台索引彻底完成才算结束。
 - **标量保留**：`type`、`context_type`、`level`、`name`、`description`、`tags`、`abstract` 保留；运行态 ID/时间戳/归属字段在目标端重建。
 

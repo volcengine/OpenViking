@@ -252,6 +252,8 @@ openviking-server --config /path/to/ov.conf
 
 ## 存储与缓存（`storage` / `cache`）
 
+实时上下文挂载记录仅在 `storage.meta_store.provider=http` 时通过 HTTP Metastore 保存。未配置或使用其他 provider 时，仍使用工作区的 `_system/live_context/live_context_nodes.db`，首次挂载时建库。
+
 默认本地部署使用 `local` 文件/向量存储，并通过统一的 `storage.meta_store`（`sqlite`）托管 Account / Task / Watch / Compile 四类元数据（配置 `meta_store` 后无需再单独配置各独立 Store）：
 
 ```json

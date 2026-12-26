@@ -89,11 +89,10 @@ ov read viking://resources/onboarding-live-context-v1/status.md
 
 "Live" means every complete read queries the upstream on demand; data does not push automatically and previously generated agent answers do not refresh themselves.
 
-Clean up when finished (always unmount before removing the server):
+When finished, remove the demo server and its associated live context nodes together:
 
 ```bash
-ov mcps unmount viking://resources/onboarding-live-context-v1/status.md --wait
-ov mcps remove onboarding-live-v1
+ov mcps remove onboarding-live-v1 --unmount
 ```
 
 ## Managing Servers, Sync, and Mounts (`ov mcps`)
@@ -132,6 +131,14 @@ ov mcps mounts --status REVIEW,INVALID,REMOVED,UNKNOWN
 | `REMOVED` | Tool disappeared upstream | Rebind to a replacement or `ov mcps unmount` |
 | `UNKNOWN` | Local catalog definition unavailable | Inspect server registration and re-sync |
 
+### Removing a server
+
+`ov mcps remove <name> [-p <tools-root>]` refuses removal with `CONFLICT` when associated mounts exist. Add `--unmount` to remove all associated live context nodes and mount records before removing the server. Same-named MCPs in other spaces are unaffected.
+
+```bash
+ov mcps remove -p viking://agent/tools weather --unmount
+```
+
 ## Read Semantics and Dynamic Agent Discovery
 
 Live execution runs **only on a complete read** (`offset=0, limit=-1` in REST/CLI, or default MCP `read`):
@@ -168,6 +175,11 @@ arranger.live_context(
     arguments={"city": "Beijing"},
     tags=["domain=weather"],
 )
+arranger.file(
+    "weather-guide.md",
+    content="# Weather guide\n\nUse beijing-weather.md to query the current Beijing weather.\n",
+    tags=["domain=weather"],
+)
 raise SystemExit(arranger.main())
 ```
 
@@ -181,9 +193,13 @@ python arrange.py apply --prune --wait
 ```
 
 `ContextArranger` rules:
+- `file(path, content, tags=...)` declares a static text file, including Markdown; `live_context(...)` declares an MCP live node. One arrangement can manage both types.
+- Static files are written with their complete declared content and updated when content or tags change. Manual edits to stored content also appear as `UPDATE` in `plan`.
 - `plan` computes `CREATE`, `UPDATE`, `DELETE`, `UNCHANGED` (hidden unless `--show-unchanged`), and `CONFLICT` (target exists but is not owned by this arrangement).
 - `apply` creates and updates only, marking removals as `PENDING DELETE`; pass `--prune` explicitly to delete nodes owned by this arrangement (`ov-cac-owner`, `ov-cac-kind`, and fingerprint tags).
 - `root_uri` may be under shared `viking://resources` or canonical private `viking://user/<user_id>/resources`. Never reuse the same arrangement name across overlapping roots with different declarations.
+
+One `ContextArranger` manages only its owner-tagged static files and live nodes below `root_uri`. Changing between a static file and a live node at the same URI is a conflict; delete the original resource before declaring the new type.
 
 ### Studio Arranger
 

@@ -27,7 +27,7 @@ HTTP and SDK contract for OpenViking-registered Streamable HTTP MCP servers, sem
 
 **Shared MCP & live context rules:**
 - **Protocol**: Streamable HTTP (`http://` / `https://`). Auto-discovers MCP `2026-07-28` and falls back to the legacy initialization handshake on older servers; `protocol_version` reports the negotiated revision (`server_info: null` in validation when omitted).
-- **Spaces & naming**: Server names allow `[A-Za-z0-9_-]` (≤ 64 chars); tool names must be valid filenames. `target_uri` accepts `viking://~/tools` (personal, default) or `viking://agent/tools` (account-shared). Name-based ops (`GET /api/v1/mcps/{name}`, `GET /api/v1/mcps/status?name={name}`, `POST /api/v1/mcps/{name}/sync`, `DELETE /api/v1/mcps/{name}`, and `GET /api/v1/mcps/mounts` with `mcp`) look up personal first and fall back to shared only when absent (never on permission/credential/connection errors); explicit `target_uri` disables fallback. Never mutate tools roots with ordinary filesystem APIs.
+- **Spaces & naming**: Server names allow `[A-Za-z0-9_-]` (≤ 64 chars); tool names must be valid filenames. For tool operations, `target_uri` accepts `viking://~/tools` (personal, default) or `viking://agent/tools` (account-shared). Name-based ops (`GET /api/v1/mcps/{name}`, `GET /api/v1/mcps/status?name={name}`, `POST /api/v1/mcps/{name}/sync`, and `DELETE /api/v1/mcps/{name}`) look up personal first and fall back to shared only when absent (never on permission/credential/connection errors); explicit `target_uri` disables fallback. `GET /api/v1/mcps/mounts` always queries both spaces and uses `target_uri` to filter live context node paths. Never mutate tools roots with ordinary filesystem APIs.
 - **Credential isolation**: On registration, secret headers (`Authorization`, `X-API-Key`, `Cookie`, secret-detected values) and secret URL query params (`key`, `*api_key*`, `*token*`, `*secret*`, `*password*`, secret-detected values) are extracted into the caller's Privacy (`credential/mcp.{user|agent}.<name>` and `.query`), storing only relative references (e.g. <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>) and stripping query strings from stored `url` (returned in `query_params`). Public MCP callers must configure their own matching Privacy entries (`NOT_FOUND` if missing, no sharing). Rotating Privacy applies on the next connection without `sync`; removing a server retains Privacy and mounted nodes.
 - **Live reads & timeouts**: Reading a mounted `.md` node via [Content API](content.md) executes read-only tools (missing annotations default to read-only) and appends `## Live Result`. `read?raw=true` and paginated reads skip execution; `annotations.readOnlyHint: false`, `destructiveHint: true`, upstream `isError: true`, or image/audio-only output returns `PROCESSING_ERROR` (use `POST /api/v1/mcps/invoke` for write tools). `wait` controls background indexing; `timeout_seconds` bounds each upstream tool call.
 
@@ -338,7 +338,11 @@ curl -X POST http://localhost:1933/api/v1/mcps/weather/sync \
 
 `DELETE /api/v1/mcps/{name}` · Auth: `USER / ADMIN`
 
-Removes the server registration and its tool catalog from the selected space. Retains caller Privacy credentials and mounted live context nodes (unmount them first).
+Removes the server registration and its tool catalog from the selected space. Retains caller Privacy credentials. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space.
+
+`unmount` defaults to `false`: existing mounts prevent removal with `CONFLICT`. Set `unmount=true` (CLI: `--unmount`) to remove all associated live context Markdown nodes and mount records before removing the server. Same-named MCPs in other spaces are unaffected.
+
+Deletion permissions for the server and all associated nodes are checked before any deletion. Insufficient permissions prevent removal without changing data. If an individual unmount fails, other nodes are still attempted and the server is retained. The error details report `succeeded`, `failed`, and `not_attempted`; successfully removed nodes are not restored, and retrying processes the remaining mounts. If restoring a mount record fails, processing stops immediately and reports `reconciliation_required`.
 
 **Parameters**
 
@@ -346,11 +350,12 @@ Removes the server registration and its tool catalog from the selected space. Re
 |---|---|---|---|---|---|
 | `name` | Path | `string` | Yes | — | Registered server name |
 | `target_uri` | Query | `string` | No | Personal → shared | Restrict deletion to one tools root without fallback |
+| `unmount` | Query | `boolean` | No | `false` | Remove all associated live context nodes and mount records before removing the server |
 
 **Request**
 
 ```bash
-curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools" \
+curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools&unmount=true" \
   -H "X-API-Key: your-key"
 ```
 
@@ -362,13 +367,14 @@ curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2
   "result": {
     "name": "weather",
     "root_uri": "viking://agent/tools",
-    "removed": true
+    "removed": true,
+    "unmounted": 2
   }
 }
 ```
 
-**Response fields**: `name`, `root_uri`, `removed`. Errors: `404 NOT_FOUND`, `403 PERMISSION_DENIED`.
-**SDK**: Python `client.remove_mcp(name, target_uri=...)` · TypeScript `client.removeMCP(name, targetUri)` · Go `client.RemoveMCP(ctx, name, targetURI...)`
+**Response fields**: `name`, `root_uri`, `removed`; `unmounted` is included when `unmount=true`. Errors: `404 NOT_FOUND`, `403 PERMISSION_DENIED`, `409 CONFLICT`.
+**SDK**: Python `client.remove_mcp(name, target_uri=..., unmount=True)` · TypeScript `client.removeMCP(name, targetUri, { unmount: true })` · Go `client.RemoveMCP(ctx, name, &RemoveMCPOptions{TargetURI: targetURI, Unmount: true})`
 
 ## Tool Discovery & Invocation
 
@@ -586,15 +592,17 @@ Lists readable live context mounts and computes compatibility status locally fro
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `mcp` | Query | `string` | No | All servers | Filter by server name (uses personal → shared fallback unless `target_uri` is set) |
+| `mcp` | Query | `string` | No | All servers | Filter by server name across both personal and shared spaces |
 | `tool` | Query | `string` | No | All tools | Filter by tool name (usable independently of `mcp`) |
-| `target_uri` | Query | `string` | No | Both spaces | Restrict to `"viking://~/tools"` or `"viking://agent/tools"` |
+| `target_uri` | Query | `string` | No | All nodes | Filter by live context node URI or directory; matches the path itself and descendants, with or without a trailing slash |
 | `status` | Query | `string` | No | All statuses | Comma-separated statuses (case-insensitive): `VALID`, `REVIEW`, `INVALID`, `REMOVED`, `UNKNOWN` |
+| `offset` | Query | `integer` | No | 0 | Records to skip before checking visibility and status |
+| `limit` | Query | `integer` | No | 100 | Maximum mounts to return (1–1000) |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=VALID,REVIEW" \
+curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://resources/live/&status=VALID,REVIEW" \
   -H "X-API-Key: your-key"
 ```
 
@@ -624,13 +632,13 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=VALID,REVIEW" 
     "total": 1,
     "matched_total": 1,
     "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0},
-    "root_uri": "viking://agent/tools"
+    "root_uris": ["viking://user/alice/tools", "viking://agent/tools"]
   }
 }
 ```
 
-**Response fields**: `mounts[]` (with locally computed `status`/`reason` and vector-backed `tags`), `total` (returned count), `matched_total` (readable matches before `status` filter), `counts` (per-status totals unaffected by `status` filter), and `root_uri` or `root_uris`. Errors: `400 INVALID_ARGUMENT` (unknown status or invalid tool name), `404 NOT_FOUND` (named `mcp` not registered).
-**SDK**: Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
+**Response fields**: `mounts[]` (with locally computed `status`/`reason` and vector-backed `tags`), `total` (returned count), `matched_total` (readable matches on this page before the `status` filter), `counts` (per-status counts on this page), `next_offset` (offset to request next, or null at end; a filtered page can be empty), and `root_uris` (the queried tools roots). Unmatched filters return an empty list, including when the named MCP is no longer registered. Errors: `400 INVALID_ARGUMENT` (unknown status or invalid server/tool name or URI).
+**SDK pagination**: Python `client.list_mcp_mounts(mcp, tool, target_uri, offset=offset, limit=limit)` · TypeScript `client.listMCPMounts(mcp, tool, targetUri, { offset, limit })` · Go `client.ListMCPMountsWithOptions(ctx, mcp, tool, &openviking.ListMCPMountsOptions{TargetURI: targetURI, Offset: offset, Limit: limit})`. Pass the returned `next_offset` as the next request’s offset until it is null, even if a page contains no mounts.
 
 ### Unmount Live Context Node
 

@@ -49,10 +49,7 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
-from openviking.storage.live_context_mount_store import (
-    LiveContextMountStore,
-    resolve_mount_database_path,
-)
+from openviking.storage.live_context_mount_store import create_live_context_mount_store
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -160,9 +157,7 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
-        self._live_context_mount_store = LiveContextMountStore(
-            resolve_mount_database_path(config.storage.workspace)
-        )
+        self._live_context_mount_store = create_live_context_mount_store(config.storage)
         self._fs_service = FSService()
         self._task_emitter = TaskEmitter()
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
@@ -684,6 +679,7 @@ class OpenVikingService:
     async def _initialize(self) -> None:
         self._ensure_data_dir_lock_acquired()
         await get_task_tracker().load()
+        await self._live_context_mount_store.load()
 
         config = get_openviking_config()
 
@@ -815,6 +811,7 @@ class OpenVikingService:
             viking_fs=self._viking_fs,
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
+            mcp_service=self._mcp_service,
         )
         get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
@@ -1207,6 +1204,7 @@ class OpenVikingService:
             task_tracker.stop_cleanup_loop()
             task_tracker.compile_history_cleanup = None
         await task_tracker.close()
+        await self._live_context_mount_store.close()
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None

@@ -2349,11 +2349,11 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert visible.result == live_read
 
     await service.fs.set_tags(uri, ["env=stg"], "replace", False, DEFAULT_CTX)
-    mounts = await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root)
+    mounts = await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=uri)
     assert mounts["mounts"][0]["node_uri"] == uri
     assert mounts["mounts"][0]["tags"] == ["env=stg"]
     other = RequestContext(user=UserIdentifier.the_default_user("bob"), role=Role.USER)
-    assert (await service.mcps.mounts("weather", None, other, target_uri=tools_root))[
+    assert (await service.mcps.mounts("weather", None, other, target_uri=uri))[
         "mounts"
     ] == []
 
@@ -2366,7 +2366,7 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert upstream.call_tool.await_count == 3
 
     await service.mcps.unmount(uri, DEFAULT_CTX, wait=True)
-    assert (await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root))[
+    assert (await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=uri))[
         "mounts"
     ] == []
     assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)

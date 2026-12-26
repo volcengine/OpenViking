@@ -18,12 +18,13 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.service.mcp.service import MCPService
 from openviking.service.pack.service import PackService
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.operations import (
@@ -45,9 +46,18 @@ from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
+from tests.utils.mock_agfs import MockLocalAGFS
 from tests.utils.ovpack import build_ovpack_bytes
 from tests.utils.ovpack import manifest_for_files as _manifest_for_files
 from tests.utils.ovpack import set_manifest_index as _set_manifest_index
+
+
+def account_pack(fs, tmp_path, *, vector_store=None, vector_config_resolver=None, mount_store=None):
+    mounts = mount_store or SQLiteLiveContextMountStore(tmp_path / "mounts.db")
+    mcp = MCPService(SimpleNamespace(_agfs=MockLocalAGFS(root_path=tmp_path / "agfs")), mounts)
+    pack = PackService(mount_store=mounts)
+    pack.set_dependencies(fs, vector_store, vector_config_resolver, mcp)
+    return pack
 
 
 class FakeVikingFS:
@@ -667,7 +677,7 @@ async def test_backup_restore_contract(
 ):
     admin_ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
     backup_fs = FakeBackupVikingFS()
-    source_mounts = LiveContextMountStore(tmp_path / "source-mounts.db")
+    source_mounts = SQLiteLiveContextMountStore(tmp_path / "source-mounts.db")
     mounts = [
         LiveContextMountRecord(
             "viking://resources/README.md",
@@ -748,7 +758,7 @@ async def test_backup_restore_contract(
     failed_fs = fresh_restore_target()
     fake_fs.ls = AsyncMock(return_value=[])
     fake_fs.rm = AsyncMock()
-    target_mounts = LiveContextMountStore(tmp_path / "target-mounts.db")
+    target_mounts = SQLiteLiveContextMountStore(tmp_path / "target-mounts.db")
     await target_mounts.upsert(replace(mounts[0], user_id="old-owner"), admin_ctx)
     stale_mount = replace(mounts[0], node_uri="viking://resources/stale.md")
     await target_mounts.upsert(stale_mount, admin_ctx)
@@ -908,27 +918,27 @@ async def test_backup_restore_contract(
     part_path.write_bytes(original_part)
     (bundle_dir / "manifest.json").write_text(json.dumps(bundle_manifest))
 
-    # Public data operations neither read mount snapshots nor replace the target index.
+    # Default backup carries a complete snapshot, including an empty record set.
     default_path = tmp_path / "default-data.ovpack"
     default_bundle = tmp_path / "default-data-bundle"
-    before = await target_mounts.snapshot(admin_ctx)
+    empty_mounts = SQLiteLiveContextMountStore(tmp_path / "empty-mounts.db")
     with monkeypatch.context() as default_context:
-        read_mounts = AsyncMock(side_effect=AssertionError("default backup read mount index"))
-        write_mounts = AsyncMock(side_effect=AssertionError("default restore changed mount index"))
-        default_context.setattr(source_mounts, "snapshot", read_mounts)
+        read_mounts = AsyncMock(wraps=empty_mounts.snapshot)
+        write_mounts = AsyncMock(wraps=target_mounts.restore_snapshot)
+        default_context.setattr(empty_mounts, "snapshot", read_mounts)
         default_context.setattr(target_mounts, "restore_snapshot", write_mounts)
-        default_pack = PackService(FakeBackupVikingFS(), mount_store=source_mounts)
+        default_pack = account_pack(FakeBackupVikingFS(), tmp_path, mount_store=empty_mounts)
         await default_pack.backup_ovpack(str(default_path), admin_ctx)
         await default_pack.backup_ovpack_bundle(admin_ctx, output_dir=str(default_bundle))
-        for bundle, path in ((False, temp_ovpack_path), (True, bundle_dir)):
+        for bundle, path in ((False, default_path), (True, default_bundle)):
             default_restore = PackService(fake_fs, mount_store=target_mounts)
             method = (
                 default_restore.restore_ovpack_bundle if bundle else default_restore.restore_ovpack
             )
             await method(str(path), admin_ctx, on_conflict="overwrite")
-        read_mounts.assert_not_awaited()
-        write_mounts.assert_not_awaited()
-    assert await target_mounts.snapshot(admin_ctx) == before
+        assert read_mounts.await_count == 2
+        assert write_mounts.await_count == 2
+    assert await target_mounts.snapshot(admin_ctx) == []
     for path in (default_path, default_bundle / "part-0001.ovpack"):
         with zipfile.ZipFile(path) as zf:
             default_manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
@@ -936,7 +946,7 @@ async def test_backup_restore_contract(
 
     # Old data packages still restore, clearing obsolete bindings in replaced scopes.
     old_path = tmp_path / "old-data.ovpack"
-    await PackService(FakeBackupVikingFS()).backup_ovpack(str(old_path), admin_ctx)
+    await backup_ovpack(FakeBackupVikingFS(), str(old_path), admin_ctx)
     await PackService(fake_fs, mount_store=target_mounts).restore_ovpack(
         str(old_path), admin_ctx, on_conflict="overwrite", restore_live_context=True
     )
@@ -953,6 +963,7 @@ async def test_pack_backup_restore_distinguish_account_permission_errors(monkeyp
     from openviking.server.config import ServerConfig
     from openviking.server.routers import pack as router
 
+    monkeypatch.setattr("openviking.server.app.create_embedded_gateway", lambda *args: None)
     mgr = build_api_key_manager("root-secret", viking_fs=SimpleNamespace(agfs=InMemoryAGFS()))
     await mgr.load()
     try:
@@ -1569,7 +1580,9 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
     other_admin = RequestContext(user=UserIdentifier("other", "admin"), role=Role.ADMIN)
     other_uri = "viking://resources/other-account-only.md"
     await fs.write_file_bytes(other_uri, b"other-account content", ctx=other_admin)
-    pack = PackService(fs, vector_store=backend, vector_config_resolver=FakeVectorStore())
+    pack = account_pack(
+        fs, tmp_path, vector_store=backend, vector_config_resolver=FakeVectorStore()
+    )
     archive = tmp_path / "account.ovpack"
 
     with pytest.raises(PermissionDeniedError):
@@ -1645,7 +1658,7 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     # Prepare a native package before restriction to isolate restore from backup's
     # own regression; the destination is restricted at the actual restore call.
     await fs.set_acl("viking://resources/repo", entries=[], acl_mode=AclMode.NONE, ctx=admin)
-    await PackService(fs).backup_ovpack(str(archive), ctx=admin)
+    await account_pack(fs, tmp_path).backup_ovpack(str(archive), ctx=admin)
     await fs.set_acl(
         "viking://resources/repo",
         entries=[{"principal": "user:reader", "level": "read"}],
@@ -1681,7 +1694,7 @@ async def test_account_backup_and_restore_restricted_acl(
     fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     _, backend = indexed_fs
     root = "viking://resources/repo"
-    pack = PackService(fs, vector_store=backend)
+    pack = account_pack(fs, tmp_path, vector_store=backend)
     acl_snapshot = AsyncMock(wraps=operations.BackupAclSnapshot.create)
     monkeypatch.setattr(operations.BackupAclSnapshot, "create", acl_snapshot)
     for include_acl in (False, True):
@@ -1690,7 +1703,7 @@ async def test_account_backup_and_restore_restricted_acl(
         )
         if multipart:
             await pack.backup_ovpack_bundle(
-                ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=include_acl
+                ctx=admin, output_dir=str(acl_archive), max_part_size=2, include_acl=include_acl
             )
             parts = list(acl_archive.glob("*.ovpack"))
         else:
@@ -1804,7 +1817,9 @@ async def test_overwrite_retry_converges_with_native_files_and_vectors(
     monkeypatch.setattr(
         "openviking.storage.ovpack.vectors.current_embedding_metadata", lambda c: meta
     )
-    pack = PackService(fs, vector_store=backend, vector_config_resolver=FakeVectorStore())
+    pack = account_pack(
+        fs, tmp_path, vector_store=backend, vector_config_resolver=FakeVectorStore()
+    )
     files = {
         ".abstract.md": b"root abstract",
         ".overview.md": b"root overview",
@@ -1959,7 +1974,7 @@ async def test_bundle_prevalidates_all_parts_before_first_mutation(
             "viking://resources/demo", ctx=ctx, max_part_size=5, output_dir=str(bundle)
         )
     else:
-        manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
+        manifest = await account_pack(FakeBackupVikingFS(), tmp_path).backup_ovpack_bundle(
             ctx=ctx, max_part_size=5, output_dir=str(bundle)
         )
     assert manifest["total_parts"] > 1

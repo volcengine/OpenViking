@@ -13,11 +13,15 @@ import zipfile
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.backup_metadata import BackupMetadata
+from openviking.service.pack.live_context_import import LiveContextImport
 from openviking.storage.live_context_mount_store import LiveContextMountStore
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
 )
+from openviking.storage.ovpack.import_files import ImportFiles
 from openviking.storage.ovpack.operations import (
     backup_ovpack as local_backup_ovpack,
 )
@@ -72,6 +76,7 @@ class PackService:
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
         self._account_manager = None
+        self._mcp_service = None
         self._mount_store = mount_store
         self._full_dump_lock = asyncio.Lock()
 
@@ -176,11 +181,13 @@ class PackService:
         viking_fs: VikingFS,
         vector_store=None,
         vector_config_resolver=None,
+        mcp_service: MCPService | None = None,
     ) -> None:
         """Set pack service dependencies."""
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
+        self._mcp_service = mcp_service
 
     def set_pack_config(self, pack_config: Any) -> None:
         """Apply PackConfig sizing thresholds."""
@@ -227,6 +234,7 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             include_vectors=include_vectors,
             max_single_file_bytes=self.max_single_file_bytes,
+            mount_store=self._mount_store,
         )
 
     async def export_ovpack_bundle(
@@ -251,6 +259,7 @@ class PackService:
             include_vectors=include_vectors,
             on_part_ready=on_part_ready,
             output_dir=output_dir,
+            mount_store=self._mount_store,
         )
 
     async def backup_ovpack(
@@ -264,6 +273,9 @@ class PackService:
     ) -> str:
         """Back up the current account as a single restore-only .ovpack file."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        backup_files = None
+        if not include_live_context:
+            backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
         return await self._mount_operation(
             local_backup_ovpack,
             self._ensure_initialized(),
@@ -275,6 +287,7 @@ class PackService:
             include_vectors=bool(include_vectors),
             max_single_file_bytes=self.max_single_file_bytes,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def backup_ovpack_bundle(
@@ -290,6 +303,9 @@ class PackService:
     ) -> dict[str, Any]:
         """Back up the current account as a multi-part OVPack v3 bundle."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        backup_files = None
+        if not include_live_context:
+            backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
         return await self._mount_operation(
             local_backup_ovpack_bundle,
             self._ensure_initialized(),
@@ -302,6 +318,7 @@ class PackService:
             on_part_ready=on_part_ready,
             output_dir=output_dir,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def import_ovpack(
@@ -325,6 +342,7 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
             on_write=on_write,
+            import_files=self._import_files(viking_fs, ctx),
         )
 
     async def import_ovpack_bundle(
@@ -353,6 +371,19 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            import_files=self._import_files(viking_fs, ctx),
+        )
+
+    def _import_files(self, viking_fs: VikingFS, ctx: RequestContext) -> ImportFiles:
+        return ImportFiles([LiveContextImport(self._mount_store, viking_fs, ctx)])
+
+    async def _backup_metadata(self, ctx: RequestContext) -> BackupMetadata:
+        user_ids = [ctx.user.user_id]
+        if self._account_manager is not None:
+            page = await self._account_manager.list_users_page(ctx.account_id, expose_key=False)
+            user_ids = [user["user_id"] for user in page["users"]]
+        return BackupMetadata(
+            self._mcp_service, self._mount_store, self._ensure_initialized(), ctx, user_ids
         )
 
     async def restore_ovpack(
@@ -373,6 +404,9 @@ class PackService:
             self._ensure_initialized(),
             file_path,
             use_mounts=restore_live_context,
+            backup_metadata=None
+            if restore_live_context
+            else await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             on_conflict=on_conflict,
             vector_mode=vector_mode,
@@ -402,6 +436,9 @@ class PackService:
             self._ensure_initialized(),
             manifest_path,
             use_mounts=restore_live_context,
+            backup_metadata=None
+            if restore_live_context
+            else await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             resolve_part=resolve_part,
             expected_part_count=expected_part_count,

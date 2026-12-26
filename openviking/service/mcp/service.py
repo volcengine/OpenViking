@@ -21,6 +21,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, Implementation, Tool
 
+from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -37,6 +38,7 @@ from openviking.server.identity import RequestContext
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.tags import normalize_search_tags
@@ -126,7 +128,7 @@ class MCPService:
         self._service = service
         self._async_agfs: AsyncAGFSClient | None = None
         self._locks: dict[str, asyncio.Lock] = {}
-        self._mount_store = mount_store if mount_store is not None else LiveContextMountStore()
+        self._mount_store = mount_store if mount_store is not None else SQLiteLiveContextMountStore()
 
     def _agfs(self) -> AsyncAGFSClient:
         if self._async_agfs is None:
@@ -185,6 +187,93 @@ class MCPService:
         if user_id is not None:
             return f"/local/{account_id}/_system/mcps/{user_id}.json"
         return f"/local/{account_id}/_system/mcps.json"
+
+    async def snapshot_registry_files(
+        self, account_id: str, user_ids: list[str] | None = None
+    ) -> dict[str, bytes]:
+        """Read existing registry files verbatim under the account lock."""
+        files = {}
+        async with self._lock(account_id):
+            if user_ids is None:
+                user_ids = await self._list_registry_owners(account_id)
+            for owner in [None, *user_ids]:
+                name = "mcps.json" if owner is None else f"mcps/{owner}.json"
+                try:
+                    files[name] = _decode_read_result(
+                        await self._agfs().read(self._registry_path(account_id, owner))
+                    )
+                except (AGFSNotFoundError, FileNotFoundError):
+                    continue
+        return files
+
+    async def _list_registry_owners(self, account_id: str) -> list[str]:
+        try:
+            entries = await self._agfs().ls(f"/local/{account_id}/_system/mcps")
+        except (AGFSNotFoundError, FileNotFoundError):
+            return []
+        return [
+            entry["name"][:-5]
+            for entry in entries
+            if not entry.get("isDir")
+            and entry["name"].endswith(".json")
+            and not validate_user_id(entry["name"][:-5])
+        ]
+
+    @classmethod
+    def validate_registry_file(cls, path: str, raw: bytes) -> None:
+        """Check the stored fields used by MCP calls and catalog sync before replay."""
+        try:
+            document = json.loads(raw.decode("utf-8"))
+            if (
+                not isinstance(document, dict)
+                or document.get("version") != _REGISTRY_VERSION
+                or not isinstance(document.get("servers"), dict)
+            ):
+                raise ValueError("expected a versioned registry with a servers object")
+            for name, server in document["servers"].items():
+                if not isinstance(server, dict) or server.get("name") != name:
+                    raise ValueError(f"{name}.name must match the registry key")
+                if not isinstance(server.get("url"), str):
+                    raise ValueError(f"{name}.url must be a string")
+                headers = server.get("headers", {})
+                if not isinstance(headers, dict):
+                    raise ValueError(f"{name}.headers must be an object")
+                try:
+                    cls._validate_server_name(name)
+                    cls._validate_url(server["url"])
+                    cls._validate_headers(headers)
+                except (ValueError, InvalidArgumentError) as exc:
+                    raise ValueError(f"{name}: {exc}") from exc
+                params = server.get("query_params", {})
+                if not isinstance(params, dict) or not all(
+                    isinstance(v, str) for v in params.values()
+                ):
+                    raise ValueError(f"{name}.query_params must map names to strings")
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid MCP registry {path}: {exc}") from exc
+
+    async def restore_registry_files(self, account_id: str, files: dict[str, bytes]) -> None:
+        """Replace the account's complete registry file set."""
+        async with self._lock(account_id):
+            for owner in await self._list_registry_owners(account_id):
+                if f"mcps/{owner}.json" not in files:
+                    await self._agfs().rm(self._registry_path(account_id, owner))
+            if "mcps.json" not in files:
+                path = self._registry_path(account_id)
+                try:
+                    await self._agfs().stat(path)
+                except (AGFSNotFoundError, FileNotFoundError):
+                    pass
+                else:
+                    await self._agfs().rm(path)
+            for name, data in files.items():
+                owner = None if name == "mcps.json" else name[5:-5]
+                path = self._registry_path(account_id, owner)
+                try:
+                    await self._agfs().ensure_parent_dirs(path)
+                    await self._agfs().write(path, data)
+                except Exception as exc:
+                    raise RuntimeError(f"Failed restoring MCP registry {path}: {exc}") from exc
 
     @staticmethod
     def _empty_document() -> dict[str, Any]:
@@ -494,7 +583,7 @@ class MCPService:
         } | {
             "url": urlsplit(server["url"])._replace(query="").geturl(),
             "root_uri": tools_root,
-            "header_names": sorted(server["headers"]),
+            "header_names": sorted(server.get("headers", {})),
             "tool_count": tool_count,
         }
 
@@ -502,7 +591,7 @@ class MCPService:
         self, server: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
         """Resolve current Privacy values only after checking the caller's resource access."""
-        headers = self._validate_headers(server["headers"])
+        headers = self._validate_headers(server.get("headers", {}))
         for header, template in headers.items():
             headers[header] = await self._resolve_credential_value(template, ctx)
         return self._validate_headers(headers)
@@ -876,18 +965,18 @@ class MCPService:
         """Classify a mount using the local tool definition, without contacting its server."""
         if current is None:
             return {"status": "REMOVED", "reason": "Tool is no longer provided by the MCP server"}
-        if row.input_revision == current["input_revision"]:
-            return {
-                "status": "VALID",
-                "reason": "Tool input revision matches the mounted definition",
-            }
         try:
             arguments = json.loads(row.args_json)
             if not isinstance(arguments, dict):
                 raise ValueError("mounted arguments are not a JSON object")
             self._validate_tool_arguments(current, arguments)
         except (InvalidArgumentError, RuntimeError, ValueError) as exc:
-            return {"status": "INVALID", "reason": f"Tool input revision changed; {exc}"}
+            return {"status": "INVALID", "reason": str(exc)}
+        if row.input_revision == current["input_revision"]:
+            return {
+                "status": "VALID",
+                "reason": "Tool input revision matches the mounted definition",
+            }
         return {
             "status": "REVIEW",
             "reason": (
@@ -1043,10 +1132,22 @@ class MCPService:
         ctx: RequestContext,
         *,
         target_uri: str | None = None,
+        unmount: bool = False,
     ) -> dict[str, Any]:
         async with self._lock(ctx.account_id):
             tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
-            await self._ensure_server_write(registry["servers"][name], ctx, tools_root)
+            await self._service.fs.ensure_remove_access(f"{tools_root}/{name}", ctx)
+            async with self._mount_store.lock(ctx):
+                rows = await self._mount_store.list(
+                    ctx, tools_roots=(f"{tools_root}/{name}",), mcp_name=name
+                )
+            if rows and not unmount:
+                raise ConflictError(
+                    f"MCP server {name!r} has {len(rows)} live context mounts; "
+                    "use --unmount (API: unmount=true) to remove them first",
+                    details={"name": name, "root_uri": tools_root, "mount_count": len(rows)},
+                )
+            unmounted = await self._unmount_server_nodes(name, rows, ctx) if rows else 0
             await self._service.fs.rm(
                 f"{tools_root}/{name}",
                 ctx=ctx,
@@ -1058,7 +1159,45 @@ class MCPService:
                 self._registry_path_for_root(ctx, tools_root),
                 registry,
             )
-        return {"name": name, "root_uri": tools_root, "removed": True}
+        result = {"name": name, "root_uri": tools_root, "removed": True}
+        if unmount:
+            result["unmounted"] = unmounted
+        return result
+
+    async def _unmount_server_nodes(
+        self, name: str, rows: list[LiveContextMountRecord], ctx: RequestContext
+    ) -> int:
+        """Check all deletion permissions before reusing the batch unmount flow."""
+        for row in rows:
+            try:
+                await self._service.fs.ensure_remove_access(row.node_uri, ctx)
+            except PermissionDeniedError:
+                if await self._readable_mount_rows([row], ctx):
+                    raise
+                raise PermissionDeniedError(
+                    f"Cannot remove MCP server {name!r}: a live context node "
+                    "cannot be deleted by the caller"
+                ) from None
+        try:
+            result = await self.batch_unmount([row.node_uri for row in rows], ctx, wait=True)
+        except OpenVikingError as exc:
+            exc.details.update({"name": name, "removed": False})
+            raise
+        if result["failed"]:
+            raise OpenVikingError(
+                f"Cannot remove MCP server {name!r}: failed to unmount "
+                f"{len(result['failed'])} live context nodes",
+                code="PROCESSING_ERROR",
+                details={
+                    "name": name,
+                    "removed": False,
+                    "unmounted": result["total"],
+                    "succeeded": result["succeeded"],
+                    "failed": result["failed"],
+                    "not_attempted": result["not_attempted"],
+                },
+            )
+        return result["total"]
 
     async def list(
         self,
@@ -1377,6 +1516,8 @@ class MCPService:
         try:
             await self._mount_store.upsert(record, ctx)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not save live context mount record; file writing was not attempted",
                 code=exc.code,
@@ -1711,6 +1852,8 @@ class MCPService:
         try:
             await self._mount_store.remove(node_uri, ctx, recursive=False)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not remove live context mount record; file deletion was not attempted",
                 code=exc.code,
@@ -1811,6 +1954,8 @@ class MCPService:
         *,
         target_uri: str | None = None,
         status: str | None = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
         statuses = (
             None if status is None else {value.strip().upper() for value in status.split(",")}
@@ -1821,22 +1966,27 @@ class MCPService:
                 + ", ".join(_MOUNT_STATUSES),
                 details={"field": "status", "allowed": list(_MOUNT_STATUSES)},
             )
-        if mcp_name is not None:
-            tools_root, _ = await self._resolve_server_registry(mcp_name, ctx, target_uri)
-            roots = (tools_root,)
-        else:
-            roots = (
-                (self._resolve_tools_root(ctx, target_uri),)
-                if target_uri is not None
-                else self._tools_roots(ctx)
+        roots = self._tools_roots(ctx)
+        node_uri = None
+        if target_uri is not None:
+            node_uri = validate_request_viking_uri(
+                resolve_path_variables(target_uri), ctx, field_name="target_uri"
             )
+        if mcp_name is not None:
+            self._validate_server_name(mcp_name)
         if tool_name is not None and not self._valid_tool_name(tool_name):
             raise InvalidArgumentError("Invalid MCP tool name")
 
         rows = await self._mount_store.list(
-            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name
+            ctx,
+            tools_roots=roots,
+            mcp_name=mcp_name,
+            tool_name=tool_name,
+            node_uri=node_uri,
+            offset=offset,
+            limit=limit,
         )
-
+        next_offset = offset + limit if len(rows) == limit else None
         rows = await self._readable_mount_rows(rows, ctx)
         tools: dict[str, dict[str, Any] | None] = {}
         errors: dict[str, str] = {}
@@ -1845,7 +1995,7 @@ class MCPService:
             if uri in tools or uri in errors:
                 continue
             try:
-                tools[uri] = await self._read_tool_document(uri, row.mcp_name, row.tool_name, ctx)
+                tools[uri] = await self._tool(uri, ctx)
             except NotFoundError:
                 tools[uri] = None
             except (OpenVikingError, RuntimeError, OSError) as exc:
@@ -1891,16 +2041,14 @@ class MCPService:
             "mounts": items,
             "total": len(items),
             "matched_total": len(rows),
+            "next_offset": next_offset,
             "counts": counts,
+            "root_uris": list(roots),
         }
-        if len(roots) == 1:
-            result["root_uri"] = roots[0]
-        else:
-            result["root_uris"] = list(roots)
         return result
 
     @staticmethod
-    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+    def _parse_live_context_metadata(content: str) -> dict[str, Any] | None:
         lines = content.splitlines()
         if not lines or lines[0] != "---":
             return None
@@ -1911,6 +2059,12 @@ class MCPService:
             return None
         if not isinstance(metadata, dict) or metadata.get("type") != "OpenViking Live Context":
             return None
+        return metadata
+
+    @staticmethod
+    def _parse_live_context_invocation(
+        metadata: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], int] | None:
         extension = metadata.get("x-openviking")
         if not isinstance(extension, dict) or extension.get("type") != "mcp":
             return None
@@ -1930,6 +2084,13 @@ class MCPService:
                 "x-openviking.timeout_seconds"
             )
         return tool_uri, arguments, timeout_seconds
+
+    @staticmethod
+    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+        metadata = MCPService._parse_live_context_metadata(content)
+        if metadata is None:
+            return None
+        return MCPService._parse_live_context_invocation(metadata)
 
     async def invoke_live_context(
         self,

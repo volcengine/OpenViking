@@ -1116,9 +1116,13 @@ class AsyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
+        """Remove a server; unmount=True also removes all associated live context nodes."""
         name_path = self._path_segment(name)
         params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if unmount:
+            params = {**(params or {}), "unmount": "true"}
         if params is None:
             response = await self._request("DELETE", f"/api/v1/mcps/{name_path}")
         else:
@@ -1327,8 +1331,15 @@ class AsyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
-        params: Dict[str, Any] = {}
+        """List one page of mounts; use next_offset to request the following page."""
+        params: Dict[str, Any] = {"offset": offset, "limit": limit}
+        if status is not None:
+            params["status"] = status
         if mcp is not None:
             params["mcp"] = mcp
         if tool is not None:
@@ -3337,8 +3348,12 @@ class SyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.remove_mcp(name, target_uri=target_uri))
+        """Remove a server; unmount=True also removes all associated live context nodes."""
+        return run_async(
+            self._async_client.remove_mcp(name, target_uri=target_uri, unmount=unmount)
+        )
 
     def list_mcps(self, target_uri: Optional[str] = None) -> Dict[str, Any]:
         return run_async(self._async_client.list_mcps(target_uri=target_uri))
@@ -3455,12 +3470,20 @@ class SyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
+        """List one page of mounts; use next_offset to request the following page."""
         return run_async(
             self._async_client.list_mcp_mounts(
                 mcp,
                 tool=tool,
                 target_uri=target_uri,
+                status=status,
+                offset=offset,
+                limit=limit,
             )
         )
 
