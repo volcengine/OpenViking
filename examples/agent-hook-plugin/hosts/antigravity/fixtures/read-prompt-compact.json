@@ -1,0 +1,16 @@
+{
+  "what": "a compaction command skips recall before the checkpoint",
+  "read": {
+    "event": "pre-invocation",
+    "payload": {
+      "conversationId": "conv-1",
+      "lastUserInput": "/compact ",
+      "invocationNum": 0,
+      "initialNumSteps": 1
+    }
+  },
+  "expect": {
+    "sessionId": "conv-1",
+    "skip": "compaction command"
+  }
+}
