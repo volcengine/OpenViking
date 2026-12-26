@@ -11,6 +11,7 @@ Choose the right observability entry point based on whether you are checking liv
 | `/health`, `/ready`, `/api/v1/observer/*` | Liveness, readiness, queue backlog, VikingDB/VLM/lock snapshots | Deployment checks, on-call triage |
 | `ov tui` | `viking://` tree, L0/L1 summaries, files, vector records, image preview | Verifying ingestion and vector writes |
 | Web Studio (`/studio`) | Usage dashboard, request audit logs, retrieval UI, session browser | Interactive investigation |
+| [Langfuse (VikingBot)](../../agents/vikingbot.md#langfuse) | Model and tool calls with the same `response_id` | Compare model and tool latency when a reply is slow |
 | Operation `telemetry` | Per-request latency, tokens, vector/cuVS routing, ingestion stages | Debugging a slow or unexpected call |
 | `/metrics` + OTLP | Low-cardinality time series, alerting, Grafana dashboards | Production monitoring and capacity |
 | `/api/v1/stats/*` | Analytics statistics (memory health, staleness, extraction) | Offline/periodic quality analysis |

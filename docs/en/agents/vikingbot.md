@@ -183,6 +183,12 @@ Operational notes:
 - Studio-managed Feishu sessions expose **only** OpenViking query/memory tools permitted for the bound identity (Shell, local files, Cron, and unapproved MCP tools are disabled).
 - Pausing retains history and context; deleting removes local records (not the Feishu app or messages); recreating starts a new context. Existing `ov.conf` channels are not auto-migrated.
 
+## Trace a Reply with Langfuse {#langfuse}
+
+Traces can include message content, tool arguments and results. To enable tracing, set `enabled` to `true` and supply your project's `public_key`, `secret_key` and `base_url` in the [`bot.langfuse` section of `ov.conf`](https://github.com/volcengine/OpenViking/blob/main/bot/README.md#operations-commands).
+
+Restart `vikingbot gateway` and look for `Langfuse: enabled` in the startup log. Send a test message, then use the `response_id` in the generation metadata to find any tool calls for the same reply.
+
 ## Troubleshooting
 
 | Symptom | What to check |
