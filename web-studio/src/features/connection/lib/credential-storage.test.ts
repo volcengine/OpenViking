@@ -3,7 +3,11 @@ import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
 } from '#/features/connection/lib/credential-storage'
-import { mergeConnectionProfiles } from '#/features/connection/lib/profiles'
+import {
+  mergeConnectionProfiles,
+  updateActiveProfile,
+} from '#/features/connection/lib/profiles'
+import { rememberSurface } from '#/features/connection/lib/surface-context'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -216,28 +220,122 @@ describe('automatic credential encryption', () => {
   })
 })
 
+const user = {
+  baseUrl: 'https://studio.test',
+  serviceSelection: 'opensource' as const,
+  accountId: 'team',
+  userId: 'bob',
+  apiKey: 'old',
+  adminApiKey: 'root',
+}
+
+async function deletionFixture(original: object, connection: object) {
+  const { open, disk } = await fixture()
+  disk.setItem(profilesSlot, JSON.stringify(original))
+  disk.setItem(connectionSlot, JSON.stringify(connection))
+  const store = open()
+  await store.initialize()
+  const storage = {
+    writeCredentialStorage: store.write.bind(store),
+    flushCredentialStorage: () => store.flush(),
+  }
+  const save = disk.setItem
+  function fail(failed: string | null) {
+    disk.setItem = (slot, value) => {
+      if (slot === failed || failed === 'both') throw Error('quota')
+      save(slot, value)
+    }
+  }
+  return { open, store, storage, fail, retry: vi.fn() }
+}
+
+it.each([
+  connectionSlot,
+  profilesSlot,
+  'both',
+  'recovered',
+  'late retry',
+  'overlap',
+])(
+  'preserves a reselected trusted user after failed cleanup (%s)',
+  async (scenario) => {
+    const bob = {
+      ...user,
+      apiKey: '',
+      adminApiKey: '',
+      authMode: 'trusted' as const,
+    }
+    const carol = { ...bob, userId: 'carol' }
+    const profiles = [bob, carol].map((connection) => ({
+      id: connection.userId,
+      name: connection.userId,
+      connection,
+    }))
+    const original = { activeId: 'bob', profiles }
+    const { open, store, storage, fail, retry } = await deletionFixture(
+      original,
+      bob,
+    )
+    fail(CREDENTIAL_SLOTS.find((s) => s === scenario) ?? 'both')
+    let job = forgetUser(original, bob, bob, bob)
+    await job.persist(storage, retry)
+    if (scenario === 'overlap') {
+      job = forgetUser(job.catalog, job.active, job.fallback, carol)
+      await job.persist(storage, retry)
+    }
+    expect(retry).toHaveBeenCalledTimes(scenario === 'overlap' ? 2 : 1)
+    fail(null)
+    const write = (next: typeof job.catalog) => {
+      store.write(connectionSlot, JSON.stringify(next.profiles[0].connection))
+      store.write(profilesSlot, JSON.stringify(next), (stored, value) =>
+        mergeConnectionProfiles(stored, value, ['bob']),
+      )
+    }
+    if (scenario === 'recovered') {
+      write(job.catalog)
+      await store.flush()
+    }
+    const next = updateActiveProfile(job.catalog, bob, true)
+    next.profiles[0] = rememberSurface(next.profiles[0], bob, 'workbench')
+    write(next)
+    const check = async () => {
+      const restored = open()
+      await restored.initialize()
+      expect.soft(JSON.parse(restored.read(connectionSlot)!)).toMatchObject(bob)
+      const saved = JSON.parse(restored.read(profilesSlot)!).profiles
+      expect.soft(saved[0]).toMatchObject({
+        connection: bob,
+        workbenchIdentity: { userId: 'bob' },
+      })
+      expect
+        .soft(saved[1].connection.userId)
+        .toBe(scenario === 'overlap' ? '' : 'carol')
+    }
+    if (scenario !== 'late retry') {
+      await store.flush()
+      await check()
+    }
+    for (const [again] of retry.mock.calls.reverse()) await again()
+    await store.flush()
+    expect(JSON.parse(store.read(connectionSlot)!)).toMatchObject(bob)
+    await check()
+  },
+)
+
 it.each([null, profilesSlot, connectionSlot])(
   'cleans both encrypted slots after another window saves (failed slot: %s)',
   async (failed) => {
-    const { open, disk } = await fixture()
-    const bob = {
-      baseUrl: 'https://studio.test',
-      serviceSelection: 'opensource' as const,
-      accountId: 'team',
-      userId: 'bob',
-      apiKey: 'old',
-      adminApiKey: 'root',
-    }
+    const bob = user
     const profiles = ['old', 'rotated'].map((id) => ({
       id,
       name: id,
       connection: { ...bob, apiKey: id },
     }))
     const original = { activeId: 'rotated', profiles }
-    disk.setItem(profilesSlot, JSON.stringify(original))
-    disk.setItem(connectionSlot, JSON.stringify(bob))
-    const store = open()
-    await store.initialize()
+    const { open, store, storage, fail, retry } = await deletionFixture(
+      original,
+      bob,
+    )
     const other = open()
     await other.initialize()
     const carol = { ...bob, userId: 'carol', apiKey: 'new' }
@@ -258,23 +356,14 @@ it.each([null, profilesSlot, connectionSlot])(
       JSON.stringify(failed === connectionSlot ? bob : reused),
     )
     await other.flush()
-    const retry = vi.fn()
-    const save = disk.setItem
-    disk.setItem = (slot, value) => {
-      if (slot === failed) throw new Error('quota')
-      save(slot, value)
-    }
-    const storage = {
-      writeCredentialStorage: store.write.bind(store),
-      flushCredentialStorage: () => store.flush(),
-    }
+    fail(failed)
     const deletion = forgetUser(original, bob, bob, bob)
     await deletion.persist(storage, retry)
     if (failed) {
       expect(retry).toHaveBeenCalledOnce()
       await retry.mock.calls[0][0]()
       expect(retry).toHaveBeenCalledTimes(2)
-      disk.setItem = save
+      fail(null)
       if (failed === profilesSlot) {
         other.write(connectionSlot, JSON.stringify({ ...fresh, adminApiKey }))
         await other.flush()

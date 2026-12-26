@@ -2,7 +2,6 @@ import { toast } from 'sonner'
 import type { i18n } from 'i18next'
 import { CREDENTIAL_SLOTS } from './credential-storage'
 import type * as Credentials from './credential-storage'
-import { pendingProfileCleanups } from './pending-profile-cleanup'
 import { parseProfilesRecord } from './profiles'
 import type { ConnectionProfiles } from './profiles'
 import type { ConnectionDraft } from './types'
@@ -100,40 +99,43 @@ export function forgetUser(
     fallback: backup,
     persist(store: Storage, onFailure: (retry: () => Promise<void>) => void) {
       const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
-      function save(
+      function edit(
         slot: (typeof CREDENTIAL_SLOTS)[number],
         value: object,
         merge: Credentials.SlotMerger,
       ) {
-        try {
-          store.writeCredentialStorage(slot, JSON.stringify(value), merge)
-        } catch {
-          // Storage reports failures. Still attempt the other slot.
+        merge.retryState = 'new'
+        return () => {
+          if (merge.retryState === 'saved') return
+          try {
+            store.writeCredentialStorage(slot, JSON.stringify(value), merge)
+          } catch {
+            // Storage reports failures. Still attempt the other slot.
+          }
         }
       }
-      const cleanup: Credentials.SlotMerger = (stored, incoming) => {
+      const profiles = edit(profilesSlot, catalog, (stored, incoming) => {
         const latest = parseProfilesRecord(stored)
         if (!latest) return stored ?? incoming
         const next = cleanCatalog(latest)
         return next === latest ? stored! : JSON.stringify(next)
-      }
+      })
+      const connection = edit(connectionSlot, backup, (stored, incoming) => {
+        if (!stored) return incoming
+        try {
+          const latest: unknown = JSON.parse(stored)
+          if (!latest || typeof latest !== 'object') return stored
+          const next = clean(latest)
+          return next === latest ? stored : JSON.stringify(next)
+        } catch {
+          return stored
+        }
+      })
       async function attempt(): Promise<void> {
-        pendingProfileCleanups.add(cleanup)
-        save(profilesSlot, catalog, cleanup)
-        save(connectionSlot, backup, (stored, incoming) => {
-          if (!stored) return incoming
-          try {
-            const latest: unknown = JSON.parse(stored)
-            if (!latest || typeof latest !== 'object') return stored
-            const next = clean(latest)
-            return next === latest ? stored : JSON.stringify(next)
-          } catch {
-            return stored
-          }
-        })
+        profiles()
+        connection()
         try {
           await store.flushCredentialStorage()
-          pendingProfileCleanups.delete(cleanup)
         } catch {
           onFailure(attempt)
         }
