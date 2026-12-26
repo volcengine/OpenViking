@@ -3,6 +3,14 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { MessageInbox } from '../src/inbox.mjs';
+import { TaskManager } from '../src/tasks.mjs';
+import { processIdentity } from '../src/worker-heartbeat.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { startMockEnv, textMessage } from './mock-env.mjs';
 
@@ -40,6 +48,46 @@ describe('workers scheduler end to end', () => {
       assert.doesNotMatch(env.codexInput().find((entry) => entry.method === 'exec').text, /Interim results/);
       assert.equal(env.replies().length, 1);
       assert.equal(env.activities('task.progress').length, 0);
+    } finally {
+      await env.stop();
+    }
+  });
+
+  it('starts the daemon and runs new work when an interrupted worker cannot be safely stopped', { skip: process.platform !== 'linux' }, async (t) => {
+    const worker = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
+    t.after(() => worker.kill('SIGKILL'));
+    await once(worker, 'spawn');
+    const env = await startMockEnv({
+      codex: { behavior: 'workers' },
+      config: { scheduler: 'workers', workerSlots: 1, workerReservedSlots: 0 },
+      prepare(dir) {
+        const dataDir = path.join(dir, 'data');
+        fs.mkdirSync(dataDir, { recursive: true });
+        const db = new DatabaseSync(path.join(dataDir, 'state.sqlite3'));
+        try {
+          const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+          const tasks = new TaskManager({ db, inbox, config: { workspace: path.join(dir, 'workspace') },
+            executor: {}, lineFor: (row) => row.content, slots: 0, reservedSlots: 0 });
+          tasks.create({ title: 'interrupted task', runtime: 'codex', rows: [{ seq: 100, source: 'lark',
+            event_id: 'previous', connector_instance: 'lark', scope_key: 'lark:old:', chat_id: 'old',
+            chat_type: 'p2p', sender_id: 'ou_mockOwner12345', content: 'old input' }] });
+          db.prepare("UPDATE tasks SET status = 'running', turns = 1, worker_pid = ?, worker_start = ? WHERE id = 't1'")
+            .run(worker.pid, processIdentity(worker.pid));
+          tasks.shutdown();
+          inbox.stop();
+        } finally {
+          db.close();
+        }
+      },
+    });
+    try {
+      assert.equal(env.daemon.tasks.get('t1').status, 'blocked');
+      assert.equal(env.daemon.tasks.get('t1').worker_cleanup_pending, 1);
+      assert.equal(worker.exitCode, null);
+      env.receive(textMessage({ messageId: 'om-after-orphan', text: 'TASK: run after recovery', senderId: 'ou_mockOwner12345' }));
+      await env.waitForReply(/worker result for: TASK: run after recovery/, 20_000);
+      assert.equal(env.daemon.tasks.get('t2').status, 'done');
+      assert.equal(env.daemon.tasks.get('t1').turns, 1);
     } finally {
       await env.stop();
     }

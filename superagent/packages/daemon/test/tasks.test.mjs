@@ -489,7 +489,7 @@ describe('TaskManager', () => {
     assert.deepEqual([task.status, task.summary, task.draft], ['done', 'S1', 'D1']);
     assert.equal(tasks.rounds('t1')[1].outcome, 'handed_back');
     assert.equal(tasks.delivery(task).state, 'sent', 'its last result is still the one of round 1');
-    tasks.restore();
+    await tasks.restore();
     assert.ok(!relayed.some((entry) => /^\[task report\] task=t1 round=2/.test(entry.item.text)), 'nor after a restart');
     tasks.route('t1', [row({ content: '改个名' })], 'owner');
     assert.equal(tasks.get('t1').round, 3);
@@ -791,7 +791,7 @@ describe('TaskManager', () => {
   });
 
   it('keeps the directories a stopped worker used until its process has exited', async (t) => {
-    const { tasks, executor } = setup(t);
+    const { tasks, executor, db } = setup(t);
     const start = executor.start.bind(executor);
     executor.start = (args) => ({ ...start(args), stop: () => {} });
     tasks.create({ rows: [row()], title: 'A', runtime: 'pi' });
@@ -806,6 +806,8 @@ describe('TaskManager', () => {
     assert.deepEqual((await tasks.sweepDirs()).removed, [], 'its own, and t1\'s it reads, while it runs');
     executor.turns[1].finish({ text: '', error: 'stopped' });
     await settle();
+    assert.equal(tasks.get('t2').status, 'stopped');
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM task_reports WHERE task_id = 't2'").get().n, 0);
     assert.deepEqual((await tasks.sweepDirs()).removed.sort(), ['t1', 't2']);
   });
 
@@ -1305,7 +1307,7 @@ describe('TaskManager', () => {
     const next = fakeExecutor();
     const restored = new TaskManager({ db, config: { workspace }, executor: next, inbox, lineFor: () => '' });
     t.after(() => restored.shutdown());
-    restored.restore();
+    await restored.restore();
     assert.equal(relayed.length, 1, 'the saved result is offered after restart');
     assert.match(relayed[0].item.text, /working=1/);
     assert.equal(next.turns.length, 1, 'the pending addition is resumed after restart');
@@ -1328,7 +1330,7 @@ describe('TaskManager', () => {
     const next = fakeExecutor();
     const restored = new TaskManager({ db, config: { workspace }, executor: next, inbox, lineFor: () => '' });
     t.after(() => restored.shutdown());
-    restored.restore();
+    await restored.restore();
     assert.equal(next.turns.length, 1);
     assert.match(next.turns[0].prompt, /^The daemon restarted while you were working on this task\./);
     assert.match(next.turns[0].prompt, /original request: never publish/);
@@ -1439,12 +1441,12 @@ describe('TaskManager', () => {
     // a restart offers it again, marked; once it has, nothing is offered.
     inbox.remove([...inbox.entries]);
     tasks.flushReports();
-    tasks.restore();
+    await tasks.restore();
     assert.equal(relayed.length, 2);
     assert.match(relayed[1].item.text, /^\[task report\] task=t1 state=done .* undelivered=1\n/);
     inbox.remove([...inbox.entries]);
     assert.equal(tasks.settleReports({ taskIds: ['t1'] }), 1);
-    tasks.restore();
+    await tasks.restore();
     assert.equal(relayed.length, 2);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM inbox_pending').get().n, 0);
     assert.equal(executor.turns.length, 1);
@@ -1462,7 +1464,7 @@ describe('TaskManager', () => {
     const next = fakeExecutor();
     const restored = new TaskManager({ db, config: { workspace }, executor: next, inbox: nextInbox, lineFor: () => '' });
     t.after(() => { restored.shutdown(); nextInbox.stop(); });
-    restored.restore();
+    await restored.restore();
     assert.equal(nextInbox.size, 1);
     assert.equal(next.turns.length, 0);
   });
@@ -1479,7 +1481,7 @@ describe('TaskManager', () => {
     assert.ok(relayed[0].item.text.endsWith(`draft:\n${draft.split('\n').map((line) => `| ${line}`).join('\n')}`));
   });
 
-  it('recovers an old unmarked final report, excluding progress and superseded reports', (t) => {
+  it('recovers an old unmarked final report, excluding progress and superseded reports', async (t) => {
     const { tasks, executor, relayed } = setup(t);
     tasks.create({ rows: [row()], title: 'A', runtime: 'pi' });
     tasks.report('t1', { state: 'done', draft: 'superseded result' });
@@ -1488,7 +1490,7 @@ describe('TaskManager', () => {
     tasks.create({ rows: [row()], title: 'B', runtime: 'pi' });
     tasks.report('t2', { state: 'progress', summary: 'still working' });
     tasks.setStatus('t2', 'blocked');
-    tasks.restore();
+    await tasks.restore();
     assert.equal(relayed.length, 1);
     assert.match(relayed[0].item.text, /latest result/);
     assert.doesNotMatch(relayed[0].item.text, /superseded result/);
@@ -1496,7 +1498,7 @@ describe('TaskManager', () => {
   });
 
   for (const stage of ['start', 'check', 'ended', 'insert', 'commit', 'publish']) {
-    it(`recovers after SIGKILL at ${stage}`, { skip: process.platform === 'win32' }, (t) => {
+    it(`recovers after SIGKILL at ${stage}`, { skip: process.platform === 'win32' }, async (t) => {
       const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-crash-'));
       const child = spawnSync(process.execPath, [fileURLToPath(new URL('./task-crash-fixture.mjs', import.meta.url)), stage, workspace],
         { encoding: 'utf8', timeout: 15_000 });
@@ -1507,7 +1509,7 @@ describe('TaskManager', () => {
       const tasks = new TaskManager({ db, config: { workspace }, executor, inbox, lineFor: () => '' });
       t.after(() => { tasks.shutdown(); inbox.stop(); db.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
       inbox.restore();
-      tasks.restore();
+      await tasks.restore();
       if (stage === 'start' || stage === 'check') {
         assert.equal(executor.turns.length, 1);
         assert.match(executor.turns[0].prompt, /ORIGINAL_REQUEST: never publish/);
@@ -1521,7 +1523,7 @@ describe('TaskManager', () => {
         assert.match(inbox.entries[0].item.text, /COMPLETE_RESULT/);
         assert.ok(db.prepare('SELECT relayed_at_ms FROM task_reports').get().relayed_at_ms);
         inbox.restore();
-        tasks.restore();
+        await tasks.restore();
         assert.equal(inbox.size, 1, 'restoring twice does not publish the same receipt twice');
         assert.equal(db.prepare('SELECT COUNT(*) n FROM inbox_pending').get().n, 1);
       }
