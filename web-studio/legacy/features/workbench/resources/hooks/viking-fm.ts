@@ -75,7 +75,7 @@ export function useVikingFilePreview(
   )
 
   const readQuery = useQuery({
-    enabled: Boolean(entry) && autoRead.shouldRead,
+    enabled: policy.enabled !== false && autoRead.shouldRead,
     queryKey: [
       'viking-file-read',
       entry?.uri,

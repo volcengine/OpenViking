@@ -65,6 +65,7 @@ export interface VikingReadResult {
 }
 
 export interface VikingPreviewPolicy {
+  enabled?: boolean
   maxAutoReadBytes?: number
   defaultReadLimit?: number
   requireKnownSize?: boolean
