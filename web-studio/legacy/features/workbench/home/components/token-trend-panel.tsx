@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 
+import { ErrorMessage } from '#legacy/shared/components/error-message'
 import { Skeleton } from '#legacy/shared/ui/skeleton'
 
 import {
@@ -31,14 +32,14 @@ export function TokenTrendPanel({
   data,
   disabled: disabledProp,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   t,
 }: {
   data: ConsoleSeries<TokenSeriesItem> | undefined
   disabled?: boolean
   disabledMessage?: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   t: HomeT
 }) {
@@ -63,8 +64,13 @@ export function TokenTrendPanel({
 
       {isLoading ? (
         <Skeleton className="h-72 w-full" />
-      ) : isError ? (
-        <EmptyState>{t('requestFailed')}</EmptyState>
+      ) : error ? (
+        <EmptyState>
+          <ErrorMessage
+            error={error.message.trim() ? error : t('requestFailed')}
+            className="min-w-0"
+          />
+        </EmptyState>
       ) : disabled ? (
         <EmptyState>{disabledMessage ?? t('usageDisabled')}</EmptyState>
       ) : items.length === 0 ? (

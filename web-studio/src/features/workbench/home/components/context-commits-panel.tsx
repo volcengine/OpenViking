@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo } from 'react'
 
+import { ErrorMessage } from '#/shared/components/error-message'
 import { Skeleton } from '#/shared/ui/skeleton'
 
 import {
@@ -37,14 +38,14 @@ export function ContextCommitsPanel({
   data,
   disabled: disabledProp,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   t,
 }: {
   data: ConsoleSeries<ContextCommitItem> | undefined
   disabled?: boolean
   disabledMessage?: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   t: HomeT
 }) {
@@ -67,7 +68,7 @@ export function ContextCommitsPanel({
   const startDate = parseDateKey(data?.start_date ?? range.startDate)
   const endDate = parseDateKey(data?.end_date ?? range.endDate)
   const title =
-    !isLoading && !isError && !disabled
+    !isLoading && !error && !disabled
       ? totalCommits > 0
         ? t('contextCommits.yearlyTotal', { count: formatNumber(totalCommits) })
         : t('contextCommits.yearlyEmpty')
@@ -87,8 +88,13 @@ export function ContextCommitsPanel({
 
       {isLoading ? (
         <Skeleton className="h-72 w-full" />
-      ) : isError ? (
-        <EmptyState>{t('requestFailed')}</EmptyState>
+      ) : error ? (
+        <EmptyState>
+          <ErrorMessage
+            error={error.message.trim() ? error : t('requestFailed')}
+            className="min-w-0"
+          />
+        </EmptyState>
       ) : disabled ? (
         <EmptyState>{disabledMessage ?? t('usageDisabled')}</EmptyState>
       ) : items.length === 0 ? (
