@@ -121,6 +121,7 @@ export async function createHostCompressor(cfg = {}, log = () => {}) {
   return async (prompt) => {
     const args = [
       "-p",
+      "--no-session-persistence",
       "--model", model,
       "--effort", effort,
       "--strict-mcp-config",
