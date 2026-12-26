@@ -83,6 +83,8 @@ curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/
 }
 ```
 
+可选布尔查询参数 `with_meta` 默认为 `false`，响应不含 `meta`。设置 `with_meta=true` 后，`meta.resolved_uri` 标明概览的来源目录，`meta.fallback_to_parent` 表示是否从文件回退到父目录。例如，传入 `viking://resources/docs/api.md` 时，来源目录为 `viking://resources/docs`，回退标记为 `true`。
+
 **返回字段**：`result`（概览 Markdown 字符串）。常见错误：`400 INVALID_URI`/`INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
 **SDK**：Python `client.overview(uri)` · TypeScript `client.overview(uri)` · Go `client.Overview(ctx, uri)`

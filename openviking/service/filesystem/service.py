@@ -1427,11 +1427,16 @@ class FSService:
 
     async def overview(self, uri: str, ctx: RequestContext) -> str:
         """Read L1 overview (.overview.md)."""
+        content, _ = await self.overview_with_source(uri, ctx)
+        return content
+
+    async def overview_with_source(self, uri: str, ctx: RequestContext) -> tuple[str, str]:
+        """Read the overview together with its source directory."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
             raise InvalidArgumentError(f"overview is not supported for namespace: {uri}")
-        return await viking_fs.overview(uri, ctx=ctx)
+        return await viking_fs.overview_with_source(uri, ctx=ctx)
 
     async def _search_pattern_scopes(
         self,

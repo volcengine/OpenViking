@@ -300,6 +300,29 @@ async def test_overview_content(client_with_resource, service):
     assert body["result"] == f"# {uri}\n\n[Directory overview is not ready]"
 
 
+async def test_overview_reports_the_source_directory_only_on_request(client, service):
+    ctx = RequestContext(user=service.user, role=Role(Role.ROOT))
+    directory = "viking://resources/guides"
+    file_uri = f"{directory}/intro.md"
+    await service.viking_fs.write_file(file_uri, "intro", ctx=ctx)
+    await service.viking_fs.write_file(f"{directory}/.overview.md", "guide overview", ctx=ctx)
+
+    endpoint = "/api/v1/content/overview"
+    default = await client.get(endpoint, params={"uri": file_uri})
+    assert default.status_code == 200
+    assert default.json()["result"] == "guide overview"
+    assert "meta" not in default.json()
+
+    for uri, fallback in [(file_uri, True), (directory, False)]:
+        response = await client.get(endpoint, params={"uri": uri, "with_meta": True})
+        assert response.status_code == 200
+        assert response.json()["result"] == default.json()["result"]
+        assert response.json()["meta"] == {
+            "resolved_uri": directory,
+            "fallback_to_parent": fallback,
+        }
+
+
 async def test_listing_a_file_returns_one_entry(client, service):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     file_uri = "viking://resources/directory-type-check/file.md"
