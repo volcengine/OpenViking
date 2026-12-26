@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
+from openviking.core.namespace import classify_uri, owner_fields_for_uri
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
@@ -55,6 +55,18 @@ class Vectorize:
         self.images = list(images) if images else []
 
 
+_MEMORY_CATEGORIES = frozenset(
+    {
+        "patterns",
+        "cases",
+        "profile",
+        "preferences",
+        "entities",
+        "events",
+    }
+)
+
+
 class Context:
     """
     Unified context class for all context types in OpenViking.
@@ -92,7 +104,7 @@ class Context:
         self.temp_uri = temp_uri
         self.is_leaf = is_leaf
         self.abstract = abstract
-        self.context_type = context_type or context_type_for_uri(uri)
+        self.context_type = context_type or classify_uri(uri).context_type
         self.category = category or self._derive_category()
         self.created_at = created_at or datetime.now(timezone.utc)
         self.updated_at = updated_at or self.created_at
@@ -119,20 +131,26 @@ class Context:
         self.vectorize = Vectorize(abstract)
 
     def _derive_category(self) -> str:
-        """Derive category from URI using substring matching."""
-        if "/patterns" in self.uri:
-            return "patterns"
-        elif "/cases" in self.uri:
-            return "cases"
-        elif "/profile" in self.uri:
-            return "profile"
-        elif "/preferences" in self.uri:
-            return "preferences"
-        elif "/entities" in self.uri:
-            return "entities"
-        elif "/events" in self.uri:
-            return "events"
-        return ""
+        """Derive memory category from the category segment of a memory URI."""
+        try:
+            classified = classify_uri(self.uri)
+        except ValueError:
+            return ""
+        if (
+            classified.is_memory
+            and self.context_type == ContextType.MEMORY.value
+            and classified.content_index is not None
+        ):
+            cat_index = classified.content_index + 1
+        elif classified.parts and classified.parts[0] == "memories":
+            # Legacy shorthand URI: viking://memories/<category>/...
+            cat_index = 1
+        else:
+            return ""
+        if cat_index >= len(classified.parts):
+            return ""
+        candidate = classified.parts[cat_index]
+        return candidate if candidate in _MEMORY_CATEGORIES else ""
 
     def get_context_type(self) -> str:
         """Get the type of this context (alias for context_type)."""
