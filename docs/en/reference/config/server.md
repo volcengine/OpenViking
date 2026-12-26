@@ -525,6 +525,8 @@ Install `openviking[postgres]` and apply `openviking/server/account_stores/sql/p
 
 Both `redis_postgres` and `redis_mysql` expire account cache entries 60 seconds after they are written to Redis by default. Set `params.cache.ttl_seconds` to a positive integer to override that value. If you previously relied on the cache instance's `default_ttl_seconds` for `redis_mysql`, set the same value in `params.cache.ttl_seconds` to preserve it.
 
+The `redis_mysql` account cache and Redis-backed distributed session expiry can also use Valkey with the existing `redis` cache provider and endpoint format. [Issue #6425](https://github.com/volcengine/OpenViking/issues/6425) reports tests with Valkey 7.2.14, 8.0.11, 8.1.10, 9.0.6, and 9.1.2. Keep the existing `expiry` configuration (including `default_ttl_seconds: 0`) for distributed session expiry.
+
 The database remains the source of truth. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)

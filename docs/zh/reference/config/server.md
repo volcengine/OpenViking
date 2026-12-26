@@ -525,6 +525,8 @@ openviking-server --config /path/to/ov.conf
 
 `redis_postgres` 和 `redis_mysql` 的账号缓存默认在写入 Redis 60 秒后过期。可用正整数 `params.cache.ttl_seconds` 覆盖默认值。如果之前依赖缓存实例的 `default_ttl_seconds` 设置 `redis_mysql` 的 TTL，请在 `params.cache.ttl_seconds` 中填入同一个值以保留原行为。
 
+`redis_mysql` 账号缓存和 Redis 分布式会话过期也可使用 Valkey，保留现有的 `redis` 缓存 provider 和 endpoint 格式。[issue #6425](https://github.com/volcengine/OpenViking/issues/6425) 报告的测试覆盖 Valkey 7.2.14、8.0.11、8.1.10、9.0.6 和 9.1.2。分布式会话过期仍使用现有 `expiry` 配置（包括 `default_ttl_seconds: 0`）。
+
 数据库仍是权威数据源。所有账号写入方应使用相同的 provider、服务名和 Redis 实例，确保写入后各副本的旧缓存失效。如果 Redis 失效操作失败，已有缓存可能在过期前继续返回旧数据。
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
