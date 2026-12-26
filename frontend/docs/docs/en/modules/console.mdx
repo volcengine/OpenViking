@@ -525,6 +525,7 @@ Command mode runs built-in commands and any commands registered via `commandOpti
 - Write a command as `ov find`, `/find` or just `find`.
 - Wrap arguments that contain spaces in single or double quotes; a backslash also escapes a character.
 - Quote values that start with `--`, as in `ov write viking://resources/a.md --content "--heading"`. Use `--` to end option parsing before a positional value. Short options are case-sensitive. In `tree`, `-L` sets tree depth and `-l` sets the abstract length limit.
+- Boolean switches take no value. Combine short options with `ov ls -ran=10`. Use `ov grep -i true -u viking://resources` to search for the literal `true`. Scope grep to a directory below the root. Quote multiword queries. Pass write content with `--content` or `--from-file`.
 - Arguments are parsed as data and no shell runs. Unquoted `| ; & < > $` and backticks are rejected, so quote URLs that contain `&`.
 - Unknown options, repeated single-value options, missing arguments, invalid resource URIs and unclosed quotes produce a failed record without sending a request.
 
@@ -537,7 +538,7 @@ Command mode runs built-in commands and any commands registered via `commandOpti
 | Service         | `health`, `status`                                                                                                                                                                                                                            |
 | Browse          | `ls [uri]`, `tree <uri>`, `stat <uri>`                                                                                                                                                                                                        |
 | Content         | `read <uri>`, `abstract <uri>`, `overview <uri>`                                                                                                                                                                                              |
-| Search          | `find [query]`, `search [query]`, `grep <pattern>`, `glob <pattern>`                                                                                                                                                                          |
+| Search          | `find [query]`, `search [query]`, `grep <pattern> -u <uri>`, `glob <pattern>`                                                                                                                                                                 |
 | Write           | `mkdir <uri>`, `write <uri> --content <text>`, `cp <from-uri> <to-uri>`, `mv <from-uri> <to-uri>`, `rm <uri>`                                                                                                                                 |
 | Tasks           | `task list [--task-type <type>] [--status <status>]`, `task status <task-id>`, `task cancel <task-id>`                                                                                                                                        |
 

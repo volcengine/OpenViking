@@ -7,7 +7,7 @@ import type {
 } from '../../client/types.js';
 import type { CommandConsoleRecordContent } from '../../components/command-console/index.js';
 import type { Locale } from '../../shared/locale.js';
-import { COMMAND_SPECS } from './command-specs.js';
+import { COMMAND_SPECS, hostCommandCatalog } from './command-specs.js';
 import { parseArguments, tokenize } from './command-parser.js';
 import {
   ConsoleCommandError,
@@ -24,14 +24,33 @@ import { formatResult } from './results.js';
 import { browserCommandFiles, type CommandExecution } from './command-files.js';
 import type { ConsoleCommandOptions } from './types.js';
 
-const commandSpecsBySpecificity = [...COMMAND_SPECS].sort(
-  (a, b) => b.name.length - a.name.length,
+const commandPatterns = COMMAND_SPECS.flatMap((spec) =>
+  [spec.name, ...(spec.aliases ?? [])].map((label) => ({
+    spec,
+    alias: label !== spec.name,
+    parts: label.split(' '),
+  })),
+).sort(
+  (a, b) =>
+    b.parts.length - a.parts.length ||
+    b.parts.join(' ').length - a.parts.join(' ').length,
 );
 
-export function resolveCommandSpec(tokens: ReturnType<typeof tokenize>) {
-  return commandSpecsBySpecificity.find((spec) =>
-    spec.name.split(' ').every((part, index) => tokens[index]?.value === part),
-  );
+function matchingHostCommand(
+  tokens: ReturnType<typeof tokenize>,
+  options?: ConsoleCommandOptions,
+) {
+  return hostCommandCatalog(options)
+    .commands.flatMap((command) =>
+      [command.name, ...(command.aliases ?? [])].map((label) => ({
+        command,
+        parts: label.trim().toLowerCase().split(/\s+/),
+      })),
+    )
+    .sort((a, b) => b.parts.length - a.parts.length)
+    .find(({ parts }) =>
+      parts.every((part, i) => tokens[i]?.value.toLowerCase() === part),
+    );
 }
 
 export async function executeCommand(
@@ -47,21 +66,20 @@ export async function executeCommand(
   resultNotice?: ConsoleResultNotice;
 }> {
   const tokens = tokenize(input);
-  const spec = resolveCommandSpec(tokens);
-  if (!spec) {
-    const command = commandOptions?.hostCommands
-      ?.filter(({ name }) =>
-        name.split(' ').every((part, index) => tokens[index]?.value === part),
-      )
-      .sort((a, b) => b.name.length - a.name.length)[0];
-    if (!command) {
-      throw new ConsoleCommandError('unknownCommand');
-    }
+  const matched = commandPatterns.find(({ parts }) =>
+    parts.every((part, i) => tokens[i]?.value === part),
+  );
+  const host =
+    matched && !matched.alias
+      ? undefined
+      : matchingHostCommand(tokens, commandOptions);
+  if (host) {
+    const { command, parts } = host;
     if (commandOptions?.allowCommand?.(command.name) === false) {
       throw new ConsoleCommandError('unavailableCommand', command.name);
     }
     options.signal?.throwIfAborted();
-    const last = tokens[command.name.split(' ').length - 1];
+    const last = tokens[parts.length - 1];
     return {
       content: await command.execute(
         input.trim().slice(last.end).trim(),
@@ -69,6 +87,8 @@ export async function executeCommand(
       ),
     };
   }
+  if (!matched) throw new ConsoleCommandError('unknownCommand');
+  const { spec } = matched;
   if (
     (spec.admin && !commandOptions?.adminCommandsEnabled) ||
     commandOptions?.allowCommand?.(spec.name) === false
@@ -78,7 +98,7 @@ export async function executeCommand(
   let values;
   try {
     values = parseArguments(
-      tokens.slice(spec.name.split(' ').length),
+      tokens.slice(matched.parts.length),
       spec.positional ?? [],
       spec.flags,
     );

@@ -58,6 +58,7 @@ test('inline completion derives namespace tokens and command suffixes from host 
     ['h', 'ost', 'host'],
     ['host r', 'ead', 'host read '],
     ['  host  r', 'ead', '  host read '],
+    ['host ca', 't', 'host read '],
     ['/ca', 't', 'host read '],
   ]) {
     const query = getCommandConsoleCommandQuery(value, commands);

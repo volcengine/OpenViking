@@ -38,9 +38,9 @@ test('internal Console state sends quoted and end-of-options data through the na
     assert.equal(container.childElementCount, 0);
     assert.equal(calls.length, 0);
     for (const input of [
-      'ov write viking://resources/a.md "--heading"',
-      "ov write viking://resources/a.md '--heading'",
-      'ov write viking://resources/a.md -- --heading',
+      'ov write viking://resources/a.md --content "--heading"',
+      "ov write viking://resources/a.md --content '--heading'",
+      'ov write viking://resources/a.md --content=--heading',
     ]) {
       await act(() => state.execute(input));
       assert.equal(state.records.at(-1).status, 'success');
@@ -52,8 +52,12 @@ test('internal Console state sends quoted and end-of-options data through the na
       ),
     );
     assert.equal(calls.at(-1).description, '--example');
-    await act(() => state.execute('ov write viking://resources/a.md ""'));
+    await act(() =>
+      state.execute('ov write viking://resources/a.md --content ""'),
+    );
     assert.equal(calls.at(-1).content, '');
+    await act(() => state.execute('ov grep -u viking://resources -- -i'));
+    assert.equal(calls.at(-1).pattern, '-i');
     await act(() => state.setCommand('unused draft'));
     await act(() => state.clear());
     assert.equal(state.command, '');

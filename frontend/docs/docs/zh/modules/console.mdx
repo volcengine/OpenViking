@@ -524,6 +524,7 @@ export function StandardProtocolConsole() {
 - 命令可以写成 `ov find`、`/find`，也可以直接写 `find`。
 - 含空格的参数用单引号或双引号包住，也可以用反斜线转义。
 - 以 `--` 开头的值要加引号，例如 `ov write viking://resources/a.md --content "--heading"`。传入位置参数前也可以用 `--` 结束选项解析。短选项区分大小写。`tree` 中 `-L` 限制树深度，`-l` 限制摘要长度。
+- 纯布尔开关不接收值。用 `ov ls -ran=10` 组合短选项，用 `ov grep -i true -u viking://resources` 查找字面量 `true`。检索内容时必须指定非根目录。含空格的查询词要整体加引号。写入内容时请使用 `--content` 或 `--from-file`。
 - 参数按数据解析，不执行 Shell。未加引号的 `| ; & < > $` 和反引号会被拒绝，含 `&` 的 URL 要加引号。
 - 未知选项、重复的单值选项、缺少参数、无效的资源 URI 和未闭合的引号都会生成失败记录，不发送请求。
 
@@ -536,7 +537,7 @@ export function StandardProtocolConsole() {
 | 服务       | `health`、`status`                                                                                                                                                                                                                            |
 | 浏览       | `ls [uri]`、`tree <uri>`、`stat <uri>`                                                                                                                                                                                                        |
 | 内容       | `read <uri>`、`abstract <uri>`、`overview <uri>`                                                                                                                                                                                              |
-| 检索       | `find [query]`、`search [query]`、`grep <pattern>`、`glob <pattern>`                                                                                                                                                                          |
+| 检索       | `find [query]`、`search [query]`、`grep <pattern> -u <uri>`、`glob <pattern>`                                                                                                                                                                 |
 | 写入       | `mkdir <uri>`、`write <uri> --content <text>`、`cp <from-uri> <to-uri>`、`mv <from-uri> <to-uri>`、`rm <uri>`                                                                                                                                 |
 | 任务       | `task list [--task-type <type>] [--status <status>]`、`task status <task-id>`、`task cancel <task-id>`                                                                                                                                        |
 
