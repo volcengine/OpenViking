@@ -709,5 +709,5 @@ The editable SOUL has two parts: **Identity and purpose**, then **Default behavi
 Change the first to define the agent's role and responsibilities; use the second
 for reply, progress, event and completed-work presentation. The headings are
 examples, not required configuration keys. Lookup defaults to checking memory for each substantive request; SOUL may change that cadence.
-General timer management and raw OV writes need a live undecided owner input.
-A pending reminder may manage its own follow-up and write its occurrence record.
+General timer management defaults to requiring a live undecided owner input (`agents[].timers.policy = "owner_only"`); setting `policy: "members"` (with optional `maxActivePerUser`) allows authenticated human chat members to manage their own originating-chat timers while raw OV writes remain owner-only.
+A pending reminder may manage its own follow-up and (for owner-created reminders) write its occurrence record.

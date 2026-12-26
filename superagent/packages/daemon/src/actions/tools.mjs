@@ -745,7 +745,7 @@ export const TOOLS = [
     compact: 'legacy',
     timer: true,
     title: 'Create a timer',
-    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
+    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out an undecided owner request or approval in this turn (response_to_id, or decision_id when left out), an authenticated member request when member timers are enabled (originating chat delivery only), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -763,7 +763,7 @@ export const TOOLS = [
     compact: 'legacy',
     timer: true,
     title: 'List active timers',
-    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can access only its own timer.',
+    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. It carries out an undecided owner request in the current turn (see response_to_id), or an authenticated member request when member timers are enabled (returning only that member\'s timers). A due reminder can access only its own timer.',
     inputSchema: schema({ ...OWNER_FIELDS }, ['decision_id']),
     annotations: READ,
   },
@@ -772,7 +772,7 @@ export const TOOLS = [
     compact: 'legacy',
     timer: true,
     title: 'Cancel a timer',
-    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can access only its own timer.',
+    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. It carries out an undecided owner request in the current turn (see response_to_id), or an authenticated member request when member timers are enabled (cancelling only that member\'s own timers). A due reminder can access only its own timer.',
     inputSchema: schema({
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$' },
       ...OWNER_FIELDS,
@@ -802,7 +802,7 @@ export const TOOLS = [
     compact: 'only',
     timer: true,
     title: 'Manage reminder timers',
-    description: 'Manage reminder timers. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id) or a pending due reminder acting on itself.',
+    description: 'Manage reminder timers. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id), an authenticated member request when member timers are enabled (scoped to that member\'s originating-chat timers), or a pending due reminder acting on itself.',
     inputSchema: schema({
       action: { type: 'string', enum: ['create', 'list', 'cancel', 'finish'] },
       title: { type: 'string', minLength: 1, maxLength: 200, description: 'create: timer title.' },

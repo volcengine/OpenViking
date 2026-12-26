@@ -17,7 +17,7 @@ const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
-function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel = 'lark' } = {}) {
+function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel = 'lark', timerPolicy = 'owner_only', timerMaxActivePerUser = 0 } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'timers-'));
   const store = new Store(path.join(directory, 'state.sqlite3'), logger);
   store.initializeCognition('codex', TOKEN);
@@ -31,6 +31,8 @@ function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel
       tempDir: path.join(directory, 'tmp'),
       maxReplyChars: 1_000,
       channel,
+      timerPolicy,
+      timerMaxActivePerUser,
     },
     store,
     connectors,
@@ -1304,5 +1306,210 @@ describe('timer reminder delivery', () => {
       markdown: '会议',
       decision_id: 'cal:evt-001',
     }), /non-chat event can only notify the owner/);
+  });
+});
+
+describe('configurable member timer policy', () => {
+  const ALICE = 'ou_member_alice';
+  const BOB = 'ou_member_bob';
+  const GROUP_CHAT = 'oc_team_group123';
+  const OTHER_CHAT = 'oc_other_group456';
+  const SCHEDULE = { type: 'once', run_at: '2030-01-02T09:00:00+08:00' };
+
+  it('allows authenticated members to manage their own originating-chat timers within quotas while keeping OV writes owner-only', async (t) => {
+    const { store, repository, service, call, acceptChat, admit } = setup(t, {
+      timerPolicy: 'members',
+      timerMaxActivePerUser: 2,
+    });
+    service.ovTools = { write: async () => {}, addSkill: async () => {} };
+
+    // Owner creates one timer first (owner has no delivery restriction and sees all timers).
+    acceptChat({ eventId: 'evt-owner-1', messageId: 'om_o1', chatId: GROUP_CHAT, chatType: 'group', senderId: OWNER.id });
+    const ownerCreated = await call('timer', {
+      action: 'create',
+      title: 'Owner reminder',
+      text: 'Owner check',
+      schedule: SCHEDULE,
+      delivery: { mode: 'owner' },
+      decision_id: 'evt-owner-1',
+    });
+
+    // Member Alice cannot target owner or a different chat.
+    acceptChat({ eventId: 'evt-alice-bad-owner', messageId: 'om_a0', chatId: GROUP_CHAT, chatType: 'group', senderId: ALICE });
+    await assert.rejects(() => call('timer', {
+      action: 'create',
+      title: 'Bad target',
+      text: 'Ping owner',
+      schedule: SCHEDULE,
+      delivery: { mode: 'owner' },
+      decision_id: 'evt-alice-bad-owner',
+    }), (err) => err.code === 'timer_scope');
+
+    await assert.rejects(() => call('timer', {
+      action: 'create',
+      title: 'Other chat',
+      text: 'Ping elsewhere',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: OTHER_CHAT },
+      decision_id: 'evt-alice-bad-owner',
+    }), (err) => err.code === 'timer_scope');
+
+    // Member Alice cannot invoke owner-only OpenViking writes or skill management.
+    await assert.rejects(() => call('openviking_write', {
+      uri: 'viking://~/SOUL.md',
+      content: 'hijack',
+      mode: 'replace',
+      decision_id: 'evt-alice-bad-owner',
+    }), (err) => err.code === 'owner_required');
+    await assert.rejects(() => call('openviking_manage_skill', {
+      action: 'add',
+      data: 'skill',
+      decision_id: 'evt-alice-bad-owner',
+    }), (err) => err.code === 'owner_required');
+
+    // Bot sender is still refused under members policy.
+    acceptChat({ eventId: 'evt-bot-1', messageId: 'om_bot1', chatId: GROUP_CHAT, chatType: 'group', senderId: 'cli_bot', senderType: 'bot' });
+    await assert.rejects(() => call('timer', {
+      action: 'create',
+      title: 'Bot timer',
+      text: 'Should fail',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-bot-1',
+    }), (err) => err.code === 'owner_required');
+
+    // Member Alice creates 2 timers up to the cap; retrying the 2nd decision stays idempotent.
+    acceptChat({ eventId: 'evt-alice-1', messageId: 'om_a1', chatId: GROUP_CHAT, chatType: 'group', senderId: ALICE });
+    const alice1 = await call('timer', {
+      action: 'create',
+      title: 'Alice 1',
+      text: 'Standup reminder',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-alice-1',
+    });
+    assert.equal(repository.get(alice1.data.timer_id).createdBy?.role, 'member');
+    assert.equal(repository.get(alice1.data.timer_id).createdBy?.senderId, ALICE);
+
+    acceptChat({ eventId: 'evt-alice-2', messageId: 'om_a2', chatId: GROUP_CHAT, chatType: 'group', senderId: ALICE });
+    const alice2 = await call('timer', {
+      action: 'create',
+      title: 'Alice 2',
+      text: 'Release check',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-alice-2',
+    });
+    const alice2Dup = await call('timer', {
+      action: 'create',
+      title: 'Alice 2',
+      text: 'Release check',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-alice-2',
+    });
+    assert.equal(alice2Dup.data.duplicate, true);
+
+    // 3rd active timer hits per-user quota.
+    acceptChat({ eventId: 'evt-alice-3', messageId: 'om_a3', chatId: GROUP_CHAT, chatType: 'group', senderId: ALICE });
+    await assert.rejects(() => call('timer', {
+      action: 'create',
+      title: 'Alice 3',
+      text: 'Over quota',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-alice-3',
+    }), (err) => err.code === 'timer_quota_exceeded');
+
+    // Member Bob has his own quota, sees only his own timers, and cannot cancel Alice's or the owner's.
+    acceptChat({ eventId: 'evt-bob-1', messageId: 'om_b1', chatId: GROUP_CHAT, chatType: 'group', senderId: BOB });
+    const bob1 = await call('timer', {
+      action: 'create',
+      title: 'Bob 1',
+      text: 'Bob check',
+      schedule: SCHEDULE,
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: 'evt-bob-1',
+    });
+    const bobList = await call('timer', { action: 'list', decision_id: 'evt-bob-1' });
+    assert.deepEqual(bobList.data.timers.map((item) => item.timer_id), [bob1.data.timer_id]);
+    await assert.rejects(() => call('timer', { action: 'cancel', timer_id: alice1.data.timer_id, decision_id: 'evt-bob-1' }), (err) => err.code === 'timer_scope');
+    await assert.rejects(() => call('timer', { action: 'cancel', timer_id: ownerCreated.data.timer_id, decision_id: 'evt-bob-1' }), (err) => err.code === 'timer_scope');
+
+    // Owner lists all 4 active timers.
+    acceptChat({ eventId: 'evt-owner-list', messageId: 'om_o2', chatId: GROUP_CHAT, chatType: 'group', senderId: OWNER.id });
+    const ownerList = await call('timer', { action: 'list', decision_id: 'evt-owner-list' });
+    assert.equal(ownerList.data.timers.length, 4);
+
+    // Alice cancels her own timer, freeing quota.
+    acceptChat({ eventId: 'evt-alice-cancel', messageId: 'om_a4', chatId: GROUP_CHAT, chatType: 'group', senderId: ALICE });
+    const cancelled = await call('timer', { action: 'cancel', timer_id: alice2.data.timer_id, decision_id: 'evt-alice-cancel' });
+    assert.equal(cancelled.data.cancelled, true);
+
+    // When Alice's timer fires, it cannot write to OpenViking and preserves member attribution if deferred.
+    const submitted = [];
+    const dueTime = Date.parse('2030-01-02T09:00:00+08:00');
+    const connector = new TimerConnector({
+      repository,
+      now: () => dueTime,
+      autoStart: false,
+      submitEvent: async (event) => submitted.push(event),
+    });
+    t.after(() => connector.stop());
+    while (await connector.fireDueOnce()) {}
+    const aliceDue = submitted.find((event) => event.data?.timer?.id === alice1.data.timer_id);
+    assert.ok(aliceDue);
+    assert.equal(aliceDue.data.timer.created_by.role, 'member');
+    assert.doesNotMatch(aliceDue.content.text, /openviking_write/);
+
+    admit(normalizeEvent(aliceDue));
+    await assert.rejects(() => call('openviking_write', {
+      uri: `viking://~/resources/reminders/${alice1.data.timer_id}/${dueTime}.md`,
+      content: 'member note',
+      mode: 'replace',
+      decision_id: aliceDue.id,
+    }), (err) => err.code === 'owner_required');
+
+    const deferred = await call('timer', {
+      action: 'create',
+      title: 'Ignored',
+      text: 'Ignored',
+      schedule: { type: 'once', run_at: '2030-01-03T09:00:00+08:00' },
+      delivery: { mode: 'chat', source: 'lark', chat_id: GROUP_CHAT },
+      decision_id: aliceDue.id,
+    });
+    assert.equal(repository.get(deferred.data.timer_id).createdBy?.role, 'member');
+    assert.equal(repository.get(deferred.data.timer_id).createdBy?.senderId, ALICE);
+  });
+
+  it('migrates legacy SQLite timers table without created_by_json cleanly', (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'timers-legacy-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), logger);
+    t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+    store.db.exec(`
+      CREATE TABLE timers (
+        timer_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        text TEXT NOT NULL,
+        timezone TEXT NOT NULL,
+        next_run_at_ms INTEGER NOT NULL,
+        schedule_json TEXT NOT NULL,
+        max_runs INTEGER,
+        delivery_json TEXT NOT NULL,
+        created_from_event_id TEXT NOT NULL,
+        created_from_source TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL,
+        last_run_at_ms INTEGER,
+        run_count INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(created_from_source, created_from_event_id)
+      );
+      INSERT INTO timers VALUES (
+        'tm_legacy01', 'Legacy', 'Old', 'UTC', 1790000000000,
+        '{"type":"once","run_at_ms":1790000000000}', 1, '{"mode":"owner"}',
+        'evt-old', 'lark', 1789990000000, NULL, 0
+      );
+    `);
+    const repo = new TimerRepository(store.db);
+    assert.equal(repo.get('tm_legacy01').createdBy, null);
   });
 });

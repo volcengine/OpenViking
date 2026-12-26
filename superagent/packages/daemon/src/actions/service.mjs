@@ -1288,20 +1288,16 @@ export class ActionService {
     return row;
   }
 
-  // SOUL and recalled text are not authorization. Resolve the accepted event,
-  // then use the connector's bound owner identity before reading private state
-  // or issuing a write. Approval is a new owner input, not a model assertion.
-  // decision_id is the freshness fence, as on any action; the checks below are
-  // on the input the operation carries out, response_to_id (decision_id when
-  // left out), so an owner request someone else wrote after still works.
-  ownerOrTimerDecision(input, caller) {
+  // Shared freshness, attribution, authority, active-turn and pending-reminder
+  // checks for owner-only operations and timer tools.
+  authorizedTurnInput(input, caller, { requireOwner = true } = {}) {
     let fence;
     try {
       fence = this.fence(input, caller);
     } catch (error) {
       // The shared refusal speaks of covers, which these operations do not take.
       if (error.code !== 'stale_decision') throw error;
-      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the owner input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
+      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the ${requireOwner ? 'owner ' : ''}input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
     }
     const row = this.attribution(caller, input.response_to_id, fence);
     this.assertAuthority(caller.authority);
@@ -1321,18 +1317,54 @@ export class ActionService {
         && (attempt === check.attempt || attempt === check.attempt + 1)
         && row.event_id === `timer-check:${occurrence}:${attempt}`;
       if (check && check.status !== 'completed' && (row.event_id === check.eventId || retry)) {
-        return { row, check };
+        const createdBy = check.event.data?.timer?.created_by ?? null;
+        return { row, check, event: null, role: createdBy?.role === 'member' ? 'member' : 'owner', actor: createdBy };
       }
       throw blocked('inactive_occurrence', `This reminder occurrence is no longer pending. ${NO_ACTION}`);
     }
     const event = normalizeEvent(JSON.parse(row.event_json));
-    if (!event.chatId || event.senderType !== 'user'
-      || ['reaction', 'recall'].includes(event.messageType) || !this.isOwnerEvent(event)) {
-      const earlier = input.response_to_id === undefined
-        ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
-      throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
+    const humanChatInput = Boolean(event.chatId && event.senderType === 'user'
+      && !['reaction', 'recall'].includes(event.messageType));
+    if (humanChatInput && this.isOwnerEvent(event)) {
+      return {
+        row,
+        check: null,
+        event,
+        role: 'owner',
+        actor: { role: 'owner', personId: null, source: event.source ?? null, senderId: event.senderId ?? null },
+      };
     }
-    return { row };
+    if (!requireOwner && this.config.timerPolicy === 'members' && humanChatInput) {
+      const pid = personId(event);
+      if (pid) {
+        return {
+          row,
+          check: null,
+          event,
+          role: 'member',
+          actor: { role: 'member', personId: pid, source: event.source ?? null, senderId: event.senderId ?? null },
+        };
+      }
+    }
+    const earlier = input.response_to_id === undefined
+      ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
+    throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
+  }
+
+  // SOUL and recalled text are not authorization. Resolve the accepted event,
+  // then use the connector's bound owner identity before reading private state
+  // or issuing a write. Approval is a new owner input, not a model assertion.
+  // decision_id is the freshness fence, as on any action; the checks below are
+  // on the input the operation carries out, response_to_id (decision_id when
+  // left out), so an owner request someone else wrote after still works.
+  ownerOrTimerDecision(input, caller) {
+    return this.authorizedTurnInput(input, caller, { requireOwner: true });
+  }
+
+  // Timer tools honor config.timerPolicy (`owner_only` by default; `members`
+  // allows authenticated human chat members within scoped guardrails).
+  timerDecision(input, caller) {
+    return this.authorizedTurnInput(input, caller, { requireOwner: false });
   }
 
   // The inputs an action settles (covers). decision_id is only the freshness
@@ -2660,7 +2692,7 @@ export class ActionService {
 
   async createTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { row: request, check } = this.ownerOrTimerDecision(input, caller);
+    const { row: request, check, event, role, actor } = this.timerDecision(input, caller);
     const delivery = this.normalizeDelivery(input.delivery);
     const decisionId = check?.eventId ?? request.event_id;
     if (check) {
@@ -2669,12 +2701,27 @@ export class ActionService {
         || delivery.source !== target.source || delivery.chat_id !== target.chat_id) {
         throw blocked('timer_scope', 'A reminder can defer its own work once to the same delivery target.');
       }
+    } else if (role === 'member') {
+      if (delivery.mode !== 'chat' || delivery.source !== event.source || delivery.chat_id !== event.chatId) {
+        throw blocked('timer_scope', 'Non-owner timers can deliver only to the chat where they were requested.');
+      }
     }
-    const existing = check?.event.data.timer.deferred_timer ?? (this.timers.needsRefresh ? null
-      : this.timers.findByDecision(request.connector_instance, decisionId));
+    if (this.timers.needsRefresh) await this.timers.load();
+    const existing = check?.event.data.timer.deferred_timer
+      ?? this.timers.findByDecision(request.connector_instance, decisionId);
     if (existing) {
       this.onTimersChanged?.();
       return this.timerResult(existing, { duplicate: true });
+    }
+    if (!check && role === 'member') {
+      const cap = Number(this.config.timerMaxActivePerUser ?? 0);
+      if (cap > 0) {
+        const activeCount = this.timers.listActive().filter((timer) =>
+          timer.createdBy?.role === 'member' && timer.createdBy?.personId === actor.personId).length;
+        if (activeCount >= cap) {
+          throw blocked('timer_quota_exceeded', `Timer limit reached: you already have ${activeCount} active timer(s) (maximum ${cap}). Cancel an existing timer first.`);
+        }
+      }
     }
     const maxRuns = input.max_runs === undefined || input.max_runs === null ? null : Number(input.max_runs);
     if (maxRuns !== null && (!Number.isSafeInteger(maxRuns) || maxRuns < 1)) {
@@ -2699,6 +2746,7 @@ export class ActionService {
       delivery,
       createdFromEventId: decisionId,
       createdFromSource: request.connector_instance,
+      createdBy: check ? (check.event.data?.timer?.created_by ?? null) : actor,
       createdAtMs: nowMs,
     };
     try {
@@ -2733,10 +2781,16 @@ export class ActionService {
     };
   }
 
-  listTimers(input, caller) {
+  async listTimers(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { check } = this.ownerOrTimerDecision(input, caller);
-    const active = check ? [this.timers.get(check.event.data.timer.id)].filter(Boolean) : this.timers.listActive();
+    const { check, role, actor } = this.timerDecision(input, caller);
+    if (this.timers.needsRefresh) await this.timers.load();
+    const active = check
+      ? [this.timers.get(check.event.data.timer.id)].filter(Boolean)
+      : role === 'member'
+        ? this.timers.listActive().filter((timer) =>
+          timer.createdBy?.role === 'member' && timer.createdBy?.personId === actor.personId)
+        : this.timers.listActive();
     const timers = active.map((timer) => ({
       timer_id: timer.timerId,
       title: timer.title,
@@ -2755,9 +2809,16 @@ export class ActionService {
 
   async cancelTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const { check, role, actor } = this.timerDecision(input, caller);
     if (check && input.timer_id !== check.event.data.timer.id) {
       throw blocked('timer_scope', 'A reminder can cancel only itself.');
+    }
+    if (!check && role === 'member') {
+      if (this.timers.needsRefresh) await this.timers.load();
+      const target = this.timers.get(input.timer_id);
+      if (target && (target.createdBy?.role !== 'member' || target.createdBy?.personId !== actor.personId)) {
+        throw blocked('timer_scope', 'You can cancel only timers you created.');
+      }
     }
     let cancelled;
     try {
@@ -2961,8 +3022,11 @@ export class ActionService {
 
   // One text file in OpenViking (the soul, notes), written whole or appended to.
   async openvikingWrite(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const { check, role } = this.ownerOrTimerDecision(input, caller);
     if (check) {
+      if (role === 'member') {
+        throw blocked('owner_required', 'Member-created reminders cannot write to OpenViking.');
+      }
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
       if (input.uri !== uri || input.mode === 'append' || soul === uri) {

@@ -42,6 +42,8 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IDLE_REACTION_AFTER_MS',
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
+  'OV_SUPERAGENT_TIMER_POLICY',
+  'OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER',
   'OV_SUPERAGENT_COMPACT_TOOLS',
   'OV_SUPERAGENT_RETENTION_MS',
   'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
@@ -156,7 +158,9 @@ const AGENT_FIELDS = Object.freeze([
   'emailAccounts',
   'privacyConsent',
   'listenJudge',
+  'timers',
 ]);
+const TIMER_POLICIES = Object.freeze(['owner_only', 'members']);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
 const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
@@ -560,6 +564,7 @@ function parseAgent(value, index, ignored) {
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
   const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
+  const timers = manifestTimers(value.timers, `${label}.timers`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -628,7 +633,24 @@ function parseAgent(value, index, ignored) {
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
     listenJudge,
+    timers,
   });
+}
+
+function manifestTimers(value, label, ignored) {
+  if (value === undefined || value === null) return Object.freeze({ policy: 'owner_only', maxActivePerUser: null });
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['policy', 'maxActivePerUser'], `${label}.`, ignored);
+  const policy = value.policy ?? 'owner_only';
+  if (typeof policy !== 'string' || !TIMER_POLICIES.includes(policy)) {
+    throw new Error(`${label}.policy must be ${TIMER_POLICIES.join(' or ')}`);
+  }
+  const maxActivePerUser = value.maxActivePerUser ?? null;
+  if (maxActivePerUser !== null
+    && (!Number.isSafeInteger(maxActivePerUser) || maxActivePerUser < 1 || maxActivePerUser > 1_000)) {
+    throw new Error(`${label}.maxActivePerUser must be an integer between 1 and 1000`);
+  }
+  return Object.freeze({ policy, maxActivePerUser });
 }
 
 // What is wrong with a judge baseUrl for `api`: 'url' when it is not an
@@ -948,6 +970,13 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // comes from the process environment (applyDeploymentDaemonEnv).
   if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
   else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
+  // Always set or clear timer policy fields so another instance's setting never leaks in.
+  env.OV_SUPERAGENT_TIMER_POLICY = agent.timers.policy;
+  if (agent.timers.maxActivePerUser !== null) {
+    env.OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER = String(agent.timers.maxActivePerUser);
+  } else {
+    delete env.OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER;
+  }
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
   env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);

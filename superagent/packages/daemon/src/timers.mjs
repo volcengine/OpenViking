@@ -18,6 +18,18 @@ function object(value, label) {
   return value;
 }
 
+export function normalizeCreatedBy(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const role = value.role === 'member' ? 'member' : value.role === 'owner' ? 'owner' : null;
+  if (!role) return null;
+  return {
+    role,
+    personId: typeof value.personId === 'string' && value.personId ? value.personId : null,
+    source: typeof value.source === 'string' && value.source ? value.source : null,
+    senderId: typeof value.senderId === 'string' && value.senderId ? value.senderId : null,
+  };
+}
+
 function timerRow(row) {
   if (!row) return null;
   return {
@@ -31,6 +43,7 @@ function timerRow(row) {
     delivery: JSON.parse(row.delivery_json),
     createdFromEventId: row.created_from_event_id,
     createdFromSource: row.created_from_source,
+    createdBy: row.created_by_json ? normalizeCreatedBy(JSON.parse(row.created_by_json)) : null,
     createdAtMs: number(row.created_at_ms),
     lastRunAtMs: row.last_run_at_ms === null ? null : number(row.last_run_at_ms),
     runCount: number(row.run_count),
@@ -272,6 +285,7 @@ export class TimerRepository {
         delivery_json TEXT NOT NULL,
         created_from_event_id TEXT NOT NULL,
         created_from_source TEXT NOT NULL,
+        created_by_json TEXT,
         created_at_ms INTEGER NOT NULL,
         last_run_at_ms INTEGER,
         run_count INTEGER NOT NULL DEFAULT 0,
@@ -291,15 +305,19 @@ export class TimerRepository {
       CREATE INDEX IF NOT EXISTS timer_occurrence_checks_next
         ON timer_occurrence_checks(next_check_at_ms);
     `);
+    const columns = this.db.prepare('PRAGMA table_info(timers)').all().map((column) => column.name);
+    if (!columns.includes('created_by_json')) {
+      this.db.exec('ALTER TABLE timers ADD COLUMN created_by_json TEXT');
+    }
   }
 
   prepare() {
     this.insertTimer = this.db.prepare(`
       INSERT INTO timers(
         timer_id, title, text, timezone, next_run_at_ms, schedule_json, max_runs,
-        delivery_json, created_from_event_id, created_from_source, created_at_ms,
-        last_run_at_ms, run_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+        delivery_json, created_from_event_id, created_from_source, created_by_json,
+        created_at_ms, last_run_at_ms, run_count
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
     `);
     this.getTimer = this.db.prepare('SELECT * FROM timers WHERE timer_id = ?');
     this.getByDecision = this.db.prepare('SELECT * FROM timers WHERE created_from_source = ? AND created_from_event_id = ?');
@@ -410,8 +428,10 @@ export class TimerRepository {
     delivery,
     createdFromEventId,
     createdFromSource,
+    createdBy = null,
     createdAtMs = Date.now(),
   }) {
+    const normalizedCreator = normalizeCreatedBy(createdBy);
     this.insertTimer.run(
       timerId,
       title,
@@ -423,6 +443,7 @@ export class TimerRepository {
       JSON.stringify(delivery),
       createdFromEventId,
       createdFromSource,
+      normalizedCreator ? JSON.stringify(normalizedCreator) : null,
       createdAtMs,
     );
     return this.get(timerId);
@@ -508,11 +529,14 @@ function deliveryText(delivery) {
   return 'Delivery target: if this task requires a message, send its final result to the owner.';
 }
 
-function completionReceiptText(occurrenceId, config = null) {
+function completionReceiptText(occurrenceId, config = null, { allowRecordWrite = true } = {}) {
+  const writeHint = allowRecordWrite
+    ? `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. `
+    : '';
   if (isCompactTools(config)) {
-    return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using timer with action="finish" and occurrence_id=${occurrenceId}. For a final result, include result_delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit result_delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+    return `${writeHint}Finish this occurrence using timer with action="finish" and occurrence_id=${occurrenceId}. For a final result, include result_delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit result_delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
   }
-  return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+  return `${writeHint}Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
 }
 
 // Older pending checks contain the original task followed by the generated
@@ -535,6 +559,8 @@ function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
   const occurrenceId = `${timer.timerId}:${scheduledTimeMs}`;
+  const createdBy = normalizeCreatedBy(timer.createdBy);
+  const allowRecordWrite = createdBy?.role !== 'member';
   return {
     protocol_version: '0.2',
     type: 'EVENT',
@@ -547,7 +573,7 @@ function eventForTimer(timer, nowMs, config = null) {
     actor: null,
     content: {
       title: timer.title,
-      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
+      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config, { allowRecordWrite })].filter(Boolean).join('\n\n'),
       attachments: [],
     },
     conversation: null,
@@ -564,6 +590,7 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        ...(createdBy ? { created_by: createdBy } : {}),
       },
     },
   };
@@ -573,8 +600,9 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
   const attempt = check.attempt + 1;
   const original = check.event;
   const timer = original.data?.timer ?? {};
+  const allowRecordWrite = timer.created_by?.role !== 'member';
   const refreshedBody = original.data?.timer
-    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
+    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config, { allowRecordWrite })].filter(Boolean).join('\n\n')
     : original.content?.text;
   return {
     ...original,

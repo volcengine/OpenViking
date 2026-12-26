@@ -594,4 +594,24 @@ describe('release-owned prompts and the instance role', () => {
       setEnv(name, undefined);
     }
   });
+
+  it('defaults timerPolicy to owner_only and validates member timer settings', () => {
+    setEnv('OV_SUPERAGENT_TIMER_POLICY', undefined);
+    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', undefined);
+    assert.equal(getConfig().timerPolicy, 'owner_only');
+    assert.equal(getConfig().timerMaxActivePerUser, 0);
+
+    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'members');
+    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', '3');
+    assert.equal(getConfig().timerPolicy, 'members');
+    assert.equal(getConfig().timerMaxActivePerUser, 3);
+
+    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'anyone');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_POLICY/);
+    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'members');
+    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', '-1');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER/);
+    setEnv('OV_SUPERAGENT_TIMER_POLICY', undefined);
+    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', undefined);
+  });
 });
