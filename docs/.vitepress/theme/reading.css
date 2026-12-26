@@ -23,7 +23,7 @@
    use the full column. */
 .vp-doc { --ov-measure: 680px; --ov-leading: 1.7; font-size: 17px; line-height: var(--ov-leading); text-autospace: normal; }
 .vp-doc:lang(zh) { --ov-leading: 1.8; }
-.vp-doc :is(pre, code, kbd) { text-autospace: no-autospace; }
+.vp-doc :is(pre, code, kbd) { text-autospace: no-autospace; font-variant: no-common-ligatures no-contextual slashed-zero; }
 .vp-doc > div > :is(p, ul, ol):not(:has(img)) { max-width: var(--ov-measure); }
 .vp-doc h1, .vp-doc h2, .vp-doc h3, .vp-doc h4 {
   font-family: var(--vp-font-family-display);
@@ -59,7 +59,7 @@
 .vp-doc blockquote > p { font-size: 16px; }
 .vp-doc a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
 .vp-doc div[class*='language-'] code { font-size: 14px; line-height: 1.75; }
-.vp-doc :not(pre) > code { font-size: .84em; }
+.vp-doc :not(pre) > code { font-size: .875em; }
 .VPDocAsideOutline .outline-link { font-size: 14px; }
 
 .vp-doc p strong { color: var(--vp-c-text-1); }
