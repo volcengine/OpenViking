@@ -1,11 +1,3 @@
-@import "./assets/fonts/tosaki/typography.css";
-/* Self-hosted OFL fonts. Sources, licenses, and reproduction notes: assets/fonts/reading/. */
+/* Self-hosted OFL fonts. Sources and licenses sit beside the files. */
+@import "./assets/fonts/text/fonts.css";
 @import "./assets/fonts/reading/subsets.css";
-
-@font-face {
-  font-family: 'Source Serif 4';
-  font-style: normal;
-  font-weight: 200 900;
-  font-display: swap;
-  src: url('./assets/fonts/reading/source-serif-4.woff2') format('woff2');
-}

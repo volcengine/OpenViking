@@ -97,7 +97,7 @@ const OpenVikingAgentPlugins = ({ t }) => (
       </CapabilityCard>
     </div>
 
-    <H2>{t({ en: "What the Portable Package Doesn't Do — Yet", zh: '这个包暂时做不到的事' })}</H2>
+    <H2>{t({ en: "What the Portable Package Doesn’t Do — Yet", zh: '这个包暂时做不到的事' })}</H2>
 
     <P>
       {t({
