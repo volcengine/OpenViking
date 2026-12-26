@@ -964,6 +964,36 @@ async def test_glob_filters_and_projects_resource_tags(client_with_resource):
     assert excluded.json()["result"]["matches"] == []
 
 
+@pytest.mark.parametrize(
+    ("provider_code", "status", "code"),
+    [("Arrearage", 429, "RESOURCE_EXHAUSTED"), ("InvalidParameter", 400, "INVALID_ARGUMENT")],
+)
+async def test_find_classifies_embedding_provider_errors(
+    app, service, monkeypatch, mock_openai_transport, provider_code, status, code
+):
+    from openviking.models.embedder.openai_embedders import OpenAIDenseEmbedder
+    from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+
+    def respond(request):
+        return httpx.Response(400, json={"error": {"code": provider_code, "message": "Rejected"}})
+
+    mock_openai_transport(respond)
+    monkeypatch.setattr(
+        EmbeddingConfig,
+        "get_embedder",
+        lambda self: OpenAIDenseEmbedder(api_key="test", dimension=self.dimension),
+    )
+    await service.embedding_provider.invalidate(UserIdentifier.the_default_user().account_id)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post("/api/v1/search/find", json={"query": "example"})
+
+    assert response.status_code == status, response.text
+    error = response.json()["error"]
+    assert error["code"] == code
+    assert error["details"]["upstream_status_code"] == 400
+
+
 @pytest.mark.parametrize("multimodal", [True, False])
 async def test_find_image_query_uses_account_embedder_capability(
     client: httpx.AsyncClient, service, monkeypatch, multimodal: bool
