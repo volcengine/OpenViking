@@ -979,9 +979,16 @@ export class ActionService {
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;
-      if (tool.timer && this.timers.needsRefresh) {
-        try { await this.timers.load(); } catch {
-          throw blocked('timer_unavailable', 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
+      // The shared clock tool has no dependency on the timer state file.
+      if (tool.timer && name !== 'get_time' && (this.timers.needsRefresh || this.timers.unconfirmed)) {
+        try { await this.timers.load(); } catch (error) {
+          this.logger.warn('timer_unavailable', { tool: name, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error) });
+          throw blocked('timer_unavailable', error?.unsupported
+            ? 'Timer storage requires OpenViking 0.5.4 or later. Upgrade OpenViking to resume timers.'
+            : 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
+        } finally {
+          // Recovery can reveal due timers; failure must keep the service polling.
+          this.onTimersChanged?.();
         }
       }
       const taskIds = Array.isArray(effectiveInput.task_ids) ? [...new Set(effectiveInput.task_ids)] : [];

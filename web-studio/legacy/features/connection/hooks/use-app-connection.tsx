@@ -39,6 +39,7 @@ import {
   synchronizeConnectionRuntime,
   synchronizeResolvedDataIdentity,
 } from '#legacy/features/connection/lib/connection-runtime'
+import { forgetRejectedKey } from '#/features/connection/lib/rejected-key'
 import type { ServerMode } from '#legacy/features/connection/lib/health'
 import {
   fetchServerHealth,
@@ -819,7 +820,26 @@ export function AppConnectionProvider({
             'data',
             signal,
             serverMode,
-          )
+          ).catch(async (error: unknown) => {
+            assertCurrentConnection()
+            if (
+              serverMode === 'api_key' &&
+              requested.apiKey &&
+              requested.apiKey !== connection.apiKey &&
+              normalizeOvClientError(error).statusCode === 401
+            ) {
+              await forgetRejectedKey(
+                profilesRef.current!,
+                requested,
+                storage,
+                (next) => {
+                  profilesRef.current = next
+                  setProfileState(next)
+                },
+              )
+            }
+            throw error
+          })
           assertCurrentConnection()
           const verifiedIdentity = resolveSwitchedIdentity(
             requested,

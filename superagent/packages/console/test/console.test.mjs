@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { settingsChannels } from '../console/settings-channels.js';
 import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
 import { createService } from '../src/console/service.mjs';
@@ -190,6 +191,98 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
+
+test('mailbox health and recent mail use connector instance IDs without creating chats', async () => {
+  await withConsole(async ({ get, manifest, dataDir }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const [agent] = config.agents;
+    agent.connectors = ['lark', 'email'];
+    agent.emailAccounts = ['email-work', 'email-news', 'email-idle'].map((id) => ({
+      id, config: path.join(dataDir, id + '.json'),
+    }));
+    fs.writeFileSync(manifest, JSON.stringify(config));
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.exec('ALTER TABLE connector_events ADD COLUMN connector_instance TEXT');
+      const mail = db.prepare(`INSERT INTO connector_events
+        (source, connector_instance, kind, content, create_time_ms, received_at_ms)
+        VALUES ('email', ?, ?, '', ?, ?)`);
+      const old = NOW - 8 * 86_400_000;
+      mail.run('email-work', 'email.received', NOW - 5000, NOW);
+      mail.run('email-work', 'email.list', null, NOW - 1000);
+      mail.run('email-work', 'email.received', old, NOW);
+      mail.run('email-news', 'email.received', old, old);
+      const future = NOW + 365 * 86_400_000;
+      mail.run('email-work', 'email.received', future, NOW - 500);
+      mail.run('email-news', 'email.list', future, old);
+      mail.run('email-news', 'email.received', NOW - 1000, old);
+      mail.run('email-idle', 'email.received', future, future);
+      // A chat-backed event must not inflate the mailbox count or last activity.
+      db.prepare(`INSERT INTO connector_events
+        (source, connector_instance, kind, content, chat_id, create_time_ms, received_at_ms)
+        VALUES ('email', 'email-work', 'email.received', '', 'chat-1', ?, ?)`).run(NOW, NOW);
+      mail.run('email-idle', 'message.reaction', NOW, NOW);
+    } finally {
+      db.close();
+    }
+
+    for (const page of ['channels', 'status']) {
+      const { body } = await get('/api/instances/alpha/' + page);
+      assert.deepEqual(body.connectors.map(({ id, state, primary }) => [id, state, primary]), [
+        ['lark', 'connected', true],
+        ['email-work', 'connected', false],
+        ['email-news', 'restarting', false],
+        ['email-idle', 'unknown', false],
+      ]);
+      assert.equal(body.connectors.find((item) => item.id === 'email-news').error, 'IMAP unavailable');
+      assert.equal(body.connectors.find((item) => item.id === 'email-work').error, 'legacy failure');
+    }
+    const { body: runtime } = await get('/api/instances/alpha/runtime');
+    const { body: status } = await get('/api/instances/alpha/status');
+    const { primary, others } = settingsChannels(runtime, status);
+    assert.equal(primary.id, 'lark');
+    assert.deepEqual(others.map(({ id, state }) => [id, state]), [
+      ['email-work', 'connected'], ['email-news', 'restarting'], ['email-idle', 'unknown'],
+    ]);
+    const offline = { id: 'email-work', state: 'offline' };
+    assert.deepEqual(settingsChannels(runtime, { connectors: [primary, offline] }).others, [offline]);
+    assert.deepEqual(settingsChannels(runtime, null).others, [{ id: 'email' }]);
+    assert.equal((await get('/settings-channels.js')).status, 200);
+    assert.equal((await get('/channel-card.js')).status, 200);
+    assert.equal((await get('/dom.js')).status, 200);
+    const { body: { sources, chats } } = await get('/api/instances/alpha/chats');
+    assert.equal(chats.some((chat) => chat.source?.startsWith('email')), false);
+    assert.equal(sources.lark.week, 5);
+    assert.deepEqual(sources['email-work'], { groups: 0, direct: 0, documents: 0, week: 3, lastAt: NOW - 500 });
+    assert.equal(sources['email-news'].week, 0);
+    assert.equal(sources['email-news'].lastAt, NOW - 8 * 86_400_000);
+    assert.equal(sources['email-idle'], undefined);
+  }, { onHealth: (_, response) => response.end(JSON.stringify({
+    status: 'degraded', connectors: {
+      lark: { running: true },
+      'email-work': { running: true, lastError: 'legacy failure' },
+      'email-news': { state: 'restarting', error: 'IMAP unavailable', lastError: 'stale error' },
+    },
+  })) });
+});
+
+test('Weixin only uses an explicit nickname for display', async () => {
+  for (const nickname of [undefined, '   ', '  Example  ']) {
+    await withConsole(async ({ get, manifest }) => {
+      const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      config.agents[0].connectors = ['lark', 'weixin'];
+      fs.writeFileSync(manifest, JSON.stringify(config));
+      const { body } = await get('/api/instances/alpha/channels');
+      const weixin = body.connectors.find((item) => item.id === 'weixin');
+      assert.equal(weixin.nickname, nickname?.trim() || undefined);
+      assert.equal(weixin.account, 'bot-id');
+      assert.equal((await get('/brand/weixin.svg')).status, 200);
+    }, { onHealth: (_, response) => response.end(JSON.stringify({
+      status: 'ok', connectors: { weixin: { running: true, account: 'bot-id', nickname } },
+    })) });
+  }
+});
 
 test('idle compaction invalidates the overview and conversation estimates until the next sample', async () => {
   await withConsole(async ({ get, dataDir }) => {
@@ -481,6 +574,7 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
+    assert.equal((await fetch(`${server.url}brand/email.svg`)).status, 200);
     // Every runtime brand mark registered in console.js is shipped and served cleanly.
     const consoleSource = fs.readFileSync(new URL('../console/console.js', import.meta.url), 'utf8');
     const brandMapMatch = consoleSource.match(/const RUNTIME_BRANDS = new Map\(\[([\s\S]*?)\]\);/);

@@ -3,6 +3,8 @@ import {
   AppConnectionProvider,
   useAppConnection,
 } from '#/features/connection/hooks/use-app-connection'
+import { OvClientError } from '#/shared/api/ov-client/index'
+import { savedDataIdentities } from '#/features/connection/lib/profiles'
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import * as storage from '#/features/connection/lib/credential-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -14,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   path: '/home',
   gate: undefined as Promise<void> | undefined,
   navigate: vi.fn(),
+  reject: vi.fn(),
   requests: [] as { path: string; key?: string }[],
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -42,6 +45,7 @@ vi.mock('#/features/connection/lib/health', async (original) => ({
     headers: Record<string, string> = {},
   ) => {
     const key = headers['X-API-Key']
+    if (key === 'old') await mocks.reject()
     mocks.requests.push({ path: mocks.path, key })
     if (key === 'bob-key') await mocks.gate
     return {
@@ -93,6 +97,7 @@ async function settled(role: string) {
 beforeEach(() => {
   mocks.path = '/home'
   mocks.navigate.mockReset()
+  mocks.reject.mockReset()
   mocks.requests = []
   mocks.gate = undefined
   localStorage.clear()
@@ -198,6 +203,155 @@ it('keeps a user workspace while Root manages another Account and restores both 
       .some((request) => request.key === 'root'),
   ).toBe(false)
 })
+
+const rejected = { ...base, accountId: 'b', userId: 'bob', apiKey: 'old' }
+const spare = { ...rejected, apiKey: 'bob-key' }
+const selected = { ...rejected, baseUrl: base.baseUrl + '/' }
+const profile = {
+  id: 'second',
+  name: 'Saved',
+  connection: selected,
+  workbenchIdentity: rejected,
+}
+const unauthorized = new OvClientError({
+  statusCode: 401,
+  code: 'UNAUTHENTICATED',
+  message: 'invalid key',
+})
+async function switchWith(error: Error) {
+  mocks.reject.mockRejectedValueOnce(error)
+  await act(async () => {
+    await expect(api.switchIdentity(rejected)).rejects.toBe(error)
+  })
+}
+it('evicts only the rejected saved User key, including the workbench selection, and can switch to its replacement', async () => {
+  const keep = [
+    spare,
+    { ...rejected, accountId: 'other' },
+    { ...rejected, userId: 'other' },
+    { ...rejected, baseUrl: base.baseUrl + '/other' },
+    { ...rejected, serviceSelection: 'volcengine' as const },
+  ]
+  seed([{ ...profile, identities: [rejected, ...keep] }])
+  const view = render(tree())
+  await settled('user')
+  await switchWith(unauthorized)
+  expect(api.connection).toMatchObject(base)
+  const saved = api.profiles.find((p) => p.id === profile.id)!
+  expect(saved.connection).toMatchObject({
+    apiKey: '',
+    adminApiKey: base.adminApiKey,
+  })
+  expect(saved.workbenchIdentity).toBeUndefined()
+  expect(saved.identities?.map((i) => i.apiKey)).toEqual(
+    keep.map((i) => i.apiKey),
+  )
+  expect(readProfiles().profiles[1]).toEqual(saved)
+  view.unmount()
+  render(tree())
+  await settled('user')
+  const keys = savedDataIdentities(api.profiles, api.connection).filter(
+    (i) => i.userId === rejected.userId && i.accountId === rejected.accountId,
+  )
+  expect(keys.map((i) => i.apiKey)).toEqual([spare.apiKey])
+  await act(() => api.switchIdentity(spare))
+  expect(api.connection.apiKey).toBe(spare.apiKey)
+})
+it('removes a rejected key even when the saved identity has surrounding spaces', async () => {
+  const padded = {
+    ...selected,
+    accountId: ' b ',
+    userId: ' bob ',
+    apiKey: ' old ',
+  }
+  await openProfiles([
+    { ...profile, connection: padded, workbenchIdentity: padded },
+  ])
+  const candidates = () =>
+    savedDataIdentities(api.profiles, api.connection).map((i) => i.apiKey)
+  expect(candidates()).toContain(rejected.apiKey)
+  await switchWith(unauthorized)
+  expect(candidates()).not.toContain(rejected.apiKey)
+  expect(readProfiles().profiles[1]).not.toHaveProperty('workbenchIdentity')
+})
+it('keeps a replacement after a 401 makes two saved profiles identical on reload', async () => {
+  seed([
+    { id: 'blank', name: 'Blank', connection: { ...selected, apiKey: '' } },
+    { ...profile, identities: [spare] },
+  ])
+  const view = render(tree())
+  await settled('user')
+  await switchWith(unauthorized)
+  view.unmount()
+  render(tree())
+  await settled('user')
+  expect(readProfiles().profiles).toMatchObject([
+    { id: 'main' },
+    { id: 'blank' },
+    { id: profile.id, identities: [{ apiKey: spare.apiKey }] },
+  ])
+})
+it.each([
+  new Error('offline'),
+  new OvClientError({
+    statusCode: 403,
+    code: 'FORBIDDEN',
+    message: 'forbidden',
+  }),
+])('preserves saved keys on %s', async (error) => {
+  await openProfiles([profile])
+  const before = localStorage.getItem(profilesKey)
+  await switchWith(error)
+  expect(localStorage.getItem(profilesKey)).toBe(before)
+})
+it('does not overwrite a replacement saved while the rejected key was in use', async () => {
+  const latest = await openProfiles([profile])
+  latest.profiles[1] = {
+    ...profile,
+    connection: spare,
+    workbenchIdentity: spare,
+  }
+  localStorage.setItem(profilesKey, JSON.stringify(latest))
+  await switchWith(unauthorized)
+  expect(api.profiles[1].connection.apiKey).toBe('')
+  expect(readProfiles().profiles[1].connection.apiKey).toBe(spare.apiKey)
+})
+
+it.each([false, true])(
+  'waits for cleanup and preserves the switch error (flush fails: %s)',
+  async (fail) => {
+    await openProfiles([profile])
+    const order: unknown[] = []
+    vi.mocked(storage.flushCredentialStorage).mockImplementationOnce(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        order.push('flushed')
+        if (fail) throw new Error('quota')
+      },
+    )
+    mocks.reject.mockRejectedValueOnce(unauthorized)
+    await act(async () => {
+      await api.switchIdentity(rejected).catch((error) => order.push(error))
+    })
+    expect(order).toEqual(['flushed', unauthorized])
+    expect(api.profiles[1].connection.apiKey).toBe('')
+  },
+)
+
+it('ignores a 401 that arrives after the switch was cancelled', async () => {
+  await openProfiles([profile])
+  const before = localStorage.getItem(profilesKey)
+  const controller = new AbortController()
+  mocks.reject.mockImplementationOnce(() => {
+    controller.abort()
+    throw unauthorized
+  })
+  await expect(
+    api.switchIdentity({ ...rejected, signal: controller.signal }),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(localStorage.getItem(profilesKey)).toBe(before)
+})
+
 it('pins an Account Admin to its own management Account without replacing a different saved data user', async () => {
   const paired = {
     ...base,
