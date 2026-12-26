@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
 import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
 import { applySettings, currentSettings } from '../src/settings-card.mjs';
+import { consoleWorkers } from '../src/console-workers.mjs';
 
 function memoryStore() {
   const map = new Map();
@@ -18,6 +19,51 @@ function settingsWith({ router = { runtime: 'codex', model: 'gpt-5.6-sol', effor
   const settings = new WorkerSettings({ store, config, router: () => state.router, now: () => clock.now });
   return { settings, store, state, clock };
 }
+
+describe('console Worker defaults', () => {
+  const request = async (modelsFor) => {
+    const { settings } = settingsWith({ config: { scheduler: 'workers' } });
+    const call = (body) => consoleWorkers({ config: settings.config, settings, tasks: {}, generation: 'test', modelsFor, body });
+    const read = async () => (await call()).body;
+    const state = await read();
+    const save = (changes) => call({ action: 'defaults', expected: state.revision, runtime: '', model: '',
+      effort: '', fallback: '', taskChoice: '', slots: null, reservedSlots: null, ...changes });
+    return { read, save, state, settings };
+  };
+
+  it('rejects incompatible explicit and inherited efforts before writing any defaults', async () => {
+    const { read, save, state } = await request(async (runtime) => {
+      assert.equal(runtime, 'codex');
+      return [{ id: 'limited', efforts: ['low'] }, { id: 'gpt-5.6-sol', efforts: ['medium'] }];
+    });
+    for (const changes of [{ model: 'limited', effort: 'high' }, { model: 'limited' }, { effort: 'high' }]) {
+      const result = await save({ ...changes, fallback: 'off' });
+      assert.equal(result.status, 400);
+      assert.equal(result.body.error, 'invalid_worker_settings');
+      assert.deepEqual(await read(), state);
+    }
+    assert.equal((await save({ model: 'limited', effort: 'low' })).status, 200);
+  });
+
+  it('uses the selected runtime catalog and preserves concurrent edits during discovery', async () => {
+    const { save, settings } = await request(async (runtime) => {
+      assert.equal(runtime, 'pi');
+      settings.setModel('pi', 'vendor/newer');
+      return [{ id: 'vendor/model', efforts: ['low'] }];
+    });
+    const result = await save({ runtime: 'pi', model: 'vendor/model', effort: 'low' });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, 'router_settings_changed');
+    assert.equal(settings.own('pi').model, 'vendor/newer');
+  });
+
+  it('keeps the runtime effort list when the catalog gives no model-specific restrictions', async () => {
+    for (const catalog of [null, [{ id: 'custom', efforts: [] }], [{ id: 'other', efforts: ['low'] }]]) {
+      const { save } = await request(async () => catalog);
+      assert.equal((await save({ model: 'custom', effort: 'high' })).status, 200);
+    }
+  });
+});
 
 describe('classifyWorkerFailure', () => {
   it('tells a used-up quota from a passing failure and from one another runtime would share', () => {

@@ -1542,12 +1542,17 @@ test('worker editor shares card settings and updates live profiles across the au
     const path = '/worker-profiles';
     const profile = { id: 'review', description: 'Review', runtime: 'inherit', instructions: 'A'.repeat(4050) };
     const write = async (profiles) => save(path, { profiles, expected: (await read(path)).revision });
+    const rawAgent = () => JSON.parse(fs.readFileSync(config.manifestPath, 'utf8')).agents[0];
+    assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
     assert.equal((await write([profile])).status, 200);
     assert.equal(config.workerProfiles[0].id, 'review');
     assert.equal((await write([{ ...profile, enabled: false }])).status, 200);
     assert.equal(config.workerProfiles[0].enabled, false);
     assert.equal((await write([])).status, 200);
     assert.deepEqual(config.workerProfiles, []);
+    assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
+    assert.equal((await write([profile])).status, 200);
+    assert.deepEqual(rawAgent().workerProfiles, [profile]);
   });
 });
 
