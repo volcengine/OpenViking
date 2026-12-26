@@ -1152,6 +1152,43 @@ class ResourceService:
             timeout_secs=0.0,
         )
 
+    async def _preflight_feishu_source(
+        self,
+        path: str,
+        *,
+        ctx: RequestContext,
+        processor_kwargs: Dict[str, Any],
+        recursive: bool = False,
+    ) -> tuple[Any, Any]:
+        """Resolve Feishu source metadata and the effective account config."""
+        from openviking.config.feishu import get_effective_feishu_config
+        from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+
+        if self._runtime_config_manager is None:
+            raise RuntimeError("Runtime config manager is not initialized")
+        feishu_config = await get_effective_feishu_config(
+            self._runtime_config_manager,
+            ctx.account_id,
+        )
+        token = processor_kwargs.get(FEISHU_ACCESS_TOKEN_ARG)
+        preflight = await FeishuAccessor().preflight_source(
+            path,
+            feishu_access_token=token.strip() if isinstance(token, str) else None,
+            feishu_config=feishu_config,
+            **({"feishu_recursive": True} if recursive else {}),
+            **(
+                {FEISHU_APP_ID_ARG: processor_kwargs[FEISHU_APP_ID_ARG]}
+                if FEISHU_APP_ID_ARG in processor_kwargs
+                else {}
+            ),
+            **(
+                {"lark_file": processor_kwargs["lark_file"]}
+                if processor_kwargs.get("lark_file") is not None
+                else {}
+            ),
+        )
+        return preflight, feishu_config
+
     async def _prepare_standard_source_plan(
         self,
         *,
@@ -2461,6 +2498,23 @@ class ResourceService:
                     instruction=instruction,
                     shared_source=shared_source,
                 )
+            elif FeishuAccessor._is_feishu_url(path) and not kwargs.get("source_name"):
+                # The synchronous ingestion below parses the source directly, so
+                # resolve the Feishu display name here; otherwise an unnamed
+                # folder target falls back to the temporary download directory
+                # name (ov_feishu_folder_*).
+                from openviking.parse.feishu_import import recursive_wiki
+
+                doc_type, _ = FeishuAccessor._parse_feishu_url(path)
+                recursive = doc_type == "wiki" and recursive_wiki(kwargs)
+                preflight, _ = await self._preflight_feishu_source(
+                    path,
+                    ctx=ctx,
+                    processor_kwargs=kwargs,
+                    recursive=recursive,
+                )
+                if preflight.source_name:
+                    kwargs["source_name"] = preflight.source_name
         if source_plan is not None:
             result = await self._enqueue_source_plan(
                 source_plan,
