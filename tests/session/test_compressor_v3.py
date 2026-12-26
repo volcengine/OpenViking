@@ -1455,6 +1455,7 @@ def test_visible_experience_snapshot_uris_only_returns_applied_body_changes():
     metadata_only_uri = f"{root}/metadata_only.md"
     failed_uri = f"{root}/failed.md"
     deleted_uri = f"{root}/deleted.md"
+    same_batch_deleted_uri = f"{root}/same_batch_deleted.md"
     content_write_uri = f"{root}/content_write.md"
     plan = PolicyUpdatePlan(
         items=[
@@ -1490,12 +1491,25 @@ def test_visible_experience_snapshot_uris_only_returns_applied_body_changes():
                 before_content="old content",
                 after_content=None,
             ),
+            PolicyPlanItem(
+                kind="upsert",
+                memory_type="experiences",
+                target_name="same_batch_deleted",
+                target_uri=same_batch_deleted_uri,
+                before_content="",
+                after_content="merged into another experience",
+            ),
         ]
     )
     apply_result = PolicyApplyResult(
         updated_policy_set=ExperienceSet(root_uri=root, policies=[]),
-        written_uris=[changed_uri, metadata_only_uri, content_write_uri],
-        deleted_uris=[deleted_uri],
+        written_uris=[
+            changed_uri,
+            metadata_only_uri,
+            content_write_uri,
+            same_batch_deleted_uri,
+        ],
+        deleted_uris=[deleted_uri, same_batch_deleted_uri],
     )
 
     assert _visible_experience_snapshot_uris(
