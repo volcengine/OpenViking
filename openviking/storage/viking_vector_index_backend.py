@@ -3695,6 +3695,7 @@ class VikingVectorIndexBackend:
         target_entry_exists: Callable[[str], Awaitable[bool]] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
         target_exists: bool = True,
+        preserve_target_summary_uris: Optional[Iterable[str]] = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
@@ -3723,6 +3724,11 @@ class VikingVectorIndexBackend:
             source_expected_levels = {
                 resolve_uri(uri).uri: levels for uri, levels in source_expected_levels.items()
             }
+        preserve_summary_uris = {
+            resolve_uri(uri).uri.rstrip("/")
+            for uri in (preserve_target_summary_uris or ())
+            if isinstance(uri, str) and uri
+        }
         if use_manifest_scan:
             source_scope = And(
                 [Eq("account_id", ctx.account_id), PathScope("uri", source_uri, depth=-1)]
@@ -3901,7 +3907,37 @@ class VikingVectorIndexBackend:
                     entry_uris=target_entries[offset : offset + 100],
                 )
                 target_records.extend(records)
+        preserved_summary_ids: set[str] = set()
+        if preserve_summary_uris and target_records:
+            preserved_summary_records = [
+                record
+                for record in target_records
+                if record.get("level") in (0, 1)
+                and str(record.get("uri", "")).rstrip("/") in preserve_summary_uris
+            ]
+            if preserved_summary_records:
+                preserved_summary_keys = {
+                    (str(record["uri"]).rstrip("/"), int(record["level"]))
+                    for record in preserved_summary_records
+                }
+                preserved_summary_ids = {str(record["id"]) for record in preserved_summary_records}
+                source_records = [
+                    record
+                    for record in source_records
+                    if not (
+                        record.get("level") in (0, 1)
+                        and (
+                            rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri).rstrip(
+                                "/"
+                            ),
+                            int(record["level"]),
+                        )
+                        in preserved_summary_keys
+                    )
+                ]
         for record in target_records:
+            if str(record["id"]) in preserved_summary_ids:
+                continue
             if record["uri"] not in preserved_acl_uris and not await is_independent_target(
                 str(record["uri"])
             ):
