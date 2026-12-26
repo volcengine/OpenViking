@@ -262,6 +262,11 @@ class CodexCompletionsAdapter:
         tools = _convert_tools_for_responses(kwargs.get("tools"))
         if tools:
             response_kwargs["tools"] = tools
+            match kwargs.get("tool_choice"):
+                case "auto" | "none" | "required" as choice:
+                    response_kwargs["tool_choice"] = choice
+                case {"type": "function", "function": {"name": str(name)}} if name:
+                    response_kwargs["tool_choice"] = {"type": "function", "name": name}
         reasoning_effort = kwargs.get("reasoning_effort")
         if reasoning_effort:
             response_kwargs["reasoning"] = {"effort": reasoning_effort}
