@@ -19,7 +19,12 @@ DOCUMENTS = ["doc A", "doc B", "doc C"]
 @pytest.fixture
 def provider_post(monkeypatch):
     post = Mock()
-    monkeypatch.setattr("openviking.models.rerank.openai_rerank.requests.post", post)
+    session = Mock()
+    session.post = post
+    monkeypatch.setattr(
+        "openviking.models.rerank.openai_rerank.create_model_requests_session",
+        lambda *args, **kwargs: session,
+    )
     return post
 
 
