@@ -973,7 +973,7 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         params: Dict[str, Any] = {"node_limit": node_limit}
         if target_uri is not None:
-            params["target_uri"] = target_uri
+            params["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("GET", "/api/v1/skills", params=params)
         return self._handle_response(response)
 
@@ -994,7 +994,7 @@ class AsyncHTTPClient:
             "telemetry": telemetry,
         }
         if target_uri is not None:
-            payload["target_uri"] = target_uri
+            payload["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("POST", "/api/v1/skills/find", json=payload)
         return self._handle_response_data(response).get("result", {})
 
@@ -1012,7 +1012,7 @@ class AsyncHTTPClient:
         if skill_dir_name is not None:
             payload["skill_dir_name"] = skill_dir_name
         if target_uri is not None:
-            payload["target_uri"] = target_uri
+            payload["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("POST", "/api/v1/skills/validate", json=payload)
         return self._handle_response(response)
 
@@ -1036,7 +1036,7 @@ class AsyncHTTPClient:
         if level is not None:
             params["level"] = level
         if target_uri is not None:
-            params["target_uri"] = target_uri
+            params["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("GET", f"/api/v1/skills/{skill_name}", params=params)
         return self._handle_response(response)
 
@@ -1084,7 +1084,7 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         params: Dict[str, Any] = {}
         if target_uri is not None:
-            params["target_uri"] = target_uri
+            params["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("DELETE", f"/api/v1/skills/{skill_name}", params=params)
         return self._handle_response(response)
 
