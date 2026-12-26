@@ -447,8 +447,8 @@ export default {
       title: label,
       // Recall and capture stay off until the user trusts the plugin's hooks.
       next: isNativeCodexBin(ctx.platform, sel.bin)
-        ? ctx.t("trust OpenViking's hooks in Codex Settings → Hooks, then restart Codex",
-          "在 Codex 的设置 → Hooks 里信任 OpenViking 的 hooks，然后重启 Codex")
+        ? ctx.t("you can use MCP tools with hooks off. For automatic recall and capture, review and trust OpenViking's hooks in Settings → Hooks, then restart Codex.",
+          "关闭 hooks 时也可使用 MCP 工具。如需自动召回和捕获，请在设置 → Hooks 中检查并信任 OpenViking 的 hooks，然后重启 Codex。")
         : ctx.t(`restart ${label}`, `重启 ${label}`),
       updates: automatic
         ? ctx.t(`automatic; ${label} upgrades the marketplace when it starts`, `自动；${label} 启动时升级 marketplace`)
