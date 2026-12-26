@@ -1231,8 +1231,14 @@ export class OpenVikingClient {
     expectedSha256?: string,
     signal?: AbortSignal,
   ): Promise<string> {
+    const abortedError = () =>
+      new OpenVikingError("Request was aborted by the caller", {
+        code: "ABORTED",
+        cause: signal?.reason,
+      });
     let lastError: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal?.aborted) throw abortedError();
       try {
         return await this.transport.consume(
           "GET",
@@ -1245,10 +1251,31 @@ export class OpenVikingClient {
           },
         );
       } catch (error) {
-        if (error instanceof OpenVikingError && error.statusCode) throw error;
+        if (
+          error instanceof OpenVikingError &&
+          (error.statusCode || error.code === "ABORTED")
+        )
+          throw error;
+        if (signal?.aborted) throw abortedError();
         lastError = error;
-        if (attempt < 2)
-          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+        if (attempt < 2) {
+          await new Promise<void>((resolve, reject) => {
+            let timer: ReturnType<typeof setTimeout>;
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(abortedError());
+            };
+            timer = setTimeout(
+              () => {
+                signal?.removeEventListener("abort", onAbort);
+                resolve();
+              },
+              200 * (attempt + 1),
+            );
+            if (signal?.aborted) onAbort();
+            else signal?.addEventListener("abort", onAbort, { once: true });
+          });
+        }
       }
     }
     throw lastError;

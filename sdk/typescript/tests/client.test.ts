@@ -1200,6 +1200,72 @@ describe("OpenVikingClient", () => {
     await expect(request).rejects.toMatchObject({ code: "ABORTED" });
   });
 
+  it("does not retry caller cancellation during multi-part OVPack downloads", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "openviking-sdk-pack-abort-"),
+    );
+    const controller = new AbortController();
+    let downloadRequests = 0;
+    let markDownloadStarted: (() => void) | undefined;
+    const downloadStarted = new Promise<void>((resolve) => {
+      markDownloadStarted = resolve;
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === "/api/v1/pack/export")
+        return ok({ task_id: "t1", status: "accepted" });
+      if (pathname === "/api/v1/tasks/t1")
+        return ok({
+          status: "completed",
+          result: {
+            manifest: {
+              filename: "manifest.json",
+              download_path: "/api/v1/pack/download/t1/manifest",
+            },
+            parts: [
+              {
+                filename: "part-0001.ovpack",
+                download_path: "/api/v1/pack/download/t1/parts/1",
+              },
+            ],
+          },
+        });
+      if (pathname === "/api/v1/pack/download/t1/parts/1") {
+        downloadRequests += 1;
+        return await new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          const abort = () => reject(signal?.reason);
+          if (signal?.aborted) {
+            abort();
+            return;
+          }
+          signal?.addEventListener("abort", abort, { once: true });
+          markDownloadStarted?.();
+        });
+      }
+      throw new Error(`Unexpected path: ${pathname}`);
+    });
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    try {
+      const request = client.exportOVPack(
+        "viking://resources/docs",
+        directory,
+        false,
+        { maxPartSize: 1024, signal: controller.signal },
+      );
+      await downloadStarted;
+      controller.abort(new Error("cancelled"));
+      await expect(request).rejects.toMatchObject({ code: "ABORTED" });
+      expect(downloadRequests).toBe(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("rejects directories before importing or restoring OVPack files", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-pack-dir-"));
     try {
