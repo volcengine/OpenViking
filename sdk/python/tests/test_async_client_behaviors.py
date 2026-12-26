@@ -1288,3 +1288,55 @@ def test_compile_memory_omits_sources_without_losing_target():
         "to": "viking://~/memories",
         "skill": "memory",
     }
+
+
+@pytest.mark.asyncio
+async def test_snapshot_uris_are_normalized(sdk_transport):
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json={"status": "ok", "result": {}})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    await client.initialize()
+    try:
+        await client.snapshot.commit(
+            message="v1",
+            paths=["resources/docs", "viking://resources/kept", " viking://resources/spaced "],
+        )
+        await client.snapshot.commit(message="empty", paths=[])
+        await client.snapshot.commit(message="all")
+        await client.snapshot.restore(source_commit="abc", project_dir="/resources/docs")
+        await client.snapshot.show("abc", path="resources/docs/a.md")
+        await client.snapshot.log(paths=["resources/docs", "viking://resources/kept"])
+        await client.snapshot.diff("resources/docs/a.md", to_ref="abc")
+        await client.snapshot.diff_paths(["/resources/docs", "resources/other"], to_ref="abc")
+    finally:
+        await client.close()
+
+    commit = requests[0]
+    assert commit.url.path == "/api/v1/snapshot/commit"
+    assert json.loads(commit.content)["paths"] == [
+        "viking://resources/docs",
+        "viking://resources/kept",
+        "viking://resources/spaced",
+    ]
+    assert json.loads(requests[1].content)["paths"] == []
+    assert "paths" not in json.loads(requests[2].content)
+    assert json.loads(requests[3].content)["project_dir"] == "viking://resources/docs"
+    assert requests[4].url.path == "/api/v1/snapshot/show"
+    assert requests[4].url.params["path"] == "viking://resources/docs/a.md"
+    assert requests[5].url.path == "/api/v1/snapshot/log"
+    assert requests[5].url.params.get_list("paths") == [
+        "viking://resources/docs",
+        "viking://resources/kept",
+    ]
+    assert requests[6].url.path == "/api/v1/snapshot/diff"
+    assert requests[6].url.params["path"] == "viking://resources/docs/a.md"
+    assert requests[7].url.path == "/api/v1/snapshot/diff-paths"
+    assert requests[7].url.params.get_list("paths") == [
+        "viking://resources/docs",
+        "viking://resources/other",
+    ]
