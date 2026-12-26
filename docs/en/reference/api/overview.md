@@ -183,6 +183,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 |---|---|---|
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | List trajectories that consumed an Experience |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | Aggregate outcomes of trajectories that consumed an Experience |
+| GET | `/api/v1/agent-evolution/experiences/usage` | Count automatic recall and injection events for an Experience |
 
 ### [Skills](skills.md)
 

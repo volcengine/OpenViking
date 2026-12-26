@@ -183,6 +183,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 |---|---|---|
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | 分页查询消费过指定 Experience 的 Trajectory |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | 聚合消费过指定 Experience 的 Trajectory 结果分布 |
+| GET | `/api/v1/agent-evolution/experiences/usage` | 统计指定 Experience 的自动召回与注入次数 |
 
 ### [技能](skills.md)
 

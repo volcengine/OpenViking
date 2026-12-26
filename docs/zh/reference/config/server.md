@@ -496,8 +496,8 @@ openviking-server --config /path/to/ov.conf
     </tr>
     <tr>
       <td class="ov-key"><code>usage_reporter</code></td>
-      <td class="ov-def"><code>enabled: false</code></td>
-      <td>记忆使用事件上报：<code>file_log</code>（<code>path</code>、<code>resource_id_env</code>）或 <code>custom</code>，按 <code>(tenant_id, object_id)</code> 去重</td>
+      <td class="ov-def"><code>enabled: "auto"</code></td>
+      <td>Experience 召回/注入事件（session commit + <code>search mode="context"</code>）：<code>"auto"</code> 仅对开启 Agent 进化的账号统计（也支持 <code>true</code>/<code>false</code>）；事件总会写入 <code>observability.usage_audit</code>（按 <code>event_id</code> 去重），并可选上报到 <code>file_log</code>（<code>path</code>、<code>resource_id_env</code>）或 <code>custom</code> Sink</td>
     </tr>
     <tr>
       <td class="ov-key"><code>enable_task_history_cleanup</code> / <code>gc_freeze_on_startup</code></td>
