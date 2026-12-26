@@ -108,6 +108,38 @@ def test_collect_read_experience_uris_supports_generic_openviking_reads():
     assert collect_read_experience_uris(messages, ctx=_ctx()) == [uri, opencode_uri]
 
 
+def test_collect_read_experience_uris_pairs_reused_call_ids_in_order():
+    first = "viking://user/alice/memories/experiences/first.md"
+    later = "viking://user/alice/memories/experiences/later.md"
+
+    def read(message_id, status, uri=None):
+        return Message(
+            id=message_id,
+            role="assistant" if status == "running" else "user",
+            parts=[
+                ToolPart(
+                    tool_id="tool_call_0",
+                    tool_name="mcp__openviking__read",
+                    tool_input={"uri": uri} if uri else None,
+                    tool_status=status,
+                )
+            ],
+        )
+
+    messages = [
+        read("call-1", "running", first),
+        read("result-1", "completed"),
+        read("call-2", "running", later),
+    ]
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == [first]
+    completed = [*messages, read("result-2", "completed")]
+    assert collect_read_experience_uris(completed, ctx=_ctx()) == [first, later]
+
+    # An orphan result must not inherit the failed call's input.
+    failed = [*messages, read("result-2", "error"), read("orphan", "completed")]
+    assert collect_read_experience_uris(failed, ctx=_ctx()) == [first]
+
+
 @pytest.mark.parametrize(
     "tool_name",
     [
