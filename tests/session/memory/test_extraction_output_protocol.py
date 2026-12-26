@@ -2155,3 +2155,59 @@ def test_python_rejects_string_percent_formatting():
 
     assert operations is None
     assert "%-formatting is not allowed" in error
+
+
+def test_python_protocol_emits_existing_immutable_only_case_for_skip_tracking():
+    case_schema = MemoryTypeSchema(
+        memory_type="cases",
+        description="Training cases",
+        directory="viking://user/{{ user_space }}/memories/cases",
+        filename_template="{{ case_name }}.md",
+        fields=[
+            MemoryField(
+                name="case_name",
+                field_type=FieldType.STRING,
+                merge_op=MergeOp.IMMUTABLE,
+            ),
+            MemoryField(
+                name="task_signature",
+                field_type=FieldType.STRING,
+                merge_op=MergeOp.IMMUTABLE,
+            ),
+            MemoryField(
+                name="rubric",
+                field_type=FieldType.STRING,
+                merge_op=MergeOp.IMMUTABLE,
+            ),
+        ],
+    )
+    uri = "viking://user/alice/memories/cases/rule_task.md"
+    existing_case = MemoryFile(
+        uri=uri,
+        memory_type="cases",
+        extra_fields={
+            "case_name": "rule_task",
+            "task_signature": "original signature",
+            "rubric": "original rubric",
+        },
+    )
+    context = _context([case_schema], files=[existing_case])
+    protocol = create_extraction_output_protocol("python")
+    _bind(protocol, context)
+
+    operations, error = protocol.parse(
+        """
+cases_1.task_signature.update("updated signature")
+cases_1.rubric.update("updated rubric")
+sdk.commit()
+""",
+        context,
+    )
+
+    assert error is None
+    case_items = operations.model_dump()["cases"]
+    assert len(case_items) == 1
+    assert case_items[0]["page_id"] == 1
+    assert case_items[0]["case_name"] == "rule_task"
+    assert case_items[0]["task_signature"] == "original signature"
+    assert case_items[0]["rubric"] == "original rubric"

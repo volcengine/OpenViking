@@ -937,6 +937,27 @@ class MemoryUpdater:
         applicable_upserts: List[ResolvedOperation] = []
         has_unresolved_upserts = False
         for resolved_op in operations.upsert_operations:
+            resolution_skip = getattr(resolved_op, "resolution_skip", None)
+            if (
+                resolved_op.uris
+                and resolution_skip is not None
+                and resolution_skip.reason_code
+                == MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED
+            ):
+                skipped = SkippedMemoryOperation(
+                    memory_type=resolved_op.memory_type,
+                    page_id=resolved_op.page_id,
+                    uri=resolved_op.uris[0],
+                    reason_code=resolution_skip.reason_code,
+                    reason=resolution_skip.reason,
+                    source=resolved_op.source,
+                )
+                result.add_skipped(skipped)
+                logger.debug(
+                    "memory operation skipped; only immutable fields targeted uri=%s",
+                    safe_uri_for_log(resolved_op.uris[0]),
+                )
+                continue
             if resolved_op.uris:
                 applicable_upserts.append(resolved_op)
                 continue
