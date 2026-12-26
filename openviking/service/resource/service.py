@@ -2816,14 +2816,16 @@ class ResourceService:
         }
         if failed:
             code = resolve_queue_status_error_code(failed, default="INTERNAL")
-            if code == "INTERNAL":
-                raise InternalError(f"queue processing failed: {failed}")
-            work_errors = collect_queue_work_errors({"queue_status": failed})
-            raise OpenVikingError(
-                f"queue processing failed: {failed}",
-                code=code,
-                details={"errors": work_errors} if work_errors else None,
+            message = f"queue processing failed: {failed}"
+            error = (
+                InternalError(message)
+                if code == "INTERNAL"
+                else OpenVikingError(message, code=code)
             )
+            work_errors = collect_queue_work_errors({"queue_status": failed})
+            if work_errors:
+                error.details["errors"] = work_errors
+            raise error
 
     # ── Connector routing ──
 
