@@ -128,6 +128,30 @@ async def test_vlm_adapter_streams_openai_content_deltas():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "token_key"),
+    [("gateway-chat", "max_tokens"), ("o3-mini", "max_completion_tokens")],
+)
+async def test_stream_uses_provider_token_field_with_explicit_effort(model, token_key):
+    vlm = OpenAIVLM(
+        {"provider": "openai", "model": model, "api_key": "test-key", "reasoning_effort": "low"}
+    )
+    completions = FakeCompletions(chunks=[stream_chunk("ok", finish_reason="stop")])
+    attach_client(vlm, completions)
+    adapter = make_adapter(vlm, model)
+
+    messages = [{"role": "user", "content": "hello"}]
+    events = [event async for event in adapter.chat_stream(messages=messages, max_tokens=512)]
+
+    assert events[-1].type == "response"
+    sent = completions.calls[0]
+    assert sent["reasoning_effort"] == "low"
+    assert {k: sent[k] for k in ("max_tokens", "max_completion_tokens") if k in sent} == {
+        token_key: 512
+    }
+
+
+@pytest.mark.asyncio
 async def test_vlm_adapter_streams_with_credential_failover_before_first_delta():
     primary_completions = FakeCompletions(
         error=ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "Rate limit exceeded")
