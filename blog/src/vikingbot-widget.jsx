@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 /**
  * Mounts the shared VikingBot embed widget on the blog.
  *
+ * Not mounted for now: the chat backend is offline.
+ *
  * Replaces the blog's own 1500-line chat client. The widget renders its own
  * bottom entry pill and right-edge toggle and pushes the shell aside through
  * the rail contract read in themes.css, so nothing is rendered here — the
