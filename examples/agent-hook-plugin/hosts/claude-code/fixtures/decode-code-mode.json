@@ -1,0 +1,55 @@
+{
+  "what": "the tool calls a REPL script makes are counted by the cursor but never sent; the REPL call is",
+  "decode": {
+    "transcript": "code-mode.jsonl"
+  },
+  "cursor": {
+    "capturedTurnCount": 6
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Read notes.txt and tell me what it says."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_11",
+          "tool_name": "REPL",
+          "tool_status": "running",
+          "tool_input": {
+            "code": "const t = await $`cat notes.txt`.text(); t.trim()"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_11",
+          "tool_name": "REPL",
+          "tool_status": "completed",
+          "tool_output": "buy milk"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "The notes say: buy milk."
+        }
+      ]
+    }
+  ]
+}
