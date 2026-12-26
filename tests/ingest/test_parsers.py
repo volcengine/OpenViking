@@ -5,6 +5,8 @@
 import json
 import sqlite3
 
+import pytest
+
 from openviking.ingest.sources.claude_code import ClaudeCodeSource
 from openviking.ingest.sources.codex import CodexSource
 from openviking.ingest.sources.hermes import HermesSource
@@ -348,16 +350,22 @@ def test_openclaw_assistant_model(tmp_path):
     assert msgs[1].peer_id == "openclaw__ark__doubao-x"
 
 
+_OPENCODE_SCHEMA = """
+CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, time_created INT);
+CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT);
+CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INT, data TEXT);
+"""
+
+
+def _create_opencode_db(path):
+    conn = sqlite3.connect(str(path))
+    conn.executescript(_OPENCODE_SCHEMA)
+    return conn
+
+
 def test_opencode_text_from_part_table(tmp_path):
     db = tmp_path / "opencode.db"
-    conn = sqlite3.connect(str(db))
-    conn.executescript(
-        """
-        CREATE TABLE session (id TEXT, title TEXT, directory TEXT, model TEXT, time_created INT);
-        CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT);
-        CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INT, data TEXT);
-        """
-    )
+    conn = _create_opencode_db(db)
     conn.execute(
         "INSERT INTO session VALUES (?,?,?,?,?)",
         ("ses_1", "demo", str(tmp_path), "m", 1000),
@@ -407,6 +415,59 @@ def test_opencode_text_from_part_table(tmp_path):
     # cursor advanced; re-read returns nothing new
     msgs2, _ = src.read_messages(refs[0], cursor)
     assert msgs2 == []
+
+
+def _write_opencode_db(path, session_id, text):
+    conn = _create_opencode_db(path)
+    conn.execute("INSERT INTO session VALUES (?,?,?,?,?)", (session_id, "demo", "", "m", 1000))
+    conn.execute(
+        "INSERT INTO message VALUES (?,?,?,?)",
+        (f"msg_{session_id}", session_id, 1001, json.dumps({"role": "user"})),
+    )
+    conn.execute(
+        "INSERT INTO part VALUES (?,?,?,?,?)",
+        (
+            f"part_{session_id}",
+            f"msg_{session_id}",
+            session_id,
+            1,
+            json.dumps({"type": "text", "text": text}),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("target_name", "wrong_name"),
+    [
+        ("team#1.db", "team"),
+        ("team%20data.db", "team data.db"),
+    ],
+)
+def test_opencode_sqlite_path_with_uri_reserved_characters(tmp_path, target_name, wrong_name):
+    wrong = tmp_path / wrong_name
+    target = tmp_path / target_name
+    _write_opencode_db(wrong, "WRONG", "wrong database")
+    _write_opencode_db(target, "TARGET", "right database")
+
+    src = OpenCodeSource(_cfg(target), fallback_user="tester")
+    refs = list(src.discover_sessions())
+
+    assert [ref.native_session_id for ref in refs] == ["TARGET"]
+    msgs, _ = src.read_messages(refs[0], None)
+    assert [m.text for m in msgs] == ["right database"]
+
+
+def test_opencode_sqlite_path_does_not_leak_to_prefix_file(tmp_path):
+    target = tmp_path / "solo#1.db"
+    _write_opencode_db(target, "SOLO", "solo database")
+
+    src = OpenCodeSource(_cfg(target), fallback_user="tester")
+    refs = list(src.discover_sessions())
+
+    assert [ref.native_session_id for ref in refs] == ["SOLO"]
+    assert not (tmp_path / "solo").exists()
 
 
 def test_mimo_skips_synthetic_parts_and_system_prompt(tmp_path):
