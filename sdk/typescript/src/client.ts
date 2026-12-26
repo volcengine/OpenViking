@@ -642,7 +642,10 @@ export class OpenVikingClient {
       purpose: options.purpose,
       detail: options.detail,
       dedup_turns: options.dedupTurns,
-      exclude_uris: options.excludeUris,
+      exclude_uris:
+        options.excludeUris === undefined
+          ? undefined
+          : normalizeSearchScope(options.excludeUris),
       peer_scope: options.peerScope,
       other_peer_penalty: options.otherPeerPenalty,
       rewrite: options.rewrite,

@@ -730,6 +730,10 @@ class AsyncHTTPClient:
             option_values["image_url"] = _normalize_image_input(option_values.pop("image"))
         if "target_uri" in option_values:
             option_values["target_uri"] = cls._normalize_target_uri(option_values["target_uri"])
+        if isinstance(option_values.get("exclude_uris"), list):
+            option_values["exclude_uris"] = cls._normalize_target_uri(
+                option_values["exclude_uris"]
+            )
         if "context_type" in option_values:
             option_values["context_type"] = cls._normalize_context_type(
                 option_values["context_type"]
