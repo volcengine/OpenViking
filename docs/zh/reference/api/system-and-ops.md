@@ -203,7 +203,7 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 ## 后台任务
 
-异步接口返回持久化于 AGFS 的 `task_id`。非终态为 `pending`、`running`、`cancelling`；终态为 `completed`、`failed`、`cancelled`。停止轮询不会取消后台任务。
+异步接口返回 `task_id`。服务重启后仍可查询任务记录，直到保留策略将其清理。非终态为 `pending`、`running`、`cancelling`；终态为 `completed`、`failed`、`cancelled`。停止轮询不会取消后台任务。
 
 ### 提交任务
 
@@ -302,13 +302,14 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
     "stage": "processing_queue",
     "created_at": 1770000000.0,
     "updated_at": 1770000005.0,
+    "processing_seconds": 3.0,
     "result": null,
     "error": null,
     "execution_events": {
       "items": [
         {
           "seq": 1,
-          "recorded_at": "2026-09-09T01:00:00.123456+00:00",
+          "recorded_at": "2026-02-02T02:40:00.000000+00:00",
           "kind": "created",
           "status": "pending",
           "stage": null,
@@ -324,6 +325,14 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 ```
 
 **返回字段**：`status`（`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`）；可空 `stage`（如 Git 导入上报 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。`session_commit` 终态结果包含本次 `memories_extracted` 及会话累计 `token_usage`（全 0 表示元数据统计不可用，并非零消耗）。`execution_events`（仅 `include_events=true` 返回，旧任务为 `null`）记录 `kind`：`created`、`status_changed`、`stage_changed`、`error_recorded`、`waiting_for_descendants`。不存在、已过期或属他人返回 `404 NOT_FOUND`。
+
+**任务详情和列表中的耗时**
+
+- 终态任务的总耗时为 `updated_at - created_at`，两个时间戳均为 Unix 秒。运行中的任务用当前时间减去 `created_at`，因为 `updated_at` 只表示最近一次更新。
+- `processing_seconds` 统计工作项从领取到结束的时间，包含 I/O 等待，重叠时段只计算一次。任务结束时会保存最终值。`null` 表示未知，例如尚无工作项被领取。
+- 假设任务历时 5 秒，两个工作项分别在第 2 至 4 秒和第 3 至 5 秒执行，则处理耗时为 3 秒。剩下的 2 秒可用于估算排队与调度延迟。工作项重新入队会重置计时，因此差值也可能包含先前的尝试。
+- 要查看服务记录终态的时间，可在详情请求中指定 `include_events=true`。如果保留了对应的 `status_changed` 事件，读取其 `recorded_at`。
+
 **SDK**：Python `client.get_task(task_id)` · TypeScript `client.getTask(taskId)` · Go `client.GetTask(ctx, taskID)`
 
 ### 取消后台任务
@@ -404,6 +413,7 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
       "resource_id": "a1b2c3d4",
       "created_at": 1770000000.0,
       "updated_at": 1770000005.0,
+      "processing_seconds": 3.0,
       "stage": null,
       "result": null,
       "error": null
