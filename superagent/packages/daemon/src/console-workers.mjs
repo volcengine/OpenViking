@@ -51,7 +51,9 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
       return failure('invalid_worker_settings', 400);
     }
   }
-  settings.together(() => {
+  const saved = settings.together(() => {
+    // A different writer may have committed while BEGIN IMMEDIATE waited for the lock.
+    if (defaults(settings, generation).revision !== state.revision) return null;
     if (reset === true) {
       for (const id of WORKER_RUNTIMES) {
         settings.setModel(id, '');
@@ -67,9 +69,11 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
     settings.setTaskChoice(taskChoice);
     settings.write('slots', slots ?? '');
     settings.write('reserved_slots', reservedSlots ?? '');
+    return defaults(settings, generation);
   });
+  if (!saved) return failure('router_settings_changed');
   if (slots !== state.slots || reservedSlots !== state.reservedSlots) tasks.pump();
-  return ok(defaults(settings, generation));
+  return ok(saved);
 }
 
 // Stage the files under the manifest lock. No await between the atomic rename

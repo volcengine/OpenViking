@@ -57,6 +57,21 @@ describe('console Worker defaults', () => {
     assert.equal(settings.own('pi').model, 'vendor/newer');
   });
 
+  it('rejects a stale form if another writer commits just before the transaction starts', async () => {
+    const { save, settings } = await request(async () => [{ id: 'listed', efforts: ['low'] }]);
+    settings.store.transaction = (fn) => {
+      // Another connection held the write lock until BEGIN IMMEDIATE acquired it.
+      settings.setModel('codex', 'newer');
+      settings.write('slots', 7);
+      return fn();
+    };
+    const result = await save({ model: 'listed', effort: 'low', slots: 4 });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, 'router_settings_changed');
+    assert.deepEqual(settings.own('codex'), { model: 'newer', effort: '' });
+    assert.equal(settings.slotOverrides().slots, 7);
+  });
+
   it('checks the full catalog even without effort, but keeps unique provider aliases', async () => {
     const { read, save, state } = await request(async () => [{ id: 'vendor/model', efforts: [] }]);
     assert.equal((await save({ runtime: null })).status, 400);
