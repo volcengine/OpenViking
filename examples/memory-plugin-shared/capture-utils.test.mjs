@@ -46,6 +46,17 @@ function toolPart(parts) {
   return parts.find((part) => part?.type === "tool")
 }
 
+test("tool output truncation keeps surrogate pairs intact at the capture boundary", () => {
+  const payload = {
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: "call-1", content: "Launching 🚀" + "x".repeat(40) }],
+  }
+  // After the 20-unit reserve, cuts at 11 and 12 fall inside and just after the emoji.
+  const output = (toolMaxChars) => toolPart(extractPartsFromPayload(payload, { toolMaxChars })).tool_output
+  assert.equal(output(31), "Launching\n[truncated]")
+  assert.equal(output(32), "Launching 🚀\n[truncated]")
+})
+
 test("toolStatus marks a camelCase isError result as error", () => {
   const parts = extractPartsFromPayload({
     role: "user",
