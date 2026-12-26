@@ -199,6 +199,9 @@ class ToolOutputExternalizer:
         )
         if not source_ref.startswith(f"{self._session_uri}/tool-results/"):
             return False
+        if part.tool_output_source_ref == source_ref:
+            # Even a short read can already be a preview with the original digest.
+            return True
 
         output = part.tool_output or ""
         digest = sha256_text(output) if output else ""
@@ -299,7 +302,7 @@ class ToolOutputExternalizer:
         group_original_chars = sum(
             int(p.tool_output_original_chars)
             if p.tool_output_ref
-            and p.tool_output_truncated
+            and (p.tool_output_truncated or p.tool_output_source_ref)
             and p.tool_output_original_chars is not None
             else len(p.tool_output or "")
             for _, p in tool_parts
@@ -311,8 +314,8 @@ class ToolOutputExternalizer:
             part.tool_output_group_original_chars = group_original_chars
             part.tool_output_group_budget_chars = cfg.assistant_turn_inline_budget_chars
             if not (
-                self._rewrite_source_read_tool_output(part, cfg)
-                or (part.tool_output_ref and part.tool_output_truncated)
+                (part.tool_output_ref and part.tool_output_truncated)
+                or self._rewrite_source_read_tool_output(part, cfg)
             ):
                 candidates.append(idx)
             inline_chars += len(part.tool_output or "")
