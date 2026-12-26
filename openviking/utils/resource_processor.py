@@ -12,6 +12,7 @@ import inspect
 import os
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
@@ -19,7 +20,10 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY
 from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
     ITEM_ATTRS_OMITTED,
+    bucket_uri_description,
     declare_item,
+    encode_item_attrs,
+    original_bucket_uri,
     validate_item_declaration,
     validate_resource_item_update,
 )
@@ -38,7 +42,7 @@ from openviking.resource.processing_mode import (
     normalize_processing_mode,
 )
 from openviking.server.error_mapping import map_upstream_model_error
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import ensure_resource_parent_directories
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.errors import LockAcquisitionError
@@ -48,6 +52,7 @@ from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.resource_rnfv import RequestIntent
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import bind_ingestion_source_type, get_current_telemetry
@@ -436,6 +441,7 @@ class ResourceProcessor:
         target_was_reserved: bool = False,
         as_item: bool = False,
         item_attrs: Any = ITEM_ATTRS_OMITTED,
+        original: Optional["LocalResource"] = None,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -458,18 +464,40 @@ class ResourceProcessor:
             ctx=ctx,
             lease_ref=lease_ref,
         )
+        bucket_uri = None
+        existing_item = False
         if as_item:
-            _, item_root = await declare_item(
+            if not root_is_file and original is not None and (name := original.original_file_name):
+                try:
+                    bucket_uri = original_bucket_uri(root_uri, name)
+                except ValueError as exc:
+                    raise InvalidArgumentError(str(exc)) from exc
+            declaration, item_root = await declare_item(
                 fs,
                 root_uri,
                 ctx,
                 item_attrs=item_attrs,
                 is_dir=not root_is_file,
-                existing_only=target_preexisting,
+                existing_only=target_preexisting and not target_was_reserved,
+                bucket_uri=bucket_uri,
             )
             if item_root:
                 if not vectorize or processing_mode == VECTORS_ONLY:
                     raise InvalidArgumentError("A new Item requires indexing its directory root")
+            elif bucket_uri:
+                if ingest_options.acl_update is not None:
+                    raise InvalidArgumentError(
+                        "Cannot replace an Item original and set its ACL in the same import"
+                    )
+                existing_item = True
+                item_root = {
+                    "uri": root_uri,
+                    "item_uuids": [declaration["item_uuid"]],
+                    "item_attrs": encode_item_attrs(declaration["item_attrs"]),
+                }
+            if item_root:
+                if bucket_uri:
+                    item_root["bucket_uri"] = bucket_uri
                 ingest_options = replace(ingest_options, item_root=item_root)
         telemetry = get_current_telemetry()
         initial_vector_inventory = None
@@ -657,6 +685,25 @@ class ResourceProcessor:
                     artifact_ref=artifact_ref,
                     target=target,
                 )
+                if bucket_uri:
+                    await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
+                    # Shared originals are service-written. Readers cannot access the
+                    # file until the matching L0 declaration and its ACL exist.
+                    write_ctx = (
+                        replace(ctx, role=Role.ROOT)
+                        if root_uri.startswith("viking://resources/")
+                        else ctx
+                    )
+                    await fs.write_file_bytes(
+                        bucket_uri, await asyncio.to_thread(original.path.read_bytes), ctx=write_ctx
+                    )
+                    if existing_item:
+                        # Parsed output may be identical (no semantic/index work).
+                        root_id = vector_record_id(ctx.account_id, root_uri, 0)
+                        patch = FieldPatch({"description": bucket_uri_description(bucket_uri)})
+                        await fs._get_vector_store().apply_update_fields(
+                            [(root_id, patch)], ctx=ctx
+                        )
         except Exception as exc:
             ResourceIngestionEventDataSource.record_stage(
                 stage="content_commit",
@@ -951,7 +998,13 @@ class ResourceProcessor:
             if inspect.isawaitable(result):
                 await result
 
-        with telemetry.measure("resource.source_execute"):
+        original = None
+        with ExitStack() as sources, telemetry.measure("resource.source_execute"):
+
+            def hold_source(resource):
+                nonlocal original
+                original = sources.enter_context(resource)
+
             # ============ Phase 1: Parse source and writes to temp viking fs ============
             try:
                 from openviking.metrics.datasources.resource import (
@@ -980,10 +1033,25 @@ class ResourceProcessor:
                     viking_fs.bind_request_context(ctx),
                     bind_understanding_context(ctx),
                 ):
+                    parse_source = prepared_resource
+                    if (
+                        as_item
+                        and normalize_parse_mode(kwargs.get("parse_mode", ParseMode.DEFAULT))
+                        is not ParseMode.NONE
+                    ):
+                        kwargs["release_source"] = hold_source
+                        # For a pre-submitted external parse, the snapshot is
+                        # only the original; the parser still consumes its ID.
+                        if (
+                            parse_source is not None
+                            and media_processor._has_prepared_understanding_response(kwargs)
+                        ):
+                            hold_source(parse_source)
+                            parse_source = None
                     parse_result = await media_processor.process(
                         source=path,
                         instruction=effective_instruction,
-                        prepared_resource=prepared_resource,
+                        prepared_resource=parse_source,
                         _metrics_account_id=metrics_account_id,
                         **kwargs,
                     )
@@ -1257,6 +1325,9 @@ class ResourceProcessor:
                         target_was_reserved=newly_reserved,
                         as_item=as_item,
                         item_attrs=item_attrs,
+                        original=original
+                        if parse_result.source_format not in {"zip", "directory", "repository"}
+                        else None,
                     )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri

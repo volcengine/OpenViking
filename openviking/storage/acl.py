@@ -444,13 +444,17 @@ class AclManager:
                 return records
 
     async def iter_denied_uris(
-        self, uri: str, ctx: RequestContext, *, action: AclAction
+        self, uri: str | Sequence[str], ctx: RequestContext, *, action: AclAction
     ) -> AsyncIterator[str]:
-        """Find denied records in a subtree, validating each URI's current ACL snapshot."""
+        """Find denied records in the requested subtrees and validate their current ACLs."""
+        roots = [uri] if isinstance(uri, str) else uri
+        if not roots:
+            return
+        paths = [PathScope("uri", root, depth=-1) for root in roots]
         scope = And(
             [
                 Eq("account_id", ctx.account_id),
-                PathScope("uri", uri, depth=-1),
+                paths[0] if len(paths) == 1 else Or(paths),
                 acl_filter(ctx, action, denied=True),
             ]
         )

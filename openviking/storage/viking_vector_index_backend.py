@@ -30,7 +30,8 @@ from typing import (
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
-from openviking.core.item_search import ITEM_ROOT_FIELDS
+from openviking.core.index_metadata import deserialize_index_metadata
+from openviking.core.item_search import ITEM_ROOT_FIELDS, item_bucket_uri
 from openviking.core.namespace import (
     resolve_uri,
     uri_parts,
@@ -172,6 +173,7 @@ class _PreparedVectorTransfer:
     batches: int
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = dataclass_field(default_factory=dict)
+    original_targets: Dict[str, str] = dataclass_field(default_factory=dict)
 
 
 @dataclass
@@ -1567,6 +1569,39 @@ class VikingVectorIndexBackend:
                 raise InvalidArgumentError("Invalid account-scoped Item root record")
             roots[record_uri] = record
         return roots
+
+    async def iter_registered_originals(
+        self, ctx: RequestContext, uri: str, *, recursive: bool
+    ) -> AsyncIterator[str]:
+        """Enumerate only originals registered to canonical L0s in the locked delete scope."""
+        scope = And([self._uri_transfer_filter(ctx, uri, recursive=recursive), Eq("level", 0)])
+        seen: set[str] = set()
+        candidates = []
+        # Ordinary collections need not have Item fields. Only fetch them for
+        # roots whose description actually declares an original.
+        async for row in self._strict_scan(
+            ctx,
+            scope,
+            output_fields=["id", "uri", "description"],
+            batch_size=100,
+            what="Item original cleanup",
+        ):
+            if row["id"] in seen:
+                raise RuntimeError("Duplicate root in Item original cleanup")
+            seen.add(row["id"])
+            root = row["uri"]
+            if (root == uri or (recursive and root.startswith(uri.rstrip("/") + "/"))) and (
+                row["id"] == vector_record_id(ctx.account_id, root, 0)
+                and deserialize_index_metadata(row.get("description")).get("item_extra_info")
+            ):
+                candidates.append(root)
+        for offset in range(0, len(candidates), 100):
+            batch = candidates[offset : offset + 100]
+            roots = await self.get_item_roots(ctx, batch)
+            for root in batch:
+                row = roots[root]
+                if (ids := row.get("item_uuids")) and (original := item_bucket_uri(row, ids[0])):
+                    yield original
 
     def set_vector_config_resolver(self, resolver) -> None:
         self._vector_config_resolver = resolver
@@ -4078,6 +4113,7 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="move",
                 timestamp=timestamp,
+                original_target=prepared.original_targets.get(record["id"]),
             )
             acl_fields = target_acl_fields.get(
                 self._vector_entry_uri(str(payload["uri"]), target_acl_fields)

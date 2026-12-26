@@ -156,6 +156,8 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "resolved_extension",
         "defer_post_processing",
         "prepared_resource",
+        "upload_filename",
+        "release_source",
         "tags",
         "tag_mode",
         "acl",
@@ -314,6 +316,7 @@ class ResourceService:
                 "understanding_response_id",
                 "understanding_file_id",
                 "temp_file_id",
+                "upload_filename",
                 "git_head_sha_hint",
                 "resource_lock",
                 "target_was_reserved",
@@ -335,6 +338,8 @@ class ResourceService:
         tag_mode: str,
     ) -> Dict[str, Any]:
         watch_kwargs = self._sanitize_watch_processor_kwargs(processor_kwargs)
+        if processor_kwargs.get("as_item"):
+            watch_kwargs["as_item"] = True
         if tags is not None or tag_mode == "clear":
             if tags is not None:
                 watch_kwargs["tags"] = tags
@@ -449,7 +454,6 @@ class ResourceService:
                         "source changes."
                     )
                 try:
-                    sanitized = self._sanitize_watch_processor_kwargs(processor_kwargs)
                     watch = await self._handle_watch_task_creation(
                         path=path,
                         to_uri=watch_to,
@@ -461,7 +465,7 @@ class ResourceService:
                         build_index=build_index,
                         summarize=summarize,
                         processing_mode=processing_mode,
-                        processor_kwargs=sanitized,
+                        processor_kwargs=processor_kwargs,
                         auth_state=watch_auth_state,
                         connector_states=connector_states,
                         source_type=source_type or self._infer_watch_source_type(path),
@@ -1169,6 +1173,8 @@ class ResourceService:
         from openviking.resource.staged_source import stage_source
 
         source_name = processor_kwargs.get("source_name")
+        retain_original = processor_kwargs.get("as_item") and mode is not ParseMode.NONE
+        upload_filename = processor_kwargs.pop("upload_filename", None)
         skip_parsing = mode is ParseMode.NONE
         if skip_parsing:
             source_name = processor_kwargs.get("resource_name") or source_name
@@ -1248,6 +1254,10 @@ class ResourceService:
                 plan.understanding_file_id = (
                     await self._resource_processor.upload_understanding_file(prepared, ctx=ctx)
                 )
+                if retain_original and prepared.original_file_name:
+                    plan.staged_source = await stage_source(
+                        prepared, viking_fs=self._viking_fs, ctx=ctx
+                    )
                 plan.shared_source = None
                 return plan
             finally:
@@ -1437,6 +1447,8 @@ class ResourceService:
                 )
             else:
                 try:
+                    if retain_original and processor_kwargs.get("temp_file_id"):
+                        prepared.meta["original_filename"] = upload_filename or ""
                     resolved_extension, source_info = self._prepared_source_info(
                         prepared,
                         path,
@@ -1468,7 +1480,9 @@ class ResourceService:
                                     **processor_kwargs,
                                 )
                             )
-                    else:
+                    if (understanding_file_id is None and understanding_response_id is None) or (
+                        retain_original and prepared.original_file_name
+                    ):
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,

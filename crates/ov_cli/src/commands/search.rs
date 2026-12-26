@@ -654,6 +654,16 @@ fn render_item_search_details(
             count.map(|n| n.to_string()).unwrap_or_default(),
         ),
     ];
+    if let Some(uri) = item
+        .get("item_extra_info")
+        .and_then(|info| info["bucket_uri"].as_str())
+    {
+        lines.push(format!(
+            "{SEARCH_INDENT}{} {}",
+            theme::heading("bucket_uri:").bold(),
+            theme::body(uri)
+        ));
+    }
     for (label, value) in values {
         let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
         if let Some((first, rest)) = wrapped.split_first() {
@@ -1185,6 +1195,18 @@ mod tests {
         assert!(rendered.contains("Entity memories from user's world."));
         assert!(!rendered.contains("peop\n   le"));
         assert!(!rendered.contains("context_type  uri"));
+    }
+
+    #[test]
+    fn item_card_shows_the_bucket_uri_only_when_present() {
+        let mut item = json!({"uri": "viking://resources/books/algebra", "item_uuid": "book"});
+        fn render(hit: &Value) -> String {
+            strip_ansi(&render_search_results_for_table(&json!([hit])).unwrap())
+        }
+        assert!(!render(&item).contains("bucket_uri:"));
+        let uri = "viking://buckets/resources/books/algebra/mathbook.pdf";
+        item["item_extra_info"] = json!({"bucket_uri": uri});
+        assert!(render(&item).contains(&format!("bucket_uri: {uri}")));
     }
 
     #[test]

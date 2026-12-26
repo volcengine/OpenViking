@@ -4,9 +4,15 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any, Mapping, Sequence
 
+from openviking.core.index_metadata import deserialize_index_metadata
+from openviking.core.namespace import is_content_root_uri
+from openviking.core.uri_validation import matches_content_kind
+from openviking.storage.internal_names import is_storage_internal_name
+from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -15,7 +21,45 @@ from openviking_cli.exceptions import (
 )
 
 ITEM_ATTRS_OMITTED = object()
-ITEM_ROOT_FIELDS = ("account_id", "uri", "level", "item_uuids", "item_attrs")
+ITEM_ROOT_FIELDS = ("account_id", "uri", "level", "item_uuids", "item_attrs", "description")
+
+
+def original_bucket_uri(root_uri: str, filename: str) -> str:
+    if not matches_content_kind(root_uri, "resource") or is_content_root_uri(
+        root_uri, kind="resource"
+    ):
+        raise ValueError("An original requires a concrete resource root")
+    if not filename or "/" in filename or not filename.isprintable():
+        raise ValueError("An original requires a single safe filename")
+    candidate = f"viking://buckets/{root_uri.removeprefix('viking://').rstrip('/')}/{filename}"
+    if validate_safe_viking_uri_path(candidate) != candidate or any(
+        p in {"", ".", ".."}
+        or is_storage_internal_name(p)
+        or (len(p) > 1 and p[0].isalpha() and p[1] == ":")
+        for p in candidate.removeprefix("viking://").split("/")
+    ):
+        raise ValueError("Unsafe original file path")
+    return candidate
+
+
+def bucket_uri_description(uri: str) -> str:
+    return json.dumps({"item_extra_info": {"bucket_uri": uri}}, ensure_ascii=False)
+
+
+def item_bucket_uri(root: Mapping[str, Any], item_id: str) -> str | None:
+    """Return the recorded original only for this Item and its matching bucket directory."""
+    ids = root.get("item_uuids") or []
+    if not ids or ids[0] != item_id:
+        return None
+    info = deserialize_index_metadata(root.get("description")).get("item_extra_info")
+    candidate = info.get("bucket_uri") if isinstance(info, dict) else None
+    if not isinstance(candidate, str) or not candidate.isprintable():
+        return None
+    try:
+        expected = original_bucket_uri(root["uri"], candidate.rsplit("/", 1)[-1])
+    except ValueError:
+        return None
+    return candidate if candidate == expected else None
 
 
 def validate_item_declaration(
@@ -83,6 +127,7 @@ async def declare_item(
     item_attrs: Any = ITEM_ATTRS_OMITTED,
     is_dir: bool = True,
     existing_only: bool = False,
+    bucket_uri: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Return ``(public_declaration, pending_root_for_indexing)``."""
     from openviking.core.namespace_policy import is_system_uri
@@ -102,6 +147,9 @@ async def declare_item(
         existing = (await storage.get_item_roots(ctx, [canonical_uri])).get(canonical_uri) or {}
         existing_ids = existing.get("item_uuids") or []
         if existing_ids:
+            previous = item_bucket_uri(existing, existing_ids[0]) if bucket_uri else None
+            if previous and previous != bucket_uri:
+                raise InvalidArgumentError("Cannot change an existing Item original filename")
             existing_attrs = existing.get("item_attrs") or []
             if normalized_attrs is not None and encode_item_attrs(normalized_attrs) != sorted(
                 existing_attrs

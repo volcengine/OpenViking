@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
+
 import pytest
 
 from openviking.server.identity import RequestContext, Role
@@ -64,6 +66,32 @@ def test_rewrite_vector_record_for_copy_preserves_payload_and_resets_metadata():
     assert result["updated_at"] == 123
     assert result["active_count"] == 0
     assert result["owner_user_id"] == "alice"
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_unregistered_original_never_becomes_valid_at_destination(mode):
+    source, target = "viking://resources/src", "viking://resources/dst"
+    metadata = {
+        "file_info": {"size": 17},
+        "item_extra_info": {
+            "label": "test",
+            "bucket_uri": "viking://buckets/resources/dst/guide.pdf",
+        },
+    }
+    record = {
+        "uri": source,
+        "level": 0,
+        "item_uuids": ["item"],
+        "description": json.dumps(metadata),
+    }
+    result = vector_migration.rewrite_vector_record(
+        record, source_uri=source, target_uri=target, ctx=_ctx(), mode=mode, timestamp=1
+    )
+    assert json.loads(result["description"]) == {
+        "file_info": {"size": 17},
+        "item_extra_info": {"label": "test"},
+    }
+    assert json.loads(record["description"]) == metadata
 
 
 @pytest.mark.parametrize("level", [0, 1, 2])

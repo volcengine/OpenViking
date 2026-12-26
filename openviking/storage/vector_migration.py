@@ -4,8 +4,11 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
+from openviking.core.index_metadata import deserialize_index_metadata
+from openviking.core.item_search import item_bucket_uri
 from openviking.core.namespace import (
     context_type_for_uri,
     owner_fields_for_uri,
@@ -58,6 +61,7 @@ def rewrite_vector_record(
     ctx: RequestContext,
     mode: Literal["copy", "move"],
     timestamp: Any,
+    original_target: str | None = None,
 ) -> dict[str, Any]:
     """Build a target vector record while retaining its existing vector payload."""
     if mode not in {"copy", "move"}:
@@ -98,6 +102,25 @@ def rewrite_vector_record(
         level = int(record.get("level", 2))
     except (TypeError, ValueError):
         level = 2
+    if level == 0:
+        # Never let copying a record or changing its parent publish an unrelated
+        # file. Only the filesystem move supplies a verified destination.
+        metadata = deserialize_index_metadata(record.get("description"))
+        info = metadata.get("item_extra_info")
+        if isinstance(info, dict) and "bucket_uri" in info:
+            if mode == "move" and original_target is not None:
+                info["bucket_uri"] = original_target
+            elif (
+                mode == "move"
+                and (ids := record.get("item_uuids"))
+                and item_bucket_uri(record, ids[0])
+            ):
+                raise ValueError("Moving a registered Item original requires a filesystem move")
+            else:
+                del info["bucket_uri"]
+                if not info:
+                    del metadata["item_extra_info"]
+            payload["description"] = json.dumps(metadata, ensure_ascii=False)
     if level in {0, 1}:
         abstract = payload.get("abstract")
         if isinstance(abstract, str):

@@ -13,7 +13,7 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
-from openviking.core.item_search import validate_item_search_options
+from openviking.core.item_search import item_bucket_uri, validate_item_search_options
 from openviking.core.namespace import context_type_for_uri
 from openviking.core.namespace_policy import is_file_only_namespace
 from openviking.core.retrieval_targets import resolve_retrieval_targets
@@ -338,6 +338,23 @@ class SearchService:
 
         root_uris = [g["item_uri"] for g in groups]
         access = await fs._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
+        if access is not None:
+            groups = [group for group in groups if access.get(group["item_uri"])]
+
+        # Group hits describe matching members, not the stored original of the L0 root.
+        resource_groups = [g for g in groups if context_type_for_uri(g["item_uri"]) == "resource"]
+        originals: dict[str, str] = {}
+        readable: dict[str, bool] = {}
+        if resource_groups:
+            roots = await storage.get_item_roots(ctx, [g["item_uri"] for g in resource_groups])
+            for group in resource_groups:
+                root = roots.get(group["item_uri"])
+                if root and (original := item_bucket_uri(root, group["item_id"])):
+                    originals[group["item_id"]] = original
+            if originals:
+                readable = await fs._can_access_many(
+                    list(originals.values()), ctx, item_roots=roots
+                )
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
             ContextType.RESOURCE: [],
@@ -345,8 +362,7 @@ class SearchService:
         }
         for group in groups:
             root_uri = group["item_uri"]
-            if access is not None and not access.get(root_uri, False):
-                continue
+            original = originals.get(group["item_id"])
             context_type = ContextType(context_type_for_uri(root_uri))
             buckets[context_type].append(
                 MatchedContext(
@@ -357,6 +373,9 @@ class SearchService:
                     match_reason="",
                     item_uuid=group["item_id"],
                     item_attrs=group["item_attrs"],
+                    item_extra_info={"bucket_uri": original}
+                    if original and readable.get(original)
+                    else None,
                 )
             )
         result = FindResult(
