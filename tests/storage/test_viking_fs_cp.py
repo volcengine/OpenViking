@@ -524,7 +524,7 @@ async def test_transfer_stops_before_vector_write_when_agfs_copy_fails(
 
 
 @pytest.mark.asyncio
-async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
+async def test_cp_keeps_target_file_when_vector_copy_fails(monkeypatch):
     agfs = _CopyAGFS()
     fs = _viking_fs(monkeypatch, agfs)
     monkeypatch.setattr(
@@ -541,10 +541,33 @@ async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
             ctx=_ctx(),
         )
 
-    assert any(
-        event[0:3] == ("rm", "/local/acct/resources/target.md", False) for event in agfs.events
+    assert not any(event[0] == "rm" for event in agfs.events)
+    assert agfs.target_exists
+
+
+@pytest.mark.asyncio
+async def test_cp_keeps_existing_merge_target_when_vector_copy_fails(monkeypatch):
+    agfs = _DirectoryCopyAGFS()
+    agfs.directories.add("/local/acct/resources/target")
+    agfs.files["/local/acct/resources/target/only.txt"] = b"keep"
+    fs = _viking_fs(monkeypatch, agfs)
+    monkeypatch.setattr(
+        fs,
+        "_copy_vector_store_uris",
+        AsyncMock(side_effect=RuntimeError("vector copy failed")),
+        raising=False,
     )
-    assert not agfs.target_exists
+
+    with pytest.raises(RuntimeError, match="vector copy failed"):
+        await fs.cp(
+            "viking://resources/source",
+            "viking://resources/target",
+            recursive=True,
+            ctx=_ctx(),
+        )
+
+    assert agfs.files["/local/acct/resources/target/only.txt"] == b"keep"
+    assert not any(event[0] == "rm" for event in agfs.events)
 
 
 @pytest.mark.asyncio

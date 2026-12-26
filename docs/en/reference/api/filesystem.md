@@ -355,7 +355,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 `POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)
 
-Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories; not atomic—failed rollback after a merge can delete the destination.
+Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Vector records for overwritten entries are updated in place for the destination URI, while destination-only vector records are preserved. Uses dual Exact locks for files and dual Tree locks for directories; not atomic—a vector-copy failure does not roll back or clean up the destination, so the target may retain copied/overwritten files and partial vector updates.
 
 **Parameters**
 

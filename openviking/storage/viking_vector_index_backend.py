@@ -3598,17 +3598,20 @@ class VikingVectorIndexBackend:
         ctx: RequestContext,
         affected_ids: Sequence[str],
         target_payloads: Sequence[Dict[str, Any]],
-    ) -> None:
-        """Delete overwritten target records while preserving destination Item identities."""
+    ) -> int:
+        """Delete stale target records while preserving destination Item identities."""
         ids = list(affected_ids)
         if not ids:
-            return
+            return 0
+        new_ids = {str(payload["id"]) for payload in target_payloads}
         backend = await self._get_backend_for_context(ctx)
         if not (
             isinstance(backend, _SingleAccountBackend) and backend._adapter.supports_item_search
         ):
-            await self._delete_vector_transfer_ids(ctx, ids)
-            return
+            stale_ids = [record_id for record_id in ids if record_id not in new_ids]
+            if not stale_ids:
+                return 0
+            return await self._delete_vector_transfer_ids(ctx, stale_ids)
         fetched = await backend.get_strict(ids, output_fields=list(ITEM_ROOT_FIELDS))
         replacements_by_id = {str(p["id"]): p for p in target_payloads}
         preserved: set[str] = set()
@@ -3624,9 +3627,14 @@ class VikingVectorIndexBackend:
             elif not payload.get("item_uuids"):
                 payload["item_uuids"] = record["item_uuids"]
                 payload["item_attrs"] = record.get("item_attrs") or []
-        delete_ids = [record_id for record_id in ids if record_id not in preserved]
-        if delete_ids:
-            await self._delete_vector_transfer_ids(ctx, delete_ids, records=fetched)
+        delete_ids = [
+            record_id
+            for record_id in ids
+            if record_id not in new_ids and record_id not in preserved
+        ]
+        if not delete_ids:
+            return 0
+        return await self._delete_vector_transfer_ids(ctx, delete_ids, records=fetched)
 
     async def _delete_vector_transfer_ids(
         self,
@@ -3650,12 +3658,6 @@ class VikingVectorIndexBackend:
                 else None
             )
             batch_deleted = await self._strict_transfer_delete(ctx, batch, records=batch_records)
-            residual = await self._strict_transfer_get(ctx, batch)
-            if residual:
-                raise RuntimeError(
-                    f"Vector cleanup deleted {batch_deleted} of {len(batch)} records and left "
-                    f"{len(residual)} records"
-                )
             if batch_deleted != len(batch):
                 logger.debug(
                     "Vector cleanup removed %s of %s attempted IDs; remaining IDs were never written",
@@ -3978,15 +3980,16 @@ class VikingVectorIndexBackend:
                 if acl_fields is not None:
                     payload.update(acl_fields)
 
+        result.deleted += await self._clear_transfer_targets(
+            ctx, prepared.affected_target_ids, target_payloads
+        )
+
         if not target_payloads:
             return result
 
-        await self._clear_transfer_targets(ctx, prepared.affected_target_ids, target_payloads)
-        attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
                 payload_batch = target_payloads[offset : offset + 100]
-                attempted_target_ids.extend(str(payload["id"]) for payload in payload_batch)
                 written_ids = (
                     await self._upsert_many_raw(payload_batch, ctx=ctx)
                     if target_acl_fields
@@ -3997,22 +4000,11 @@ class VikingVectorIndexBackend:
                         f"Vector copy wrote {len(written_ids)} of {len(payload_batch)} records"
                     )
                 result.written += len(written_ids)
-        except Exception as transfer_error:
-            try:
-                await self._delete_vector_transfer_ids(ctx, attempted_target_ids)
-            except Exception as rollback_error:
-                diagnostic_suffix = ""
-                try:
-                    residual_count = len(await self._strict_transfer_get(ctx, attempted_target_ids))
-                except Exception as diagnostic_error:
-                    residual_count = len(attempted_target_ids)
-                    diagnostic_suffix = f"; residual scan failed: {diagnostic_error}"
-                raise VectorTransferRollbackError(
-                    f"Vector copy failed and target cleanup failed: {rollback_error}"
-                    f"{diagnostic_suffix}",
-                    phase="copy_target_cleanup",
-                    residual_count=residual_count,
-                ) from transfer_error
+        except Exception:
+            logger.info(
+                "Vector copy failed; leaving target records as-is total=%s",
+                len(target_payloads),
+            )
             raise
         return result
 
