@@ -529,6 +529,8 @@ The database remains the source of truth. All account writers should use the sam
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
+For memory extraction, `memory.extraction_output_format` defaults to `"python"`, the restricted memory SDK language. To request structured JSON, set `{"memory": {"extraction_output_format": "json"}}` in `ov.conf`. Both formats require correctly escaped strings. The setting applies to future extractions and does not retry failed archives.
+
 ```json
 {
   "retrieval": {
