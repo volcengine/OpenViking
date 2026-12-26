@@ -157,39 +157,50 @@ export async function resolveBundleChildPath(
     filename.includes("\0") ||
     filename.includes(":")
   ) {
-    throw new TypeError(`OpenViking: invalid OVPack bundle filename ${String(filename)}`);
+    throw new TypeError(
+      `OpenViking: invalid OVPack bundle filename ${String(filename)}`,
+    );
   }
   const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
   if (paths.isAbsolute(filename) || paths.basename(filename) !== filename) {
-    throw new TypeError(`OpenViking: invalid OVPack bundle filename ${filename}`);
+    throw new TypeError(
+      `OpenViking: invalid OVPack bundle filename ${filename}`,
+    );
   }
   const resolvedDir = paths.resolve(baseDir);
   const candidate = paths.resolve(resolvedDir, filename);
   if (paths.dirname(candidate) !== resolvedDir) {
-    throw new TypeError(`OpenViking: OVPack bundle filename escapes target directory ${filename}`);
+    throw new TypeError(
+      `OpenViking: OVPack bundle filename escapes target directory ${filename}`,
+    );
   }
   if (options.requireContainedFile) {
     if (!(await statOrUndefined(candidate))?.isFile()) {
-      throw new TypeError(`OpenViking: missing OVPack bundle part file ${candidate}`);
+      throw new TypeError(
+        `OpenViking: missing OVPack bundle part file ${candidate}`,
+      );
     }
     const [realDir, realFile] = await Promise.all([
       fs.realpath(resolvedDir),
       fs.realpath(candidate),
     ]);
     if (paths.dirname(realFile) !== realDir) {
-      throw new TypeError(`OpenViking: OVPack bundle part escapes bundle directory ${filename}`);
+      throw new TypeError(
+        `OpenViking: OVPack bundle part escapes bundle directory ${filename}`,
+      );
     }
   }
   return candidate;
 }
 
 /** Detect a local multi-part OVPack v3 bundle directory or manifest.json. */
-export async function detectNodePackBundle(
-  source: string,
-): Promise<{
-  manifest: { blob: Blob; filename: string };
-  parts: Array<{ blob: Blob; filename: string }>;
-} | undefined> {
+export async function detectNodePackBundle(source: string): Promise<
+  | {
+      manifest: { blob: Blob; filename: string };
+      parts: Array<{ blob: Blob; filename: string }>;
+    }
+  | undefined
+> {
   const [fs, paths, stat] = await Promise.all([
     nodeFs(),
     nodePath(),
@@ -214,8 +225,14 @@ export async function detectNodePackBundle(
     kind?: string;
     parts?: Array<{ filename?: string }>;
   };
-  if (parsed?.kind !== "openviking.ovpack.bundle" || !Array.isArray(parsed.parts) || parsed.parts.length === 0) {
-    throw new TypeError(`OpenViking: invalid OVPack bundle manifest ${manifestPath}`);
+  if (
+    parsed?.kind !== "openviking.ovpack.bundle" ||
+    !Array.isArray(parsed.parts) ||
+    parsed.parts.length === 0
+  ) {
+    throw new TypeError(
+      `OpenViking: invalid OVPack bundle manifest ${manifestPath}`,
+    );
   }
   const bundleDir = paths.dirname(manifestPath);
   const parts: Array<{ blob: Blob; filename: string }> = [];
@@ -242,10 +259,7 @@ export async function detectNodePackBundle(
 
 /** Prepare a local directory destination for a multi-part OVPack bundle. */
 export async function packBundleOutputDir(to: string): Promise<string> {
-  const [fs, stat] = await Promise.all([
-    nodeFs(),
-    statOrUndefined(to || "."),
-  ]);
+  const [fs, stat] = await Promise.all([nodeFs(), statOrUndefined(to || ".")]);
   const output = to || ".";
   if (stat?.isFile()) {
     throw new TypeError(
