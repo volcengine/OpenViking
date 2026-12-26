@@ -99,6 +99,10 @@ _, _, _ = imageResults, storedImageResults, similarPosters
 先删除关联实时上下文节点，再删除 MCP。未启用 `Unmount` 时，存在挂载就拒绝删除。
 原先直接传入的目标 URI 字符串改为通过 `RemoveMCPOptions.TargetURI` 指定；不传选项的调用不变。
 
+`ListMCPMounts(ctx, "weather", "", &ListMCPMountsOptions{TargetURI: "viking://resources/live", Offset: 100, Limit: 25})`
+支持筛选和分页查询实时上下文挂载。原先直接传入的目标 URI 字符串改为通过
+`ListMCPMountsOptions.TargetURI` 指定；不传选项的调用不变。
+
 `Grep` 和 `GrepMulti` 保留每条命中的 `size`，表示解密后完整文件的字节数。返回 map 中的 JSON 数字解码为 `float64`；大小未知时为 `nil`，旧版服务可能省略字段。
 
 ## 暂未实现接口

@@ -85,7 +85,7 @@ func TestListMCPMountsPage(t *testing.T) {
 		writeOK(t, w, map[string]any{"mounts": []any{}, "next_offset": 125})
 	}))
 	defer closeServer()
-	result, err := client.ListMCPMountsWithOptions(context.Background(), "weather", "current", &ListMCPMountsOptions{
+	result, err := client.ListMCPMounts(context.Background(), "weather", "current", &ListMCPMountsOptions{
 		TargetURI: "resources/live", Status: "VALID", Offset: 100, Limit: 25,
 	})
 	if err != nil || result["next_offset"] != float64(125) {

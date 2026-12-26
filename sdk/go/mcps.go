@@ -253,18 +253,9 @@ func (c *Client) BatchUnmountMCPTools(ctx context.Context, nodeURIs []string, op
 	return result, err
 }
 
-// ListMCPMounts lists live context mounts; empty mcp and tool strings omit those filters.
-// targetURI filters by live context node URI or directory; both tool spaces are queried.
-func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, targetURI ...string) (map[string]any, error) {
-	opts := ListMCPMountsOptions{}
-	if len(targetURI) > 0 {
-		opts.TargetURI = targetURI[0]
-	}
-	return c.ListMCPMountsWithOptions(ctx, mcp, tool, &opts)
-}
-
-// ListMCPMountsWithOptions lists one page of mounts matching the supplied filters.
-func (c *Client) ListMCPMountsWithOptions(ctx context.Context, mcp string, tool string, opts *ListMCPMountsOptions) (map[string]any, error) {
+// ListMCPMounts lists one page of live context mounts; empty mcp and tool strings omit those filters.
+// TargetURI filters by live context node URI or directory; both tool spaces are queried.
+func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, opts ...*ListMCPMountsOptions) (map[string]any, error) {
 	query := url.Values{}
 	if mcp != "" {
 		query.Set("mcp", mcp)
@@ -272,14 +263,15 @@ func (c *Client) ListMCPMountsWithOptions(ctx context.Context, mcp string, tool 
 	if tool != "" {
 		query.Set("tool", tool)
 	}
-	if opts != nil {
-		setQueryString(query, "target_uri", normalizeOptionalURI(opts.TargetURI))
-		setQueryString(query, "status", opts.Status)
-		if opts.Offset != 0 {
-			query.Set("offset", strconv.Itoa(opts.Offset))
+	if len(opts) > 0 && opts[0] != nil {
+		opt := opts[0]
+		setQueryString(query, "target_uri", normalizeOptionalURI(opt.TargetURI))
+		setQueryString(query, "status", opt.Status)
+		if opt.Offset != 0 {
+			query.Set("offset", strconv.Itoa(opt.Offset))
 		}
-		if opts.Limit != 0 {
-			query.Set("limit", strconv.Itoa(opts.Limit))
+		if opt.Limit != 0 {
+			query.Set("limit", strconv.Itoa(opt.Limit))
 		}
 	}
 	var result map[string]any

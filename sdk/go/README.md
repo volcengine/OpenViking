@@ -205,6 +205,10 @@ removes associated live context nodes before the server. Existing mounts prevent
 unless `Unmount` is enabled. The optional target URI is now passed through `RemoveMCPOptions`
 instead of a positional string; calls without options remain unchanged.
 
+`ListMCPMounts(ctx, "weather", "", &ListMCPMountsOptions{TargetURI: "viking://resources/live", Offset: 100, Limit: 25})`
+filters and paginates live context mounts. Its optional target URI string is replaced by
+`ListMCPMountsOptions.TargetURI`; calls without options remain unchanged.
+
 `Grep` and `GrepMulti` preserve each match's `size`: the complete file size in bytes after decryption. JSON numbers decode as `float64` in the returned maps; unknown sizes are `nil`, and older servers may omit the field.
 
 Not implemented in Go SDK v1:
