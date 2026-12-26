@@ -11,6 +11,7 @@ import pytest
 from openviking.models.vlm.backends import codex_auth
 from openviking.models.vlm.backends.codex_auth import resolve_codex_runtime_credentials
 from openviking.models.vlm.backends.codex_responses_adapter import (
+    CodexCompletionsAdapter,
     _convert_message_for_responses,
 )
 from openviking.models.vlm.backends.codex_vlm import CodexVLM
@@ -182,11 +183,15 @@ async def test_codex_async_client_defers_runtime_credential_resolution(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "items", [[], [SimpleNamespace(type="reasoning")]], ids=["empty", "reasoning"]
+)
 @patch("openviking.models.vlm.backends.codex_vlm.openai.OpenAI")
 @patch("openviking.models.vlm.backends.codex_vlm.resolve_codex_runtime_credentials")
 async def test_codex_async_stream_uses_text_deltas_when_completed_output_is_none(
     mock_resolve,
     mock_openai_class,
+    items,
 ):
     mock_resolve.return_value = {
         "api_key": "oauth-token",
@@ -198,6 +203,7 @@ async def test_codex_async_stream_uses_text_deltas_when_completed_output_is_none
     )
     mock_stream = _MockResponsesEventStream(
         [
+            *(SimpleNamespace(type="response.output_item.done", item=item) for item in items),
             SimpleNamespace(type="response.output_text.delta", delta="overview "),
             SimpleNamespace(type="response.output_text.delta", delta="ready"),
             SimpleNamespace(type="response.completed", response=final_response),
@@ -215,6 +221,39 @@ async def test_codex_async_stream_uses_text_deltas_when_completed_output_is_none
     call_kwargs = mock_real_client.responses.create.call_args.kwargs
     assert call_kwargs["stream"] is True
     mock_real_client.responses.stream.assert_not_called()
+
+
+def test_codex_reasoning_only_snapshot_keeps_completed_tool_call():
+    client = MagicMock()
+    tool_call = SimpleNamespace(
+        type="function_call", name="search", call_id="call_1", arguments='{"query":"notes"}'
+    )
+    snapshot = SimpleNamespace(
+        output=[{"type": "reasoning"}],
+        usage=SimpleNamespace(input_tokens=11, output_tokens=7, total_tokens=18),
+    )
+    client.responses.create.return_value = _MockResponsesEventStream(
+        [
+            SimpleNamespace(type="response.output_item.done", item=tool_call),
+            SimpleNamespace(type="response.completed", response=snapshot),
+        ]
+    )
+    adapter = CodexCompletionsAdapter(lambda: client, "test-model")
+
+    response = adapter.create(
+        messages=[{"role": "user", "content": "find notes"}],
+        tools=[{"type": "function", "function": {"name": "search"}}],
+    )
+
+    choice = response.choices[0]
+    assert choice.finish_reason == "tool_calls"
+    (call,) = choice.message.tool_calls
+    assert (call.id, call.function.name, call.function.arguments) == (
+        "call_1",
+        "search",
+        '{"query":"notes"}',
+    )
+    assert response.usage.total_tokens == 18
 
 
 @patch("openviking.models.vlm.backends.codex_auth.has_codex_auth_available", return_value=True)
