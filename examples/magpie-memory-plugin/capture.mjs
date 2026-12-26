@@ -1,7 +1,7 @@
 import { access, chmod, mkdir, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { connectionScope, dataDirectory, flowConfig } from "./scope.mjs";
-import { describeConversation, hasNativeContext } from "./conversation.mjs";
+import { describeConversation, hasNativeContext, recallQuery } from "./conversation.mjs";
 import { captureMessages } from "./capture-messages.mjs";
 import { legacyHashes } from "./decode.mjs";
 import { recallDigest } from "./recall-ledger.mjs";
@@ -68,7 +68,7 @@ export async function prepareCapture(body, ctx, cfg, conversation, first) {
 export function flowPayload(body, ctx, cfg, conversation) {
   const scope = ctx.session?.trim() ? connectionScope(cfg, ctx)
     : recallDigest(`${connectionScope(cfg, ctx)}:${conversation.anchors[conversation.users[0]]}`);
-  return { scope, cwd: ctx.cwd || null, query: ctx.query || "", anchor: conversation.anchors[conversation.latest],
+  return { scope, cwd: ctx.cwd || null, query: recallQuery(conversation, ctx.protocol, ctx.query), anchor: conversation.anchors[conversation.latest],
     body, protocol: ctx.protocol, legacyPath: join(dataDirectory(cfg), "capture", "state", `${scope}.json`) };
 }
 
