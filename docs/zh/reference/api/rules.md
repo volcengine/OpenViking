@@ -97,7 +97,7 @@ curl -X POST http://localhost:1933/api/v1/compile \
 }
 ```
 
-**返回字段说明**：初始返回后台任务记录（`task_id`、`task_type`、`status`、`resource_id`、`stage`）。完成后的 `task.result` 包含 `rules_root`、`source_uris`、`plan_reason`、`batch_count`、`operations[]`、`written_uris[]` 与 `write_result`。常见错误：`400 INVALID_ARGUMENT`（缺少输入、超长文本、未知字段、多模态媒体来源）；后台失败记录在 `task.error`，错误码为 `RULE_COMPILE_FAILED`。
+**返回字段说明**：初始返回后台任务记录（`task_id`、`task_type`、`status`、`resource_id`、`stage`）。完成后的 `task.result` 包含 `rules_root`、`source_uris`、`plan_reason`、`batch_count`、`operations[]`、`written_uris[]`、`write_result` 与 `corrections`。Rule 只接受与输入完全一致的引文。`corrections` 记录每次编译器调用（`model_calls`；`attempts[]` 含 `batch`、`attempt`、`mode`、`seconds`、`response_chars`、`problems[]`（含 `index`/`rule`/`kind`），未返回答案的调用还含 `error_type`）以及每次应用的引文纠正（`corrected_quotes[]` 含 `batch`、`attempt`、`index`、`rule`、`field`、`original`、`used`）。`mode` 为 `full` 表示请求完整计划，为 `quotes` 表示仅请求纠正引文。编译失败时，`task.result` 也包含 `corrections`。常见错误：`400 INVALID_ARGUMENT`（缺少输入、超长文本、未知字段、多模态媒体来源）；后台失败记录在 `task.error`，错误码为 `RULE_COMPILE_FAILED`。
 **SDK**：Python `client.rule_compile(instruction=..., options={"sources": ...})` · TypeScript 暂不支持 · Go 暂不支持
 
 ### 检索适用规则
