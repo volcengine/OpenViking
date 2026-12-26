@@ -492,6 +492,7 @@ type AddMessageOptions struct {
 	TurnID           string
 	MessageKind      string
 	SourceMessageIDs []string
+	Interrupted      *bool
 	Telemetry        any
 	Extra            map[string]any
 }
@@ -506,6 +507,7 @@ type Message struct {
 	TurnID           string           `json:"turn_id,omitempty"`
 	MessageKind      string           `json:"message_kind,omitempty"`
 	SourceMessageIDs []string         `json:"source_message_ids,omitempty"`
+	Interrupted      *bool            `json:"interrupted,omitempty"`
 	Telemetry        any              `json:"telemetry,omitempty"`
 }
 

@@ -819,6 +819,67 @@ func TestAddResourcePreservesRemoteSourcesAndOptions(t *testing.T) {
 	}
 }
 
+func TestAddMessagePreservesInterruptedOption(t *testing.T) {
+	var bodies []map[string]any
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+" "+r.URL.Path != "POST /api/v1/sessions/session-1/messages" {
+			t.Fatalf("request = %s %s", r.Method, r.URL)
+		}
+		bodies = append(bodies, readJSONBody(t, r))
+		writeOK(t, w, map[string]any{})
+	}))
+	defer closeServer()
+
+	ctx := context.Background()
+	content := "partial reply"
+	for _, interrupted := range []*bool{nil, Bool(true), Bool(false)} {
+		opts := AddMessageOptions{Content: String(content), Interrupted: interrupted}
+		if _, err := client.AddMessage(ctx, "session-1", "assistant", opts); err != nil {
+			t.Fatal(err)
+		}
+		body := bodies[len(bodies)-1]
+		if body["role"] != "assistant" || body["content"] != content {
+			t.Fatalf("body = %#v", body)
+		}
+		if interrupted == nil {
+			requireBodyKeysAbsent(t, body, "interrupted")
+			continue
+		}
+		if body["interrupted"] != *interrupted {
+			t.Fatalf("interrupted = %#v, want %t", body["interrupted"], *interrupted)
+		}
+	}
+}
+
+func TestBatchAddMessagesPreservesInterruptedOption(t *testing.T) {
+	var body map[string]any
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+" "+r.URL.Path != "POST /api/v1/sessions/session-1/messages/batch" {
+			t.Fatalf("request = %s %s", r.Method, r.URL)
+		}
+		body = readJSONBody(t, r)
+		writeOK(t, w, map[string]any{})
+	}))
+	defer closeServer()
+
+	messages := []Message{
+		{Role: "assistant", Content: String("partial"), Interrupted: Bool(true)},
+		{Role: "assistant", Content: String("complete"), Interrupted: Bool(false)},
+		{Role: "assistant", Content: String("legacy")},
+	}
+	if _, err := client.BatchAddMessages(context.Background(), "session-1", messages, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{
+		map[string]any{"role": "assistant", "content": "partial", "interrupted": true},
+		map[string]any{"role": "assistant", "content": "complete", "interrupted": false},
+		map[string]any{"role": "assistant", "content": "legacy"},
+	}
+	if !reflect.DeepEqual(body["messages"], want) {
+		t.Fatalf("messages = %#v, want %#v", body["messages"], want)
+	}
+}
+
 func TestSessionAutoCommitPolicyCanBeDisabled(t *testing.T) {
 	var body map[string]any
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
