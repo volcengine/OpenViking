@@ -534,6 +534,12 @@ pub(super) async fn dispatch(
             let client = ctx.get_client();
             commands::snapshot::dispatch(&client, cmd, ctx.output_format, ctx.compact).await
         }
+        Commands::View { action } => {
+            let mut ctx = ctx;
+            ctx.config.view = None;
+            let client = ctx.get_client();
+            commands::view::dispatch(&client, action, ctx.output_format, ctx.compact).await
+        }
         Commands::Status { verbose } => {
             let client = ctx.get_client();
             commands::system::diagnostic_status(

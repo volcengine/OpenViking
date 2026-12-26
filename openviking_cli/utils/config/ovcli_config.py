@@ -36,6 +36,7 @@ class OVCLIConfig(BaseModel):
     root_api_key: Optional[str] = None
     account: Optional[str] = None
     user: Optional[str] = None
+    view: Optional[str] = None
     actor_peer_id: Optional[str] = None
     agent_id: Optional[str] = None
     timeout: float = 60.0

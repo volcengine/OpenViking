@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import file_size_from_metadata
-from openviking.core.retrieval_targets import default_target_directories
+from openviking.core.retrieval_targets import ReaderDirectories, default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
@@ -23,6 +23,7 @@ from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManager
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import parse_duration_ms
+from openviking_cli.exceptions import InternalError
 from openviking_cli.retrieve.types import (
     ContextType,
     MatchedContext,
@@ -99,6 +100,7 @@ class HierarchicalRetriever:
         search_type: SearchType = "semantic",
         has_explicit_target: Optional[bool] = None,
         keywords_args: Optional[Dict[str, Any]] = None,
+        reader_directories: ReaderDirectories | None = None,
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
     ) -> QueryResult:
@@ -172,12 +174,17 @@ class HierarchicalRetriever:
             context_type = ContextType.RESOURCE.value
 
         search_limit = limit * self.RERANK_CANDIDATE_MULTIPLIER if use_rerank else limit
+        accounts = reader_directories.acl_enabled if reader_directories else (ctx.account_id,)
+        merged = len(accounts) > 1
+        if merged:
+            # An address has one record per level. Fetch enough for `limit` different addresses.
+            search_limit *= len(set(level or ContextLevel))
         with telemetry.measure("search.vector_retrieval"):
             if search_type == "keywords":
                 vector_results = await vector_proxy.search_by_keywords_in_tenant(
                     query=query.query,
                     context_type=context_type,
-                    target_directories=target_dirs,
+                    target_directories=reader_directories or target_dirs,
                     extra_filter=scope_dsl,
                     level=level,
                     limit=search_limit,
@@ -188,7 +195,7 @@ class HierarchicalRetriever:
                     query_vector=query_vector,
                     sparse_query_vector=sparse_query_vector,
                     context_type=context_type,
-                    target_directories=target_dirs,
+                    target_directories=reader_directories or target_dirs,
                     extra_filter=scope_dsl,
                     level=level,
                     limit=search_limit,
@@ -197,18 +204,23 @@ class HierarchicalRetriever:
         telemetry.count("vector.searches", 1)
         telemetry.count("vector.scored", len(vector_results))
         telemetry.count("vector.scanned", len(vector_results))
+        if merged and any(row.get("account_id") not in accounts for row in vector_results):
+            # Without its account, a hit could be shown under another account's mount.
+            raise InternalError("The vector store returned a hit of an account not searched")
 
         # Recall scores already include event decay from the vector engine.
-        # Keep the highest-scored hit for each URI before model reranking.
-        collected_by_uri: Dict[str, Dict[str, Any]] = {}
+        # Keep the highest-scored hit for each URI before model reranking. Rows name their
+        # account only when several share the query, since accounts can use equal URIs.
+        collected_by_uri: Dict[tuple[Optional[str], str], Dict[str, Any]] = {}
         for result in vector_results:
             uri = result.get("uri", "")
             if not uri:
                 continue
             score = self._finite_score(result.get("_score", 0.0))
-            previous = collected_by_uri.get(uri)
+            key = result.get("account_id"), uri
+            previous = collected_by_uri.get(key)
             if previous is None or score > previous["_score"]:
-                collected_by_uri[uri] = {**result, "_score": score}
+                collected_by_uri[key] = {**result, "_score": score}
 
         candidates = sorted(
             collected_by_uri.values(), key=lambda candidate: candidate["_score"], reverse=True
@@ -237,14 +249,17 @@ class HierarchicalRetriever:
         final = matched[:limit]
 
         elapsed_ms = (time.monotonic() - t0) * 1000
-        get_stats_collector().record_query(
-            account_id=ctx.account_id,
-            context_type=context_type or "unknown",
-            result_count=len(final),
-            scores=[m.score for m in final],
-            latency_ms=elapsed_ms,
-            rerank_used=rerank_used,
-        )
+        # Each account's statistics count one query and only its own hits.
+        for account_id in accounts:
+            scores = [m.score for m in final if not merged or m.account_id == account_id]
+            get_stats_collector().record_query(
+                account_id=account_id,
+                context_type=context_type or "unknown",
+                result_count=len(scores),
+                scores=scores,
+                latency_ms=elapsed_ms,
+                rerank_used=rerank_used,
+            )
 
         return QueryResult(
             query=query,
@@ -327,6 +342,7 @@ class HierarchicalRetriever:
                     origin_score=c.get("_origin_score"),
                     time_score=c.get("_time_score"),
                     size=file_size_from_metadata(c.get("description")),
+                    account_id=c.get("account_id"),
                 )
             )
 

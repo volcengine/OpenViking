@@ -16,6 +16,7 @@ from openviking.service.task.handlers.directory_expire.targets import (
     DirectoryTaskScope,
     DirectoryTaskTarget,
     compute_cutoff_ms,
+    directory_task_roots,
     normalize_scope,
     normalize_target,
     parse_older_than_days,
@@ -60,6 +61,9 @@ class TaskEmitter:
 
         selected_target = normalize_target(target)
         days = parse_older_than_days(older_than)
+        # Workers run without the request view. Check their scan roots before enqueueing.
+        if ctx.view is not None:
+            ctx.native_for(*directory_task_roots(ctx, selected_target, selected_scope))
         cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
         tracker = get_task_tracker()
         resource_id = (

@@ -36,6 +36,7 @@ from openviking.core.namespace import (
     uri_parts,
     visible_roots,
 )
+from openviking.core.retrieval_targets import ReaderDirectories
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log, short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
@@ -1530,6 +1531,13 @@ class VikingVectorIndexBackend:
         """根据上下文获取 backend"""
         return await self.get_account_backend(ctx.account_id)
 
+    async def shared_query_key(self, account_id: str) -> Optional[str]:
+        """Accounts with equal keys can share one vector query. None means a query of its own."""
+        adapter = (await self.get_account_backend(account_id))._adapter
+        if adapter is not self._shared_adapter or not adapter.supports_cross_account_query:
+            return None
+        return await self._vector_config_resolver.embedding_profile(account_id)
+
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
@@ -2412,7 +2420,7 @@ class VikingVectorIndexBackend:
         query_vector: Optional[List[float]],
         sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -2453,7 +2461,7 @@ class VikingVectorIndexBackend:
         query_vector: Optional[List[float]],
         sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -2461,7 +2469,9 @@ class VikingVectorIndexBackend:
         events_time_decay_protection: Optional[str] = None,
         request_now: Optional[datetime] = None,
     ) -> List[Dict[str, Any]]:
-        acl_enabled = await self._acl_enabled(ctx)
+        readers = isinstance(target_directories, ReaderDirectories)
+        merged = readers and len(target_directories.acl_enabled) > 1
+        acl_enabled = not readers and await self._acl_enabled(ctx)
         scope_filter = self._build_scope_filter(
             ctx=ctx,
             context_type=context_type,
@@ -2469,12 +2479,14 @@ class VikingVectorIndexBackend:
             extra_filter=extra_filter,
             level=level,
             acl_enabled=acl_enabled,
+            merged=merged,
         )
         if events_time_decay_protection is not None:
             parse_duration_ms(
                 events_time_decay_protection, parameter_name="events_time_decay_protection"
             )
-        backend = await self._get_backend_for_context(ctx)
+        # The root backend adds no account of its own: every branch of a merged query names one.
+        backend = self._get_root_backend() if merged else await self._get_backend_for_context(ctx)
         if events_time_decay_protection is None or not backend._adapter.supports_event_time_decay:
             return await backend.query(
                 query_vector=query_vector,
@@ -2482,7 +2494,7 @@ class VikingVectorIndexBackend:
                 filter=scope_filter,
                 limit=limit,
                 offset=offset,
-                output_fields=RETRIEVAL_OUTPUT_FIELDS,
+                output_fields=RETRIEVAL_OUTPUT_FIELDS + ["account_id"] * merged,
             )
 
         return await self._search_with_event_time_decay(
@@ -2501,7 +2513,7 @@ class VikingVectorIndexBackend:
         ctx: RequestContext,
         query: str,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -4161,12 +4173,47 @@ class VikingVectorIndexBackend:
         self,
         ctx: RequestContext,
         context_type: Optional[str],
-        target_directories: Optional[List[str]],
+        target_directories: Optional[List[str] | ReaderDirectories],
         extra_filter: Optional[FilterExpr | Dict[str, Any]],
         level: Optional[List[int]] = None,
         *,
         acl_enabled: bool,
+        merged: bool = False,
     ) -> Optional[FilterExpr]:
+        if isinstance(target_directories, ReaderDirectories):
+            branches = []
+            for source_ctx, paths, hidden in target_directories.branches:
+                account_id = source_ctx.account_id
+                if not (merged or account_id == ctx.account_id) or not paths or not all(paths):
+                    raise InvalidArgumentError("Invalid retrieval scope")
+                branch = self._build_scope_filter(
+                    source_ctx,
+                    None,
+                    paths,
+                    None,
+                    acl_enabled=target_directories.acl_enabled[account_id],
+                )
+                # Exclude here, not after ranking, so hidden paths take no result slots.
+                # SQL backends match a subtree only when a condition has a single path.
+                outside = [
+                    RawDSL({"op": "must_not", "field": "uri", "conds": [path], "para": "-d=-1"})
+                    for path in hidden
+                ]
+                if outside:
+                    branch = And([branch, *outside])
+                if merged:
+                    branch = And([Eq("account_id", account_id), branch])
+                branches.append(branch)
+            scope = Or(branches)
+            if not merged:
+                # A partitioned store reads the account only outside the OR.
+                scope = And([Eq("account_id", ctx.account_id), scope])
+            return build_scope_filter(
+                context_type=context_type,
+                base_filter=scope,
+                extra_filter=extra_filter,
+                level=level,
+            )
         targets = [target_dir for target_dir in target_directories or [] if target_dir]
         tenant_filter = self._tenant_filter(ctx, acl_enabled=acl_enabled)
         if (

@@ -16,6 +16,7 @@ from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, Process
 from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import require_remote_resource_source
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking.service.view.operations import check_ingest
 from openviking.storage.acl import AclSpec
 from openviking.telemetry import TelemetryRequest
 from openviking_cli.exceptions import InvalidArgumentError
@@ -135,6 +136,7 @@ async def ingest_resource_request(
             kind="resource",
             field_name="parent",
         )
+    await check_ingest(ctx, to=to_uri, parent=parent_uri)
 
     path = request.path
     allow_local_path_resolution = False

@@ -184,7 +184,7 @@ async def export_ovpack(
         await service.pack.export_ovpack(
             uri,
             temp_file,
-            ctx=ctx,
+            ctx=ctx.native_for(uri, write=False),
             include_vectors=body.include_vectors,
         )
 
@@ -287,6 +287,7 @@ async def import_ovpack(
     parent = validate_request_viking_uri(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
+    ctx = ctx.native_for(parent)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent

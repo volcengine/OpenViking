@@ -275,7 +275,7 @@ pub(crate) async fn run() {
     } else {
         Config::load_default()
     };
-    let config = match config_result {
+    let mut config = match config_result {
         Ok(config) => config,
         Err(e) => {
             error_ui::print_runtime_error(
@@ -295,6 +295,12 @@ pub(crate) async fn run() {
         error_ui::print_runtime_error(&command_display, &e, output_format, compact, cli.verbose);
         std::process::exit(2);
     }
+    let view = cli.view.as_deref();
+    if let Some(Err(e)) = view.map(crate::commands::view::validate_name) {
+        error_ui::print_runtime_error(&command_display, &e, output_format, compact, cli.verbose);
+        std::process::exit(2);
+    }
+    config.view = cli.view.clone().or(config.view);
     let ctx = CliContext::from_config(
         config,
         output_format,

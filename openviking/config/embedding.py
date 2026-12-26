@@ -252,6 +252,15 @@ class AccountEmbeddingProvider:
             raise ValueError("account_id is required")
         return AccountBoundEmbedder(self, account_id)
 
+    async def query_key(self, account_id: str, content) -> tuple[str, str, str]:
+        """Name the vector of a query: accounts with one embedding profile share it.
+
+        A text model drops images while preparing, so the raw content is part of the name.
+        """
+        resource = await self._resource_for(account_id)
+        prepared = resource.embedder.prepare_embedding_input(content)
+        return resource.settings.embedding_profile, repr(content), repr(prepared)
+
     async def supports_multimodal(self, account_id: str) -> bool:
         """Report the current resource's multimodal capability without borrowing it."""
         resource = await self._resource_for(account_id)

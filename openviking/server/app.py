@@ -61,6 +61,7 @@ from openviking.server.routers import (
     watches_router,
     webdav_router,
 )
+from openviking.server.routers.views import router as views_router
 from openviking.server.runtime import ServerRuntime
 from openviking.server.timing_middleware import RequestTimingMiddleware
 from openviking.service.core import OpenVikingService
@@ -254,6 +255,8 @@ def create_app(
             with startup_gc_freeze(config.gc_freeze_on_startup):
                 yield
         finally:
+            if hasattr(app.state, "view_store"):
+                await asyncio.to_thread(app.state.view_store.close)
             await runtime.close()
 
     app = FastAPI(
@@ -294,7 +297,7 @@ def create_app(
 
         @app.middleware("http")
         async def dump_http_body(request: Request, call_next: Callable):
-            if request.url.path.startswith(_gateway_mount_prefixes):
+            if request.url.path.startswith((*_gateway_mount_prefixes, "/api/v1/views")):
                 return await call_next(request)
             return await _dump_body_fn(request, call_next)
 
@@ -443,6 +446,7 @@ def create_app(
         logger.info("Bot API proxy disabled (use --with-bot to enable)")
 
     # Register routers
+    app.include_router(views_router)
     app.include_router(acl_router)
     app.include_router(admin_router)
     app.include_router(agent_evolution_router)

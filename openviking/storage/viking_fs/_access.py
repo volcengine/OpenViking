@@ -197,6 +197,8 @@ class _AccessMixin:
         self, ctx: RequestContext, targets: Sequence[str], *, recursive: bool = True
     ) -> RequestContext:
         """Derive one owner scope, preserving actor identity and public ACLs."""
+        if ctx.view:
+            ctx.view.require(*targets, write=True)
         if ctx.role != Role.GLOBAL:
             return ctx
         canonical = tuple(
@@ -447,6 +449,8 @@ class _AccessMixin:
         action: AclAction,
     ) -> None:
         real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.view:
+            real_ctx.view.require(*uris, write=True)
         if real_ctx.data_access is not None and action is not AclAction.READ:
             raise PermissionDeniedError("Delegated GLOBAL access is read-only")
         access = await self._can_access_many(uris, real_ctx, action=action)
@@ -524,15 +528,25 @@ class _AccessMixin:
                 )
 
     async def _ensure_retrieval_scope(
-        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+        self,
+        target: str | Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        acl_enabled: Optional[bool] = None,
     ) -> None:
+        """Require READ on every target.
+
+        A view checks many readers of one account. It passes the switch that it read for that
+        account in the same request, which only saves the lookup below. Access is still checked.
+        """
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
         if not uris:
             return
         for uri in uris:
             self._safe_uri_parts(uri)
         real_ctx = self._ctx_or_default(ctx)
-        acl_enabled = await self._acl_enabled(real_ctx)
+        if acl_enabled is None:
+            acl_enabled = await self._acl_enabled(real_ctx)
         checked = [uri for uri in uris if not (acl_enabled and is_acl_uri(uri))]
         if not checked:
             return
@@ -969,6 +983,8 @@ class _AccessMixin:
         No implicit space injection — URIs must include space segments explicitly.
         """
         real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.view:
+            real_ctx.view.require(uri, write=True)
         account_id = real_ctx.account_id
         parts = self._safe_uri_parts(uri)
         if parts[:1] == ["session"]:

@@ -60,6 +60,7 @@ from openviking.core.uri_validation import (
     validate_request_viking_uri,
 )
 from openviking.parse.mode import ParseMode, normalize_parse_mode
+from openviking.parse.parsers.media.utils import get_media_base_uri, get_media_type
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
 from openviking.resource.watch_storage import is_watch_task_control_uri
@@ -78,12 +79,13 @@ from openviking.server.auth import (
 )
 from openviking.server.dependencies import get_server_config, get_service
 from openviking.server.error_mapping import map_exception
-from openviking.server.identity import AuthMode, RequestContext, Role
+from openviking.server.identity import AuthMode, RequestContext, Role, without_view
 from openviking.server.local_input_guard import (
     TEMP_FILE_ID_RE,
     is_remote_resource_source,
     looks_like_local_path,
 )
+from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS
 from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.routers.search import context_only_fields_error, resolve_search_filter
 from openviking.server.skill_ingest import install_skills
@@ -91,6 +93,8 @@ from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
 from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
 from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
+from openviking.service.view.interfaces import check_interface
+from openviking.service.view.operations import check_ingest, check_options
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclSpec
@@ -220,12 +224,13 @@ class _IdentityASGIMiddleware:
                 actor_peer_id=actor_peer_id,
                 api_key=_extract_api_key(x_api_key, authorization),
             )
-        except (UnauthenticatedError, PermissionDeniedError, InvalidArgumentError) as exc:
-            status = (
-                401
-                if isinstance(exc, UnauthenticatedError)
-                else (403 if isinstance(exc, PermissionDeniedError) else 400)
-            )
+        except (
+            UnauthenticatedError,
+            PermissionDeniedError,
+            NotFoundError,
+            InvalidArgumentError,
+        ) as exc:
+            status = ERROR_CODE_TO_HTTP_STATUS.get(exc.code, 400)
             headers: dict[str, str] = {}
             # When OAuth is enabled and the request is unauthenticated, advertise
             # the OAuth 2.0 protected resource metadata so MCP clients (Claude.ai,
@@ -262,7 +267,27 @@ class _IdentityASGIMiddleware:
 # MCP server tools (aligned with vikingbot/agent/tools/ov_file.py)
 # ---------------------------------------------------------------------------
 
-mcp = MCPServer("openviking")
+
+class _Server(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        """Check the selected view before any tool runs, including one registered later."""
+        ctx = _mcp_ctx.get()
+        if ctx is None or ctx.view is None:
+            return await super().call_tool(name, arguments, context)
+        # The check can drop the view. Calls can share a request context, so copy it for this one.
+        ctx = dataclasses.replace(ctx)
+        try:
+            check_interface(ctx, f"mcp.{name}")
+        except OpenVikingError as exc:
+            return _failure_result(_mcp_failure(exc))
+        token = _mcp_ctx.set(ctx)
+        try:
+            return await super().call_tool(name, arguments, context)
+        finally:
+            _mcp_ctx.reset(token)
+
+
+mcp = _Server("openviking")
 
 # Each static profile describes the tool's most consequential supported mode.
 _READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(
@@ -311,6 +336,22 @@ def _mcp_failure(message: str | OpenVikingError) -> _MCPToolFailure:
     return _MCPToolFailure(message)
 
 
+def _failure_result(failure: _MCPToolFailure, *, structured_output: bool = True) -> CallToolResult:
+    message = str(failure)
+    structured = {"result": message}
+    if failure.error is not None:
+        structured["error"] = {
+            "code": failure.error.code,
+            "message": failure.error.message,
+            "details": failure.error.details,
+        }
+    return CallToolResult(
+        content=[TextContent(type="text", text=message)],
+        structured_content=structured if structured_output else None,
+        is_error=True,
+    )
+
+
 def _mcp_error_results(*, structured_output: bool = True):
     """Adapt an already registered tool to return explicit MCP errors.
 
@@ -336,19 +377,7 @@ def _mcp_error_results(*, structured_output: bool = True):
             if not isinstance(result, _MCPToolFailure):
                 return result
 
-            message = str(result)
-            structured = {"result": message}
-            if result.error is not None:
-                structured["error"] = {
-                    "code": result.error.code,
-                    "message": result.error.message,
-                    "details": result.error.details,
-                }
-            return CallToolResult(
-                content=[TextContent(type="text", text=message)],
-                structured_content=structured if structured_output else None,
-                is_error=True,
-            )
+            return _failure_result(result, structured_output=structured_output)
 
         # Keep the schema and metadata produced by the literal @mcp.tool
         # registration. Only replace the callable used at the wire boundary.
@@ -579,6 +608,8 @@ async def find(
     ctx = _get_ctx()
     if not search_as_item and min_score is None:
         min_score = 0.35
+    # Package search does not check these again.
+    check_options(ctx, tags=tags, filter=filter)
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -589,13 +620,20 @@ async def find(
         search_as_item=search_as_item,
     )
     skill_only = resolve_context_types(context_type) == [ContextType.SKILL.value]
+    # Named scopes with subscribed or moved directories do not support package retrieval.
+    packages = ctx.view is None or not target_uri
     if target_uri:
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
+        packages = packages or ctx.view.plain(target_uri)
     elif skill_only:
         # The generic default targets stop at the user root and miss viking://agent/skills.
         target_uri = default_target_directories(ctx, context_type=ContextType.SKILL)
+        if ctx.view:
+            target_uri = ctx.view.table.mounted(target_uri)
+            if not target_uri:
+                return "No matching context found."
     # A query-less call is a filter-only listing, which package retrieval does not serve.
-    if skill_only and query.strip() and not search_as_item:
+    if skill_only and packages and query.strip() and not search_as_item:
         # A skill is indexed as a whole package, so an item-level find returns one hit per
         # file. find_skills collapses those to the best hit per package.
         options = {
@@ -756,6 +794,7 @@ async def search(
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
+    check_options(ctx, tags=tags, filter=filter, session_id=session_id if mode == "list" else None)
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -855,7 +894,7 @@ async def search(
     session = None
     # Item mode does not consume session context, even when intent is enabled.
     if not search_as_item and session_id and service.search.is_intent_enabled():
-        session = service.sessions.session(ctx, session_id)
+        session = service.sessions.session(without_view(ctx), session_id)
         await session.load()
     if not search_as_item and min_score is None:
         min_score = 0.35
@@ -1323,6 +1362,7 @@ async def download(uri: str) -> str:
         ctx.user.account_id,
         ctx.user.user_id,
         ttl_seconds=ttl_seconds,
+        view_name=ctx.view.table.name if ctx.view else None,
         role=ctx.role,
         from_oauth=ctx.from_oauth,
         actor_peer_id=ctx.actor_peer_id or "",
@@ -1418,12 +1458,13 @@ async def ls(
     ctx = _get_ctx()
     resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
 
+    mount = ctx.view.table.lookup(resolved_uri) if ctx.view else None
     options: dict[str, Any] = {
         "ctx": ctx,
         "recursive": recursive,
         "output": "original",
         "include_abstract": (
-            namespace_policy_for_uri(resolved_uri).processing_mode
+            namespace_policy_for_uri(mount.source if mount else resolved_uri).processing_mode
             is NamespaceProcessingMode.INDEXED
         ),
         "tags": tags,
@@ -1436,6 +1477,8 @@ async def ls(
     if sort_by is not None:
         options["sort_by"] = sort_by
         options["sort_order"] = sort_order
+    if ctx.view:
+        options["auto_abstract"] = True
     page = await service.fs.ls(resolved_uri, **options)
     entries = page.entries
     if not entries:
@@ -2009,6 +2052,7 @@ async def add_resource(
     if to and parent:
         return _mcp_failure("Error: Cannot specify both 'to' and 'parent' at the same time.")
 
+    resolved = await check_ingest(ctx, to=to, parent=parent)
     # Branch 1: ingest by temp_file_id. Kept for backward compat / REST-style use — the
     # signed upload now auto-ingests server-side, so agents no longer need this second leg.
     if temp_file_id:
@@ -2123,6 +2167,11 @@ async def add_resource(
         return message
 
     # Branch 4: local path — mint token, return upload instruction
+    if ctx.view and not to and not parent:
+        # The upload runs without the view. Fix the directory an import picks now.
+        media = get_media_type(PurePosixPath(path).name, None)
+        parent = resolved or (get_media_base_uri(media) if media else "viking://resources")
+        ctx.native_for(parent)
     if as_item:
         try:
             await service.resources.require_item_support(ctx)
@@ -2289,6 +2338,7 @@ async def add_skill(
     except (InvalidArgumentError, PermissionDeniedError) as exc:
         return _mcp_failure(exc)
 
+    target = await check_ingest(ctx, to=target, skill=True, list_only=list_only) or target
     if data.strip() or is_git:
         try:
             result = await install_skills(
@@ -2414,6 +2464,7 @@ async def grep(
     """
     import asyncio
 
+    check_options(_get_ctx(), tags=tags, include_tags=include_tags)
     tags = _strict_tag_filter(tags)
 
     service = get_service()

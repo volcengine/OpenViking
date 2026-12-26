@@ -10,6 +10,12 @@ from datetime import date
 from enum import Enum
 from typing import Any, AsyncIterator, Callable, Optional
 
+from openviking.core.namespace import (
+    BUCKET_TEMP_ROOT,
+    BUCKET_USER_ROOT,
+    canonical_session_root,
+    canonical_user_root,
+)
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import sanitize_error
@@ -53,12 +59,19 @@ class DirectoryTaskTarget(str, Enum):
     ALL = "all"
 
 
-AVAILABLE_TARGETS: tuple[DirectoryTaskTarget, ...] = (
-    DirectoryTaskTarget.EVENTS,
-    DirectoryTaskTarget.SESSIONS,
-    DirectoryTaskTarget.TEMP,
-    DirectoryTaskTarget.MEMORY_BUCKET,
-)
+# Workers and access checks both read these scan roots. A target missing here is unavailable.
+_SCAN_ROOTS: dict[DirectoryTaskTarget, Callable[[RequestContext], tuple[str, ...]]] = {
+    DirectoryTaskTarget.EVENTS: lambda ctx: (
+        f"{canonical_user_root(ctx)}/memories/events",
+        f"{canonical_user_root(ctx)}/peers",
+    ),
+    DirectoryTaskTarget.SESSIONS: lambda ctx: (canonical_session_root(ctx),),
+    DirectoryTaskTarget.TEMP: lambda ctx: (f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}",),
+    DirectoryTaskTarget.MEMORY_BUCKET: lambda ctx: (
+        f"{BUCKET_USER_ROOT}/{ctx.user.user_id}/memory",
+    ),
+}
+AVAILABLE_TARGETS: tuple[DirectoryTaskTarget, ...] = tuple(_SCAN_ROOTS)
 
 
 @dataclass
@@ -223,6 +236,17 @@ def resolve_targets(target: DirectoryTaskTarget | str) -> tuple[DirectoryTaskTar
             details={"target": normalized.value},
         )
     return (normalized,)
+
+
+def directory_task_roots(
+    ctx: RequestContext,
+    target: DirectoryTaskTarget | str,
+    scope: DirectoryTaskScope | str = DirectoryTaskScope.USER,
+) -> list[str]:
+    """Roots scanned by the worker, both for submission and persisted task access."""
+    if normalize_scope(scope) is DirectoryTaskScope.ACCOUNT:
+        return ["viking://"]
+    return [root for item in resolve_targets(target) for root in _SCAN_ROOTS[item](ctx)]
 
 
 def parse_older_than_days(value: str) -> int:

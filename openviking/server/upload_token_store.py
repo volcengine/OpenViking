@@ -72,6 +72,7 @@ class _TokenInfo:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    view_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ class ConsumedUploadToken:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    view_name: str | None = None
 
 
 class UploadTokenStore:
@@ -128,6 +130,7 @@ class UploadTokenStore:
         uri: str = "",
         as_item: bool = False,
         item_attrs: Optional[dict[str, str]] = None,
+        view_name: str | None = None,
     ) -> Tuple[str, float]:
         """Mint a fresh token bound to the caller identity and ingestion parameters.
 
@@ -160,6 +163,7 @@ class UploadTokenStore:
             uri,
             as_item,
             dict(item_attrs) if item_attrs is not None else None,
+            view_name,
         )
         for _ in range(8):
             token = "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(_TOKEN_LENGTH))
@@ -197,6 +201,7 @@ class UploadTokenStore:
             from_oauth=info.from_oauth,
             uri=info.uri,
             as_item=info.as_item,
+            view_name=info.view_name,
             item_attrs=dict(info.item_attrs) if info.item_attrs is not None else None,
         )
 

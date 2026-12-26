@@ -105,6 +105,8 @@ async def _resolve_task(
     task_id: Optional[str],
     to_uri: Optional[str],
     ctx: RequestContext,
+    *,
+    write: bool = True,
 ) -> WatchTask:
     """Return the task identified by either task_id (path) or to_uri (query).
 
@@ -121,6 +123,7 @@ async def _resolve_task(
         raise InvalidArgumentError("Either {task_id} or ?to_uri= is required")
     if to_uri:
         to_uri = validate_request_viking_uri(to_uri, ctx, field_name="to_uri")
+        ctx.native_for(to_uri, write=write)
 
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
@@ -137,6 +140,7 @@ async def _resolve_task(
     # used elsewhere in OpenViking.
     if task is None:
         raise NotFoundError(task_id or to_uri or "", "watch_task")
+    _check_watch_target(task, ctx, write=write)
     if task_id and to_uri and task.to_uri != to_uri:
         raise InvalidArgumentError(
             f"task_id {task_id} maps to to_uri={task.to_uri!r}, not {to_uri!r}"
@@ -178,10 +182,49 @@ async def list_or_get_watch(
         if limit is not None or cursor is not None:
             raise InvalidArgumentError("Pagination cannot be combined with to_uri lookup")
         to_uri = validate_request_viking_uri(to_uri, _ctx, field_name="to_uri")
+        _ctx.native_for(to_uri, write=False)
         task = await wm.get_task_by_uri(to_uri, account_id, user_id, role)
         if task is None or (active_only and not task.is_active):
             raise NotFoundError(to_uri, "watch_task")
+        _check_watch_target(task, _ctx, write=False)
         return Response(status="ok", result=task.to_dict())
+
+    def visible(task: dict) -> bool:
+        return (
+            (task["account_id"], task["user_id"]) == (account_id, user_id)
+            and bool(task["to_uri"])
+            and _ctx.view.covers(task["to_uri"])
+        )
+
+    if _ctx.view:
+        everything = await wm.get_all_tasks(account_id, user_id, role, active_only=active_only)
+        shown = [task for task in (t.to_dict() for t in everything) if visible(task)]
+        if limit is None and cursor is None:
+            return Response(status="ok", result={"tasks": shown, "total": len(shown)})
+
+        # Fill the page. Return a cursor only when another visible task follows.
+        size, tasks, next_cursor = limit or DEFAULT_WATCH_PAGE_SIZE, [], None
+        while True:
+            page = await wm.get_tasks_page(
+                account_id,
+                user_id,
+                role,
+                active_only=active_only,
+                limit=size - len(tasks) or 100,
+                cursor=cursor,
+            )
+            rows = [task for task in page.tasks if visible(task)]
+            if len(tasks) == size and rows:
+                break
+            tasks += rows
+            cursor = page.next_cursor
+            if cursor is None:
+                next_cursor = None
+                break
+            if len(tasks) == size and next_cursor is None:
+                next_cursor = cursor
+        result = {"tasks": tasks, "total": len(shown), "has_more": next_cursor is not None}
+        return Response(status="ok", result={**result, "next_cursor": next_cursor})
     if limit is not None or cursor is not None:
         page = await wm.get_tasks_page(
             account_id,
@@ -221,8 +264,18 @@ async def get_watch(
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Get a single watch task by ID."""
-    task = await _resolve_task(task_id, to_uri, _ctx)
+    task = await _resolve_task(task_id, to_uri, _ctx, write=False)
     return Response(status="ok", result=task.to_dict())
+
+
+def _check_watch_target(target: WatchTask, ctx: RequestContext, *, write: bool) -> None:
+    if ctx.view:
+        if (target.account_id, target.user_id) != (ctx.account_id, ctx.user.user_id):
+            raise PermissionDeniedError("Watch belongs to a different user than the view owner")
+        # The stored destination, not the optional query cross-check, is authoritative.
+        if not target.to_uri:
+            raise PermissionDeniedError("Watch has no fixed destination")
+        ctx.view.require(target.to_uri, write=write, record=target.task_id)
 
 
 async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestContext):

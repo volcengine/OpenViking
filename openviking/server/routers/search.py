@@ -24,9 +24,10 @@ from openviking.retrieve.context_assembler import (
 )
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.models import Response
 from openviking.server.telemetry import run_operation
+from openviking.service.view.operations import check_options
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.image_search import is_viking_uri
 from openviking.utils.search_filters import (
@@ -467,6 +468,9 @@ async def search(
     """Semantic search with optional session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
+    # Recall only uses a session it can read, so its session_id adds no requirement.
+    session_id = request.session_id if request.mode == "list" else None
+    check_options(_ctx, tags=request.tags, filter=request.filter, session_id=session_id)
     effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
@@ -491,7 +495,7 @@ async def search(
     async def _search():
         session = None
         if not request.search_as_item and request.session_id and service.search.is_intent_enabled():
-            session = service.sessions.session(_ctx, request.session_id)
+            session = service.sessions.session(without_view(_ctx), request.session_id)
             await session.load()
         return await service.search.search(
             query=request.query,

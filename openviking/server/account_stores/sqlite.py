@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,19 +27,48 @@ from openviking.server.account_stores.credential_codec import (
 from openviking.server.account_stores.sql import _DEFAULT_ACCOUNT_ID, SQLAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
 from openviking.server.api_keys.key_mgr import parse_api_key
-from openviking.storage.sql_runtime import wait_sql_cleanup
+from openviking.storage.sql_runtime import sql_runtime_store, wait_sql_cleanup
 from openviking_cli.exceptions import InvalidArgumentError
 
 # At most two 64-MiB legacy verifications across stores, including cancelled calls.
 _LEGACY_ARGON2_SLOTS = AsyncSemaphore(2)
 
 
+@sql_runtime_store
 class SQLiteAccountStore(SQLAccountStore):
     """Durable account storage for processes sharing a local database."""
 
     provider_name = "SQLite"
     dependency_extra = "sqlite"
     SCHEMA_VERSION = 1
+
+    async def view_sources(self, source_users):
+        """Read each source user's live role, groups and lasting identity. Missing ones map to None."""
+        sources = list(dict.fromkeys(source_users))
+        statement = text(
+            """
+            SELECT a.account_id, u.user_id, u.role, json_group_array(g.group_id), u.user_pk
+            FROM json_each(:sources) source
+            JOIN ov_accounts a ON a.service_name=:service AND a.deletion_task_id IS NULL
+              AND a.account_id=json_extract(source.value, '$[0]')
+            JOIN ov_accounts_users u ON u.service_name=a.service_name
+              AND u.account_pk=a.account_pk AND u.user_id=json_extract(source.value, '$[1]')
+              AND u.deletion_task_id IS NULL
+            LEFT JOIN ov_accounts_group_members m ON m.service_name=u.service_name
+              AND m.account_pk=u.account_pk AND m.user_pk=u.user_pk
+            LEFT JOIN ov_accounts_groups g ON g.service_name=m.service_name
+              AND g.account_pk=m.account_pk AND g.group_pk=m.group_pk
+            GROUP BY u.user_pk
+            """
+        )
+        params = {"service": self._service_name, "sources": json.dumps(sources)}
+        async with self._session_factory() as session:
+            rows = (await session.execute(statement, params)).all()
+        found = {
+            (account, user): (role, tuple(sorted(filter(None, json.loads(groups)))), user_pk)
+            for account, user, role, groups, user_pk in rows
+        }
+        return {source: found.get(source) for source in sources}
 
     def _credential_lookup_candidates(
         self, api_key: str, account_id_hint: str | None, user_id_hint: str | None

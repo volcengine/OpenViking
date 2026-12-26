@@ -160,6 +160,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
             User.user_id,
             User.role,
             Group.group_id,
+            User.user_pk,
         )
         .select_from(Credential)
         .join(
@@ -1715,6 +1716,7 @@ class SQLAccountStore(AccountStore):
             if record is not None:
                 user = UserSummary(user_id=record.user_id, role=record.role)
         return TrustedAuthSnapshot(
+            user_pk=record.user_pk if rows and record else None,
             account_id=account_id,
             user_id=user_id,
             user=user,
@@ -1746,7 +1748,7 @@ class SQLAccountStore(AccountStore):
         verified: dict[str, bool] = {}
         snapshot: AuthSnapshot | None = None
         groups: set[str] = set()
-        for credential_id, material, account_id, user_id, role, group_id in candidates:
+        for credential_id, material, account_id, user_id, role, group_id, user_pk in candidates:
             if credential_id not in verified:
                 verified[credential_id] = await self._matches_credential(
                     account_id, user_id, material, api_key
@@ -1755,7 +1757,7 @@ class SQLAccountStore(AccountStore):
                 continue
             if snapshot is None:
                 snapshot = AuthSnapshot(
-                    account_id=account_id, user_id=user_id, role=role, group_ids=()
+                    account_id=account_id, user_id=user_id, role=role, group_ids=(), user_pk=user_pk
                 )
             if (account_id, user_id) != (snapshot["account_id"], snapshot["user_id"]):
                 continue

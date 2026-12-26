@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar, List, Optional
 
 if TYPE_CHECKING:
+    from openviking.service.view.model import RequestView
     from openviking.storage.acl import AclAction
     from openviking.storage.expr import FilterExpr
     from openviking.storage.viking_fs import VikingFS
@@ -20,6 +21,7 @@ from openviking.core.global_policy import (
     PolicyPathScope,
     PolicyScopePlan,
 )
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -154,6 +156,7 @@ class ResolvedIdentity:
     # rules that target raw API-key auth, since OAuth claims already pin
     # account/user.
     from_oauth: bool = False
+    view_owner: int | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
@@ -315,6 +318,8 @@ class RequestContext:
     # the triggering user's resource ACL. Tenant and namespace checks still apply.
     bypass_acl: bool = False
     data_access: DataAccessScope | None = field(default=None, repr=False)
+    view_owner: int | None = field(default=None, repr=False, compare=False)
+    view: RequestView | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
@@ -328,9 +333,38 @@ class RequestContext:
             ):
                 raise ValueError("Delegated data access requires GLOBAL READ without ACL bypass")
 
+    def require_no_view(self) -> None:
+        if self.view is not None:
+            raise PermissionDeniedError(
+                "This operation covers the whole account or server. "
+                "Use a client without a selected view"
+            )
+
+    def native_for(self, *uris: str, write: bool = True, record: str = "") -> RequestContext:
+        """Delegate a validated operation, including its derived storage and index work.
+
+        It runs on the owner's own files. Subscriptions inside a directory are not included.
+        """
+        if self.view is None:
+            return self
+        self.view.require(*uris, write=write, record=record)
+        return replace(self, view=None)
+
+    def visible_entries(self, uri: str) -> list[str]:
+        """The owner's directory, or the whole skills or tools in it that the view includes."""
+        if self.view is None or self.view.covers(uri):
+            return [uri]
+        children = self.view.table.children.get(uri, ())
+        return [child for child in children if self.view.covers(child)]
+
     @property
     def account_id(self) -> str:
         return self.user.account_id
+
+
+def without_view(ctx: RequestContext) -> RequestContext:
+    """Continue on the owner's own files after the view was checked."""
+    return replace(ctx, view=None) if getattr(ctx, "view", None) is not None else ctx
 
 
 @dataclass

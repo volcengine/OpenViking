@@ -19,6 +19,7 @@ from openviking.server.upload_token_store import (
     download_token_store,
     upload_token_store,
 )
+from openviking.service.view.management import capture_owner, select_view
 from openviking.telemetry.span_models import update_root_span_identity
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -116,6 +117,7 @@ async def _build_request_context(
     *,
     actor_peer_id: Optional[str] = None,
     api_key: Optional[str] = None,
+    bound_view: str | None = None,
 ) -> RequestContext:
     plugin = _get_plugin(request)
     plugin.get_request_context_checks(request.url.path, identity)
@@ -151,6 +153,7 @@ async def _build_request_context(
         group_ids=group_ids,
         actor_peer_id=actor_peer_id,
         from_oauth=identity.from_oauth,
+        view_owner=identity.view_owner,
         api_key=api_key,
     )
     manager = getattr(request.app.state, "api_key_manager", None)
@@ -174,7 +177,7 @@ async def _build_request_context(
         account_id=identity.account_id,
         user_id=identity.user_id,
     )
-    return ctx
+    return await select_view(request, ctx, bound_view)
 
 
 async def resolve_identity(
@@ -194,12 +197,14 @@ async def resolve_identity(
     api_key = _extract_api_key(x_api_key, authorization)
 
     plugin = _get_plugin(request)
-    return await plugin.resolve_identity(
+    identity = await plugin.resolve_identity(
         request,
         api_key=api_key,
         x_openviking_account=x_openviking_account,
         x_openviking_user=x_openviking_user,
     )
+    await capture_owner(request, identity)
+    return identity
 
 
 async def get_request_context(
@@ -264,6 +269,7 @@ async def _context_from_signed_token(
                 from_oauth=consumed.from_oauth,
             ),
             actor_peer_id=consumed.actor_peer_id or None,
+            bound_view=consumed.view_name,
         )
     try:
         ctx = RequestContext(
@@ -282,7 +288,7 @@ async def _context_from_signed_token(
         account_id=consumed.account_id,
         user_id=consumed.user_id,
     )
-    return ctx
+    return await select_view(request, ctx, consumed.view_name)
 
 
 async def get_upload_request_context(

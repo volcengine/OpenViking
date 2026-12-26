@@ -132,6 +132,10 @@ class PackTasks(DequeueHandlerBase):
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
+        # Export only reads. Its archive is kept outside the exported directory.
+        ctx = ctx.native_for(
+            args.get("uri") or args.get("parent") or "viking://", write=operation != "export"
+        )
         transfer = None
         if operation in _FULL_OPERATIONS:
             transfer = self._full_transfer(operation, ctx)
@@ -165,6 +169,7 @@ class PackTasks(DequeueHandlerBase):
             task = await tracker.create(
                 f"pack_{operation}",
                 resource_id=resource_id,
+                meta={"parent": args["parent"]} if operation == "import" else None,
                 **owner,
             )
             payload = {
@@ -217,6 +222,7 @@ class PackTasks(DequeueHandlerBase):
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, Any]:
         """Run an archive job synchronously while storing downloadable artifacts under a durable task."""
+        ctx = ctx.native_for(args.get("uri") or "viking://", write=False)
         if operation == "export":
             validate_export_source_uri(args["uri"])
             await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx)
@@ -539,15 +545,19 @@ class PackTasks(DequeueHandlerBase):
                 task = candidate
         if task is None or task.task_type not in {*_ARCHIVE_TASK_TYPES, "pack_backup_full"}:
             raise NotFoundError(task_id, "OVPack task")
+        if task.task_type in {"pack_backup", "pack_backup_full"}:
+            ctx.require_no_view()
         if task.task_type == "pack_backup_full" and ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
         if task.task_type == "pack_backup" and ctx.role not in {Role.ROOT, Role.ADMIN}:
             raise PermissionDeniedError("OVPack backups require ROOT or ADMIN role")
+        # Check the original target at download time, then read the private artifact.
+        ctx = ctx.native_for(task.resource_id or "viking://", write=False, record=task_id)
         if task.status != TaskStatus.COMPLETED or not task.result:
             raise FailedPreconditionError("OVPack archive is available after the task completes.")
         if time.time() >= task.updated_at + tracker.TTL_COMPLETED:
             raise NotFoundError(task_id, "OVPack archive")
-        return task
+        return task, ctx
 
     async def _stream_vfs_chunks(
         self, prefix: str, size: int, ctx: RequestContext
@@ -600,7 +610,7 @@ class PackTasks(DequeueHandlerBase):
 
     async def download_artifact(self, task_id: str, ctx: RequestContext):
         """Return an index or file stream after loading the authorized task once."""
-        task = await self._load_completed_archive_task(task_id, ctx)
+        task, ctx = await self._load_completed_archive_task(task_id, ctx)
         index = await self._artifact_index(task, ctx)
         if index is not None:
             return index
@@ -609,7 +619,7 @@ class PackTasks(DequeueHandlerBase):
     async def download(
         self, task_id: str, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
-        task = await self._load_completed_archive_task(task_id, ctx)
+        task, ctx = await self._load_completed_archive_task(task_id, ctx)
         return await self._download(task, ctx)
 
     async def _download(self, task, ctx: RequestContext) -> tuple[str, int, AsyncIterator[bytes]]:
@@ -625,7 +635,7 @@ class PackTasks(DequeueHandlerBase):
     async def download_manifest(
         self, task_id: str, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
-        task = await self._load_completed_archive_task(task_id, ctx)
+        task, ctx = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
             index = await self._read_full_index(task)
             size, stream = await self._download_full_file(task, index, 0, ctx)
@@ -644,7 +654,7 @@ class PackTasks(DequeueHandlerBase):
     async def download_part(
         self, task_id: str, part_index: int, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
-        task = await self._load_completed_archive_task(task_id, ctx)
+        task, ctx = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
             index = await self._read_full_index(task)
             if not 1 <= part_index < len(index["files"]):

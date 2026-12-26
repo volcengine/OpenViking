@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, TypedDict
 
+from typing_extensions import NotRequired
+
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
 from openviking.core.identifiers import (
     validate_identifier_length,
@@ -211,6 +213,7 @@ class AuthSnapshot(TypedDict):
     user_id: str
     role: str
     group_ids: tuple[str, ...]
+    user_pk: NotRequired[int]
 
 
 class TrustedAuthSnapshot(TypedDict):
@@ -221,3 +224,4 @@ class TrustedAuthSnapshot(TypedDict):
     user: UserSummary | None
     group_ids: tuple[str, ...]
     deletion: DeletionRecord | None
+    user_pk: NotRequired[int | None]

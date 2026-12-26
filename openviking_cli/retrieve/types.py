@@ -294,6 +294,8 @@ class MatchedContext:
     item_attrs: Optional[Dict[str, str]] = None
     item_extra_info: Optional[Dict[str, Any]] = None
     size: Optional[int] = None
+    # Set only while one query covers several accounts. Never part of a response.
+    account_id: Optional[str] = field(default=None, repr=False)
 
 
 @dataclass

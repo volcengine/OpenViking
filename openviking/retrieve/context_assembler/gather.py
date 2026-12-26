@@ -193,6 +193,57 @@ def dedupe_keep_best(items: Sequence[Any]) -> List[Any]:
     return out
 
 
+def _name_source_categories(view: Any, result: Any) -> Any:
+    """Categorize subscribed memories by their source: the mounted path does not show it."""
+    for item in _extract(result, "memories"):
+        mount = view.table.lookup(_uri(item))
+        if mount.grant:
+            source = {"uri": mount.source_uri(_uri(item)), "category": item.category}
+            item.category = category_for(source, None)
+    return result
+
+
+async def _find_in_view(
+    service: Any,
+    errors: List[str],
+    ctx: RequestContext,
+    scopes: Sequence[Mapping[str, Any]],
+    *,
+    image_url: str | list[str] | None,
+    **shared: Any,
+) -> List[Any]:
+    """Run recall scopes through the view, each as a find or find_skills of its own."""
+    from openviking.service.view.retrieval import recall_targets
+
+    view = ctx.view
+    # Reranking still reads these summaries. gather_candidates clears them afterwards.
+    view.recalling = True
+    # Read and check the image once, like find_scopes. An invalid one fails the request.
+    image_url = await service.search._resolve_image_url(image_url, ctx)
+
+    async def run(scope: Mapping[str, Any]) -> Any:
+        call = {"ctx": ctx, **shared, **scope}
+        method = call.pop("kind", "find")
+        if method == "find":
+            call["image_url"] = image_url
+        if call["target_uri"]:
+            call["target_uri"] = recall_targets(call["ctx"], call["target_uri"])
+            if not call["target_uri"]:
+                # Nothing here is mounted. An empty target would search the defaults instead.
+                return None
+        while True:
+            skipped = len(view.skipped)
+            try:
+                return _name_source_categories(view, await getattr(service.search, method)(**call))
+            except Exception as exc:
+                # One unavailable subscription must not hide everything else.
+                if len(view.skipped) == skipped:
+                    raise
+                errors.append(f"{type(exc).__name__}: {exc}"[:200])
+
+    return list(await asyncio.gather(*map(run, scopes), return_exceptions=True))
+
+
 async def gather_candidates(
     *,
     service: Any,
@@ -330,13 +381,12 @@ async def gather_candidates(
             if not items:
                 return []
             try:
-                raw = await service.search.find_scopes(
-                    query=q,
-                    ctx=ctx,
-                    scopes=[s for s, _ in items],
-                    image_url=image_url,
-                    search_type=search_type,
-                )
+                scopes = [s for s, _ in items]
+                shared = {"query": q, "image_url": image_url, "search_type": search_type}
+                if getattr(ctx, "view", None) is None:
+                    raw = await service.search.find_scopes(ctx=ctx, scopes=scopes, **shared)
+                else:
+                    raw = await _find_in_view(service, retrieval_errors, ctx, scopes, **shared)
             except InvalidArgumentError:
                 raise
             except NotFoundError:
@@ -729,6 +779,10 @@ async def gather_candidates(
 
     if reranker is None:
         candidates = await _fill_skill_abstracts(service, candidates)
+    if view := getattr(ctx, "view", None):
+        candidates = [
+            replace(c, abstract="") if view.table.unnamed(c.uri) else c for c in candidates
+        ]
 
     origins = dict.fromkeys(ORIGIN_ORDER, 0)
     for candidate in candidates:

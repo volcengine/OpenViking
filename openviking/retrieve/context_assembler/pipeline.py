@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Dict, Mapping, Optional, Tuple
 
+from openviking.core.namespace import canonical_user_root
 from openviking.observability.log_safety import short_hash
 from openviking.retrieve.context_assembler.budget import (
     oversized_abstract_needs_body,
@@ -39,7 +40,7 @@ from openviking.retrieve.context_assembler.render import render_context
 from openviking.retrieve.context_assembler.rewrite import rewrite_context, server_rewrite_enabled
 from openviking.retrieve.context_assembler.tiers import needs_content, prefetch_contents
 from openviking.retrieve.rerank_scoring import Reranker
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.utils.time_decay import validate_event_time_decay_request
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.utils.logger import get_logger
@@ -53,6 +54,8 @@ async def _load_session(
     if not session_id:
         return None
     try:
+        # A view without the whole personal space recalls without the session.
+        ctx = ctx.native_for(canonical_user_root(ctx))
         session = await service.sessions.get(session_id, ctx, auto_create=auto_create)
         if not await session.is_materialized():
             return None
@@ -166,9 +169,12 @@ async def assemble_context(
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
         await service.search.ensure_keywords_search_supported(ctx)
     configured_buckets = None
-    quota_config = await load_retrieval_quota_config(service=service, ctx=ctx)
+    # Quota policy belongs to the account and its cache is shared across users. The view
+    # applies to its directories when they are searched.
+    owner_ctx = without_view(ctx)
+    quota_config = await load_retrieval_quota_config(service=service, ctx=owner_ctx)
     if quota_config is not None:
-        configured_buckets = quota_config.select_profile(params.purpose, ctx)
+        configured_buckets = quota_config.select_profile(params.purpose, owner_ctx)
     if params.quotas is not None:
         _validate_request_quota_keys(params.quotas, configured_buckets)
     if configured_buckets is not None and params.quotas is not None:
