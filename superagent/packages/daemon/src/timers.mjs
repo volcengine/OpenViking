@@ -652,7 +652,11 @@ export class TimerConnector {
   }
 
   wakeForChange() {
-    if (!this.repository.needsRefresh) return this.wake();
+    if (!this.repository.needsRefresh) {
+      // A tool can recover storage without leaving any work for tick().
+      this.outage = null;
+      return this.wake();
+    }
     // A failed tool refresh must not bring an existing retry forward.
     if (this.timer === null && !this.running) this.wake(this.idlePollMs);
   }

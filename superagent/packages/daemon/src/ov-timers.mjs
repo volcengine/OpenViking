@@ -162,8 +162,9 @@ export class OVTimerRepository {
         root_uri: root, operations: [operation], defer_processing: true, wait: false,
       });
     } catch (error) {
-      if (![400, 422].includes(error.httpStatus) || !/Extra inputs are not permitted/i.test(error.message)) throw error;
-      throw unsupportedError();
+      const unknownFields = [400, 422].includes(error.httpStatus) && /Extra inputs are not permitted/i.test(error.message);
+      if (error.routeNotFound || unknownFields) throw unsupportedError();
+      throw error;
     }
   }
 
@@ -171,8 +172,8 @@ export class OVTimerRepository {
     try {
       return await this.sendBatch(this.root, operation);
     } catch (error) {
-      // batch-write needs the directory, which only the first write has to make.
-      if (!operation.if_absent || error.httpStatus !== 404) throw error;
+      // Only a storage NOT_FOUND on the first write warrants creating the directory.
+      if (!operation.if_absent || error.httpStatus !== 404 || error.ovCode !== 'NOT_FOUND') throw error;
       await this.client.json('/api/v1/fs/mkdir', { uri: this.root }).catch((failure) => {
         if (failure.httpStatus !== 409) throw failure;
       });

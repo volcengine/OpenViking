@@ -608,6 +608,39 @@ describe('OV timer storage', () => {
     assert.equal(await repository.cancel(input.timerId), true);
   });
 
+  it('recognizes missing batch-write routes without trying to create a directory', async (context) => {
+    const { client, repository, state } = await setup(context);
+    const fetch = client.fetch;
+    let missing;
+    context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute) && missing
+      ? Response.json(missing, { status: 404 }) : fetch(url, init));
+    for (const response of [
+      { status: 'error', error: { code: 'NOT_FOUND', message: 'Not Found' } },
+      { detail: 'Not Found' },
+    ]) {
+      missing = response;
+      const fresh = await new OVTimerRepository(client, 'primary').load();
+      await assert.rejects(fresh.create(input), /0\.5\.4 or later/);
+      assert.equal(await repository.supportsConditions(), false);
+      assert.equal(repository.needsRefresh, true);
+      await assert.rejects(repository.load(), /0\.5\.4 or later/);
+      assert.equal(state.requests.some(({ route }) => route === 'POST /api/v1/fs/mkdir'), false);
+    }
+    missing = null;
+    assert.equal((await repository.create(input)).timerId, input.timerId);
+    assert.equal(state.requests.filter(({ route }) => route === 'POST /api/v1/fs/mkdir').length, 1);
+  });
+
+  it('does not mistake an unstructured batch-write 404 for a missing directory', async (context) => {
+    const { client, repository, state } = await setup(context);
+    const fetch = client.fetch;
+    context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute)
+      ? new Response('<html>404</html>', { status: 404 }) : fetch(url, init));
+    assert.equal(await repository.supportsConditions(), null);
+    await assert.rejects(repository.create(input), /HTTP 404/);
+    assert.equal(state.requests.some(({ route }) => route === 'POST /api/v1/fs/mkdir'), false);
+  });
+
   it('keeps a completed check completed when a concurrent reminder advances its check time', async (context) => {
     const { repository } = await setup(context);
     await repository.createOccurrenceCheck({
@@ -699,4 +732,51 @@ describe('OV timer storage', () => {
     assert.equal((await list()).data.timers[0].timer_id, input.timerId);
     assert.notEqual(connector.timer, scheduledRetry);
   });
+
+  for (const oldWarning of [false, true]) {
+    it(`starts a new outage after a timer list recovers an empty schedule ${oldWarning ? 'after' : 'before'} a warning`, async (context) => {
+      const { repository, state } = await setup(context);
+      await repository.create(input);
+      await repository.cancel(input.timerId);
+      const store = new Store(':memory:', logger);
+      context.after(() => store.close());
+      store.initializeCognition('codex', 'token');
+      const { inbound } = store.ingest(chatEvent({ eventId: 'evt-list' }));
+      const warnings = [];
+      const warningDelay = 10 * 60_000;
+      let clock = nowMs;
+      const connector = new TimerConnector({ repository, now: () => clock, autoStart: false, submitEvent: async () => {},
+        onStuck: async ({ since }) => { warnings.push(since); return true; },
+      });
+      context.after(() => connector.stop());
+      const service = new ActionService({ config: { channel: 'lark' }, store, logger, timers: repository,
+        hasTurnInput: (seq) => seq === inbound.seq, onTimersChanged: () => connector.wakeForChange(),
+        connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }),
+      });
+      const fail = async () => {
+        state.down = true;
+        await assert.rejects(repository.load(), /HTTP 503/);
+        await connector.tick();
+      };
+      await fail();
+      if (oldWarning) {
+        clock += warningDelay;
+        await connector.tick();
+      }
+      assert.deepEqual(warnings, oldWarning ? [nowMs] : []);
+      state.down = false;
+      const listed = await service.call('timer', { action: 'list', decision_id: 'evt-list' }, { authority: 'token' });
+      assert.deepEqual(listed.data.timers, []);
+      assert.equal(connector.timer, null);
+
+      clock += 24 * 60 * 60_000;
+      const since = clock;
+      await fail();
+      assert.deepEqual(warnings, oldWarning ? [nowMs] : []);
+      clock += warningDelay;
+      await connector.tick();
+      await connector.tick();
+      assert.deepEqual(warnings, oldWarning ? [nowMs, since] : [since]);
+    });
+  }
 });
