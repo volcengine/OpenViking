@@ -97,6 +97,9 @@ _, _, _ = imageResults, storedImageResults, similarPosters
 
 `Grep` 和 `GrepMulti` 保留每条命中的 `size`，表示解密后完整文件的字节数。返回 map 中的 JSON 数字解码为 `float64`；大小未知时为 `nil`，旧版服务可能省略字段。
 
+使用 `ExportOVPack` 导出资源子树，再用 `ImportOVPack` 指定目标父目录导入。
+`BackupOVPack` 与 `RestoreOVPack` 用于账号备份和恢复，需要 ROOT 或 ADMIN 权限。
+
 ## 暂未实现接口
 
 Go SDK v1 的边界是对齐当前 Python HTTP client，不覆盖所有 server 路由。
