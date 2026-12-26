@@ -231,7 +231,11 @@ def sample_docs_stratified(
     category_targets, should_fallback = calculate_category_targets(sample_size, categories, print_info)
     
     if should_fallback:
-        return sample_docs_random(sample_size, doc_category_qas, all_doc_ids, seed, print_info)
+        doc_counts = {
+            doc_id: sum(len(qas) for qas in groups.values())
+            for doc_id, groups in doc_category_qas.items()
+        }
+        return sample_docs_random(sample_size, doc_counts, all_doc_ids, seed, print_info)
     
     selected_docs = []
     selected_qas_by_cat = {cat: 0 for cat in categories}
@@ -845,7 +849,14 @@ def sample_qasper(
                         sample_size, sorted(selected_doc_category_qas.keys())
                     )
                     
-                    if not should_fallback:
+                    if should_fallback:
+                        sampled_qas_indices = {
+                            (paper_id, index)
+                            for paper_id, _, index, _ in random_sample_qas(
+                                sample_size, qa_with_indices, seed
+                            )
+                        }
+                    else:
                         random.seed(seed)
                         sampled_qas_indices = set()
                         remaining_quota = sample_size
