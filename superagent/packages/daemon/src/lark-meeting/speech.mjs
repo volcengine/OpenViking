@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Volcengine speech over its public APIs, one key for both: streaming ASR 2.0
-// (https://www.volcengine.com/docs/6561/1354869) and seed-tts-2.0.
+// (https://www.volcengine.com/docs/6561/1354869) and speech
+// synthesis 3.0 or, for a 2.0 voice, 2.0.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -11,7 +12,8 @@ const ASR_URL = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async';
 const ASR_RESOURCE = 'volc.seedasr.sauc.duration';
 const TTS_URL = 'https://openspeech.bytedance.com/api/v3/tts/unidirectional';
 const TTS_RESOURCE = 'seed-tts-2.0';
-export const DEFAULT_SPEAKER = 'zh_male_liufei_uranus_bigtts';
+const TTS3_URL = 'https://voice.cn-beijing.volces.com/api/v3/text-to-speech';
+export const DEFAULT_SPEAKER = 'multi_male_yangguangqingnian_v3_uranus_bigtts';
 
 // 16 kHz, 16-bit mono: 100 ms per packet.
 const PACKET_BYTES = 3_200;
@@ -149,23 +151,35 @@ async function* lines(body) {
   if (buffer.trim()) yield buffer;
 }
 
+// The request for one sentence. A voice belongs to one model: 3.0 voices have
+// _v3_ in their id and an API of their own.
+function ttsRequest(text, speaker, apiKey) {
+  if (speaker.includes('_v3_')) {
+    return [`${TTS3_URL}/${encodeURIComponent(speaker)}/streaming`, { 'X-Api-Key': apiKey, 'X-Request-Id': randomUUID() },
+      { model_id: 'doubao-seed-tts-3.0', text, output_format: { format: 'pcm', sample_rate: 24_000 }, enable_inline_tag: false }];
+  }
+  return [TTS_URL, { 'X-Api-Key': apiKey, 'X-Api-Resource-Id': TTS_RESOURCE, 'X-Api-Request-Id': randomUUID() },
+    { user: { uid: 'ov-superagent' }, req_params: { text, speaker, audio_params: { format: 'pcm', sample_rate: 24_000 } } }];
+}
+
 // The sentence as 24 kHz, 16-bit mono PCM, in the chunks it arrives in.
 export async function* synthesize(text, { apiKey, speaker, signal, fetchImpl = globalThis.fetch }) {
+  const [url, headers, body] = ttsRequest(text, speaker || DEFAULT_SPEAKER, apiKey);
   for (let attempt = 0; ; attempt += 1) {
-    const response = await fetchImpl(TTS_URL, {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey, 'X-Api-Resource-Id': TTS_RESOURCE,
-        'X-Api-Request-Id': randomUUID() },
-      body: JSON.stringify({ user: { uid: 'ov-superagent' }, req_params: { text, speaker: speaker || DEFAULT_SPEAKER,
-        audio_params: { format: 'pcm', sample_rate: 24_000 } } }),
+    const response = await fetchImpl(url, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(`speech synthesis HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
-    let busy = false;
-    for await (const line of lines(response.body)) {
-      const { code, message, data } = JSON.parse(line);
-      if (code === BUSY && attempt < BUSY_RETRY_MS.length) busy = true;
-      else if (code && code !== 20000000) throw new Error(`speech synthesis error ${code}: ${message}`);
-      else if (data) yield Buffer.from(data, 'base64');
+    let busy = response.status === 429 && attempt < BUSY_RETRY_MS.length;
+    if (busy) await response.body?.cancel();
+    else if (!response.ok) throw new Error(`speech synthesis HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    else {
+      for await (const line of lines(response.body)) {
+        const { code, message, data, audio, error } = JSON.parse(line);
+        if (error) throw new Error(`speech synthesis error ${error.code}: ${error.message}`);
+        if (code === BUSY && attempt < BUSY_RETRY_MS.length) busy = true;
+        else if (code && code !== 20000000) throw new Error(`speech synthesis error ${code}: ${message}`);
+        else if (data || audio) yield Buffer.from(data || audio, 'base64');
+      }
     }
     if (!busy) return;
     await sleep(BUSY_RETRY_MS[attempt], undefined, { signal });

@@ -150,8 +150,19 @@ test('speech frames', async () => {
   const lines = [['{"code":45000292,"message":"busy"}\n'], ['{"code":0,"da', 'ta":"cGNt"}\n{"code":20000000}']];
   const fetchImpl = async (url, options) => { calls.push(options); return new Response(ReadableStream.from(lines.shift().map((line) => Buffer.from(line)))); };
   const pcm = [];
-  for await (const chunk of synthesize('好', { apiKey: 'k', fetchImpl })) pcm.push(chunk.toString());
+  for await (const chunk of synthesize('好', { apiKey: 'k', speaker: 'zh_male_liufei_uranus_bigtts', fetchImpl })) pcm.push(chunk.toString());
   assert.deepEqual([pcm, calls.length], [['pcm'], 2]);
+});
+
+test('a 3.0 voice, the default, is synthesized through the 3.0 API', async () => {
+  const urls = [];
+  const replies = [[429, 'busy'], [200, '{"event":"ready"}\n{"event":"audio","audio":"cGNt"}\n{"event":"final","is_final":true}\n'], [200, '{"event":"error","error":{"code":"x","message":"bad voice"}}\n']];
+  const fetchImpl = async (url) => { urls.push(url); const [status, body] = replies.shift(); return new Response(body, { status }); };
+  const pcm = [];
+  for await (const chunk of synthesize('好', { apiKey: 'k', fetchImpl })) pcm.push(chunk.toString());
+  assert.deepEqual([pcm, urls.length], [['pcm'], 2]);
+  assert.match(urls[1], /text-to-speech\/multi_male_yangguangqingnian_v3_uranus_bigtts\/streaming$/);
+  await assert.rejects(synthesize('好', { apiKey: 'k', fetchImpl }).next(), /bad voice/);
 });
 
 const OWNER = { id: 'ou_owner', user_type: 1, status: 2 };
