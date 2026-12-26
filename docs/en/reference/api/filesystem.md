@@ -25,6 +25,7 @@ Lists direct children of a directory (excluding itself), or returns one entry wh
 | `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
 | `simple` | Query | `boolean` | No | `false` | Return URI/relative-path strings only (omits `access` and metadata) |
 | `recursive` | Query | `boolean` | No | `false` | Recurse subdirectories (adds `rel_path`) |
+| `level_limit` | Query | `integer` | No | `3` | HTTP only. With `recursive=true`, use `level_limit=10` for deep paths such as `events/YYYY/MM/DD/file.md`. `has_more` only covers pagination within this depth. |
 | `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
 | `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
 | `abs_limit` | Query | `integer` | No | `256` | Max returned abstract length |
@@ -46,6 +47,8 @@ Lists direct children of a directory (excluding itself), or returns one entry wh
 curl -G "http://localhost:1933/api/v1/fs/ls" \
   --data-urlencode "uri=viking://resources/" \
   --data-urlencode "output=original" \
+  --data-urlencode "recursive=true" \
+  --data-urlencode "level_limit=10" \
   --data-urlencode "limit=100" \
   --data-urlencode "include_tags=true" \
   -H "X-API-Key: your-key"
