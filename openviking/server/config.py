@@ -41,7 +41,11 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
-from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
+from openviking_cli.utils.config.meta_store_config import (
+    HTTPMetaStoreParams,
+    MetaStoreConfig,
+    reject_legacy_meta_store_config,
+)
 from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 
 logger = get_logger(__name__)
@@ -648,6 +652,7 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         )
 
     data = load_json_config(path)
+    reject_legacy_meta_store_config(data.get("storage"), data.get("server"))
     server_data = data.get("server", {})
     if server_data is None:
         server_data = {}
@@ -700,16 +705,6 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
             "provider": meta_store.provider,
             "params": params,
         }
-    elif (
-        isinstance(account_store, dict)
-        and str(account_store.get("provider")).strip().lower() == "http"
-    ):
-        raise ValueError("HTTP account storage must be configured through storage.meta_store")
-    elif isinstance(account_store, dict) and "provider" in account_store:
-        logger.error(
-            "server.account_store.provider is deprecated and will be removed "
-            "in the next version; use storage.meta_store instead"
-        )
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])

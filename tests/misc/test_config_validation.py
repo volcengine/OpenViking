@@ -1639,20 +1639,21 @@ if __name__ == "__main__":
         sys.exit(1)
 
 
-def _mysql_watch_store_config(watch_params):
+def _mysql_meta_store_config(params):
     mysql = {"user": "u", "password": "p", "database": "d"}
     return {
         "storage": {
-            "watch_store": {"provider": "mysql", "params": {**mysql, **watch_params}},
+            "meta_store": {"provider": "mysql", "params": {**mysql, **params}},
         },
     }
 
 
-def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
+def test_watch_store_defaults_to_file_and_rejects_legacy_configuration(tmp_path):
     from openviking.server.config import load_server_config
 
-    assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
-    with pytest.raises(ValueError, match=r"watch_store\.provider must be"):
+    storage = OpenVikingConfig.from_dict({}).storage
+    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == "file"
+    with pytest.raises(ValueError, match=r"storage\.watch_store.*no longer supported"):
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
 
     key = "a" * 43 + "="
@@ -1687,10 +1688,10 @@ def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
 
     data["server"]["account_store"]["provider"] = "file"
     path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="only account policy"):
+    with pytest.raises(ValueError, match=r"server\.account_store\.provider.*no longer supported"):
         load_server_config(str(path))
     data["storage"]["task_store"] = {"provider": "file"}
-    with pytest.raises(ValueError, match="cannot be combined"):
+    with pytest.raises(ValueError, match=r"storage\.task_store.*no longer supported"):
         OpenVikingConfig.from_dict(data)
 
 
@@ -1764,7 +1765,7 @@ def test_sqlite_meta_store_rejects_invalid_parameters(params, tmp_path):
 
 
 def test_sqlite_meta_store_rejects_separate_backends(tmp_path):
-    with pytest.raises(ValueError, match="cannot be combined"):
+    with pytest.raises(ValueError, match=r"storage\.task_store.*no longer supported"):
         StorageConfig(
             workspace=str(tmp_path),
             meta_store={"provider": "sqlite", "params": _sqlite_meta_params()},
@@ -1774,9 +1775,13 @@ def test_sqlite_meta_store_rejects_separate_backends(tmp_path):
 
 @pytest.mark.parametrize("initial_unified", [False, True])
 async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, initial_unified):
+    from openviking.resource.watch_store_sqlite import SQLiteWatchStore
     from openviking.server.config import load_server_config
     from openviking.server.store_assembly import build_api_key_manager
+    from openviking.service.compile.store_sqlite import SQLiteCompileStore
     from openviking.service.compile.targets import CompileLifecycle, new_record
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
     from tests.resource.test_watch_store import create
 
     @asynccontextmanager
@@ -1786,42 +1791,57 @@ async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, 
             storage_data["meta_store"] = {"provider": "sqlite", "params": _sqlite_meta_params()}
             account_data = {"bootstrap_default_account": False}
         else:
-            storage_data.update(
-                {
-                    "task_store": {"provider": "sqlite"},
-                    "watch_store": {
-                        "provider": "sqlite",
-                        "params": {
-                            "credential_encryption_key": _sqlite_meta_params()["encryption_key"]
-                        },
-                    },
-                    "compile_store": {"provider": "sqlite"},
-                }
+            # Simulate stores written before the unified configuration entry.
+            manager = build_api_key_manager(
+                "root",
+                None,
+                service_name="meta-test",
+                workspace=tmp_path,
+                account_store_provider="sqlite",
+                account_store_params={"path": str(tmp_path / "_system/accounts.db")},
+                bootstrap_default_account=False,
             )
-            account_data = {"provider": "sqlite", "bootstrap_default_account": False}
-        path = tmp_path / "ov.conf"
-        path.write_text(
-            json.dumps(
-                {
-                    "storage": storage_data,
-                    "server": {"account_store": account_data},
-                }
+            tracker = TaskTracker(
+                store=SQLiteTaskWorkStore(
+                    params={"path": str(tmp_path / "task_store/tasks.db")},
+                    service_name="meta-test",
+                )
             )
-        )
-        storage = OpenVikingConfig.from_dict({"storage": storage_data}).storage
-        account = load_server_config(str(path)).account_store
-        manager = build_api_key_manager(
-            "root",
-            None,
-            service_name="meta-test",
-            workspace=tmp_path,
-            account_store_provider=account.provider,
-            account_store_params=account.params,
-            bootstrap_default_account=account.bootstrap_default_account,
-        )
-        tracker = storage.build_task_tracker(None, service_name="meta-test")
-        watch = storage.build_watch_store(service_name="meta-test", viking_fs=None)
-        compile_store = storage.build_compile_store("meta-test")
+            watch = SQLiteWatchStore(
+                service_name="meta-test",
+                params={
+                    "path": str(tmp_path / "_system/watch/watch.db"),
+                    "credential_encryption_key": _sqlite_meta_params()["encryption_key"],
+                },
+            )
+            compile_store = SQLiteCompileStore(
+                params={"path": str(tmp_path / "compile_store/compile.db")},
+                service_name="meta-test",
+            )
+        if unified:
+            path = tmp_path / "ov.conf"
+            path.write_text(
+                json.dumps(
+                    {
+                        "storage": storage_data,
+                        "server": {"account_store": account_data},
+                    }
+                )
+            )
+            storage = OpenVikingConfig.from_dict({"storage": storage_data}).storage
+            account = load_server_config(str(path)).account_store
+            manager = build_api_key_manager(
+                "root",
+                None,
+                service_name="meta-test",
+                workspace=tmp_path,
+                account_store_provider=account.provider,
+                account_store_params=account.params,
+                bootstrap_default_account=account.bootstrap_default_account,
+            )
+            tracker = storage.build_task_tracker(None, service_name="meta-test")
+            watch = storage.build_watch_store(service_name="meta-test", viking_fs=None)
+            compile_store = storage.build_compile_store("meta-test")
         stores = [manager, tracker, watch, compile_store]
         async with AsyncExitStack() as stack:
             for store in stores:
@@ -1859,15 +1879,14 @@ async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, 
         }
 
 
-def test_mysql_watch_store_requires_credential_encryption_key():
-    data = _mysql_watch_store_config({})
+def test_mysql_meta_store_requires_encryption_key():
+    data = _mysql_meta_store_config({})
     data["storage"]["agfs"] = {"coordination": {"provider": "memory"}}
-    with pytest.raises(ValueError, match="credential_encryption_key"):
+    with pytest.raises(ValueError, match="encryption_key"):
         OpenVikingConfig.from_dict(data)
-    data["storage"]["watch_store"]["params"]["credential_encryption_key"] = "a" * 43 + "="
+    data["storage"]["meta_store"]["params"]["encryption_key"] = "a" * 43 + "="
     config = OpenVikingConfig.from_dict(data)
-    assert config.storage.watch_store.provider == "mysql"
-    assert config.storage.task_store.provider == "file"
+    assert config.storage.meta_store.provider == "mysql"
     assert config.storage.agfs.pathlock.provider == "filesystem"
 
 
@@ -1903,12 +1922,12 @@ def test_legacy_watch_cache_selects_coordination_and_activates_shared_runtime(
     leader_provider, store_provider
 ):
     data = (
-        _mysql_watch_store_config({"credential_encryption_key": "a" * 43 + "="})
+        _mysql_meta_store_config({"encryption_key": "a" * 43 + "="})
         if leader_provider != "cache"
         else {}
     )
     if leader_provider != "cache":
-        data["storage"]["watch_store"]["provider"] = store_provider
+        data["storage"]["meta_store"]["provider"] = store_provider
     if leader_provider is not None:
         data["watch_leader_provider"] = leader_provider
     if leader_provider != "cache":
@@ -1936,7 +1955,7 @@ def test_explicit_coordination_provider_overrides_legacy_watch_cache(
     coordination = {"provider": provider}
     if provider == "sqlite":
         coordination["sqlite_path"] = str(tmp_path / "coordination.db")
-    data = _mysql_watch_store_config({"credential_encryption_key": "a" * 43 + "="})
+    data = _mysql_meta_store_config({"encryption_key": "a" * 43 + "="})
     data["watch_leader_provider"] = leader_provider
     data["storage"]["agfs"] = {"coordination": coordination}
     if provider == "cache":
@@ -1951,11 +1970,7 @@ def test_explicit_coordination_provider_overrides_legacy_watch_cache(
 
 @pytest.mark.parametrize("provider,store", [("auto", "file"), ("local", "file"), ("local", "mysql")])
 def test_legacy_watch_local_selection_keeps_default_coordination(provider, store):
-    data = (
-        _mysql_watch_store_config({"credential_encryption_key": "a" * 43 + "="})
-        if store == "mysql"
-        else {}
-    )
+    data = _mysql_meta_store_config({"encryption_key": "a" * 43 + "="}) if store == "mysql" else {}
     data["watch_leader_provider"] = provider
     if provider == "auto":
         with pytest.raises(ValueError, match="watch_leader_provider"):

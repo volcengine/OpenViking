@@ -37,6 +37,7 @@ from .grep_config import GrepConfig
 from .ingest_config import IngestConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
+from .meta_store_config import reject_legacy_meta_store_config
 from .oauth_config import OAuthConfig
 from .openviking_gateway_config import EmbeddedGatewayConfig
 from .parser_config import (
@@ -482,13 +483,8 @@ class OpenVikingConfig(BaseModel):
         elif (
             self.watch_leader_provider is None
             and self.enable_watch_scheduler
-            and (
-                (
-                    self.storage.meta_store is not None
-                    and self.storage.meta_store.provider in {"http", "mysql", "postgres"}
-                )
-                or self.storage.watch_store.provider in {"mysql", "postgres"}
-            )
+            and self.storage.meta_store is not None
+            and self.storage.meta_store.provider in {"http", "mysql", "postgres"}
         ):
             raise ValueError(
                 "Set storage.agfs.coordination.provider explicitly when scheduling Watch "
@@ -585,16 +581,6 @@ class OpenVikingConfig(BaseModel):
     @model_validator(mode="after")
     def _validate_expiry_backend(self) -> "OpenVikingConfig":
         self._check_expiry_backend()
-        return self
-
-    @model_validator(mode="after")
-    def _validate_watch_store(self) -> "OpenVikingConfig":
-        if self.storage.watch_store.provider in {"mysql", "sqlite"}:
-            if not self.storage.watch_store.params.get("credential_encryption_key"):
-                raise ValueError(
-                    f"storage.watch_store.provider='{self.storage.watch_store.provider}' requires "
-                    "storage.watch_store.params.credential_encryption_key"
-                )
         return self
 
     def _check_expiry_backend(self) -> None:
@@ -697,6 +683,7 @@ class OpenVikingConfig(BaseModel):
         try:
             # Make a copy to avoid modifying the original
             config_copy = config.copy()
+            reject_legacy_meta_store_config(config_copy.get("storage"), config_copy.get("server"))
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
                 raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")

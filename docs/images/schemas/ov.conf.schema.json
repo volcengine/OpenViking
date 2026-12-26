@@ -714,23 +714,6 @@
       "title": "CompileApiConfig",
       "type": "object"
     },
-    "CompileStoreConfig": {
-      "description": "Persistent Compile configuration and run history backend.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "CompileStoreConfig",
-      "type": "object"
-    },
     "ConnectorConfig": {
       "description": "Configuration for external Connector service.",
       "properties": {
@@ -4622,23 +4605,6 @@
       "title": "SessionAutoCommitConfig",
       "type": "object"
     },
-    "TaskStoreConfig": {
-      "description": "Durable Task/Work backend selection.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "TaskStoreConfig",
-      "type": "object"
-    },
     "TelemetryConfig": {
       "description": "Telemetry configuration including tracer.",
       "properties": {
@@ -6038,23 +6004,6 @@
       "title": "VolcengineKMSEncryptionProviderConfig",
       "type": "object"
     },
-    "WatchStoreConfig": {
-      "description": "Watch store: a single-process control file or shared relational metadata.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "WatchStoreConfig",
-      "type": "object"
-    },
     "WebFeedConfig": {
       "description": "Configuration for whole-site ingestion via sitemap / RSS / Atom feeds.\n\nUsed by WebFeedAccessor (and its single-page detect-and-suggest helper).\nEach setting can be overridden per call via add_resource ``args`` (e.g.\n``args={\"max_pages\": 50}``).\n\nAttributes:\n    max_pages: Hard cap on the number of pages mirrored per site.\n    max_concurrency: Max concurrent page fetches.\n    request_timeout: Per-request timeout in seconds.\n    politeness_delay: Delay (seconds) before each page fetch, to be polite.\n    same_host_only: Only ingest URLs on the same host as the feed.\n    respect_robots: Honor robots.txt Disallow rules (and discover sitemaps).\n    max_depth: Max recursion depth when following <sitemapindex> entries.\n    suggest_feed: When adding a single webpage, probe for a sitemap/RSS and\n        append a one-line hint suggesting whole-site ingestion (never auto-crawls).\n    suggest_timeout: Hard timeout (seconds) for that single-page probe.",
       "properties": {
@@ -6144,9 +6093,6 @@
           "$ref": "#/$defs/AGFSConfig",
           "description": "AGFS configuration"
         },
-        "compile_store": {
-          "$ref": "#/$defs/CompileStoreConfig"
-        },
         "meta_store": {
           "anyOf": [
             {
@@ -6174,10 +6120,6 @@
           "title": "Skip Process Lock",
           "type": "boolean"
         },
-        "task_store": {
-          "$ref": "#/$defs/TaskStoreConfig",
-          "description": "Persistent Task/Work storage backend"
-        },
         "transaction": {
           "$ref": "#/$defs/TransactionConfig",
           "description": "Transaction mechanism configuration"
@@ -6192,10 +6134,6 @@
             }
           ],
           "description": "VectorDB backend configuration"
-        },
-        "watch_store": {
-          "$ref": "#/$defs/WatchStoreConfig",
-          "description": "Watch task and scheduling storage backend"
         },
         "workspace": {
           "default": "./data",

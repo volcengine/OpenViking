@@ -14,6 +14,35 @@ from .http_store_config import HTTPConnectionConfig, decode_store_key
 logger = get_logger(__name__)
 
 
+def reject_legacy_meta_store_config(storage: Any, server: Any = None) -> None:
+    """Reject removed backend entries while retaining account policy settings."""
+    legacy = []
+    if isinstance(storage, dict):
+        legacy.extend(
+            f"storage.{name}"
+            for name in ("task_store", "watch_store", "compile_store")
+            if name in storage
+        )
+    if isinstance(server, dict):
+        account_store = server.get("account_store")
+        if isinstance(account_store, dict):
+            if "provider" in account_store:
+                legacy.append("server.account_store.provider")
+            params = account_store.get("params")
+            if isinstance(params, dict):
+                legacy.extend(
+                    f"server.account_store.params.{name}"
+                    for name in sorted(
+                        params.keys() - {"read_only", "watch_enabled", "watch_interval_seconds"}
+                    )
+                )
+    if legacy:
+        raise ValueError(
+            f"Legacy metadata store configuration ({', '.join(legacy)}) is no longer supported; "
+            "remove these entries and configure storage.meta_store instead"
+        )
+
+
 class HTTPMetaStoreParams(HTTPConnectionConfig):
     """The public HTTP configuration shared by the four metadata stores."""
 

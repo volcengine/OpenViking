@@ -1338,7 +1338,7 @@ async def test_task_extensions_do_not_hide_invalid_status(status):
 
 
 async def test_persistent_store_writes_task_record_json():
-    config = StorageConfig.model_validate({"task_store": {"provider": "file"}})
+    config = StorageConfig.model_validate({"meta_store": {"provider": "file"}})
 
     agfs = _FakeAgfs()
     tracker = config.build_task_tracker(agfs)

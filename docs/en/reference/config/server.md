@@ -363,14 +363,14 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
       <td class="ov-key"><code>task</code> / <code>compile</code> / <code>watch</code></td>
-      <td class="ov-def">Deprecated</td>
-      <td>Scheduled for removal next release — migrate to <code>storage.meta_store</code> (SQL under <code>openviking/service/sql/</code>; File → SQLite guide in <code>scripts/maintenance/meta_store/README.md</code>)</td>
+      <td class="ov-def">Removed</td>
+      <td>Explicit <code>storage.task_store</code>, <code>storage.watch_store</code>, or <code>storage.compile_store</code> entries fail configuration loading, including empty objects, <code>null</code>, and entries mixed with <code>meta_store</code>. Migrate to <code>storage.meta_store</code> (SQL under <code>openviking/service/sql/</code>; File → SQLite guide in <code>scripts/maintenance/meta_store/README.md</code>)</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>requires default</small></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">—</td>
-      <td><code>"redis"</code> or <code>"dynamic"</code> (<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> / <code>redis_postgres</code> require <code>"redis"</code>)</td>
+      <td><code>"redis"</code> or <code>"dynamic"</code> (<code>pathlock</code> / <code>expiry</code> require <code>"redis"</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>params.mode</code> / <code>endpoints</code></td>
@@ -471,7 +471,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-group" rowspan="3">Accounts &amp; Defaults</td>
       <td class="ov-key"><code>account_store</code></td>
       <td class="ov-def">Via <code>meta_store</code></td>
-      <td>Backend entry deprecated — migrate to <code>storage.meta_store</code>; policy fields <code>bootstrap_default_account</code> and <code>params.read_only</code> (File/HTTP only) remain here</td>
+      <td>Explicit <code>provider</code> and backend fields in <code>params</code> fail configuration loading; migrate them to <code>storage.meta_store</code>. Keep policy fields <code>bootstrap_default_account</code>, <code>params.read_only</code> (File/HTTP only), and File-only <code>params.watch_enabled</code> / <code>params.watch_interval_seconds</code> here</td>
     </tr>
     <tr>
       <td class="ov-key"><code>user_config_defaults</code></td>
@@ -509,23 +509,9 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 
 > See [Authentication](../../operate/security/authentication.md) for auth modes and account SQL schemas, and [Self-Hosted Deployment](../../operate/deployment/self-hosted.md) for multi-replica and split-role topologies.
 
-### Redis-backed PostgreSQL account cache
+The removed account backend entry also rejects `redis_mysql` and `redis_postgres`. Use `storage.meta_store.provider="mysql"` or `"postgres"` with the existing database; the unified entry does not provide the account Redis cache.
 
-Install `openviking[postgres]` and apply `openviking/server/account_stores/sql/postgres/init.sql` to PostgreSQL. Set `server.account_store` as below, with no `storage.meta_store` entry. Define the named instance under `cache.instances` with provider `"redis"`.
-
-```json
-{
-  "provider": "redis_postgres",
-  "params": {
-    "postgres": {"host": "127.0.0.1", "port": 5432, "user": "openviking", "database": "openviking"},
-    "cache": {"instance": "accountstore"}
-  }
-}
-```
-
-Both `redis_postgres` and `redis_mysql` expire account cache entries 60 seconds after they are written to Redis by default. Set `params.cache.ttl_seconds` to a positive integer to override that value. If you previously relied on the cache instance's `default_ttl_seconds` for `redis_mysql`, set the same value in `params.cache.ttl_seconds` to preserve it.
-
-The database remains the source of truth. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
+When `storage.meta_store` is omitted, Task uses File if existing task directories are detected, otherwise SQLite; Watch uses File, and Compile uses its existing File implementation. `storage.meta_store.provider="file"` remains usable but is deprecated for removal in a future release.
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 

@@ -123,7 +123,10 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
 
 @pytest.mark.asyncio
 async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
-    config = StorageConfig(workspace=str(tmp_path), task_store={"provider": " SQLITE "})
+    config = StorageConfig(
+        workspace=str(tmp_path),
+        meta_store={"provider": " SQLITE ", "params": {"encryption_key": "a" * 43 + "="}},
+    )
     first = config.build_task_tracker(None, service_name="production")._store
     second = config.build_task_tracker(None, service_name="other")._store
     try:
