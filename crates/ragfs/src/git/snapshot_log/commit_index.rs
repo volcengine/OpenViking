@@ -4,7 +4,7 @@ use super::SnapshotLogError;
 use async_trait::async_trait;
 
 /// Immutable commit metadata plus the local deletion timestamp.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitIndexRow {
     /// Branch name without the refs/heads/ prefix.
     pub branch: String,
@@ -22,13 +22,46 @@ pub struct CommitIndexRow {
     pub deleted_at: Option<i64>,
 }
 
+impl<'r, R: sqlx::Row> sqlx::FromRow<'r, R> for CommitIndexRow
+where
+    &'r str: sqlx::ColumnIndex<R>,
+    String: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+    Option<String>: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+    i64: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+    Option<i64>: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+{
+    fn from_row(row: &'r R) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            branch: row.try_get("branch")?,
+            seq: row.try_get("seq")?,
+            commit_oid: row.try_get("commit_oid")?,
+            parent_oid: row.try_get("parent_oid")?,
+            tree_oid: row.try_get("tree_oid")?,
+            committed_at: row.try_get("committed_at")?,
+            deleted_at: row.try_get("deleted_at")?,
+        })
+    }
+}
+
 /// Parent continuity alone cannot detect a bad tree_oid pointing at a different valid tree.
 /// Validate the immutable row before allowing garbage collection to trust its tree.
-#[derive(sqlx::FromRow)]
 pub(super) struct StoredCommitRow {
-    #[sqlx(flatten)]
     row: CommitIndexRow,
     integrity: Vec<u8>,
+}
+
+impl<'r, R: sqlx::Row> sqlx::FromRow<'r, R> for StoredCommitRow
+where
+    CommitIndexRow: sqlx::FromRow<'r, R>,
+    &'r str: sqlx::ColumnIndex<R>,
+    Vec<u8>: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+{
+    fn from_row(row: &'r R) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            row: CommitIndexRow::from_row(row)?,
+            integrity: row.try_get("integrity")?,
+        })
+    }
 }
 
 impl StoredCommitRow {

@@ -290,8 +290,9 @@ class OpenVikingBuildExt(build_ext):
         openviking wheel.
 
         ``OV_SKIP_RAGFS_BUILD=1`` skips every Rust native artifact (the
-        historical env name predates the second crate and now covers both);
-        ``OV_REQUIRE_RAGFS_BUILD`` (or any wheel build) makes failures fatal.
+        historical env name predates the second crate and now covers both) on
+        non-wheel builds; ``OV_REQUIRE_RAGFS_BUILD`` overrides fail-closed
+        behavior explicitly.
         """
         require_artifact = self._should_require_ragfs_artifact()
         lib_dir = Path("openviking/lib").resolve()
@@ -414,11 +415,13 @@ class OpenVikingBuildExt(build_ext):
                     print(error_detail)
 
     def _should_require_ragfs_artifact(self) -> bool:
-        """Fail wheel builds closed when ragfs-python cannot be bundled."""
+        """Fail builds closed unless Rust native builds are explicitly disabled."""
         required = os.environ.get("OV_REQUIRE_RAGFS_BUILD")
         if required is not None:
             return required == "1"
-        return "bdist_wheel" in sys.argv
+        if "bdist_wheel" in sys.argv:
+            return True
+        return os.environ.get("OV_SKIP_RAGFS_BUILD") != "1"
 
     def build_extension(self, ext):
         """Build a single Python native extension artifact using CMake."""
