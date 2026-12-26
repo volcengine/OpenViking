@@ -375,6 +375,12 @@ class FeishuAccessor(DataAccessor):
         "board": "_whiteboard_block_to_markdown",
     }
 
+    # These embeds point to separate resources. Keep their position without fetching them.
+    _EMBEDDED_BLOCK_PLACEHOLDERS = {
+        "bitable": "*Embedded Bitable not imported*",
+        "reference_synced": "*Synced block content not imported*",
+    }
+
     # Attribute → markdown prefix template for text-bearing blocks.
     # "{text}" is replaced with extracted text content.
     # Headings are handled dynamically (heading1-heading9 → # through #########).
@@ -403,6 +409,7 @@ class FeishuAccessor(DataAccessor):
         14: "code",
         15: "quote",
         17: "todo",
+        18: "bitable",
         19: "callout",
         22: "divider",
         27: "image",
@@ -411,6 +418,7 @@ class FeishuAccessor(DataAccessor):
         32: "table_cell",
         34: "quote_container",
         43: "board",
+        50: "reference_synced",
     }
 
     # All known content attribute names on SDK Block objects (for fallback detection).
@@ -432,6 +440,7 @@ class FeishuAccessor(DataAccessor):
             "code",
             "quote",
             "todo",
+            "bitable",
             "callout",
             "divider",
             "image",
@@ -444,6 +453,7 @@ class FeishuAccessor(DataAccessor):
             "grid",
             "grid_column",
             "board",
+            "reference_synced",
         }
     )
 
@@ -3096,6 +3106,9 @@ class FeishuAccessor(DataAccessor):
             parent_id = block.parent_id or ""
             if parent_id in ordered_counter:
                 del ordered_counter[parent_id]
+
+        if attr in self._EMBEDDED_BLOCK_PLACEHOLDERS:
+            return self._EMBEDDED_BLOCK_PLACEHOLDERS[attr]
 
         # Special blocks (non-text: divider, image, table)
         special_handler = self._SPECIAL_BLOCK_HANDLERS.get(attr)
