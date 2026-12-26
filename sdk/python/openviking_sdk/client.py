@@ -3155,7 +3155,7 @@ class AsyncHTTPClient:
 class SyncHTTPClient:
     supports_request_actor_peer = True
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._async_client = AsyncHTTPClient(*args, **kwargs)
         self._initialized = False
         self._snapshot: Optional["SyncHTTPSnapshotNamespace"] = None
