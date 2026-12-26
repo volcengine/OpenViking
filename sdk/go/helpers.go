@@ -142,6 +142,15 @@ func normalizeTarget(target any) any {
 	}
 }
 
+// normalizeOptionalTarget normalizes an optional target while preserving nil so
+// callers can keep omitting the field when it was not supplied.
+func normalizeOptionalTarget(target any) any {
+	if target == nil {
+		return nil
+	}
+	return normalizeTarget(target)
+}
+
 func normalizeImageInput(image string) (string, error) {
 	if image == "" || strings.HasPrefix(image, "data:image/") ||
 		strings.HasPrefix(image, "http://") ||

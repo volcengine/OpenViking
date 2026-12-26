@@ -1130,6 +1130,122 @@ func TestDeleteSkillSupportsScopedAndLegacyCalls(t *testing.T) {
 	}
 }
 
+func TestSkillTargetURIsAreNormalized(t *testing.T) {
+	var got string
+	var present bool
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, present = "", false
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v1/skills", "POST /api/v1/skills/find", "POST /api/v1/skills/validate", "PUT /api/v1/skills/demo":
+			body := readJSONBody(t, r)
+			value, ok := body["target_uri"]
+			present = ok
+			got, _ = value.(string)
+		case "GET /api/v1/skills", "GET /api/v1/skills/demo", "DELETE /api/v1/skills/demo":
+			values, ok := r.URL.Query()["target_uri"]
+			present = ok
+			if ok && len(values) > 0 {
+				got = values[0]
+			}
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		writeOK(t, w, map[string]any{"ok": true})
+	}))
+	defer closeServer()
+
+	ctx := context.Background()
+	data := map[string]any{"name": "demo"}
+	cases := []struct {
+		name       string
+		short      string
+		normalized string
+		call       func(target any) error
+	}{
+		{
+			name:       "AddSkill",
+			short:      "agent/skills",
+			normalized: "viking://agent/skills",
+			call: func(target any) error {
+				_, err := client.AddSkill(ctx, data, &AddSkillOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "ListSkills",
+			short:      "agent/skills",
+			normalized: "viking://agent/skills",
+			call: func(target any) error {
+				_, err := client.ListSkills(ctx, &ListSkillsOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "FindSkills",
+			short:      "/agent/skills",
+			normalized: "viking://agent/skills",
+			call: func(target any) error {
+				_, err := client.FindSkills(ctx, "demo", &FindSkillsOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "ValidateSkill",
+			short:      "agent/skills",
+			normalized: "viking://agent/skills",
+			call: func(target any) error {
+				_, err := client.ValidateSkill(ctx, data, &ValidateSkillOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "GetSkill",
+			short:      "~/skills",
+			normalized: "viking://~/skills",
+			call: func(target any) error {
+				_, err := client.GetSkill(ctx, "demo", &GetSkillOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "UpdateSkill",
+			short:      "user/alice/skills",
+			normalized: "viking://user/alice/skills",
+			call: func(target any) error {
+				_, err := client.UpdateSkill(ctx, "demo", data, &UpdateSkillOptions{TargetURI: target})
+				return err
+			},
+		},
+		{
+			name:       "DeleteSkill",
+			short:      "agent/skills",
+			normalized: "viking://agent/skills",
+			call: func(target any) error {
+				_, err := client.DeleteSkill(ctx, "demo", &DeleteSkillOptions{TargetURI: target})
+				return err
+			},
+		},
+	}
+	for _, tc := range cases {
+		for _, probe := range []struct {
+			input   any
+			want    string
+			present bool
+		}{
+			{input: tc.short, want: tc.normalized, present: true},
+			{input: nil, present: false},
+		} {
+			if err := tc.call(probe.input); err != nil {
+				t.Fatalf("%s(%v): %v", tc.name, probe.input, err)
+			}
+			if present != probe.present || got != probe.want {
+				t.Fatalf("%s(%v): target_uri = %q (present=%v), want %q (present=%v)",
+					tc.name, probe.input, got, present, probe.want, probe.present)
+			}
+		}
+	}
+}
+
 func TestUpdateWatchSelectsTargetAndRejectsAnEmptyPatch(t *testing.T) {
 	requests := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

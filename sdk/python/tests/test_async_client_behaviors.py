@@ -1288,3 +1288,74 @@ def test_compile_memory_omits_sources_without_losing_target():
         "to": "viking://~/memories",
         "skill": "memory",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_skill_target_uris_are_normalized(client_type):
+    missing = object()
+    observed = []
+
+    def handle(request):
+        body = json.loads(request.content) if request.content else {}
+        if "target_uri" in body:
+            target = body["target_uri"]
+        elif "target_uri" in request.url.params:
+            target = request.url.params["target_uri"]
+        else:
+            target = missing
+        observed.append((request.method, request.url.path, target))
+        return httpx.Response(200, json={"status": "ok", "result": {"ok": True}})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type == AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+
+    async def invoke(method, *args, **kwargs):
+        result = method(*args, **kwargs)
+        return await result if client_type == AsyncHTTPClient else result
+
+    data = {"name": "demo"}
+    try:
+        await invoke(client.add_skill, data, options={"target_uri": "agent/skills"})
+        await invoke(client.list_skills, target_uri="agent/skills")
+        await invoke(client.find_skills, "demo", target_uri="/agent/skills")
+        await invoke(client.validate_skill, data, target_uri="agent/skills")
+        await invoke(client.get_skill, "demo", target_uri="~/skills")
+        await invoke(
+            client.update_skill, "demo", data, options={"target_uri": "user/alice/skills"}
+        )
+        await invoke(client.delete_skill, "demo", target_uri="viking://agent/skills")
+
+        assert observed == [
+            ("POST", "/api/v1/skills", "viking://agent/skills"),
+            ("GET", "/api/v1/skills", "viking://agent/skills"),
+            ("POST", "/api/v1/skills/find", "viking://agent/skills"),
+            ("POST", "/api/v1/skills/validate", "viking://agent/skills"),
+            ("GET", "/api/v1/skills/demo", "viking://~/skills"),
+            ("PUT", "/api/v1/skills/demo", "viking://user/alice/skills"),
+            ("DELETE", "/api/v1/skills/demo", "viking://agent/skills"),
+        ]
+
+        observed.clear()
+        await invoke(client.add_skill, data)
+        await invoke(client.list_skills)
+        await invoke(client.find_skills, "demo")
+        await invoke(client.validate_skill, data)
+        await invoke(client.get_skill, "demo")
+        await invoke(client.update_skill, "demo", data)
+        await invoke(client.delete_skill, "demo")
+
+        assert observed == [
+            ("POST", "/api/v1/skills", missing),
+            ("GET", "/api/v1/skills", missing),
+            ("POST", "/api/v1/skills/find", missing),
+            ("POST", "/api/v1/skills/validate", missing),
+            ("GET", "/api/v1/skills/demo", missing),
+            ("PUT", "/api/v1/skills/demo", missing),
+            ("DELETE", "/api/v1/skills/demo", missing),
+        ]
+    finally:
+        await async_client.close()
