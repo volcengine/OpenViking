@@ -69,7 +69,9 @@ Note that a OneBot account connects to every group it belongs to by default, all
 
 ## Automatic Feishu reactions {#lark-receipts}
 
-In the console, open **Channels → Feishu** and turn on **Automatic reactions**. This feature defaults to off. You can enable direct chats and group chats separately. Changes save automatically and apply to the next message.
+Instances created with `ovsa setup` or the console start with **Automatic reactions** and all four options enabled. Upgrades preserve saved preferences. Older instances without receipt settings keep automatic reactions off.
+
+Open **Channels → Feishu** in the console to configure direct chats and group chats separately. Changes save automatically and apply to the next message.
 
 When SuperAgent accepts a request, it adds `OnIt` to the original message. In groups, the message must pass the group rules and mention the bot or reply to it. You can choose whether to remove the reaction when work ends and allow a short text fallback if the reaction fails. The assistant can still acknowledge requests according to its Soul when automatic reactions are off.
 

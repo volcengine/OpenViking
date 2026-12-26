@@ -777,7 +777,7 @@ test('Lark receipt: no group acknowledgement for passive, private or quiet messa
   }
 });
 
-test('Lark receipt: default off and malformed settings do not block answering', async t => {
+test('Lark receipt: unconfigured upgrades and malformed settings stay quiet without blocking answers', async t => {
   const s = receiptFixture(t, 'p2p');
   await admitReceipt(s);
   setReceipts(s, { enabled: 'false' });

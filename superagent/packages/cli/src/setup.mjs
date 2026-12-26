@@ -34,6 +34,7 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
+import { initializeLarkReceipts } from '../../daemon/src/lark-receipt-settings.mjs';
 import { onboardingApplies, onboardingVariant, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
@@ -2567,7 +2568,10 @@ async function setupFlow({
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
-  if (!current) writeOnboardingSeed(state.dataDir, { role: seededRole });
+  if (!current) {
+    initializeLarkReceipts(state.dataDir);
+    writeOnboardingSeed(state.dataDir, { role: seededRole });
+  }
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });

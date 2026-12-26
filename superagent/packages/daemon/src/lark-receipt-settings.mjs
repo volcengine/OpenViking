@@ -5,9 +5,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const defaults = Object.freeze({ enabled: false, p2p: true, group: true, autoRemove: true, textFallback: true });
+const defaults = Object.freeze({ enabled: true, p2p: true, group: true, autoRemove: true, textFallback: true });
+// An older instance without an explicit choice must stay quiet on upgrade.
+const legacy = Object.freeze({ ...defaults, enabled: false });
 const keys = Object.keys(defaults);
 const file = dir => path.join(dir, 'lark-receipts.json');
+
+// Seed only at creation. The instance may add Feishu later or reuse a data
+// directory with a saved choice, including an explicitly disabled switch.
+export function initializeLarkReceipts(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.writeFileSync(file(dir), JSON.stringify(defaults, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
 
 export function validReceipts(value) {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -17,10 +30,10 @@ export function validReceipts(value) {
 // The console and daemon share the instance data directory. Read at admission
 // so a change takes effect for the next message, even across process restarts.
 export function readReceipts(dir) {
-  if (!dir) return defaults;
+  if (!dir) return legacy;
   let raw;
   try { raw = fs.readFileSync(file(dir), 'utf8'); } catch (error) {
-    if (error.code === 'ENOENT') return defaults;
+    if (error.code === 'ENOENT') return legacy;
     throw error;
   }
   const value = JSON.parse(raw);
