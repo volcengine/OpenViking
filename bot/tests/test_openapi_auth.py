@@ -1023,6 +1023,118 @@ class TestOpenAPIAuth:
             "actor_peer_id": "peer-a",
         }
 
+    def test_compile_accepts_global_openviking_api_key_identity(
+        self, message_bus, temp_workspace, monkeypatch
+    ):
+        captured = {}
+
+        class FakeCompileService:
+            async def create_task(self, request, *, principal_scope, task_id=None):
+                captured["connection"] = request.openviking_connection.model_dump(exclude_none=True)
+                captured["scope"] = principal_scope
+                return CompileAccepted(
+                    session_id="cmp_global",
+                    task_id="cmp_global",
+                    to=request.to,
+                )
+
+        config = SimpleNamespace(
+            gateway=SimpleNamespace(host="127.0.0.1", token=""),
+            ov_server=SimpleNamespace(
+                server_url="http://ov.local",
+                effective_auth_mode="api_key",
+                api_key_type="user",
+            ),
+        )
+        channel = OpenAPIChannel(
+            OpenAPIChannelConfig(),
+            message_bus,
+            workspace_path=temp_workspace,
+            global_config=config,
+            compile_service=FakeCompileService(),
+        )
+
+        class FakeAsyncClient:
+            def __init__(self, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return None
+
+            async def get(self, url, headers=None):
+                return httpx.Response(
+                    200,
+                    json={
+                        "status": "ok",
+                        "auth_mode": "api_key",
+                        "role": "global",
+                        "account_id": "acct",
+                        "user_id": "agent",
+                    },
+                )
+
+        monkeypatch.setattr("vikingbot.channels.openapi.httpx.AsyncClient", FakeAsyncClient)
+        client = _make_client(channel)
+
+        response = client.post(
+            "/runtime/v1/tasks",
+            headers={"X-API-Key": "global-key"},
+            json={
+                "task_type": "compile",
+                "payload": {
+                    "from": ["viking://user/alice/memories/experiences"],
+                    "to": "viking://resources/example-output",
+                    "skill": "viking://system/compile/example-skills/knowledge-distillation",
+                    "instruction": "Summarize verified lessons and cite their sources.",
+                },
+            },
+        )
+
+        assert response.status_code == 202
+        assert response.json()["task_id"] == "cmp_global"
+        assert captured["connection"]["role"] == "global"
+        assert captured["connection"]["account_id"] == "acct"
+        assert captured["connection"]["user_id"] == "agent"
+        assert captured["connection"]["api_key"] == "global-key"
+
+    def test_forwarded_connection_accepts_global_openviking_api_key_identity(
+        self, message_bus, temp_workspace
+    ):
+        config = SimpleNamespace(
+            gateway=SimpleNamespace(host="127.0.0.1", token=""),
+            ov_server=SimpleNamespace(
+                server_url="http://ov.local",
+                effective_auth_mode="api_key",
+                api_key_type="user",
+            ),
+        )
+        channel = OpenAPIChannel(
+            OpenAPIChannelConfig(),
+            message_bus,
+            workspace_path=temp_workspace,
+            global_config=config,
+        )
+        connection = OpenVikingConnection(
+            api_key="global-key",
+            account_id="acct",
+            user_id="agent",
+            role="global",
+            api_key_type="user",
+            server_url="http://ov.local",
+        )
+
+        reconciled = channel._reconcile_forwarded_connection(
+            connection,
+            {"role": "global", "account_id": "acct", "user_id": "agent"},
+        )
+
+        assert reconciled.role == "global"
+        assert reconciled.account_id == "acct"
+        assert reconciled.user_id == "agent"
+
     def test_chat_rejects_root_openviking_api_key_identity(
         self, message_bus, temp_workspace, monkeypatch
     ):

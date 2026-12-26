@@ -48,6 +48,9 @@ from vikingbot.session.manager import SessionManager
 from vikingbot.utils.helpers import cal_str_tokens
 
 DEFAULT_OPENVIKING_AGENT_ID = "web-playground"
+# API-key callers may act as a user, an account admin, or a GLOBAL team identity
+# (for example a GLOBAL compile task); ROOT and unknown roles stay rejected here.
+API_KEY_IDENTITY_ROLES = frozenset({"user", "admin", "global"})
 OPENVIKING_AUTH_TIMEOUT_SECONDS = 5.0
 OPENVIKING_PROXY_TIMEOUT_SECONDS = 300.0
 OPENVIKING_UPSTREAM_NOT_CONFIGURED_DETAIL = (
@@ -943,7 +946,7 @@ class OpenAPIChannel(BaseChannel):
             account_id = str(health.get("account_id") or "").strip()
             user_id = str(health.get("user_id") or "").strip()
             if auth_mode == "api_key":
-                if role not in {"user", "admin"} or not account_id or not user_id:
+                if role not in API_KEY_IDENTITY_ROLES or not account_id or not user_id:
                     raise HTTPException(
                         status_code=401,
                         detail=(
@@ -1022,7 +1025,7 @@ class OpenAPIChannel(BaseChannel):
         role = str(health.get("role") or "").strip().lower()
         account_id = str(health.get("account_id") or "").strip()
         user_id = str(health.get("user_id") or "").strip()
-        if role not in {"user", "admin"} or not account_id or not user_id:
+        if role not in API_KEY_IDENTITY_ROLES or not account_id or not user_id:
             raise HTTPException(
                 status_code=401,
                 detail="OpenViking credentials did not resolve to a usable User/Admin identity",
