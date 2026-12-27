@@ -4,6 +4,8 @@
 
 import asyncio
 import json
+import zipfile
+from dataclasses import asdict
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -25,8 +27,14 @@ from openviking.storage.live_context_mount_store import (
     SQLiteLiveContextMountStore,
 )
 from openviking.storage.ovpack import operations
+from openviking.storage.ovpack.backup_files import (
+    LIVE_CONTEXT_PATH,
+    MCP_REGISTRY_PATH,
+    read_backup_files,
+)
 from openviking.storage.ovpack.format import sha256_file
 from openviking.storage.ovpack.full_dump import FullDump
+from openviking.storage.ovpack.live_context import parse_mounts
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -39,6 +47,7 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from tests.misc.test_ovpack_import_policy import (
     FakeBackupVikingFS,
     FakeVectorStore,
+    _rewrite_backup_file,
     _rewrite_ovpack_manifest,
     fresh_restore_target,
 )
@@ -126,7 +135,9 @@ async def dumps(tmp_path):
         )
         pack = PackService(fs, vectors, resolver, mount_store=mounts)
         pack.set_account_manager(manager)
-        return FullDump(pack, config, MCPService(SimpleNamespace(_agfs=agfs), mounts)), manager
+        mcp = MCPService(SimpleNamespace(_agfs=agfs), mounts)
+        pack.set_dependencies(fs, vectors, resolver, mcp)
+        return FullDump(pack, config, mcp), manager
 
     try:
         yield create
@@ -200,8 +211,14 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
             source.mcp._registry_path(account),
             {
                 "version": 1,
-                "servers": {"test": {"url": "http://mcp", "headers": {"x-key": account}}},
+                "servers": {
+                    "test": {"name": "test", "url": "http://mcp", "headers": {"x-key": account}}
+                },
             },
+        )
+        await source.mcp._write_document(
+            source.mcp._registry_path(account, "reader"),
+            {"version": 1, "servers": {"private": {"name": "private", "url": "http://private"}}},
         )
     mount = mount_record()
     await source.pack._mount_store.upsert(mount, context())
@@ -216,12 +233,27 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
         {"group_id": "team", "members": ["reader"]}
     ]
     assert "root-secret" not in json.dumps(saved)
+    assert saved["version"] == 3
+    assert all("mcps" not in record for record in saved["accounts"])
+    with zipfile.ZipFile(tmp_path / "dump/accounts/acct/data/part-0001.ovpack") as zf:
+        part = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+        metadata = read_backup_files(zf, "openviking-backup", part)
+        assert set(metadata) == {LIVE_CONTEXT_PATH, MCP_REGISTRY_PATH}
+        assert parse_mounts(metadata[LIVE_CONTEXT_PATH]) == [mount]
+        assert set(json.loads(metadata[MCP_REGISTRY_PATH])) == {"agent", "user/reader"}
+        assert all("live_context_mount" not in entry for entry in part["entries"])
     assert (
         json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())["total_parts"]
         > 1
     )
     await target_manager.create_account("acct", "admin")
     await target_manager.register_user("acct", "extra")
+    extra_registry = {
+        "version": 1,
+        "servers": {"extra": {"name": "extra", "url": "http://extra"}},
+    }
+    for user in ("extra", "admin"):
+        await target.mcp._write_document(target.mcp._registry_path("acct", user), extra_registry)
     before = await target_manager.export_account_state("acct")
 
     # Check provider ordering while retaining the real multipart application.
@@ -263,7 +295,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
                 "frozen": (target_manager, "set_frozen_files"),
             }[phase]
             monkeypatch.setattr(provider, method, fail_after_write(getattr(provider, method)))
-        with pytest.raises(OSError, match="after write"):
+        with pytest.raises((OSError, RuntimeError), match="after write"):
             await target.restore(path, context(), maintenance=True)
         assert await target.config.get_settings(ConfigScope.account("second")) == {}
         if phase == "config":
@@ -311,6 +343,17 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
         ]["headers"] == {"x-key": account}
     after = await target_manager.export_account_state("acct")
     assert after["users"]["admin"] == before["users"]["admin"] and "extra" in after["users"]
+    assert (
+        await target.mcp._read_document(target.mcp._registry_path("acct", "extra"))
+        == extra_registry
+    )
+    assert not (await target.mcp._read_document(target.mcp._registry_path("acct", "admin")))[
+        "servers"
+    ]
+    assert (
+        "private"
+        in (await target.mcp._read_document(target.mcp._registry_path("acct", "reader")))["servers"]
+    )
     assert await target.pack._mount_store.snapshot(context()) == [mount]
     assert await target.pack._mount_store.snapshot(context("second")) == []
     assert {ctx.account_id for ctx in fs.write_contexts} == {"acct", "default", "second"}
@@ -318,7 +361,23 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "identity", "vector", "acl"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "checksum",
+        "bundle checksum",
+        "identity",
+        "vector",
+        "acl",
+        "mcp",
+        "mount",
+        "node owner",
+        "registry",
+        "inline",
+        "missing metadata",
+        "version",
+    ],
+)
 async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, failure):
     source, manager = await dumps("source", FakeBackupVikingFS())
     target, target_manager = await dumps("target", fresh_restore_target())
@@ -342,6 +401,50 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
         full["accounts"][1]["account"]["account_id"] = "other"
         manifest.write_text(json.dumps(full))
         match = "identity mismatch"
+    elif failure == "version":
+        manifest = root / "full-dump.json"
+        full = json.loads(manifest.read_text())
+        full["version"] = 2
+        manifest.write_text(json.dumps(full))
+        match = "Unsupported full dump version"
+    elif failure in {"mcp", "mount", "node owner", "registry", "inline", "missing metadata"}:
+        if failure == "mcp":
+            _rewrite_backup_file(
+                root / relative, MCP_REGISTRY_PATH, b'{"user/missing":{"version":1,"servers":{}}}'
+            )
+            match = "Unknown MCP registry owner"
+        elif failure == "mount":
+            _rewrite_backup_file(root / relative, LIVE_CONTEXT_PATH, b"invalid\n")
+            match = "live_context_nodes.jsonl"
+        elif failure == "node owner":
+            raw = json.dumps(asdict(mount_record("viking://user/unknown/memory/node.md"))).encode()
+            _rewrite_backup_file(root / relative, LIVE_CONTEXT_PATH, raw)
+            match = "Unknown node owner"
+        elif failure == "registry":
+            _rewrite_backup_file(
+                root / relative,
+                MCP_REGISTRY_PATH,
+                b'{"agent":{"version":1,"servers":{"bad":{"url":"http://mcp"}}}}',
+            )
+            match = "bad.name"
+        elif failure == "inline":
+            _rewrite_ovpack_manifest(
+                root / relative,
+                "openviking-backup",
+                lambda manifest: next(
+                    entry for entry in manifest["entries"] if entry["kind"] == "file"
+                ).update(live_context_mount=asdict(mount_record())),
+            )
+            match = "Unsupported inline live context metadata"
+        else:
+            _rewrite_backup_file(root / relative, MCP_REGISTRY_PATH, None)
+            _rewrite_backup_file(root / relative, LIVE_CONTEXT_PATH, None)
+            match = "backup metadata files"
+        bundle = json.loads((root / bundle_relative).read_text())
+        size, digest = sha256_file(str(root / relative))
+        bundle["parts"][0].update(size=size, sha256=digest)
+        (root / bundle_relative).write_text(json.dumps(bundle))
+        refresh_inventory(root, relative, bundle_relative)
     elif failure in {"acl", "bundle checksum"}:
         bundle = json.loads((root / bundle_relative).read_text())
         if failure == "acl":
@@ -370,41 +473,63 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
         error = FailedPreconditionError
     publish = AsyncMock(wraps=target.config.restore_account_settings)
     target.config.restore_account_settings = publish
+    before_write = AsyncMock()
     with pytest.raises(error, match=match):
-        await target.restore(path, context(), maintenance=True)
+        await target.restore(path, context(), maintenance=True, before_write=before_write)
+    before_write.assert_not_awaited()
     assert await target_manager.list_accounts() == before
     publish.assert_not_awaited()
     assert target.pack._viking_fs.written_files == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["cancel", "missing node"])
-async def test_full_dump_permissions_and_failed_backup_cleanup(
-    tmp_path, monkeypatch, dumps, failure
-):
+async def test_full_dump_permissions_and_failed_backup_cleanup(tmp_path, monkeypatch, dumps):
     dump, manager = await dumps("source", FakeBackupVikingFS())
     await manager.create_account("acct", "admin")
-    if failure == "cancel":
-        with pytest.raises(FailedPreconditionError, match="maintenance=True"):
-            await dump.restore(str(tmp_path / "absent"), context())
-        for role in (Role.ADMIN, Role.USER):
-            with pytest.raises(PermissionDeniedError, match="ROOT"):
-                await dump.backup(str(tmp_path / "dump"), context(role=role))
-            with pytest.raises(PermissionDeniedError, match="ROOT"):
-                await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
-        monkeypatch.setattr(
-            dump.pack, "backup_ovpack_bundle", AsyncMock(side_effect=asyncio.CancelledError())
-        )
-        error, match = asyncio.CancelledError, None
-    else:
-        await dump.pack._mount_store.upsert(
-            mount_record("viking://resources/missing.md"), context()
-        )
-        error, match = FailedPreconditionError, "node files are missing"
-    with pytest.raises(error, match=match):
+    with pytest.raises(FailedPreconditionError, match="maintenance=True"):
+        await dump.restore(str(tmp_path / "absent"), context())
+    for role in (Role.ADMIN, Role.USER):
+        with pytest.raises(PermissionDeniedError, match="ROOT"):
+            await dump.backup(str(tmp_path / "dump"), context(role=role))
+        with pytest.raises(PermissionDeniedError, match="ROOT"):
+            await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
+    monkeypatch.setattr(
+        dump.pack, "backup_ovpack_bundle", AsyncMock(side_effect=asyncio.CancelledError())
+    )
+    with pytest.raises(asyncio.CancelledError):
         await dump.backup(str(tmp_path / "dump"), context(), include_vectors=False)
     assert not (tmp_path / "dump").exists()
     assert list(tmp_path.glob(".dump-*")) == []
+
+
+@pytest.mark.asyncio
+async def test_full_dump_preserves_orphaned_mounts(tmp_path, dumps):
+    source, manager = await dumps("source", FakeBackupVikingFS())
+    target, _ = await dumps("target", fresh_restore_target())
+    await manager.create_account("acct", "admin")
+    orphan = mount_record("viking://resources/missing.md")
+    await source.pack._mount_store.upsert(orphan, context())
+    path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
+    await target.restore(path, context(), maintenance=True)
+    assert await target.pack._mount_store.snapshot(context()) == [orphan]
+    assert orphan.node_uri not in target.pack._viking_fs.written_files
+
+
+@pytest.mark.asyncio
+async def test_full_dump_includes_registries_beyond_first_user_page(tmp_path, dumps):
+    source, manager = await dumps("source", FakeBackupVikingFS())
+    target, _ = await dumps("target", fresh_restore_target())
+    await manager.create_account("acct", "admin")
+    for index in range(101):
+        await manager.register_user("acct", f"user{index:03}")
+    registry = {
+        "version": 1,
+        "servers": {"test": {"name": "test", "url": "http://mcp"}},
+    }
+    await source.mcp._write_document(source.mcp._registry_path("acct", "user100"), registry)
+    path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
+    await target.restore(path, context(), maintenance=True)
+    assert await target.mcp._read_document(target.mcp._registry_path("acct", "user100")) == registry
 
 
 @pytest.mark.asyncio

@@ -101,7 +101,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ### Full Backup & Restore (ROOT Only)
 
-Full backup and restore operate across **all registered accounts** (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — restore preserves existing target API keys and target-only identities while replacing backed-up account scopes, settings, and MCP documents). Account identities are written into `full-dump.json` (v2 compact JSON, default 256 MiB cap via `pack.full_dump_manifest_max_bytes`).
+Full backup and restore operate across **all registered accounts** (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — restore preserves existing target API keys, target-only identities, and their private MCP registries while replacing backed-up account scopes, settings, and MCP documents). Account identities are written into `full-dump.json` (v3 compact JSON, default 256 MiB cap via `pack.full_dump_manifest_max_bytes`). MCP documents and mount records use `_ovpack/mcps.json` and `_ovpack/live_context_nodes.jsonl` in each account bundle, shared with ordinary backup. Older full dump versions must be regenerated.
 
 All full-operation endpoints require `ROOT`, run asynchronously, and return HTTP `202` (`{"status":"ok","result":{"task_id":"...","status":"accepted"}}`):
 

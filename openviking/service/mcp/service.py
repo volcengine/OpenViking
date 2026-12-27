@@ -149,62 +149,34 @@ class MCPService:
                 "Full dump requires MCP and pack to share the mount store"
             )
 
-    async def snapshot_registries(self, account_id: str, user_ids) -> dict:
-        """Capture registry documents under the service-owned account lock."""
-        async with self._lock(account_id):
-            return {
-                "agent" if owner is None else f"user/{owner}": await self._read_document(
-                    self._registry_path(account_id, owner)
-                )
-                for owner in [None, *user_ids]
-            }
-
-    @staticmethod
-    def validate_registry_snapshot(documents: dict, user_ids) -> None:
-        owners = {"agent", *(f"user/{user_id}" for user_id in user_ids)}
-        if (
-            not isinstance(documents, dict)
-            or set(documents) != owners
-            or any(
-                not isinstance(doc, dict)
-                or doc.get("version") != _REGISTRY_VERSION
-                or not isinstance(doc.get("servers"), dict)
-                for doc in documents.values()
-            )
-        ):
-            raise InvalidArgumentError("Invalid full dump MCP documents")
-
-    async def restore_registries(self, account_id: str, documents: dict, user_ids) -> None:
-        """Replay complete documents; a partial write is repaired by the next replay."""
-        self.validate_registry_snapshot(documents, user_ids)
-        async with self._lock(account_id):
-            for owner, document in documents.items():
-                user_id = None if owner == "agent" else owner[len("user/") :]
-                await self._write_document(self._registry_path(account_id, user_id), document)
-
     @staticmethod
     def _registry_path(account_id: str, user_id: str | None = None) -> str:
         if user_id is not None:
             return f"/local/{account_id}/_system/mcps/{user_id}.json"
         return f"/local/{account_id}/_system/mcps.json"
 
-    async def snapshot_registry_files(
+    async def snapshot_registries(
         self, account_id: str, user_ids: list[str] | None = None
-    ) -> dict[str, bytes]:
-        """Read existing registry files verbatim under the account lock."""
-        files = {}
+    ) -> dict[str, dict]:
+        """Capture existing registry documents under the account lock."""
+        documents = {}
         async with self._lock(account_id):
             if user_ids is None:
                 user_ids = await self._list_registry_owners(account_id)
             for owner in [None, *user_ids]:
-                name = "mcps.json" if owner is None else f"mcps/{owner}.json"
+                name = "agent" if owner is None else f"user/{owner}"
                 try:
-                    files[name] = _decode_read_result(
+                    raw = _decode_read_result(
                         await self._agfs().read(self._registry_path(account_id, owner))
                     )
                 except (AGFSNotFoundError, FileNotFoundError):
                     continue
-        return files
+                try:
+                    documents[name] = json.loads(raw)
+                except ValueError as exc:
+                    raise InvalidArgumentError(f"Invalid MCP registry {name}: {exc}") from exc
+        self.validate_registry_snapshot(documents, user_ids)
+        return documents
 
     async def _list_registry_owners(self, account_id: str) -> list[str]:
         try:
@@ -220,10 +192,24 @@ class MCPService:
         ]
 
     @classmethod
-    def validate_registry_file(cls, path: str, raw: bytes) -> None:
+    def validate_registry_snapshot(cls, documents: dict, user_ids: list[str] | None) -> None:
+        """Validate owners and registry documents before any restore writes."""
+        if not isinstance(documents, dict):
+            raise InvalidArgumentError("Invalid MCP registry snapshot: expected an owner mapping")
+        for owner, document in documents.items():
+            if owner != "agent" and (
+                not isinstance(owner, str)
+                or not owner.startswith("user/")
+                or validate_user_id(owner[5:])
+                or (user_ids is not None and owner[5:] not in user_ids)
+            ):
+                raise InvalidArgumentError(f"Unknown MCP registry owner: {owner}")
+            cls._validate_registry_document(owner, document)
+
+    @classmethod
+    def _validate_registry_document(cls, owner: str, document: dict) -> None:
         """Check the stored fields used by MCP calls and catalog sync before replay."""
         try:
-            document = json.loads(raw.decode("utf-8"))
             if (
                 not isinstance(document, dict)
                 or document.get("version") != _REGISTRY_VERSION
@@ -250,15 +236,18 @@ class MCPService:
                 ):
                     raise ValueError(f"{name}.query_params must map names to strings")
         except ValueError as exc:
-            raise InvalidArgumentError(f"Invalid MCP registry {path}: {exc}") from exc
+            raise InvalidArgumentError(f"Invalid MCP registry {owner}: {exc}") from exc
 
-    async def restore_registry_files(self, account_id: str, files: dict[str, bytes]) -> None:
-        """Replace the account's complete registry file set."""
+    async def restore_registries(
+        self, account_id: str, documents: dict, user_ids: list[str] | None = None
+    ) -> None:
+        """Replace all registries, or only shared and explicitly scoped user registries."""
+        self.validate_registry_snapshot(documents, user_ids)
         async with self._lock(account_id):
             for owner in await self._list_registry_owners(account_id):
-                if f"mcps/{owner}.json" not in files:
+                if (user_ids is None or owner in user_ids) and f"user/{owner}" not in documents:
                     await self._agfs().rm(self._registry_path(account_id, owner))
-            if "mcps.json" not in files:
+            if "agent" not in documents:
                 path = self._registry_path(account_id)
                 try:
                     await self._agfs().stat(path)
@@ -266,12 +255,11 @@ class MCPService:
                     pass
                 else:
                     await self._agfs().rm(path)
-            for name, data in files.items():
-                owner = None if name == "mcps.json" else name[5:-5]
+            for name, document in documents.items():
+                owner = None if name == "agent" else name[5:]
                 path = self._registry_path(account_id, owner)
                 try:
-                    await self._agfs().ensure_parent_dirs(path)
-                    await self._agfs().write(path, data)
+                    await self._write_document(path, document)
                 except Exception as exc:
                     raise RuntimeError(f"Failed restoring MCP registry {path}: {exc}") from exc
 

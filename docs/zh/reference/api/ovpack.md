@@ -101,7 +101,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ### 全量备份与恢复（仅 ROOT）
 
-全量备份与恢复面向**全部已注册账号**（含身份与用户组、账号配置、内容、ACL、冻结文件策略、MCP 文档与 Live Context 挂载绑定；不含部署配置、API Key、Watch 控制文件与派生关系——恢复保留目标已有 API Key 与目标独有身份，替换已保存账号的内容、设置与 MCP 文档）。账号身份数据写入 `full-dump.json`（v2，紧凑 JSON，默认上限 256 MiB，由 `pack.full_dump_manifest_max_bytes` 控制）。
+全量备份与恢复面向**全部已注册账号**（含身份与用户组、账号配置、内容、ACL、冻结文件策略、MCP 文档与 Live Context 挂载绑定；不含部署配置、API Key、Watch 控制文件与派生关系——恢复保留目标已有 API Key、目标独有身份及其私有 MCP 注册表，替换已保存账号的内容、设置与 MCP 文档）。账号身份数据写入 `full-dump.json`（v3，紧凑 JSON，默认上限 256 MiB，由 `pack.full_dump_manifest_max_bytes` 控制）。MCP 文档与挂载记录分别写入每个账号数据包的 `_ovpack/mcps.json` 和 `_ovpack/live_context_nodes.jsonl`，与普通备份共用格式。旧版全量备份须重新生成。
 
 全量接口仅允许 `ROOT` 调用，固定异步执行并返回 HTTP `202`（`{"status":"ok","result":{"task_id":"...","status":"accepted"}}`）：
 

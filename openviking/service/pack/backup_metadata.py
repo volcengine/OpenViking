@@ -35,26 +35,22 @@ class BackupMetadata:
         fs: VikingFS,
         ctx: RequestContext,
         user_ids: list[str],
+        *,
+        preserve_other_users: bool = False,
     ) -> None:
         self.mcp = mcp
         self.mounts = mounts
         self.fs = fs
         self.ctx = ctx
         self.user_ids = user_ids
-        self.registry_files: dict[str, bytes] | None = None
+        self.preserve_other_users = preserve_other_users
+        self.registry_documents: dict[str, dict] | None = None
         self.records: list[LiveContextMountRecord] = []
 
     async def snapshot(self) -> dict[str, bytes]:
         if self.mcp is None or self.mounts is None:
             raise FailedPreconditionError("Account backup requires an MCP service and mount store")
-        registry_files = await self.mcp.snapshot_registry_files(self.ctx.account_id, self.user_ids)
-        documents = {}
-        for path, raw in registry_files.items():
-            owner = "agent" if path == MCP_REGISTRY_PATH else f"user/{path[5:-5]}"
-            try:
-                documents[owner] = json.loads(raw)
-            except ValueError as exc:
-                raise InvalidArgumentError(f"Invalid MCP registry {path}: {exc}") from exc
+        documents = await self.mcp.snapshot_registries(self.ctx.account_id, self.user_ids)
         files = {
             MCP_REGISTRY_PATH: json.dumps(
                 documents, ensure_ascii=False, sort_keys=True, indent=2
@@ -73,36 +69,18 @@ class BackupMetadata:
         for path in (MCP_REGISTRY_PATH, LIVE_CONTEXT_PATH):
             if path not in files:
                 raise InvalidArgumentError(f"Missing OVPack backup file: {path}")
-        registry_files = self._parse_registries(files[MCP_REGISTRY_PATH])
+        try:
+            documents = json.loads(files[MCP_REGISTRY_PATH])
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid {MCP_REGISTRY_PATH}: {exc}") from exc
+        MCPService.validate_registry_snapshot(documents, self.user_ids)
         records = self._parse_mounts(files[LIVE_CONTEXT_PATH], scopes)
         if records and self.mounts is None:
             raise FailedPreconditionError("Backup restore requires a configured mount store")
-        if registry_files and self.mcp is None:
+        if documents and self.mcp is None:
             raise FailedPreconditionError("Backup restore requires a configured MCP service")
-        self.registry_files = registry_files
+        self.registry_documents = documents
         self.records = records
-
-    def _parse_registries(self, raw: bytes) -> dict[str, bytes]:
-        try:
-            documents = json.loads(raw)
-        except ValueError as exc:
-            raise InvalidArgumentError(f"Invalid {MCP_REGISTRY_PATH}: {exc}") from exc
-        if not isinstance(documents, dict):
-            raise InvalidArgumentError(f"Invalid {MCP_REGISTRY_PATH}: expected an owner mapping")
-        paths = {
-            "agent": MCP_REGISTRY_PATH,
-            **{f"user/{user_id}": f"mcps/{user_id}.json" for user_id in self.user_ids},
-        }
-        files = {}
-        for owner, document in documents.items():
-            if owner not in paths:
-                raise InvalidArgumentError(
-                    f"Unknown MCP registry owner in {MCP_REGISTRY_PATH}: {owner}"
-                )
-            data = json.dumps(document, ensure_ascii=False, sort_keys=True).encode("utf-8")
-            MCPService.validate_registry_file(f"{MCP_REGISTRY_PATH}[{owner}]", data)
-            files[paths[owner]] = data
-        return files
 
     def _parse_mounts(self, raw: bytes, scopes: Sequence[str]) -> list[LiveContextMountRecord]:
         records = parse_mounts(raw)
@@ -115,17 +93,17 @@ class BackupMetadata:
         return records
 
     async def exists(self) -> bool:
-        if self.registry_files is None:
+        if self.registry_documents is None:
             return False
-        files = await self.mcp.snapshot_registry_files(self.ctx.account_id) if self.mcp else {}
-        return any(json.loads(raw).get("servers") for raw in files.values()) or bool(
+        documents = await self.mcp.snapshot_registries(self.ctx.account_id) if self.mcp else {}
+        return any(document.get("servers") for document in documents.values()) or bool(
             await self.mounts.snapshot(self.ctx) if self.mounts else []
         )
 
     async def restore(
         self, scopes: Sequence[str], on_write: Callable[[str, bool], Awaitable[None]] | None = None
     ) -> None:
-        if self.registry_files is None:
+        if self.registry_documents is None:
             logger.warning(
                 "Legacy backup has no registry or mount snapshot; re-backup for complete restore"
             )
@@ -133,7 +111,11 @@ class BackupMetadata:
         if on_write is not None:
             await on_write("viking://", False)
         if self.mcp:
-            await self.mcp.restore_registry_files(self.ctx.account_id, self.registry_files)
+            await self.mcp.restore_registries(
+                self.ctx.account_id,
+                self.registry_documents,
+                self.user_ids if self.preserve_other_users else None,
+            )
         if self.mounts:
             async with self.mounts.lock(self.ctx):
                 try:

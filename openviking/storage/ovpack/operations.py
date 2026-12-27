@@ -12,7 +12,7 @@ import time
 import uuid
 import zipfile
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Iterable, Optional
 
@@ -81,10 +81,7 @@ from openviking.storage.ovpack.index import (
     index_records_for_uri,
     read_text_if_exists,
 )
-from openviking.storage.ovpack.live_context import (
-    serialize_mounts,
-    validate_mount_record,
-)
+from openviking.storage.ovpack.live_context import serialize_mounts
 from openviking.storage.ovpack.manifest import (
     manifest_dense_info,
     manifest_entries_by_path,
@@ -422,7 +419,6 @@ async def _read_window_files(
     root_uri: str,
     window: list[dict[str, Any]],
     ctx: RequestContext,
-    mount_records: dict[str, LiveContextMountRecord] | None,
 ) -> tuple[dict[str, bytes | None], dict[str, dict[int, str]]]:
     """Concurrently read all files in a window and extract sidecar texts for directory indexes."""
     to_read = [
@@ -442,8 +438,6 @@ async def _read_window_files(
                 logger.info(
                     "Skipping missing abstract overview: %s", safe_uri_for_log(str(entry_uri))
                 )
-                return entry_uri, None
-            if mount_records and entry_uri in mount_records:
                 return entry_uri, None
             raise
         except Exception as exc:
@@ -558,14 +552,12 @@ class _PartArchiveBuilder:
         package_type: str | None = None,
         scopes: list[str] | None = None,
         part_meta: dict[str, Any] | None = None,
-        mount_records: dict[str, LiveContextMountRecord] | None = None,
         backup_files: dict[str, bytes] | None = None,
     ) -> None:
         self.archive_path = str(archive_path)
         self.base_name = base_name
         self.root_uri = root_uri
         self.kind = kind
-        self.mount_records = mount_records or {}
         ensure_dir_exists(self.archive_path)
 
         self.manifest, _ = build_base_manifest(
@@ -708,10 +700,6 @@ class _PartArchiveBuilder:
         }
         if entry_user_id:
             manifest_entry["user_id"] = entry_user_id
-        mount = self.mount_records.get(entry_uri)
-        if mount is not None:
-            validate_mount_record(asdict(mount), entry_uri)
-            manifest_entry["live_context_mount"] = asdict(mount)
         if "acl" in entry:
             manifest_entry["acl"] = entry["acl"]
         self.manifest_entries.append(manifest_entry)
@@ -883,7 +871,6 @@ async def _write_single_archive(
     scopes: list[str] | None = None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
-    mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
     backup_files: dict[str, bytes] | None = None,
 ) -> str:
@@ -907,7 +894,6 @@ async def _write_single_archive(
             kind=OVPACK_KIND,
             package_type=package_type,
             scopes=scopes,
-            mount_records=mount_records,
             backup_files=backup_files,
         )
         acl_enabled = bool(acl_snapshot and acl_snapshot.enabled)
@@ -920,7 +906,7 @@ async def _write_single_archive(
             window: list[dict[str, Any]] | None = await anext(windows, [])
             while window is not None:
                 (window_bytes, dir_texts), batch_records = await asyncio.gather(
-                    _read_window_files(viking_fs, root_uri, window, ctx, mount_records),
+                    _read_window_files(viking_fs, root_uri, window, ctx),
                     fetch_export_vector_records(
                         vector_store,
                         _entry_vector_targets(root_uri, window, include_root=include_root),
@@ -1071,16 +1057,6 @@ async def export_ovpack(
     return to
 
 
-async def _snapshot_mount_records(
-    store: LiveContextMountStore | None, ctx: RequestContext
-) -> dict[str, LiveContextMountRecord] | None:
-    if store is None:
-        return None
-    async with store.lock(ctx):
-        records = await store.snapshot(ctx)
-    return {record.node_uri: record for record in records}
-
-
 async def _export_mount_records(
     root_uri: str,
     ctx: RequestContext,
@@ -1149,7 +1125,6 @@ async def backup_ovpack(
     vector_config_resolver=None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
-    mount_store: LiveContextMountStore | None = None,
     include_acl: bool = False,
     backup_files: dict[str, bytes] | None = None,
 ) -> str:
@@ -1158,7 +1133,6 @@ async def backup_ovpack(
     Bindings and files are read separately; concurrent writes are not covered
     by a transaction spanning the backup.
     """
-    mount_records = await _snapshot_mount_records(mount_store, ctx)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -1182,7 +1156,6 @@ async def backup_ovpack(
         scopes=list(OVPACK_SCOPES),
         include_vectors=include_vectors,
         max_single_file_bytes=max_single_file_bytes,
-        mount_records=mount_records,
         include_acl=include_acl,
         backup_files=backup_files,
     )
@@ -1265,7 +1238,6 @@ async def _write_bundle_archive(
     include_vectors: bool = False,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
-    mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
     backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
@@ -1284,7 +1256,6 @@ async def _write_bundle_archive(
             include_vectors=include_vectors,
             on_part_ready=on_part_ready,
             output_dir=staging,
-            mount_records=mount_records,
             include_acl=include_acl,
             backup_files=backup_files,
         )
@@ -1305,7 +1276,6 @@ async def _write_bundle_parts(
     include_vectors: bool = False,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
-    mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
     backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
@@ -1345,7 +1315,6 @@ async def _write_bundle_parts(
             kind=OVPACK_PART_KIND,
             package_type=package_type,
             part_meta={"bundle_id": bundle_id, "index": index},
-            mount_records=mount_records,
             backup_files=backup_files if index == 1 else None,
         )
         return temp_dir, builder, part_path
@@ -1425,7 +1394,7 @@ async def _write_bundle_parts(
         window: list[dict[str, Any]] | None = await anext(windows, [])
         while window is not None:
             (window_bytes, dir_texts), batch_records = await asyncio.gather(
-                _read_window_files(viking_fs, root_uri, window, ctx, mount_records),
+                _read_window_files(viking_fs, root_uri, window, ctx),
                 fetch_export_vector_records(
                     vector_store,
                     _entry_vector_targets(root_uri, window, include_root=include_root),
@@ -1594,7 +1563,6 @@ async def backup_ovpack_bundle(
     include_vectors: bool = False,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
-    mount_store: LiveContextMountStore | None = None,
     include_acl: bool = False,
     backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
@@ -1603,7 +1571,6 @@ async def backup_ovpack_bundle(
     Bindings and files are read separately; concurrent writes are not covered
     by a transaction spanning the backup.
     """
-    mount_records = await _snapshot_mount_records(mount_store, ctx)
     return await _write_bundle_archive(
         viking_fs,
         "viking://",
@@ -1618,7 +1585,6 @@ async def backup_ovpack_bundle(
         include_vectors=include_vectors,
         on_part_ready=on_part_ready,
         output_dir=output_dir,
-        mount_records=mount_records,
         include_acl=include_acl,
         backup_files=backup_files,
     )
@@ -1911,7 +1877,6 @@ async def restore_ovpack(
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     acl_mode: Optional[str] = None,
-    mount_store: LiveContextMountStore | None = None,
     backup_metadata=None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
@@ -1992,7 +1957,7 @@ async def restore_ovpack(
             ctx,
             overwrite=bool(existing_roots)
             or acl_records is not None
-            or (mount_store is not None and bool(backup_scopes)),
+            or (backup_metadata is not None and backup_metadata.registry_documents is not None),
             incoming=_overwrite_incoming(manifest_entries),
             vector_store=vector_store,
             on_write=on_write,
@@ -2006,16 +1971,6 @@ async def restore_ovpack(
                 if changes is not None:
                     await changes.finish()
                 await backup_metadata.restore(backup_scopes, on_write=on_write)
-            if mount_store is not None and backup_scopes:
-                if changes is not None:
-                    await changes.finish()
-                records = [
-                    LiveContextMountRecord(**entry["live_context_mount"])
-                    for entry in manifest_entries.values()
-                    if "live_context_mount" in entry
-                ]
-                async with mount_store.lock(ctx):
-                    await mount_store.restore_snapshot(records, backup_scopes, ctx)
             if vector_action == "restore":
                 await restore_vector_snapshot_from_zip(
                     zf, base_name, vector_store, root_uri, manifest, manifest_entries, ctx
@@ -2340,7 +2295,6 @@ async def restore_ovpack_bundle(
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     acl_mode: Optional[str] = None,
-    mount_store: LiveContextMountStore | None = None,
     backup_metadata=None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
@@ -2377,7 +2331,6 @@ async def restore_ovpack_bundle(
             vector_config_resolver=vector_config_resolver,
             on_write=on_write,
             acl_mode=acl_mode,
-            mount_store=mount_store,
             backup_metadata=backup_metadata,
         )
 
@@ -2394,6 +2347,27 @@ def _validate_restore_bundle(viking_fs, bundle_manifest):
     return backup_scopes_from_bundle_manifest(bundle_manifest)
 
 
+def prepare_backup_bundle_metadata(
+    bundle_manifest: dict, prepared: tuple, backup_metadata, *, required: bool = False
+) -> None:
+    """Validate backup metadata before applying a prepared bundle."""
+    paths, _, archives, _ = prepared
+    found = False
+    for part_index, part_manifest, _, _ in archives:
+        with zipfile.ZipFile(paths[part_index], "r") as zf:
+            files = read_backup_files(zf, bundle_manifest["root"]["name"], part_manifest)
+        if files is None:
+            continue
+        if part_index != 1:
+            raise InvalidArgumentError("OVPack backup files must be in the first part")
+        if backup_metadata is None:
+            raise FailedPreconditionError("OVPack backup files require a metadata restore provider")
+        backup_metadata.prepare(files, backup_scopes_from_bundle_manifest(bundle_manifest))
+        found = True
+    if required and not found:
+        raise InvalidArgumentError("Full dump bundle requires backup metadata files")
+
+
 async def restore_prepared_ovpack_bundle(
     viking_fs,
     bundle_manifest: dict,
@@ -2406,7 +2380,6 @@ async def restore_prepared_ovpack_bundle(
     vector_config_resolver=None,
     on_write=None,
     acl_mode=None,
-    mount_store=None,
     backup_metadata=None,
 ) -> str:
     """Apply an internally prepared bundle while its source context remains open."""
@@ -2414,17 +2387,8 @@ async def restore_prepared_ovpack_bundle(
     base_name = bundle_manifest["root"]["name"]
     backup_scopes = _validate_restore_bundle(viking_fs, bundle_manifest)
     paths, total_dense_count, archives, incoming = prepared
-    for part_index, part_manifest, _, _ in archives:
-        with zipfile.ZipFile(paths[part_index], "r") as zf:
-            backup_files = read_backup_files(zf, base_name, part_manifest)
-        if backup_files is not None:
-            if part_index != 1:
-                raise InvalidArgumentError("OVPack backup files must be in the first part")
-            if backup_metadata is None:
-                raise FailedPreconditionError(
-                    "OVPack backup files require a metadata restore provider"
-                )
-            backup_metadata.prepare(backup_files, backup_scopes)
+    if backup_metadata is None or backup_metadata.registry_documents is None:
+        prepare_backup_bundle_metadata(bundle_manifest, prepared, backup_metadata)
     conflict_action = normalize_on_conflict(on_conflict)
     vector_action_mode = normalize_vector_mode(vector_mode)
     acl_action = normalize_acl_mode(acl_mode)
@@ -2471,7 +2435,7 @@ async def restore_prepared_ovpack_bundle(
         ctx,
         overwrite=bool(existing_roots)
         or acl_records is not None
-        or (mount_store is not None and bool(backup_scopes)),
+        or (backup_metadata is not None and backup_metadata.registry_documents is not None),
         incoming=incoming,
         vector_store=vector_store,
         on_write=on_write,
@@ -2500,17 +2464,6 @@ async def restore_prepared_ovpack_bundle(
             if changes is not None:
                 await changes.finish()
             await backup_metadata.restore(backup_scopes, on_write=on_write)
-        if mount_store is not None and backup_scopes:
-            if changes is not None:
-                await changes.finish()
-            records = [
-                LiveContextMountRecord(**entry["live_context_mount"])
-                for _, _, entries, _ in archives
-                for entry in entries.values()
-                if "live_context_mount" in entry
-            ]
-            async with mount_store.lock(ctx):
-                await mount_store.restore_snapshot(records, backup_scopes, ctx)
         if pending_vectorization and changes is not None:
             await changes.finish()
         if vector_action == "restore" and backup_metadata is not None:
