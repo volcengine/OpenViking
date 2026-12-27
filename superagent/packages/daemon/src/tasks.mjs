@@ -1617,6 +1617,8 @@ export class TaskManager {
     let prepared;
     try { prepared = this.executor.prepare?.(task); }
     catch (error) { prepared = { error: safeError(error) }; }
+    // A failed check can have no message (for example, throw new Error()).
+    if (prepared?.error === '') prepared = { error: 'Worker policy preparation failed' };
     if (task.native_session && prepared?.rebuild && !prepared.error) {
       this.db.prepare('UPDATE tasks SET native_session = NULL WHERE id = ?').run(task.id);
       this.recordRebuild(task);

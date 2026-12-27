@@ -635,12 +635,14 @@ describe('TaskManager', () => {
   });
 
   it('never starts an executor after its policy preflight failed', async t => {
-    for (const throws of [true, false]) {
+    for (const prepare of [
+      () => { throw new Error('Policy could not be loaded'); },
+      () => { throw new Error(); },
+      () => ({ error: 'Policy could not be loaded' }),
+      () => ({ error: '' }),
+    ]) {
       const { tasks, executor } = setup(t);
-      executor.prepare = () => {
-        if (throws) throw new Error('Policy could not be loaded');
-        return { error: 'Policy could not be loaded' };
-      };
+      executor.prepare = prepare;
       tasks.create({ rows: [row()], title: 'Check', runtime: 'claude' });
       await settle();
       assert.equal(executor.turns.length, 0);
