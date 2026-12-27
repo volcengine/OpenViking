@@ -20,7 +20,11 @@ except ModuleNotFoundError:
 
 env_file = Path.home() / ".openviking_benchmark_env"
 load_dotenv(env_file)
-csv.field_size_limit(sys.maxsize)
+try:
+    csv.field_size_limit(sys.maxsize)
+except OverflowError:
+    # Older Windows Python builds require a 32-bit C long.
+    csv.field_size_limit(2**31 - 1)
 
 
 DEFAULT_AZURE_API_VERSION = "2025-01-01-preview"

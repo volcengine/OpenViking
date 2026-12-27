@@ -13,7 +13,11 @@ CATEGORY_NAMES = {
     "5": "adversarial",
 }
 
-csv.field_size_limit(sys.maxsize)
+try:
+    csv.field_size_limit(sys.maxsize)
+except OverflowError:
+    # Older Windows Python builds require a 32-bit C long.
+    csv.field_size_limit(2**31 - 1)
 
 
 def category_label(category: str) -> str:
