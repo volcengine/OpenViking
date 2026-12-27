@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
 import { discoverAgyModels, parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
+import { installNodeCommand } from './fake-executable.mjs';
 import { fakeTraex } from './helpers/fake-traex.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
@@ -507,18 +508,16 @@ describe('the models a task\'s worker may be asked onto', () => {
     ]);
 
     const agyProbeFile = path.join(dir, 'agy-home.json');
-    const agyBin = path.join(dir, 'agy');
-    fs.writeFileSync(agyBin, `#!${process.execPath}
+    const agyBin = installNodeCommand(dir, 'agy', { commonjs: true, body: `#!${process.execPath}
       const fs = require('node:fs');
       const path = require('node:path');
       const mcpPath = path.join(process.env.HOME || '', '.gemini', 'config', 'mcp_config.json');
       const mcp = fs.existsSync(mcpPath) ? JSON.parse(fs.readFileSync(mcpPath, 'utf8')) : null;
       fs.appendFileSync(${JSON.stringify(agyProbeFile)}, JSON.stringify({ home: process.env.HOME, mcp }) + '\\n');
       process.stdout.write('gemini-4-neon-high\\tGemini Neon (High)\\nclaude-opus-5-5-high\\tClaude Opus 5.5 (High)\\n');
-    `, { mode: 0o755 });
+    ` });
 
-    const qoderBin = path.join(dir, 'qoderclicn');
-    fs.writeFileSync(qoderBin, `#!${process.execPath}
+    const qoderBin = installNodeCommand(dir, 'qoderclicn', { commonjs: true, body: `#!${process.execPath}
       const rl = require('node:readline').createInterface({ input: process.stdin });
       rl.on('line', (line) => {
         const msg = JSON.parse(line);
@@ -532,7 +531,7 @@ describe('the models a task\'s worker may be asked onto', () => {
           ] } } }));
         }
       });
-    `, { mode: 0o755 });
+    ` });
 
     const snapshot = await settingsModels(snapshotFor(), ['agy', 'qoder'], { agyBin, qoderBin });
     // `agy models` is probed under a HOME of its own first, and only a probe that
@@ -623,10 +622,9 @@ describe('the models a task\'s worker may be asked onto', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-empty-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const counter = path.join(dir, 'probes');
-    const bin = path.join(dir, 'agy');
-    fs.writeFileSync(bin, `#!${process.execPath}
+    const bin = installNodeCommand(dir, 'agy', { commonjs: true, body: `#!${process.execPath}
       require('node:fs').appendFileSync(${JSON.stringify(counter)}, 'x');
-    `, { mode: 0o755 });
+    ` });
     const probes = () => (fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8').length : 0);
     const config = { agyBin: bin };
     await settingsModels(snapshotFor(), ['agy'], config);
