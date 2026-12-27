@@ -396,7 +396,7 @@ export const TOOLS = [
       // Dropped on every action (ignored, below). It is in the schema because
       // models name the input they act on here too, and Pi refuses a field the
       // schema does not have before the Core sees the call.
-      decision_id: { ...DECISION, description: 'stop: optional event= of the input that asks for it.' },
+      decision_id: { ...DECISION, description: 'Compatibility field. Ignored on all task actions.' },
       decision_instance: DECISION_INSTANCE,
     }, ['action']),
     workerChoiceInput: {
@@ -1102,7 +1102,22 @@ export function toolDefinition(tool, {
       tool.descriptionFooter,
     ].filter(Boolean).join(' ')
     : (botOnly && tool.botOnlyDescription) || tool.description;
-  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  const properties = { ...tool.inputSchema.properties, ...extra };
+  let description = base;
+  if (tool.name === 'task') {
+    // The compact schema is flat. Describe fields after applying profile
+    // and choice settings, including tolerated fields with no effect.
+    const visible = names => (names ?? []).filter(name => Object.hasOwn(properties, name));
+    for (const action of properties.action.enum) {
+      const rule = tool.actionRules[action];
+      const required = visible(rule.required);
+      const ignored = visible(rule.ignored);
+      description += ` ${action} accepts only ${visible(rule.allowed).join(', ')}.`;
+      if (required.length) description += ` Required: ${required.join(', ')}.`;
+      if (ignored.length) description += ` Ignored: ${ignored.join(', ')}.`;
+    }
+  }
+  if (tool.workerChoiceInput) description += ` ${choice ? workerChoice : WORKER_CHOICE_OFF}`;
   if (progress) description += ` ${tool.progressDescription}`;
   if (profiles) {
     description += [
@@ -1116,7 +1131,6 @@ export function toolDefinition(tool, {
       JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
     ].join('');
   }
-  let properties = { ...tool.inputSchema.properties, ...extra };
   let changed = Object.keys(extra).length > 0 || description !== tool.description;
   if (actionEnum && tool.actionRules) {
     const allowedProps = new Set(actionEnum.flatMap((action) => tool.actionRules[action]?.allowed ?? []));

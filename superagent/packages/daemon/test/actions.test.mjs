@@ -3345,6 +3345,21 @@ describe('workers scheduler', () => {
     assert.deepEqual(stops, [{ tool: 'task', decisionSeq: null, count: 3, runtime: 'codex' }]);
   });
 
+  it('describes the active task action fields and rejects a create-only field on route', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const event = store.ingest(chatEvent({ messageId: 'om_contract_example' })).inbound;
+    const { data } = await call('task', { action: 'create', title: 'Review', trigger_ids: [event.eventId] });
+    tasks.report(data.task_id, { state: 'done', draft: 'Ready' });
+    turns[0].finish({ text: '' });
+    await new Promise(resolve => setImmediate(resolve));
+    const tool = service.tools().find(item => item.name === 'task');
+    assert.match(tool.description, /route accepts only action, task_id, trigger_ids, role, decision_instance/);
+    await assert.rejects(call('task', { action: 'route', task_id: data.task_id, role: 'owner',
+      trigger_ids: [event.eventId], note: 'Wrong field' }), { code: 'invalid_input' });
+    assert.equal(tasks.get(data.task_id).round, 1);
+  });
+
   it('reopens an ended task for a new round of work on its result, answered where that round was asked; separate work follows it', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
@@ -3798,6 +3813,11 @@ describe('workers scheduler', () => {
     const { turns } = attachTasks(service, store, workspace, 'pi', { taskChoice: () => allowed });
     service.config.workerProfiles = [{ id: 'dev', description: 'Implement features', runtime: 'claude' }];
     const tool = () => service.tools().find((item) => item.name === 'task');
+    const createFields = () => tool().description.match(/create accepts only ([^.]+)/)[1].split(', ');
+    assert.ok(createFields().includes('worker_profile'));
+    assert.ok(createFields().includes('runtime'));
+    assert.match(tool().inputSchema.properties.decision_id.description, /ignored/i);
+    assert.match(tool().description, /stop accepts only action, task_id, reason.*ignored[^.]*decision_instance/i);
     assert.ok(tool().inputSchema.properties.runtime);
     assert.deepEqual(tool().inputSchema.properties.worker_profile.enum, ['dev']);
 
@@ -3805,6 +3825,8 @@ describe('workers scheduler', () => {
     assert.equal(service.choosesWorker(), false);
     assert.equal(tool().inputSchema.properties.runtime, undefined);
     assert.deepEqual(tool().inputSchema.properties.worker_profile.enum, ['dev']);
+    assert.ok(createFields().includes('worker_profile'));
+    for (const field of ['runtime', 'model', 'effort']) assert.equal(createFields().includes(field), false);
     store.ingest(chatEvent({ messageId: 'om_liveChoiceProfile1', chatType: 'p2p', senderId: OWNER.id }));
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:om_liveChoiceProfile1'], title: 'Named', runtime: 'claude' }),
       { code: 'worker_choice_off' });
