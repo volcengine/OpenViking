@@ -1496,11 +1496,11 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
   }, { jobs, apiKey: 'console-test-key' });
 });
 
-async function withWorkerConsole(callback, routerRuntime = 'codex') {
+async function withWorkerConsole(callback, { routerRuntime = 'codex', jobs, live = [], onWorkerChange } = {}) {
   const apiKey = crypto.randomUUID();
   const headers = { authorization: 'Bearer ' + apiKey };
   const base = '/api/instances/alpha';
-  await withConsole(async ({ get, post, manifest, server, dataDir }) => {
+  await withConsole(async ({ get, post, manifest, root, server, dataDir }) => {
     const config = { dataDir, instanceId: 'alpha', manifestPath: manifest, host: '127.0.0.1', port: 0,
       scheduler: 'workers', workerSlots: 3, workerReservedSlots: 1, workerProfiles: [], taskWorkerChoice: true };
     const logger = { info() {}, warn() {}, error() {} };
@@ -1509,9 +1509,9 @@ async function withWorkerConsole(callback, routerRuntime = 'codex') {
     const workerSettings = new WorkerSettings({ config, router: () => snapshot, store: {
       getSetting: (key) => meta.get(key), setSetting: (key, value) => meta.set(key, value),
     } });
-    const tasks = { pump() {}, overview: () => ({ live: [] }) };
+    const tasks = { pump() {}, overview: () => ({ live }) };
     const daemon = await startHttpApi({ config, logger, store: {}, consoleRouter: createConsoleRouter({
-      config, tasks, workerSettings, logger, ready: () => true, runtime: { snapshot: async () => snapshot },
+      config, tasks, workerSettings, onWorkerChange, logger, ready: () => true, runtime: { snapshot: async () => snapshot },
       available: () => ({ codex: { available: true } }),
     }) });
     try {
@@ -1523,7 +1523,7 @@ async function withWorkerConsole(callback, routerRuntime = 'codex') {
       const previousHome = process.env.CODEX_HOME;
       process.env.CODEX_HOME = dataDir;
       try {
-        await callback({ config, server, apiKey, workerSettings,
+        await callback({ config, server, apiKey, workerSettings, get, root,
           read: async (path) => (await get(base + path, headers)).body,
           save: (path, body) => post(base + path, body) });
       } finally {
@@ -1531,7 +1531,7 @@ async function withWorkerConsole(callback, routerRuntime = 'codex') {
         else process.env.CODEX_HOME = previousHome;
       }
     } finally { await new Promise((resolve) => daemon.close(resolve)); }
-  }, { apiKey, fetchImpl: async (url, init) => String(url).endsWith('/health')
+  }, { apiKey, jobs, fetchImpl: async (url, init) => String(url).endsWith('/health')
     ? Response.json({ status: 'ok', activeTurns: 0, connectors: {}, runtimes: { codex: { available: true } } })
     : globalThis.fetch(url, init) });
 }
@@ -1578,7 +1578,7 @@ test('a non-worker default requires an explicit runtime for new active profiles'
     assert.equal(result.body.error, 'worker_runtime_unsupported');
     assert.equal((await read(route)).revision, expected);
     assert.equal((await write({ ...profile, runtime: 'codex' })).status, 200);
-  }, 'copilot');
+  }, { routerRuntime: 'copilot' });
 });
 
 test('an incompatible inherited profile does not block unrelated edits or disabling', async () => {
@@ -1636,32 +1636,27 @@ test('a stale daemon cannot save profiles to a replacement instance with the sam
 });
 
 test('console profiles are revision checked and published to the running worker without restarts', async () => {
-  const apiKey = 'test-profile-key';
-  const headers = { authorization: 'Bearer ' + apiKey };
-  const route = '/api/instances/alpha/worker-profiles';
+  const route = '/worker-profiles';
   let busy = true;
   const jobs = { busy: () => busy, start: () => assert.fail('unexpected restart') };
-  const config = { instanceId: 'alpha' };
   const live = [];
-  const fetchImpl = async (url, init) => {
-    assert.equal(new URL(url).pathname, '/api/console/worker');
-    const { status, body } = saveWorkerProfiles(config, { overview: () => ({ live }) }, JSON.parse(init.body), 'codex');
-    return Response.json(body, { status });
-  };
-  await withConsole(async ({ get, post, manifest, root, dataDir }) => {
-    fs.writeFileSync(path.join(dataDir, 'console-router.token'), 'a'.repeat(64));
-    config.manifestPath = manifest;
-    config.dataDir = dataDir;
+  let publications = 0;
+  await withWorkerConsole(async ({ config, read: readSettings, save: post, get, root }) => {
+    const manifest = config.manifestPath;
     const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
     const initial = read();
-    const settings = async () => (await get(route, headers)).body;
+    const settings = () => readSettings(route);
     const { revision: expected, runtimes, editable } = await settings();
     assert.ok(editable);
     assert.ok(runtimes.some((runtime) => runtime.id === 'claude' && runtime.models.includes('sonnet')));
     const profile = { id: 'data', description: 'Check metrics', runtime: 'codex', instructions: 'Explain rates.' };
     const create = { profiles: [profile], expected };
-    assert.equal((await get(route)).status, 401);
-    assert.equal((await post(route, create)).body.error, 'busy');
+    assert.equal((await get('/api/instances/alpha' + route)).status, 401);
+    const blocked = await post(route, create);
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.error, 'busy');
+    assert.deepEqual(read(), initial);
+    assert.deepEqual(config.workerProfiles, []);
     busy = false;
     for (const profiles of [[profile, profile], [{ ...profile, effort: 'unknown' }], [{ ...profile, tags: [] }]]) {
       assert.equal((await post(route, { expected, profiles })).body.error, 'invalid_worker_profiles');
@@ -1674,17 +1669,27 @@ test('console profiles are revision checked and published to the running worker 
     assert.equal((await post(route, { expected, profiles: [{ ...profile, skills: ['missing-skill-7654321'] }] })).body.error,
       'worker_profile_files');
     assert.deepEqual(read(), initial);
-    assert.equal((await post(route, create)).status, 200);
+    assert.equal(publications, 0);
+    const saved = await post(route, create);
+    assert.equal(saved.status, 200);
+    assert.equal(config.workerProfiles[0].instructions, profile.instructions);
+    assert.deepEqual(read().agents[0].workerProfiles, [profile]);
     assert.equal(config.workerProfiles[0].id, 'data');
     live.push({ worker_profile: 'data' });
     assert.equal((await post(route, { expected: (await settings()).revision, profiles: [] })).body.error, 'worker_profile_in_use');
     live.pop();
     const created = await settings();
     assert.deepEqual(created.profiles, [profile]);
+    assert.equal(created.revision, saved.body.revision);
+    assert.notEqual(created.revision, expected);
     assert.equal((await post(route, { expected, profiles: [] })).body.error, 'router_settings_changed');
+    assert.equal(publications, 1);
+    assert.deepEqual(read().agents[0].workerProfiles, [profile]);
+    assert.equal(config.workerProfiles[0].instructions, profile.instructions);
     const edited = { ...profile, runtime: 'claude', model: 'sonnet', effort: 'high' };
     assert.equal((await post(route, { expected: created.revision, profiles: [edited] })).status, 200);
     assert.deepEqual(read().agents[0].workerProfiles, [edited]);
+    assert.equal(config.workerProfiles[0].model, edited.model);
     assert.equal((await post(route, { expected: (await settings()).revision, profiles: [] })).status, 200);
     assert.deepEqual(read(), initial);
     assert.deepEqual(config.workerProfiles, []);
@@ -1697,13 +1702,16 @@ test('console profiles are revision checked and published to the running worker 
     existing.profiles[0].description = 'Compare cohorts';
     assert.equal((await post(route, { expected: existing.revision, profiles: existing.profiles })).status, 200);
     assert.equal(read().agents[0].workerProfiles[0].instructionsFile, file);
+    assert.equal(config.workerProfiles[0].instructions, 'Text stays local');
+    assert.ok(!JSON.stringify(await settings()).includes('Text stays local'));
     const changed = read();
     changed.agents[0].scheduler = 'inbox';
     fs.writeFileSync(manifest, JSON.stringify(changed));
     assert.equal((await settings()).editable, false);
     assert.equal((await post(route, { expected: (await settings()).revision, profiles: [] })).status, 409);
     assert.deepEqual(read(), changed);
-  }, { apiKey, jobs, fetchImpl });
+    assert.equal(publications, 4);
+  }, { jobs, live, onWorkerChange: () => { publications++; } });
 });
 
 test('read-only console exposes profile summaries and selected task IDs without role text or paths', async () => {
