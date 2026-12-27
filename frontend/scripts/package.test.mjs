@@ -1,4 +1,6 @@
 import '../packages/react/test/helpers/browser-env.mjs';
+import { execFileSync } from 'node:child_process';
+import { pdfAssets } from '../packages/agentic-ui/scripts/assetManifest.mjs';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -23,7 +25,7 @@ test('all public package targets exist in the build', async () => {
 
 test('JavaScript entries expose their API in the browser environment', async () => {
   for (const [entry, target] of Object.entries(manifest.exports)) {
-    if (typeof target === 'string') continue;
+    if (typeof target === 'string' || entry.endsWith('.css')) continue;
     const specifier = entry.replace(/^\./, manifest.name);
     const module = await import(specifier);
     assert.ok(
@@ -43,8 +45,6 @@ test('business entries expose components without headless Hooks', async () => {
     'modules/file-browser',
     'modules/console',
     'modules/scope-cascade',
-    'components/wiki-dashboard',
-    'components/experience-dashboard',
   ]) {
     const entry = await import('@openviking/react/' + path);
     assert.equal(
@@ -53,9 +53,66 @@ test('business entries expose components without headless Hooks', async () => {
       path,
     );
   }
-  for (const name of ['wiki-dashboard', 'experience-dashboard']) {
-    assert.equal(`./modules/${name}` in manifest.exports, false);
-    assert.ok(`./components/${name}` in manifest.exports);
+  assert.equal('WikiDashboard' in root, false);
+  assert.equal('ExperienceDashboard' in root, false);
+  const bot = await import('@openviking/react/components/viking-bot');
+  for (const key of [
+    'VikingBotSessionActions',
+    'VikingBotMessageList',
+    'VikingBotInteraction',
+    'getDefaultLabels',
+    'getVikingBotMemoryCommitLabel',
+    'groupByActivity',
+    'groupMessages',
+    'messageText',
+  ]) {
+    assert.equal(key in bot, false, key);
+    assert.equal(key in root, false, key);
+  }
+  assert.equal(
+    typeof (await import('@openviking/react/components/viking-bot/interaction'))
+      .VikingBotInteraction,
+    'function',
+  );
+  assert.equal('UserAvatar' in root, false);
+  assert.equal(
+    'FileTreeFileTypeIcon' in
+      (await import('@openviking/react/components/file-tree')),
+    false,
+  );
+  const scope = await import('@openviking/react/modules/scope-cascade');
+  for (const name of ['ScopeSelector', 'ScopeSwitcher', 'ScopeOptionList']) {
+    assert.equal(name in root, false);
+    assert.equal(name in scope, false);
+  }
+  assert.equal('VikingBotConfirmation' in bot, false);
+  assert.equal(
+    'VikingBotConfirmation' in
+      (await import('@openviking/react/components/viking-bot/interaction')),
+    false,
+  );
+  for (const path of [
+    'components/scope-selector',
+    'components/scope-switcher',
+    'components/user-avatar',
+    'components/wiki-dashboard',
+    'modules/wiki-dashboard',
+    'components/experience-dashboard',
+    'modules/experience-dashboard',
+  ]) {
+    for (const suffix of ['.js', '/style.css', '/style.js']) {
+      await assert.rejects(
+        access(new URL('dist/' + path + suffix, packageRoot)),
+        { code: 'ENOENT' },
+        'Stale build output. Run clean:lib and rebuild before packing.',
+      );
+    }
+    for (const suffix of ['', '/style.css']) {
+      assert.throws(
+        () => import.meta.resolve('@openviking/react/' + path + suffix),
+        { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' },
+      );
+    }
   }
 });
 
@@ -86,14 +143,53 @@ test('public stylesheets resolve through package exports', async () => {
 test('Modal remains internal and has no root or subpath API', async () => {
   const root = await import('@openviking/react');
   assert.equal('Modal' in root, false);
-  for (const path of [
-    'components/modal',
-    'components/modal/style.css',
-    'shared/primitives/modal/modal.js',
-    'shared/primitives/modal/style.css',
-  ]) {
+  for (const path of ['components/modal', 'components/modal/style.css']) {
     assert.throws(() => import.meta.resolve(`@openviking/react/${path}`), {
       code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
     });
   }
+});
+
+test('npm package includes all PDF runtime and font license notices', async () => {
+  const [pack] = JSON.parse(
+    execFileSync('npm', ['pack', '--dry-run', '--json'], {
+      cwd: packageRoot,
+      encoding: 'utf8',
+    }),
+  );
+  const packed = new Set(pack.files.map(({ path }) => path));
+  for (const [, target] of pdfAssets) {
+    if (!target.startsWith('licenses/')) continue;
+    const shipped = 'dist/licenses/pdf/' + target.slice('licenses/'.length);
+    assert.ok(packed.has(shipped), shipped);
+    assert.ok((await readFile(new URL(shipped, packageRoot))).length > 0);
+  }
+});
+
+test('FileBrowser owns file actions and the host owns authentication and onboarding', async () => {
+  const api = await import('@openviking/react');
+  const entries = {
+    FileBrowserActionBar: 'file-browser-action-bar',
+    DirectoryTour: 'directory-tour',
+    EmailLoginForm: 'auth/email-login-form',
+    ApiKeyLoginForm: 'auth/api-key-login-form',
+    PasswordResetRequestForm: 'auth/password-reset-request-form',
+    PasswordSetupForm: 'auth/password-setup-form',
+    LoginMethodSelector: 'auth/login-method-selector',
+    InvitationConfirmation: 'auth/invitation-confirmation',
+  };
+  for (const [name, entry] of Object.entries(entries)) {
+    assert.equal(name in api, false);
+    for (const suffix of ['', '/style.css']) {
+      assert.throws(
+        () =>
+          import.meta.resolve(`@openviking/react/components/${entry}${suffix}`),
+        { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' },
+      );
+    }
+  }
+  assert.equal('ScopeCascade' in api, false);
+  assert.ok(
+    (await import('@openviking/react/modules/scope-cascade')).ScopeCascade,
+  );
 });

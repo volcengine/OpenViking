@@ -84,4 +84,51 @@ describe('server message presentation', () => {
       ]),
     ).toEqual([msg('2', 'user', [text('question'), tool()])])
   })
+  it('filters system records and preserves legacy content-only records', () => {
+    const grouped = groupMessages([
+      {
+        id: 'sys-1',
+        role: 'system',
+        parts: [text('internal prompt')],
+        created_at: '2026-09-13T00:00:00Z',
+      },
+      {
+        id: 'legacy-1',
+        role: 'user',
+        content: 'hello from legacy record',
+        created_at: '2026-09-13T00:00:01Z',
+      },
+    ])
+    expect(grouped).toEqual([
+      {
+        id: 'legacy-1',
+        role: 'user',
+        content: 'hello from legacy record',
+        parts: [text('hello from legacy record')],
+        created_at: '2026-09-13T00:00:01Z',
+      },
+    ])
+  })
+})
+
+it('keeps reused tool IDs separate between iterations', () => {
+  const [turn] = groupMessages([
+    msg('turn', 'assistant', [
+      { type: 'iteration', iteration: 1 },
+      tool(),
+      tool('first'),
+      tool(),
+      { type: 'iteration', iteration: 2 },
+      tool(),
+      tool('second'),
+    ]),
+  ])
+  expect(
+    turn.parts.flatMap((part) =>
+      part.type === 'tool' ? [[part.tool_status, part.tool_output]] : [],
+    ),
+  ).toEqual([
+    ['completed', 'first'],
+    ['completed', 'second'],
+  ])
 })

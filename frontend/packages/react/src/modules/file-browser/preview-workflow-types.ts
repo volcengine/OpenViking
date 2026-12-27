@@ -1,5 +1,31 @@
+import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { Locale } from '../../shared/locale.js';
+
+export type CanEditCompileSkill = (
+  _skillUri: string,
+  _compileName?: string,
+) => boolean;
+
+export type RenderCompileSourcePicker =
+  import('react').ComponentType<FileBrowserCompileSourcePickerSlotProps>;
+
+export interface FileBrowserCompileSourcePickerSlotProps {
+  compileName?: string;
+  ownerUserId?: string;
+  skillUri: string;
+  sources: readonly string[];
+  saving: boolean;
+  error: ReactNode;
+  children: ReactNode;
+  onChange: () => void;
+  onCancel: () => void;
+  onConfirm: (
+    uris: readonly string[],
+    fallbackSkillUri?: string,
+  ) => Promise<void>;
+}
+
 export interface FileBrowserWorkflowLabels {
   configure: string;
   target: string;
@@ -29,16 +55,6 @@ export interface FileBrowserWorkflowLabels {
   configurationEmpty: string;
   historyEmpty: string;
   historyLimit: string;
-  snapshotPrompt: string;
-  snapshotChoice: string;
-  keepSnapshot: string;
-  skipSnapshot: string;
-  snapshotFileSaved: string;
-  done: string;
-  snapshotNote: string;
-  saveSnapshot: string;
-  snapshotSaved: string;
-  snapshotUnchanged: string;
   compareChanges: string;
   noChanges: string;
   addedLines: string;
@@ -77,19 +93,21 @@ export interface FileBrowserWorkflowLabels {
   timezone: string;
   daily: string;
   weekly: string;
+  weeklySchedule?: (weekday: string) => string;
   time: string;
   weekday: string;
 }
 export interface PreviewWorkflowProps {
   uri: string;
   locale: Locale;
-  text: FileBrowserWorkflowLabels;
+  text: Required<FileBrowserWorkflowLabels>;
   requestOptions?: OvRequestOptions;
   onUpdated: () => void;
   onClose: () => void;
 }
 export interface CompileConfig {
   compile_name?: string;
+  owner_user_id?: string | null;
   args?: Record<string, unknown>;
   to: string;
   from: string[];

@@ -10,13 +10,16 @@ images themselves are stored next to the markdown file referencing them).
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import markdown_safe_viking_uri
 from openviking.storage.viking_fs import get_viking_fs
+from openviking.utils.path_safety import normalize_storage_path_segments
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -71,12 +74,12 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
                 continue
 
             ref = original_ref.strip()
-            if not ref or _is_remote_uri(ref):
+            if not ref or is_remote_image_target(ref):
                 continue
 
             # Queries/fragments are not part of the local filesystem path, but
             # the exact original reference remains the mapping key used later.
-            path_part = re.split(r"[?#]", ref, maxsplit=1)[0]
+            path_part = re.split(r"[?#]", unwrap_link_destination(ref), maxsplit=1)[0]
             try:
                 ref_path = Path(unquote(path_part, errors="strict"))
                 if not path_part or ref_path.is_absolute():
@@ -91,18 +94,28 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
             if candidate.parent != md_dir or not candidate.is_file():
                 continue
 
-            file_mappings[original_ref] = candidate.name
+            file_mappings[original_ref] = normalize_storage_path_segments(candidate.name)
 
         if file_mappings:
-            mappings[md_path.relative_to(root).as_posix()] = file_mappings
+            mappings[normalize_storage_path_segments(md_path.relative_to(root).as_posix())] = (
+                file_mappings
+            )
 
     if failed_files:
         logger.info("Artifact image mapping incomplete failed=%d degraded=true", failed_files)
     return mappings
 
 
-def _is_remote_uri(path: str) -> bool:
-    return any(path.startswith(p) for p in _REMOTE_PREFIXES)
+def unwrap_link_destination(path: str) -> str:
+    """Return the path represented by a Markdown angle-bracket destination."""
+    path = path.strip()
+    if path.startswith("<") and path.endswith(">"):
+        return path[1:-1]
+    return path
+
+
+def is_remote_image_target(path: str) -> bool:
+    return unwrap_link_destination(path).startswith(_REMOTE_PREFIXES)
 
 
 def _inline_code_ranges(line: str):
@@ -404,64 +417,45 @@ def _rewrite_content(
 
     Returns (new_content, rewrite_count). Optional log_stats accumulates skipped references.
     """
-    rewrite_count = 0
     mappings = path_to_image_name or {}
-
-    protected = _protected_ranges(content)
-
-    def _in_protected(pos: int) -> bool:
-        for s, e in protected:
-            if s <= pos < e:
-                return True
-        return False
 
     def _mapped_uri(path: str) -> Optional[str]:
         """viking:// URI for *path* if the mapping covers it, else None."""
         image_name = mappings.get(path)
         if image_name and image_name in available_images:
-            return f"{image_dir}/{quote(image_name, safe='')}"
+            return markdown_safe_viking_uri(f"{image_dir}/{image_name}")
         if log_stats is not None:
             log_stats["skipped"] = log_stats.get("skipped", 0) + 1
         logger.debug("Image missing; leaving reference unchanged target=%s", safe_uri_for_log(path))
         return None
 
-    def replacer(match: re.Match) -> str:
-        nonlocal rewrite_count
-        alt_text = match.group(1)
-        path = match.group(2)
+    return rewrite_image_targets(content, _mapped_uri)
 
-        # Skip image references that live inside code blocks / inline code.
-        if _in_protected(match.start()):
-            return match.group(0)
 
-        if _is_remote_uri(path):
-            return match.group(0)
+def rewrite_image_targets(
+    content: str, resolve_target: Callable[[str], str | None]
+) -> tuple[str, int]:
+    """Replace local Markdown and HTML image destinations outside code spans."""
+    rewrite_count = 0
+    protected = _protected_ranges(content)
 
-        uri = _mapped_uri(path)
-        if uri is None:
-            return match.group(0)
-        rewrite_count += 1
-        return f"![{alt_text}]({uri})"
-
-    def img_tag_replacer(match: re.Match) -> str:
+    def replace_target(match: re.Match) -> str:
         nonlocal rewrite_count
         path = match.group(2)
-
-        if _in_protected(match.start()):
+        if is_remote_image_target(path) or any(
+            start <= match.start() < end for start, end in protected
+        ):
             return match.group(0)
-
-        if _is_remote_uri(path):
-            return match.group(0)
-
-        uri = _mapped_uri(path)
-        if uri is None:
+        target = resolve_target(path)
+        if target is None:
             return match.group(0)
         rewrite_count += 1
-        return f"{match.group(1)}{uri}{match.group(3)}"
+        start, end = match.span(2)
+        return f"{match.string[match.start() : start]}{target}{match.string[end : match.end()]}"
 
-    new_content = _IMAGE_PATTERN.sub(replacer, content)
+    new_content = _IMAGE_PATTERN.sub(replace_target, content)
     # The markdown pass may have shifted offsets; recompute protected ranges
     # against the updated text before rewriting <img> tags.
     protected = _protected_ranges(new_content)
-    new_content = HTML_IMG_PATTERN.sub(img_tag_replacer, new_content)
+    new_content = HTML_IMG_PATTERN.sub(replace_target, new_content)
     return new_content, rewrite_count

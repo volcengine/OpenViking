@@ -6,13 +6,16 @@
 import httpx
 
 
-def _assert_invalid_request_response(resp: httpx.Response):
+def _assert_invalid_request_response(resp: httpx.Response, validation_type: str):
     assert resp.status_code == 400
     body = resp.json()
     assert body["status"] == "error"
     assert body["error"]["code"] == "INVALID_ARGUMENT"
     assert body["error"]["message"]
-    assert body["error"]["details"]["validation_errors"]
+    [error] = body["error"]["details"]["validation_errors"]
+    assert error["loc"][0] == "body"
+    assert error["type"] == validation_type
+    assert set(error) == {"loc", "type", "message"}
     return body
 
 
@@ -23,7 +26,7 @@ async def test_invalid_json_body(client: httpx.AsyncClient):
         content=b"not-valid-json",
         headers={"Content-Type": "application/json"},
     )
-    _assert_invalid_request_response(resp)
+    _assert_invalid_request_response(resp, "json_invalid")
 
 
 async def test_missing_required_field(client: httpx.AsyncClient):
@@ -32,8 +35,8 @@ async def test_missing_required_field(client: httpx.AsyncClient):
         "/api/v1/resources",
         json={"reason": "test"},  # missing 'path'
     )
-    body = _assert_invalid_request_response(resp)
-    assert "path" in body["error"]["message"]
+    body = _assert_invalid_request_response(resp, "value_error")
+    assert body["error"]["message"] == "Either 'path' or 'temp_file_id' must be provided"
 
 
 async def test_not_found_resource_returns_structured_error(
@@ -48,7 +51,7 @@ async def test_not_found_resource_returns_structured_error(
     body = resp.json()
     assert body["status"] == "error"
     assert body["error"]["code"] == "NOT_FOUND"
-    assert body["error"]["message"]
+    assert body["error"]["details"]["resource"] == "viking://resources/missing-resource.md"
 
 
 async def test_missing_task_returns_structured_error(client: httpx.AsyncClient):
@@ -69,7 +72,7 @@ async def test_empty_body_on_post(client: httpx.AsyncClient):
         content=b"",
         headers={"Content-Type": "application/json"},
     )
-    _assert_invalid_request_response(resp)
+    _assert_invalid_request_response(resp, "missing")
 
 
 async def test_wrong_content_type(client: httpx.AsyncClient):
@@ -79,7 +82,7 @@ async def test_wrong_content_type(client: httpx.AsyncClient):
         content=b"path=/tmp/test",
         headers={"Content-Type": "text/plain"},
     )
-    _assert_invalid_request_response(resp)
+    _assert_invalid_request_response(resp, "model_attributes_type")
 
 
 async def test_invalid_uri_format(client: httpx.AsyncClient):
@@ -93,19 +96,3 @@ async def test_invalid_uri_format(client: httpx.AsyncClient):
         body = resp.json()
         assert body["error"]["code"] == "INVALID_URI"
         assert "viking://" in body["error"]["message"]
-
-
-async def test_export_nonexistent_uri(client: httpx.AsyncClient):
-    """Exporting a non-existent URI triggers unhandled AGFSClientError.
-
-    BUG: The server should catch AGFSClientError and return a structured error,
-    but currently it propagates as an unhandled 500.
-    """
-    # Just verify the export endpoint is reachable with valid params
-    # (actual export of nonexistent URI is a known unhandled error)
-    resp = await client.post(
-        "/api/v1/pack/export",
-        json={"uri": "viking://", "to": "/tmp/test_export.ovpack"},
-    )
-    # Root URI export may succeed or fail, but should not crash
-    assert resp.status_code in (200, 400, 404, 500)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement } from 'react';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
@@ -9,6 +9,9 @@ const bundled = (name) =>
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, name));
 const { useConversation } = await import(bundled('console-conversation.js'));
 const { OpenVikingProvider } = await import(bundled('provider.js'));
+const { initI18n } = await import(bundled('ui-i18n.js'));
+
+beforeEach(() => initI18n('en'));
 
 for (const persistsFlag of [true, false]) {
   test(`interrupted native history stays ineligible ${persistsFlag ? 'across mounts' : 'with a legacy server in the same scope'}`, async () => {
@@ -62,7 +65,7 @@ for (const persistsFlag of [true, false]) {
     }
     const tree = createElement(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       createElement(Host),
     );
     let host = await mount(tree);
@@ -71,7 +74,7 @@ for (const persistsFlag of [true, false]) {
       await settle();
     };
     const reopen = async () => {
-      await act(async () => view.sessions.onSelect(id));
+      await act(async () => view.sessions.onActiveChange(id));
       await settle();
     };
     try {
@@ -95,7 +98,7 @@ for (const persistsFlag of [true, false]) {
       assert.equal(view.messages.at(-1)?.parts[0]?.text, 'Complete answer.');
       assert.equal(
         view.messages.at(-1)?.actions?.[0]?.action.label,
-        'Commit session',
+        'Extract long-term memory',
       );
     } finally {
       await host.unmount();

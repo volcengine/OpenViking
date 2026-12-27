@@ -12,11 +12,17 @@ pub async fn read(
     uri: &str,
     offset: i64,
     limit: i64,
+    with_meta: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let content = client.read_profiled(uri, offset, limit).await?;
-    output_content_result(content, output_format, compact)
+    let content = client.read_profiled(uri, offset, limit, with_meta).await?;
+    if with_meta {
+        crate::output::output_success(content, output_format, compact);
+        Ok(())
+    } else {
+        output_content_result(content, output_format, compact)
+    }
 }
 
 pub async fn abstract_content(
@@ -51,6 +57,7 @@ pub async fn write(
     tags: Vec<String>,
     tag_mode: &str,
     acl: Option<serde_json::Value>,
+    expected_timestamp_version: Option<u64>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -66,6 +73,7 @@ pub async fn write(
             tags,
             tag_mode,
             acl,
+            expected_timestamp_version,
         )
         .await?;
     crate::output::output_success(result, output_format, compact);

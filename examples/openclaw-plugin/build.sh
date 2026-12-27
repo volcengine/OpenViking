@@ -77,6 +77,10 @@ copy_optional_file() {
 info "Building OpenViking plugin package $VERSION"
 rm -rf dist "$OUTPUT_DIR"
 
+# shared/ is generated, not committed.
+info "Generating the shared runtime copies"
+node ../memory-plugin-shared/sync.mjs
+
 info "Installing dependencies"
 npm install
 
@@ -90,7 +94,6 @@ require_file "dist/commands/setup.js"
 require_file "package.json"
 require_file "openclaw.plugin.json"
 require_file "install-manifest.json"
-require_file "config/feature-gates.json"
 require_dir "skills"
 require_file "scripts/install.sh"
 require_file "scripts/volcengine-openviking-install.sh"
@@ -106,7 +109,6 @@ cp package.json "$PACKAGE_DIR/"
 BUILD_VERSION="$VERSION" node -e 'const fs=require("fs"); const path=process.argv[1]; const pkg=JSON.parse(fs.readFileSync(path,"utf8")); pkg.version = process.env.BUILD_VERSION; fs.writeFileSync(path, `${JSON.stringify(pkg, null, 2)}\n`);' "$PACKAGE_DIR/package.json"
 cp openclaw.plugin.json "$PACKAGE_DIR/"
 cp install-manifest.json "$PACKAGE_DIR/"
-cp -R config "$PACKAGE_DIR/"
 cp -R dist "$PACKAGE_DIR/"
 cp -R skills "$PACKAGE_DIR/"
 copy_optional_file "README.md" "$PACKAGE_DIR"
@@ -114,9 +116,6 @@ copy_optional_file "INSTALL.md" "$PACKAGE_DIR"
 copy_optional_file "INSTALL-ZH.md" "$PACKAGE_DIR"
 copy_optional_file "INSTALL-AGENT.md" "$PACKAGE_DIR"
 
-info "Installing production dependencies into package"
-npm install --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false --prefix "$PACKAGE_DIR" # npm install --omit=dev
-require_dir "$PACKAGE_DIR/node_modules/@sinclair/typebox"
 
 sed \
   -e "s/^VERSION=\".*\"/VERSION=\"$VERSION\"/" \

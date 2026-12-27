@@ -53,6 +53,18 @@ export function formatNumber(value: number, locale?: string): string {
   return new Intl.NumberFormat(locale).format(value)
 }
 
+/** Three significant digits with the configured currency label; no conversion. */
+export function formatCost(
+  amount: number,
+  currency: string,
+  locale?: string,
+): string {
+  const value = new Intl.NumberFormat(locale, {
+    maximumSignificantDigits: 3,
+  }).format(amount)
+  return currency ? `${value} ${currency}` : value
+}
+
 /** Compact count for token totals: "1.2K", "3.4M" / "1.2万". */
 export function formatCompact(value: number, locale?: string): string {
   return new Intl.NumberFormat(locale, {

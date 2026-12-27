@@ -12,9 +12,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
 
-import { WORKSPACE_PEER_HINT } from "./lib/doctor-core.mjs";
-import { resolveWorkspaceIdentity } from "./lib/workspace-identity.mjs";
-import { PEER_SOURCE_PRESETS } from "./lib/workspace-peer.mjs";
+import { WORKSPACE_PEER_HINT } from "../agent-hook-plugin/lib/doctor-core.mjs";
+import { resolveWorkspaceIdentity } from "../agent-hook-plugin/lib/workspace-identity.mjs";
+import { PEER_SOURCE_PRESETS } from "../agent-hook-plugin/lib/workspace-peer.mjs";
 import { ROOT } from "./sync.mjs";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", ".vitepress", "design"]);
@@ -37,19 +37,16 @@ function walk(dir, match, out = []) {
   return out;
 }
 
-const REFERENCES = [
-  "examples/claude-code-memory-plugin/skills/ov-memory-doctor/reference.md",
-  "examples/codex-memory-plugin/skills/ov-memory-doctor/reference.md",
-];
+const REFERENCES = ["examples/skills/ov-memory-doctor/reference.md"];
 
 test("every surface that teaches the peer file quotes the same snippet", () => {
   const carriers = [
     "examples/skills/openviking-memory/SKILL.md",
     ...REFERENCES,
-    "docs/en/configuration/02-client.md",
-    "docs/zh/configuration/02-client.md",
-    "docs/en/agent-integrations/02-claude-code.md",
-    "docs/zh/agent-integrations/02-claude-code.md",
+    "docs/en/reference/config/client.md",
+    "docs/zh/reference/config/client.md",
+    "docs/en/agents/claude-code.md",
+    "docs/zh/agents/claude-code.md",
   ];
   for (const rel of carriers) {
     const text = readFileSync(join(ROOT, rel), "utf-8");
@@ -67,26 +64,22 @@ test("no document still promises the working directory, or a command that does n
     join(ROOT, "examples/workspace-config.example.json"),
     // The shared library ships to eight plugins; a comment naming a command
     // that does not exist travels just as far as a document does.
-    ...walk(join(ROOT, "examples", "memory-plugin-shared", "lib"), (p) => p.endsWith(".mjs")),
+    ...walk(join(ROOT, "examples", "agent-hook-plugin", "lib"), (p) => p.endsWith(".mjs")),
   ];
   assert.ok(files.length > 20, "the sweep found suspiciously few files");
 
   const retiredChain = /\{git_remote\}"?,\s*"?\{git_root\}"?,\s*"?\{cwd\}/;
   const withdrawnCommand = /\bov (workspace|peer)\b/;
-  // The changelogs are generated from GitHub Releases, so a release note that
-  // happens to name one of these commands is not something a human can edit here.
-  const generated = /docs\/(en|zh)\/about\/02-changelog\.md$/;
   for (const path of new Set(files)) {
     const rel = relative(ROOT, path);
     const text = readFileSync(path, "utf-8");
     assert.ok(!retiredChain.test(text), `${rel} still spells the default chain with {cwd} in it`);
-    if (generated.test(rel)) continue;
     assert.ok(!withdrawnCommand.test(text), `${rel} names an ov workspace / ov peer command, which does not exist`);
   }
 });
 
 test("the canonical page agrees with the code it documents", () => {
-  const page = readFileSync(join(ROOT, "docs/en/configuration/02-client.md"), "utf-8");
+  const page = readFileSync(join(ROOT, "docs/en/reference/config/client.md"), "utf-8");
   const rendered = `[${PEER_SOURCE_PRESETS.git.map((t) => `"${t}"`).join(", ")}]`;
   assert.ok(page.includes(rendered), `the page must spell the default chain as ${rendered}`);
 

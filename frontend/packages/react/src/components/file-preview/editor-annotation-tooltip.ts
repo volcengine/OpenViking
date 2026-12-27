@@ -19,15 +19,14 @@ export function annotationTooltip(
       const content = doc.createElement('div');
       content.className = 'ov-file-preview__annotation-tooltip-content';
       for (const annotation of annotations) {
+        // The reason is what a reader needs here; the description only repeats the
+        // line they are already hovering. It stays as the fallback for annotations
+        // built without one. One block per conflict, so a line shared by several
+        // conflicts lists each reason.
         const section = doc.createElement('section');
-        const description = doc.createElement('strong');
-        description.textContent = annotation.description;
-        section.append(description);
-        if (annotation.reason) {
-          const reason = doc.createElement('p');
-          reason.textContent = annotation.reason;
-          section.append(reason);
-        }
+        const reason = doc.createElement('p');
+        reason.textContent = annotation.reason ?? annotation.description;
+        section.append(reason);
         content.append(section);
       }
       dom.append(content);

@@ -29,7 +29,9 @@ export function usePackImportPicker(
   const active = useRef<PackSelection | undefined>(undefined);
   const nextId = useRef(0);
   const permissionError = text.workflow.importWriteRequired;
-  const choosePackFile = useCallback<FileBrowserHandle['choosePackFile']>(
+  const choosePackFile = useCallback<
+    NonNullable<FileBrowserHandle['choosePackFile']>
+  >(
     (uri, signal) => {
       signal?.throwIfAborted();
       const target = /^viking:\/{2,}$/.test(uri)
@@ -107,7 +109,6 @@ export function usePackImportPicker(
           kind="importPack"
           uri={selection.uri}
           canWrite
-          canSaveSnapshot={false}
           versioned={false}
           directory
           showContent={false}

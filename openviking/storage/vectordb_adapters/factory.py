@@ -11,21 +11,20 @@ from .http_adapter import HttpCollectionAdapter
 from .local_adapter import CuVSCollectionAdapter, LocalCollectionAdapter
 from .opengauss_adapter import OpenGaussCollectionAdapter
 from .pgvector_adapter import PgvectorCollectionAdapter
-from .vikingdb_private_adapter import VikingDBPrivateCollectionAdapter
-from .volcengine_adapter import VolcengineCollectionAdapter
+from .vikingdb_adapter import VikingDBCollectionAdapter
 
 _ADAPTER_REGISTRY: dict[str, type[CollectionAdapter]] = {
     "local": LocalCollectionAdapter,
     "cuvs": CuVSCollectionAdapter,
     "http": HttpCollectionAdapter,
-    "volcengine": VolcengineCollectionAdapter,
-    "vikingdb": VikingDBPrivateCollectionAdapter,
+    "volcengine": VikingDBCollectionAdapter,
+    "vikingdb": VikingDBCollectionAdapter,
     "opengauss": OpenGaussCollectionAdapter,
     "pgvector": PgvectorCollectionAdapter,
 }
 
 
-def create_collection_adapter(config) -> CollectionAdapter:
+def create_collection_adapter(config, *, defer_pgvector_open=False) -> CollectionAdapter:
     """Unified factory entrypoint for backend-specific collection adapters."""
     backend = config.backend
     adapter_cls = _ADAPTER_REGISTRY.get(backend)
@@ -47,6 +46,9 @@ def create_collection_adapter(config) -> CollectionAdapter:
             f"Vector backend {backend} is not supported. "
             f"Available backends: {sorted(_ADAPTER_REGISTRY)}"
         )
-    adapter = adapter_cls.from_config(config)
+    if adapter_cls is PgvectorCollectionAdapter and defer_pgvector_open:
+        adapter = adapter_cls.from_config(config, defer_open=True)
+    else:
+        adapter = adapter_cls.from_config(config)
     adapter._dimension = config.dimension
     return adapter

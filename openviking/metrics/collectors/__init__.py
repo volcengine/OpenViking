@@ -29,7 +29,7 @@ from .retrieval import RetrievalCollector
 from .retrieval_backend_probe import RetrievalBackendProbeCollector
 from .service_probe import ServiceProbeCollector
 from .storage_probe import StorageProbeCollector
-from .task_tracker import TaskTrackerCollector
+from .task_tracker import TaskOutcomeCollector, TaskTrackerCollector
 from .vikingdb import VikingDBCollector
 from .vikingdb_operations import VikingDBOperationCollector
 from .vlm import VLMCollector
@@ -54,6 +54,7 @@ __all__ = [
     "VikingDBCollector",
     "VikingDBOperationCollector",
     "ObserverHealthCollector",
+    "TaskOutcomeCollector",
     "TaskTrackerCollector",
     "ModelUsageCollector",
     "ObserverStateCollector",

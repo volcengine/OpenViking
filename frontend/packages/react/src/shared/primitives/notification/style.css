@@ -1,3 +1,4 @@
 @import '../../../theme.css';
 @import '../notice/style.css';
 @import './notification.css';
+@import './stacked-notification.css';

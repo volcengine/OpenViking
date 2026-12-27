@@ -1,70 +1,91 @@
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
-import { createElement, type ReactNode } from 'react';
+import { createElement } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import { ExperienceBoardIcon, WikiBoardIcon } from '../../icons/index.js';
 import { dashboardLabels } from './dashboard-labels.js';
 import { dashboardKey, type FileBrowserDashboard } from './dashboard-model.js';
-import { ExperienceDashboardPane } from './experience-dashboard-pane.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import { EmbeddedExperienceDashboard } from '../experience-dashboard/experience-dashboard.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserDashboardLabels } from './types.js';
-import { WikiDashboardPane } from './wiki-dashboard-pane.js';
+import { WikiDashboardView, createWikiView } from './wiki-dashboard-pane.js';
+import type { useWikiDashboard } from './use-wiki-dashboard.js';
 
 export function createDashboardTab(
   dashboard: FileBrowserDashboard,
   {
-    locale,
     labels,
     requestOptions,
     generation,
-    conflictRevision,
     isFile,
+    wikiQuery,
     experienceDataSource,
-    experienceDashboardSlots,
     renderDashboard,
     onOpenUri,
     onOpenDashboard,
   }: {
-    locale?: 'en-US' | 'zh-CN';
     labels?: FileBrowserDashboardLabels;
     requestOptions?: OvRequestOptions;
     generation: number;
-    conflictRevision: number;
     isFile: boolean;
-    experienceDataSource?: FileBrowserExperienceDataSource;
-    experienceDashboardSlots?: ExperienceDashboardProps['slots'];
-    renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
+    wikiQuery: ReturnType<typeof useWikiDashboard>;
+    experienceDataSource?: ExperienceDataSource;
+    renderDashboard?: NonNullable<
+      import('./types.js').FileBrowserProps['slots']
+    >['dashboard'];
     onOpenUri: (uri: string) => void;
     onOpenDashboard: (uri: string) => void;
   },
 ): FilePreviewTab {
   const { uri } = dashboard;
-  const text = dashboardLabels(locale, labels);
+  const text = dashboardLabels(labels);
   const experience = dashboard.kind === 'experience';
-  const common = { uri, locale, requestOptions, onOpenUri };
+  const result = wikiQuery.data;
+  const count =
+    result?.kind === 'file'
+      ? result.data.conflicts.filter((conflict) => conflict.state === 'unfixed')
+          .length
+      : result?.data.conflictFileCount;
+  const common = { uri, onOpenUri };
+  const content = experience
+    ? createElement(EmbeddedExperienceDashboard, {
+        ...common,
+        requestOptions,
+        dataSource: experienceDataSource,
+        refreshGeneration: generation,
+      })
+    : createElement(WikiDashboardView, {
+        ...common,
+        kind: isFile ? 'file' : 'directory',
+        query: wikiQuery,
+        onOpenDashboard,
+      });
   return {
     key: dashboardKey(uri),
     title: experience ? text.experienceTitle : text.wikiTitle,
+    badge:
+      !experience && count !== undefined && count > 0
+        ? {
+            count,
+            label:
+              result?.kind === 'file'
+                ? text.wikiConflictCount(count)
+                : text.wikiConflictFileCount(count),
+          }
+        : undefined,
     icon: createElement(experience ? ExperienceBoardIcon : WikiBoardIcon, {
       width: 14,
       height: 14,
     }),
     kind: 'content',
     hideWhileEditing: true,
-    content:
-      renderDashboard?.(dashboard) ??
-      (experience
-        ? createElement(ExperienceDashboardPane, {
-            ...common,
-            dataSource: experienceDataSource,
-            slots: experienceDashboardSlots,
-            refreshGeneration: generation,
-          })
-        : createElement(WikiDashboardPane, {
-            ...common,
-            kind: isFile ? 'file' : 'directory',
-            refreshGeneration: generation + conflictRevision,
-            onOpenDashboard,
-          })),
+    content: renderDashboard
+      ? createElement(renderDashboard, {
+          dashboard,
+          children: content,
+          createWikiView: experience
+            ? undefined
+            : (input) => createWikiView(uri, input),
+        })
+      : content,
   };
 }

@@ -134,6 +134,33 @@ async def test_key_record_in_use_does_not_expire(running_gateway):
     assert (await management.get("tenant", "users", "bob"))["expires_at"] > time.time() + 3600
 
 
+@pytest.mark.parametrize(
+    "gateway_config", [{"openviking_keys": True, "openviking_auto_commit": True}], indirect=True
+)
+async def test_openviking_auto_commit_stores_no_openviking_key(running_gateway):
+    app, client, _, _, _, writes = running_gateway
+    management = app.state.management
+    calls = record_openviking_calls(app)
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={**bearer(OV_KEY), "X-OpenViking-Session": "direct"},
+        json={"model": "model", "messages": [{"role": "user", "content": "Remember blue"}]},
+    )
+    assert response.status_code == 200, response.text
+    # The request itself still calls OpenViking with the key it presented.
+    assert writes and {key for _, key in calls} == {OV_KEY}
+    record = await management.credential(RECORD)
+    assert "openviking_key" not in record and record["prefix"] == "bob-key"
+    # A renewal keeps it keyless, and drops the key of a record saved with one.
+    stored = {k: v for k, v in record.items() if k not in {"account", "id", "expires_at"}}
+    for saved in (stored, {**stored, "openviking_key": OV_KEY}):
+        await management.save("tenant", "keys", RECORD, saved, ttl=60)
+        assert (await client.get("/v1/models", headers=bearer(OV_KEY))).status_code == 200
+        refreshed = await management.credential(RECORD)
+        assert refreshed["expires_at"] > time.time() + 3600
+        assert "openviking_key" not in refreshed
+
+
 async def test_revoked_openviking_key_deletes_the_record(running_gateway):
     app, client, _, _, _, _ = running_gateway
     assert (await client.get("/v1/models", headers=bearer(OV_KEY))).status_code == 200

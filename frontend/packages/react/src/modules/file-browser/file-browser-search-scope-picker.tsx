@@ -1,10 +1,11 @@
+import { Popover } from '@arco-design/web-react';
 import { useId, useRef, useState } from 'react';
 import FolderIcon from '../../../../icons/svg/file-browser/search-folder-open.svg?react';
 import ChevronIcon from '../../../../icons/svg/file-browser/search-chevron-down.svg?react';
 import type { OvRequestOptions } from '../../client/types.js';
 import { useOvClient } from '../../client/provider.js';
 import { scopeKeyOf } from '../../shared/request/fs-scope.js';
-import { Popover } from '../../shared/primitives/popover/popover.js';
+
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 import { FileBrowserSearchScopeDraft } from './file-browser-search-scope-draft.js';
@@ -16,7 +17,7 @@ interface FileBrowserSearchScopePickerProps {
   multiple: boolean;
   text: ResolvedLabels;
   requestOptions?: OvRequestOptions;
-  onChange: (value: string[]) => void;
+  onChange: (_value: string[]) => void;
 }
 
 export function FileBrowserSearchScopePicker(
@@ -52,14 +53,26 @@ function ScopePicker({
   }
 
   return (
-    <div className="ov-file-browser-search__scope-picker">
+    <div
+      role="group"
+      data-ov-popover-layer=""
+      className="ov-file-browser-search__scope-picker"
+      onKeyDownCapture={(event) => {
+        if (!open || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+    >
       <Popover
         trigger="click"
-        placement="bottom"
-        alignment="start"
-        open={open}
-        onOpenChange={setOpen}
+        position="bl"
+        unmountOnExit
+        popupVisible={open}
+        onVisibleChange={setOpen}
         className="ov-file-browser-search__scope-popover"
+        getPopupContainer={(node) => node.parentElement ?? document.body}
+        triggerProps={{ style: { maxWidth: 'none' } }}
         content={
           open ? (
             <FileBrowserSearchScopeDraft
@@ -76,7 +89,9 @@ function ScopePicker({
                 close();
               }}
             />
-          ) : null
+          ) : (
+            <span />
+          )
         }
       >
         <button

@@ -12,7 +12,7 @@ export function traceLink(
   const path = snapshot.spans.filter((node) =>
     snapshot.causalPath.includes(node.spanId),
   );
-  const priority = path.length > 8 ? [path[0]!, ...path.slice(-7)] : path;
+  const priority = path.length > 8 ? [path[0], ...path.slice(-7)] : path;
   const summary = [
     ...new Set([...priority, ...[...snapshot.spans].reverse()]),
   ].slice(0, 8);

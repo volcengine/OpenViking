@@ -160,14 +160,13 @@ struct ChatOpenVikingInfo {
 
 impl ChatCommand {
     /// Execute the chat command
-    pub async fn execute(&self) -> Result<()> {
+    pub async fn run(&self, config: Config) -> Result<()> {
         let language = Language::current();
         let client = Client::builder()
             .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| Error::from_reqwest("Failed to create HTTP client", e))?;
 
-        let config = Config::load()?;
         let endpoint = self.resolve_endpoint_from_config(&config);
         let probe_auth = self.health_probe_auth_from_config(&config);
         let health = self
@@ -936,13 +935,6 @@ impl ChatCommand {
     /// Get history file path
     fn get_history_path(&self) -> Option<std::path::PathBuf> {
         dirs::home_dir().map(|home| home.join(HISTORY_FILE))
-    }
-}
-
-impl ChatCommand {
-    /// Execute the chat command (public wrapper)
-    pub async fn run(&self) -> Result<()> {
-        self.execute().await
     }
 }
 

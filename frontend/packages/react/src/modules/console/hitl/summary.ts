@@ -31,7 +31,7 @@ function readable(value: unknown): string {
 function answerRows(
   raw: string,
   groups: Map<string, HitlGroup>,
-  locale: Locale,
+  _locale: Locale,
   options?: ConsoleHitlOptions,
 ) {
   const body = object(parse(raw));
@@ -44,8 +44,8 @@ function answerRows(
   )
     return;
   const group = groups.get(body.tool_call_id);
-  const labels = hitlLabels(locale);
-  const interaction = resolveInteractionLabels(locale);
+  const labels = hitlLabels();
+  const interaction = resolveInteractionLabels();
   const rows: { label: string; value: string }[] = [];
   for (const [index, value] of body.answers.entries()) {
     const answer = object(value);
@@ -118,7 +118,8 @@ export function summarizeMessages(
   const groups = new Map(
     groupsIn(messages, options).map((group) => [group.id, group]),
   );
-  return messages.map((message) => {
+  let hasAnswerSummary = false;
+  const presented = messages.map((message) => {
     const part = message.parts[0];
     if (
       message.role !== 'user' ||
@@ -127,6 +128,9 @@ export function summarizeMessages(
     )
       return message;
     const answerSummary = answerRows(part.text, groups, locale, options);
-    return answerSummary ? { ...message, answerSummary } : message;
+    if (!answerSummary) return message;
+    hasAnswerSummary = true;
+    return { ...message, answerSummary };
   });
+  return hasAnswerSummary ? presented : messages;
 }

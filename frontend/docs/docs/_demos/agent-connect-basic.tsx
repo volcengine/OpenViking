@@ -1,22 +1,19 @@
-import { useLang } from '@rspress/core/runtime';
-import { Checkbox } from '#demo-controls';
+import { Checkbox } from '@arco-design/web-react';
+import { getI18n } from '@openviking/react/i18n';
+
 import { useState } from 'react';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
 import '@openviking/react/components/agent-connect/style.css';
 
 export default function AgentConnectBasic() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
-  const [isEnterprise, setIsEnterprise] = useState(false);
+  const locale = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
+  const [enterprise, setIsEnterprise] = useState(false);
   return (
-    <>
-      <Checkbox checked={isEnterprise} onChange={setIsEnterprise}>
+    <div className="ov-demo-stack">
+      <Checkbox checked={enterprise} onChange={setIsEnterprise}>
         {locale === 'zh-CN' ? '企业版数据库' : 'Enterprise database'}
       </Checkbox>
-      <AgentConnect
-        apiKey="demo-api-key"
-        locale={locale}
-        isEnterprise={isEnterprise}
-      />
-    </>
+      <AgentConnect apiKey="demo-api-key" enterprise={enterprise} />
+    </div>
   );
 }

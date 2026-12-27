@@ -1,19 +1,20 @@
-import './helpers/history-viewer-dom.mjs';
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
+import { act } from 'react';
 import {
-  fixture,
-  tree,
-  mount,
-  rootUri,
-  target,
-  openAction,
-  workflow,
-  click,
+  assert,
   button,
+  click,
+  fixture,
+  mount,
   ok,
+  openAction,
+  rootUri,
   settle,
-} from './helpers/preview-native-dom.mjs';
+  target,
+  test,
+  tree,
+  workflow,
+} from './file-browser-native-history-fixture.mjs';
 
 test('compile file history uses retained versions and their snapshot paths; language switches preserve the selected revision', async () => {
   const uri = `${target}/doc.md`;
@@ -42,8 +43,9 @@ test('compile file history uses retained versions and their snapshot paths; lang
   try {
     await openAction('Version history');
     assert.equal(button('Save snapshot', workflow()), undefined);
-    const request = fetch.calls.find((call) =>
-      call.path.endsWith('/snapshot/versions'),
+    const request = fetch.calls.find(
+      (call) =>
+        call.path.endsWith('/snapshot/versions') && call.query.limit === '100',
     );
     assert.deepEqual(request.query, { uri, limit: '100' });
     await click(workflow().querySelector('[aria-label="Version 2"]'));
@@ -55,12 +57,13 @@ test('compile file history uses retained versions and their snapshot paths; lang
       path: `${target}/original.md`,
       raw: 'false',
     });
-    await click(button('Markdown', workflow()));
+    await click(button('Source', workflow()));
     assert.equal(
       workflow().querySelector('pre').textContent,
       'historical body',
     );
     const count = fetch.calls.length;
+    await act(() => initI18n('zh'));
     await view.render(tree(fetch, uri, { locale: 'zh-CN' }));
     assert.equal(fetch.calls.length, count);
     assert.equal(
@@ -74,6 +77,7 @@ test('compile file history uses retained versions and their snapshot paths; lang
       'historical body',
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -115,6 +119,7 @@ test('experience history is path-scoped, retryable and never supplies an edit ca
     await settle();
     assert.equal(workflow(), null);
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -152,40 +157,34 @@ test('Compile directory history renders native log committer dates', async () =>
       /2027-11-10/,
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
 
-for (const versionsFail of [false, true]) {
-  test(`directory history displays ${versionsFail ? 'a retryable error' : 'an empty state'} when a file has no versions`, async () => {
-    let failed = versionsFail;
-    const fetch = fixture(
-      target,
-      true,
-      (call) => {
-        if (call.path.endsWith('/fs/ls') && call.uri === target)
-          return ok([{ uri: `${target}/doc.md`, isDir: false }]);
-        if (call.path.endsWith('/snapshot/versions') && failed)
-          return Promise.resolve(new Response('offline', { status: 503 }));
-      },
-      [{ to: target }],
-    );
-    const view = await mount(tree(fetch, target));
-    try {
-      await openAction('Version history');
-      if (failed) {
-        assert.ok(workflow().querySelector('[role="alert"]'));
-        failed = false;
-        await click(button('Retry', workflow()));
+test('directory history uses an illustrated empty state when the directory contains no history files', async () => {
+  const fetch = fixture(
+    target,
+    true,
+    (call) => {
+      if (call.path.endsWith('/fs/ls') && call.uri === target) {
+        return ok([{ uri: `${target}/image.png`, isDir: false }]);
       }
-      assert.match(workflow().textContent, /No version history yet/);
-      assert.equal(workflow().querySelector('[aria-busy="true"]'), null);
-      assert.equal(
-        fetch.calls.some((call) => call.path.endsWith('/snapshot/show')),
-        false,
-      );
-    } finally {
-      await view.unmount();
-    }
-  });
-}
+    },
+    [{ to: target }],
+  );
+  const view = await mount(tree(fetch, target));
+  try {
+    await openAction('Version history');
+    const empty = workflow().querySelector('[data-illustration="tray"]');
+    assert.match(empty?.textContent ?? '', /No version history yet/);
+    assert.equal(workflow().querySelector('[role="alert"]'), null);
+    assert.equal(
+      fetch.calls.some((call) => call.path.includes('/snapshot/')),
+      false,
+    );
+  } finally {
+    await act(() => initI18n('en'));
+    await view.unmount();
+  }
+});
