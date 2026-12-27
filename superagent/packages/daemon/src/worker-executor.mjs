@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { artifactHint } from './file-kit/artifact-command.mjs';
 import fs from 'node:fs';
 import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
@@ -570,7 +571,10 @@ export class WorkerExecutor {
           this.logger?.warn?.('worker_skills_failed', { task: task.id, error: safeError(error) });
         }
       }
-      const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
+      const basePrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
+      const fileHelp = artifactHint(prompt);
+      const turnPrompt = fileHelp && (process.platform !== 'win32' || basePrompt.length + fileHelp.length < 24000)
+        ? basePrompt + '\n\n' + fileHelp : basePrompt;
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({

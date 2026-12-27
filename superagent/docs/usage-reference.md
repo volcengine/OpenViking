@@ -1,6 +1,6 @@
 # OpenViking SuperAgent Features and Architecture
 
-[Overview](../README.md) · [Quick start](../install.md)
+[Overview](../README.md) · [Quick start](../install.md) · [Worker file tools](file-kit.md)
 
 Connect your local coding agent to Feishu / Lark, WeChat, Telegram, Slack, QQ (official bot or OneBot), DingTalk groups, and email events. Core maintains a shared Agent session and OpenViking space; independent Connector subprocesses handle message sources.
 
