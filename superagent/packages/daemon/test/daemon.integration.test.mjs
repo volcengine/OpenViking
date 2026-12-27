@@ -164,6 +164,90 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
+  it('restarts during a timer-state 404, blocks completion, and retries a failed private warning', async (context) => {
+    const server = await fakeOV(context);
+    const client = new OVConnection({ url: server.url, user: 'alice' });
+    const uri = 'viking://user/alice/resources/superagent/work/timers-state.json';
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-timer-restart-'));
+    context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const start = () => startMockEnv({
+      config: { timerStorage: 'ov', instanceId: 'work', databasePath: path.join(root, 'state.sqlite3') },
+      ovClient: { user: 'alice', json: client.json.bind(client) },
+    });
+    const first = await start();
+    try {
+      await first.daemon.timers.create({
+        timerId: 'tm_saved', title: 'Saved timer', text: 'Check PR', timezone: 'UTC',
+        schedule: { type: 'once' }, nextRunAtMs: Date.now() + 3_600_000, maxRuns: 1,
+        delivery: { mode: 'owner' }, createdFromSource: 'lark', createdFromEventId: 'evt-saved',
+      });
+      await first.daemon.timers.createOccurrenceCheck({
+        occurrenceId: 'tm_saved:1', eventId: 'timer:tm_saved:1', nextCheckAtMs: Date.now() + 300_000,
+        event: { data: { timer: { occurrence_id: 'tm_saved:1' } } },
+      });
+    } finally { await first.stop(); }
+    const saved = server.state.files.get(uri);
+    assert.ok(server.state.files.delete(uri));
+    const before = server.state.requests.length;
+    const second = await start();
+    try {
+      const { actions, store, timerConnector, timers } = second.daemon;
+      const authority = store.getCognitionState().authorityToken;
+      assert.equal(second.daemon.ready, true);
+      assert.equal(timers.listActive()[0].timerId, 'tm_saved');
+      assert.equal(timers.needsRefresh, true);
+      let clock = Date.now() + 4_000_000; // The preserved timer is already due.
+      timerConnector.now = () => clock;
+      const scheduledRetry = timerConnector.timer;
+      await assert.rejects(actions.call('timer', {
+        action: 'finish', occurrence_id: 'tm_saved:1', reason: 'No delivery needed',
+      }, { authority }), { code: 'timer_unavailable' });
+      assert.notEqual(scheduledRetry, null);
+      assert.equal(timerConnector.timer, scheduledRetry);
+
+      const notifications = [];
+      const notify = actions.notifyOwnerOf.bind(actions);
+      context.mock.method(actions, 'notifyOwnerOf', (...args) => {
+        const result = notify(...args);
+        notifications.push(result);
+        return result;
+      });
+      const keys = [];
+      const { connectors } = second.daemon;
+      const invoke = connectors.invoke.bind(connectors);
+      context.mock.method(connectors, 'invoke', async (name, action, payload) => {
+        if (action === 'message.send' && /定时任务存储已连续/.test(payload.content?.text)) {
+          keys.push(payload.idempotency_key);
+          if (keys.length === 1) throw new Error('Temporary IM failure');
+        }
+        return invoke(name, action, payload);
+      });
+      for (let minute = 0; minute < 10; minute += 1) {
+        await timerConnector.tick();
+        clock += 60_000;
+      }
+      assert.equal(notifications.length, 0);
+      await timerConnector.tick();
+      assert.equal((await notifications[0]).ok, false);
+      clock += 60_000;
+      await timerConnector.tick();
+      assert.equal((await notifications[1]).ok, true);
+      clock += 60_000;
+      await timerConnector.tick();
+      assert.equal(notifications.length, 2);
+      assert.ok(keys[0]);
+      assert.deepEqual(keys, [keys[0], keys[0]]);
+      await second.waitForReply(/定时任务存储已连续/);
+      assert.equal(second.replies().filter((args) => args.some((arg) => /定时任务存储已连续/.test(arg))).length, 1);
+      assert.equal(server.state.requests.slice(before).some(({ route }) => route.startsWith('POST /api/v1/content/')), false);
+      assert.equal(server.state.files.has(uri), false);
+      server.state.files.set(uri, saved);
+      clock = Date.now();
+      await timerConnector.tick();
+      assert.equal(timers.needsRefresh, false);
+    } finally { await second.stop(); }
+  });
+
   it('refuses to start when OV rejects the instance\'s credentials, as no restart fixes that', async () => {
     await assert.rejects(startMockEnv({ ovCheck: async () => { throw new OVUnavailableError('OpenViking request failed (HTTP 401)', 401); } }),
       /HTTP 401/);

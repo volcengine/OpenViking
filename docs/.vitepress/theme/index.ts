@@ -26,7 +26,6 @@ import CopyMarkdownButton from './CopyMarkdownButton.vue'
 import OpenVikingSearch from './OpenVikingSearch.vue'
 import ApiExampleTabsEnhancer from './ApiExampleTabsEnhancer.vue'
 import DocImageLightbox from './DocImageLightbox.vue'
-import { initVikingBotWidget, syncVikingBotLocale } from './vikingbot-widget'
 import { trackEvent, trackPageView } from './track'
 import { startDocsAttribution } from './attribution'
 import './custom.css'
@@ -314,14 +313,11 @@ export default {
       const language = [...block.classList].find(name => name.startsWith('language-'))?.slice('language-'.length) ?? ''
       trackEvent('copy-code', { language })
     })
-    initVikingBotWidget()
 
     const previousHook = router.onAfterRouteChanged
     router.onAfterRouteChanged = (to: string) => {
       previousHook?.(to)
       trackPageView(to.split('?')[0].split('#')[0])
-      // Update the existing widget after VitePress applies the page language.
-      syncVikingBotLocale()
       void nextTick().then(attribution.refresh)
     }
   }
