@@ -13,7 +13,7 @@ The provider translates Hermes callbacks into the shared flow:
 | compression switch | new `start` with `resumed: compact` |
 | reset/branch/resume switch | old `end`, new `start` |
 
-`_flow.py` resolves Hermes's Node executable without installing, constructs a fixed environment, and invokes the bridge's `run.mjs <event>` from `node_modules/@openviking/hermes-plugin` with a JSON payload on stdin. The process returns context on stdout and is killed/reaped on timeout. `node/host.mjs` declares counterpart peers, no transcript, first-prompt profile injection, explicit session-history arguments, and no detached writes. `node/decode.mjs` carries canonical OpenAI messages into the shared capture formatter, preserving tool calls/results and stable transcript prefix hashes.
+`_flow.py` resolves Hermes's Node executable without installing, constructs a fixed environment, and invokes the bridge's `run.mjs <event>` from `node_modules/@openviking/hermes-plugin` with a JSON payload on stdin. The process returns UTF-8 context on stdout (decoded explicitly, never through the host locale) and is killed/reaped on timeout. `node/host.mjs` declares counterpart peers, no transcript, first-prompt profile injection, explicit session-history arguments, and no detached writes. `node/decode.mjs` carries canonical OpenAI messages into the shared capture formatter, preserving tool calls/results and stable transcript prefix hashes.
 
 `__init__.py` retains profile and connection resolution, Quick Local startup, legacy pending-marker recovery and native memory mirroring. `get_tool_schemas()` is an empty implementation required by Hermes's abstract provider interface. Tools are discovered over HTTP MCP through the profile's configuration. Runtime never writes that configuration.
 

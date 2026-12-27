@@ -2134,7 +2134,8 @@ class OpenVikingMemoryProvider(MemoryProvider):
         """Notice-only migration: runtime never rewrites the user's MCP config."""
         from hermes_cli.config import yaml
         try:
-            config = yaml.safe_load((Path(self._hermes_home) / "config.yaml").read_text()) or {}
+            path = Path(self._hermes_home) / "config.yaml"
+            config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             entry = (config.get("mcp_servers") or {}).get("openviking")
             connected = bool(entry)
             local = ((config.get("memory") or {}).get("openviking") or {}).get("deployment") == quick_local.DEPLOYMENT

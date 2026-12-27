@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,9 +30,73 @@ def wired(external_provider):
 
 def executable(home, body):
     script = home / "fake-node"
-    script.write_text(f"#!{sys.executable}\n" + body)
+    # Python reads a script's source as UTF-8, so write the stand-in as UTF-8
+    # whatever the test process's own default encoding is.
+    script.write_text(f"#!{sys.executable}\n" + body, encoding="utf-8")
     script.chmod(0o700)
     return str(script)
+
+
+def non_utf8_child(script, *args):
+    """Run ``script`` in a child interpreter whose default text encoding is not
+    UTF-8 (UTF-8 mode off, C locale) — where a Windows plugin process sits when
+    the system locale's ANSI code page is not UTF-8. This repository's runner
+    starts the test process in UTF-8 mode, which pins the default encodings, so
+    only a child interpreter can put the code under another default."""
+    # A Windows interpreter needs more than PATH and HOME to start and to open
+    # sockets (without SystemRoot a process can fail with WinError 10106), so
+    # pass through what an interpreter needs on either platform and nothing
+    # that starts with PYTHON; the forcing variables below stay authoritative.
+    env = {key: os.environ[key] for key in
+           ("SystemRoot", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "PATH")
+           if key in os.environ}
+    env.update({"LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"})
+    # Popen rather than run(): tests that pin subprocess.run to prove no bridge
+    # is spawned must not take out the launcher too.
+    child = subprocess.Popen([sys.executable, "-X", "utf8=0", "-c", script, *args],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    stdout, stderr = child.communicate(timeout=60)
+    assert child.returncode == 0, stderr
+    return stdout
+
+
+# One child script, two modes: "flow" runs Flow.run against a stand-in provider
+# and stand-in node (argv: plugin dir, hermes home, node script); "mcp" runs
+# _mcp_connected against the profile's config.yaml (argv: plugin dir, hermes
+# home). Either way the child reports one JSON object on stdout, exceptions
+# included.
+_CHILD = """
+import importlib.util, json, sys, types
+from pathlib import Path
+
+mode, plugin_dir, home = sys.argv[1:4]
+try:
+    if mode == "flow":
+        spec = importlib.util.spec_from_file_location("_flow", Path(plugin_dir) / "_flow.py")
+        flow = importlib.util.module_from_spec(spec)
+        sys.modules["_flow"] = flow
+        spec.loader.exec_module(flow)
+        provider = types.SimpleNamespace(
+            _shutting_down=False, _hermes_home=home, _endpoint="http://127.0.0.1:1934",
+            _api_key="profile-key", _account=None, _user=None, _agent="assistant",
+            _extra_headers={}, _profile_config_and_env=lambda: ({}, {}),
+            _setting=lambda key, cfg, env=None: {"recall_timeout_seconds": 4.0}.get(key),
+            _flow_auth_mode=lambda cfg, env: "api_key")
+        flow.find_node = lambda: sys.argv[4]
+        context = json.loads(flow.Flow(provider).run("prompt", {"query": "tea"}))["context"]
+        print(json.dumps({"context": context}))
+    else:
+        spec = importlib.util.spec_from_file_location(
+            "openviking", Path(plugin_dir) / "__init__.py", submodule_search_locations=[plugin_dir])
+        plugin = importlib.util.module_from_spec(spec)
+        sys.modules["openviking"] = plugin
+        spec.loader.exec_module(plugin)
+        provider = plugin.OpenVikingMemoryProvider()
+        provider._hermes_home = home
+        print(json.dumps({"connected": provider._mcp_connected()}))
+except Exception as exc:  # a decode failure is a report, not a lost traceback
+    print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
+"""
 
 
 def test_process_contract_and_profile_environment(external_provider, monkeypatch):
@@ -54,15 +119,20 @@ def test_process_contract_and_profile_environment(external_provider, monkeypatch
     monkeypatch.setenv("OPENVIKING_PEER_ID", "other-peer")
     monkeypatch.setenv("OPENVIKING_RECALL_TIMEOUT_MS", "500000")
     monkeypatch.setenv("OV_HOOK_WORKER", "1")
-    monkeypatch.setattr(bridge, "find_node", lambda: executable(home, """
+    context = "recalled — ‘facts’ café"
+    node = executable(home, f"""
 import json, os, sys
-print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': os.getcwd(), 'env': dict(os.environ),
-                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid()}))
-"""))
+payload = json.load(sys.stdin)
+sys.stdout.buffer.write(json.dumps({{'event': sys.argv[2], 'payload': payload, 'cwd': os.getcwd(), 'env': dict(os.environ),
+                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid(), 'context': {context!r}}},
+                  ensure_ascii=False).encode('utf-8'))
+""")
+    monkeypatch.setattr(bridge, "find_node", lambda: node)
     result = json.loads(provider._flow.run("prompt", {"query": "tea"}))
     assert result["event"] == "prompt"
     assert result["own_group"]  # a signal sent to Hermes's process group must not stop a write
     assert result["payload"] == {"query": "tea"}
+    assert result["context"] == context
     assert result["cwd"] == str(home)
     env = result["env"]
     assert not set(unrelated).intersection(env)
@@ -81,6 +151,10 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
         assert Path(env["OPENVIKING_" + key]).is_relative_to(home / "openviking")
     assert not Path(env["OPENVIKING_CONFIG_FILE"]).exists()
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
+    # The bridge writes UTF-8; the plugin must decode it as UTF-8 even when the
+    # host locale's default encoding is not (Windows ANSI code page, C locale).
+    child = non_utf8_child(_CHILD, "flow", str(bridge.PLUGIN_DIR), str(home), node)
+    assert json.loads(child).get("context") == context, child
 
 
 @pytest.mark.parametrize(("budget", "expected"), [(None, None), (63, "64"), (900, "900"), (32001, "32000")])
@@ -100,7 +174,11 @@ def test_dynamic_recall_budget_is_independent_of_profile(external_provider, budg
 @pytest.mark.parametrize("installed", ["no node", None, "2.9.0"])
 def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monkeypatch, caplog, installed):
     home, provider, bridge = wired(external_provider)
-    (home / "config.yaml").write_text("mcp_servers:\n  openviking:\n    url: http://server/mcp\n")
+    (home / "config.yaml").write_text(
+        "mcp_servers:\n  openviking:\n    url: http://server/mcp\n"
+        "memory:\n  openviking:\n    agent: assistant — ‘history’\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(bridge, "find_node", lambda: None if installed == "no node" else sys.executable)
     if installed is None:
         shutil.rmtree(bridge.BRIDGE_DIR)
@@ -115,6 +193,10 @@ def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monk
     assert "mcp__openviking__rule_search" not in prompt
     assert "/api/v1/rules/search" in prompt
     assert "not connected" not in prompt
+    # Hermes writes config.yaml as UTF-8; reading it with the host locale's
+    # default encoding would make a connected profile look disconnected.
+    child = non_utf8_child(_CHILD, "mcp", str(bridge.PLUGIN_DIR), str(home))
+    assert json.loads(child).get("connected") is True, child
     assert provider.get_tool_schemas() == []
 
 
