@@ -57,6 +57,28 @@ it('uses the latest confirmed group audience when an inbound has no tag, preserv
   assert.equal(store.inboundBySeq(inbound.seq).external, undefined);
 });
 
+it('resolves a missing Lark audience before filtering without crossing connectors, tenants or chats', async t => {
+  const { harness, store } = setup(t);
+  const chatId = 'oc_team';
+  harness.config = { ...config, governance: { whitelist: [chatId], internalAccess: 'delegate' } };
+  const accepted = [];
+  harness.eventHandler = event => () => accepted.push([event.messageId, event.external]);
+  const post = (messageId, fields) => harness.handleConnectorEvent(chatEvent({ chatId, chatType: 'group', messageId, ...fields }).envelope);
+  post('unknown', {});
+  post('confirmed', { external: false });
+  post('other-tenant', { tenantKey: 'second' });
+  post('other-connector', { connectorInstance: 'other' });
+  post('other-group', { chatId: 'oc_other' });
+  post('thread', { threadId: 'thread-a' });
+  post('changed', { external: true });
+  post('unmarked', {});
+  await harness.ingressBarrier;
+  assert.deepEqual(accepted, [['confirmed', false], ['thread', false], ['changed', true], ['unmarked', true]]);
+  const row = store.db.prepare('SELECT seq FROM connector_events WHERE message_id = ?').get('thread');
+  assert.equal(store.inboundBySeq(row.seq).external, undefined);
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM connector_events WHERE filter_reason = 'governance_observe_only'").get().n, 4);
+});
+
 it('consumes a canonical non-chat event without provider raw, chat, message, actor or reply target', async (t) => {
   const { harness, store, delivered } = setup(t);
   const event = issue();

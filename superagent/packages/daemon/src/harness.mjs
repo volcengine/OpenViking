@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { groupAccess } from './governance-policy.mjs';
+import { groupAccess, resolveAudience } from './governance-policy.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -161,6 +161,7 @@ export class Harness {
       });
       return;
     }
+    if (this.config.governance) event = resolveAudience(this.store.db, event);
     const access = groupAccess(this.config.governance, event);
     const filterReason = deterministicFilter(event, this.config) ?? (access === 'observe_only' ? 'governance_observe_only' : null);
     const mention = this.mentionTarget(event);
@@ -348,6 +349,10 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
+    const preference = event.chatType === 'group' && this.config.groupPreferences;
+    const ack = preference && (preference.preferReactionAck
+      ? 'For a lightweight acknowledgement, prefer a reaction when supported.'
+      : 'When acknowledgement is needed, keep the text brief.');
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,
@@ -364,7 +369,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block].filter(Boolean).join('\n'),
+      text: [line, ack, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
       inputMeta(event, { owner, mention }));

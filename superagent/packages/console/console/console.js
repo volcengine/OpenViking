@@ -96,6 +96,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
 }));
 
 function resolveViewPage() {
+  if (state.page === 'settings' && state.path[0] === 'persona') return 'settings-persona';
   if (state.page === 'channels') {
     if (state.path[0] === 'new') return 'channels-new';
     if (state.path.length >= 2) return 'chat';
@@ -2463,26 +2464,36 @@ function leaveGovernance() {
   return true;
 }
 
+function settingsHeader(actions, name = '') {
+  const header = pageHead(t("实例设置"), [], actions, { badge: name });
+  if (!sourceState.id && apiKey()) {
+    const selected = state.path[0] === 'persona';
+    const tab = (href, text, active) => h('a', { href, 'aria-current': active ? 'page' : null }, text);
+    header.firstElementChild.append(h('nav', { class: 'instance-settings-tabs', 'aria-label': t("实例设置") },
+      tab('#/settings', t("运行设置"), !selected), tab('#/settings/persona', t("人设与群聊"), selected)));
+  }
+  return header;
+}
+
 function renderGovernance() {
-  const link = document.querySelector('.nav a[data-page="governance"]');
-  link?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const editor = createGovernancePage({ client: api(), errorText, runtimeUI: { runtimeLabel, runtimeIcon } });
   governancePage = editor;
   state.cleanup = () => {
     editor.dispose();
     governancePage = null;
   };
-  show(pageHead(t("人设与群聊"), [instanceName()], editor.actions), editor.panel);
+  show(settingsHeader(editor.actions, instanceName()), editor.panel);
 }
 
 async function renderSettings(seq) {
+  if (state.path[0] === 'persona' && !sourceState.id && apiKey()) return renderGovernance();
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
   const [settings, status, ov] = await Promise.allSettled([
     client.runtime(), client.status(), client.openviking()]);
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') {
-    show(pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
+    show(settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
       h('div', { class: 'banner bad' }, errorText(settings.reason)));
     return;
   }
@@ -2581,7 +2592,7 @@ async function renderSettings(seq) {
         item.state ? connectorChip(item) : null))));
 
   show(
-    pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
+    settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), `${basics.displayName} · ${basics.id}`),
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
@@ -3224,13 +3235,14 @@ async function renderOpenViking(seq) {
   const backlog = sync?.pending >= SYNC_BACKLOG_ROWS
     ? h('div', { class: 'banner' }, t("OV 同步中，还差 {0} 条。补完之前，新消息的记忆也会晚到；对话本身不受影响。", Number(sync.pending).toLocaleString(language)))
     : null;
+  const soulTiming = !sourceState.id && apiKey() ? t("控制台保存后，当前轮结束时生效") : t("新会话或重启后");
   const soulSource = () => soul.uri ? h('code', { class: 'version-pill' }, soul.uri) : t("默认位置");
   const soulStatus = soul.kind === 'default' ? t("未确认") : soul.readable === true ? t("可读取") : soul.readable === false ? t("读取不到") : t("未确认");
   const showSoul = (button) => {
     const client = api();
     const content = h('div', { class: 'section' });
     openDrawer(t("人设"), h('div', {}, h('div', { class: 'section' },
-      kv(t("来源"), soulSource()), kv(t("修改生效"), t("新会话或重启后"))), content), button, 'medium');
+      kv(t("来源"), soulSource()), kv(t("修改生效"), soulTiming)), content), button, 'medium');
     void loadMemoryDetails(content, client.memorySoul, memoryPreview);
   };
   const archiveRow = (kind, title, unit) => kvRow(title, link(`${count(stored?.[kind]?.count, unit)} ›`,
@@ -3247,8 +3259,10 @@ async function renderOpenViking(seq) {
         archiveRow('meetings', t("会议纪要"), t("篇")), archiveRow('mail', t("邮件"), t("封")),
         kvRow(t("最近归档"), h('span', { class: 'num' }, time(lastStored))),
       ] : h('div', { class: 'panel-body muted' }, t("没有可用的 OpenViking 配置"))),
-      panel(ICON_SPARK, 'orange', t("人设"), link(t("查看人设 ›"), showSoul), kvRow(t("来源"), soulSource()),
-        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), t("新会话或重启后")))),
+      panel(ICON_SPARK, 'orange', t("人设"), h('span', { class: 'inline-value' },
+        link(t("查看人设 ›"), showSoul), !sourceState.id && apiKey()
+          ? h('a', { class: 'link', href: '#/settings/persona' }, t("编辑人设")) : null), kvRow(t("来源"), soulSource()),
+        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), soulTiming))),
     h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
       h('div', { class: 'memory-attached-head' },
         h('div', { class: 'panel-head-title' },
@@ -4250,7 +4264,6 @@ const PAGES = localized(() => ({
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
-  governance: [t("人设与群聊"), renderGovernance],
   logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance, api().logs)],
   settings: [t("实例设置"), renderSettings],
   instances: [t("新建实例"), () => instanceNewPage.render()],
@@ -4331,11 +4344,15 @@ async function render() {
 
 function route() {
   if (!leaveGovernance()) {
-    history.replaceState(history.state, '', '#/governance');
+    history.replaceState(history.state, '', '#/settings/persona');
     return;
   }
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const query = new URLSearchParams(location.hash.split('?')[1]);
+  if (page === 'governance') {
+    history.replaceState(history.state, '', '#/settings/persona');
+    return route();
+  }
   if (page === 'router-review' && rest.length) {
     history.replaceState(history.state,'',location.hash.replace('#/router-review/','#/task-history/'));
     return route();

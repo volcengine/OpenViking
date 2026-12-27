@@ -45,7 +45,7 @@ function fixture(t) {
   }) });
   const post = (judge, original = ctl.view()) => ctl.handle({ action: 'listen_judge',
     expected: original.revision, judgeRevision: original.judgeSettings.revision, judge });
-  const policy = proactivity => ctl.handle({ ...ctl.view(), expected: ctl.view().revision, mode: 'form', role: 'help', proactivity });
+  const policy = proactivity => ctl.handle({ ...ctl.view(), expected: ctl.view().revision, action: 'behavior', proactivity });
   t.after(() => { ctl.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { ctl, post, policy, host, secret, env, calls, listen, listenFile, config, manifestPath };
 }

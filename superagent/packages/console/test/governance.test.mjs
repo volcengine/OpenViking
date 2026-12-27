@@ -7,17 +7,16 @@ import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
 import { groupChoices, personaSavePlan, watchApplication } from '../console/governance.js';
 
-test('persona and chats is a single first-level instance page available only for local sources', async () => {
+test('persona editor is a settings tab with a memory shortcut on writable local sources', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
   const [html, shell] = await Promise.all([read('index.html'), read('console.js')]);
   const nav = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
   const instance = nav.split('data-nav-group="instance"')[1];
   const pages = [...instance.matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]);
-  assert.equal(pages[0], 'governance');
-  assert.ok(pages.includes('settings') && pages.includes('logs'));
-  assert.equal(nav.match(/href="#\/governance"/g)?.length, 1);
-  assert.match(shell, /governance:\s*\[t\("人设与群聊"\),\s*renderGovernance\]/);
-  assert.doesNotMatch(shell, /governance-entry|openGovernance\(/);
+  assert.ok(pages.includes('settings') && !pages.includes('governance'));
+  assert.match(shell, /tab\('#\/settings\/persona', t\("人设与群聊"\)/);
+  assert.match(shell, /href: '#\/settings\/persona' }, t\("编辑人设"\)/);
+  assert.match(shell, /state\.path\[0\] === 'persona' && !sourceState\.id && apiKey\(\)/);
   assert.doesNotMatch(shell.match(/const REMOTE_PAGES = new Set\([^)]+\)/)[0], /governance/);
 });
 

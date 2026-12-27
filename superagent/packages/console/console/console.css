@@ -1760,18 +1760,66 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 
 
+/* The editor shares the instance heading and keeps each save by its status. */
+.instance-settings-tabs {
+  display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 3px;
+  border-radius: 9px; background: var(--surface-inset); margin-inline-start: 12px;
+}
+.instance-settings-tabs a {
+  font-size: 13px; font-weight: 550; text-decoration: none; color: var(--muted);
+  white-space: nowrap; padding: 7px 13px; line-height: 18px; border-radius: 6px;
+}
+.instance-settings-tabs a[aria-current="page"] {
+  color: var(--conv-accent-text); background: var(--conv-elevated); box-shadow: 0 1px 4px #0002;
+}
+.instance-settings-tabs a:hover { color: var(--blue); }
+.gov-fields .gov-policy > .gov-model-row { display: flex; flex-wrap: wrap; justify-content: flex-start; }
+.gov-policy > section > .gov-line:first-child, .gov-persona-foot { justify-content: flex-start; flex-wrap: wrap; }
+.gov-line [data-save], .gov-model-row .gov-judge { margin-inline-start: auto; }
+.gov-line .btn[data-save] {
+  font-size: 13px; min-height: 30px; padding: 5px 13px; font-weight: 600; border-radius: 7px;
+  background: var(--gov-primary); color: white; border-color: var(--gov-primary);
+}
+.gov-line .btn[data-save]:enabled:hover { background: var(--gov-primary-hover); }
+.gov-editor .gov-line .btn[data-save]:disabled {
+  background: var(--surface-inset); color: var(--muted); border-color: var(--gov-line); opacity: 1;
+}
+.gov-persona-foot { padding-top: 12px; border-top: 1px solid var(--line); }
+.gov-persona-foot .btn[data-save] { min-height: 36px; padding-inline: 20px; }
+.gov-editor .gov-policy-body { display: grid; gap: 6px; }
+.gov-editor .gov-line .chip { white-space: nowrap; font-size: 12px; }
+.gov-editor .gov-policy .gov-model-row .chip { margin-inline-end: auto; }
+.gov-editor .gov-policy .gov-switch { margin: 0; }
+@media (min-width: 971px) and (max-height: 800px),
+       (min-width: 971px) and (max-width: 1250px) and (max-height: 880px) {
+  .gov-editor .gov-option .gov-description { display: none; }
+  .gov-editor .gov-switch .gov-description { display: block; }
+  .gov-policy .gov-options { gap: 4px; }
+  .gov-editor .gov-policy { gap: 8px; }
+}
+@media (max-width: 970px) {
+  .page-head:has(.instance-settings-tabs), .page-head:has(.instance-settings-tabs) .conv-shell-head-left {
+    height: auto; flex-wrap: wrap; gap: 8px; overflow: visible;
+  }
+  .instance-settings-tabs { margin-inline-start: 0; }
+  .gov-editor .gov-policy > section { gap: 10px; }
+  .gov-editor .gov-policy .gov-option { padding-block: 9px; }
+  .gov-access-line { flex-wrap: wrap; }
+  .gov-editor .gov-line { flex-wrap: wrap; }
+}
+
 /* Native single-choice controls remain fully visible at a glance. */
 .gov-policy > section:first-child h2 { min-height: 32px; }
 .gov-fixed { font-size: var(--type-label); font-weight: 500; min-height: 23px; }
 .gov-fixed span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 400; }
 .gov-fixed .gov-icon { width: 14px; height: 14px; }
 .gov-policy { border-left: 1px solid var(--line); justify-content: space-between; gap: var(--gov-gap); }
-.gov-policy > section { display: grid; flex: none; gap: clamp(8px, 1.15vh, 16px); min-width: 0; }
-.gov-policy > section + section { padding-top: clamp(10px, calc(7vh - 43px), 38px); border-top: 1px solid var(--line); }
+.gov-policy > section { display: grid; flex: none; gap: clamp(5px, calc(3.5vh - 23px), 12px); min-width: 0; }
+.gov-policy > section + section { padding-top: clamp(8px, calc(5vh - 34px), 17px); border-top: 1px solid var(--line); }
 .gov-options { display: grid; gap: 6px; }
 .gov-policy .gov-option {
   display: flex; align-items: center; gap: 9px; cursor: pointer; min-width: 0; border: 1px solid var(--gov-line);
-  border-radius: 8px; padding: 9px 12px; font-weight: 400;
+  border-radius: 8px; padding: clamp(5px, calc(3vh - 18px), 13px) 12px; font-weight: 400;
 }
 .gov-policy .gov-option input[type="radio"] { flex: none; }
 .gov-option:has(:checked) { border-color: var(--conv-accent); background: color-mix(in srgb, var(--blue-bg) 55%, transparent); }
@@ -1831,9 +1879,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 @media (min-width: 1341px) and (min-height: 870px) {
   .gov-layout { --gov-gap: clamp(16px, 2.1vh, 28px); }
-  .gov-policy > section { gap: clamp(9px, calc(4.2vh - 28px), 20px); }
   .gov-options { gap: 10px; }
-  .gov-policy .gov-option { padding-block: clamp(8px, calc(2.5vh - 14px), 18px); }
   .gov-description { font-size: var(--type-label); line-height: 20px; }
   .gov-fixed { min-height: 26px; }
   .gov-fields :is(.gov-add, .gov-pick) { height: 34px; font-size: 13px; }
@@ -1841,16 +1887,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 @media (max-height: 830px), (max-width: 1250px) {
   .gov-layout { --gov-gap: 11px; --gov-inset: 18px; }
-  .gov-policy > section { gap: 9px; }
-  .gov-policy > section + section { padding-top: 14px; }
-  .gov-policy .gov-option { padding-block: 6px; }
   .gov-options { gap: 5px; }
   .gov-description { margin-top: 0; }
 }
 @media (max-height: 749px), (max-width: 1160px) {
   .gov-layout { --gov-gap: 9px; --gov-inset: 16px; }
-  .gov-policy > section { gap: 6px; }
-  .gov-policy > section + section { padding-top: 10px; }
   .gov-policy .gov-option { padding-block: 5px; padding-inline: 10px; }
   .gov-options { gap: 4px; }
   .gov-fields h2 { font-size: 15px; }
@@ -1865,8 +1906,6 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   .gov-persona, .gov-policy { overflow: visible; }
   .gov-editor { height: auto; }
   .gov-policy { border-left: 0; border-top: 1px solid var(--line); }
-  .gov-policy > section { gap: 10px; }
-  .gov-policy .gov-option { padding-block: 10px; }
   .gov-rules { flex: none; height: 330px; }
   .gov-stack > label > textarea { height: 156px; }
   .page-head .gov-actions { gap: 8px; flex-wrap: wrap; }
@@ -1897,7 +1936,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 @media (min-width: 1161px) and (max-width: 1240px) {
   .gov-stack > label > textarea { height: 138px; }
 }
-@media (min-width: 971px) and (max-height: 690px), (min-width: 971px) and (max-width: 1100px) and (max-height: 750px) {
+@media (min-width: 971px) and (max-height: 690px), (min-width: 971px) and (max-width: 1100px) and (max-height: 800px) {
   .gov-policy > section + section { padding-top: 7px; }
   .gov-policy > section { gap: 4px; }
   .gov-policy > section:first-child h2 { min-height: 24px; }

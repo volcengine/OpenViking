@@ -150,13 +150,12 @@ export class JudgeSettings {
     lock.acquire();
     let undo = null;
     try {
-      const latest = controller.view();
-      requireValue(latest.revision === body.expected && latest.status !== 'invalid'
-        && (controller.snapshot()?.revision ?? controller.empty().revision) === body.expected, 'judge_changed');
+      try { controller.assertFresh(body.expected); }
+      catch { throw new Error('judge_changed'); }
       if (body.judge === null) {
         const raw = fs.existsSync(listenFile.path) ? fs.readFileSync(listenFile.path, 'utf8') : '{}';
         const levels = parseListenConfig(raw, { judge: true });
-        requireValue(controller.desired?.proactivity !== 'silent_observer' && levels.default !== 'smart'
+        requireValue(controller.state?.level !== 'smart' && levels.default !== 'smart'
           && ![...levels.chats.values()].some(chat => chat.level === 'smart'), 'judge_in_use');
       }
       let next, active;

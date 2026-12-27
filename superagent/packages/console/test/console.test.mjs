@@ -1393,8 +1393,12 @@ test('authenticated console saves a persona in the live daemon and rejects stale
     const config = { dataDir, manifestPath: manifest, host: '127.0.0.1', port: 0, instanceId: 'alpha',
       agentName: 'Alpha', soulUri: OV_SOUL_URI, soulText: 'Old', workerSlots: 3, workerReservedSlots: 1 };
     const listenFile = new ListenFile({ file: path.join(dataDir, 'listen.json') });
+    let document = config.soulText;
     const governance = new Governance({
-      config, listenFile, logger, actions: { routerToolBudget: { limit: 6 } },
+      config, listenFile, logger, actions: { routerToolBudget: { limit: 6 },
+        ovClient: { read: async () => document },
+        ovToolClient: () => ({ async write({ content, uri }) { assert.equal(uri, OV_SOUL_URI); document = content; } }),
+      },
       async reloadSoulWhenIdle() { governance.load(config); },
     });
     const daemon = await startHttpApi({
@@ -1411,8 +1415,8 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       assert.equal((await get(route)).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: initial } = await get(route, headers);
-      assert.equal(initial.status, 'unconfigured');
-      const change = { ...initial, expected: initial.revision, role: 'Review changes', mode: 'form',
+      assert.equal(initial.sections.permissions, 'disabled');
+      const change = { ...initial, action: 'persona', expected: initial.revision, role: 'Review changes', mode: 'form',
         internalAccess: 'delegate', whitelist: ['oc_team'] };
       assert.equal((await post(route, change)).status, 200);
       await governance.pending;
@@ -1420,8 +1424,12 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       assert.equal(saved.status, 'applied');
       assert.equal(saved.soulMarkdown, config.soulText);
       assert.match(config.soulText, /Review changes/);
-      assert.equal(saved.effective.internalAccess, 'delegate');
-      assert.deepEqual(saved.whitelist, ['oc_team']);
+      assert.equal(saved.permissionsEnabled, false);
+      assert.deepEqual(saved.whitelist, []);
+      assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).agents[0].soulUri, undefined);
+      const enabled = await post(route, { ...change, action: 'permissions', expected: saved.revision, permissionsEnabled: true });
+      assert.equal(enabled.body.effective.internalAccess, 'delegate');
+      assert.deepEqual(enabled.body.whitelist, ['oc_team']);
       assert.equal((await post(route, change)).status, 409);
     } finally {
       governance.stop();

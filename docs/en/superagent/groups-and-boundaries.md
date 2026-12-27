@@ -48,9 +48,13 @@ Under `smart`, messages without direct or keyword signals wait for a quiet windo
 
 Each quiet, unmatched batch makes one small-model call carrying up to the newest 50 waiting lines, 10 prior context lines, the agent and owner names, the first paragraph of `SOUL.md`, open task titles, and the group's `focus`.
 
-Enable `ovsa console auth` on the instance host, sign in, and open **Persona & chats**. Click **Configure judge** to follow the Router, choose an available Codex, Copilot or Pi model independently, or configure a custom API. Saving the judge leaves the group wake level unchanged. To enable `smart`, select **Listen and help as needed** and click **Save and reload**. Persona changes wait for the current turn to finish. Per-chat overrides still take precedence.
+Enable `ovsa console auth` on the instance host, sign in and open **Instance settings → Persona & chats**. You can also edit the persona from **Memory**. The persona, judge, group behavior, Feishu group access and limits each have their own save action and status. Persona changes use the current OpenViking or local file, preserve `agents[].soulUri` and take effect after the current turn.
 
-The first page save switches to the instance’s local `SOUL.md`, preserves the original OpenViking file and activates Feishu group permissions. For an internal group to delegate tasks, add it to the allowlist and enable delegation. Unlisted internal groups and groups of unknown membership are listen-only. External groups cannot delegate tasks.
+Click **Configure judge** to follow the Router, choose an available Codex, Copilot or Pi model independently, or configure a custom API. Saving the judge leaves the group wake level unchanged. To enable `smart`, select **Listen and help as needed** and click **Save behavior**. Per-chat overrides still take precedence.
+
+The additional Feishu rules are off by default for new instances. To restrict delegation, turn on **Enable Feishu group access rules**, choose the groups and access level and click **Save access**. Only confirmed internal groups on the allowlist can delegate when **Allow task delegation** is selected. Other internal groups and groups with unknown membership are listen-only. External groups cannot delegate. Turning the rules off retains the allowlist.
+
+Existing valid policies stay active. If a saved policy is corrupt or a required companion file is missing, the daemon refuses to start. If the daemon detects invalid settings during a reload, it suspends Feishu group processing until the configuration is repaired.
 
 You can also configure an API under **Other settings → Judge backend** in `ovsa setup` or in `agents[].listenJudge` in `config.json`. This example uses Volcengine Ark System One.
 

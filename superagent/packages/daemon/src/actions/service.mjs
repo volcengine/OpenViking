@@ -29,7 +29,7 @@ import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isComp
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
-import { canDelegate, groupAccess, guardDelivery, larkGroup, redactExternal } from '../governance-policy.mjs';
+import { canDelegate, groupAccess, guardDelivery, larkGroup, redactExternal, resolveAudience } from '../governance-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
@@ -520,12 +520,12 @@ export class ActionService {
     });
     const policy = this.config.governance;
     if (policy) {
-      const events = rows.map(row => this.store.inboundBySeq(row.seq));
+      const events = rows.map(row => resolveAudience(this.store.db, this.store.inboundBySeq(row.seq)));
       if (events.some(event => !event || !canDelegate(policy, event, this.isOwnerEvent(event)))) {
         throw blocked('group_delegation_denied', 'This source cannot delegate work. No task was created or changed.');
       }
       const group = events.find(larkGroup);
-      if (group && events.some(e => e.chatId !== group.chatId || e.connectorInstance !== group.connectorInstance)) {
+      if (group && events.some(e => e.chatId !== group.chatId || e.connectorInstance !== group.connectorInstance || e.tenantKey !== group.tenantKey)) {
         throw blocked('other_chat', 'Group work must stay in its original chat.');
       }
     }
@@ -604,8 +604,8 @@ export class ActionService {
       // The worker lookup above awaited. Check the current policy again.
       const parent = input.follows && tasks.get(input.follows);
       for (const row of rows) {
-        const event = this.store.inboundBySeq(row.seq);
-        if (!canDelegate(this.config.governance, event, this.isOwnerEvent(event))) {
+        const event = resolveAudience(this.store.db, this.store.inboundBySeq(row.seq));
+        if (!event || !canDelegate(this.config.governance, event, this.isOwnerEvent(event))) {
           throw blocked('group_delegation_denied', 'Delegation permission changed.');
         }
         if (parent && larkGroup(event) && (parent.origin_chat !== event.chatId || parent.origin_instance !== event.connectorInstance)) {
@@ -1773,6 +1773,11 @@ export class ActionService {
       }
     }
     const policy = this.config.governance;
+    if (!policy && this.config.groupPreferences?.hideIntermediateToolNoise && metadata.interim === true
+        && scope.chatId && this.manifest(connector)?.name === 'lark') {
+      const last = this.store.db.prepare('SELECT chat_type FROM connector_events WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL ORDER BY seq DESC LIMIT 1').get(connector, scope.chatId);
+      if (last?.chat_type === 'group') throw blocked('intermediate_output_disabled', 'Intermediate group output is disabled.');
+    }
     if (policy) {
       const seq = fence?.seq ?? inboundSeq;
       const event = seq == null ? null : this.store.inboundBySeq(seq);
@@ -1781,8 +1786,11 @@ export class ActionService {
       if (chatId && this.manifest(connector)?.name === 'lark') {
         // A reply may target a different message. Never borrow a private
         // decision's audience or rely on a group ID supplied by the model.
-        const last = this.store.db.prepare('SELECT seq FROM connector_events WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL ORDER BY seq DESC LIMIT 1').get(connector, chatId);
-        target = last ? this.store.inboundBySeq(last.seq) : null;
+        const sameChat = event?.connectorInstance === connector && event.chatId === chatId;
+        const last = this.store.db.prepare(`SELECT seq FROM connector_events
+          WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL AND (? OR tenant_key IS ?)
+          ORDER BY seq DESC LIMIT 1`).get(connector, chatId, sameChat ? 0 : 1, event?.tenantKey ?? null);
+        target = last ? resolveAudience(this.store.db, this.store.inboundBySeq(last.seq)) : null;
         if (!target && caller.authority) throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
       }
       const reason = guardDelivery(policy, { event, target, connector, chatId, action, input,

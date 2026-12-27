@@ -1,6 +1,19 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { knownGroupExternal } from './runtime-input.mjs';
+
+// Do not write an inferred value into the original connector envelope.
+// Queueing, delegation and delivery must agree on the effective audience.
+export function resolveAudience(db, event) {
+  if (!larkGroup(event) || !db || event.external === true) return event;
+  // A new observation supersedes history at ingress. Before acting on a
+  // stored trigger, also check for a newer change to external membership.
+  if (event.external === false && event.seq == null) return event;
+  const external = knownGroupExternal(db, event.connectorInstance, event.tenantKey, event.chatId);
+  return { ...event, external: external ?? event.external };
+}
+
 // Only connector metadata may identify a group. Neither a mention nor an
 // external=false flag makes a chat a member of the owner's allow list.
 export function larkGroup(event) {
@@ -9,13 +22,16 @@ export function larkGroup(event) {
 
 export function groupAccess(policy, event) {
   if (!policy || !larkGroup(event)) return null;
+  if (policy.invalid) return 'observe_only';
   if (event.external === true) return 'external_redacted';
   if (event.external !== false || !policy.whitelist.includes(event.chatId)) return 'observe_only';
   return policy.internalAccess;
 }
 
 export function canDelegate(policy, event, owner) {
-  if (!policy || event?.source !== 'lark') return true;
+  if (!policy) return true;
+  if (!event) return false;
+  if (event.source !== 'lark') return true;
   if (larkGroup(event)) return groupAccess(policy, event) === 'delegate';
   return event.chatType !== 'p2p' || owner;
 }

@@ -11,14 +11,6 @@ const input = (value, attrs = {}) => h('input', { value, ...attrs });
 const area = (value, rows, attrs = {}) => h('textarea', { rows, ...attrs }, value);
 const split = (value, delimiter) => value.split(delimiter).map((s) => s.trim()).filter(Boolean);
 
-function applicationState(data) {
-  if (data.applied) return ['ok', t("已生效")];
-  if (data.status === 'invalid') return ['bad', t("配置无效")];
-  if (data.status === 'error') return ['bad', t("生效核验失败")];
-  if (data.status === 'unconfigured') return ['warn', t("尚未配置")];
-  return ['warn', t("待生效")];
-}
-
 // Status reads must never patch form controls. Ignore late replies after a save, reload or close.
 export function watchApplication(client, initial, update, delay = 1500) {
   let timer;
@@ -37,7 +29,7 @@ export function watchApplication(client, initial, update, delay = 1500) {
       update(data, 'conflict');
       return;
     }
-    const pending = !data.applied && data.status === 'pending';
+    const pending = data.sections ? data.sections.persona === 'pending' : !data.applied && data.status === 'pending';
     remaining -= 1;
     update(data, pending && !remaining ? 'timeout' : '');
     if (pending && remaining && !stopped) timer = setTimeout(check, delay);
@@ -154,7 +146,7 @@ export function personaSavePlan(savedMode, view, { formChanged, sourceChanged })
 }
 
 function personaFields(data, changed, modal) {
-  const name = input(data.displayName, { required: true, maxlength: 128 });
+  const name = input(data.displayName, { required: true, maxlength: 40 });
   const role = area(data.role, 4, { maxlength: 8192 });
   const tags = input(data.styleTags.join('，'), { title: t("用逗号分隔多个标签"), placeholder: t("用逗号分隔多个标签") });
   const markdown = area(data.soulMarkdown, 15, { spellcheck: 'false', class: 'mono' });
@@ -216,9 +208,8 @@ function personaFields(data, changed, modal) {
       const { mode } = plan();
       return {
         mode, displayName: name.value.trim(), ...(mode === 'form' ? formValues() : {
-          role: data.role, styleTags: data.styleTags, standingRules: data.standingRules,
+          soulMarkdown: markdown.value === originalText ? data.soulMarkdown : markdown.value,
         }),
-        soulMarkdown: markdown.value === originalText ? data.soulMarkdown : markdown.value,
       };
     },
     draft: () => [name.value, role.value, tags.value, rules.values(), markdown.value],
@@ -602,7 +593,7 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
   const judgeButton = button('', () => {
     judgeDialog(data, client, modal, fresh => {
       syncJudge(fresh);
-      notify(fresh.judgeConfigured ? t("判定模型配置已生效，群聊策略未更改。") : t("判定模型配置已移除。"));
+      notify(fresh.judgeConfigured ? t("判定模型配置已生效，群聊策略未更改。") : t("判定模型配置已移除。"), fresh);
     }, () => silent.checked, runtimeUI);
   }, { class: 'btn small gov-judge', 'aria-haspopup': 'dialog' });
   function syncJudge(fresh) {
@@ -622,34 +613,48 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
   const access = h('div', { class: 'gov-access', role: 'radiogroup', 'aria-label': t("内部白名单群") },
     radio('internalAccess', 'delegate', t("允许委派任务")), radio('internalAccess', 'observe_only', t("仅旁听")));
   const groups = groupPicker(data, client, changed, modal);
+  const enabled = input('', { type: 'checkbox', role: 'switch', checked: data.permissionsEnabled,
+    'aria-label': t("启用飞书群权限") });
+  const allow = h('div', { class: 'gov-policy-body' },
+    h('div', { class: 'gov-line gov-access-line' }, groups.control, access),
+    h('div', { class: 'gov-line gov-fixed' }, t("Owner 私聊"),
+      h('span', {}, icon('lock'), t("允许委派任务"))),
+    h('div', { class: 'gov-line gov-fixed' }, t("含外部成员群"),
+      h('span', {}, icon('lock'), t("自动脱敏，禁止委派"))));
+  const boundary = hint('');
+  function toggleAccess() {
+    allow.hidden = !enabled.checked;
+    boundary.textContent = enabled.checked
+      ? t("仅适用于飞书群。未选中的内部群和属性未知的群只旁听。")
+      : t("仅适用于飞书群。关闭时沿用原有群权限，保留白名单。");
+  }
+  toggleAccess();
+  enabled.addEventListener('change', toggleAccess);
   const number = (value, min, max) => input(value, { type: 'number', min, max, required: true });
   const workers = number(data.workerSlots, 1, 12);
   const reserved = number(data.reservedSlots, 0, 4);
   const limit = number(data.routerToolLimit, 1, 20);
+  const judge = h('section', { class: 'gov-line gov-model-row' },
+    heading('chat', t("旁听判定模型")), judgeButton);
+  const behavior = h('section', {}, h('div', { class: 'gov-line' }, heading('quiet', t("群聊行为"))),
+    proactive, ack.row, quiet.row);
+  const permissions = h('section', { class: 'gov-permissions' },
+    h('div', { class: 'gov-line' }, heading('shield', t("飞书群权限")),
+      h('label', { class: 'gov-switch' }, enabled)), boundary, allow);
+  const limits = h('section', {}, h('div', { class: 'gov-line' }, heading('quota', t("执行配额"))),
+    h('div', { class: 'gov-limits' }, field(t("Worker 并发槽位"), workers), field(t("跟进预留槽位"), reserved),
+      field(t("Router 工具上限"), limit)));
   return {
-    syncJudge,
-    panel: h('section', { class: 'gov-policy' },
-      h('section', {}, h('div', { class: 'gov-line' }, heading('chat', t("群聊主动性策略")), judgeButton), proactive),
-      h('section', {}, heading('quiet', t("群聊降噪设置")), ack.row, quiet.row),
-      h('section', { class: 'gov-permissions' }, h('div', { class: 'gov-line' },
-        heading('shield', t("权限门禁与跨群隔离")), groups.control),
-        h('div', { class: 'gov-line gov-fixed' }, t("Owner 私聊"),
-          h('span', {}, icon('lock'), t("允许委派任务"))),
-        h('div', { class: 'gov-line gov-access-line' }, h('strong', {}, t("内部白名单群")), access),
-        h('div', { class: 'gov-line gov-fixed' }, t("含外部成员群"),
-          h('span', {}, icon('lock'), t("自动脱敏，禁止委派")))),
-      h('section', {}, heading('quota', t("执行配额与安全阀")),
-        h('div', { class: 'gov-limits' }, field(t("Worker 并发槽位"), workers), field(t("跟进预留槽位"), reserved),
-          field(t("Router 工具上限"), limit)))),
-    values: () => ({
-      proactivity: proactive.querySelector(':checked').value,
-      preferReactionAck: ack.control.checked, hideIntermediateToolNoise: quiet.control.checked,
-      internalAccess: access.querySelector(':checked').value, ...groups.values(),
-      workerSlots: workers.valueAsNumber, reservedSlots: reserved.valueAsNumber, routerToolLimit: limit.valueAsNumber,
-    }),
+    syncJudge, judge, behavior, permissions, limits,
+    panel: h('section', { class: 'gov-policy' }, judge, behavior, permissions, limits),
+    values: {
+      behavior: () => ({ proactivity: proactive.querySelector(':checked').value,
+        preferReactionAck: ack.control.checked, hideIntermediateToolNoise: quiet.control.checked }),
+      permissions: () => ({ permissionsEnabled: enabled.checked, internalAccess: access.querySelector(':checked').value, ...groups.values() }),
+      limits: () => ({ workerSlots: workers.valueAsNumber, reservedSlots: reserved.valueAsNumber, routerToolLimit: limit.valueAsNumber }),
+    },
   };
 }
-
 
 export function createGovernancePage({ client, errorText, runtimeUI = {
   runtimeLabel: id => ({ codex: 'Codex', pi: 'Pi', copilot: 'GitHub Copilot' })[id] || id || '—',
@@ -671,7 +676,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
 
   function describe(error) {
     return ({
-      custom_soul: t("该实例使用自定义人设路径。请在原位置编辑，控制台不会覆盖。"),
+      soul_unavailable: t("未能核实原人设文件的读写结果。请检查原位置并重新读取。"),
       governance_unavailable: t("暂时无法读取或保存配置，请检查实例连接。"),
       invalid_governance: t("配置无效，请检查人设、白名单和执行配额。"),
       listen_judge_required: t("尚未配置判定模型，无法选择静默旁听。"),
@@ -689,20 +694,20 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     }
   }
 
-  function show(data, justSaved = false) {
+  function show(data) {
     stop();
     disposeEditor();
     dirty = false;
     window.removeEventListener('beforeunload', warnBeforeUnload);
     let conflict = false;
-    let canRetry = false;
-    const badge = h('span');
+    let dialog = null;
+    let stopped = false;
+    let unsubscribe = () => {};
     const message = h('div', { class: 'gov-message', role: 'status' });
     const draft = h('span', { class: 'gov-draft', hidden: true }, t("有未保存的修改"));
-    const save = button([icon('save'), t("保存并热加载")], submit, { class: 'btn primary', disabled: true });
     const reload = button([icon('reload'), t("重新读取")], async () => {
       if (dirty && !window.confirm(t("重新读取将放弃当前草稿，继续吗？"))) return;
-      stop();
+      unsubscribe();
       busy(true);
       try {
         const latest = await client.governance();
@@ -712,18 +717,6 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
         busy(false);
       }
     });
-    const changed = () => {
-      persona.updateNote();
-      dirty = snapshot() !== original;
-      if (dirty) window.addEventListener('beforeunload', warnBeforeUnload);
-      else window.removeEventListener('beforeunload', warnBeforeUnload);
-      draft.hidden = !dirty;
-      if (!conflict) {
-        message.textContent = '';
-        save.disabled = !dirty && !canRetry;
-      }
-    };
-    let dialog = null;
     function modal(node, edited) {
       dialog = node;
       dialogChanged = edited;
@@ -737,94 +730,146 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       slot.append(node);
       node.showModal();
     }
-    const persona = personaFields(data, changed, modal);
-    const policy = policyFields(data, client, changed, modal, text => {
+    const labels = { persona: t("保存人设"), behavior: t("保存群聊行为"),
+      permissions: t("保存权限"), limits: t("保存配额") };
+    const badges = Object.fromEntries([...Object.keys(labels), 'judge'].map(id =>
+      [id, h('span', { class: 'chip', 'data-status': id, 'aria-live': 'polite' })]));
+    const buttons = Object.fromEntries(Object.keys(labels).map(id =>
+      [id, button(labels[id], () => submit(id), { class: 'btn primary small', 'data-save': id, disabled: true })]));
+    const policy = policyFields(data, client, changed, modal, (text, fresh) => {
       if (!conflict) message.textContent = text;
+      if (fresh) status(fresh);
     }, runtimeUI);
-    const values = () => ({ ...persona.values(), ...policy.values() });
-    const snapshot = () => JSON.stringify([persona.draft(), policy.values()]);
-    const original = snapshot();
+    policy.judge.firstElementChild.after(badges.judge);
+    for (const id of Object.keys(policy.values)) {
+      const row = policy[id].firstElementChild;
+      row.firstElementChild.after(badges[id]);
+      row.append(buttons[id]);
+    }
+    function buildPersona() {
+      const editor = personaFields(data, changed, modal);
+      editor.panel.append(h('div', { class: 'gov-line gov-persona-foot' },
+        h('span', { class: 'muted' }, data.source === 'file' ? t("Soul 存于本地文件") : t("Soul 存于 OpenViking")),
+        badges.persona, buttons.persona));
+      return editor;
+    }
+    let persona = buildPersona();
+    const fields = h('fieldset', { class: 'profile-fields gov-fields', oninput: changed, onchange: changed },
+      h('div', { class: 'gov-layout' }, persona.panel, policy.panel));
+    const snapshot = id => JSON.stringify(id === 'persona' ? persona.draft() : policy.values[id]());
+    const original = Object.fromEntries(Object.keys(labels).map(id => [id, snapshot(id)]));
+    const edited = id => snapshot(id) !== original[id];
+    function changed() {
+      persona.updateNote();
+      dirty = Object.keys(labels).some(edited);
+      if (dirty) window.addEventListener('beforeunload', warnBeforeUnload);
+      else if (!dialog) window.removeEventListener('beforeunload', warnBeforeUnload);
+      draft.hidden = !dirty;
+      for (const id of Object.keys(labels)) {
+        const local = edited(id);
+        const state = local ? 'draft' : data.sections[id];
+        const label = { draft: t("未保存"), applied: t("已生效"), pending: t("待生效"),
+          unchanged: t("未更改"), external: t("原文已更新"), unavailable: t("来源不可用"),
+          error: t("生效核验失败"), invalid: t("配置无效"), disabled: t("未启用") }[state];
+        badges[id].className = 'chip ' + (state === 'applied' ? 'ok' : ['disabled', 'unchanged'].includes(state) ? '' : 'warn');
+        badges[id].textContent = label ?? t("未能核验");
+        const retry = id === 'persona' && ['error', 'external'].includes(state);
+        if (id === 'persona') buttons[id].textContent = state === 'external' ? t("加载原文") : labels[id];
+        buttons[id].disabled = fields.disabled || conflict || (id === 'persona' && data.sections.persona === 'unavailable') || (!local && !retry);
+      }
+    }
+    function busy(value) {
+      fields.disabled = reload.disabled = value;
+      changed();
+    }
+    function showConflict() {
+      conflict = true;
+      message.textContent = t("其他窗口已修改配置。请先复制要保留的内容，再重新读取。");
+      changed();
+    }
+    function status(current, reason) {
+      if (reason === 'conflict') return showConflict();
+      if (!current) {
+        message.textContent = t("尚未确认生效，可稍后重新读取。");
+        return;
+      }
+      data.sections = current.sections;
+      if (current.sections.persona === 'unavailable') message.textContent = t("未能核实原人设文件的读写结果。请检查原位置并重新读取。");
+      if (current.status === 'invalid') {
+        conflict = true;
+        message.textContent = t("群权限配置异常，已暂停飞书群处理。请修复配置并重新读取。");
+      }
+      if (current.sections.persona === 'external' && !conflict) message.textContent = t("原位置的内容已更改。加载后将在当前轮结束时生效。");
+      const judge = current.sections.judge;
+      badges.judge.className = 'chip ' + (judge === 'applied' ? 'ok' : judge === 'error' ? 'warn' : '');
+      badges.judge.textContent = judge === 'applied' ? t("已生效") : judge === 'error' ? t("生效核验失败") : t("尚未配置");
+      changed();
+    }
+    function watch() {
+      unsubscribe();
+      if (data.sections.persona !== 'pending') return;
+      unsubscribe = watchApplication(client, data, (fresh, reason) => {
+        status(fresh, reason);
+        if (reason === 'timeout' && !conflict && !stopped) watch();
+      });
+    }
+    async function submit(id) {
+      if (buttons[id].disabled) return;
+      const section = id === 'persona' ? persona.panel : policy[id];
+      for (const control of section.querySelectorAll('input, select, textarea')) {
+        if (!control.reportValidity()) return;
+      }
+      if (id === 'persona' && !persona.confirmMode()) return;
+      const change = id === 'persona' ? persona.values() : policy.values[id]();
+      unsubscribe();
+      busy(true);
+      message.textContent = t("正在保存…");
+      try {
+        const next = await client.saveGovernance({ action: id, expected: data.revision, ...change });
+        if (closed || stopped) return;
+        Object.assign(data, next);
+        policy.syncJudge(data);
+        if (id === 'persona') {
+          const old = persona;
+          persona = buildPersona();
+          old.panel.replaceWith(persona.panel);
+        }
+        original[id] = snapshot(id);
+        message.textContent = '';
+        status(next);
+        watch();
+      } catch (error) {
+        if (error.code === 'router_settings_changed') showConflict();
+        else message.textContent = describe(error);
+      } finally {
+        if (!closed && !stopped) busy(false);
+      }
+    }
+    actions.replaceChildren(draft, reload);
+    slot.replaceChildren(message, fields);
+    status(data);
+    watch();
+    async function refreshOnFocus() {
+      if (closed || stopped || conflict || fields.disabled || dialog?.open) return;
+      const version = data.revision;
+      try {
+        const fresh = await client.governance();
+        if (closed || stopped || conflict || fields.disabled || dialog?.open || version !== data.revision) return;
+        if (fresh.revision !== version) {
+          if (dirty) showConflict();
+          else show(fresh);
+        } else {
+          policy.syncJudge(fresh);
+          status(fresh);
+        }
+      } catch { if (!closed && !stopped && !dirty) status(null); }
+    }
+    window.addEventListener('focus', refreshOnFocus);
     disposeEditor = () => {
       dialog?.close();
       dialog = null;
       dialogChanged = () => false;
     };
-    const fields = h('fieldset', { class: 'profile-fields gov-fields', oninput: changed, onchange: changed },
-      h('div', { class: 'gov-layout' }, persona.panel, policy.panel));
-    function busy(value) {
-      fields.disabled = reload.disabled = value;
-      save.disabled = value || conflict || (!dirty && !canRetry);
-    }
-    function showConflict() {
-      conflict = true;
-      save.disabled = true;
-      badge.className = 'chip warn';
-      badge.textContent = t("版本冲突");
-      message.textContent = t("其他窗口已修改配置。请先复制要保留的内容，再重新读取。");
-    }
-    function status(current, reason) {
-      if (reason === 'conflict') return showConflict();
-      const [tone, label] = current ? applicationState(current) : ['warn', t("未能核验")];
-      canRetry = !current || reason === 'timeout' || current.status === 'error';
-      save.disabled = !dirty && !canRetry;
-      badge.className = 'chip ' + tone;
-      badge.replaceChildren(tone === 'ok' ? icon('check') : '', label);
-      badge.title = current?.updatedAt || '';
-      message.textContent = reason === 'timeout' || !current
-        ? t("尚未确认生效，可稍后重新读取。")
-        : justSaved && current.applied && !dirty ? t("已保存并热加载") : '';
-    }
-    async function submit() {
-      if (save.disabled) return;
-      for (const control of fields.querySelectorAll('input, select, textarea')) {
-        if (!control.reportValidity()) return;
-      }
-      if (!persona.confirmMode()) return;
-      const change = { expected: data.revision, ...values() };
-      stop();
-      busy(true);
-      message.textContent = t("正在保存…");
-      try {
-        const next = await client.saveGovernance(change);
-        if (!closed) show(next, true);
-      } catch (error) {
-        if (error.code === 'router_settings_changed') showConflict();
-        else message.textContent = describe(error);
-        busy(false);
-      }
-    }
-    actions.replaceChildren(h('div', { class: 'gov-feedback', 'aria-live': 'polite' }, badge, draft), reload, save);
-    const adoption = data.status === 'unconfigured'
-      ? h('div', { class: 'gov-message' }, t("首次保存将启用下方群聊权限，并改用实例本地的 SOUL.md。原有 OpenViking 文件将保留。"))
-      : null;
-    slot.replaceChildren(...(adoption ? [adoption] : []), message, fields);
-    status(data);
-    // The desktop can save while this page is in the background. Never
-    // replace a user draft or an in-flight save with a late status response.
-    let stopped = false;
-    const unsubscribe = !data.applied && (justSaved || data.status === 'pending')
-      ? watchApplication(client, data, status) : () => {};
-    async function refreshOnFocus() {
-      if (closed || stopped || conflict || fields.disabled) return;
-      try {
-        const fresh = await client.governance();
-        if (closed || stopped || conflict || fields.disabled) return;
-        if (fresh.judgeSettings?.revision !== data.judgeSettings?.revision && !dialog?.open) {
-          if (dirty) { unsubscribe(); showConflict(); return; }
-          policy.syncJudge(fresh);
-        }
-        if (!dialog?.open && fresh.judgeSettings?.revision === data.judgeSettings?.revision
-            && JSON.stringify(fresh.judgeSettings) !== JSON.stringify(data.judgeSettings)) policy.syncJudge(fresh);
-        if (fresh.revision !== data.revision) {
-          if (dirty || dialog?.open) { unsubscribe(); showConflict(); }
-          else show(fresh);
-        } else if (!dirty && !dialog?.open && fresh.status !== data.status) {
-          if (fresh.status === 'pending') show(fresh);
-          else status(fresh);
-        }
-      } catch { if (!closed && !stopped && !dirty) status(null); }
-    }
-    window.addEventListener('focus', refreshOnFocus);
     stop = () => {
       stopped = true;
       unsubscribe();

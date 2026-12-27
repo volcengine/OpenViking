@@ -9,8 +9,8 @@ import { JudgeSettings } from './judge-settings.mjs';
 import { InstanceLock } from './lock.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 import { parseListenConfig } from './listen-config.mjs';
-import { updateManifest } from './deployment-manifest.mjs';
-import { OV_SOUL_URI, LEGACY_OV_SOUL_URI } from './conversation-policy.mjs';
+import { updateManifest, validateManifest } from './deployment-manifest.mjs';
+import { DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, readOpenVikingSoul } from './conversation-policy.mjs';
 
 const levels = { mention_only: 'mention', silent_observer: 'smart', proactive: 'all' };
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -50,7 +50,7 @@ function paths(config) {
   };
 }
 
-export function formSoul(v) {
+function legacySoul(v) {
   const participation = {
     mention_only: '仅在被明确 @ 或私聊时响应，其余群消息只读归档。',
     silent_observer: '默认静默旁听群聊，只在明确需要协助、被提及或能提供高价值信息时介入。',
@@ -65,20 +65,100 @@ export function formSoul(v) {
   ].join('\n');
 }
 
-function check(v, judge) {
-  valid(line(v.displayName, 128) && typeof v.role === 'string' && v.role.length <= 8192 && !v.role.includes('\0')
-    && list(v.styleTags, 128) && list(v.standingRules, 4096)
-    && Object.hasOwn(levels, v.proactivity)
-    && typeof v.hideIntermediateToolNoise === 'boolean' && typeof v.preferReactionAck === 'boolean'
-    && inRange(v.workerSlots, 1, 12) && inRange(v.reservedSlots, 0, 4) && inRange(v.routerToolLimit, 1, 20)
-    && ['delegate', 'observe_only'].includes(v.internalAccess)
-    && Array.isArray(v.whitelist) && v.whitelist.every(id => typeof id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(id))
-    && new Set(v.whitelist).size === v.whitelist.length && ['form', 'markdown'].includes(v.mode));
-  if (v.proactivity === 'silent_observer' && !judge) fail('listen_judge_required');
-  valid(v.mode === 'markdown' || v.role.trim());
-  valid(typeof v.soulMarkdown === 'string' && !!v.soulMarkdown.trim() && !v.soulMarkdown.includes('\0')
-    && bytes(v.soulMarkdown) <= textLimit);
-  return v;
+// Form documents contain persona text only. Reopen arbitrary Markdown in
+// source mode unless the form can reproduce it without losing any bytes.
+export function formSoul(v) {
+  return ['# ' + v.displayName, '', '## 角色定位', v.role.trim(), '', '## 表达风格', v.styleTags.join(' / '),
+    '', '## 常驻行为约束 (Standing Rules)', ...v.standingRules.map(rule => '- ' + rule), '',
+  ].join('\n');
+}
+
+function personaFields(displayName, soulMarkdown, legacy) {
+  const raw = { displayName, soulMarkdown, role: '', standingRules: [], styleTags: [], mode: 'markdown' };
+  if (legacy && legacySoul(legacy).trimEnd() === soulMarkdown.trimEnd()) {
+    return { ...raw, role: legacy.role, styleTags: legacy.styleTags, standingRules: legacy.standingRules, mode: 'form' };
+  }
+  const parts = soulMarkdown.split('\n\n## 表达风格\n');
+  const prefix = '# ' + displayName + '\n\n## 角色定位\n';
+  if (parts.length !== 2 || !parts[0].startsWith(prefix)) return raw;
+  const [style, rules] = parts[1].split('\n\n## 常驻行为约束 (Standing Rules)\n');
+  if (rules === undefined) return raw;
+  const form = { ...raw, mode: 'form', role: parts[0].slice(prefix.length),
+    styleTags: style ? style.split(' / ') : [],
+    standingRules: rules.trimEnd() ? rules.trimEnd().split('\n').map(line => line.slice(2)) : [] };
+  return formSoul(form) === soulMarkdown ? form : raw;
+}
+
+function checkPersona(v) {
+  valid(line(v.displayName, 40) && v.displayName === v.displayName.trim() && ['form', 'markdown'].includes(v.mode));
+  if (v.mode === 'form') valid(typeof v.role === 'string' && v.role.trim() && v.role.length <= 8192
+    && list(v.styleTags, 128) && list(v.standingRules, 4096));
+  const text = v.mode === 'form' ? formSoul(v) : v.soulMarkdown;
+  valid(typeof text === 'string' && text.trim() && !text.includes('\0') && bytes(text) <= textLimit);
+  return text;
+}
+
+function checkAccess(access, whitelist) {
+  valid(['delegate', 'observe_only'].includes(access) && Array.isArray(whitelist)
+    && whitelist.every(id => typeof id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(id))
+    && new Set(whitelist).size === whitelist.length);
+}
+
+function checkLimits(v) {
+  valid(inRange(v.workerSlots, 1, 12) && inRange(v.reservedSlots, 0, 4) && inRange(v.routerToolLimit, 1, 20));
+}
+
+function checkBehavior(v) {
+  valid(typeof v.hideIntermediateToolNoise === 'boolean' && typeof v.preferReactionAck === 'boolean');
+}
+
+// A missing file is an unconfigured instance. Corrupt files, missing
+// companions and unrecognized formats must never mean "permissions off".
+function capture(files, judge) {
+  const raw = read(files.policy, null);
+  const groups = read(files.groups, null);
+  const listen = read(files.listen, '{}');
+  const parsed = parseListenConfig(listen, { judge });
+  const state = { raw, listen, level: parsed.default ?? 'all', permissionsEnabled: false,
+    whitelist: [], internalAccess: 'observe_only', settings: {} };
+  if (raw === null) {
+    valid(groups === null);
+    return state;
+  }
+  const saved = parseUniqueJson(raw);
+  valid(saved && typeof saved === 'object' && !Array.isArray(saved));
+  state.settings = saved;
+  if (saved.version === 2) {
+    valid(typeof saved.permissionsEnabled === 'boolean' && ['delegate', 'observe_only'].includes(saved.internalAccess));
+    if (Object.hasOwn(saved, 'behavior')) checkBehavior(saved.behavior);
+    if (Object.hasOwn(saved, 'limits')) checkLimits(saved.limits);
+    valid(!saved.permissionsEnabled || groups !== null);
+    state.internalAccess = saved.internalAccess;
+    state.permissionsEnabled = saved.permissionsEnabled;
+  } else {
+    // Existing desktop policies are explicit. Keep their original file layout.
+    valid(saved.version === undefined && Array.isArray(saved.chatPolicies) && saved.chatPolicies.length === 3);
+    const access = saved.chatPolicies.find(p => p.id === 'internal-whitelist')?.access;
+    for (const rule of chatPolicies(access)) {
+      const p = saved.chatPolicies.find(p => p.id === rule.id);
+      valid(p && p.access === rule.access && p.source === rule.source && p.chatType === rule.chatType
+        && (p.external ?? false) === (rule.external ?? false));
+    }
+    checkBehavior(saved);
+    checkLimits(saved);
+    valid(Object.hasOwn(levels, saved.proactivity) && typeof saved.role === 'string' && list(saved.styleTags, 128)
+      && list(saved.standingRules, 4096) && line(saved.displayName, 128));
+    const text = read(files.soul);
+    valid(text.trim() && text === read(files.mirror, text) && bytes(text) <= textLimit);
+    valid(!Object.hasOwn(saved, 'permissionsEnabled') || typeof saved.permissionsEnabled === 'boolean');
+    state.legacyText = text;
+    state.internalAccess = access;
+    state.permissionsEnabled = saved.permissionsEnabled ?? true;
+    if (!parsed.default) state.level = levels[saved.proactivity];
+  }
+  state.whitelist = parseUniqueJson(groups ?? '[]');
+  checkAccess(state.internalAccess, state.whitelist);
+  return state;
 }
 
 function chatPolicies(access) {
@@ -88,37 +168,6 @@ function chatPolicies(access) {
     { id: 'external-groups', name: '含外部成员群 (external=true)', source: 'lark', chatType: 'external_group',
       external: true, access: 'external_redacted' },
   ];
-}
-
-function fields(v) {
-  const { displayName, role, standingRules, styleTags, proactivity, preferReactionAck, hideIntermediateToolNoise,
-    workerSlots, reservedSlots, routerToolLimit } = v;
-  return { displayName, role, standingRules, styleTags, proactivity, preferReactionAck, hideIntermediateToolNoise,
-    workerSlots, reservedSlots, routerToolLimit };
-}
-
-function capture(files, judge) {
-  const raw = read(files.policy, null);
-  if (raw === null) return null;
-  const saved = parseUniqueJson(raw);
-  const soulMarkdown = read(files.soul);
-  valid(soulMarkdown === read(files.mirror, soulMarkdown));
-  const listen = read(files.listen, '{}');
-  const parsed = parseListenConfig(listen, { judge });
-  valid(Array.isArray(saved.chatPolicies) && saved.chatPolicies.length === 3);
-  const internalAccess = saved.chatPolicies.find(p => p.id === 'internal-whitelist')?.access;
-  for (const rule of chatPolicies(internalAccess)) {
-    const found = saved.chatPolicies.find(p => p.id === rule.id);
-    valid(found && found.access === rule.access && found.source === rule.source && found.chatType === rule.chatType
-      && Boolean(found.external) === Boolean(rule.external));
-  }
-  const whitelist = parseUniqueJson(read(files.groups, '[]'));
-  const mode = soulMarkdown.trimEnd() === formSoul(saved).trimEnd() ? 'form' : 'markdown';
-  const value = check({ ...fields(saved), internalAccess, whitelist, mode, soulMarkdown, updatedAt: saved.updatedAt }, judge);
-  const version = digest([raw, soulMarkdown, whitelist, listen]);
-  // listen_set and per-chat overrides remain native settings.
-  if (parsed.default) value.proactivity = Object.keys(levels).find(k => levels[k] === parsed.default);
-  return { ...value, revision: version };
 }
 
 // Stage all files before replacing any. The desktop writes governance.json last.
@@ -158,22 +207,24 @@ function commit(entries, assertFresh) {
   }
 }
 
-// One controller per local daemon. The loaded text is compared with AgentRuntime
-// itself, never with a preview of a file that a writer just replaced.
+// The selected SOUL remains authoritative. Configuration requests never
+// supply a path, a tenant or a replacement URI.
 export class Governance {
   constructor(daemon) {
     this.host = daemon;
     this.config = daemon.config;
     this.files = paths(this.config);
+    this.configuredUri = this.config.soulUri;
     this.judge = Boolean(this.config.listenJudge);
     if (this.config.manifestPath) {
       try { this.judgeSettings = new JudgeSettings(daemon); }
       catch { daemon.logger.warn('judge_settings_unavailable', {}); }
     }
-    this.desired = null;
     this.problem = null;
+    this.state = null;
+    this.target = null;
+    this.sourceGeneration = 0;
     this.stopped = false;
-    this.acceptedPolicy = null;
   }
 
   snapshot() {
@@ -181,96 +232,100 @@ export class Governance {
   }
 
   stampNow() {
-    return Object.values(this.files).map(stat).join('|');
+    const { policy, groups, listen, soul, mirror } = this.files;
+    const files = [policy, groups, listen];
+    if (this.state?.legacyText) files.push(soul, mirror);
+    return files.map(stat).join('|');
   }
 
-  accepts(uri) {
-    return !uri || uri === OV_SOUL_URI || uri === LEGACY_OV_SOUL_URI || uri === this.files.soul || uri === this.files.mirror;
+  limits() {
+    const base = { slots: this.config.workerSlots ?? 3, reservedSlots: this.config.workerReservedSlots ?? 1 };
+    return this.host.workerSettings?.limits(base) ?? base;
   }
 
-  setSource(v) {
-    const config = this.config;
-    if (!this.accepts(config.soulUri)) fail('custom_soul');
-    if (!config.manifestPath || (config.soulUri === this.files.soul && config.agentName === v.displayName)) return;
-    updateManifest(config.manifestPath, value => {
-      const agent = value.agents.find(a => a.id === config.instanceId);
-      if (!agent || !this.accepts(agent.soulUri)) fail('custom_soul');
-      agent.soulUri = this.files.soul;
-      agent.displayName = v.displayName;
-    });
+  get uri() { return this.config.soulUri || OV_SOUL_URI; }
+
+  get localPair() { return [this.files.soul, this.files.mirror].includes(this.uri); }
+
+  // Startup has no previously validated policy to retain. Abort before
+  // accepting events if an existing policy cannot be trusted.
+  prime() {
+    try {
+      this.apply(this.snapshot(), true);
+    } catch {
+      this.invalidate();
+      throw new Error('Invalid SuperAgent group configuration. Repair the instance settings before starting.');
+    }
   }
 
+  invalidate() {
+    if (this.problem !== 'invalid') this.host.logger.warn('governance_snapshot_rejected', {});
+    this.problem = 'invalid';
+    this.config.governance = { invalid: true, whitelist: [], internalAccess: 'observe_only', hideIntermediateToolNoise: true };
+    this.observed = null;
+  }
+
+  apply(state, startup = false) {
+    const { actions, harness, tasks, workerSettings } = this.host;
+    const settings = state.settings;
+    const legacy = state.legacyText ? settings : null;
+    const limits = legacy ? { workerSlots: legacy.workerSlots, reservedSlots: legacy.reservedSlots,
+      routerToolLimit: legacy.routerToolLimit } : settings.limits;
+    const behavior = legacy ?? settings.behavior;
+    if (limits && !startup && (!this.started || JSON.stringify(limits) !== this.appliedLimits)) {
+      const actual = this.limits();
+      if (workerSettings && (actual.slots !== limits.workerSlots || actual.reservedSlots !== limits.reservedSlots)) {
+        valid(workerSettings.setSlots(limits.workerSlots, limits.reservedSlots).ok);
+        tasks?.pump();
+      }
+      if (actions?.routerToolBudget) actions.routerToolBudget.limit = limits.routerToolLimit;
+      this.appliedLimits = JSON.stringify(limits);
+    }
+    this.state = state;
+    this.problem = null;
+    this.config.groupPreferences = behavior && { preferReactionAck: behavior.preferReactionAck,
+      hideIntermediateToolNoise: behavior.hideIntermediateToolNoise };
+    this.config.governance = state.permissionsEnabled ? { whitelist: state.whitelist, internalAccess: state.internalAccess,
+      hideIntermediateToolNoise: behavior?.hideIntermediateToolNoise ?? false } : null;
+    if (legacy && this.localPair) {
+      const target = { displayName: legacy.displayName, soulMarkdown: state.legacyText };
+      if (startup) {
+        this.config.agentName = target.displayName;
+        this.config.soulText = target.soulMarkdown;
+      } else if (!this.live(target)) this.requestReload(target);
+    }
+    if (harness?.listen) harness.listen.agentName = this.config.agentName;
+    this.acceptedPolicy = stat(this.files.policy);
+    this.observed = this.stampNow();
+  }
+
+  live(v) {
+    return (this.config.soulText ?? '') === v.soulMarkdown && this.config.agentName === v.displayName;
+  }
+
+  // Only use the pending value for the idle transition. Normal /new and
+  // runtime changes still read the configured source through loadSoul.
   load(config) {
-    if (!this.desired) return false;
-    config.soulText = this.desired.soulMarkdown;
-    config.soulUri = this.files.soul;
-    config.agentName = this.desired.displayName;
+    if (!this.target || this.problem === 'invalid') return false;
+    config.soulText = this.target.soulMarkdown;
+    config.agentName = this.target.displayName;
     config.soulMissing = false;
     return true;
   }
 
-  prime() {
-    try {
-      const v = this.snapshot();
-      if (!v) return false;
-      this.setSource(v);
-      this.desired = v;
-      this.config.governance = v;
-      this.load(this.config);
-      return true;
-    } catch {
-      this.problem = 'invalid';
-      this.host.logger.warn('governance_invalid_at_start', {});
-      return false;
-    }
-  }
-
-  live(v) {
-    return this.config.soulText === v.soulMarkdown && this.config.soulUri === this.files.soul
-      && this.config.agentName === v.displayName;
-  }
-
-  limits() {
-    const base = { slots: this.config.workerSlots, reservedSlots: this.config.workerReservedSlots };
-    return this.host.workerSettings?.limits(base) ?? base;
-  }
-
-  apply(v) {
-    if (!v) {
-      if (this.desired) fail();
-      return;
-    }
-    const { actions, harness, tasks, workerSettings } = this.host;
-    this.setSource(v);
-    const old = this.desired;
-    const actual = this.limits();
-    // Never erase a model/effort override or interrupt a task already running.
-    if (workerSettings && (actual.slots !== v.workerSlots || actual.reservedSlots !== v.reservedSlots)) {
-      const result = workerSettings.setSlots(v.workerSlots, v.reservedSlots);
-      if (!result.ok) fail();
-      tasks?.pump();
-    }
-    this.desired = v;
-    this.config.governance = v;
-    if (actions?.routerToolBudget) actions.routerToolBudget.limit = v.routerToolLimit;
-    if (harness?.listen) harness.listen.agentName = v.displayName;
-    this.problem = null;
-    if (!this.live(v)) this.reload();
-    if (old?.revision !== v.revision) this.host.logger.info('governance_accepted', { version: v.revision.slice(0, 12) });
-  }
-
-  reload() {
+  requestReload(target) {
+    this.target = target;
+    this.reloadError = false;
     if (this.pending || this.stopped) return;
-    const target = this.desired;
-    this.pending = Promise.resolve(this.host.reloadSoulWhenIdle()).catch(() => {}).finally(() => {
+    this.pending = Promise.resolve().then(() => this.host.reloadSoulWhenIdle()).catch(() => {}).finally(() => {
       this.pending = null;
-      if (this.stopped || this.problem === 'invalid') return;
-      if (this.live(this.desired)) {
-        this.problem = null;
-        this.host.logger.info('governance_applied', { version: this.desired.revision.slice(0, 12) });
-      } else if (target !== this.desired) this.reload();
+      if (this.stopped || !this.target) return;
+      if (this.live(this.target)) {
+        this.target = null;
+        if (this.host.harness?.listen) this.host.harness.listen.agentName = this.config.agentName;
+      } else if (target !== this.target) this.requestReload(this.target);
       else {
-        this.problem = 'error';
+        this.reloadError = true;
         this.host.logger.warn('governance_reload_failed', {});
       }
     });
@@ -279,27 +334,27 @@ export class Governance {
   observe(force = false) {
     try {
       const stamp = this.stampNow();
-      if (!force && this.observed === stamp) return;
-      if (!force && this.unstable !== stamp) { this.unstable = stamp; return; }
-      const v = this.snapshot();
+      if (!force && this.observed === stamp && this.problem !== 'invalid') return;
+      const state = this.snapshot();
       if (this.stampNow() !== stamp) return;
-      // SOUL is written before governance.json by the desktop. Never load
-      // a half-saved pair, even when writing the files takes several seconds.
-      if (this.desired && v?.soulMarkdown !== this.desired.soulMarkdown
+      if (this.state?.raw && !state.raw) fail();
+      // A desktop save writes the source pair before publishing the policy.
+      if (this.state?.legacyText && state.legacyText !== this.state.legacyText
           && this.acceptedPolicy === stat(this.files.policy)) fail();
-      this.apply(v);
-      this.acceptedPolicy = stat(this.files.policy);
-      this.observed = stamp;
+      // Debounce valid desktop writes only. A broken policy must restrict
+      // access from the first failed observation, even in a busy instance.
+      if (!force && this.unstable !== stamp) { this.unstable = stamp; return; }
+      this.apply(state);
       this.unstable = null;
     } catch {
-      if (this.problem !== 'invalid') this.host.logger.warn('governance_snapshot_rejected', {});
-      this.problem = 'invalid';
-      this.unstable = null;
+      this.invalidate();
     }
   }
 
   start() {
     this.observe(true);
+    if (this.problem === 'invalid') throw new Error('Invalid SuperAgent group configuration');
+    this.started = true;
     this.timer = setInterval(() => this.observe(), 350);
     this.timer.unref?.();
   }
@@ -309,77 +364,195 @@ export class Governance {
     clearInterval(this.timer);
   }
 
-  empty() {
-    const config = this.config;
-    const limits = this.limits();
-    const level = this.host.listenFile?.defaultLevel();
-    const proactivity = Object.keys(levels).find(k => levels[k] === level) ?? 'mention_only';
-    return { displayName: config.agentName, role: '', styleTags: [], standingRules: [], proactivity,
-      preferReactionAck: true, hideIntermediateToolNoise: true, internalAccess: 'observe_only',
-      workerSlots: limits.slots ?? 3, reservedSlots: limits.reservedSlots ?? 1, routerToolLimit: 6,
-      soulMarkdown: config.soulText || '', mode: 'markdown', whitelist: [],
-      revision: digest([config.soulUri, config.soulText, level]), updatedAt: '' };
+  view() {
+    if (!this.state && !this.problem) this.observe(true);
+    const state = this.state;
+    if (!state) fail();
+    const settings = state.settings;
+    const legacy = state.legacyText ? settings : null;
+    const actual = this.limits();
+    const behavior = legacy ?? settings.behavior;
+    const limits = legacy ?? settings.limits;
+    const active = this.config.governance;
+    const listen = this.host.listenFile;
+    const level = listen?.defaultLevel() ?? state.level;
+    const limit = this.host.actions?.routerToolBudget?.limit ?? 6;
+    const text = this.target?.soulMarkdown ?? this.externalText ?? this.config.soulText ?? '';
+    const name = this.target?.displayName ?? this.config.agentName;
+    const persona = personaFields(name, text, legacy);
+    const judgeSettings = this.judgeSettings?.view();
+    const sections = {
+      persona: this.sourceError ? 'unavailable' : this.live(persona) ? 'applied'
+        : this.reloadError ? 'error' : this.target ? 'pending' : 'external',
+      behavior: listen?.current().error || state.level !== level ? 'error' : behavior ? 'applied' : 'unchanged',
+      permissions: !state.permissionsEnabled ? 'disabled'
+        : active?.whitelist === state.whitelist && active?.internalAccess === state.internalAccess ? 'applied' : 'error',
+      limits: !limits || (actual.slots === limits.workerSlots && actual.reservedSlots === limits.reservedSlots
+        && limit === limits.routerToolLimit) ? 'applied' : 'error',
+      judge: !this.judge ? 'unconfigured' : this.host.harness?.listen?.judge ? 'applied' : 'error',
+    };
+    if (this.problem === 'invalid') sections.permissions = 'invalid';
+    const status = this.problem ?? (Object.values(sections).some(s => ['error', 'external', 'unavailable'].includes(s)) ? 'error'
+      : sections.persona === 'pending' ? 'pending' : 'applied');
+    const revision = digest([state.raw, state.whitelist, state.listen, name, this.uri, text, actual, limit]);
+    return { ...persona, revision, sections, status, applied: status === 'applied',
+      source: isLocalSoul(this.uri) ? 'file' : 'openviking',
+      proactivity: Object.keys(levels).find(k => levels[k] === state.level),
+      preferReactionAck: behavior?.preferReactionAck ?? false, hideIntermediateToolNoise: behavior?.hideIntermediateToolNoise ?? false,
+      workerSlots: actual.slots, reservedSlots: actual.reservedSlots, routerToolLimit: limit,
+      permissionsEnabled: state.permissionsEnabled, internalAccess: state.internalAccess, whitelist: state.whitelist,
+      whitelistCount: state.whitelist.length, judgeConfigured: this.judge, judgeSettings,
+      effective: { soulMatches: this.live(persona), slots: actual.slots, reservedSlots: actual.reservedSlots,
+        routerToolLimit: limit, listen: level, internalAccess: active?.internalAccess } };
   }
 
-  view() {
-    const v = this.desired ?? this.empty();
-    const actual = this.limits();
-    const listen = this.host.listenFile?.current();
-    const matches = this.desired && this.live(v) && this.config.governance === v
-      && this.host.actions?.routerToolBudget?.limit === v.routerToolLimit
-      && !listen?.error && this.host.listenFile?.defaultLevel() === levels[v.proactivity]
-      && actual.slots === v.workerSlots && actual.reservedSlots === v.reservedSlots;
-    let status = this.problem ?? (!this.desired ? 'unconfigured' : matches ? 'applied' : 'pending');
-    try {
-      if (this.stampNow() !== this.observed && status === 'applied') status = 'pending';
-    } catch { status = 'invalid'; }
-    return { ...v, judgeConfigured: this.judge, judgeSettings: this.judgeSettings?.view(), whitelistCount: v.whitelist.length, status,
-      applied: status === 'applied', effective: {
-        soulMatches: Boolean(this.desired && this.live(v)), source: this.config.soulUri === this.files.soul ? 'instance' : 'other',
-        slots: actual.slots, reservedSlots: actual.reservedSlots, routerToolLimit: this.host.actions?.routerToolBudget?.limit,
-        listen: this.host.listenFile?.defaultLevel(), internalAccess: this.config.governance?.internalAccess,
-      } };
+  assertFresh(expected) {
+    if (this.problem || this.observed !== this.stampNow() || this.view().revision !== expected) fail('router_settings_changed');
   }
 
   save(body) {
-    valid(body && typeof body === 'object' && !Array.isArray(body) && typeof body.expected === 'string');
+    valid(body && typeof body.expected === 'string');
     const f = this.files;
-    if (!this.accepts(this.config.soulUri)) fail('custom_soul');
     const lock = new InstanceLock(f.listen + '.lock');
     lock.acquire();
     try {
-      const assertFresh = () => {
-        const old = this.snapshot();
-        if ((old ?? this.empty()).revision !== body.expected) fail('router_settings_changed');
-        if (!old && (stat(f.soul) || stat(f.mirror) || stat(f.groups))) fail('router_settings_changed');
-      };
-      assertFresh();
-      const { mode, internalAccess, whitelist } = body;
-      const v = { ...fields(body), mode, internalAccess, whitelist };
-      const soul = mode === 'form' ? formSoul(v) : body.soulMarkdown;
-      check({ ...v, soulMarkdown: soul }, this.judge);
-      const saved = { ...fields(v), accessPreset: internalAccess === 'delegate' ? 'owner_and_whitelist' : 'owner_only',
-        chatPolicies: chatPolicies(internalAccess), updatedAt: new Date().toISOString() };
-      const listen = parseUniqueJson(read(f.listen, '{}'));
-      const nextListen = json({ ...listen, '*': levels[v.proactivity] });
-      parseListenConfig(nextListen, { judge: this.judge });
-      commit([[f.mirror, soul], [f.soul, soul], [f.listen, nextListen], [f.groups, json(whitelist)], [f.policy, json(saved)]], assertFresh);
+      this.assertFresh(body.expected);
+      const state = this.state;
+      const saved = state.raw ? { ...state.settings } : { version: 2, permissionsEnabled: false, internalAccess: 'observe_only' };
+      const entries = [];
+      if (body.action === 'permissions') {
+        checkAccess(body.internalAccess, body.whitelist);
+        valid(typeof body.permissionsEnabled === 'boolean');
+        saved.permissionsEnabled = body.permissionsEnabled;
+        if (state.legacyText) {
+          saved.chatPolicies = chatPolicies(body.internalAccess);
+          saved.accessPreset = body.internalAccess === 'delegate' ? 'owner_and_whitelist' : 'owner_only';
+        } else saved.internalAccess = body.internalAccess;
+        entries.push([f.groups, json(body.whitelist)]);
+      } else if (body.action === 'behavior') {
+        checkBehavior(body);
+        valid(Object.hasOwn(levels, body.proactivity));
+        if (body.proactivity === 'silent_observer' && !this.judge) fail('listen_judge_required');
+        const behavior = { preferReactionAck: body.preferReactionAck, hideIntermediateToolNoise: body.hideIntermediateToolNoise };
+        if (state.legacyText) Object.assign(saved, behavior, { proactivity: body.proactivity });
+        else saved.behavior = behavior;
+        const next = json({ ...parseUniqueJson(state.listen), '*': levels[body.proactivity] });
+        parseListenConfig(next, { judge: this.judge });
+        entries.push([f.listen, next]);
+      } else if (body.action === 'limits') {
+        checkLimits(body);
+        const limits = { workerSlots: body.workerSlots, reservedSlots: body.reservedSlots, routerToolLimit: body.routerToolLimit };
+        if (state.legacyText) Object.assign(saved, limits);
+        else saved.limits = limits;
+      } else fail();
+      saved.updatedAt = new Date().toISOString();
+      entries.push([f.policy, json(saved)]);
+      commit(entries, () => this.assertFresh(body.expected));
     } finally { lock.release(); }
     this.observe(true);
     return this.view();
   }
 
+  async readSource() {
+    if (isLocalSoul(this.uri)) return read(this.uri, '');
+    const client = this.host.actions?.ovClient;
+    if (!client?.read) fail('soul_unavailable');
+    const result = await readOpenVikingSoul(this.uri, uri => client.read(uri, 0, -1));
+    if (result.unavailable) fail('soul_unavailable');
+    if (result.text && result.uri !== this.uri) fail('router_settings_changed');
+    return result.text;
+  }
+
+  // An edit in OpenViking or a local editor can precede /new. Re-reading
+  // exposes that document, but a GET never activates it or rewrites a source.
+  async readView() {
+    if (!this.writing) this.observe();
+    if (!this.target && !this.writing && !this.problem) {
+      const version = this.sourceGeneration;
+      try {
+        const text = await this.readSource();
+        if (version === this.sourceGeneration && !this.writing && !this.target) {
+          this.externalText = text === this.config.soulText ? null : text;
+          this.sourceError = false;
+        }
+      } catch {
+        if (version === this.sourceGeneration) this.sourceError = true;
+      }
+    }
+    return { status: 200, body: this.view() };
+  }
+
+  async savePersona(body) {
+    const text = checkPersona(body);
+    this.sourceGeneration++;
+    const { displayName, expected } = body;
+    this.assertFresh(expected);
+    const current = this.view();
+    const source = this.uri;
+    const prior = await this.readSource();
+    if (prior !== current.soulMarkdown || source !== this.uri) fail('router_settings_changed');
+    this.assertFresh(expected);
+    const manifest = this.config.manifestPath;
+    const verify = value => {
+      const agent = value.agents.find(item => item.id === this.config.instanceId);
+      if (!agent || (agent.displayName && agent.displayName !== current.displayName)
+          || (agent.soulUri || OV_SOUL_URI) !== (this.configuredUri || OV_SOUL_URI)) fail('router_settings_changed');
+      return agent;
+    };
+    if (manifest) {
+      const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      const agent = verify(value);
+      if (displayName !== current.displayName) {
+        agent.displayName = displayName;
+        validateManifest(manifest, value);
+      }
+    }
+    const legacy = this.state.legacyText && this.localPair;
+    if (isLocalSoul(source)) {
+      const relative = path.relative(DEFAULT_PROMPT_DIR, source);
+      if (!relative.startsWith('..') && !path.isAbsolute(relative)) fail('soul_unavailable');
+      const entries = [[source, text]];
+      if (legacy) {
+        const saved = { ...this.state.settings, displayName, updatedAt: new Date().toISOString() };
+        if (body.mode === 'form') Object.assign(saved, { role: body.role, styleTags: body.styleTags, standingRules: body.standingRules });
+        entries.push([this.files.soul, text], [this.files.mirror, text], [this.files.policy, json(saved)]);
+      }
+      commit(entries, () => {
+        this.assertFresh(expected);
+        if (read(source, '') !== prior) fail('router_settings_changed');
+      });
+    } else if (text !== prior) {
+      await this.host.actions.ovToolClient().write({ uri: source, content: text, mode: 'replace' });
+    }
+    if (await this.readSource() !== text || this.uri !== source) fail('soul_unavailable');
+    if (manifest && displayName !== current.displayName) {
+      updateManifest(manifest, value => { verify(value).displayName = displayName; });
+    }
+    this.externalText = null;
+    this.sourceError = false;
+    if (legacy) this.observe(true);
+    else this.requestReload({ displayName, soulMarkdown: text });
+    return this.view();
+  }
+
   handle(body) {
     if (body?.action === 'judge_catalog') return runtimeCatalog(this.host, body.runtime);
+    if (body === undefined) return this.readView();
+    if (this.writing) return { status: 409, body: { error: 'busy' } };
+    if (body?.action === 'persona') {
+      this.writing = true;
+      return this.savePersona(body).then(result => ({ status: 200, body: result }),
+        error => error.message === 'router_settings_changed' ? { status: 409, body: { error: error.message } }
+          : { status: 400, body: { error: error.message === 'invalid_governance' ? error.message : 'soul_unavailable' } })
+        .finally(() => { this.writing = false; });
+    }
     try {
       if (body?.action === 'listen_judge') {
         if (!this.judgeSettings) return { status: 400, body: { error: 'judge_unavailable' } };
         this.judgeSettings.save(body, this);
         return { status: 200, body: this.view() };
       }
-      if (body?.action !== undefined) return { status: 400, body: { error: 'invalid_governance' } };
-      const result = body === undefined ? this.view() : this.save(body);
-      return { status: 200, body: result };
+      return { status: 200, body: this.save(body) };
     } catch (error) {
       const code = error.message;
       if (body?.action === 'listen_judge') {
@@ -387,7 +560,7 @@ export class Governance {
         const known = ['judge_unavailable', 'judge_key', 'judge_url', 'judge_secret', 'invalid_judge', 'judge_router_unavailable', 'judge_model_unavailable'].includes(code);
         return { status: conflict ? 409 : 400, body: { error: conflict || known ? code : 'judge_unavailable' } };
       }
-      if (code === 'router_settings_changed' || code === 'custom_soul') return { status: 409, body: { error: code } };
+      if (code === 'router_settings_changed') return { status: 409, body: { error: code } };
       if (error.code) return { status: 503, body: { error: 'governance_unavailable' } };
       return { status: 400, body: { error: code === 'listen_judge_required' ? code : 'invalid_governance' } };
     }

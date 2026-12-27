@@ -252,9 +252,8 @@ export class PersonalAgentDaemon {
       // The soul, before any runtime assembles its policy; an OV that is down
       // gets one try, so startup does not wait on it.
       if (this.config.instanceId && this.config.manifestPath) this.governance = new Governance(this);
-      if (!this.governance?.prime()) {
-        await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
-      }
+      await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
+      this.governance?.prime();
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId, {
@@ -701,6 +700,7 @@ export class PersonalAgentDaemon {
           }),
         });
       }
+      this.governance?.start();
       await this.connectors.startSubscription(
         (event) => this.harness.handleConnectorEvent(event),
         (status) => this.handleConnectorStatus(status),
@@ -719,7 +719,6 @@ export class PersonalAgentDaemon {
         status: 'RUNNING',
       }, 'subscriber-started');
 
-      this.governance?.start();
       this.ready = true;
       if (this.connectors.connectors.has('lark')) {
         this.larkMessageEdits = new LarkMessageEdits({
