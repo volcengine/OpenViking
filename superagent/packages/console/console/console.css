@@ -2039,7 +2039,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .conv-dir-search::-webkit-search-cancel-button { -webkit-appearance: none; }
 
 .conv-dir-channel { flex: none; max-width: 104px; }
-.conv-dir-channel .ui-select { width: 100%; }
+/* Let the account menu use the whole directory row, including on narrow screens. */
+.conv-dir-search-row { position: relative; }
+.conv-dir-channel .ui-select { position: static; width: 100%; }
+.conv-dir-channel .select-menu { width: 100%; min-width: 0; max-width: none; }
+.conv-dir-channel .select-option b { display: block; white-space: normal; overflow-wrap: anywhere; }
 .conv-dir-channel .select-trigger {
   height: 32px;
   padding: 0 8px;
