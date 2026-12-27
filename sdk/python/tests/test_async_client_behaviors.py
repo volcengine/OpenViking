@@ -320,6 +320,33 @@ async def test_async_client_request_scoped_view_shares_transport_and_isolates_re
     ]
 
 
+@pytest.mark.asyncio
+async def test_async_client_request_scoped_view_retains_parent_request_id(sdk_transport):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(
+        url="http://localhost:1933",
+        extra_headers={"X-Request-ID": "client-default"},
+    )
+    await client.initialize()
+    parent = client.with_options(request_id="req-parent")
+    child = parent.with_options()
+    whitespace = parent.with_options(request_id="   ")
+    overridden = parent.with_options(request_id="req-child")
+    try:
+        for current in (parent, child, whitespace, overridden):
+            assert await current.health()
+    finally:
+        await client.close()
+
+    assert request_ids == ["req-parent", "req-parent", "req-parent", "req-child"]
+
+
 def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
     request_ids = []
 

@@ -45,7 +45,8 @@ export class OpenVikingTransport {
       this.headers = scoped.source.headers;
       this.timeout = scoped.source.timeout;
       this.profile = scoped.source.profile;
-      this.requestId = scoped.options.requestId?.trim() || undefined;
+      this.requestId =
+        scoped.options.requestId?.trim() || scoped.source.requestId;
       return;
     }
     if (!config.baseUrl?.trim())

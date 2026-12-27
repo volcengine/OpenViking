@@ -204,6 +204,32 @@ describe("OpenVikingClient", () => {
     ]);
   });
 
+  it("retains a parent view's request ID when overrides are omitted", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      headers: { "X-Request-ID": "client-default" },
+      fetch: fetcher,
+    });
+    const parent = client.withOptions({ requestId: "parent-id" });
+    const child = parent.withOptions({});
+    const whitespace = parent.withOptions({ requestId: "   " });
+    const overridden = parent.withOptions({ requestId: "child-id" });
+
+    await parent.health();
+    await child.health();
+    await whitespace.health();
+    await overridden.health();
+
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("X-Request-ID"),
+      ),
+    ).toEqual(["parent-id", "parent-id", "parent-id", "child-id"]);
+  });
+
   it("assembles context with dedicated options and rejects mode override", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

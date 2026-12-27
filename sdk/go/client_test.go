@@ -262,6 +262,49 @@ func TestWithOptionsOverridesUserAndActorPeerID(t *testing.T) {
 	}
 }
 
+func TestWithOptionsRetainsParentRequestID(t *testing.T) {
+	type seenHeaders struct {
+		user        string
+		actorPeerID string
+		requestID   string
+	}
+	var got []seenHeaders
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, seenHeaders{
+			user:        r.Header.Get("X-OpenViking-User"),
+			actorPeerID: r.Header.Get("X-OpenViking-Actor-Peer"),
+			requestID:   r.Header.Get("X-Request-ID"),
+		})
+		writeOK(t, w, map[string]any{"status": "ok"})
+	}))
+	defer closeServer()
+
+	parent := client.WithOptions(ClientOptions{
+		User:        "agent-a",
+		ActorPeerID: "peer-a",
+		RequestID:   "req-parent",
+	})
+	child := parent.WithOptions(ClientOptions{User: "agent-b"})
+	whitespace := parent.WithOptions(ClientOptions{RequestID: "   "})
+	overridden := parent.WithOptions(ClientOptions{RequestID: "req-child"})
+
+	ctx := context.Background()
+	for _, current := range []*Client{parent, child, whitespace, overridden} {
+		if _, err := current.Health(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []seenHeaders{
+		{user: "agent-a", actorPeerID: "peer-a", requestID: "req-parent"},
+		{user: "agent-b", actorPeerID: "peer-a", requestID: "req-parent"},
+		{user: "agent-a", actorPeerID: "peer-a", requestID: "req-parent"},
+		{user: "agent-a", actorPeerID: "peer-a", requestID: "req-child"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("headers = %#v, want %#v", got, want)
+	}
+}
+
 func TestWithOptionsConcurrentIdentityIsolation(t *testing.T) {
 	const workers = 32
 
