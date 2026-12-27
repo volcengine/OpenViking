@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
   mkdir,
   mkdtemp,
@@ -305,6 +305,50 @@ describe("OpenVikingClient", () => {
       { query: "hello", limit: 3, tags: [], level: [0], read_content: true },
     ]);
   });
+
+  it.each(["find", "search"] as const)(
+    "%s sends Item aggregation and exposes root metadata",
+    async (method) => {
+      const item = {
+        uri: "viking://resources/videos/harbor",
+        item_uuid: "harbor-01",
+        item_attrs: { city: "Oslo" },
+        item_extra_info: { count: 2 },
+      };
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(ok({ resources: [item] }));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const result = await client[method]("harbor", {
+        searchAsItem: true,
+        level: [2],
+        args: { aggregation: "sum" },
+      });
+
+      expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
+        query: "harbor",
+        search_as_item: true,
+        level: [2],
+        args: { aggregation: "sum" },
+      });
+      const hit = result.resources?.[0];
+      expect(hit).toEqual(item);
+      expectTypeOf(hit?.item_uuid).toEqualTypeOf<string | undefined>();
+      expectTypeOf(hit?.item_attrs?.city).toEqualTypeOf<string | undefined>();
+      expectTypeOf(hit?.item_extra_info).toEqualTypeOf<
+        JsonObject | undefined
+      >();
+      await expect(
+        client[method]("harbor", {
+          searchAsItem: false,
+          extra: { search_as_item: true },
+        }),
+      ).rejects.toThrow(/search_as_item/);
+    },
+  );
 
   it("preserves explicit reindex options and rejects conflicting extra fields", async () => {
     const fetcher = vi

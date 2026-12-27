@@ -259,6 +259,10 @@ export interface ReindexOptions {
 }
 /** Semantic retrieval options shared by find and search. */
 export interface FindOptions {
+  /** Return matching Item roots on Item-enabled VikingDB collections. */
+  searchAsItem?: boolean;
+  /** Item aggregation ("max" or "sum") or keyword search parameters. */
+  args?: JsonObject;
   targetUri?: TargetURI;
   image?: string;
   limit?: number;
@@ -281,8 +285,6 @@ export interface FindOptions {
 export interface SearchOptions extends FindOptions {
   sessionId?: string;
   searchType?: "semantic" | "keywords";
-  /** Advanced keyword-search engine options; only with searchType="keywords". */
-  args?: JsonObject;
 }
 /** Server-side context assembly options. */
 export interface SearchContextOptions {
@@ -492,6 +494,9 @@ export interface MatchedContext {
   origin_score?: number | null;
   time_score?: number | null;
   tags?: string[];
+  item_uuid?: string;
+  item_attrs?: Record<string, string>;
+  item_extra_info?: JsonObject;
   size?: number | null;
   [key: string]: unknown;
 }
