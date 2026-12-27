@@ -162,6 +162,9 @@ export function getFileTypeColor(
  * rules so office and media formats reach the colour icons.
  */
 const SUPPLEMENTAL_EXTENSIONS: Record<string, string> = {
+  apng: 'image',
+  heic: 'image',
+  heif: 'image',
   pdf: 'pdf',
   doc: 'word',
   docx: 'word',

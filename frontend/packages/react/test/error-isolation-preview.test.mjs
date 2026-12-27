@@ -43,11 +43,8 @@ test('file body failure preserves tabs, actions, forwarded handle and recovers o
         ...tab,
         slots: {
           ...tab.slots,
-          errorFallback: h(
-            'div',
-            { className: 'host-preview-error' },
-            'Host error display',
-          ),
+          errorFallback: () =>
+            h('div', { className: 'host-preview-error' }, 'Host error display'),
         },
       }),
     );

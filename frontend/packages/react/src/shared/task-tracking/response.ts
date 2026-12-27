@@ -1,5 +1,6 @@
 import { normalizeTaskUri, readTaskResourceUri } from './resource-uri.js';
 import { taskStatuses, type TaskSnapshot, type TrackedTask } from './types.js';
+import { OvClientError } from '../../client/errors.js';
 
 export class InvalidTaskResponse extends Error {}
 
@@ -12,8 +13,9 @@ function assertTask(value: unknown, id: string): asserts value is TaskSnapshot {
     !('status' in value) ||
     typeof value.status !== 'string' ||
     !taskStatuses.includes(value.status)
-  )
+  ) {
     throw new InvalidTaskResponse();
+  }
 }
 
 /** Adapt native and host task service responses into the shared snapshot. */
@@ -37,8 +39,12 @@ export function mergeTaskResponse(
 export function taskQueryError(
   error: unknown,
 ): NonNullable<TaskSnapshot['queryError']> {
-  if (error instanceof InvalidTaskResponse)
+  if (error instanceof InvalidTaskResponse) {
     return { code: 'invalid-response', message: undefined };
+  }
+  if (error instanceof OvClientError && error.statusCode === 404) {
+    return { code: 'not-found', message: error.message };
+  }
   return {
     code: 'request',
     message: error instanceof Error ? error.message : String(error),

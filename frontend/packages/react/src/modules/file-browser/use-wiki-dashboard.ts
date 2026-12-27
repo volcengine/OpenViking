@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { parseWikiFileConflicts } from './wiki-conflicts.js';
 import { readFileContent } from './fs-read-content.js';
 import { readDashboardStat } from './dashboard-resource.js';
@@ -8,11 +8,11 @@ import { readWikiConflictSummary } from './wiki-conflict-summary.js';
 import type {
   WikiDirectoryData,
   WikiFileData,
-} from '../../components/wiki-dashboard/types.js';
+} from './wiki-dashboard/types.js';
 
-type WikiDashboardResult =
+export type WikiDashboardResult =
   | { kind: 'directory'; data: WikiDirectoryData }
-  | { kind: 'file'; data: WikiFileData };
+  | { kind: 'file'; data: WikiFileData; snapshotContent: string };
 
 export async function readWikiDashboard(
   client: OvClient,
@@ -23,11 +23,14 @@ export async function readWikiDashboard(
   uri = stat.uri;
   if (!stat.isDir) {
     const result = await readFileContent(client, uri, options, -1, true);
-    const parsed = parseWikiFileConflicts(result.wikiSource ?? result.content);
-    if (parsed.status === 'invalid')
+    const snapshotContent = result.wikiSource ?? result.content;
+    const parsed = parseWikiFileConflicts(snapshotContent);
+    if (parsed.status === 'invalid') {
       throw new TypeError('Invalid CONFLICTS_CONTENT metadata');
+    }
     return {
       kind: 'file',
+      snapshotContent,
       data: {
         path: uri,
         conflicts: parsed.status === 'available' ? parsed.records : [],

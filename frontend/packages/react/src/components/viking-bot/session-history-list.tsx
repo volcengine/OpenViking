@@ -1,5 +1,5 @@
+import { IconLoading } from '@arco-design/web-react/icon/index.js';
 import { useEffect, useRef } from 'react';
-import { LoadingIcon } from '../../shared/primitives/loading-icon/loading-icon.js';
 import { renderSessionHistoryRows } from './session-history-rows.js';
 
 export function SessionHistoryList(
@@ -7,8 +7,8 @@ export function SessionHistoryList(
 ) {
   const { sessions, labels } = props;
   const historyList = useRef<HTMLDivElement>(null);
-  const visibleCurrentId = sessions.items.find(
-    (session) => session.id === sessions.currentId,
+  const visibleCurrentId = sessions.items?.find(
+    (session) => session.id === sessions.activeKey,
   )?.id;
   // Effect necessity: center the current row using committed browser geometry.
   // It may arrive on a later page, after the opening event. Keep an existing
@@ -22,19 +22,19 @@ export function SessionHistoryList(
     if (!row) return;
     list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
   }, [visibleCurrentId]);
-  const hasSessions = sessions.items.length > 0;
+  const hasSessions = Boolean(sessions.items?.length);
   return (
     <div
       ref={historyList}
       className="ov-viking-bot__session-history"
-      aria-busy={sessions.isLoading}
+      aria-busy={sessions.loading}
     >
-      {!hasSessions && !sessions.isLoading && !sessions.error ? (
+      {!hasSessions && !sessions.loading && !sessions.error ? (
         <div role="status" className="ov-viking-bot__history-placeholder">
           {labels.emptySessions}
         </div>
       ) : null}
-      {sessions.isLoading ? (
+      {sessions.loading ? (
         <div
           role="status"
           className={
@@ -43,7 +43,7 @@ export function SessionHistoryList(
               : 'ov-viking-bot__history-placeholder'
           }
         >
-          {hasSessions ? null : <LoadingIcon />}
+          {hasSessions ? null : <IconLoading spin />}
           {labels.loading}
         </div>
       ) : null}

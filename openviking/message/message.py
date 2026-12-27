@@ -12,7 +12,7 @@ from typing import List, Literal, Optional
 
 from openviking.core.peer_id import normalize_peer_id
 from openviking.message.part import ContextPart, ImagePart, Part, TextPart, ToolPart, part_from_dict
-from openviking.utils.token_estimation import estimate_text_tokens
+from openviking.utils.token_estimation import estimate_text_token_units
 
 
 @dataclass
@@ -40,6 +40,24 @@ class Message:
         return ""
 
     @property
+    def estimated_token_units(self) -> int:
+        """Estimate additive quarter-token units from all prompt-visible parts."""
+        units = 0
+        for p in self.parts:
+            if isinstance(p, TextPart):
+                units += estimate_text_token_units(p.text)
+            elif isinstance(p, ContextPart):
+                units += estimate_text_token_units(p.abstract)
+            elif isinstance(p, ToolPart):
+                units += estimate_text_token_units(p.tool_id)
+                units += estimate_text_token_units(p.tool_name)
+                if p.tool_input:
+                    units += estimate_text_token_units(json.dumps(p.tool_input, ensure_ascii=False))
+                if p.tool_output:
+                    units += estimate_text_token_units(p.tool_output)
+        return units
+
+    @property
     def estimated_tokens(self) -> int:
         """Estimate token count from all parts using a CJK-aware fallback.
 
@@ -58,19 +76,7 @@ class Message:
         (8k/16k) or tool-dense sessions, consider adding a conservative per-tool
         buffer instead of mirroring the full convertToAgentMessages logic.
         """
-        token_text = []
-        for p in self.parts:
-            if isinstance(p, TextPart):
-                token_text.append(p.text)
-            elif isinstance(p, ContextPart):
-                token_text.append(p.abstract)
-            elif isinstance(p, ToolPart):
-                token_text.extend([p.tool_id, p.tool_name])
-                if p.tool_input:
-                    token_text.append(json.dumps(p.tool_input, ensure_ascii=False))
-                if p.tool_output:
-                    token_text.append(p.tool_output)
-        return estimate_text_tokens("".join(token_text))
+        return (self.estimated_token_units + 3) // 4
 
     def to_dict(self) -> dict:
         """Serialize to JSONL."""

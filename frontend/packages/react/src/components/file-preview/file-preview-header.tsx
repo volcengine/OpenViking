@@ -1,15 +1,16 @@
-import type { ReactNode } from 'react';
+import { createElement } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 
 import { FilePreviewToolbar } from './file-preview-toolbar.js';
-import { FilePreviewLevelTabs } from './file-preview-level-tabs.js';
 import { FilePreviewBreadcrumb } from './file-preview-breadcrumb.js';
+import { BreadcrumbContinuity } from './file-preview-breadcrumb-continuity.js';
 import { FilePreviewCopyPath } from './file-preview-copy-path.js';
 import { getPathFileName, splitPathSegments } from './file-preview-path.js';
 import type {
   FilePreviewActions,
   FilePreviewActionSource,
   FilePreviewLabels,
-  FilePreviewLevel,
+  FilePreviewHeaderSlots,
   FilePreviewToolbarOptions,
 } from './types.js';
 
@@ -27,29 +28,27 @@ export interface FilePreviewHeaderProps {
   fileName: string;
   /** 能否沿路径向上打开。Whether an ancestor can be opened. */
   canOpenParent: boolean;
+  breadcrumbPending?: boolean;
+  hiddenPathMenu?: FilePreviewHeaderSlots['hiddenPathMenu'];
   /** 标题旁的额外内容。Extra content next to the title. */
   titleExtra?: ReactNode;
   /** 标题行动作区，节点或接收上下文的函数。 */
   /** The header action area: a node, or a function of the actions context. */
-  slotActions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
+  slotActions?: import('react').ComponentType<FilePreviewActions> | null;
   extraActions?: ReactNode;
   actionItems?: FilePreviewActionSource;
   toolbar?: FilePreviewToolbarOptions;
   actions: FilePreviewActions;
-  levels?: readonly FilePreviewLevel[];
-  levelKey?: string;
-  onLevelChange?: (key: string) => void;
   text: Required<FilePreviewLabels>;
   onOpenParent: (uri: string) => void;
 }
 
 export function FilePreviewHeader({
-  levels,
-  levelKey,
-  onLevelChange,
   path,
   fileName,
   canOpenParent,
+  breadcrumbPending,
+  hiddenPathMenu,
   titleExtra,
   slotActions,
   extraActions,
@@ -61,58 +60,67 @@ export function FilePreviewHeader({
 }: FilePreviewHeaderProps) {
   const segments = splitPathSegments(path);
   const title = getPathFileName(path) ?? fileName;
-  const actionNode: ReactNode =
-    typeof slotActions === 'function' ? (
-      slotActions(actions)
-    ) : slotActions === undefined ? (
-      <FilePreviewToolbar
-        key={path ?? fileName}
-        options={toolbar}
-        actionItems={actionItems}
-        actions={actions}
-        text={text}
-        extraActions={extraActions}
-      />
-    ) : (
-      slotActions
-    );
+  const continuity = useContext(BreadcrumbContinuity);
+  const [previous] = useState(() => continuity?.current);
+  const sibling =
+    previous &&
+    previous.parent === segments.at(-1)?.uri &&
+    previous.title !== title
+      ? previous
+      : undefined;
+  const hidePath = breadcrumbPending && !sibling;
+  const actionNode: ReactNode = slotActions ? (
+    createElement(slotActions, actions)
+  ) : slotActions === undefined ? (
+    <FilePreviewToolbar
+      key={path ?? fileName}
+      options={toolbar}
+      actionItems={actionItems}
+      actions={actions}
+      text={text}
+      extraActions={extraActions}
+    />
+  ) : (
+    slotActions
+  );
 
   return (
-    <>
-      <div className="ov-file-preview__header">
-        <div className="ov-file-preview__path-row">
-          <FilePreviewBreadcrumb
-            hiddenPathLabel={text.showHiddenPath}
-            segments={segments}
-            title={title}
-            canOpen={canOpenParent}
-            disabled={actions.busy}
-            onOpen={onOpenParent}
-          />
-          {toolbar?.copyPath !== false && actions.canCopyPath ? (
-            <FilePreviewCopyPath
-              key={path}
-              label={text.copyPath}
-              successLabel={text.copied}
-              failureLabel={text.copyFailed}
-              disabled={actions.busy}
-              onClick={actions.copyPath}
-            />
-          ) : null}
-          {titleExtra}
-        </div>
-        {actionNode ? (
-          <div className="ov-file-preview__header-actions">{actionNode}</div>
-        ) : null}
-      </div>
-      {onLevelChange ? (
-        <FilePreviewLevelTabs
-          levels={levels}
-          activeKey={levelKey}
+    <div className="ov-file-preview__header">
+      <div
+        aria-hidden={hidePath || undefined}
+        className={
+          hidePath
+            ? 'ov-file-preview__path-row ov-file-preview__path-row--pending'
+            : 'ov-file-preview__path-row'
+        }
+      >
+        <FilePreviewBreadcrumb
+          hiddenPathLabel={text.showHiddenPath}
+          hiddenPathMenu={hiddenPathMenu}
+          segments={segments}
+          title={title}
+          hidden={hidePath}
+          sibling={sibling}
+          canOpen={canOpenParent}
           disabled={actions.busy}
-          onSelect={onLevelChange}
+          onOpen={onOpenParent}
         />
+        {!toolbar?.excludedActions?.includes('copyPath') &&
+        actions.canCopyPath ? (
+          <FilePreviewCopyPath
+            key={path}
+            label={text.copyPath}
+            successLabel={text.copied}
+            failureLabel={text.copyFailed}
+            disabled={actions.busy}
+            onClick={actions.copyPath}
+          />
+        ) : null}
+        {titleExtra}
+      </div>
+      {actionNode ? (
+        <div className="ov-file-preview__header-actions">{actionNode}</div>
       ) : null}
-    </>
+    </div>
   );
 }

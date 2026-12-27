@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 def normalize_search_tag(tag: str) -> str:
     """Validate and normalize a single k=v search tag."""
-    value = str(tag).strip().lower()
+    value = str(tag).strip()
     if not value:
         raise InvalidArgumentError("search tag must be a non-empty k=v string")
-    if value.count("=") != 1:
-        raise InvalidArgumentError(f"invalid search tag '{tag}': expected strict k=v format")
+    if "=" not in value:
+        raise InvalidArgumentError(f"invalid search tag '{tag}': expected key=value format")
 
     key, raw_value = value.split("=", 1)
     if not key or not raw_value:
@@ -62,23 +62,35 @@ def normalize_search_tags(
     return [f"{key}={value}" for key, value in values_by_key.items()]
 
 
-def build_search_tags_filter(tags: Iterable[str] | None) -> dict[str, Any] | None:
+def build_search_tags_filter(
+    tags: Iterable[str] | None, *, include_item_attrs: bool = False
+) -> dict[str, Any] | None:
     """Build a metadata filter that requires every explicit search tag."""
-    normalized_tags = normalize_search_tags(tags)
-    if not normalized_tags:
+    if not tags:
         return None
-
+    by_key: OrderedDict[str, tuple[str, str]] = OrderedDict()
+    for item in tags:
+        if item is None:
+            continue
+        canonical = normalize_search_tag(item)
+        by_key[canonical.split("=", 1)[0]] = (canonical, str(item).strip())
+    if not by_key:
+        return None
     tag_filters = [
-        {
-            "op": "must",
-            "field": "search_tags",
-            "conds": [tag],
-        }
-        for tag in normalized_tags
+        (
+            {
+                "op": "or",
+                "conds": [
+                    {"op": "must", "field": "search_tags", "conds": [canonical]},
+                    {"op": "must", "field": "item_attrs", "conds": [literal]},
+                ],
+            }
+            if include_item_attrs
+            else {"op": "must", "field": "search_tags", "conds": [canonical]}
+        )
+        for canonical, literal in by_key.values()
     ]
-    if len(tag_filters) == 1:
-        return tag_filters[0]
-    return {"op": "and", "conds": tag_filters}
+    return tag_filters[0] if len(tag_filters) == 1 else {"op": "and", "conds": tag_filters}
 
 
 def merge_search_tags(existing: Iterable[str] | None, incoming: Iterable[str] | None) -> list[str]:

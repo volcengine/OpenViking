@@ -22,15 +22,9 @@ import {
 test('controlled URI changes reveal and scroll without emitting a selection change', async () => {
   scrolled.length = 0;
   const changes = [];
-  const selections = [];
   const fetch = recordingFetch(listing);
   const element = (uri) =>
-    controlledBrowser(
-      fetch,
-      uri,
-      (next) => changes.push(next),
-      (row) => selections.push(row),
-    );
+    controlledBrowser(fetch, uri, (next) => changes.push(next));
   const view = await mount(element(''));
   try {
     await view.render(element(FILE));
@@ -43,7 +37,6 @@ test('controlled URI changes reveal and scroll without emitting a selection chan
     );
     assert.deepEqual(scrolled, [FILE]);
     assert.deepEqual(changes, []);
-    assert.deepEqual(selections, []);
     await view.render(element(FILE));
     assert.deepEqual(scrolled, [FILE]);
   } finally {
@@ -51,13 +44,18 @@ test('controlled URI changes reveal and scroll without emitting a selection chan
   }
 });
 
-test('the initial controlled URI leaves initial tree expansion to defaultExpandedUri', async () => {
+test('the initial controlled URI reveals its ancestors without an extra hint', async () => {
   scrolled.length = 0;
   const fetch = recordingFetch(listing);
   const view = await mount(controlledBrowser(fetch, FILE));
   try {
-    assert.equal(fetch.countOf('/api/v1/fs/ls'), 1);
-    assert.deepEqual(scrolled, []);
+    await settle();
+    assert.ok(
+      view.container
+        .querySelector('[data-file-tree-row-id][aria-selected="true"]')
+        ?.getAttribute('data-file-tree-row-id') === FILE,
+    );
+    assert.deepEqual(scrolled, [FILE]);
   } finally {
     await view.unmount();
   }
@@ -111,16 +109,15 @@ test('clearing a controlled URI cancels its unfinished tree navigation', async (
   }
 });
 
-function controlledBrowser(fetch, uri, onUriChange, onSelect) {
+function controlledBrowser(fetch, uri, onNavigate) {
   return h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
+    { fetch, baseUrl: 'https://ov.test' },
     h(FileBrowser, {
       rootUri: ROOT,
-      dashboardKinds: [],
+      slots: { dashboard: null },
       uri,
-      onUriChange,
-      onSelect,
+      onNavigate,
     }),
   );
 }
@@ -146,62 +143,6 @@ test('a new controlled import result is revealed even if its cached root skips a
         ?.getAttribute('data-file-tree-row-id'),
       result,
     );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('tree entry selection reports its type immediately and supports reselecting', async () => {
-  const pending = deferred();
-  const file = `${ROOT}/first.png`;
-  const selected = [];
-  const fetch = recordingFetch((call) => {
-    if (call.path === '/api/v1/fs/ls' && call.uri === ROOT)
-      return ok([{ uri: DIR, isDir: true }, { uri: file }]);
-    if (call.path === '/api/v1/fs/ls' && call.uri === DIR)
-      return pending.promise;
-    return listing(call);
-  });
-  const view = await mount(
-    controlledBrowser(fetch, undefined, undefined, ({ uri, type }) =>
-      selected.push([uri, type]),
-    ),
-  );
-  const row = (uri) =>
-    view.container.querySelector(`[data-file-tree-row-id="${uri}"]`);
-  try {
-    await act(() => row(DIR).click());
-    assert.deepEqual(selected, [[DIR, 'directory']]);
-    await act(() => row(DIR).click());
-    assert.deepEqual(selected, [
-      [DIR, 'directory'],
-      [DIR, 'directory'],
-    ]);
-    assert.equal(
-      fetch.calls.filter(
-        ({ path, uri }) => path === '/api/v1/fs/ls' && uri === DIR,
-      ).length,
-      1,
-    );
-    await act(() =>
-      row(file).dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      ),
-    );
-    assert.deepEqual(selected, [
-      [DIR, 'directory'],
-      [DIR, 'directory'],
-      [file, 'file'],
-    ]);
-    await act(async () => pending.resolve(await ok([])));
-    await settle();
-    await act(() => row(DIR).click());
-    assert.deepEqual(selected, [
-      [DIR, 'directory'],
-      [DIR, 'directory'],
-      [file, 'file'],
-      [DIR, 'directory'],
-    ]);
   } finally {
     await view.unmount();
   }

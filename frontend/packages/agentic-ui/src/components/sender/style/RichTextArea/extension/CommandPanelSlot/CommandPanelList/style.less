@@ -1,0 +1,120 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../../token.less';
+
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel-gap;
+  max-height: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel-max-height;
+  overflow: auto;
+  padding: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel-padding;
+  background: var(--color-bg-1);
+  border-radius: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel-border-radius;
+  border: @agentic-border-width solid var(--color-border-1);
+  box-shadow:
+    @agentic-sender-shadow-geometry-5
+      color-mix(in srgb, var(--color-black) 5%, transparent),
+    @agentic-sender-shadow-geometry-6
+      color-mix(in srgb, var(--color-black) 5%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-3) transparent;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--header {
+  flex-shrink: 0;
+  padding: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--header-padding;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group {
+  display: flex;
+  flex-direction: column;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group
+  + .@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group {
+  margin-top: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-margin-top;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-title {
+  padding: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-title-padding;
+  color: var(--color-text-3);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-title-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-title-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--group-title-line-height;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item {
+  display: flex;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-gap;
+  padding: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-border-radius;
+  cursor: pointer;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-active {
+  background: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--color-text-2);
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-icon-font-size;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-main {
+  display: flex;
+  align-items: baseline;
+  gap: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-main-gap;
+  min-width: 0;
+  flex: 1;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-label {
+  flex-shrink: 0;
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-label-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-label-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-label-line-height;
+  white-space: nowrap;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-description {
+  overflow: hidden;
+  color: var(--color-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-description-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-description-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-description-line-height;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix-padding-left;
+  color: var(--color-text-3);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix-font-size;
+  line-height: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix-line-height;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-check {
+  flex-shrink: 0;
+  margin-left: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-check-margin-left;
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-1);
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--item-check-font-size;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-command-panel-slot-command-panel-list--empty {
+  padding: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--empty-padding;
+  color: var(--color-text-3);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-command-panel-slot-command-panel-list--empty-font-size;
+  text-align: center;
+}

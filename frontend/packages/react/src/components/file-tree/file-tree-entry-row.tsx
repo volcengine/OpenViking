@@ -1,16 +1,14 @@
-import { type MouseEvent, useRef, useState } from 'react';
+import { selectEntryRow } from './select-entry-row.js';
+import { Popover } from '@arco-design/web-react';
+import { memo, type MouseEvent, useRef, useState } from 'react';
 
-import {
-  FileTreeChevron,
-  FileTreeFileIcon,
-  FileTreeFolderIcon,
-} from './file-tree-icons.js';
+import { FileTreeFileTypeIcon, FileTreeFolderIcon } from './file-tree-icons.js';
 import { FileTreeEntryLabel } from './file-tree-entry-label.js';
-import { Popover } from '../../shared/primitives/popover/index.js';
+
 import { resolveFileTreeInfoCopy } from './file-tree-info-tooltip.js';
 import { FileTreeTooltipContent } from './file-tree-tooltip-surface.js';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
-import { Guides, rowStyle } from './file-tree-row-shared.js';
+import { FileTreeRowToggle, Guides, rowStyle } from './file-tree-row-shared.js';
 import type { FileTreeEntryRow } from './types.js';
 import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 
@@ -20,11 +18,13 @@ import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
  * One entry row: chevron, icon, name, inline description, the row-end indicator
  * and the hover tooltip.
  */
-export function FileTreeRowView({
+export const FileTreeRowView = memo(function FileTreeRowView({
   row,
+  isSelected,
   ctx,
 }: {
   row: FileTreeEntryRow;
+  isSelected: boolean;
   ctx: FileTreeRowContext;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -32,52 +32,50 @@ export function FileTreeRowView({
   const [trailingHovered, setTrailingHovered] = useState(false);
   const {
     text,
-    selectedId,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
-    onSelect,
-    onToggleExpand,
-    onOpenRetentionSettings,
+    renderDirectoryIcon,
     onRowKeyDown,
   } = ctx;
 
   const isDirectory = row.type === 'directory';
   const canExpand = isDirectory && row.hasChildren !== false;
   const isExpanded = Boolean(row.expanded);
-  const isSelected = ctx.selectedIds?.includes(row.id) ?? selectedId === row.id;
-  const pinTrailing = ctx.rowTrailingPosition === 'viewport-end';
+  const pinTrailing =
+    ctx.rowTrailingPosition === 'viewport-end' ||
+    ctx.rowTrailingPosition === 'viewport-end-scroll';
   const extra = getRowAttributes?.(row) ?? {};
   const {
     className: extraClassName,
     style: extraStyle,
+    title = row.name,
     ...extraAttributes
   } = extra;
   const trailing = renderRowTrailing?.(row) ?? null;
+  const customTooltip = renderRowTooltip?.(row);
+  const hasTooltip = renderRowTooltip
+    ? customTooltip !== null &&
+      customTooltip !== undefined &&
+      customTooltip !== false
+    : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
 
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    // 点展开箭头时不再冒泡触发选中。The chevron handles its own click.
-    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) return;
-    if (row.disabled || row.selectable === false) return;
-    onSelect?.(row);
-  };
-
-  const handleToggle = (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    onToggleExpand?.(row);
-  };
+  const handleClick = (event: MouseEvent<HTMLDivElement>) =>
+    selectEntryRow(event, row, canExpand, ctx);
 
   const rowNode = (
     <div
+      {...extraAttributes}
       role="treeitem"
       tabIndex={0}
       aria-level={row.depth + 1}
       aria-selected={row.selectable === false ? undefined : isSelected}
       aria-expanded={canExpand ? isExpanded : undefined}
-      aria-disabled={row.disabled || undefined}
-      title={row.name}
-      {...extraAttributes}
+      aria-disabled={
+        row.disabled || extraAttributes['aria-disabled'] || undefined
+      }
+      title={hasTooltip ? undefined : title}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__row', extraClassName]
         .filter(Boolean)
@@ -85,53 +83,37 @@ export function FileTreeRowView({
       data-selected={isSelected || undefined}
       data-disabled={row.disabled || undefined}
       data-kind={row.kind}
+      data-entry-type={row.type}
       data-trailing-position={ctx.rowTrailingPosition}
       style={{ ...rowStyle(row.depth, pinTrailing), ...extraStyle }}
       onClick={handleClick}
       onKeyDown={(event) => onRowKeyDown(event, row)}
+      onMouseLeave={() => {
+        // Arco sees the popup as hidden over the trailing action and skips its close callback.
+        if (trailingHovered) {
+          setPopoverOpen(false);
+        }
+      }}
     >
       {/* 每一级祖先画一条竖线，上下各溢出 1px 让相邻行接上。 */}
       <Guides depth={row.depth} />
 
-      {canExpand ? (
-        <button
-          type="button"
-          data-role="toggle"
-          className="ov-file-tree__toggle"
-          aria-label={
-            isExpanded
-              ? text.collapse.replace('{name}', row.name)
-              : text.expand.replace('{name}', row.name)
-          }
-          tabIndex={-1}
-          disabled={!onToggleExpand || row.disabled}
-          onClick={handleToggle}
-        >
-          {row.busy ? (
-            (ctx.renderSpinner?.() ?? (
-              <span className="ov-file-tree__spinner" />
-            ))
-          ) : (
-            <FileTreeChevron open={isExpanded} />
-          )}
-        </button>
-      ) : (
-        <span aria-hidden="true" className="ov-file-tree__toggle-spacer" />
-      )}
+      <FileTreeRowToggle row={row} ctx={ctx} canExpand={canExpand} />
 
       {ctx.renderRowLeading?.(row)}
       <span className="ov-file-tree__icon-slot">
-        {isDirectory ? (
-          <FileTreeFolderIcon open={isExpanded} />
-        ) : (
-          (renderRowIcon?.(row) ?? <FileTreeFileIcon />)
-        )}
+        {isDirectory
+          ? (renderDirectoryIcon?.(row, isExpanded) ?? (
+              <FileTreeFolderIcon open={isExpanded} />
+            ))
+          : (renderRowIcon?.(row) ?? <FileTreeFileTypeIcon name={row.name} />)}
       </span>
 
       <FileTreeEntryLabel
         row={row}
         infoLabels={ctx.infoLabels}
         sharedLabel={text.shared}
+        systemLabel={text.system}
       />
 
       {row.busy && !canExpand ? (
@@ -139,22 +121,7 @@ export function FileTreeRowView({
       ) : null}
 
       {row.expiresAt ? (
-        <span className="ov-file-tree__expiry">
-          {onOpenRetentionSettings ? (
-            <button
-              type="button"
-              className="ov-file-tree__expiry-action"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenRetentionSettings(row.uri);
-              }}
-            >
-              {row.expiresAt}
-            </button>
-          ) : (
-            row.expiresAt
-          )}
-        </span>
+        <span className="ov-file-tree__expiry">{row.expiresAt}</span>
       ) : null}
 
       {row.levelLabel ? (
@@ -179,17 +146,7 @@ export function FileTreeRowView({
     </div>
   );
 
-  // 有没有内容要先算出来，不能靠渲染后的元素判断——JSX 元素永远非空，那样
-  // 守卫会失效，每行都会挂一个空浮层。
-  //
-  // Whether there is content is decided up front rather than from the rendered
-  // element: a JSX element is never null, so that guard would never fire and every
-  // row would carry an empty surface.
-  const custom = renderRowTooltip?.(row);
-  const hasContent = renderRowTooltip
-    ? custom !== null && custom !== undefined && custom !== false
-    : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
-  if (!hasContent) return rowNode;
+  if (!hasTooltip) return rowNode;
 
   const tooltipContent = (
     <FileTreeTooltipContent
@@ -203,14 +160,30 @@ export function FileTreeRowView({
   // `overflow` 裁掉；方位固定在右侧，与设计稿一致。
   return (
     <Popover
+      escToClose
+      className={renderRowTooltip ? undefined : 'ov-file-tree__info-popover'}
+      style={
+        renderRowTooltip
+          ? undefined
+          : { maxWidth: 'min(480px, calc(100vw - 16px))' }
+      }
       content={tooltipContent}
-      placement="right"
-      anchorRef={anchorRef}
+      position="right"
       trigger="hover"
-      open={popoverOpen && !trailingHovered}
-      onOpenChange={setPopoverOpen}
+      triggerProps={{
+        showArrow: !renderRowTooltip,
+        // 指针不动、列表滚动时行会从指针下移走，收不到离开事件，浮层要自己收起。
+        // The row slides out from under a stationary pointer when the list
+        // scrolls, so the surface closes on scroll instead of waiting for a
+        // mouseleave it will never get.
+        containerScrollToClose: true,
+        // Trigger measures the mounted row, including its sticky anchor.
+        getTargetDOMNode: () => anchorRef.current!,
+      }}
+      popupVisible={popoverOpen && !trailingHovered}
+      onVisibleChange={setPopoverOpen}
     >
       {rowNode}
     </Popover>
   );
-}
+});

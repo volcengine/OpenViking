@@ -8,8 +8,7 @@ import ScanSearchSvg from '../../../icons/svg/dashboards/scan-search.svg?react';
 import FileInputSvg from '../../../icons/svg/dashboards/file-input.svg?react';
 import type { ComponentPropsWithoutRef, ComponentType } from 'react';
 
-import ArrowUpRightSvg from '../../../icons/svg/directory-tour/arrow-up-right.svg?react';
-import DirectoryTourFolderSvg from '../../../icons/svg/directory-tour/folder-open.svg?react';
+import ArrowUpRightSvg from '../../../icons/svg/dashboards/arrow-up-right.svg?react';
 import ArrowRightSvg from '../../../icons/svg/arrow-right.svg?react';
 import AudioSvg from '../../../icons/svg/audio.svg?react';
 import ChevronRightSvg from '../../../icons/svg/chevron-right.svg?react';
@@ -18,7 +17,16 @@ import FolderSvg from '../../../icons/svg/folder.svg?react';
 import FolderOpenSvg from '../../../icons/svg/folder-open.svg?react';
 import PdfSvg from '../../../icons/svg/pdf.svg?react';
 import CheckSvg from '../../../icons/svg/scope-switcher/check.svg?react';
+import ConnectAgentSvg from '../../../icons/svg/file-browser/connect-agent.svg?react';
 import CopySvg from '../../../icons/svg/file-preview/copy.svg?react';
+import DeleteSvg from '../../../icons/svg/file-preview/delete.svg?react';
+import DownloadSvg from '../../../icons/svg/file-preview/download.svg?react';
+import EditSvg from '../../../icons/svg/file-preview/edit.svg?react';
+import ExportSvg from '../../../icons/svg/file-preview/export.svg?react';
+import HistorySvg from '../../../icons/svg/file-preview/history.svg?react';
+import ImportSvg from '../../../icons/svg/file-preview/import.svg?react';
+import LinkSvg from '../../../icons/svg/link.svg?react';
+import MousePointerSvg from '../../../icons/svg/mouse-pointer.svg?react';
 import SpaceSvg from '../../../icons/svg/scope-switcher/space.svg?react';
 import UserSvg from '../../../icons/svg/scope-switcher/user.svg?react';
 import { swatches } from '../../../icons/library-swatches.json';
@@ -80,10 +88,6 @@ function createIcon(Svg: IconComponent, name: string): IconComponent {
 
 export const ArrowRightIcon = createIcon(ArrowRightSvg, 'ArrowRightIcon');
 export const ArrowUpRightIcon = createIcon(ArrowUpRightSvg, 'ArrowUpRightIcon');
-export const DirectoryTourFolderIcon = createIcon(
-  DirectoryTourFolderSvg,
-  'DirectoryTourFolderIcon',
-);
 export const AudioIcon = createIcon(AudioSvg, 'AudioIcon');
 export const ChevronRightIcon = createIcon(ChevronRightSvg, 'ChevronRightIcon');
 export const DocumentIcon = createIcon(DocumentSvg, 'DocumentIcon');
@@ -105,7 +109,14 @@ export const WikiConflictBoardIcon = createIcon(
 export const SpaceIcon = createIcon(SpaceSvg, 'SpaceIcon');
 export const UserIcon = createIcon(UserSvg, 'UserIcon');
 export const CheckIcon = createIcon(CheckSvg, 'CheckIcon');
+export const ConnectAgentIcon = createIcon(ConnectAgentSvg, 'ConnectAgentIcon');
 export const CopyIcon = createIcon(CopySvg, 'CopyIcon');
+export const DeleteIcon = createIcon(DeleteSvg, 'DeleteIcon');
+export const DownloadIcon = createIcon(DownloadSvg, 'DownloadIcon');
+export const EditIcon = createIcon(EditSvg, 'EditIcon');
+export const ExportIcon = createIcon(ExportSvg, 'ExportIcon');
+export const HistoryIcon = createIcon(HistorySvg, 'HistoryIcon');
+export const ImportIcon = createIcon(ImportSvg, 'ImportIcon');
 
 /**
  * 库的默认图标。库没有固定字形，设计稿里是一个按名称取色的圆形渐变底，因此这里
@@ -151,6 +162,9 @@ function gradientOf(name: string) {
 }
 
 /**
+ * 显示库图标，名称可省略。
+ * Optional name selects the color.
+ *
  * 库的默认图标：14 × 14 的圆形渐变块。装饰性图形，不进入可访问性树。
  *
  * `name` 决定取哪一种渐变，同一个名字始终一致；不传时取第一种。
@@ -160,8 +174,22 @@ function gradientOf(name: string) {
  *
  * `name` selects the gradient and always resolves the same way for one name; the
  * first gradient applies when it is omitted.
+ *
+ * @example
+ * ```tsx
+ * import { LibraryIcon } from '@openviking/react/icons'
+ *
+ * function Demo() {
+ *   return <LibraryIcon name="Notes" />
+ * }
+ * ```
  */
-export function LibraryIcon({ name = '' }: { name?: string }) {
+export function LibraryIcon({
+  name = '',
+}: {
+  /** 可选名称，用于选择渐变。Optional color seed. */
+  name?: string;
+}) {
   const index = gradientOf(name);
   // 变量名从 1 开始编号，和 theme.css 里的声明对齐。
   const swatch = index + 1;
@@ -207,3 +235,5 @@ export const WikiHistoryIcon = createIcon(WikiHistorySvg, 'WikiHistoryIcon');
 export const WikiDiscussIcon = createIcon(WikiDiscussSvg, 'WikiDiscussIcon');
 
 export const FileLinkIcon = createIcon(FileLinkSvg, 'FileLinkIcon');
+export const LinkIcon = createIcon(LinkSvg, 'LinkIcon');
+export const MousePointerIcon = createIcon(MousePointerSvg, 'MousePointerIcon');

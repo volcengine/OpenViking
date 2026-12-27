@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   activateIdentityProfile,
+  changedProfileIds,
   groupProfilesByService,
   isValidConnectionUrl,
+  mergeConnectionProfiles,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
+  removeConnectionProfile,
   savedDataIdentities,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
@@ -97,7 +101,7 @@ it('migrates the legacy connection with credentials and an explicit service type
     }).profiles[0].connection.serviceSelection,
   ).toBe('volcengine')
 })
-it('restores the enabled profile instead of overwriting it with startup defaults', () => {
+it('restores the enabled profile and merges multi-window profile changes without losing edits', () => {
   const value = readConnectionProfiles(fallback)
   value.profiles.push({
     id: 'cloud',
@@ -119,8 +123,89 @@ it('restores the enabled profile instead of overwriting it with startup defaults
   })
   expect(changed.profiles[0]).toEqual(value.profiles[0])
   expect(changed.profiles[1].connection.userId).toBe('resolved-user')
+
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const added = {
+    id: 'added',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  const workbenchIdentity = {
+    accountId: saved.accountId,
+    userId: saved.userId,
+    apiKey: 'workbench-key',
+  }
+  expect(
+    changedProfileIds(
+      { activeId: 'first', profiles: [first, added] },
+      { activeId: 'added', profiles: [first, added] },
+    ),
+  ).toEqual([])
+  expect(
+    changedProfileIds(
+      { activeId: 'first', profiles: [first] },
+      {
+        activeId: 'first',
+        profiles: [
+          { ...first, connection: { ...saved, apiKey: 'edited-key' } },
+          added,
+        ],
+      },
+    ),
+  ).toEqual(['first', 'added'])
+
+  // Untouched profile keeps another window's rotated key + keeps new peer profile + keeps remembered surface.
+  const stored = JSON.stringify({
+    activeId: 'added',
+    profiles: [
+      { ...first, connection: { ...saved, apiKey: 'rotated-key' } },
+      added,
+    ],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [{ ...first, workbenchIdentity }],
+  })
+  const mergedUntouched = JSON.parse(
+    mergeConnectionProfiles(stored, incoming, []),
+  )
+  expect(mergedUntouched.activeId).toBe('first')
+  expect(mergedUntouched.profiles.map((p: { id: string }) => p.id)).toEqual([
+    'first',
+    'added',
+  ])
+  expect(mergedUntouched.profiles[0].connection.apiKey).toBe('rotated-key')
+  expect(mergedUntouched.profiles[0].workbenchIdentity).toEqual(
+    workbenchIdentity,
+  )
+
+  // Edited profile replaces stored value and deduplicates identical credentials.
+  const carol = { ...saved, userId: 'carol', apiKey: 'carol-key' }
+  const mergedEdited = JSON.parse(
+    mergeConnectionProfiles(
+      JSON.stringify({
+        activeId: 'first',
+        profiles: [
+          first,
+          { id: 'copy', name: 'team/carol', connection: carol },
+        ],
+      }),
+      JSON.stringify({
+        activeId: 'first',
+        profiles: [{ id: 'first', name: 'team/carol', connection: carol }],
+      }),
+      ['first'],
+    ),
+  )
+  expect(mergedEdited.profiles).toEqual([
+    { id: 'first', name: 'team/carol', connection: carol },
+  ])
+  expect(mergeConnectionProfiles(null, incoming)).toBe(incoming)
+  expect(mergeConnectionProfiles('{ broken', incoming)).toBe(incoming)
+  expect(mergeConnectionProfiles(incoming, 'not-json')).toBe('not-json')
 })
-it('recovers a missing active ID and ignores malformed records without losing the legacy key', () => {
+it('recovers missing or deleted active IDs, guards mutual deletions, and ignores malformed records', () => {
   const value = readConnectionProfiles(fallback)
   persistConnectionProfiles({ ...value, activeId: 'missing' })
   expect(readConnectionProfiles(fallback).activeId).toBe('default')
@@ -128,6 +213,60 @@ it('recovers a missing active ID and ignores malformed records without losing th
   expect(readConnectionProfiles(fallback).profiles[0].connection.apiKey).toBe(
     'legacy-key',
   )
+
+  expect(removeConnectionProfile(value, value.activeId)).toBe(value)
+  expect(removeConnectionProfile(value, 'other').deletedIds).toEqual(['other'])
+
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const second = {
+    id: 'second',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  // Never resurrect a profile deleted by another window, and move activeId to a surviving profile.
+  const mergedDeleted = JSON.parse(
+    mergeConnectionProfiles(
+      JSON.stringify({
+        activeId: 'first',
+        profiles: [first],
+        deletedIds: ['second'],
+      }),
+      JSON.stringify({
+        activeId: 'second',
+        profiles: [first, second],
+      }),
+      [],
+    ),
+  )
+  expect(mergedDeleted.profiles.map((p: { id: string }) => p.id)).toEqual([
+    'first',
+  ])
+  expect(mergedDeleted.activeId).toBe('first')
+  expect(mergedDeleted.deletedIds).toEqual(['second'])
+
+  // Concurrent mutual deletion cancels out so the catalogue never empties.
+  const mergedMutual = JSON.parse(
+    mergeConnectionProfiles(
+      JSON.stringify({
+        activeId: 'first',
+        profiles: [first],
+        deletedIds: ['second'],
+      }),
+      JSON.stringify({
+        activeId: 'second',
+        profiles: [second],
+        deletedIds: ['first'],
+      }),
+      [],
+    ),
+  )
+  expect(mergedMutual.profiles.map((p: { id: string }) => p.id)).toEqual([
+    'first',
+    'second',
+  ])
+  expect(mergedMutual.activeId).toBe('second')
+  expect(mergedMutual.deletedIds).toBeUndefined()
 })
 
 it('preserves identities on one endpoint and reuses an exact saved identity', () => {
@@ -208,3 +347,83 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
     localStorage.setItem(key, value),
   flushCredentialStorage: async () => {},
 }))
+
+const alice = normalizeProfileConnection({
+  ...fallback,
+  baseUrl: 'https://studio.test/OV',
+})
+const bob = { ...alice, userId: 'bob', apiKey: 'old' }
+const profile = { id: 'a', name: 'A', connection: alice }
+it('removes only the matching service and account, including rotated and trusted identities', () => {
+  const keep = [
+    alice,
+    { ...bob, accountId: 'other' },
+    { ...bob, baseUrl: alice.baseUrl + '/other' },
+    { ...bob, serviceSelection: 'volcengine' as const },
+  ]
+  const rotated = {
+    ...bob,
+    apiKey: 'rotated',
+    baseUrl: 'https://STUDIO.test:443/OV/',
+  }
+  const trusted = { ...bob, apiKey: '' }
+  const current = {
+    activeId: 'a',
+    profiles: [
+      { ...profile, identities: [bob, rotated, ...keep] },
+      { ...profile, id: 'b', connection: trusted, workbenchIdentity: bob },
+      { ...profile, id: 'c', connection: keep[2], workbenchIdentity: bob },
+    ],
+  }
+  const next = forgetUser(current, alice, rotated, bob)
+  expect(next.active).toBe(alice)
+  expect(next.fallback).toEqual({ ...rotated, userId: '', apiKey: '' })
+  const saved = next.catalog.profiles
+  expect(saved[0].identities).toEqual(keep)
+  expect(saved[1].connection).toEqual({ ...trusted, userId: '' })
+  expect(saved[1].workbenchIdentity).toBeUndefined()
+  expect(saved[2]).toBe(current.profiles[2])
+  expect(
+    savedDataIdentities(saved, alice)
+      .filter((i) => i.accountId === alice.accountId)
+      .map((i) => i.userId),
+  ).toEqual(['alice'])
+  expect(forgetUser(next.catalog, alice, next.fallback, bob).catalog).toBe(
+    next.catalog,
+  )
+})
+it.each(['current', 'workbench', 'history', 'fallback'])(
+  'clears a shared Admin key identified by %s',
+  (source) => {
+    const active = { ...alice, adminApiKey: bob.apiKey }
+    const other = { ...active, baseUrl: active.baseUrl + '/other' }
+    const owner = {
+      ...profile,
+      id: 'b',
+      connection: source === 'current' ? bob : alice,
+      workbenchIdentity: source === 'workbench' ? bob : undefined,
+      identities: source === 'history' ? [bob] : [],
+    }
+    const current = {
+      activeId: 'a',
+      profiles: [
+        { ...profile, connection: active },
+        owner,
+        { ...profile, id: 'c', connection: other },
+      ],
+    }
+    const result = forgetUser(
+      current,
+      active,
+      source === 'fallback' ? bob : active,
+      bob,
+    )
+    expect(result.active).toEqual({ ...alice, adminApiKey: '' })
+    expect(
+      result.catalog.profiles.map((p) => p.connection.adminApiKey),
+    ).toEqual(['', alice.adminApiKey, bob.apiKey])
+    expect(result.fallback.adminApiKey).toBe(
+      source === 'fallback' ? bob.adminApiKey : '',
+    )
+  },
+)

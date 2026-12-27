@@ -1,4 +1,8 @@
-import { useMonitoringBinding } from '../monitoring/context.js';
+import { attachTaskConnection } from './connection.js';
+import {
+  useMonitoringBinding,
+  useMonitoringController,
+} from '../monitoring/context.js';
 import { rawClient, type BoundClient } from '../monitoring/binding.js';
 import type { MonitoringSpan } from '../monitoring/trace/span.js';
 import {
@@ -24,18 +28,32 @@ const Context = createContext<
 export function TaskTrackingProvider({
   children,
   service,
+  tracker: providedTracker,
 }: {
   children: ReactNode;
   service?: TaskService;
+  /**
+   * 外部提供的调度器。宿主需要让多个区块共用同一个调度中心时传入，
+   * 由宿主负责 start 与释放；省略时本 Provider 自建并自行管理。
+   *
+   * A tracker supplied by the host, for sharing one scheduler across blocks. The host owns
+   * its start and teardown; omit to let this provider create and manage its own.
+   */
+  tracker?: TaskTracker;
 }) {
   const inheritedClient = useOvClient('local');
   const [fallbackClient] = useState(() => createOvClient());
   const client = inheritedClient ?? fallbackClient;
-  const [tracker] = useState(() => createTaskTracker());
-  // Effect necessity: this Console owns the scheduler's timers and network queries.
+  const [ownTracker] = useState(() => createTaskTracker());
+  const tracker = providedTracker ?? ownTracker;
+  // Effect necessity: an owned tracker carries the scheduler's timers and network queries.
   // Rendering must not start requests, and events cannot observe owner unmount.
   // start() returns cleanup that clears the timer and aborts outstanding queries.
-  useEffect(() => tracker.start(), [tracker]);
+  // 自建的调度器持有定时器与请求；外部提供的由宿主自行管理，这里不接管。
+  useEffect(
+    () => (providedTracker ? undefined : tracker.start()),
+    [tracker, providedTracker],
+  );
   const value = useMemo(
     () => ({ tracker, service, client }),
     [tracker, service, client],
@@ -57,6 +75,7 @@ export function useTaskTracking({
 }) {
   const inherited = useContext(Context);
   const monitoring = useMonitoringBinding();
+  const domain = useMonitoringController();
   const inheritedClient = useOvClient('local');
   const inheritedSignal = useOvSignal();
   const [fallbackClient] = useState(() => createOvClient());
@@ -65,20 +84,24 @@ export function useTaskTracking({
   const service = taskService ?? inherited?.service;
   const client = inheritedClient ?? inherited?.client ?? fallbackClient;
   const {
-    baseURL,
+    baseUrl,
     apiKey,
     accountId,
     userId,
     resourceId,
     signal = inheritedSignal,
   } = requestOptions;
-  const source = useMemo(() => {
-    const options = { baseURL, apiKey, accountId, userId, resourceId, signal };
-    return tracker.source(
+  const { source, connection } = useMemo(() => {
+    const options = { baseUrl, apiKey, accountId, userId, resourceId, signal };
+    const connection = {
+      service: service ?? createNativeTaskService(client, options),
+      monitoring,
+    };
+    const source = tracker.source(
       [
         // Monitoring wrappers do not create a different request identity.
         (client as OvClient & BoundClient)[rawClient] ?? client,
-        baseURL,
+        baseUrl,
         apiKey,
         accountId,
         userId,
@@ -86,15 +109,16 @@ export function useTaskTracking({
         signal,
         scopeKey,
         service,
-        monitoring,
+        // Sibling component frames share a polling domain. Different monitoring providers do not.
+        domain,
       ],
-      service ?? createNativeTaskService(client, options),
-      monitoring,
+      connection.service,
     );
+    return { source, connection };
   }, [
     tracker,
     client,
-    baseURL,
+    baseUrl,
     apiKey,
     accountId,
     userId,
@@ -102,6 +126,7 @@ export function useTaskTracking({
     signal,
     scopeKey,
     service,
+    domain,
     monitoring,
   ]);
   // Effect necessity: standalone hooks own scheduler timers/queries; Console
@@ -116,30 +141,40 @@ export function useTaskTracking({
   // Cleanup removes the listener and releases ownership, aborting/removing tasks
   // when the last owner leaves; late query results are ignored by the tracker.
   useEffect(() => {
+    const detach = attachTaskConnection(source, connection);
     const release = tracker.retain(source);
     let released = false;
     const stop = () => {
       if (!released) {
         released = true;
+        detach();
         release();
       }
     };
-    if (signal?.aborted) stop();
-    else signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) {
+      stop();
+    } else {
+      signal?.addEventListener('abort', stop, { once: true });
+    }
     return () => {
       signal?.removeEventListener('abort', stop);
       stop();
     };
-  }, [tracker, source, signal]);
+  }, [tracker, source, signal, connection]);
   const tasks = useSyncExternalStore(tracker.subscribe, tracker.getSnapshot);
   const track = useMemo(
-    () => (reference: TaskReference, monitoringOrigin?: MonitoringSpan) =>
-      signal?.aborted
-        ? `${source.key}:${reference.id}`
-        : tracker.track(reference, source, monitoringOrigin, taskOrigin),
+    () =>
+      (
+        reference: TaskReference,
+        monitoringOrigin?: MonitoringSpan,
+        origin = taskOrigin,
+      ) =>
+        signal?.aborted
+          ? `${source.key}:${reference.id}`
+          : tracker.track(reference, source, monitoringOrigin, origin),
     [tracker, source, signal, taskOrigin],
   );
-  return { tracker, source, tasks, track };
+  return { tracker, source, tasks, track, signal };
 }
 
 export const useTaskTrackerContext = () => useContext(Context);

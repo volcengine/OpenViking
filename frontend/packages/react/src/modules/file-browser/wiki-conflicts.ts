@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Native CONFLICTS_CONTENT protocol. These IDs exist only in the view model. */
-import type { WikiConflict as WikiFileConflictRecord } from '../../components/wiki-dashboard/types.js';
+import type { WikiConflict as WikiFileConflictRecord } from './wiki-dashboard/types.js';
 import {
   createMarkdownAnchorLocator,
   locateMarkdownAnchor as locateWikiConflict,
@@ -66,6 +66,7 @@ export const parseWikiFileConflicts = (content: string): WikiFileConflicts => {
     }
     const matchText = value.match_text;
     const location = locate(matchText);
+    const conflictType = value.conflict_type;
     records.push({
       id: JSON.stringify([index, value.begin_time, matchText]),
       matchText,
@@ -77,6 +78,14 @@ export const parseWikiFileConflicts = (content: string): WikiFileConflicts => {
       fixTime: value.fix_time as number | null,
       fixPlan: value.fix_plan,
       resolutionBasis: value.resolution_basis,
+      ...(conflictType === 'fact' ||
+      conflictType === 'opinion' ||
+      conflictType === 'human_conclusion'
+        ? { conflictType }
+        : {}),
+      ...(typeof value.resolved_by === 'string' && value.resolved_by.trim()
+        ? { resolvedBy: value.resolved_by.trim() }
+        : {}),
       resolutionSource:
         value.state === 'fixed' && value.resolution_basis.trim()
           ? value.resolution_basis.trim() === manualResolutionBasis

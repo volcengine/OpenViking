@@ -13,18 +13,20 @@ for (const kind of ['text', 'target', 'custom']) {
     let cancelled = 0;
     const request =
       kind === 'text'
-        ? { kind, initialValue: 'private answer' }
+        ? { kind, defaultValue: 'private answer' }
         : kind === 'target'
           ? {
               kind,
-              initialUri: 'viking://resources/private-target',
+              defaultUri: 'viking://resources/private-target',
               directoryPicker: { rows: [] },
             }
           : {
               kind,
-              render: (next) => {
-                context = next;
-                return null;
+              slots: {
+                content: (next) => {
+                  context = next;
+                  return null;
+                },
               },
             };
     const analytics = { onEvent: (event) => events.push(event) };
@@ -57,7 +59,7 @@ for (const kind of ['text', 'target', 'custom']) {
         if (context) context.cancel();
         else
           [...view.container.querySelectorAll('button')]
-            .find((button) => button.textContent === 'Cancel')
+            .find((button) => button.getAttribute('aria-label') === 'Cancel')
             .click();
       });
     try {

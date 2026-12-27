@@ -169,6 +169,7 @@ class MockLocalAGFS:
         return {
             "size": s.st_size,
             "mtime": s.st_mtime,
+            "timestamp_version": s.st_mtime_ns // 1_000_000,
             "isDir": p.is_dir(),
             "is_dir": p.is_dir(),
         }

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import Request
 
@@ -23,40 +23,55 @@ from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import UnauthenticatedError
 from openviking_cli.utils import get_logger
 
-if TYPE_CHECKING:
-    from jose.backends.base import Key
-
 logger = get_logger(__name__)
 
 
 def _check_jwt_available() -> bool:
     """Lazy check for JWT library availability (cached after first call)."""
-    global httpx, JWTError, jwk, jwt, Key, ExpiredSignatureError, JWTClaimsError
+    global httpx, jwt, ExpiredSignatureError, InvalidTokenError, PyJWTError
 
     if not hasattr(_check_jwt_available, "_cached"):
         try:
             import httpx  # noqa: F401
-            from jose import JWTError, jwk, jwt  # noqa: F401
-            from jose.backends.base import Key  # noqa: F401
-            from jose.exceptions import ExpiredSignatureError, JWTClaimsError  # noqa: F401
+            import jwt  # noqa: F401
+            from jwt.exceptions import (  # noqa: F401
+                ExpiredSignatureError,
+                InvalidTokenError,
+                PyJWTError,
+            )
+
             _check_jwt_available._cached = True
         except ImportError:
             logger.error(
                 "JWT libraries not available. OIDC authentication will not work. "
-                "Install with: uv pip install python-jose[cryptography] httpx"
+                "Install with: uv pip install 'PyJWT[crypto]>=2.15.1,<3' httpx"
             )
             _check_jwt_available._cached = False
     return _check_jwt_available._cached
 
 
-# Supported signing algorithms. Asymmetric algorithms are preferred for OIDC;
-# HMAC algorithms are included for completeness but require a shared secret.
-_SUPPORTED_ALGORITHMS = [
-    "RS256", "RS384", "RS512",
-    "ES256", "ES384", "ES512",
-    "PS256", "PS384", "PS512",
-    "HS256", "HS384", "HS512",
-]
+_RSA_ALGORITHMS = (
+    "RS256",
+    "RS384",
+    "RS512",
+    "PS256",
+    "PS384",
+    "PS512",
+)
+
+# Signing algorithms accepted from the IdP's JWKS. RS*/ES* cover today's
+# enterprise IdPs; PS* and EdDSA were added for the 2026-12 post-quantum
+# migration (IdPs rotating signing keys off ECDSA P-256; Chrome/Edge stop
+# trusting P-256 CA chains on 2027-03-15). Symmetric HS* was removed: a
+# public JWKS endpoint should not carry shared secrets, and accepting oct
+# keys there only widens the misconfiguration surface.
+_SUPPORTED_ALGORITHMS = (
+    *_RSA_ALGORITHMS,
+    "ES256",
+    "ES384",
+    "ES512",
+    "EdDSA",
+)
 
 _DISCOVERY_PATH = "/.well-known/openid-configuration"
 _DISCOVERY_TIMEOUT = 10.0
@@ -73,7 +88,7 @@ class OIDCAuthPlugin(AuthPlugin):
 
     def __init__(self) -> None:
         self._config: Optional[OIDCConfig] = None
-        self._jwks: Dict[str, Key] = {}
+        self._jwks: Dict[str, Tuple[Any, Tuple[str, ...]]] = {}
         self._mapper: Optional[IdentityMapper] = None
         self._jwks_uri: Optional[str] = None
         self._discovery_lock = asyncio.Lock()
@@ -89,7 +104,7 @@ class OIDCAuthPlugin(AuthPlugin):
         """Resolve identity from OIDC JWT token."""
         if not _check_jwt_available():
             raise UnauthenticatedError(
-                "OIDC authentication not available: missing python-jose and httpx"
+                "OIDC authentication not available: PyJWT and httpx are required"
             )
         if self._config is None:
             raise RuntimeError("OIDC config not initialized")
@@ -105,7 +120,7 @@ class OIDCAuthPlugin(AuthPlugin):
         try:
             claims = await self._validate_token(token)
             logger.debug("OIDC token validated", extra={"total": len(claims)})
-        except (JWTError, UnauthenticatedError) as e:
+        except UnauthenticatedError as e:
             logger.info(
                 "OIDC token rejected",
                 extra={"error_type": type(e).__name__, "error_code": "UNAUTHENTICATED"},
@@ -181,7 +196,7 @@ class OIDCAuthPlugin(AuthPlugin):
         # Get key ID from token header
         try:
             header = jwt.get_unverified_header(token)
-        except JWTError as e:
+        except InvalidTokenError as e:
             raise UnauthenticatedError("Invalid token format") from e
 
         kid = header.get("kid")
@@ -189,7 +204,7 @@ class OIDCAuthPlugin(AuthPlugin):
             raise UnauthenticatedError("Token header missing 'kid'")
 
         # Get key for validation
-        key = await self._get_key(kid)
+        signing_key, algorithms = await self._get_key(kid)
 
         # audience is guaranteed non-None after validate_config() — either the
         # operator configured it explicitly or we fell back to client_id.
@@ -202,8 +217,8 @@ class OIDCAuthPlugin(AuthPlugin):
         try:
             claims = jwt.decode(
                 token,
-                key,
-                algorithms=_SUPPORTED_ALGORITHMS,
+                signing_key,
+                algorithms=algorithms,
                 options={
                     "verify_aud": True,
                     "verify_exp": True,
@@ -212,13 +227,16 @@ class OIDCAuthPlugin(AuthPlugin):
                 issuer=self._config.issuer,
                 audience=self._effective_audience,
             )
-            return claims
         except ExpiredSignatureError:
             raise UnauthenticatedError("Token expired")
-        except JWTClaimsError as e:
-            raise UnauthenticatedError(f"Invalid claims: {e}")
-        except JWTError as e:
-            raise UnauthenticatedError(f"Token validation failed: {e}")
+        except PyJWTError as e:
+            raise UnauthenticatedError(f"Token validation failed: {e}") from e
+
+        # This endpoint receives a single bearer token. Validating at_hash requires
+        # the paired access token, which callers cannot supply here.
+        if "at_hash" in claims:
+            raise UnauthenticatedError("Cannot validate 'at_hash' without a paired access token")
+        return claims
 
     async def _discover_jwks_uri(self) -> str:
         """Perform OIDC Discovery to locate the JWKS endpoint.
@@ -276,8 +294,8 @@ class OIDCAuthPlugin(AuthPlugin):
             self._jwks_uri = jwks_uri
             return jwks_uri
 
-    async def _get_key(self, kid: str) -> Key:
-        """Get JWK key for signature validation."""
+    async def _get_key(self, kid: str) -> Tuple[Any, Tuple[str, ...]]:
+        """Get verification key and allowed algorithms for signature validation."""
         if self._config is None:
             raise RuntimeError("OIDC config not initialized")
 
@@ -299,19 +317,36 @@ class OIDCAuthPlugin(AuthPlugin):
             )
             raise UnauthenticatedError("Failed to fetch JWKS") from e
 
-        # Process keys and cache them
+        # Process keys and cache them. A JWK's "alg" member is optional
+        # (RFC 7517 §4.4): bind keys that declare an algorithm to that single
+        # algorithm, and otherwise allow the supported signing algorithms for
+        # the key type.
         failed_keys = 0
         for key_dict in jwks.get("keys", []):
             key_kid = key_dict.get("kid")
-            if key_kid:
-                try:
-                    self._jwks[key_kid] = jwk.construct(key_dict)
-                except Exception as e:  # noqa: BLE001
-                    failed_keys += 1
-                    logger.debug(
-                        "OIDC signing key skipped",
-                        extra={"error_type": type(e).__name__},
-                    )
+            if not key_kid or key_dict.get("use") not in (None, "sig"):
+                continue
+            declared_alg = key_dict.get("alg")
+            if declared_alg is not None and declared_alg not in _SUPPORTED_ALGORITHMS:
+                continue
+            try:
+                jwk = jwt.PyJWK.from_dict(key_dict)
+            except Exception as e:  # noqa: BLE001
+                failed_keys += 1
+                logger.debug(
+                    "OIDC signing key skipped",
+                    extra={"error_type": type(e).__name__},
+                )
+                continue
+            if declared_alg is not None:
+                algorithms: Tuple[str, ...] = (declared_alg,)
+            elif jwk.algorithm_name not in _SUPPORTED_ALGORITHMS:
+                continue
+            elif jwk.key_type == "RSA":
+                algorithms = _RSA_ALGORITHMS
+            else:
+                algorithms = (jwk.algorithm_name,)
+            self._jwks[key_kid] = (jwk.key, algorithms)
 
         if failed_keys:
             logger.info("OIDC invalid signing keys skipped", extra={"skipped": failed_keys})

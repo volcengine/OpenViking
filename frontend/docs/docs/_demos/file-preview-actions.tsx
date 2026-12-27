@@ -1,5 +1,5 @@
+import { Checkbox, Select } from '@arco-design/web-react';
 import { OvClientError } from '@openviking/react/client';
-import { Checkbox, Select, SelectOption } from '#demo-controls';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -26,7 +26,34 @@ export default function FilePreviewActionsDemo() {
   const [customToolbar, setCustomToolbar] = useState(false);
   const [notice, setNotice] = useState('');
   const [content, setContent] = useState(
-    '# Guide\n\nOpenViking preview actions.',
+    [
+      '# Preview Actions Guide',
+      '',
+      'Configure toolbar visibility, custom action groups, and async save feedback inside `FilePreview`.',
+      '',
+      '## Built-in Toolbar Controls',
+      '',
+      '- **Copy Path**: Copies the canonical `viking://` URI for the active file.',
+      '- **View Switch**: Toggles between rendered preview and raw source code.',
+      '- **Edit Mode**: Opens the inline code editor with syntax highlighting and undo history.',
+      '',
+      '## Action Group Layouts',
+      '',
+      '| Group | Actions | Behavior |',
+      '| --- | --- | --- |',
+      '| Primary | Copy, History | Shown inline when space allows |',
+      '| Overflow | Disabled, Remove | Grouped under the trailing menu |',
+      '',
+      '## Async Error Handling',
+      '',
+      '```ts',
+      'onClick: async () => {',
+      '  await saveDocument(uri, draft);',
+      '}',
+      '```',
+      '',
+      'Toggle the controls above to test excluded built-in actions, grouped menus, and simulated action failures.',
+    ].join('\n'),
   );
   const [showModes, setShowModes] = useState(true);
   const [showPath, setShowPath] = useState(true);
@@ -87,24 +114,24 @@ export default function FilePreviewActionsDemo() {
           {' '}
           {text.showPath}
         </Checkbox>
-        <label>
+        <div className="ov-demo-field">
           {text.mode}{' '}
           <Select
             aria-label={text.mode}
-            value={[mode]}
-            onChange={([value]) => {
+            value={mode}
+            onChange={(value) => {
               if (value === undefined) return;
               setMode(Number(value));
               setNotice('');
             }}
           >
             {text.modes.map((label, index) => (
-              <SelectOption key={label} value={index}>
+              <Select.Option key={label} value={index}>
                 {label}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
-        </label>
+        </div>
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.fail}
@@ -117,19 +144,20 @@ export default function FilePreviewActionsDemo() {
           {text.customToolbar}
         </Checkbox>
       </div>
-      <div className="ov-demo-surface" style={{ height: 300 }}>
+      <div className="ov-demo-surface" style={{ height: 800 }}>
         <FilePreview
-          locale={locale}
           toolbar={{
-            copyPath: showPath,
-            viewSwitch: showModes,
-            edit: showEdit,
+            excludedActions: [
+              ...(!showPath ? ['copyPath' as const] : []),
+              ...(!showModes ? ['viewSwitch' as const] : []),
+              ...(!showEdit ? ['edit' as const] : []),
+            ],
           }}
           tabs={[
             {
               kind: 'file',
               key: 'guide',
-              toolbar: { viewSwitch: true, edit: true },
+
               source: {
                 content,
                 fileName: 'guide.md',
@@ -143,9 +171,9 @@ export default function FilePreviewActionsDemo() {
               },
               actions: layouts[mode],
               slots: {
-                actions: customToolbar ? (
-                  <span>{text.customToolbar}</span>
-                ) : undefined,
+                actions: customToolbar
+                  ? () => <span>{text.customToolbar}</span>
+                  : undefined,
               },
             },
             {

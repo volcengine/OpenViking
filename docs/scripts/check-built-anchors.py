@@ -14,10 +14,14 @@ from urllib.parse import unquote, urlsplit
 
 
 class Page(HTMLParser):
+    _SKIP_TEXT_TAGS = frozenset(("code", "pre", "script", "style", "textarea"))
+
     def __init__(self, source):
         super().__init__(convert_charrefs=True)
         self.ids = set()
         self.links = []
+        self.raw_bold = []
+        self._skip_depth = 0
         self.feed(source)
         self.close()
 
@@ -27,8 +31,23 @@ class Page(HTMLParser):
             self.ids.add(attributes["id"])
         if tag == "a" and attributes.get("href") is not None:
             self.links.append(attributes["href"])
+        if tag in self._SKIP_TEXT_TAGS:
+            self._skip_depth += 1
 
-    handle_startendtag = handle_starttag
+    def handle_endtag(self, tag):
+        if tag in self._SKIP_TEXT_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+
+    def handle_startendtag(self, tag, attributes):
+        attributes = dict(attributes)
+        if attributes.get("id") is not None:
+            self.ids.add(attributes["id"])
+        if tag == "a" and attributes.get("href") is not None:
+            self.links.append(attributes["href"])
+
+    def handle_data(self, data):
+        if self._skip_depth == 0 and "**" in data and not data.strip().startswith("**/*"):
+            self.raw_bold.append(data.strip()[:100])
 
 
 def check(dist, base):
@@ -74,6 +93,8 @@ def check(dist, base):
                 errors.append(f"{filename}: {href} (target HTML not found)")
             elif fragment and fragment not in pages[resolved].ids:
                 errors.append(f"{filename}: {href} (ID {fragment!r} missing in {resolved})")
+        for snippet in page.raw_bold:
+            errors.append(f"{filename}: unrendered Markdown bold delimiter '**' in text: {snippet!r}")
     print(f"Checked {checked} local links and section anchors across {len(pages)} built HTML pages.")
     if errors:
         print("\n".join(errors))

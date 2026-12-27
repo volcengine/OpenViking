@@ -276,6 +276,13 @@ export function FilePreviewTransition<T>({
         // is the whole point of the grace period. A switch only flips which slot is
         // visible; hiding both because "a switch is in flight" would blank a frame.
         const onScreen = name === visible;
+        // During the grace period the visible slot still shows the previous content, so
+        // `onScreen` alone cannot tell which layer owns the current target. The data
+        // attribute marks the layer that has actually committed to this identity.
+        //
+        // 宽限期内可见槽位仍显示上一份内容，单靠 `onScreen` 无法判断哪一层属于当前目标。
+        // data 属性标出已经提交到当前身份的那一层。
+        const committed = slots[name]?.identity === identity;
         return (
           <div
             key={name}
@@ -285,6 +292,7 @@ export function FilePreviewTransition<T>({
                 : 'ov-file-preview__layer ov-file-preview__layer--hidden'
             }
             aria-hidden={onScreen ? undefined : true}
+            data-ov-preview-layer={committed ? 'current' : 'stale'}
           >
             {children({
               tab: slotTab,

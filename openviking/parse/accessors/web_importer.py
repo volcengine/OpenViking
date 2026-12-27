@@ -12,7 +12,6 @@ from typing import Any, Dict, Optional
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from openviking.parse.accessors.http_accessor import HTTPAccessor
-from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.parse.accessors.web_crawler import CrawlConfig, ScrapyWebCrawler
 from openviking.parse.accessors.web_feed_accessor import (
     FeedEntry,
@@ -21,7 +20,12 @@ from openviking.parse.accessors.web_feed_accessor import (
     _sanitize_filename,
     url_to_relpath,
 )
-from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
+from openviking.parse.temp import get_parser_download_temp_dir
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    InvalidArgumentError,
+    OpenVikingError,
+)
 
 DEPTH_UNLIMITED = -1
 MAX_PAGES_UNLIMITED = -1
@@ -93,11 +97,15 @@ class WebImporter:
         crawl_result = await ScrapyWebCrawler(config).crawl(root_url)
         success_pages = self._dedupe_success_pages(crawl_result.pages)
         if not any(page.depth == 0 for page in success_pages):
-            detail = self._entry_failure_detail(crawl_result.pages)
+            entry = next(
+                (p for p in crawl_result.pages if p.depth == 0 and p.status != "success"), None
+            )
+            detail = entry.error if entry and entry.error else ""
             message = _entry_failure_message(root_url, detail)
             if detail and "robots.txt" in detail.lower():
                 raise FailedPreconditionError(message)
-            raise RuntimeError(message)
+            code = getattr(entry, "error_code", None) or "UNAVAILABLE"
+            raise OpenVikingError(message, code=code, details={"source": root_url})
 
         temp_root = Path(
             tempfile.mkdtemp(prefix="ov_web_", dir=get_parser_download_temp_dir())
@@ -140,18 +148,6 @@ class WebImporter:
         )
 
     @staticmethod
-    def _entry_failure_detail(pages) -> str:
-        """Return the failure reason of the entry page, if one was recorded.
-
-        Without this the caller only sees the generic "Failed to fetch entry
-        page" message instead of the underlying error (e.g. an SSRF rejection).
-        """
-        for page in pages:
-            if page.depth == 0 and page.status != "success" and page.error:
-                return page.error
-        return ""
-
-    @staticmethod
     def _dedupe_success_pages(pages) -> list[Any]:
         seen: set[str] = set()
         deduped: list[Any] = []
@@ -171,7 +167,7 @@ class WebImporter:
         root_resolved = root.resolve()
         try:
             dest.relative_to(root_resolved)
-        except ValueError as exc:
+        except ValueError:
             digest = hashlib.sha1(relpath.encode("utf-8")).hexdigest()[:8]
             dest = root_resolved / f"page-{digest}.html"
         return dest

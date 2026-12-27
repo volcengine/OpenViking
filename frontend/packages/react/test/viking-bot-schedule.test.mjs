@@ -1,9 +1,9 @@
-import { toastContent } from './helpers/feedback-dom.mjs';
+import { mount } from './helpers/module-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const key = (node, value) =>
@@ -34,16 +34,18 @@ const input = async (node, value) =>
   });
 const request = {
   kind: 'schedule',
-  initialValue: { mode: 'daily', time: '10:30' },
+  defaultValue: { mode: 'daily', time: '10:30' },
 };
 const radio = (view, value) =>
   view.container.querySelector(`input[type=radio][value=${value}]`);
 const weekday = (view) => view.container.querySelector('[role=combobox]');
-const time = (view) => view.container.querySelector('[name=schedule-time]');
+const time = (view) =>
+  view.container.querySelector('[data-field="schedule-time"] input');
+const timePopup = () => document.querySelector('.arco-timepicker');
 const select = async (view, label) => {
-  await key(weekday(view), 'ArrowDown');
+  await click(weekday(view));
   await click(
-    [...document.querySelectorAll('.ov-select__popover [role=option]')].find(
+    [...document.querySelectorAll('.arco-select-option')].find(
       (node) => node.textContent === label,
     ),
   );
@@ -68,10 +70,10 @@ test('frequency changes preserve the weekday and time; disabled fields close the
     await click(radio(view, 'weekly'));
     assert.equal(time(view).value, '10:30');
     assert.equal(weekday(view).textContent, 'Friday');
-    await key(weekday(view), 'ArrowDown');
-    assert.ok(document.querySelector('.ov-select__popover'));
+    await click(weekday(view));
+    assert.ok(document.querySelector('.arco-select-option'));
     await view.render(render({ disabled: true }));
-    assert.equal(document.querySelector('.ov-select__popover'), null);
+    assert.equal(document.querySelector('.arco-select-option'), null);
     assert.ok(
       [...view.container.querySelectorAll('input,button')].every(
         (node) => node.disabled,
@@ -81,11 +83,12 @@ test('frequency changes preserve the weekday and time; disabled fields close the
     assert.equal(weekday(view).textContent, 'Friday');
     await view.render(render());
     await click(time(view));
-    assert.ok(document.querySelector('.ov-time-picker__popup'));
+    assert.ok(timePopup());
     await view.render(render({ submitting: true }));
-    assert.equal(document.querySelector('.ov-time-picker__popup'), null);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    assert.equal(timePopup(), null);
     await view.render(render());
-    assert.equal(document.querySelector('.ov-time-picker__popup'), null);
+    assert.equal(timePopup(), null);
     await submit(view);
     assert.deepEqual(answers.at(-1), {
       kind: 'schedule',
@@ -96,7 +99,8 @@ test('frequency changes preserve the weekday and time; disabled fields close the
   }
 });
 
-test('time validation, keyboard panel selection, no-schedule answers and cancellation use the public contract', async () => {
+test('time selection, no-schedule answers and cancellation use the public contract', async () => {
+  await initI18n('zh');
   const answers = [];
   const view = await mount(
     h(VikingBotInteraction, {
@@ -107,20 +111,16 @@ test('time validation, keyboard panel selection, no-schedule answers and cancell
     }),
   );
   try {
-    await input(time(view), '25:70');
-    await submit(view);
-    assert.equal(answers.length, 0);
-    assert.match(toastContent().textContent, /HH:mm/);
-    assert.equal(document.activeElement, time(view));
     await input(time(view), '16:45');
-    assert.equal(Boolean(toastContent()), false);
-    await key(time(view), 'ArrowDown');
-    assert.equal(document.activeElement.textContent, '16');
-    await key(document.activeElement, 'ArrowDown');
-    await click(document.activeElement);
+    assert.equal(time(view).value, '16:45');
+    await click(time(view));
+    const hour17 = [
+      ...document
+        .querySelectorAll('.arco-timepicker-list')[0]
+        .querySelectorAll('.arco-timepicker-cell'),
+    ].find((node) => node.textContent?.trim() === '17');
+    await click(hour17);
     assert.equal(time(view).value, '17:45');
-    await key(document.activeElement, 'Escape');
-    assert.equal(document.querySelector('.ov-time-picker__popup'), null);
     await submit(view);
     assert.deepEqual(answers.at(-1), {
       kind: 'schedule',
@@ -128,7 +128,7 @@ test('time validation, keyboard panel selection, no-schedule answers and cancell
     });
     await click(
       [...view.container.querySelectorAll('button')].find(
-        (node) => node.textContent === '取消',
+        (node) => node.getAttribute('aria-label') === '取消',
       ),
     );
     assert.equal(time(view).value, '10:30');

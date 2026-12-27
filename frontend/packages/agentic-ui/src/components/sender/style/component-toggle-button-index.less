@@ -1,0 +1,29 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-sender-component-toggle-button-index-1 {
+  display: flex;
+  height: 28px;
+  cursor: pointer;
+  align-items: center;
+  gap: @agentic-sender-index-1-gap;
+  border-radius: @agentic-sender-index-1-border-radius;
+  border-style: var(--agentic-internal-border-style, solid);
+  border-width: 1px;
+  padding-inline: @agentic-sender-index-1-padding-inline;
+  padding-block: @agentic-sender-index-1-padding-block;
+  font-size: @agentic-sender-index-1-font-size-2;
+  --agentic-internal-font-weight: 500;
+  font-weight: @agentic-sender-index-1-font-weight;
+  white-space: nowrap;
+  --agentic-internal-shadow: 0 0 transparent;
+  box-shadow:
+    var(--agentic-internal-inset-shadow, 0 0 transparent),
+    var(--agentic-internal-inset-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-offset-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-shadow, 0 0 transparent);
+}

@@ -3,7 +3,7 @@
 """Admin endpoints for OpenViking multi-tenant HTTP Server."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from openviking.config.scope import ConfigScope
 from openviking.config.validate import ConfigPatchError
+from openviking.server.account_stores.models import frozen_file_uri
 from openviking.server.api_keys.models import validate_account_user_creation_role
 from openviking.server.auth import (
     get_api_key_manager_or_raise,
@@ -86,6 +87,13 @@ class RegisterUserRequest(BaseModel):
 
 class SetRoleRequest(BaseModel):
     role: str
+
+
+class FrozenFileRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+
+    path: str
+    frozen: bool
 
 
 class RegenerateKeyRequest(BaseModel):
@@ -259,13 +267,26 @@ async def _reject_non_root_global_target(
     user_id: str,
 ) -> None:
     """Only ROOT may manage a GLOBAL identity; other roles may only observe it."""
+    await _reject_non_root_global_targets(request, ctx, account_id, [user_id])
+
+
+async def _reject_non_root_global_targets(
+    request: Request,
+    ctx: RequestContext,
+    account_id: str,
+    user_ids: Sequence[str],
+) -> None:
+    """Reject any GLOBAL identity among ``user_ids`` for non-ROOT callers."""
     if ctx.role == Role.ROOT:
+        return
+    targets = list(dict.fromkeys(user_ids))
+    if not targets:
         return
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
-    if user is not None and user["role"] == Role.GLOBAL:
+    memberships = await manager.get_user_memberships(account_id, targets)
+    if any(user["role"] == Role.GLOBAL for user in memberships.values()):
         raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
 
 
@@ -278,7 +299,7 @@ async def _reject_global_role_change_target(
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
+    user = (await manager.get_user_memberships(account_id, [user_id])).get(user_id)
     if user is not None and user["role"] == Role.GLOBAL:
         raise InvalidArgumentError(
             "GLOBAL identities cannot change roles; delete and recreate instead."
@@ -335,8 +356,8 @@ def _has_initial_user_config(user_config: UserConfig | None) -> bool:
             user_config.add_targets.resource_uri
             or user_config.add_targets.skill_uri
             or user_config.memory_policy
-            or user_config.ttl is not None
             or user_config.privacy.model_dump(exclude_none=True)
+            or "team_compile_status" in user_config.model_fields_set
         )
     )
 
@@ -460,14 +481,12 @@ def _user_settings_result(
     return {
         "account_id": ctx.account_id,
         "user_id": ctx.user.user_id,
+        "team_compile_status": user_config.team_compile_status,
         "add_targets": {
             "resource_uri": add_targets.resource_uri,
             "skill_uri": add_targets.skill_uri,
         },
         "memory_policy": memory_policy,
-        "ttl": user_config.ttl.model_dump(by_alias=True, exclude_none=True)
-        if user_config.ttl is not None
-        else None,
         "privacy": asdict(
             resolve_user_privacy(user_config.privacy, server_config.user_config_defaults.privacy)
         ),
@@ -684,38 +703,15 @@ async def patch_account_settings(
 async def get_account_configuration(
     request: Request,
     account_id: str = Path(..., description="Account ID"),
-    path: Optional[str] = Query(None),
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Return account settings with the effective Agent Evolution switch."""
     _check_account_access(ctx, account_id)
-    manager = await _check_account_exists(request, account_id)
+    await _check_account_exists(request, account_id)
     result = {
         "account_id": account_id,
         "settings": await _account_configuration_settings(ctx, account_id),
     }
-    if path is not None:
-        from openviking.config.ttl import resolve_effective_ttl, validate_ttl_root
-        from openviking.core.namespace import uri_parts
-
-        try:
-            validate_ttl_root(path, allow_peer_scope=True)
-        except ValueError as exc:
-            raise InvalidArgumentError(str(exc)) from exc
-        user_id = uri_parts(path)[1]
-        await _reject_non_root_global_target(request, ctx, account_id, user_id)
-        await _check_user_exists(request, account_id, user_id, manager)
-        user_ctx = RequestContext(user=UserIdentifier(account_id, user_id), role=Role.USER)
-        config = await read_user_config(get_service().viking_fs, user_ctx)
-        policy = await _get_runtime_config_manager().resolve_account(
-            account_id,
-            lambda v: resolve_effective_ttl(v.cluster.ttl, v.account.ttl, path, config.ttl),
-        )
-        result["user_ttl"] = (
-            config.ttl.model_dump(by_alias=True, exclude_none=True) if config.ttl else None
-        )
-        result["path"] = path
-        result["effective_policy"] = policy.days if policy.enabled else "disabled"
     return Response(
         status="ok",
         result=result,
@@ -843,12 +839,7 @@ async def patch_account_configuration(
     _authorize_account_config_patch(ctx, body.settings)
     validate_config_input(body.settings)
     try:
-        if "ttl" in body.settings:
-            from openviking.ttl.wiring import get_ttl_adapter
-
-            await get_ttl_adapter().patch_configuration(body.settings, account_id)
-        else:
-            await _get_runtime_config_manager().patch_account(account_id, body.settings)
+        await _get_runtime_config_manager().patch_account(account_id, body.settings)
     except (ConfigPatchError, ValueError) as exc:
         raise InvalidArgumentError(str(exc)) from exc
     return Response(
@@ -976,7 +967,7 @@ async def patch_cluster_configuration(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Apply a three-state PATCH to the cluster configuration layer."""
-    validate_config_input(body.settings, body.content)
+    validate_config_input(body.settings)
     if dry_run and (source != "file" or body.content is None):
         raise InvalidArgumentError("dry_run requires source=file and full file content")
     if source == "file":
@@ -1009,12 +1000,7 @@ async def patch_cluster_configuration(
         raise InvalidArgumentError("Full file content requires source=file")
     runtime_config = _get_runtime_config_manager()
     try:
-        if "ttl" in body.settings:
-            from openviking.ttl.wiring import get_ttl_adapter
-
-            await get_ttl_adapter().patch_configuration(body.settings)
-        else:
-            await runtime_config.patch_cluster(body.settings)
+        await runtime_config.patch_cluster(body.settings)
     except (ConfigPatchError, ValueError) as exc:
         raise InvalidArgumentError(str(exc)) from exc
     settings = await runtime_config.get_settings(ConfigScope.cluster())
@@ -1137,7 +1123,9 @@ async def get_user(
     ``api_key`` or ``key_prefix``.
     """
     _check_account_access(ctx, account_id)
-    user = await _get_api_key_manager(request).get_user_membership(account_id, user_id)
+    user = (await _get_api_key_manager(request).get_user_memberships(account_id, [user_id])).get(
+        user_id
+    )
     if user is None:
         raise NotFoundError(user_id, "user")
     return Response(status="ok", result={"user_id": user_id, "role": user["role"]})
@@ -1151,7 +1139,7 @@ async def get_user_settings(
     user_id: str = Path(..., description="User ID"),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Return effective User settings and explicit TTL."""
+    """Return effective User settings."""
     _check_account_access(ctx, account_id)
     if ctx.role == Role.USER and user_id != ctx.user.user_id:
         raise PermissionDeniedError("USER can only access their own settings")
@@ -1296,6 +1284,66 @@ async def regenerate_key(
 # ---- Group endpoints ----
 
 
+@router.get("/accounts/{account_id}/users/{user_id}/frozen-file")
+@require_auth_root_or_admin
+async def get_frozen_file(
+    request: Request,
+    account_id: str,
+    user_id: str,
+    path: str = Query(..., description="Literal path relative to the user root"),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Inspect only account authorization metadata, never the target file."""
+    _check_account_access(ctx, account_id)
+    await _reject_non_root_global_target(request, ctx, account_id, user_id)
+    uri = frozen_file_uri(user_id, path)
+    manager = _get_api_key_manager(request)
+    await _check_account_exists(request, account_id)
+    paths = await manager.get_frozen_files(account_id, user_id)
+    return Response(
+        status="ok",
+        result={
+            "account_id": account_id,
+            "user_id": user_id,
+            "path": path,
+            "frozen": uri in paths,
+        },
+    )
+
+
+@router.put("/accounts/{account_id}/users/{user_id}/frozen-file")
+@require_auth_root_or_admin
+async def set_frozen_file(
+    request: Request,
+    body: FrozenFileRequest,
+    account_id: str,
+    user_id: str,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Set persistent write protection without obtaining the user's data identity."""
+    _check_account_access(ctx, account_id)
+    await _reject_non_root_global_target(request, ctx, account_id, user_id)
+    manager = _get_api_key_manager(request, for_write=True)
+    await manager.set_frozen_file(account_id, user_id, body.path, body.frozen)
+    logger.info(
+        "Admin frozen file changed account=%s user=%s path=%s frozen=%s actor=%s",
+        account_id,
+        user_id,
+        body.path,
+        body.frozen,
+        ctx.user.user_id,
+    )
+    return Response(
+        status="ok",
+        result={
+            "account_id": account_id,
+            "user_id": user_id,
+            "path": body.path,
+            "frozen": body.frozen,
+        },
+    )
+
+
 @router.post("/accounts/{account_id}/groups")
 @require_auth_root_or_admin
 async def create_group(
@@ -1333,8 +1381,9 @@ async def delete_group(
 ):
     _check_account_access(ctx, account_id)
     manager = _get_api_key_manager(request, for_write=True)
-    for member_id in await manager.get_group_members(account_id, group_id):
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    if ctx.role != Role.ROOT:
+        members = await manager.get_group_members(account_id, group_id)
+        await _reject_non_root_global_targets(request, ctx, account_id, members)
     await manager.delete_group(account_id, group_id)
     return Response(status="ok", result={"deleted": True})
 
@@ -1363,8 +1412,7 @@ async def add_group_members(
 ):
     """Add one or more users atomically; existing memberships are a no-op."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     added = await _get_api_key_manager(request, for_write=True).add_group_members(
         account_id, group_id, body.user_ids
     )
@@ -1382,8 +1430,7 @@ async def remove_group_members(
 ):
     """Remove users atomically; return whether any membership was removed."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     removed = await _get_api_key_manager(request, for_write=True).remove_group_members(
         account_id, group_id, body.user_ids
     )

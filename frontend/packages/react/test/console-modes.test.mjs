@@ -26,7 +26,10 @@ test('Console renders only enabled modes and sends no disabled chat requests', a
   const props = {
     chatOptions: { service },
     // Avoid Ark's browser-only composer in jsdom.
-    conversation: { composer: false, sessions: { currentId: 'past' } },
+    conversation: {
+      slots: { composer: false },
+      sessions: { activeKey: 'past' },
+    },
   };
   const changes = [];
   const host = await mount(async () => ok({ status: 'healthy' }), {
@@ -64,7 +67,7 @@ test('Console preserves an unfinished clarification when switching tabs', async 
     defaultMode: 'conversation',
     conversation: {
       messages: [],
-      composer: false,
+      slots: { composer: false },
       interaction: {
         requestKey: 'task-name',
         request: { kind: 'text', question: 'Task name', multiline: false },

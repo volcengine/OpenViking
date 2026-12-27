@@ -1,19 +1,22 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { startTests } from './test-process.mjs';
-import { createRslib } from '@rslib/core';
-import { pluginReact } from '@rsbuild/plugin-react';
-import { pluginSvgr } from '@rsbuild/plugin-svgr';
+import { linkTestNodeModules, runFrontendTests } from './test-process.mjs';
+
+// The build toolchain is declared by packages/react. Resolve it from there so the
+// script also runs under pnpm's strict node_modules, where nothing is hoisted.
+const requireFromReact = createRequire(
+  fileURLToPath(new URL('../packages/react/package.json', import.meta.url)),
+);
+const { createRslib } = await import(requireFromReact.resolve('@rslib/core'));
+const { pluginReact } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-react')
+);
+const { pluginSvgr } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-svgr')
+);
 
 // Test private orchestration without adding exports to the published package.
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -29,6 +32,8 @@ try {
           source: {
             entry: {
               monitoring: './test/fixtures/monitoring.tsx',
+              'wiki-codec': './src/modules/file-browser/wiki-metadata-codec.ts',
+              'tree-info': './test/fixtures/tree-info.ts',
               'error-boundary':
                 './src/shared/error-boundary/error-boundary.tsx',
               'lazy-content': './src/shared/lazy-content.tsx',
@@ -52,23 +57,23 @@ try {
               'fs-search': './src/modules/file-browser/use-fs-search.ts',
               'browser-labels':
                 './src/modules/file-browser/file-browser-labels.ts',
-              button: './src/shared/primitives/button/button.tsx',
-              input: './src/shared/primitives/input/input.tsx',
-              'overlay-position':
-                './src/shared/primitives/overlay/use-overlay-position.ts',
-              modal: './src/shared/primitives/modal/modal.tsx',
-              'time-picker':
-                './src/shared/primitives/time-picker/time-picker.tsx',
-              notification: './src/shared/primitives/notification/index.ts',
-              toast: './src/shared/primitives/toast/index.ts',
-              select: './src/shared/primitives/select/index.ts',
-
-              dropdown: './src/shared/primitives/dropdown/index.ts',
-              tooltip: './src/shared/primitives/tooltip/index.ts',
+              'ui-i18n': './src/i18n/index.ts',
+              'agent-connect-instructions':
+                './src/components/agent-connect/agent-connect-instructions.ts',
+              'console-copy': './src/modules/console/labels.ts',
+              'console-record-time':
+                './src/components/command-console/command-console-record-time.tsx',
+              'console-record-labels':
+                './src/components/command-console/command-console-labels.ts',
+              'console-quick-inputs':
+                './src/modules/console/compile-quick-inputs.tsx',
+              'ui-locale-context': './src/shared/locale-context.tsx',
+              clipboard: './src/shared/clipboard.ts',
+              modal: './src/shared/feedback/scoped-modal.tsx',
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
-                './src/components/file-browser-action-bar/index.ts',
+                './src/components/file-browser-action-bar/file-browser-action-bar.tsx',
               'file-browser': './src/modules/file-browser/use-file-browser.ts',
               console: './src/modules/console/use-console.ts',
               'task-context': './src/shared/task-tracking/context.tsx',
@@ -78,6 +83,8 @@ try {
               'bot-chat-hook':
                 './src/modules/console/chat/use-viking-bot-chat.ts',
               'bot-chat': './src/modules/console/chat/chat-controller.ts',
+              'latest-memory-commit-turn':
+                './src/modules/console/chat/latest-memory-commit-turn.ts',
               'bot-sessions':
                 './src/modules/console/chat/sessions-controller.ts',
               'bot-aggregate': './src/modules/console/chat/aggregate.ts',
@@ -90,8 +97,27 @@ try {
               'bot-composer-events':
                 './src/components/viking-bot/composer-events.ts',
               'bot-message-debug': './test/fixtures/viking-bot-debug.ts',
+              'bot-message-groups':
+                './src/components/viking-bot/message-groups.ts',
+              'bot-markdown-links':
+                './src/components/viking-bot/markdown-links.ts',
               'console-hitl-protocol': './src/modules/console/hitl/protocol.ts',
               'console-hitl-summary': './src/modules/console/hitl/summary.ts',
+              'console-hitl-fields': './src/modules/console/hitl/fields.tsx',
+              'viking-bot-interaction':
+                './src/components/viking-bot/interaction/index.ts',
+              'console-native-input':
+                './src/modules/console/chat/native-input.ts',
+              'console-draft-parts':
+                './src/modules/console/chat/draft-parts.ts',
+              'query-resources':
+                './test/fixtures/viking-bot-query-resources.ts',
+              'console-bot-message':
+                './src/modules/console/chat/viking-bot-message.ts',
+              'console-native-messages':
+                './src/modules/console/chat/native-messages.ts',
+              'console-mention-search':
+                './src/modules/console/mention-search.ts',
               'console-conversation':
                 './src/modules/console/use-conversation.tsx',
               'console-bot-activation':
@@ -107,10 +133,23 @@ try {
                 './src/components/viking-bot/reference-picker.tsx',
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
+              'resource-link': './src/shared/resource-link/resource-link.tsx',
+              'wiki-view':
+                './src/modules/file-browser/wiki-dashboard/wiki-dashboard.tsx',
+              'session-actions':
+                './src/components/viking-bot/session-actions.tsx',
+              'confirmation-interaction':
+                './src/components/viking-bot/confirmation/viking-bot-confirmation.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
+              'wiki-manual-conflict-save':
+                './src/modules/file-browser/wiki-manual-conflict-save.ts',
+              'private-picker': './src/components/context-picker/index.ts',
+              'experience-view': './src/modules/experience-dashboard/index.ts',
+              'experience-content':
+                './src/modules/experience-dashboard/experience-dashboard-content.tsx',
               'experience-pane':
-                './src/modules/file-browser/experience-dashboard-pane.tsx',
+                './src/modules/experience-dashboard/experience-dashboard-pane.tsx',
             },
           },
           tools: {
@@ -120,68 +159,24 @@ try {
           },
         },
       ],
-      plugins: [pluginReact(), pluginSvgr()],
+      plugins: [pluginReact(), pluginSvgr({ mixedImport: true })],
       performance: { buildCache: false },
       output: {
         target: 'node',
         emitCss: false,
         distPath: { root: output },
         dataUriLimit: { image: 64 * 1024 },
-        autoExternal: { exclude: ['react-focus-lock'] },
       },
     },
   });
   await builder.build();
   await writeFile(join(output, 'package.json'), '{"type":"module"}');
-  // Resolve the SDK's pinned runtime separately from the host React Query.
-  // Private orchestration must exercise the same dependency graph as the package.
-  const modules = join(output, 'node_modules');
-  await mkdir(join(modules, '@tanstack'), { recursive: true });
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  for (const entry of await readdir(join(root, 'node_modules'), {
-    withFileTypes: true,
-  })) {
-    if (
-      entry.name !== '@tanstack' &&
-      (entry.isDirectory() || entry.isSymbolicLink())
-    )
-      await symlink(
-        join(root, 'node_modules', entry.name),
-        join(modules, entry.name),
-        linkType,
-      );
-  }
-  const fromSDK = createRequire(join(root, 'packages/react/package.json'));
-  await symlink(
-    dirname(fromSDK.resolve('@tanstack/query-core/package.json')),
-    join(modules, '@tanstack/query-core'),
-    linkType,
+  await linkTestNodeModules(root, output);
+  process.exitCode = await runFrontendTests(
+    root,
+    output,
+    process.argv.slice(2),
   );
-  await symlink(
-    join(root, 'node_modules/@tanstack/react-query'),
-    join(modules, '@tanstack/react-query'),
-    linkType,
-  );
-  const { completed } = startTests(
-    [
-      '--import',
-      './packages/react/test/helpers/query-timers.mjs',
-      ...(process.argv.length > 2
-        ? process.argv.slice(2)
-        : [
-            'scripts/package.test.mjs',
-            'scripts/test-process.test.mjs',
-            'scripts/react-release*.test.mjs',
-            'scripts/release-notes*.test.mjs',
-            'packages/react/test/*.test.mjs',
-          ]),
-    ],
-    {
-      cwd: root,
-      env: { ...process.env, NODE_ENV: 'test', OV_UI_TEST_HOOKS: output },
-    },
-  );
-  process.exitCode = await completed;
 } finally {
   await rm(output, { recursive: true, force: true });
 }

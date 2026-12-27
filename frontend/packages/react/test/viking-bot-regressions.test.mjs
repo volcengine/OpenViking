@@ -1,3 +1,5 @@
+import { Console } from '@openviking/react/modules/console';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -9,45 +11,21 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderMarkup } from './helpers/csr-render.mjs';
-import {
-  VikingBot,
-  VikingBotSessionActions,
-  groupByActivity,
-} from '@openviking/react/components/viking-bot';
+import { VikingBot } from '@openviking/react/components/viking-bot';
 import { act, click } from './helpers/command-console-dom.mjs';
 import './helpers/console-dom.mjs';
 
 test('explicit null empty state suppresses welcome and custom message lists always replace the body', () => {
-  for (const props of [
+  const messageList = createElement('p', null, 'Host list');
+  for (const slots of [
     { emptyState: null },
     { messageList: null },
-    { emptyState: null, messageList: createElement('p', null, 'Host list') },
+    { emptyState: null, messageList },
   ]) {
-    const html = renderMarkup(
-      createElement(VikingBot, { messages: [], ...props }),
-    );
+    const bot = createElement(VikingBot, { messages: [], slots });
+    const html = renderMarkup(bot);
     assert.doesNotMatch(html, /Welcome to VikingBot/);
-    if (props.messageList) assert.match(html, /Host list/);
-  }
-});
-
-test('activity blocks keep independent tool results separate in either arrival order', () => {
-  const reasoning = { type: 'reasoning', text: 'Reasoning', groupId: 'g' };
-  const result = {
-    type: 'tool_result',
-    id: 'orphan',
-    name: 'search',
-    output: 'Result body',
-    groupId: 'g',
-  };
-  for (const parts of [
-    [reasoning, result],
-    [result, reasoning],
-  ]) {
-    assert.deepEqual(
-      groupByActivity(parts).map((block) => block.parts),
-      parts.map((part) => [part]),
-    );
+    if (slots.messageList) assert.match(html, /Host list/);
   }
 });
 
@@ -65,7 +43,7 @@ test('fallback session history notifies directly from opening events, not callba
             onOpenHistory: () => {
               calls++;
             },
-            onSelect() {},
+            onActiveChange() {},
             onNew() {},
           },
         }),
@@ -130,12 +108,15 @@ for (const [name, edited, expected, initial = ''] of [
     let setDraft;
     function Host() {
       [draft, setDraft] = useState(initial);
-      return createElement(VikingBot, {
-        messages: [],
-        draft,
-        onDraftChange: setDraft,
-        quickInputs,
-        composer: createElement('div'),
+      return createElement(Console, {
+        modes: ['conversation'],
+        conversation: {
+          messages: [],
+          draft,
+          onDraftChange: setDraft,
+          quickInputs,
+          slots: { composer: createElement('div') },
+        },
       });
     }
     try {
@@ -179,12 +160,15 @@ test('an abandoned controlled clear does not release the committed shortcut', as
     return createElement(
       Suspense,
       { fallback: 'Waiting' },
-      createElement(VikingBot, {
-        messages: [],
-        draft,
-        onDraftChange: setDraft,
-        quickInputs,
-        composer: createElement(Composer, { value: draft }),
+      createElement(Console, {
+        modes: ['conversation'],
+        conversation: {
+          messages: [],
+          draft,
+          onDraftChange: setDraft,
+          quickInputs,
+          slots: { composer: createElement(Composer, { value: draft }) },
+        },
       }),
     );
   }

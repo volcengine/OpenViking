@@ -1,0 +1,106 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "token.less";
+
+.@{agentic-prefix}-activity-simple-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-simple-timeline-stage-gap;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: @agentic-font-family;
+
+  &-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: @agentic-simple-timeline-icon-size minmax(0, 1fr);
+    column-gap: @agentic-simple-timeline-column-gap;
+    min-width: 0;
+
+    &::before {
+      position: absolute;
+      top: @agentic-simple-timeline-title-line-height;
+      bottom: -@agentic-simple-timeline-stage-gap;
+      inset-inline-start: (
+        (
+            @agentic-simple-timeline-icon-size -
+              @agentic-simple-timeline-rule-width
+          ) /
+          2
+      );
+      width: @agentic-simple-timeline-rule-width;
+      background: var(--color-border-2);
+      content: "";
+      pointer-events: none;
+    }
+
+    &:last-child::before {
+      bottom: 0;
+    }
+
+    &--without-content:last-child::before {
+      content: none;
+    }
+  }
+
+  &-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: start;
+    height: @agentic-simple-timeline-title-line-height;
+    color: var(--color-text-3);
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    svg {
+      width: @agentic-simple-timeline-icon-size;
+      height: @agentic-simple-timeline-icon-size;
+    }
+  }
+
+  &-item[data-status="running"] > &-icon {
+    color: rgb(var(--primary-6));
+  }
+
+  &-item[data-status="failed"] > &-icon {
+    color: rgb(var(--danger-6));
+  }
+
+  &-item[data-status="pendingApproval"] > &-icon {
+    color: rgb(var(--warning-6));
+  }
+
+  &-title {
+    min-width: 0;
+    color: var(--color-text-1);
+    font-size: @agentic-simple-timeline-title-size;
+    font-weight: @agentic-simple-timeline-title-weight;
+    line-height: @agentic-simple-timeline-title-line-height;
+    overflow-wrap: anywhere;
+  }
+
+  &-content {
+    grid-column: 2;
+    min-width: 0;
+    margin-top: @agentic-simple-timeline-content-gap;
+    color: var(--color-text-3);
+    font-size: @agentic-simple-timeline-content-size;
+    line-height: @agentic-simple-timeline-content-line-height;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .@{agentic-prefix}-activity-simple-timeline .@{agentic-prefix}-activity-spin {
+    animation: none;
+  }
+}

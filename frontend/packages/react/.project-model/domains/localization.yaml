@@ -1,0 +1,4 @@
+id: localization
+name: 组件库国际化
+scenarios:
+  - localization.render_interface_text

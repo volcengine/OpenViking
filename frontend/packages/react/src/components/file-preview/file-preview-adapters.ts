@@ -1,17 +1,17 @@
 import { fenceMarkdownFrontmatter } from '../../shared/markdown/preview-frontmatter.js';
-import { code } from '@ark-design/ui/file-viewer/adapters/code';
-import { diff } from '@ark-design/ui/file-viewer/adapters/diff';
-import { html } from '@ark-design/ui/file-viewer/adapters/html';
-import { image } from '@ark-design/ui/file-viewer/adapters/image';
-import { markdown } from '@ark-design/ui/file-viewer/adapters/markdown';
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
-import { media } from '@ark-design/ui/file-viewer/adapters/media';
-import { pdf } from '@ark-design/ui/file-viewer/adapters/pdf';
-import { powerpoint } from '@ark-design/ui/file-viewer/adapters/powerpoint';
-import { table } from '@ark-design/ui/file-viewer/adapters/table';
-import { text } from '@ark-design/ui/file-viewer/adapters/text';
-import { word } from '@ark-design/ui/file-viewer/adapters/word';
-import type { FileViewerCoreProps } from '@ark-design/ui/file-viewer/core';
+import { code } from '@openviking/agentic-ui/file-viewer/adapters/code';
+import { diff } from '@openviking/agentic-ui/file-viewer/adapters/diff';
+import { html } from '@openviking/agentic-ui/file-viewer/adapters/html';
+import { image } from '@openviking/agentic-ui/file-viewer/adapters/image';
+import { markdown } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
+import { media } from '@openviking/agentic-ui/file-viewer/adapters/media';
+import { pdf } from '@openviking/agentic-ui/file-viewer/adapters/pdf';
+import { powerpoint } from '@openviking/agentic-ui/file-viewer/adapters/powerpoint';
+import { table } from '@openviking/agentic-ui/file-viewer/adapters/table';
+import { text } from '@openviking/agentic-ui/file-viewer/adapters/text';
+import { word } from '@openviking/agentic-ui/file-viewer/adapters/word';
+import type { FileViewerCoreProps } from '@openviking/agentic-ui/file-viewer/core';
 import { DirectoryHeading } from './directory-heading.js';
 import { sessionJsonAdapter } from './session-json-adapter.js';
 
@@ -20,6 +20,10 @@ import {
   preserveVikingImages,
   recoverImportedMarkdownImages,
 } from './file-preview-markdown-images.js';
+
+export type MarkdownImageClick = NonNullable<
+  NonNullable<MarkdownAdapterOptions['rendererProps']>['eventCallbacks']
+>['onImageClick'];
 
 export type DirectoryLinkMode = 'resources' | 'anchors';
 
@@ -45,6 +49,7 @@ export type DirectoryLinkMode = 'resources' | 'anchors';
  */
 export function createFilePreviewAdapterList({
   onLinkClick,
+  onImageClick,
   resolveImage,
   directoryLinks,
   sessionMessages = false,
@@ -55,6 +60,7 @@ export function createFilePreviewAdapterList({
    * Handles Markdown links; directory bodies use an internal mode to preserve native external links.
    */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
+  onImageClick?: MarkdownImageClick;
   resolveImage?: (src: string) => Promise<string>;
   directoryLinks?: DirectoryLinkMode;
   sessionMessages?: boolean;
@@ -66,7 +72,9 @@ export function createFilePreviewAdapterList({
     markdown({
       onLinkClick: directoryLinks ? undefined : onLinkClick,
       allowedLinkProtocols:
-        directoryLinks === 'resources' ? ['viking'] : undefined,
+        directoryLinks === 'resources' || (!directoryLinks && onLinkClick)
+          ? ['viking']
+          : undefined,
       rendererProps: {
         slots: directoryLinks ? { Header: DirectoryHeading } : undefined,
         linkPolicy: directoryLinks
@@ -83,6 +91,7 @@ export function createFilePreviewAdapterList({
             }
           : undefined,
         eventCallbacks: {
+          onImageClick,
           onLinkClick:
             directoryLinks && onLinkClick
               ? (event, link) =>
@@ -97,10 +106,10 @@ export function createFilePreviewAdapterList({
             name: 'ov-yaml-frontmatter',
             config: { priority: -1 },
             modifier: ({ source }) => fenceMarkdownFrontmatter(source),
-            before: () => {},
-            after: () => {},
-            beforeEach: () => {},
-            afterEach: () => {},
+            before: () => undefined,
+            after: () => undefined,
+            beforeEach: () => undefined,
+            afterEach: () => undefined,
           },
         ],
         astPlugins: (current) => [
@@ -112,13 +121,14 @@ export function createFilePreviewAdapterList({
               recoverImportedMarkdownImages(root);
               preserveVikingImages(root);
             },
-            before: () => {},
-            after: () => {},
-            beforeEach: () => {},
-            afterEach: () => {},
+            before: () => undefined,
+            after: () => undefined,
+            beforeEach: () => undefined,
+            afterEach: () => undefined,
           },
         ],
         imageOptions: {
+          preview: onImageClick ? false : undefined,
           processSrcBeforeLoad: resolveImage
             ? (src) => resolveImage(originalImageTarget(src))
             : undefined,

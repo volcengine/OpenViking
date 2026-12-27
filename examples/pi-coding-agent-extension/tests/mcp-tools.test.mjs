@@ -67,3 +67,12 @@ test("enforces additionalProperties and required fields without adding defaults"
   tool.prepareArguments(args);
   assert.deepEqual(args, { value: 1 });
 });
+
+test("rejects malformed wire schemas when compiling the catalogue", () => {
+  for (const schema of [
+    { type: "object", properties: { value: null } },
+    { type: "object", required: "value" },
+  ]) {
+    assert.throws(() => register([{ name: "broken", inputSchema: schema }]));
+  }
+});

@@ -14,6 +14,7 @@ from openviking_cli.utils.config import (
     OPENVIKING_CONFIG_ENV,
 )
 from openviking_cli.utils.config.config_loader import (
+    UnsetEnvironmentReferenceError,
     load_json_config,
     require_config,
     resolve_config_path,
@@ -109,6 +110,42 @@ class TestLoadJsonConfig:
 
         assert data == {"api_key": "sk-test-123"}
 
+    def test_unset_environment_reference_fails_with_name_and_key(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_KEY", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text(
+            '{"server": {"root_api_key": "${OV_TEST_MISSING_KEY}"},'
+            ' "items": [{"api_key": "${OV_TEST_MISSING_KEY}"}]}'
+        )
+        with pytest.raises(UnsetEnvironmentReferenceError) as excinfo:
+            load_json_config(conf)
+        message = str(excinfo.value)
+        assert "OV_TEST_MISSING_KEY (at server.root_api_key)" in message
+
+    def test_unset_reference_in_unquoted_value_names_key(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_NUM", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text('{"server": {"workers": ${OV_TEST_MISSING_NUM}}}')
+        with pytest.raises(ValueError, match=r"OV_TEST_MISSING_NUM \(at server\.workers\)"):
+            load_json_config(conf)
+
+    def test_unset_bare_and_defaulted_references_are_not_errors(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_UNSET_A", raising=False)
+        monkeypatch.delenv("OV_TEST_UNSET_B", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text('{"a": "$OV_TEST_UNSET_A", "b": "${OV_TEST_UNSET_B:-fallback}"}')
+        data = load_json_config(conf)
+        assert data["a"] == "$OV_TEST_UNSET_A"
+        assert data["b"] == "${OV_TEST_UNSET_B:-fallback}"
+
+    def test_unset_reference_in_inline_reporting_stays_literal(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_REPORT", raising=False)
+        reporting = {"kafka": {"password": "${OV_TEST_MISSING_REPORT}"}}
+        conf = tmp_path / "ov.conf"
+        conf.write_text(json.dumps({"server": {"observability": {"reporting": reporting}}}))
+        data = load_json_config(conf)
+        assert data["server"]["observability"]["reporting"] == reporting
+
     def test_only_inline_reporting_uses_literal_values(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TEST_API_KEY", "expanded-key")
         reporting = {"kafka": {"password": "${TEST_API_KEY}", "$TEST_API_KEY": "$TEST_API_KEY"}}
@@ -187,14 +224,14 @@ class TestRequireConfig:
 def test_runtime_concurrency_uses_scope_specific_defaults():
     config = OpenVikingConfig.from_dict({})
 
+    assert config.queue_workers.idle_poll_interval_seconds == 0.2
     assert config.queue_workers.external_parse.max_concurrent == 4
     assert config.queue_workers.add_resource.max_concurrent == 4
     assert config.queue_workers.reindex.max_concurrent == 4
-    assert config.queue_workers.add_resource.file_operation_concurrency == 16
-    assert config.queue_workers.add_resource.file_vectorization_concurrency == 8
     assert config.queue_workers.session_commit.max_concurrent == 8
     assert config.queue_workers.external_task.max_concurrent == 10
-    assert config.reindex.file_vectorization_concurrency == 8
+    assert set(config.queue_workers.add_resource.__class__.model_fields) == {"max_concurrent"}
+    assert "reindex" not in config.__class__.model_fields
 
 
 def test_glob_uses_safe_defaults():
@@ -208,28 +245,24 @@ def test_runtime_concurrency_accepts_separate_values():
     config = OpenVikingConfig.from_dict(
         {
             "queue_workers": {
+                "idle_poll_interval_seconds": 5,
                 "external_parse": {"max_concurrent": 9},
-                "add_resource": {
-                    "max_concurrent": 7,
-                    "file_operation_concurrency": 20,
-                    "file_vectorization_concurrency": 12,
-                },
+                "add_resource": {"max_concurrent": 7},
                 "reindex": {"max_concurrent": 6},
                 "session_commit": {"max_concurrent": 50},
                 "external_task": {"max_concurrent": 11},
             },
-            "reindex": {"file_vectorization_concurrency": 16},
         }
     )
 
+    assert config.queue_workers.idle_poll_interval_seconds == 5
     assert config.queue_workers.external_parse.max_concurrent == 9
     assert config.queue_workers.add_resource.max_concurrent == 7
     assert config.queue_workers.reindex.max_concurrent == 6
-    assert config.queue_workers.add_resource.file_operation_concurrency == 20
-    assert config.queue_workers.add_resource.file_vectorization_concurrency == 12
     assert config.queue_workers.session_commit.max_concurrent == 50
     assert config.queue_workers.external_task.max_concurrent == 11
-    assert config.reindex.file_vectorization_concurrency == 16
+    assert set(config.queue_workers.add_resource.__class__.model_fields) == {"max_concurrent"}
+    assert "reindex" not in config.__class__.model_fields
 
 
 @pytest.mark.parametrize("value", [0, -1])
@@ -238,6 +271,12 @@ def test_queue_worker_concurrency_rejects_non_positive_value(value):
         QueueWorkersConfig(reindex={"max_concurrent": value})
 
     assert exc_info.value.errors()[0]["type"] == "greater_than"
+
+
+@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
+def test_queue_worker_idle_interval_requires_a_positive_finite_number(value):
+    with pytest.raises(ValueError, match="idle_poll_interval_seconds"):
+        QueueWorkersConfig(idle_poll_interval_seconds=value)
 
 
 def test_parser_and_compile_api_validation():
@@ -386,7 +425,7 @@ def test_openviking_config_ignores_unknown_fields(monkeypatch, caplog):
     monkeypatch.setenv(OPENVIKING_CONFIG_ENV, "/tmp/codex-no-config.json")
     logger = logging.getLogger("openviking_cli.utils.config.open_viking_config")
     monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
-    caplog.set_level(logging.WARNING, logger=logger.name)
+    caplog.set_level(logging.INFO, logger=logger.name)
     config = OpenVikingConfig.from_dict(
         {
             "retired_section": {"api_key": "test-secret"},
@@ -434,16 +473,11 @@ def test_openviking_config_ignores_unknown_fields(monkeypatch, caplog):
     assert "retired_field" not in dumped["glob"]
     assert "unknown_memory_field" not in dumped["memory"]
     assert "cache" not in dumped["storage"]["agfs"]
-    assert "Ignoring unknown config field 'storage.agfs.cache'" in caplog.text
-    assert "Ignoring unknown config field 'parsers.markdown.unknown_field'" in caplog.text
-    assert "Ignoring unknown config field 'vlm.credentials[0].retired_field'" in caplog.text
-    assert "Ignoring unknown config field 'ingest.harnesses.claude_code'" not in caplog.text
-    assert "Ignoring unknown config field 'ingest.harnesses.codex'" not in caplog.text
-    assert "Ignoring unknown config field 'ingest.harnesses.codex.retired_field'" in caplog.text
-    assert (
-        "Ignoring unknown config field 'ingest.harnesses.codex.commit.retired_field'" in caplog.text
-    )
-    assert "ingest.memory_policy" not in caplog.text
+    assert "unknown_field" not in dumped["markdown"]
+    assert "retired_field" not in dumped["vlm"]["credentials"][0]
+    assert "retired_field" not in dumped["ingest"]["harnesses"]["codex"]
+    assert "retired_field" not in dumped["ingest"]["harnesses"]["codex"]["commit"]
+    assert "unknown configuration fields ignored" in caplog.text
     assert "test-secret" not in caplog.text
 
 
@@ -515,25 +549,12 @@ def test_openviking_config_ignores_deprecated_agent_memory_enabled(monkeypatch):
 def test_openviking_config_ignores_deprecated_code_summary_mode(monkeypatch):
     monkeypatch.setenv(OPENVIKING_CONFIG_ENV, "/tmp/codex-no-config.json")
 
-    from openviking_cli.utils.config import parser_config
-    from openviking_cli.utils.config.open_viking_config import (
-        OpenVikingConfig,
-        OpenVikingConfigSingleton,
+    config = OpenVikingConfig.from_dict(
+        {"parsers": {"code": {"code_summary_mode": "llm", "max_line_length": 120}}}
     )
 
-    warnings: list[str] = []
-    monkeypatch.setattr(
-        parser_config.logger,
-        "warning",
-        lambda message, *args, **kwargs: warnings.append(message % args if args else message),
-    )
-
-    config = OpenVikingConfig.from_dict({"code": {"code_summary_mode": "llm"}})
-
-    assert not hasattr(config.code, "code_summary_mode")
-    assert any("code.code_summary_mode is deprecated and ignored" in item for item in warnings)
-
-    OpenVikingConfigSingleton.reset_instance()
+    assert config.code.max_line_length == 120
+    assert "code_summary_mode" not in config.to_dict()["code"]
 
 
 def test_openviking_config_transaction_redo_recovery_enabled_defaults_true(monkeypatch):

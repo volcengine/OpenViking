@@ -1,0 +1,114 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-wrapper {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  height: 28px;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-gap;
+  height: 28px;
+  max-width: 240px;
+  padding: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-border-radius;
+  background-color: var(--color-bg-5);
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-line-height;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag:hover {
+  background-color: var(--color-bg-4);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-icon {
+  flex-shrink: 0;
+  color: rgb(var(--warning-6));
+  font-size: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-icon-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-icon-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-icon-line-height;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal {
+  width: 720px;
+  max-width: calc(100vw - 32px);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal
+  .@{arco-prefix}-modal-header {
+  height: auto;
+  padding: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal-padding;
+  border-bottom: none;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal
+  .@{arco-prefix}-modal-title {
+  display: -webkit-box;
+  justify-content: flex-start;
+  max-width: 500px;
+  overflow: hidden;
+  text-align: left;
+  color: var(--color-text-1);
+  font-size: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal-line-height;
+  text-overflow: ellipsis;
+  word-break: break-word;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  -webkit-box-orient: vertical;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal
+  .@{arco-prefix}-modal-content {
+  padding: 0;
+  padding-block: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-modal-padding-block;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content {
+  margin: 0;
+  max-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-max-height;
+  padding: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-padding;
+  padding-inline: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-padding-inline;
+  border-radius: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-border-radius;
+  color: var(--color-text-2);
+  font-family: @agentic-font-family-mono;
+  font-size: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-font-size;
+  line-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-content-line-height;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-gap;
+  flex-wrap: wrap;
+  text-align: left;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-tip {
+  color: var(--color-text-3);
+  font-size: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-tip-font-size;
+  line-height: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-tip-line-height;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-overflow-actions-gap;
+  flex: none;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-long-text-tag-slot--long-text-tag-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

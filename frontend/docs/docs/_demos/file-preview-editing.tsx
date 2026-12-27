@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectOption } from '#demo-controls';
+import { Checkbox, Select } from '@arco-design/web-react';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -35,33 +35,34 @@ export default function FilePreviewEditing() {
   return (
     <>
       <div className="ov-demo-preview-actions__controls">
-        <label>
+        <div className="ov-demo-field">
           {text.file}
           <Select
-            value={[fileName]}
-            onChange={([value]) => {
-              if (value === undefined) return;
+            aria-label={text.file}
+            style={{ width: 180, maxWidth: '100%' }}
+            value={fileName}
+            onChange={(value) => {
+              if (typeof value !== 'string') return;
               setFileName(value);
               setSaved(false);
             }}
           >
             {codeFiles.map((item) => (
-              <SelectOption key={item.fileName} value={item.fileName}>
+              <Select.Option key={item.fileName} value={item.fileName}>
                 {item.fileName}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
-        </label>
+        </div>
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.fail}
         </Checkbox>
       </div>
       <p>{text.hint}</p>
-      <div style={{ height: 360 }}>
+      <div style={{ height: 800 }}>
         <FilePreview
           key={file.fileName}
-          locale={locale}
           tabs={[
             {
               key: file.fileName,

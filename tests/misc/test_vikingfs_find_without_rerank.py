@@ -1,14 +1,16 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""VikingFS image retrieval scope contract."""
+"""SearchService image retrieval scope contract."""
 
 import contextvars
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.identity import RequestContext, Role
+from openviking.service.search.service import SearchService
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -52,8 +54,9 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
         MagicMock(return_value=proxy),
     )
     images = ["data:image/png;base64,YQ==", "data:image/png;base64,Yg=="]
+    service = SearchService(fs)
 
-    found = await fs.find("", image_url=images, ctx=_ctx())
+    found = await service.find("", image_url=images, ctx=_ctx())
     assert [hit.uri for hit in found.resources] == ["viking://resources/cat.png"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] == "resource"
     fs.query_embedder.embed_async.assert_awaited_once_with(
@@ -64,7 +67,7 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
         is_query=True,
     )
 
-    searched = await fs.search("", image_url=images, ctx=_ctx())
+    searched = await service.search("", image_url=images, ctx=_ctx())
     assert [hit.uri for hit in searched.resources] == ["viking://resources/cat.png"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] == "resource"
 
@@ -72,7 +75,7 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
     proxy.search_in_tenant.return_value = [
         {"uri": "viking://user/user1/memories/cat.md", "context_type": "memory", "_score": 0.9}
     ]
-    found = await fs.find(
+    found = await service.find(
         "", image_url=images, target_uri="viking://user/user1/memories", ctx=_ctx()
     )
     assert [hit.uri for hit in found.memories] == ["viking://user/user1/memories/cat.md"]
@@ -82,7 +85,38 @@ async def test_image_retrieval_preserves_default_and_explicit_scopes(monkeypatch
     ]
 
     scope = {"op": "must", "field": "context_type", "conds": ["memory"]}
-    searched = await fs.search("cat", image_url=images, filter=scope, ctx=_ctx())
+    searched = await service.search("cat", image_url=images, filter=scope, ctx=_ctx())
     assert [hit.uri for hit in searched.memories] == ["viking://user/user1/memories/cat.md"]
     assert proxy.search_in_tenant.call_args.kwargs["context_type"] is None
     assert proxy.search_in_tenant.call_args.kwargs["extra_filter"] == scope
+
+    # Duplicate TypedQuery texts in SearchService.search embed once and reuse the vector.
+    from openviking_cli.retrieve import ContextType, QueryPlan, TypedQuery
+
+    mem_uri, res_uri = "viking://user/user1/memories/events/a.md", "viking://resources/b.md"
+    fs.query_embedder.embed_async.reset_mock()
+    proxy.search_in_tenant.side_effect = [
+        [{"uri": mem_uri, "context_type": "memory", "_score": 0.9}],
+        [{"uri": res_uri, "context_type": "resource", "_score": 0.8}],
+    ]
+    fs._vlm_resolver = MagicMock(get_query_planner=AsyncMock(return_value=object()))
+    plan = QueryPlan(
+        [
+            TypedQuery("release", ContextType.MEMORY, ""),
+            TypedQuery("release", ContextType.RESOURCE, ""),
+        ],
+        "",
+        "",
+    )
+    monkeypatch.setattr(
+        "openviking.retrieve.intent_analyzer.IntentAnalyzer.analyze", AsyncMock(return_value=plan)
+    )
+    session = SimpleNamespace(
+        get_context_for_search=AsyncMock(return_value={"latest_archive_overview": "rel"})
+    )
+    planned = await service.search("release", session=session, ctx=_ctx())
+    assert fs.query_embedder.embed_async.await_count == 1
+    assert ([h.uri for h in planned.memories], [h.uri for h in planned.resources]) == (
+        [mem_uri],
+        [res_uri],
+    )

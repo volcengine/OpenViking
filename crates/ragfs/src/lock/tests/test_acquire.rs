@@ -88,17 +88,12 @@ use super::*;
         }
     }
 
-    /// Alternate conflicts before acquisition and during post-verification.
-    ///
-    /// Every call to `try_create_token` is one real acquire-loop probe. Odd
-    /// probes fail there with Busy; even probes create a token, then the next
-    /// read exposes a synthetic ancestor Tree token so post-verification fails.
+    /// Alternate retryable atomic acquisition failures.
     struct RetryLoopCountingProvider {
         inner: crate::lock::provider::MemoryPathLockProvider,
         create_probes: AtomicUsize,
         pre_acquire_conflicts: AtomicUsize,
         post_verify_conflicts: AtomicUsize,
-        inject_post_verify_conflict: AtomicBool,
     }
 
     impl RetryLoopCountingProvider {
@@ -108,13 +103,41 @@ use super::*;
                 create_probes: AtomicUsize::new(0),
                 pre_acquire_conflicts: AtomicUsize::new(0),
                 post_verify_conflicts: AtomicUsize::new(0),
-                inject_post_verify_conflict: AtomicBool::new(false),
             }
         }
     }
 
     #[async_trait]
     impl PathLockProvider for RetryLoopCountingProvider {
+        /// Return alternating retryable errors without using manager fallback logic.
+        async fn try_acquire_holders_atomic(
+            &self,
+            requests: &[PathLockRequest],
+            _owner: &str,
+            _holder: &str,
+            _now: u128,
+            _stale_before: u128,
+            _source: Option<&str>,
+        ) -> PathLockResult<AtomicAcquisitionResult> {
+            let request = requests.first().ok_or_else(|| {
+                PathLockError::InvalidRequest("lock request batch must not be empty".into())
+            })?;
+            let probe = self.create_probes.fetch_add(1, Ordering::SeqCst);
+            if probe.is_multiple_of(2) {
+                self.pre_acquire_conflicts.fetch_add(1, Ordering::SeqCst);
+                return Err(PathLockError::Busy {
+                    lock_path: request.path.clone(),
+                    operation: "injected pre-acquire conflict".to_string(),
+                });
+            }
+            self.post_verify_conflicts.fetch_add(1, Ordering::SeqCst);
+            Err(PathLockError::Conflict {
+                lock_path: request.path.clone(),
+                owner: "post-verify-blocker".to_string(),
+                kind: request.kind,
+            })
+        }
+
         async fn compare_and_remove_token(
             &self,
             path: &str,
@@ -127,35 +150,11 @@ use super::*;
         }
 
         async fn read_token(&self, lock_path: &str) -> PathLockResult<Option<LockToken>> {
-            if self
-                .inject_post_verify_conflict
-                .swap(false, Ordering::SeqCst)
-            {
-                self.post_verify_conflicts.fetch_add(1, Ordering::SeqCst);
-                return Ok(Some(LockToken {
-                    holders: Vec::new(),
-                    owner_id: "post-verify-blocker".to_string(),
-                    time_ns: PathLockManager::now_ns(),
-                    lock_type: PathLockKind::Tree,
-                }));
-            }
             self.inner.read_token(lock_path).await
         }
 
         async fn try_create_token(&self, lock_path: &str, token: &LockToken) -> PathLockResult<()> {
-            let probe = self.create_probes.fetch_add(1, Ordering::SeqCst);
-            if probe.is_multiple_of(2) {
-                self.pre_acquire_conflicts.fetch_add(1, Ordering::SeqCst);
-                return Err(PathLockError::Busy {
-                    lock_path: lock_path.to_string(),
-                    operation: "injected pre-acquire conflict".to_string(),
-                });
-            }
-
-            self.inner.try_create_token(lock_path, token).await?;
-            self.inject_post_verify_conflict
-                .store(true, Ordering::SeqCst);
-            Ok(())
+            self.inner.try_create_token(lock_path, token).await
         }
 
         async fn compare_and_write_token(
@@ -527,11 +526,11 @@ use super::*;
                 ..FailNextRemoveProvider::with_compare_miss()
             });
             let mgr = PathLockManager::new(fs, provider.clone(), PathLockConfig::default());
-            let lock_path = mgr.resolver.resolve_tree_lock_path("/data").await.unwrap();
+            let lock_path = "/data";
             provider
                 .inner
                 .try_create_token(
-                    &lock_path,
+                    lock_path,
                     &LockToken {
                         holders: Vec::new(),
                         owner_id: "original-owner".to_string(),
@@ -607,6 +606,24 @@ use super::*;
         drop(stale_metrics);
         let metrics = mgr.metrics_snapshot().await;
         assert_eq!(metrics.waiting_lock_count, 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_filesystem_batches_grant_one_lease() {
+        let (first, second) = make_filesystem_managers().await;
+        let paths = vec!["/data/a/b".to_string(), "/data/a/c".to_string()];
+        let (first_result, second_result) = tokio::join!(
+            first.acquire_exact_batch(&paths, Duration::from_millis(250), None),
+            second.acquire_exact_batch(&paths, Duration::from_millis(250), None),
+        );
+
+        match (first_result, second_result) {
+            (Ok(lease), Err(PathLockError::Timeout { .. })) => first.release(&lease).await.unwrap(),
+            (Err(PathLockError::Timeout { .. }), Ok(lease)) => second.release(&lease).await.unwrap(),
+            (first_result, second_result) => {
+                panic!("expected one winner, got {first_result:?} and {second_result:?}");
+            }
+        }
     }
 
     #[test]
@@ -687,6 +704,6 @@ use super::*;
         assert_eq!(
             pre_acquire_conflicts + post_verify_conflicts,
             total_probes,
-            "every acquire-loop probe must terminate in one of the two conflict branches"
+            "every acquire-loop probe must return one retryable atomic error"
         );
     }

@@ -25,7 +25,8 @@ class FakeFSService:
     def __init__(self) -> None:
         self.calls = []
 
-    async def stat(self, uri, *, ctx):
+    async def stat(self, uri, *, ctx, extra_fields=None):
+        assert extra_fields == ("count",)
         self.calls.append((uri, ctx))
         return {
             "viking://resources": {"count": 2},
@@ -35,12 +36,14 @@ class FakeFSService:
 
 
 class FailingFSService:
-    async def stat(self, uri, *, ctx):
+    async def stat(self, uri, *, ctx, extra_fields=None):
+        del ctx, extra_fields
         raise RuntimeError(f"stat unavailable for {uri}")
 
 
 class MissingFSService:
-    async def stat(self, uri, *, ctx):
+    async def stat(self, uri, *, ctx, extra_fields=None):
+        del ctx, extra_fields
         raise AGFSNotFoundError(uri)
 
 

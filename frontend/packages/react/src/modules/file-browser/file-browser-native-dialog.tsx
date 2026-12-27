@@ -1,10 +1,16 @@
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import type { RefObject } from 'react';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+import { useCallback, useRef, useState, type RefObject } from 'react';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { PreviewHistory } from './preview-history.js';
 import { PreviewCompileConfig } from './preview-compile-config.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 import { PreviewPackImport } from './preview-pack-import.js';
-import type { PreviewWorkflowProps } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  PreviewWorkflowProps,
+  RenderCompileSourcePicker,
+} from './preview-workflow-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 export function FileBrowserNativeDialog({
@@ -12,7 +18,9 @@ export function FileBrowserNativeDialog({
   text,
   triggerRef,
   canWrite,
-  canSaveSnapshot,
+  canEditCompileSkill,
+  renderCompileSourcePicker,
+  renderCompileConfiguration,
   versioned,
   showContent,
   directory,
@@ -24,14 +32,29 @@ export function FileBrowserNativeDialog({
   text: ResolvedLabels;
   triggerRef: RefObject<HTMLElement | null>;
   canWrite: boolean;
-  canSaveSnapshot: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
+  renderCompileSourcePicker?: RenderCompileSourcePicker;
+  renderCompileConfiguration?: FileBrowserPreviewSlots['compileConfiguration'];
   versioned: boolean;
   showContent: boolean;
   directory: boolean;
-  onSelectPackFile?: (file: File) => void;
+  onSelectPackFile?: (_file: File) => void;
   packConfirmationPending?: boolean;
   onUpdated?: () => void;
 }) {
+  const editor = useRef({ editing: false, saving: false });
+  const [isEditingOrSaving, setEditingOrSaving] = useState(false);
+  const onEditingChange = useCallback((editing: boolean) => {
+    editor.current.editing = editing;
+    setEditingOrSaving(editing || editor.current.saving);
+  }, []);
+  const onBusyChange = useCallback((saving: boolean) => {
+    editor.current.saving = saving;
+    setEditingOrSaving(editor.current.editing || saving);
+  }, []);
+  const close = () => {
+    if (!editor.current.editing && !editor.current.saving) props.onClose?.();
+  };
   const exposure = useExposure(
     kind === 'history'
       ? 'file_browser_history_dialog_show'
@@ -46,12 +69,18 @@ export function FileBrowserNativeDialog({
     text: text.workflow,
   };
   return (
-    <Modal
+    <ScopedModal
       open
       title={title}
-      locale={props.locale}
+
       triggerRef={triggerRef}
-      onClose={props.onClose}
+      onClose={
+        kind === 'configure'
+          ? isEditingOrSaving
+            ? undefined
+            : close
+          : props.onClose
+      }
       className={
         kind === 'history'
           ? 'ov-file-browser-workflow ov-file-history'
@@ -70,7 +99,6 @@ export function FileBrowserNativeDialog({
       {kind === 'history' ? (
         <PreviewHistory
           {...common}
-          canSaveSnapshot={canSaveSnapshot}
           versioned={versioned}
           showContent={showContent}
           canWrite={canWrite}
@@ -89,10 +117,16 @@ export function FileBrowserNativeDialog({
         <PreviewCompileConfig
           {...common}
           canWrite={canWrite}
+          canEditCompileSkill={canEditCompileSkill}
+          renderCompileSourcePicker={renderCompileSourcePicker}
+          renderCompileConfiguration={renderCompileConfiguration}
+          onEditingChange={onEditingChange}
+          onBusyChange={onBusyChange}
+          isEditingOrSaving={isEditingOrSaving}
           loadingText={text.loading}
           retryText={text.retry}
         />
       )}
-    </Modal>
+    </ScopedModal>
   );
 }

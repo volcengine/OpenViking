@@ -31,7 +31,7 @@ for (const [field, header] of [
     );
     const render = (value) =>
       field === 'resourceId'
-        ? tree(fetch, null, { requestOptions: { resourceId: value } })
+        ? tree(fetch, null, {}, { resourceId: value })
         : tree(fetch, null, {}, { [field]: value });
     const view = await mount(render('before'));
     try {
@@ -53,14 +53,15 @@ for (const [field, header] of [
         ),
       );
       await settle();
-      assert.equal(
-        view.container.querySelector(
+      assert.ok(
+        !view.container.querySelector(
           '[aria-label="View pending Wiki conflicts"]',
         ),
-        null,
+        'The previous scope must not mark the new scope as conflicted',
       );
       assert.ok(
         view.container.querySelector('[aria-label="Open Wiki dashboard"]'),
+        'The configured Wiki target should retain its dashboard',
       );
     } finally {
       await view.unmount();

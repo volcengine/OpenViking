@@ -1,7 +1,9 @@
+import { Checkbox } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
-import { Checkbox } from '#demo-controls';
-import type { VikingBotInteractionAnswer } from '@openviking/react/components/viking-bot';
+
+import type { VikingBotInteractionAnswer } from '@openviking/react/components/viking-bot/interaction';
+
 import { useVikingBotDirectory } from '#viking-bot-directory';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
 import '@openviking/react/components/viking-bot/interaction/style.css';
@@ -10,7 +12,7 @@ const SCHEDULE = {
   kind: 'schedule' as const,
   question: '多久重新编译一次？',
   timezone: 'Asia/Shanghai',
-  initialValue: { mode: 'daily' as const, time: '10:30' },
+  defaultValue: { mode: 'daily' as const, time: '10:30' },
 };
 
 export default function VikingBotInteractionBasic() {
@@ -43,7 +45,6 @@ export default function VikingBotInteractionBasic() {
     }
   };
   const common = {
-    locale: isZh ? ('zh-CN' as const) : ('en-US' as const),
     submitting,
     disabled,
     onSubmit: submit,
@@ -82,7 +83,7 @@ export default function VikingBotInteractionBasic() {
           {...common}
           request={{
             kind: 'target',
-            initialUri: 'viking://resources/wiki/archive',
+            defaultUri: 'viking://resources/wiki/archive',
             directoryPicker,
           }}
         />
@@ -91,7 +92,7 @@ export default function VikingBotInteractionBasic() {
           request={{
             kind: 'text',
             question: '给这次编译起个名字',
-            initialValue: '每日编译',
+            defaultValue: '每日编译',
             multiline: false,
           }}
         />
@@ -101,7 +102,7 @@ export default function VikingBotInteractionBasic() {
           request={{
             kind: 'repair',
             question: '修复哪一个来源？',
-            initialValue: 'b',
+            defaultValue: 'b',
             options: [
               { id: 'a', label: '来源 A', description: '缺少权限' },
               { id: 'b', label: '来源 B', description: '推荐' },

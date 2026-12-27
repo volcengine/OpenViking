@@ -1,0 +1,27 @@
+{
+  "name": "@ov-superagent/daemon",
+  "version": "0.6.0",
+  "license": "AGPL-3.0",
+  "private": true,
+  "description": "Personal Agent connectors, runtime execution, SQLite state, and private activity API.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.9.0",
+    "@larksuite/cli": "1.0.99",
+    "@tencent-connect/qqbot-nodejs": "1.0.5",
+    "dingtalk-stream": "2.1.5",
+    "fflate": "0.8.2",
+    "image-size": "2.0.4",
+    "qrcode-terminal": "0.12.0",
+    "yaml": "2.9.0"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "check": "for file in src/*.mjs src/runtime/*.mjs src/runtime/drivers/*.mjs src/dsh-bridge/*.mjs src/dsh-host/*.mjs src/actions/*.mjs src/connectors/*.mjs src/qq/*.mjs src/telegram/*.mjs src/weixin/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done",
+    "test": "node --test test/*.test.mjs",
+    "health": "node scripts/healthcheck.mjs"
+  }
+}

@@ -1,9 +1,10 @@
-import { type RefObject, useCallback, useEffect, useRef } from 'react';
+/* eslint-disable @typescript-eslint/consistent-type-assertions, curly */
+import { type MutableRefObject, useCallback, useEffect, useRef } from 'react';
 import { useAnalytics } from './context.js';
 import { observeExposure } from './observe-exposure.js';
 import type { Params, ShowKey } from './reporter.js';
 
-/** Callback refs install observers only on committed DOM, with React 18/19 cleanup. */
+/** Callback refs install observers only on committed DOM, with React 19 cleanup. */
 export function useExposure<K extends ShowKey>(
   key: K,
   identity: unknown = key,
@@ -32,7 +33,7 @@ export function useExposure<K extends ShowKey>(
       if (previous.current.shown) return;
       cleanup.current = observeExposure(element, () => {
         previous.current.shown = true;
-        analytics.emit(key, params ?? (() => ({}) as Params<K>));
+        analytics.emit(key, params ?? (() => ({})));
       });
     },
     [analytics, key, identity, params, active],
@@ -43,7 +44,7 @@ export function useExposure<K extends ShowKey>(
 /** Compose an internal DOM owner with the exposure observer without replacing its ref. */
 export function useExposureRef<T extends HTMLElement>(
   key: ShowKey,
-  target: RefObject<T | null>,
+  target: MutableRefObject<T | null>,
 ) {
   const exposure = useExposure(key);
   return useCallback(

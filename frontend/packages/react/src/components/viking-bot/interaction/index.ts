@@ -1,6 +1,4 @@
 export { VikingBotInteraction } from './interaction-boundary.js';
-export { DEFAULT_INTERACTION_LABELS } from './labels.js';
-export type { InteractionLabels } from './labels.js';
 export type {
   VikingBotInteractionCustomInputContext,
   VikingBotInteractionDirectoryPicker,
@@ -14,7 +12,7 @@ export type {
   VikingBotInteractionLabels,
   VikingBotInteractionOption,
   VikingBotInteractionProps,
-  VikingBotInteractionRenderContext,
+  VikingBotInteractionContentSlotProps,
   VikingBotInteractionRequest,
   VikingBotRepairOption,
   VikingBotScheduleValue,
@@ -23,5 +21,7 @@ export type {
 export type {
   VikingBotInteractionFields,
   VikingBotInteractionField,
-  VikingBotInteractionFieldContext,
+  VikingBotInteractionControlSlotProps,
 } from './field-types.js';
+
+export type { ErrorFallbackSlotProps } from '../../../shared/error-boundary/types.js';

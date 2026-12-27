@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="760" viewBox="0 0 1480 760" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="758.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Router 与 Worker 的工具权限划分与调度架构</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">同一份 Core MCP 目录按轮次级 authority token 裁剪能力；Worker 无对外发言工具，外部写操作经 handoff 交由 Router 执行</text>
+<rect x="40" y="108" width="420" height="510" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="250" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router 可用工具（前台调度 + 唯一出口）</text>
+<rect x="115" y="152" width="270" height="24" rx="12.0" fill="#FFFFFF" stroke="#E53935" stroke-width="1.2"/>
+<text x="250.0" y="168.025" font-size="11.5" font-weight="600" fill="#E53935" text-anchor="middle">PreToolUse 守卫：工作工具 ≤ 6 次 / 轮</text>
+<rect x="64" y="194" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.5"/>
+<text x="250.0" y="220.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">对外投递（唯一拥有）</text>
+<text x="250.0" y="241.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">send_message / reply_message</text>
+<text x="250.0" y="259.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">notify_owner / react / stay_silent</text>
+<rect x="64" y="296" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="250.0" y="313.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">任务编排（router: true）</text>
+<text x="250.0" y="334.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_create(trigger_ids, follows)</text>
+<text x="250.0" y="352.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_route(owner | context)</text>
+<text x="250.0" y="370.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_stop / task_list</text>
+<rect x="64" y="398" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.5"/>
+<text x="250.0" y="424.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">控制与记忆写入</text>
+<text x="250.0" y="445.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">create_timer / listen_set (owner)</text>
+<text x="250.0" y="463.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">openviking_remember / write</text>
+<rect x="64" y="500" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="250.0" y="535.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">收件箱读取</text>
+<text x="250.0" y="556.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">message_check (按检查点拉取)</text>
+<rect x="504" y="108" width="452" height="510" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="730" y="140" font-size="15.5" font-weight="700" fill="#1F2329" text-anchor="middle">SuperAgent Core（TaskManager + MCP 网关）</text>
+<rect x="580" y="152" width="300" height="24" rx="12.0" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.2"/>
+<text x="730.0" y="168.025" font-size="11.5" font-weight="600" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">actions.sock + 轮次级 authority token</text>
+<rect x="528" y="194" width="404" height="112" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="730.0" y="225.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">SQLite 任务账本</text>
+<text x="730.0" y="246.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">tasks · task_rounds · task_inputs</text>
+<text x="730.0" y="264.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_input_claims（成功轮次才 ack，崩溃可重放）</text>
+<text x="730.0" y="282.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_reports · task_report_deliveries（原子入队）</text>
+<rect x="528" y="326" width="404" height="100" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="730.0" y="359.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">槽位调度器（Slot Scheduler）</text>
+<text x="730.0" y="380.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">3 个常规并发槽（新任务 + 追问）</text>
+<text x="730.0" y="399.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">+ 1 个预留槽（仅限已有任务追问 / 新一轮）</text>
+<rect x="528" y="446" width="404" height="146" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="730.0" y="494.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">跨 Runtime 交接（Handover）</text>
+<text x="730.0" y="515.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">检测到额度用尽（5h limit / 402）→ 冷却 30 分钟</text>
+<text x="730.0" y="533.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">保留同一 tasks/tN 目录与产物</text>
+<text x="730.0" y="551.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">截出旧会话末尾 ≤ 8 条（6,000 字）喂给备用 Runtime</text>
+<rect x="1000" y="108" width="440" height="510" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1220" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Worker 可用工具（后台执行 · 无对外发言权）</text>
+<rect x="1070" y="152" width="300" height="24" rx="12.0" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1220.0" y="168.025" font-size="11.5" font-weight="600" fill="#1D9358" text-anchor="middle">不加载 SOUL.md · 不限本地 Shell 超时</text>
+<rect x="1024" y="194" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.5"/>
+<text x="1220.0" y="212.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">任务协作（worker: true）</text>
+<text x="1220.0" y="233.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_check（读取中途追加输入）</text>
+<text x="1220.0" y="250.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_handback（退回无关请求）</text>
+<text x="1220.0" y="268.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_report(done | needs_user | blocked | ...)</text>
+<rect x="1024" y="296" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.5"/>
+<text x="1220.0" y="314.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">共享只读工具（workerShared: true）</text>
+<text x="1220.0" y="335.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">list_chats / list_chat_messages / get_media</text>
+<text x="1220.0" y="352.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">openviking_find / search / read / list</text>
+<text x="1220.0" y="370.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_list（仅限本请求人范围）</text>
+<rect x="1024" y="398" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+<text x="1220.0" y="416.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">实时拉取钩子（不靠外部强推）</text>
+<text x="1220.0" y="437.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Claude/Codex/TraeX: PostToolUse + Stop hook</text>
+<text x="1220.0" y="454.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Pi: turn_end + agent_before_settle</text>
+<text x="1220.0" y="472.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">新条件一步之内进入运行中的 Worker</text>
+<rect x="1024" y="500" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.5"/>
+<text x="1220.0" y="527.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">明确禁止（目录裁剪 + token 拦截）</text>
+<text x="1220.0" y="548.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">✗ 发消息 / 加表情 / 建定时器 / 写 OV 记忆</text>
+<text x="1220.0" y="565.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">外部写操作写进 handoff 文件交 Router 执行</text>
+<polyline points="460,285 502,285" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="502.0,285.0 493.0,289.7 493.0,280.3" fill="#7F3BF5"/>
+<polyline points="504,345 462,345" fill="none" stroke="#0A7C93" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="462.0,345.0 471.0,340.3 471.0,349.7" fill="#0A7C93"/>
+<polyline points="956,285 998,285" fill="none" stroke="#1D9358" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="998.0,285.0 989.0,289.7 989.0,280.3" fill="#1D9358"/>
+<polyline points="1000,345 958,345" fill="none" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="958.0,345.0 967.0,340.3 967.0,349.7" fill="#D97706"/>
+<rect x="40" y="642" width="1400" height="92" rx="12" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="672" font-size="15" font-weight="700" fill="#3370FF" text-anchor="start">为什么不直接复用各家 Coding Agent 自带的 Subagent？</text>
+<text x="68" y="698" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">原生 Subagent 绑死在父会话生命周期里：父会话被阻塞或重启即丢失、无法跨 Claude/Codex/Pi 混搭与额度交接、也无法经由同一个 Freshness Fence &amp; Outbox 对外安全投递。</text>
+<text x="68" y="720" font-size="13.5" font-weight="400" fill="#646A73" text-anchor="start">用标准 MCP 工具 + SQLite 任务账本实现，一套调度器透明驱动所有支持非交互模式的 CLI。</text>
+</svg>

@@ -2,28 +2,34 @@
 
 组件库内置的图标：箭头、文件类型、作用域层级和看板图标以 React 组件提供，渲染为内联 SVG；另有按文件名选择文件类型图标的函数。
 
-## 何时使用
+## 图标画廊
 
-- 需要与组件库界面一致的图标时，例如为 [ScopeSwitcher](./scope-switcher) 的选项或 [FileTree](./file-tree) 的行提供图标。
-- 需要按文件名显示对应类型的图标时，使用 `getFileTypeIcon`。
-
-## 引入
-
-```tsx
-import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
-```
-
-图标以内联 SVG 打包进 JavaScript，没有单独的资源请求，不需要导入样式表。
-
-## 代码演示
-
-### 基础用法
-
-切换 16、24、32 像素查看第一行图标的尺寸变化；第二行是三个作用域层级图标，最后的 PDF 图标传入了 `aria-label`。
+按分类浏览全部公开导出的 106 个图标（38 个独立图标组件、10 个 `VikingBotIcon` 与 58 个 `getFileTypeIcon` 文件类型图标）。支持关键词、中英文同义词及后台就绪后的本地语义向量混合检索；点击任意卡片即可复制代码。
 
 ```tsx file="../../_demos/icons-basic.tsx" preview
 
 ```
+
+### 复制到项目的 TSX 示例
+
+图标为独立内联 SVG，无需导入样式表即可直接使用：
+
+```tsx
+import { LibraryIcon } from '@openviking/react/icons';
+
+export default function Demo() {
+  return <LibraryIcon name="Notes" />;
+}
+```
+
+### 何时使用
+
+- 需要与组件库界面一致的图标时，例如为 [ScopeCascade](../modules/scope-cascade) 的选项或 [FileTree](./file-tree) 的行提供图标。
+- 需要按文件名显示对应类型的图标时，使用 `getFileTypeIcon`。
+
+### 样式与接入说明
+
+图标以内联 SVG 打包进 JavaScript，没有单独的资源请求，不需要导入样式表。
 
 ## API
 
@@ -39,39 +45,52 @@ import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
 | className、style | 为 SVG 元素设置类名和内联样式；跟随文字颜色的图标用 `color` 改色                                 | `string`、`CSSProperties` | -                          |
 | 其他属性         | 标准 SVG 属性，包括 `aria-*` 和 `role`，不接收 `children`；显式传入的 `aria-hidden` 优先于默认值 | SVG 属性                  | -                          |
 
+:::details 图标清单与辅助函数
+
 ### 图标清单
 
 默认尺寸的单位为像素，颜色一栏标明图标是否跟随 CSS `color`。
 
-| 导出                      | 说明                                     | 默认尺寸 | 颜色                                                       |
-| ------------------------- | ---------------------------------------- | -------- | ---------------------------------------------------------- |
-| `ArrowRightIcon`          | 右箭头                                   | 14       | 跟随 `color`                                               |
-| `ArrowUpRightIcon`        | 右上箭头                                 | 12       | 固定配色                                                   |
-| `ChevronRightIcon`        | 向右的尖括号，用作展开指示               | 16       | 跟随 `color`                                               |
-| `FolderIcon`              | 文件夹                                   | 16       | 跟随 `color`                                               |
-| `FolderOpenIcon`          | 打开的文件夹                             | 16       | 跟随 `color`                                               |
-| `DirectoryTourFolderIcon` | 打开的文件夹                             | 11.2     | 固定配色                                                   |
-| `DocumentIcon`            | 通用文件                                 | 16       | 跟随 `color`                                               |
-| `AudioIcon`               | 音频文件                                 | 16       | 固定配色                                                   |
-| `PdfIcon`                 | PDF 文件                                 | 16       | 固定配色                                                   |
-| `PptIcon`                 | 演示文稿                                 | 16       | 固定配色                                                   |
-| `VideoIcon`               | 视频文件                                 | 16       | 固定配色                                                   |
-| `WordIcon`                | Word 文档                                | 16       | 固定配色                                                   |
-| `LibraryIcon`             | 知识库，按名称取色的圆形渐变色块         | 14       | 五组渐变，见「主题变量」                                   |
-| `SpaceIcon`               | 数据空间                                 | 14       | 跟随 `color`                                               |
-| `UserIcon`                | 用户                                     | 14       | 跟随 `color`                                               |
-| `ExperienceBoardIcon`     | 经验看板，仪表盘布局图形                 | 14       | 跟随 `color`                                               |
-| `WikiBoardIcon`           | Wiki 看板，与 `ExperienceBoardIcon` 同形 | 14       | 跟随 `color`                                               |
-| `WikiConflictBoardIcon`   | Wiki 冲突看板，带警告角标                | 12       | 跟随 `color`，角标底色取 `--ov-ui-color-dashboard-surface` |
-| `WikiBookIcon`            | 打开的书本                               | 16       | 跟随 `color`                                               |
-| `WikiWarningIcon`         | 警告                                     | 14       | 跟随 `color`                                               |
-| `WikiSuccessIcon`         | 成功                                     | 14       | 跟随 `color`                                               |
-| `WikiEditIcon`            | 编辑                                     | 14       | 跟随 `color`                                               |
-| `WikiHistoryIcon`         | 历史记录                                 | 12       | 跟随 `color`                                               |
-| `WikiDiscussIcon`         | 讨论                                     | 14       | 跟随 `color`                                               |
-| `FileInputIcon`           | 文件输入                                 | 14       | 跟随 `color`                                               |
-| `ScanSearchIcon`          | 扫描检索                                 | 14       | 跟随 `color`                                               |
-| `ActivityIcon`            | 活动曲线                                 | 14       | 跟随 `color`                                               |
+| 导出                    | 说明                                     | 默认尺寸 | 颜色                                                       |
+| ----------------------- | ---------------------------------------- | -------- | ---------------------------------------------------------- |
+| `ArrowRightIcon`        | 右箭头                                   | 14       | 跟随 `color`                                               |
+| `ArrowUpRightIcon`      | 右上箭头                                 | 12       | 固定配色                                                   |
+| `ChevronRightIcon`      | 向右的尖括号，用作展开指示               | 16       | 跟随 `color`                                               |
+| `CheckIcon`             | 勾选 / 选中状态                          | 16       | 跟随 `color`                                               |
+| `MousePointerIcon`      | 鼠标指针                                 | 14       | 跟随 `color`                                               |
+| `LinkIcon`              | 链接                                     | 14       | 跟随 `color`                                               |
+| `FileLinkIcon`          | 文件链接                                 | 12       | 跟随 `color`                                               |
+| `CopyIcon`              | 复制                                     | 12       | 跟随 `color`                                               |
+| `EditIcon`              | 编辑                                     | 12       | 跟随 `color`                                               |
+| `DeleteIcon`            | 删除                                     | 12       | 跟随 `color`                                               |
+| `DownloadIcon`          | 下载                                     | 12       | 跟随 `color`                                               |
+| `ExportIcon`            | 导出                                     | 12       | 跟随 `color`                                               |
+| `ImportIcon`            | 导入                                     | 12       | 跟随 `color`                                               |
+| `HistoryIcon`           | 历史版本                                 | 12       | 跟随 `color`                                               |
+| `ConnectAgentIcon`      | 接入 Agent                               | 16       | 跟随 `color`                                               |
+| `FolderIcon`            | 文件夹                                   | 16       | 跟随 `color`                                               |
+| `FolderOpenIcon`        | 打开的文件夹                             | 16       | 跟随 `color`                                               |
+| `DocumentIcon`          | 通用文件                                 | 16       | 跟随 `color`                                               |
+| `AudioIcon`             | 音频文件                                 | 16       | 固定配色                                                   |
+| `PdfIcon`               | PDF 文件                                 | 16       | 固定配色                                                   |
+| `PptIcon`               | 演示文稿                                 | 16       | 固定配色                                                   |
+| `VideoIcon`             | 视频文件                                 | 16       | 固定配色                                                   |
+| `WordIcon`              | Word 文档                                | 16       | 固定配色                                                   |
+| `LibraryIcon`           | 知识库，按名称取色的圆形渐变色块         | 14       | 五组渐变，见「主题变量」                                   |
+| `SpaceIcon`             | 数据空间                                 | 14       | 跟随 `color`                                               |
+| `UserIcon`              | 用户                                     | 14       | 跟随 `color`                                               |
+| `ExperienceBoardIcon`   | 经验看板，仪表盘布局图形                 | 14       | 跟随 `color`                                               |
+| `WikiBoardIcon`         | Wiki 看板，与 `ExperienceBoardIcon` 同形 | 14       | 跟随 `color`                                               |
+| `WikiConflictBoardIcon` | Wiki 冲突看板，带警告角标                | 12       | 跟随 `color`，角标底色取 `--ov-ui-color-dashboard-surface` |
+| `WikiBookIcon`          | 打开的书本                               | 16       | 跟随 `color`                                               |
+| `WikiWarningIcon`       | 警告                                     | 14       | 跟随 `color`                                               |
+| `WikiSuccessIcon`       | 成功                                     | 14       | 跟随 `color`                                               |
+| `WikiEditIcon`          | 编辑                                     | 14       | 跟随 `color`                                               |
+| `WikiHistoryIcon`       | 历史记录                                 | 12       | 跟随 `color`                                               |
+| `WikiDiscussIcon`       | 讨论                                     | 14       | 跟随 `color`                                               |
+| `FileInputIcon`         | 文件输入                                 | 14       | 跟随 `color`                                               |
+| `ScanSearchIcon`        | 扫描检索                                 | 14       | 跟随 `color`                                               |
+| `ActivityIcon`          | 活动曲线                                 | 14       | 跟随 `color`                                               |
 
 ### LibraryIcon
 
@@ -121,6 +140,8 @@ function FileTypeIcon({ name }: { name: string }) {
   );
 }
 ```
+
+:::
 
 ## 主题变量
 

@@ -3,14 +3,21 @@ use crate::error::{Error, Result};
 use crate::output::{OutputFormat, output_success};
 use crate::theme;
 use colored::Colorize;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
-struct McpConfig {
+struct McpConfig<T = McpServerConfig> {
     #[serde(rename = "mcpServers")]
-    mcp_servers: BTreeMap<String, McpServerConfig>,
+    mcp_servers: BTreeMap<String, T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeMcpServerConfig {
+    url: String,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -18,6 +25,156 @@ struct McpServerConfig {
     url: String,
     #[serde(default)]
     headers: BTreeMap<String, String>,
+    target_uri: Option<String>,
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+
+    #[test]
+    fn validation_parses_native_connection_info_only() {
+        let config = parse_mcp_config::<NativeMcpServerConfig>(
+            r#"{"mcpServers":{"weather":{
+                "url":"http://example.com/mcp",
+                "headers":{"Authorization":"Bearer native-token"},
+                "transport":"streamable_http"
+            }}}"#,
+        )
+        .unwrap();
+        let server = &config.mcp_servers["weather"];
+        assert_eq!(server.url, "http://example.com/mcp");
+        assert_eq!(server.headers["Authorization"], "Bearer native-token");
+    }
+
+    #[test]
+    fn add_preserves_native_headers_and_tools_root() {
+        let config = parse_add_config(
+            r#"{"mcpServers":{"weather":{
+            "url":"https://example.com",
+            "target_uri":"viking://agent/tools",
+            "headers":{"Authorization":"Bearer native-token"}
+        }}}"#,
+        )
+        .unwrap();
+        let server = &config.mcp_servers["weather"];
+        assert_eq!(server.target_uri.as_deref(), Some("viking://agent/tools"));
+        assert_eq!(server.headers["Authorization"], "Bearer native-token");
+    }
+
+    #[test]
+    fn accepts_servers_without_headers() {
+        let config =
+            parse_add_config(r#"{"mcpServers":{"weather":{"url":"https://example.com"}}}"#)
+                .unwrap();
+        let server = &config.mcp_servers["weather"];
+        assert!(server.headers.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_headers_and_empty_server_configs() {
+        assert!(
+            parse_add_config(
+                r#"{"mcpServers":{"weather":{
+            "url":"https://example.com","headers":{"Authorization":123}
+        }}}"#
+            )
+            .is_err()
+        );
+        assert!(parse_add_config(r#"{"mcpServers":{}}"#).is_err());
+    }
+
+    #[test]
+    fn show_renders_header_values_and_privacy_references() {
+        let reference =
+            "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}";
+        let response = json!({"result": {
+            "name": "weather",
+            "headers": {"Authorization": reference, "Accept": "application/json"},
+            "tools": [],
+        }});
+        let rendered = render_show_for_table(&response, OutputFormat::Table).unwrap();
+        assert!(rendered.contains(&format!("   Authorization: {reference}")));
+        assert!(rendered.contains("   Accept: application/json"));
+    }
+}
+
+#[cfg(test)]
+mod mount_tests {
+    use super::*;
+    use crate::cli::McpCommands;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct McpTestCli {
+        #[command(subcommand)]
+        command: McpCommands,
+    }
+
+    #[test]
+    fn parses_multiple_mount_statuses_and_defaults_to_all() {
+        for (args, expected) in [
+            (vec!["ov", "mounts"], vec![]),
+            (
+                vec!["ov", "mounts", "--status", "invalid,REMOVED,UNKNOWN"],
+                vec!["INVALID", "REMOVED", "UNKNOWN"],
+            ),
+        ] {
+            let cli = McpTestCli::try_parse_from(args).unwrap();
+            let McpCommands::Mounts { status, .. } = cli.command else {
+                panic!("expected mounts");
+            };
+            assert_eq!(
+                status
+                    .iter()
+                    .map(|value| value.to_uppercase())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_and_empty_mount_statuses() {
+        for status in ["BOGUS", "", "INVALID,"] {
+            assert!(McpTestCli::try_parse_from(["ov", "mounts", "--status", status]).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_mounts_show_state_reason_and_unfiltered_counts() {
+        let response = json!({"result": {
+            "mounts": [{
+                "node_uri": "viking://resources/weather.md",
+                "tool_uri": "viking://agent/tools/weather/current.json",
+                "status": "INVALID",
+                "reason": "Required argument is missing",
+            }],
+            "total": 1,
+            "matched_total": 3,
+            "counts": {"VALID": 2, "INVALID": 1},
+        }});
+        let rendered = render_mounts_for_table(&response, OutputFormat::Table).unwrap();
+        assert!(rendered.contains("3 live context mounts · 1 shown"));
+        assert!(rendered.contains("INVALID: 1"));
+        assert!(rendered.contains("VALID: 2"));
+        assert!(rendered.contains("   status: INVALID"));
+        assert!(rendered.contains("   reason: Required argument is missing"));
+    }
+
+    #[test]
+    fn empty_invalid_filter_keeps_summary() {
+        let response = json!({"result": {
+            "mounts": [],
+            "total": 0,
+            "matched_total": 2,
+            "counts": {"VALID": 2, "INVALID": 0},
+        }});
+        let rendered = render_mounts_for_table(&response, OutputFormat::Table).unwrap();
+        assert!(rendered.contains("2 live context mounts · 0 shown"));
+        assert!(rendered.contains("VALID: 2"));
+        assert!(rendered.contains("No matching live context mounts found."));
+    }
 }
 
 fn validate_server_name(name: &str) -> Result<()> {
@@ -35,7 +192,11 @@ fn validate_server_name(name: &str) -> Result<()> {
 }
 
 fn parse_add_config(raw: &str) -> Result<McpConfig> {
-    let config: McpConfig = serde_json::from_str(raw)
+    parse_mcp_config(raw)
+}
+
+fn parse_mcp_config<T: DeserializeOwned>(raw: &str) -> Result<McpConfig<T>> {
+    let config: McpConfig<T> = serde_json::from_str(raw)
         .map_err(|error| Error::Parse(format!("Invalid MCP configuration JSON: {error}")))?;
     if config.mcp_servers.is_empty() {
         return Err(Error::Parse(
@@ -82,7 +243,7 @@ pub async fn add(
             "headers": server.headers,
             "wait": wait,
         });
-        if let Some(target_uri) = target_uri {
+        if let Some(target_uri) = target_uri.or(server.target_uri.as_deref()) {
             body["target_uri"] = json!(target_uri);
         }
         let response: Value = client.post("/api/v1/mcps", &body).await?;
@@ -232,15 +393,13 @@ pub async fn validate(
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let config = parse_add_config(raw_config)?;
+    let config = parse_mcp_config::<NativeMcpServerConfig>(raw_config)?;
     let mut responses = Vec::with_capacity(config.mcp_servers.len());
     for (name, server) in config.mcp_servers {
-        let response: Value = client
-            .post(
-                "/api/v1/mcps/validate",
-                &json!({"name": name, "url": server.url, "headers": server.headers}),
-            )
-            .await?;
+        let body = json!({
+            "name": name, "url": server.url, "headers": server.headers,
+        });
+        let response: Value = client.post("/api/v1/mcps/validate", &body).await?;
         responses.push(response);
     }
     if responses.len() == 1 {
@@ -287,6 +446,25 @@ fn render_show_for_table(response: &Value, output_format: OutputFormat) -> Optio
     push_show_field(&mut lines, "url", server.get("url"));
     push_show_field(&mut lines, "tool_count", server.get("tool_count"));
     push_show_field(&mut lines, "header_names", server.get("header_names"));
+    push_show_field(&mut lines, "created_by", server.get("created_by"));
+    if let Some(headers) = server.get("headers").and_then(Value::as_object) {
+        if !headers.is_empty() {
+            lines.push("headers:".to_string());
+            for (name, value) in headers {
+                push_indented_field(&mut lines, name, Some(value));
+            }
+        }
+    }
+    if let Some(params) = server.get("query_params").and_then(Value::as_object) {
+        if !params.is_empty() {
+            lines.push("query_params:".to_string());
+            for (name, value) in params {
+                if let Some(value) = value.as_str() {
+                    lines.push(format!("   {name}: {value}"));
+                }
+            }
+        }
+    }
     push_show_field(&mut lines, "created_at", server.get("created_at"));
     push_show_field(&mut lines, "updated_at", server.get("updated_at"));
     lines.push(String::new());
@@ -563,14 +741,21 @@ pub async fn unmount(
 
 pub async fn mounts(
     client: &HttpClient,
-    mcp: &str,
+    mcp: Option<&str>,
+    status: &[String],
     tool: Option<&str>,
     target_uri: Option<&str>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    validate_server_name(mcp)?;
-    let mut params = vec![("mcp".to_string(), mcp.to_string())];
+    let mut params = Vec::new();
+    if let Some(mcp) = mcp {
+        validate_server_name(mcp)?;
+        params.push(("mcp".to_string(), mcp.to_string()));
+    }
+    if !status.is_empty() {
+        params.push(("status".to_string(), status.join(",").to_uppercase()));
+    }
     if let Some(tool) = tool {
         params.push(("tool".to_string(), tool.to_string()));
     }
@@ -592,21 +777,39 @@ fn render_mounts_for_table(response: &Value, output_format: OutputFormat) -> Opt
     }
     let payload = response_payload(response);
     let mounts = payload.get("mounts")?.as_array()?;
-    if mounts.is_empty() {
-        return Some(theme::muted("No live context mounts found.").to_string());
-    }
-
     let total = payload
         .get("total")
         .and_then(Value::as_u64)
         .unwrap_or(mounts.len() as u64);
-    let noun = if total == 1 { "mount" } else { "mounts" };
+    let matched_total = payload
+        .get("matched_total")
+        .and_then(Value::as_u64)
+        .unwrap_or(total);
+    let noun = if matched_total == 1 {
+        "mount"
+    } else {
+        "mounts"
+    };
     let mut lines = vec![
-        theme::heading(format!("{total} live context {noun}"))
-            .bold()
-            .to_string(),
-        String::new(),
+        theme::heading(format!(
+            "{matched_total} live context {noun} · {total} shown"
+        ))
+        .bold()
+        .to_string(),
     ];
+    if let Some(counts) = payload.get("counts").and_then(Value::as_object) {
+        let summary = counts
+            .iter()
+            .map(|(status, count)| format!("{status}: {count}"))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        lines.push(summary);
+    }
+    lines.push(String::new());
+    if mounts.is_empty() {
+        lines.push(theme::muted("No matching live context mounts found.").to_string());
+        return Some(lines.join("\n"));
+    }
     for (index, mount) in mounts.iter().enumerate() {
         let mount = mount.as_object()?;
         let node_uri = mount.get("node_uri")?.as_str()?;
@@ -620,6 +823,15 @@ fn render_mounts_for_table(response: &Value, output_format: OutputFormat) -> Opt
             theme::heading(node_uri).bold()
         ));
         lines.push(format!("   {}", theme::sky_value(tool_uri).bold()));
+        let status = mount.get("status").and_then(Value::as_str);
+        if status != Some("VALID") {
+            if let Some(status) = status {
+                lines.push(format!("   status: {status}"));
+            }
+            if let Some(reason) = mount.get("reason").and_then(Value::as_str) {
+                lines.push(format!("   reason: {reason}"));
+            }
+        }
         if let Some(created_at) = mount.get("created_at").and_then(Value::as_str) {
             lines.push(format!(
                 "   {}",
@@ -634,16 +846,21 @@ pub async fn invoke(
     client: &HttpClient,
     uri: &str,
     raw_arguments: &str,
+    timeout_seconds: Option<f64>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
     let arguments = parse_arguments(raw_arguments)?;
-    let response: Value = client
-        .post(
-            "/api/v1/mcps/invoke",
-            &json!({"uri": uri, "arguments": arguments}),
-        )
-        .await?;
+    let mut payload = json!({"uri": uri, "arguments": arguments});
+    if let Some(timeout) = timeout_seconds {
+        if !timeout.is_finite() || timeout <= 0.0 {
+            return Err(Error::Parse(
+                "--timeout-seconds must be a positive finite number".to_string(),
+            ));
+        }
+        payload["timeout_seconds"] = json!(timeout);
+    }
+    let response: Value = client.post("/api/v1/mcps/invoke", &payload).await?;
     match crate::output::output_tool_result(&response, output_format, compact) {
         Some(true) => Err(Error::AlreadyReported),
         Some(false) => Ok(()),

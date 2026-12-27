@@ -22,6 +22,16 @@ from .consts import (
 
 _JSON_TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|\$\{[^}]*\}|%[^%]*%|[{}\[\],:]')
 _REPORTING_PATH = ("server", "observability", "reporting")
+# Only the braced form is checked. Bare "$NAME" is common in literal secrets, and
+# "${NAME:-default}" is not expanded by os.path.expandvars, so it is left as-is.
+_UNSET_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+class UnsetEnvironmentReferenceError(ValueError):
+    """ov.conf refers to ${NAME} environment variables that are not set.
+
+    The message lists variable names and config key paths only, never values.
+    """
 
 
 def expand_config_environment(raw: str) -> str:
@@ -31,6 +41,7 @@ def expand_config_environment(raw: str) -> str:
     frames: list[tuple[tuple[str | None, ...], bool, str | None]] = []
     parts: list[str] = []
     offset = 0
+    unresolved: dict[str, str] = {}
     for match in _JSON_TOKENS.finditer(raw):
         token = match.group()
         path, is_object, key = frames[-1] if frames else ((), False, None)
@@ -55,6 +66,8 @@ def expand_config_environment(raw: str) -> str:
                     )
                 )
                 offset = match.end()
+            else:
+                _collect_unresolved(token, path, unresolved)
         elif token in ("{", "["):
             if frames:
                 path += (key if is_object else None,)
@@ -64,8 +77,37 @@ def expand_config_environment(raw: str) -> str:
                 frames.pop()
         elif token == "," and is_object:
             frames[-1] = (path, is_object, None)
+        elif token.startswith("${"):
+            # Unquoted value, for example a numeric field with an environment reference.
+            where = path + (key,) if is_object else path
+            _collect_unresolved(token, where, unresolved)
     parts.append(raw[offset:])
+    if unresolved:
+        details = ", ".join(f"{name} (at {where})" for name, where in unresolved.items())
+        raise UnsetEnvironmentReferenceError(
+            "Unset environment variables referenced in ov.conf: "
+            f"{details}. Set them before starting OpenViking, or remove the ${{NAME}} reference."
+        )
     return os.path.expandvars("".join(parts))
+
+
+def _collect_unresolved(token: str, path: tuple, unresolved: dict[str, str]) -> None:
+    """Record ${NAME} references in a token whose variable is not set, keyed by NAME."""
+    for match in _UNSET_REFERENCE.finditer(token):
+        name = match.group(1)
+        if name not in os.environ and name not in unresolved:
+            unresolved[name] = _format_config_path(path)
+
+
+def _format_config_path(path: tuple) -> str:
+    """Render a JSON path such as server.root_api_key or items[].api_key."""
+    text = ""
+    for part in path:
+        if part is None:
+            text += "[]"
+        else:
+            text += f".{part}" if text else str(part)
+    return text or "<root>"
 
 
 def resolve_config_path(

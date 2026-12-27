@@ -26,6 +26,10 @@ class _RecordingClient:
         self.calls.append(("read", path, ctx))
         return b"payload"
 
+    def stat(self, path: str, *, ctx: dict[str, str] | None = None) -> dict[str, Any]:
+        self.calls.append(("stat", path, ctx))
+        return {"size": 7}
+
     def ls(
         self,
         path: str,
@@ -37,6 +41,27 @@ class _RecordingClient:
         self.calls.append(("ls", path, ctx))
         self.list_options = options
         return []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "flags"),
+    [
+        ({}, {}),
+        ({"bypass_cache": True}, {"bypass_cache": "true"}),
+        (
+            {"refresh": True},
+            {"bypass_cache": "true", "refresh": "true"},
+        ),
+    ],
+)
+async def test_stat_metadata_options_preserve_caller_context(options, flags) -> None:
+    client = _RecordingClient()
+    agfs = AsyncAGFSClient(client)
+    ctx = {"account_id": "tenant", "lease_ref": "lease"}
+    assert await agfs.stat("/local/tenant/data/file", fs_ctx=ctx, **options) == {"size": 7}
+    assert ctx == {"account_id": "tenant", "lease_ref": "lease"}
+    assert client.calls == [("stat", "/local/tenant/data/file", {**ctx, **flags})]
 
 
 @pytest.mark.asyncio
@@ -90,12 +115,15 @@ async def test_async_client_preserves_explicit_fs_ctx() -> None:
 
 
 @pytest.mark.asyncio
-async def test_async_client_rejects_cross_account_mv() -> None:
+async def test_async_client_rejects_cross_account_transfer() -> None:
     client = _RecordingClient()
     agfs = AsyncAGFSClient(client)
 
+    source, target = "/local/a/data/file.txt", "/local/b/data/file.txt"
     with pytest.raises(ValueError, match="cross-account"):
-        await agfs.mv("/local/a/data/file.txt", "/local/b/data/file.txt")
+        await agfs.mv(source, target)
+    with pytest.raises(ValueError, match="cross-account"):
+        await agfs._copy_file(source, target, fs_ctx={"account_id": "a", "lease_ref": "lease"})
 
 
 @pytest.mark.asyncio
@@ -179,10 +207,12 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
     payload = b"firstsecond"
     files = {source: payload}
     operations = []
+    metadata_reads = []
 
     class Client:
         def stat(self, path, *, ctx=None):
             assert ctx == fs_ctx
+            metadata_reads.append(path)
             return {"isDir": path == "/local/acct/data"}
 
         def copy_within_mount(self, src, dst, *, ctx=None):
@@ -212,7 +242,17 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
                 files[path] = b"".join(data)
             return path
 
-    await AsyncAGFSClient(Client()).cp(source, target, fs_ctx=fs_ctx, **options)
+    agfs = AsyncAGFSClient(Client())
+    await agfs.cp(source, target, fs_ctx=fs_ctx, **options)
 
     assert files[target] == payload
     assert operations == expected_io
+
+    if not options:
+        del files[target]
+        operations.clear()
+        metadata_reads.clear()
+        await agfs._copy_file(source, target, fs_ctx=fs_ctx)
+        assert files[target] == payload
+        assert operations == expected_io
+        assert not metadata_reads

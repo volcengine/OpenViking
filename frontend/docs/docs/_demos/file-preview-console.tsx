@@ -1,4 +1,5 @@
-import { Button } from '#demo-controls';
+import { Button } from '@arco-design/web-react';
+
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { FilePreview } from '@openviking/react/components/file-preview';
@@ -111,7 +112,7 @@ export default function FilePreviewConsole() {
           </Button>
         ))}
       </div>
-      <div className="ov-demo-surface" style={{ height: 680 }}>
+      <div className="ov-demo-surface" style={{ height: 840 }}>
         <FilePreview
           key={current}
           tabs={[
@@ -127,7 +128,6 @@ export default function FilePreviewConsole() {
                   }
                 : tab,
           ]}
-          locale={zh ? 'zh-CN' : 'en-US'}
           labels={{
             copyPath: zh ? '复制路径' : 'Copy path',
             fileEmpty: zh ? '文件为空' : 'This file is empty',
