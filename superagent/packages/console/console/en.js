@@ -770,7 +770,7 @@ export default {
   "群聊": "Group chat",
   "私聊": "Direct chat",
   "文档评论": "Document comment",
-  "近 7 天消息": "Messages in the last 7 days",
+  "近 7 天消息": "Messages (7 days)",
   "最近活跃 {0}": "Last active {0}",
   "还没有消息记录": "No messages yet",
   "查看会话 ›": "View chats ›",

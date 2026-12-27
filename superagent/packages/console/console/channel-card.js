@@ -53,16 +53,17 @@ export function channelCardHead(item, displayName, lark, avatarImg) {
     : h('span', { class: 'bot-avatar' },
       bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial),
       h('span', { class: 'bot-badge', title: label }, channelLogo(item.id, 'xs')));
-  const role = item.primary ? t("主渠道") : t("附加渠道");
+  const role = t("附加渠道");
   const showPlatform = item.channelName || !(title === label || title.startsWith(label + ' · '));
-  const subtitle = showPlatform || !useChannelIcon ? `${label} · ${role}` : role;
+  const subtitle = item.primary ? (name === label ? '' : label)
+    : showPlatform || !useChannelIcon ? `${label} · ${role}` : role;
   return [
     avatar,
     h('div', { class: 'grow' },
       h('div', { class: 'channel-card-title' },
         h('b', { title: named || name }, name),
-        item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
-      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, subtitle),
+        item.primary ? h('span', { class: 'chip', title: t("owner 私聊走这里") }, t("主渠道")) : null),
+      subtitle && h('div', { class: 'muted' }, subtitle),
       details && !(item.primary && bot?.name) ? h('div', { class: 'muted mono-line', title: details }, details) : null),
     stateChip(item),
   ];

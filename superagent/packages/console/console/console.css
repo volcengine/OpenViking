@@ -1201,7 +1201,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 @media (max-width: 640px) { .runtime-check { grid-template-columns: 1fr; } }
 
 /* Drawer sizes: task details need room for the timeline and the worker session. */
-.drawer.medium { width: min(560px, 100vw); }
+.drawer.medium { width: min(560px, 100%); }
 .drawer.wide { width: min(820px, 94vw); }
 
 /* Channels */
@@ -1224,6 +1224,10 @@ tr.clickable:hover .row-link { color: var(--text); }
 .secondary-info b { font-weight: 550; font-size: var(--type-label); }
 .secondary-info small { color: var(--muted); font-size: 12px; }
 .secondary-row:hover b, .overview-all { color: var(--conv-accent-text); }
+@media (max-width: 480px) {
+  .secondary-channels .secondary-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: start; }
+  .secondary-channels .secondary-row > .chip { grid-column: 2; justify-self: start; }
+}
 .overview-all { display: block; border-top: 1px solid var(--line); text-align: center; padding: 9px; font-size: var(--type-label); }
 .overview-ch-title > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .channel-tools { flex-wrap: wrap; margin-bottom: 14px; font-size: var(--type-label); }
@@ -1252,7 +1256,7 @@ html.kbd-nav .channel-card:has(.channel-open:focus-visible) { outline: 2px solid
 .channel-card-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .channel-card-head .grow { flex: 1; min-width: 0; }
 .channel-card-head > .chip { flex: none; }
-.channel-card-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.channel-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .channel-card-title > b { min-width: 0; flex: 0 1 auto; }
 .channel-card-title > .chip { flex: none; }
 .channel-card-head b { display: block; font-size: var(--type-section); font-weight: 600; }
@@ -5066,6 +5070,7 @@ html, body {
 }
 
 .page-workspace[data-view-page="channels"] .channel-card {
+  container: channel / inline-size;
   background: var(--conv-list);
   border: 1px solid var(--conv-border-hairline);
   border-radius: 11px;
@@ -5098,10 +5103,13 @@ html, body {
 }
 
 .page-workspace[data-view-page="channels"] .ch-stat small {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 11px;
+  overflow-wrap: anywhere;
+  font-size: var(--type-meta);
+}
+.page-workspace[data-view-page="channels"] .ch-stat span { margin-top: auto; }
+@container channel (max-width: 340px) {
+  .channel-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .channel-card-head > .chip { grid-column: 2; justify-self: start; }
 }
 
 .page-workspace[data-view-page="channels"] .channel-card-foot {
