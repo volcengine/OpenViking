@@ -367,6 +367,75 @@ describe('loop-stopped turn recovery', () => {
 });
 
 describe('inputs a /runtime switch cut off', () => {
+  it('rechecks Lark groups on resume and reminders, including while other preferences are pending', async t => {
+    const { policy, ingest, submitted, activities } = setup(t);
+    const { harness } = policy;
+    const scope = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_resume' };
+    const governance = { whitelist: [scope], internalAccess: 'delegate' };
+    harness.config.governance = governance;
+    const post = (messageId, external) => ingest({ ...scope, messageId, chatType: 'group', external });
+    const resume = (...rows) => policy.resumeInterrupted({ inboundSeqs: rows.map(row => row.seq), from: 'pi', to: 'codex' });
+    const recalls = [];
+    harness.recall = { async forEventResult(event) {
+      recalls.push(event.messageId);
+      return { preferences: 'private' };
+    } };
+    const unknown = post('unknown');
+    assert.equal(await resume(unknown), null);
+    post('internal', false);
+    const allowed = post('allowed');
+    const [item] = (await resume(allowed)).items;
+    assert.equal(item.preferences, 'private');
+    assert.match(item.text, /external=false/);
+    post('external', true);
+    const [external] = (await resume(allowed)).items;
+    assert.equal(external.preferences, undefined);
+    assert.match(external.text, /external=true/);
+    const revoked = post('revoked', false);
+    governance.whitelist = [];
+    assert.equal(await resume(revoked), null);
+    assert.equal(await harness.redeliverUndecided(revoked), false);
+    assert.deepEqual(submitted, []);
+    assert.deepEqual(recalls, ['allowed']);
+
+    governance.whitelist = [scope];
+    const other = ingest({ messageId: 'direct' });
+    const wait = Promise.withResolvers();
+    harness.recall = { async forEventResult(event) {
+      if (event.seq === other.seq) await wait.promise;
+      return { preferences: 'private' };
+    } };
+    const switching = resume(revoked, other);
+    await new Promise(resolve => setImmediate(resolve));
+    governance.invalid = true;
+    wait.resolve();
+    const plan = await switching;
+    assert.deepEqual(plan.items.map(item => item.seq), [other.seq]);
+    assert.deepEqual(activities.at(-1).metadata.inboundSeqs, [other.seq]);
+    assert.equal(activities.at(-1).metadata.decided, 0);
+  });
+
+  it('rechecks access after a failed preference read and removes attachments on a switch to an external audience', async t => {
+    const { policy, ingest } = setup(t);
+    const { harness } = policy;
+    const scope = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_change' };
+    const governance = { whitelist: [scope], internalAccess: 'delegate' };
+    harness.config.governance = governance;
+    const post = (messageId, external) => ingest({ ...scope, messageId, chatType: 'group', external });
+    harness.recall = { async forEventResult() {
+      post('later', true);
+      return { preferences: 'private' };
+    } };
+    const item = await harness.resumeItem(post('first', false));
+    assert.match(item.text, /external=true/);
+    assert.equal(item.preferences, undefined);
+    harness.recall = { async forEventResult() {
+      governance.whitelist = [];
+      throw new Error('offline');
+    } };
+    assert.equal(await harness.resumeItem(post('next', false)), null);
+  });
+
   it('rechecks decisions during preference reads and keeps the input if OV fails', async (t) => {
     const { policy, ingest, silence } = setup(t);
     const settled = ingest({ messageId: 'settled' });

@@ -81,6 +81,70 @@ it('resolves a missing Lark audience before filtering without crossing connector
   assert.equal(store.db.prepare("SELECT count(*) AS n FROM connector_events WHERE filter_reason = 'governance_observe_only'").get().n, 6);
 });
 
+it('rechecks waiting Lark groups before judging, recalling and routing', async t => {
+  const { harness, store, delivered } = setup(t);
+  const scope = { chatId: 'oc_queue', connectorInstance: 'lark', tenantKey: 'tenant' };
+  const policy = { whitelist: [scope], internalAccess: 'delegate' };
+  harness.config = { ...config, governance: policy };
+  harness.liveness = harness.roster = null;
+  harness.route = item => delivered.push(item);
+  const recalled = [];
+  harness.recall = { async forEventResult(event) {
+    recalled.push(event.messageId);
+    return { preferences: 'private' };
+  } };
+  const post = (messageId, external, listen = null) => store.ingest(chatEvent({
+    ...scope, chatType: 'group', messageId, external,
+  }), null, Date.now(), { listen }).inbound;
+  const release = row => harness.releaseWaiting(row.scopeKey, row.seq);
+  post('internal', false);
+  await release(post('allowed', undefined, 'pending'));
+  assert.equal(delivered[0].preferences, 'private');
+  assert.match(delivered[0].text, /external=false/);
+  const pending = post('pending', false, 'pending');
+  post('changed', true);
+  await release(pending);
+  await release(post('unmarked', undefined, 'pending'));
+  for (const item of delivered.slice(1)) {
+    assert.match(item.text, /external=true/);
+    assert.equal(item.preferences, undefined);
+  }
+  assert.equal(delivered.length, 3);
+  const revoked = post('revoked', false, 'pending');
+  policy.whitelist = [];
+  await release(revoked);
+  harness.listen = { judgeBatch() { assert.fail('revoked group reached the judge'); }, stop() {} };
+  await release(post('judge', false, 'judge'));
+  policy.whitelist = [scope];
+  policy.invalid = true;
+  await release(post('invalid', false, 'pending'));
+  assert.equal(store.newestWaitingListen(revoked.scopeKey), null);
+  assert.deepEqual(recalled, ['allowed']);
+  assert.equal(delivered.length, 3);
+});
+
+it('discards in-flight memory when the Lark audience changes and stops delivery on revocation', async t => {
+  const { harness, store, delivered } = setup(t);
+  const scope = { chatId: 'oc_wait', connectorInstance: 'lark', tenantKey: 'tenant' };
+  const policy = { whitelist: [scope], internalAccess: 'delegate' };
+  harness.config = { ...config, governance: policy };
+  harness.liveness = harness.roster = null;
+  harness.route = item => delivered.push(item);
+  const post = (messageId, external) => store.ingest(chatEvent({ ...scope, chatType: 'group', messageId, external })).inbound;
+  for (const change of ['external', 'revoke']) {
+    const row = post(change, false);
+    harness.recall = { async forEventResult() {
+      if (change === 'external') post('newer', true);
+      else policy.whitelist = [];
+      return { recall: 'private', preferences: 'private', skills: 'private' };
+    } };
+    await harness.deliver(row, row, {}, { context: false });
+  }
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, /external=true/);
+  for (const field of ['recall', 'preferences', 'skills']) assert.equal(delivered[0][field], undefined);
+});
+
 it('consumes a canonical non-chat event without provider raw, chat, message, actor or reply target', async (t) => {
   const { harness, store, delivered } = setup(t);
   const event = issue();
