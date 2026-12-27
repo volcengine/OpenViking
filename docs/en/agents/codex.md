@@ -70,7 +70,8 @@ Launch `codex`; the `SessionStart` hook loads your profile, and every prompt get
 ## What is different on Codex
 
 - **Session end needs Codex 0.145 or newer.** Codex before 0.145 has no `SessionEnd`, and on 0.145+ it fires only on a graceful exit (`/quit`, `/exit`, double `Ctrl-C`, EOF, end of a `codex exec` run), not on `SIGTERM`, a closed terminal, `kill -9` or a crash. Without it, the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](plugin-development.md#what-happens-at-exit).
-- **No subagent capture and no tool-call hook.** The `viking://` guard is not installed on Codex: Codex writes a `PreToolUse` notice between a tool call and its output, and Responses servers that check the history as chat messages, such as Volcengine Ark, reject that order with HTTP 400.
+- **Subagent capture.** When a hook receives a subagent rollout, the plugin saves the child's own turns in a separate session. Compacting the child leaves the parent's capture position unchanged. Set `skipSubagentSessions` to `true` to skip subagents.
+- **No tool-call hook.** The `viking://` guard is not installed on Codex: Codex writes a `PreToolUse` notice between a tool call and its output, and Responses servers that check the history as chat messages, such as Volcengine Ark, reject that order with HTTP 400.
 - **Hook trust**, above.
 - **Recall digest:** with `recallCompress` set to `auto`, Codex uses its local compressor when available. See [Recall digest](plugin-development.md#recall-digest).
 

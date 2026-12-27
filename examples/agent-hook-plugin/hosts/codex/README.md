@@ -391,6 +391,8 @@ After a write the session carries this config's auto-commit policy (`OPENVIKING_
 
 ### PreCompact (deterministic commit)
 
+When Codex delivers a subagent rollout to a capture hook, its new turns go to `cx-<child-thread-id>` with a separate cursor. Inherited turns stay in the parent session. Set `skipSubagentSessions` to `true` to skip these hooks. This does not install a separate `SubagentStop` hook.
+
 The `PreCompact` hook catches up any turns `Stop` has not captured yet and commits the OV session so the extractor runs against the full pre-compact transcript; the post-compact half is appended to the same `cx-<safe-session-id>`.
 
 ### Session end

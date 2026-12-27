@@ -70,7 +70,8 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 ## Codex 上的不同之处
 
 - **会话结束需要 Codex 0.145 或更新版本。** Codex 0.145 之前没有 `SessionEnd`；0.145 及以上也只在正常退出（`/quit`、`/exit`、两次 `Ctrl-C`、EOF、`codex exec` 运行结束）时触发，`SIGTERM`、关闭终端、`kill -9` 或崩溃时不触发。没有它时，插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；火山引擎托管的 OpenViking 服务默认已开启。见[退出时会发生什么](plugin-development.md#退出时会发生什么)。
-- **不捕获子 agent，也没有工具调用 hook。** Codex 上不安装 `viking://` 防护：Codex 会把 `PreToolUse` 的提示写在工具调用和它的输出之间，火山方舟 Ark 这类按 chat 消息校验历史的 Responses 服务端会因此返回 HTTP 400。
+- **子 agent 采集。** 当 hook 收到子 agent 的对话记录时，插件会将子 agent 自己的消息保存到独立会话中。压缩子会话不会改变父会话的采集进度。将 `skipSubagentSessions` 设为 `true` 可跳过子 agent。
+- **没有工具调用 hook。** Codex 上不安装 `viking://` 防护：Codex 会把 `PreToolUse` 的提示写在工具调用和它的输出之间，火山方舟 Ark 这类按 chat 消息校验历史的 Responses 服务端会因此返回 HTTP 400。
 - **Hook 信任**，见上文。
 - **召回摘要**：`recallCompress` 设为 `auto` 时，Codex 在可用时使用本地压缩器。见[召回摘要](plugin-development.md#召回摘要)。
 

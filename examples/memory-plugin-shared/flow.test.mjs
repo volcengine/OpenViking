@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import codex from "../agent-hook-plugin/hosts/codex/host.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
@@ -354,6 +355,99 @@ test("a note reaches decode until its turn is settled, with or without a transcr
     assert.equal(calls("/messages/batch").length, 2);
     assert.deepEqual(readdirSync(join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest")).filter((name) => name.includes("notes")), []);
   }, { as: noted, env: { OPENVIKING_AUTO_RECALL: "0" } });
+});
+
+test("Codex child compaction leaves the parent cursor and commit alone", async (t) => {
+  await withFlow(t, {}, async ({ run, calls, sentTexts, dir, transcript }) => {
+    const line = (type, payload) => JSON.stringify({ type, payload }) + "\n";
+    const message = (text) => line("response_item", { type: "message", role: "user", content: [{ type: "input_text", text }] });
+    const parent = line("session_meta", { id: "s1", session_id: "s1" });
+    writeFileSync(transcript, parent + message("P1") + message("P2") + message("P3"));
+    await run("Stop");
+
+    // Codex sends the parent's session_id with a different transcript_path.
+    const child = join(dir, "child.jsonl");
+    const header = line("session_meta", {
+      id: "c1", session_id: "s1", forked_from_id: "s1", subagent_history_start_ordinal: 3,
+      source: { subagent: { thread_spawn: { parent_thread_id: "s1" } } },
+    });
+    writeFileSync(child, header + parent + message("P1") + message("C1"));
+    await run("PreCompact", { transcript_path: child });
+    assert.equal(calls("/cx-c1/messages/batch")[0]?.body.messages[0].parts[0].text, "C1");
+    appendFileSync(transcript, message("P4"));
+    await run("Stop", { agent_id: "s1" });
+    await run("PreCompact", { transcript_path: child, agent_id: "c1" });
+    await run("Stop");
+
+    assert.deepEqual(sentTexts(), ["P1", "P2", "P3", "C1", "P4"]);
+    assert.equal(calls("/cx-s1/commit").length, 0);
+    assert.equal(calls("/cx-c1/commit").length, 1);
+    assert.equal(calls("/cx-c1/messages/batch").length, 1);
+  }, { as: codex });
+});
+
+test("Codex honors skipSubagentSessions for both hook and rollout identities", async (t) => {
+  await withFlow(t, {}, async ({ run, seen, transcript }) => {
+    const payload = { id: "c1", source: { subagent: { thread_spawn: { parent_thread_id: "s1" } } } };
+    writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload }) + "\n");
+    appendFileSync(transcript, JSON.stringify({ role: "user", content: "child" }) + "\n");
+    for (const extra of [{ agent_id: "c1" }, {}]) {
+      const outcome = {};
+      await run("PreCompact", extra, { outcome });
+      assert.equal(outcome.skip, "subagent");
+    }
+    assert.deepEqual(seen, []);
+  }, { as: codex, env: { OPENVIKING_SKIP_SUBAGENT_SESSIONS: "1" } });
+});
+
+test("Codex uses child-owned ordinals and never adopts a parent's legacy cursor", async (t) => {
+  await withFlow(t, {}, async ({ dir, run, sentTexts, transcript }) => {
+    process.env.OPENVIKING_CODEX_STATE_DIR = dir;
+    writeFileSync(join(dir, "s1.json"), JSON.stringify({ capturedTurnCount: 1, captureFormatVersion: 2 }));
+    const meta = { id: "c1", source: { subagent: { thread_spawn: { parent_thread_id: "s1" } } } };
+    const write = (header, ...messages) => writeFileSync(transcript, [
+      { ordinal: 90, type: "session_meta", payload: header },
+      ...messages.map((content, i) => ({ ordinal: 91 + i, role: "user", content })),
+    ].map((item) => JSON.stringify(item)).join("\n"));
+    write({ id: "c1", forked_from_id: "s1", subagent_history_start_ordinal: 92 }, "inherited", "own");
+    await run("Stop", { agent_id: "c1" });
+    write({ ...meta, id: "c2" }, "no inherited history");
+    await run("Stop", { agent_id: "c2" });
+    write({ id: "s1", source: "cli", forked_from_id: "other" }, "prior", "user fork");
+    await run("Stop");
+    assert.deepEqual(sentTexts(), ["own", "no inherited history", "user fork"]);
+  }, { as: codex });
+});
+
+test("Codex waits for a readable child header and accepts a multiline array", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript, calls }) => {
+    const outcome = {};
+    await run("Stop", {}, { outcome });
+    assert.equal(outcome.error, "transcript_missing");
+
+    const payload = { id: "c1", source: { subagent: { thread_spawn: { parent_thread_id: "s1" } } } };
+    const records = [{ type: "session_meta", payload }, { role: "user", content: "child" }];
+    writeFileSync(transcript, JSON.stringify(records, null, 2));
+    await run("Stop");
+    assert.equal(calls("/cx-c1/messages/batch").length, 1);
+    assert.equal(calls("/cx-s1/messages/batch").length, 0);
+  }, { as: codex });
+});
+
+test("Codex rejects a mismatched thread or incomplete inherited history before capture", async (t) => {
+  await withFlow(t, {}, async ({ run, seen, transcript }) => {
+    const payload = {
+      id: "c1", forked_from_id: "s1", subagent_history_start_ordinal: 4,
+      source: { subagent: { thread_spawn: { parent_thread_id: "s1" } } },
+    };
+    writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload }) + "\n");
+    await assert.rejects(run("Stop", { agent_id: "c2" }), /different threads/);
+    await assert.rejects(run("Stop"), /boundary exceeds/);
+    delete payload.subagent_history_start_ordinal;
+    writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload }) + "\n");
+    await assert.rejects(run("Stop"), /Invalid Codex subagent history boundary/);
+    assert.deepEqual(seen, []);
+  }, { as: codex });
 });
 
 test("a child session is captured into a session of its own, from where an earlier version stopped", async (t) => {

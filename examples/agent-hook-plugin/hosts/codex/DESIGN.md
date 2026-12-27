@@ -51,6 +51,17 @@ in `rust-v0.145.0` and is present in every stable since; older Codex builds
 (and TraeCode CLI builds without it) ignore the unknown event name, which is why
 the fallback sweep stays.
 
+## Subagent rollouts
+
+[Codex subagent hooks](https://developers.openai.com/codex/hooks/#common-input-fields)
+carry the parent `session_id`. The adapter identifies a child by `agent_id` or
+by the first `session_meta` with a `source.subagent.thread_spawn` marker.
+Later metadata can belong to inherited parent history. The flow locks and
+tracks the child separately and writes to `cx-<child-thread-id>`, matching
+the session ID used for a lookup by thread. A child never adopts its parent's
+legacy cursor. Its cursor counts only turns at or after
+`subagent_history_start_ordinal`, measured in raw records before tool expansion.
+
 ## Commit triggers
 
 We commit an OV session in exactly these places. Everything else is no-op
@@ -533,9 +544,6 @@ Configured `off` (`OPENVIKING_RECALL_COMPRESS=0`, model `off`, or thinking
 
 - **MCP tool `openviking_commit_pending`**: explicit commit for the model
   to call, useful when user knows they're about to exit.
-- **Subagent hook events**: kimicode has them, codex doesn't yet.
-  When codex adds them, we should hook to keep subagent memory threads
-  separate from main session.
 
 ## Verified hook payload reference
 
