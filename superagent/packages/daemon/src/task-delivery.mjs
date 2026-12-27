@@ -5,22 +5,43 @@ import { conversationKeyFor } from './event.mjs';
 
 // A final reservation has already settled its report, so an unlabelled
 // retry may select no reports. Consult the original send's durable binding.
-export function uncertainReportReply(db, { connector, key, reportKey, reportIds, named }) {
-  // Explicitly named siblings may send identical content. Unnumbered
-  // interim replies have no parts ledger, so check their report IDs too.
-  if (db.prepare(`SELECT 1 FROM outbox o JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
-    WHERE o.status = 'UNCERTAIN' AND o.connector = ? AND (
-      json_extract(j.detail_json, '$.reportKey') = ? OR
-      (json_extract(j.detail_json, '$.reportPart') IS NULL AND EXISTS (
-        SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value IN (SELECT value FROM json_each(?))
-      ))) LIMIT 1`).get(connector, named ? null : reportKey, JSON.stringify(reportIds))) return true;
-  if (named) return false;
-  // Older final replies have no journal key. A store that never ran the
-  // workers scheduler may not have the task tables at all.
-  const prior = db.prepare(`SELECT id FROM outbox
-    WHERE connector = ? AND idempotency_key = ? AND status = 'UNCERTAIN'`).get(connector, key);
-  return Boolean(prior && db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'task_report_deliveries'").get()
-    && db.prepare('SELECT 1 FROM task_report_deliveries WHERE outbox_id = ? LIMIT 1').get(prior.id));
+export function uncertainReportReply(db, { connector, key, reportKey, reportIds, named, action, input, inboundSeq, convKey }) {
+  const pending = db.prepare(`SELECT o.id, o.idempotency_key, o.action, o.inbound_seq, o.conv_key,
+      o.payload_json, j.detail_json FROM outbox o LEFT JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
+    WHERE o.status = 'UNCERTAIN' AND o.connector = ? AND o.caller != 'receipt'`);
+  for (const prior of pending.iterate(connector)) {
+    let detail;
+    try { detail = JSON.parse(prior.detail_json); } catch { /* Older journals can be incomplete. */ }
+    const ids = Array.isArray(detail?.reportIds) ? detail.reportIds.filter(Number.isSafeInteger) : [];
+    if (!detail?.reportPart && ids.some(id => reportIds.includes(id))) return true;
+    // Explicitly named siblings may send identical content.
+    if (named) continue;
+    if (detail?.reportKey && detail.reportKey === reportKey) return true;
+    // Historical rows lack the label-independent key. An exact payload
+    // match must also be for the same operation, input and conversation.
+    const sameInput = inboundSeq != null && prior.inbound_seq === inboundSeq
+      && prior.action === action && prior.conv_key === convKey;
+    if (prior.idempotency_key !== key && prior.idempotency_key !== reportKey
+      && !(sameInput && samePayload(prior.payload_json, input))) continue;
+    if (ids.length || detail?.reportKey) return true;
+    for (const table of ['task_report_deliveries', 'task_report_parts']) {
+      if (db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='outbox_id'").get(table)
+        && db.prepare(`SELECT 1 FROM ${table} WHERE outbox_id = ? LIMIT 1`).get(prior.id)) return true;
+    }
+  }
+  return false;
+}
+
+function samePayload(stored, input) {
+  if (stored === JSON.stringify(input)) return true;
+  // File snapshots have temporary paths. With no historical digest,
+  // hold a same-name attachment at the exact same destination for review.
+  if (input?.content?.type !== 'file') return false;
+  let prior;
+  try { prior = JSON.parse(stored); } catch { return false; }
+  if (prior?.content?.type !== 'file') return false;
+  const withoutPath = value => JSON.stringify({ ...value, content: { ...value.content, path: undefined } });
+  return withoutPath(prior) === withoutPath(input);
 }
 
 // A request can acquire a thread after it was recorded. Keep the original

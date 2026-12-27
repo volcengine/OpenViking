@@ -797,6 +797,10 @@ requests on connectors that support idempotency keys. This applies to final
 answers, interim replies and numbered parts. Dropping task or part fields
 or changing a caller label does not clear the hold. Verify delivery with
 the destination before taking further action. A restart preserves this hold.
+For older records without a report key, the daemon checks the original
+report binding and outbound request. If the attachment digest is unavailable,
+a same-name file for the same input and destination stays on hold even when
+its temporary path changes.
 Ordinary messages keep the connector's existing retry policy.
 
 Group reports refresh their audience when leaving the inbox. If a newer

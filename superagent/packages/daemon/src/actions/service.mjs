@@ -1808,6 +1808,7 @@ export class ActionService {
     // A retry can drop the task IDs, part number or caller's optional label.
     if (canSettle && uncertainReportReply(this.store.db, {
       connector, key, reportKey, reportIds, named: Boolean(caller.taskIds?.length),
+      action, input, inboundSeq, convKey: scope.convKey ?? null,
     })) {
       throw blocked('uncertain_not_retried', `This report may already have arrived. Verify delivery before proceeding. ${NO_ACTION}`);
     }

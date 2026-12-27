@@ -541,6 +541,65 @@ test('dropping report fields cannot replay an uncertain part, even on an idempot
   }
 });
 
+for (const [kind, fields] of [
+  ['final', {}], ['interim', { interim: true }], ['numbered', { report_part: { index: 1, total: 2 } }],
+]) {
+  test(`a legacy ${kind} report stays on hold when a replay drops IDs and changes the caller label`, async t => {
+    const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
+    const id = await finishReport(s, 'Original');
+    await assert.rejects(replyToReport(s, [id], { ...fields, markdown: 'Result', idempotency_key: 'old' }), /timeout/);
+    const db = s.store.db;
+    db.exec(`UPDATE cognition_journal SET detail_json = json_remove(detail_json, '$.reportKey') WHERE kind = 'outbound'`);
+    const retry = () => replyToReport(s, null, { markdown: 'Result', interim: true, idempotency_key: 'new' });
+    await assert.rejects(retry(), { code: 'uncertain_not_retried' });
+    // Final and numbered replies retain a binding outside the journal.
+    if (!fields.interim) {
+      db.exec("UPDATE cognition_journal SET detail_json = '{' WHERE kind = 'outbound'");
+      await assert.rejects(retry(), { code: 'uncertain_not_retried' });
+      db.exec("DELETE FROM cognition_journal WHERE kind = 'outbound'");
+      await assert.rejects(retry(), { code: 'uncertain_not_retried' });
+    }
+    assert.equal(s.replies().length, 1);
+    assert.deepEqual(db.prepare('SELECT status, attempt_count FROM outbox').all()
+      .map(row => [row.status, row.attempt_count]), [['UNCERTAIN', 1]]);
+  });
+}
+
+test('a legacy file hold ignores snapshot paths but respects the attachment name, input and reply target', async t => {
+  const s = setup(t, { connectorSend: () => {
+    if (s.replies().length === 2) throw new Error('timeout');
+    return { message_id: 'om_confirmed_' + s.replies().length };
+  } });
+  const id = await finishReport(s, 'Bundle');
+  const file = 'plan.txt';
+  for (const name of [file, 'other.txt']) fs.writeFileSync(path.join(s.tasks.config.workspace, name), 'same bytes');
+  await replyToReport(s, [id], { markdown: 'Summary', report_part: { index: 1, total: 2 } });
+  await assert.rejects(replyToReport(s, [id], { file_path: file, report_part: { index: 2, total: 2 } }), /timeout/);
+  s.store.db.exec("UPDATE cognition_journal SET detail_json = '{}' WHERE kind = 'outbound'");
+  const send = fields => replyToReport(s, null, { file_path: file, ...fields });
+  await assert.rejects(send({}), { code: 'uncertain_not_retried' });
+  await send({ file_path: 'other.txt' });
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-next', messageId: 'om_next', chatId: GROUP,
+    chatType: 'group', threadId: s.accepted.threadId })).inbound;
+  await send({ decision_id: next.eventId, response_to_id: next.eventId });
+  await send({ decision_id: next.eventId, response_to_id: s.accepted.eventId, message_id: next.messageId });
+  assert.equal(s.replies().length, 5);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
+});
+
+test('a malformed journal cannot turn an unbound message into a report hold', async t => {
+  const s = setup(t, { connectorSend: () => {
+    if (s.replies().length === 1) throw new Error('timeout');
+    return { message_id: 'om_ordinary' };
+  } });
+  const send = () => replyToReport(s, null, { markdown: 'Ordinary message' });
+  await assert.rejects(send(), /timeout/);
+  s.store.db.exec("UPDATE cognition_journal SET detail_json = '{' WHERE kind = 'outbound'");
+  await send();
+  assert.equal(s.replies().length, 2);
+  assert.equal(s.store.db.prepare("SELECT attempt_count FROM outbox WHERE status = 'SENT'").get().attempt_count, 2);
+});
+
 test('an uncertain receipt holds only its own report until verified', async t => {
   let attempts = 0;
   const s = setup(t, { connectorSend: () => {
