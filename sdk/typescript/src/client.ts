@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-import { OpenVikingError } from "./errors.js";
+import { OpenVikingError, requestAborted } from "./errors.js";
 import {
   detectNodePackBundle,
   nodeImagePathToDataURI,
@@ -1254,9 +1254,13 @@ export class OpenVikingClient {
     throw lastError;
   }
 
-  private async waitForPackTask(taskId: string): Promise<JsonObject> {
+  private async waitForPackTask(
+    taskId: string,
+    options: RequestOptions,
+  ): Promise<JsonObject> {
+    const { setTimeout: delay } = await import("node:timers/promises");
     for (;;) {
-      const task = await this.getTask(taskId);
+      const task = await this.getTask(taskId, options);
       if (!task)
         throw new OpenVikingError(`OVPack task not found: ${taskId}`, {
           code: "NOT_FOUND",
@@ -1275,7 +1279,13 @@ export class OpenVikingClient {
           },
         );
       }
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      try {
+        await delay(200, undefined, options);
+      } catch (error) {
+        if (options.signal?.aborted)
+          throw requestAborted(options.signal.reason);
+        throw error;
+      }
     }
   }
 
@@ -1289,15 +1299,16 @@ export class OpenVikingClient {
     if (!Number.isInteger(maxPartSize) || maxPartSize <= 0)
       throw new TypeError("OpenViking: maxPartSize must be a positive integer");
     const outputDir = await packBundleOutputDir(to);
+    const options = signal ? { signal } : {};
     const submission = await this.request<{ task_id: string }>(
       "POST",
       endpoint,
       {
         body: { ...body, max_part_size: maxPartSize, wait: false },
-        ...(signal ? { signal } : {}),
+        ...options,
       },
     );
-    const result = await this.waitForPackTask(submission.task_id);
+    const result = await this.waitForPackTask(submission.task_id, options);
     const parts = (result.parts ?? []) as Array<{
       filename: string;
       sha256?: string;
@@ -1477,9 +1488,16 @@ export class OpenVikingClient {
   }
 
   /** Get a background task. */
-  async getTask(taskId: string): Promise<JsonObject | null> {
+  async getTask(
+    taskId: string,
+    options: RequestOptions = {},
+  ): Promise<JsonObject | null> {
     try {
-      return await this.request("GET", `/api/v1/tasks/${pathPart(taskId)}`);
+      return await this.request(
+        "GET",
+        `/api/v1/tasks/${pathPart(taskId)}`,
+        options,
+      );
     } catch (error) {
       if (
         error instanceof OpenVikingError &&

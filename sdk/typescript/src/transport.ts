@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-import { OpenVikingError } from "./errors.js";
+import { OpenVikingError, requestAborted } from "./errors.js";
 import type {
   ClientConfig,
   ClientOptions,
@@ -150,11 +150,7 @@ export class OpenVikingTransport {
           code: "DEADLINE_EXCEEDED",
           cause: error,
         });
-      if (abortSource === "caller")
-        throw new OpenVikingError("Request was aborted by the caller", {
-          code: "ABORTED",
-          cause: error,
-        });
+      if (abortSource === "caller") throw requestAborted(error);
       if (error instanceof OpenVikingError) throw error;
       throw new OpenVikingError(
         error instanceof Error ? error.message : "Network request failed",

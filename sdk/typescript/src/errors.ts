@@ -26,6 +26,12 @@ export class OpenVikingError extends Error {
   }
 }
 
+export const requestAborted = (cause: unknown): OpenVikingError =>
+  new OpenVikingError("Request was aborted by the caller", {
+    code: "ABORTED",
+    cause,
+  });
+
 /** Test whether an unknown value is an OpenViking error with an optional code. */
 export const isOpenVikingError = (
   error: unknown,

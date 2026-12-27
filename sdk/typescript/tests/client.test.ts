@@ -1151,6 +1151,37 @@ describe("OpenVikingClient", () => {
     });
   });
 
+  it.each(["during a poll", "between polls"])(
+    "stops polling a multipart OVPack task when aborted %s",
+    async (when) => {
+      const controller = new AbortController();
+      let polls = 0;
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: async (_input, init) => {
+          if (init?.method === "POST") return ok({ task_id: "pack_1" });
+          polls++;
+          if (when === "during a poll") {
+            controller.abort();
+            init?.signal?.throwIfAborted();
+            return ok({ status: "failed", error: "late task failure" });
+          }
+          if (polls > 1) return ok({ status: "failed" });
+          setImmediate(() => controller.abort());
+          return ok({ status: "running" });
+        },
+      });
+
+      await expect(
+        client.backupOVPack(tmpdir(), false, {
+          maxPartSize: 1024,
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ code: "ABORTED" });
+      expect(polls).toBe(1);
+    },
+  );
+
   it("keeps caller cancellation distinct from timeouts on OVPack downloads", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
