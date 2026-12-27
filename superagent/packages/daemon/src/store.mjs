@@ -1451,7 +1451,7 @@ export class Store {
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
     connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
-    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
+    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {}, onReserve = null,
   }, now = Date.now()) {
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM outbox WHERE connector = ? AND idempotency_key = ?')
@@ -1475,6 +1475,7 @@ export class Store {
           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
         `).run(connector, action, idempotencyKey, JSON.stringify(payload), summary, caller,
           chatId, convKey, inboundSeq, now, now).lastInsertRowid);
+        onReserve?.(id);
         this.appendCognitionJournal({
           kind: 'outbound', status: 'PENDING', atMs: now, chatId, threadId, actor: 'me', text: summary,
           runtimeToken, dedupeKey: `outbox:${id}`,

@@ -48,8 +48,8 @@ function setup(t, options = {}) {
   // The joins TaskManager reads for message links.
   db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, tenant_key TEXT, kind TEXT);
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY, inbound_seq INTEGER, chat_id TEXT, thread_id TEXT,
-      kind TEXT, status TEXT, text TEXT, detail_json TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
+      kind TEXT, status TEXT, text TEXT, detail_json TEXT, dedupe_key TEXT);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, connector TEXT DEFAULT 'lark', status TEXT DEFAULT 'SENT');`);
   const executor = fakeExecutor();
   const relayed = [];
   const activities = [];
@@ -476,7 +476,8 @@ describe('TaskManager', () => {
     tasks.report('t1', { state: 'done', summary: 'S1', draft: 'D1' });
     executor.turns[0].finish({ text: '' });
     await settle();
-    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message' });
+    tasks.db.exec("INSERT INTO outbox(id, status) VALUES (1, 'SENT')");
+    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message', outboxId: 1 });
     const other = row({ content: '基于这个函数写份新人培训文档' });
     tasks.route('t1', [other], 'owner');
     tasks.handBack('t1', tasks.inputsBySeq('t1', [other.seq]).map((input) => input.id), 'another result');

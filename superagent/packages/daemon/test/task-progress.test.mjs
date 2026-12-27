@@ -372,6 +372,429 @@ test('an unconfirmed report part is not presented as sent on retry', async (t) =
   assert.doesNotMatch(retry.item.text, /Already sent:/);
 });
 
+async function finishReport(s, title, fields = {}) {
+  const id = await s.start({ title, ...fields });
+  await s.report({ state: 'done', draft: title });
+  s.turns.at(-1).finish({ text: '' });
+  await settle();
+  return id;
+}
+
+function replyToReport(s, taskIds, fields) {
+  return s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, ...(taskIds && { task_ids: taskIds }), ...fields });
+}
+
+test('named delivery, silence and identical content keep independent reports separate', async t => {
+  const s = setup(t);
+  const a = await finishReport(s, 'First');
+  const b = await finishReport(s, 'Second');
+  const c = await finishReport(s, 'Third');
+  const delivery = id => s.tasks.delivery(s.tasks.get(id));
+  await assert.rejects(replyToReport(s, null, { markdown: 'Done' }), { code: 'ambiguous_report' });
+  await assert.rejects(replyToReport(s, [b], { markdown: 'Done', report_ids: [delivery(a).reportId] }),
+    { code: 'ambiguous_report' });
+  await replyToReport(s, [a], { markdown: 'Done' });
+  assert.equal((await replyToReport(s, [a], { markdown: 'Done' })).data.duplicate, true);
+  await assert.rejects(replyToReport(s, [a], { markdown: 'Changed' }), { code: 'report_already_reserved' });
+  await s.call('stay_silent', { decision_id: s.accepted.eventId, task_ids: [c] });
+  assert.deepEqual([a,b,c].map(id => delivery(id).state), ['sent', 'offered', 'silent']);
+  await replyToReport(s, [b], { markdown: 'Done' });
+  assert.notEqual(delivery(a).sent.messageId, delivery(b).sent.messageId);
+  assert.equal(s.replies().length, 2);
+  s.inbox.entries = [];
+  s.inbox.restore();
+  s.tasks.restore();
+  assert.equal(s.inbox.entries.filter(e => !s.inbox.isObsolete(e)).length, 0);
+});
+
+test('a combined reply binds only the tasks actually named', async t => {
+  const s = setup(t);
+  const ids = [];
+  for (const title of ['First', 'Second', 'Third']) ids.push(await finishReport(s, title));
+  await replyToReport(s, ids.slice(0, 2), { markdown: 'Both' });
+  assert.deepEqual(ids.map(id => s.tasks.delivery(s.tasks.get(id)).sent?.text), ['Both', 'Both', undefined]);
+});
+
+for (const operation of ['UPDATE OF outbox_id ON task_report_deliveries', 'INSERT ON decisions']) {
+  test('reservation rolls back if SQLite refuses ' + operation, async t => {
+    const s = setup(t);
+    const id = await finishReport(s, 'Result');
+    const { db } = s.store;
+    const counts = () => ['outbox', 'cognition_journal', 'decisions', 'task_report_parts']
+      .map(table => db.prepare('SELECT COUNT(*) n FROM ' + table).get().n);
+    const before = counts();
+    db.exec(`CREATE TEMP TRIGGER refuse BEFORE ${operation} BEGIN SELECT RAISE(ABORT, 'injected'); END`);
+    const send = () => replyToReport(s, [id], { markdown: 'Ready' });
+    await assert.rejects(send(), /injected/);
+    assert.deepEqual(counts(), before);
+    assert.equal(s.replies().length, 0);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    db.exec('DROP TRIGGER refuse');
+    await send();
+    assert.equal(s.replies().length, 1);
+  });
+}
+
+for (const [code, expected] of [['timeout','uncertain'],['message_recalled','failed']]) {
+  test('task receipt reflects pending then ' + expected + ' in overview, detail and router text', async t => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const s = setup(t, { connectorSend: async () => {
+      await gate;
+      throw Object.assign(new Error(code), { code });
+    } });
+    const id = await finishReport(s, 'Findings');
+    const result = assert.rejects(replyToReport(s, [id], { markdown: 'Findings' }));
+    await settle();
+    const pending = s.tasks.delivery(s.tasks.get(id));
+    release();
+    await result;
+    assert.equal(pending.state, 'sending');
+    assert.equal(pending.sent, null);
+    assert.equal(s.tasks.overview().ended[0].report.delivery, expected);
+    assert.equal(s.tasks.detail(id).reports[0].delivery, expected);
+    assert.doesNotMatch(s.tasks.card(s.tasks.get(id), { detail: true }), /result sent/);
+  });
+}
+
+test('multipart files require a confirmed predecessor and bind the final receipt only on completion', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Design');
+  const file = (name, index) => replyToReport(s, [id], { file_path: name, report_part: { index, total: 2 } });
+  for (const name of ['preview.txt', 'source.txt']) fs.writeFileSync(path.join(s.tasks.config.workspace, name), name);
+  await assert.rejects(file('source.txt', 2), { code: 'report_part_conflict' });
+  await file('preview.txt', 1);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'partial');
+  assert.equal((await file('preview.txt', 1)).data.duplicate, true);
+  await assert.rejects(file('source.txt', 1), { code: 'report_part_conflict' });
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Premature' }), { code: 'report_part_conflict' });
+  await file('source.txt', 2);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  assert.match(s.tasks.delivery(s.tasks.get(id)).sent.text, /source.txt/);
+  assert.equal(s.replies().length, 2);
+});
+
+test('numbered parts survive restore, with no speculative send on an unconfirmed outcome', async t => {
+  let attempts = 0;
+  const s = setup(t, { connectorSend: () => {
+    if (++attempts === 1) return { message_id: 'om_first' };
+    throw Object.assign(new Error('ambiguous timeout'), { code: 'timeout' });
+  } });
+  const id = await finishReport(s, 'Bundle');
+  const part = index => replyToReport(s, [id], { markdown: 'Part ' + index, report_part: { index, total: 3 } });
+  await part(1);
+  s.inbox.remove(s.inbox.entries.slice());
+  s.tasks.restore();
+  assert.match(s.inbox.entries.at(-1).item.text, /report_part=\{"index":2,"total":3\}/);
+  await assert.rejects(s.call('stay_silent', { decision_id: s.accepted.eventId, task_ids: [id] }), { code: 'report_part_conflict' });
+  await assert.rejects(part(2), /timeout/);
+  await assert.rejects(part(3), { code: 'report_part_conflict' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
+  assert.equal(attempts, 2);
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) n FROM outbox').get().n, 2);
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) n FROM task_report_parts').get().n, 2);
+});
+
+test('duplicate or mismatched multipart receipts cannot prove a delivery', async t => {
+  for (const mutation of ["outbox_id = 2", "destination = 'other'"]) {
+    const s = setup(t);
+    const id = await finishReport(s, 'Two pieces');
+    for (const index of [1, 2]) await replyToReport(s, [id], { markdown: 'Part ' + index, report_part: { index, total: 2 } });
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+    s.store.db.exec('UPDATE task_report_parts SET ' + mutation + ' WHERE part = 1');
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'settled');
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).sent, null);
+  }
+});
+
+test('an unknown outcome cannot be bypassed by changing text, and a private result cannot go back to the group', async t => {
+  const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
+  const id = await finishReport(s, 'Report');
+  await assert.rejects(replyToReport(s, [id], { markdown: 'One' }), /timeout/);
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Two' }), { code: 'report_already_reserved' });
+  const other = await finishReport(s, 'Private', { report_to_owner: true });
+  await assert.rejects(replyToReport(s, [other], { markdown: 'Sensitive' }), { code: 'private_report' });
+  assert.equal(s.replies().length, 1);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
+  assert.equal(s.tasks.delivery(s.tasks.get(other)).state, 'offered');
+});
+
+test('owner notifications do not close public reports and private bundles keep their owner route', async t => {
+  const s = setup(t);
+  const a = await finishReport(s, 'Public');
+  const notify = args => s.call('notify_owner', { decision_id: s.accepted.eventId, ...args });
+  await notify({ markdown: 'May I share the result?' });
+  assert.equal(s.tasks.delivery(s.tasks.get(a)).state, 'offered');
+  const b = await finishReport(s, 'Private', { report_to_owner: true });
+  const send = index => notify({ task_ids: [b], report_part: { index, total: 2 }, markdown: 'Item ' + index });
+  await send(1);
+  assert.equal(s.tasks.delivery(s.tasks.get(b)).state, 'partial');
+  await send(2);
+  assert.equal(s.tasks.delivery(s.tasks.get(b)).state, 'sent');
+  assert.equal(s.tasks.delivery(s.tasks.get(a)).state, 'offered');
+  assert.equal(s.replies().length, 0);
+});
+
+test('concurrent reports of one task can be selected exactly, including the earlier result', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Versions');
+  const db = s.store.db;
+  const first = s.tasks.delivery(s.tasks.get(id)).reportId;
+  const second = db.prepare(`INSERT INTO task_reports(task_id, state, draft, structured, created_at_ms, round)
+    VALUES (?, 'done', 'Revised', 1, ?, 1)`).run(id, s.time.now()).lastInsertRowid;
+  db.prepare('INSERT INTO task_report_deliveries(report_id,created_at_ms,inbox_id) VALUES (?,?,?)')
+    .run(second, s.time.now(), 55);
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Result' }), { code: 'ambiguous_report' });
+  await replyToReport(s, [id], { report_ids: [first], markdown: 'Original' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await replyToReport(s, [id], { report_ids: [second], markdown: 'Revised' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).sent.text, 'Revised');
+  assert.equal(s.replies().length, 2);
+});
+
+test('an expired router cannot create a task after asynchronous worker selection', async t => {
+  const s = setup(t);
+  const resolve = s.service.resolveWorker.bind(s.service);
+  s.service.resolveWorker = async selection => {
+    const worker = await resolve(selection);
+    s.store.initializeCognition('claude', 'new-test-turn');
+    return worker;
+  };
+  await assert.rejects(s.start({ work_key: 'schedule' }), { code: 'authority_revoked' });
+  assert.equal(s.turns.length, 0);
+  assert.equal(s.store.db.prepare('SELECT count(*) AS n FROM tasks').get().n, 0);
+});
+
+test('a task-only retry cannot bind a later report in the same round', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Versions');
+  await replyToReport(s, [id], { markdown: 'Same' });
+  const db = s.store.db;
+  const later = db.prepare(`INSERT INTO task_reports(task_id,state,structured,created_at_ms,round) VALUES (?,'done',1,?,1)`)
+    .run(id,s.time.now()).lastInsertRowid;
+  db.prepare('INSERT INTO task_report_deliveries(report_id,inbox_id,created_at_ms) VALUES (?,77,?)').run(later,s.time.now());
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Same' }), { code: 'ambiguous_report' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await replyToReport(s, [id], { markdown: 'Same', report_ids: [later] });
+  assert.equal(s.replies().length, 2);
+});
+
+test('an interim report may not pass its final send after a later input supersedes it', async t => {
+  const s = setup(t);
+  const id = await s.start();
+  await s.report({ state: 'needs_user', question: 'Confirm this?' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-answered', chatId: GROUP, chatType: 'group',
+    threadId: s.accepted.threadId, messageId: 'om_user_answer', content: 'Yes' })).inbound;
+  await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [next.eventId] });
+  await assert.rejects(replyToReport(s, null, { markdown: 'Confirm this?', decision_id: next.eventId, covers: [s.accepted.eventId] }),
+    { code: 'task_working' });
+  assert.equal(s.connectors.calls.length, 0);
+  await s.report({ state: 'done', draft: 'Complete' });
+  s.turns.at(-1).finish({ text: '' });
+  await settle();
+  const pending = s.inbox.entries.filter(entry => !s.inbox.isObsolete(entry));
+  assert.deepEqual(pending.map(entry => entry.item.receiptId), ['task-report:2']);
+  const answer = (reportId, markdown) => replyToReport(s, [id], { decision_id: next.eventId,
+    covers: [s.accepted.eventId], report_ids: [reportId], markdown });
+  await assert.rejects(answer(1, 'Confirm this?'), { code: 'ambiguous_report' });
+  await answer(2, 'Complete');
+  assert.equal(s.replies().length, 1);
+});
+
+test('missing prior receipts stop further parts even if the latest part succeeded', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Files');
+  const send = index => replyToReport(s, [id], { markdown: 'Item ' + index, report_part: { index, total: 3 } });
+  await send(1);
+  await send(2);
+  s.store.db.exec('DELETE FROM outbox WHERE id = 1');
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
+  await assert.rejects(send(3), { code: 'report_part_conflict' });
+  assert.equal(s.replies().length, 2);
+});
+
+test('a fresh decision in another thread cannot authorize a stale result in its original thread', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Original');
+  const add = (suffix, threadId) => s.store.ingest(chatEvent({ eventId: 'evt_' + suffix, messageId: 'om_' + suffix,
+    chatType: 'group', chatId: GROUP, threadId, content: suffix })).inbound;
+  const current = add('new_input', s.accepted.threadId);
+  const other = add('other_thread', 'omt_another');
+  await assert.rejects(replyToReport(s, [id], { decision_id: other.eventId, markdown: 'Stale' }), { code: 'ambiguous_report' });
+  assert.equal(s.connectors.calls.length, 0);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await replyToReport(s, [id], { decision_id: current.eventId, markdown: 'Reassessed' });
+  assert.equal(s.replies().length, 1);
+});
+
+test('a report replying to its adopted thread root still needs a decision in that thread', async t => {
+  const s = setup(t, { eventFields: { threadId: null } });
+  const id = await finishReport(s, 'Topic');
+  const thread = s.store.ingest(chatEvent({ eventId: 'evt-follow', messageId: 'om_in_topic',
+    chatType: 'group', chatId: GROUP, threadId: 'omt_topic', threadRootId: s.accepted.messageId })).inbound;
+  s.tasks.candidatesFor(thread);
+  await assert.rejects(replyToReport(s, [id], { decision_id: thread.eventId, markdown: 'Outside', reply_in_thread: false }),
+    { code: 'ambiguous_report' });
+  await replyToReport(s, [id], { decision_id: thread.eventId, markdown: 'Inside' });
+  assert.equal(s.replies().length, 1);
+});
+
+test('a task started inside a thread can answer its own root only inside that thread', async t => {
+  const s = setup(t, { eventFields: { threadRootId: 'om_initial_root' } });
+  const id = await finishReport(s, 'Inside topic');
+  const root = (messageId, fields = {}) => s.store.ingest(chatEvent({ messageId, eventId: 'ev_' + messageId,
+    chatType: 'group', chatId: GROUP, threadId: null, ...fields })).inbound.messageId;
+  const target = root('om_initial_root');
+  await assert.rejects(replyToReport(s, [id], { message_id: target, markdown: 'Outside', reply_in_thread: false }),
+    { code: 'ambiguous_report' });
+  await assert.rejects(replyToReport(s, [id], { message_id: root('om_unrelated'), markdown: 'Other topic' }),
+    { code: 'ambiguous_report' });
+  assert.equal(s.replies().length, 0);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await replyToReport(s, [id], { message_id: target, markdown: 'Correct topic' });
+  assert.equal(s.replies().length, 1);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+for (const [chatId, threadId] of [['oc_other', null], [GROUP, 'omt_test_oncall']]) {
+  test('a context-only input from ' + chatId + ' cannot silently close the report', async t => {
+    const s = setup(t);
+    const id = await s.start();
+    const context = s.store.ingest(chatEvent({ chatType: 'group', chatId, threadId,
+      senderId: 'ou_owner', eventId: 'evt-context', messageId: 'om_context_other' })).inbound;
+    await s.call('task', { action: 'route', role: 'context', task_id: id, trigger_ids: [context.eventId] });
+    await s.report({ state: 'done', draft: 'Ready' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    await assert.rejects(s.call('stay_silent', { decision_id: context.eventId, task_ids: [id] }),
+      { code: 'ambiguous_report' });
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    await s.call('stay_silent', { decision_id: s.accepted.eventId, task_ids: [id] });
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'silent');
+  });
+}
+
+test('a named Lark thread result cannot omit in-thread routing on a thread message', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Thread');
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Outside', reply_in_thread: false }),
+    { code: 'ambiguous_report' });
+  assert.equal(s.replies().length, 0);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await replyToReport(s, [id], { markdown: 'Inside' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+for (const mode of ['superseded', 'confirmed', 'pre-upgrade']) {
+  test('a legacy task-only reply selects the answer after a question, ' + mode, async t => {
+    const asked = mode !== 'superseded';
+    const s = setup(t);
+    const id = await s.start();
+    await s.report({ state: 'needs_user', question: 'Which version?' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    if (asked) await replyToReport(s, [id], { markdown: 'Which version?' });
+    if (mode === 'pre-upgrade') await s.time.advance(100);
+    const next = s.store.ingest(chatEvent({ eventId: 'evt-version', chatId: GROUP, chatType: 'group',
+      threadId: s.accepted.threadId, messageId: 'om_version', content: 'Latest' })).inbound;
+    await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [next.eventId] });
+    if (mode === 'pre-upgrade') await s.time.advance(100);
+    await s.report({ state: 'done', draft: 'Updated' });
+    s.turns.at(-1).finish({ text: '' });
+    await settle();
+    if (mode === 'pre-upgrade') s.store.db.exec('UPDATE task_reports SET owner_input_id=NULL');
+    const answer = () => replyToReport(s, [id], { decision_id: next.eventId, message_id: next.messageId, markdown: 'Updated' });
+    await answer();
+    assert.equal((await answer()).data.duplicate, true);
+    assert.equal(s.replies().length, asked ? 2 : 1);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).sent.text, 'Updated');
+    const rows = s.store.db.prepare('SELECT settled_by, outbox_id FROM task_report_deliveries ORDER BY report_id').all();
+    assert.equal(rows[0].settled_by, asked ? 'reply_message' : 'superseded');
+    assert.notEqual(rows[0].outbox_id, rows[1].outbox_id);
+  });
+}
+
+test('returning the first line of a reopened round prevents it from silencing a retained result', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'First');
+  await replyToReport(s, [id], { markdown: 'First' });
+  const input = name => s.store.ingest(chatEvent({ eventId: 'evt-' + name, messageId: 'om_' + name,
+    chatId: GROUP, chatType: 'group', threadId: s.accepted.threadId })).inbound.eventId;
+  const returned = input('returned');
+  const retained = input('retained');
+  await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [returned, retained] });
+  await s.call('task_handback', { trigger_ids: [returned], reason: 'Different request' }, s.turns.at(-1).authority);
+  await s.report({ state: 'done', draft: 'Retained result' });
+  s.turns.at(-1).finish({ text: '' });
+  await settle();
+  await assert.rejects(s.call('stay_silent', { decision_id: returned, task_ids: [id] }), { code: 'ambiguous_report' });
+  await s.call('stay_silent', { decision_id: returned });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  await s.call('stay_silent', { decision_id: retained, task_ids: [id] });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'silent');
+});
+
+test('a damaged parts ledger cannot turn the last receipt into a single-send result', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Parts');
+  for (const index of [1, 2]) await replyToReport(s, [id], { markdown: 'Part ' + index, report_part: { index, total: 2 } });
+  s.store.db.exec('DELETE FROM task_report_parts WHERE part=1; UPDATE task_report_parts SET part=1,total=1');
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).sent, null);
+});
+
+test('assignment retries are stable before and after worker selection', async t => {
+  const s = setup(t, { slots: 2 });
+  const request = { title: 'Plan', work_key: 'schedule' };
+  const [a, retry] = await Promise.all([s.start(request), s.start(request)]);
+  assert.equal(retry, a);
+  await assert.rejects(s.start({ ...request, title: 'Other' }), { code: 'task_exists' });
+  await assert.rejects(s.start({ ...request, work_key: 'other' }), { code: 'task_exists' });
+  await assert.rejects(s.start({ title: 'Other' }), { code: 'task_exists' });
+  const b = await s.start({ title: 'Second', work_key: 'translation' });
+  assert.notEqual(a, b);
+  for (const turn of s.turns.slice().reverse()) {
+    await s.call('task_report', { state: 'done', draft: 'Ready' }, turn.authority);
+    turn.finish({ text: '' });
+    await settle();
+  }
+  await replyToReport(s, [a], { markdown: 'Plan' });
+  assert.equal(s.tasks.delivery(s.tasks.get(b)).state, 'offered');
+  s.service.resolveWorker = async () => { throw new Error('unavailable'); };
+  assert.equal(await s.start(request), a);
+  assert.equal(s.turns.length, 2);
+});
+
+test('an unambiguous pre-upgrade assignment is reused without inventing a key for older tasks', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Original');
+  s.store.db.exec('UPDATE tasks SET request_key = NULL');
+  assert.equal(await s.start({ title: 'Original' }), id);
+  assert.equal(s.tasks.get(id).request_key, null);
+  assert.notEqual(await s.start({ title: 'Distinct' }), id);
+  assert.equal(s.turns.length, 2);
+});
+
+test('a fallback answer retains the input taken by the worker even when timestamps tie', async t => {
+  const s = setup(t);
+  const id = await s.start();
+  await s.report({ state: 'needs_user', question: 'Continue?' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  await replyToReport(s, [id], { markdown: 'Continue?' });
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-next', chatId: GROUP, chatType: 'group',
+    threadId: s.accepted.threadId, messageId: 'om_next', content: 'Yes' })).inbound;
+  await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [next.eventId] });
+  s.turns.at(-1).finish({ text: 'Completed without an explicit report' });
+  await settle();
+  await replyToReport(s, [id], { decision_id: next.eventId, message_id: next.messageId, markdown: 'Complete' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  assert.equal(s.replies().length, 2);
+});
+
 test('a later one waits five minutes from the last one handed over, and a newer one replaces the one waiting', async (t) => {
   const s = setup(t);
   const id = await s.start();

@@ -223,12 +223,10 @@ pull request, a document), and it takes only what is about that result:
   round's message, so the answer goes there and an answer there settles that
   round's report. A round that reopens a task which ended `blocked` or
   `failed` is told so, with why, and to check first whether that still
-  stands. A delivery that names the task (`task_ids`) settles the
-  reports of the round it answers, never the task's other rounds: the round
-  it was decided on (its origin, or another input of it), else the rounds
-  asked where it went; only an answer given where no round was asked settles
-  every round. So when two rounds' reports wait, asked in two threads, the
-  reply in one leaves the other offered. Reports of earlier rounds stay
+  stands. A delivery naming tasks (`task_ids`) selects only those tasks,
+  using the input or scope to identify the round. If multiple results
+  remain, specify their exact `report_ids`. An answer in one thread
+  leaves other rounds offered. Reports of earlier rounds stay
   deliverable while the task works on the next. The working task holds its directory again: what the sweep did to it
   is undone where it can be (a removed directory is made again, empty, and its
   clean-up marks are cleared) and the brief says what is gone. The worker's
@@ -244,9 +242,19 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **One request, one live task.** `task_create` refuses a line a live task
-  already holds as part of its request; `task_route` refuses lines from another
-  chat than the task's unless the owner wrote them.
+- **Assignments.** One live task owns an input by default. An exact create
+  replay returns its task ID even after completion. An explicitly independent
+  item can use a stable `work_key` on a single trigger. The pair of original
+  sequence and key is unique. A different request with that key is rejected.
+  Use distinct, narrow titles so each worker knows its part of the original
+  request. Keep writes to one resource in one task. Use `follows` for a
+  separate dependent result once the parent has supplied it. Keys do not
+  increase capacity, grant permission or change the owner-only cross-chat rule.
+  When someone replies to a result,
+  its recorded outbox binding identifies the task, including earlier
+  attachments. A combined result points to each included task.
+  A replay of one unkeyed pre-upgrade request can reuse a completed task
+  only when its original input and plain assignment match uniquely.
 - **Live input for workers.** New task inputs reach a working worker within a
   step instead of after its turn. Nothing is pushed: the worker's own runtime
   pulls them (`task_check` under the worker's authority) at two points, after a
@@ -774,6 +782,16 @@ quote confirmed parts and label uncertain deliveries separately. An identical
 interim part for the same reports and target keeps its idempotency key when
 a newer input changes the decision fence or a delivery is already settled.
 
+For a sequence of requested text or file deliveries, set `report_part`
+(`index` from 1 to `total`, 2–100 parts) with the same named reports and
+destination throughout. Do not also set `interim`. Each reservation records
+a row in `task_report_parts` in the outbox transaction. The key includes the
+canonical content (file name and digest for local files), report set, target
+and position. An identical retry reuses its receipt. Changing content, skipping
+a position or advancing without success fails before connector invocation.
+A restart can offer the next item after a confirmed part. An uncertain receipt
+requires reconciliation. The worker's artifact list grants no send permission.
+
 Group reports refresh their audience when leaving the inbox. If a newer
 observation changes that audience before a report part goes out, the Core
 refuses the send and returns the updated audience for the router to reconsider.
@@ -786,11 +804,33 @@ erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
 
-A report is **settled** when the router answers for its task, not when it was
-shown: a final delivery or `stay_silent` that names the task (`task_ids`,
-offered on those tools only with this scheduler) or is made on its origin. An
-answer to a later input of the task settles nothing, since it may be an
-acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
+A report is **settled** when the router explicitly chooses silence or
+reserves its final outbox entry. The reservation, report binding and any
+required decision write commit together before the connector runs.
+A named report requires a matching task and destination. Use a decision
+from the requested conversation. Only an active owner input can authorize
+silence. A reply to the root of a task thread must stay in that thread.
+For Lark replies to a message inside a thread, set `reply_in_thread` too. Unknown tasks, unrelated chats and mail approvals
+for another request are refused before sending. Ordinary communication
+without a task reference does not discharge a report in another chat.
+
+Use `task_ids` and the `report_ids` shown on each report for exact selection.
+With only a task ID the result must be unambiguous in the selected round.
+Include report IDs even if one of several results has already been sent.
+Older task-only calls can answer a follow-up without those IDs when the
+only earlier items are confirmed or superseded questions in this round
+and the worker took the deciding input for the new answer. The same
+rule applies to silence on that input. A sibling, an uncertain receipt
+or an unrelated decision cannot select a result this way.
+A named reply needs a known target in the original conversation or its
+recorded thread. Use the latest accepted decision there. An earlier inline
+reply with the same idempotency key is reused without acquiring a report
+that arrived later. Review what the worker adds before sending a correction.
+A private owner notification cannot settle a public group
+answer. An email draft awaiting approval records a notification to the
+owner. Sending the email still requires approval.
+With no IDs only an unambiguous original request can settle a result.
+A reply to another input alone can be an acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:
 
 - a finished turn that left it unsettled offers it once more, marked
@@ -799,12 +839,28 @@ runtimes return when a router turn ends:
   times), and so does a restart after a turn that held it;
 - a delivery naming a task whose worker is working again (new input from the
   requester's side came in after that report) is refused: its next report
-  replaces the old one. A `working=1` report is the exception until it is
+  replaces the old one. Once the new result is ready, it supersedes
+  an outstanding question from the same round. A numbered sequence
+  already in progress is preserved. A `working=1` report is the exception until it is
   settled: it went out on purpose, past the catch-up turns.
 
 So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
+
+Only a `SENT` receipt confirms delivery. For numbered parts, the scheduler
+requires every receipt. If an earlier receipt is missing,
+reconcile it before continuing. Restored inbox items are checked against
+the current report and shown with the remaining part number.
+Pending, rejected, uncertain, partial
+and historical unverified dispositions remain distinct. Older databases
+gain nullable task keys, a nullable `task_reports.owner_input_id` and an
+empty parts table. A worker records the last owner input claimed when
+filing a report. Without that record the follow-up shortcut requires
+exactly one owner input recorded and seen strictly between the question
+and answer. Otherwise use explicit report IDs. Historical rows are never
+backfilled as successful sends. Reconcile open parts and uncertain outbox
+entries before downgrading to a daemon that cannot read these obligations.
 
 **Interim results (opt-in).** With `agents[].taskProgress` on (default `false`;
 setup's Other settings, 任务中途进展, shown for an instance on this scheduler),
