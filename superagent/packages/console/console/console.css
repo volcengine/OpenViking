@@ -5873,7 +5873,8 @@ html, body {
 .qa-scroll { overflow:auto; }
 .qa-scroll table { width:100%; text-align:right; white-space:nowrap; }
 .qa-scroll :is(td,th) { padding:8px 14px; }
-.qa-latency :is(td,th) { text-align:right; }
+.qa-latency :is(td,th) { text-align:right; font-variant-numeric:tabular-nums; }
+.qa-latency th[scope="row"] { color:inherit; background:transparent; border-top:1px solid var(--line); font:inherit; }
 .qa-latency :is(td,th):first-child { text-align:left; white-space:normal; }
 @container (max-width:560px) {
   .qa-latency :is(td,th) { padding:8px 6px; }
@@ -6267,6 +6268,7 @@ dialog.qa-dialog { width:min(980px,calc(100% - 32px)); max-height:calc(100dvh - 
 /* ===================== Background Task Detail Drawer ===================== */
 .drawer.task-drawer {
   width: min(820px, 94vw);
+  max-width: 100%; /* Keep the left edge inside the stable scrollbar gutter. */
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -6788,7 +6790,7 @@ html.kbd-nav .task-artifact-link:focus-visible {
 .task-timeline-when {
   flex: none;
   white-space: nowrap;
-  color: var(--faint);
+  color: var(--muted);
   font-size: var(--type-meta);
   line-height: 1.5;
   padding-top: 2px;

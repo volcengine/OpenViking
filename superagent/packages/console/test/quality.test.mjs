@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,7 +20,7 @@ function fixture(t) {
   const db = new DatabaseSync(join(dataDir,'superagent.sqlite3'));
   t.after(() => {
     if (db.isOpen) db.close();
-    rmSync(dataDir, { recursive:true, force:true });
+    return rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   db.exec(`
     CREATE TABLE connector_events(seq INTEGER PRIMARY KEY, kind TEXT, event_id, connector_instance, chat_type, sender_type,
@@ -935,6 +936,15 @@ test('a later receipt does not complete a round with another outstanding report'
     duration:ms => ms+' ms', query:new URLSearchParams(), range:1 });
   assert.ok(cells.includes('600 ms'));
   assert.ok(cells.includes('—'));
+
+  // A history entry from an older version can lack a latency stage altogether.
+  const { complete, ...partial } = data.latency;
+  assert.equal(complete.count, 0);
+  cells.length = 0;
+  qualityView({ h, data:{ ...data, latency:partial }, pageHead:() => null, reviewSelectionHref:() => '#', time:String,
+    duration:ms => ms+' ms', query:new URLSearchParams(), range:1 });
+  assert.ok(cells.includes('600 ms'));
+  assert.deepEqual(cells.slice(-3), ['—', '—', '—']);
 });
 
 test('the last part alone cannot confirm a result when an earlier receipt is missing', async t => {
