@@ -3394,6 +3394,124 @@ describe('workers scheduler', () => {
       (error) => error.code === 'task_ended' && /t2 was stopped\. Work on it again is a new task: task\(action="create"\) with follows=t2/.test(error.message));
   });
 
+  it('checks account and tenant on both initial assignment and later routing', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { turns } = attachTasks(service, store, workspace);
+    const add = (suffix, fields = {}) => store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_assignment',
+      messageId: 'om_scope_' + suffix, ...fields })).inbound.eventId;
+    const first = add('one');
+    const create = (...trigger_ids) => call('task', { action: 'create', trigger_ids, title: 'Plan' });
+    const others = [add('other', { chatId: 'oc_foreign' }), add('second', { connectorInstance: 'other' }),
+      add('tenant', { tenantKey: 'other' })];
+    for (const id of others) await assert.rejects(create(first, id), { code: 'other_chat' });
+    assert.equal(turns.length, 0);
+    const { data } = await create(first);
+    for (const id of others) {
+      await assert.rejects(call('task', { action: 'route', task_id: data.task_id, role: 'owner', trigger_ids: [id] }),
+        { code: 'other_chat' });
+    }
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
+  });
+
+  it('keeps a live follow-up with its owner while allowing shared background', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace);
+    const add = suffix => store.ingest(chatEvent({ messageId: 'om_claim_' + suffix })).inbound;
+    const create = async title => (await call('task', { action: 'create', title,
+      trigger_ids: [add(title).eventId] })).data.task_id;
+    const a = await create('plan');
+    const b = await create('files');
+    const next = add('followup');
+    const route = (task_id, role) => call('task', { action: 'route', task_id, role, trigger_ids: [next.eventId] });
+    await route(a, 'owner');
+    await route(a, 'owner');
+    await assert.rejects(route(b, 'owner'), { code: 'task_exists' });
+    await route(b, 'context');
+    const roles = store.db.prepare('SELECT role FROM task_inputs WHERE seq=? ORDER BY id').all(next.seq);
+    assert.deepEqual(roles.map(row => row.role), ['owner', 'context']);
+  });
+
+  it('only the current round owns inputs when an older task becomes active again', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const add = suffix => store.ingest(chatEvent({ messageId: 'om_round_' + suffix })).inbound;
+    const first = add('original');
+    const route = (task_id, line) => call('task', { action: 'route', task_id, role: 'owner', trigger_ids: [line.eventId] });
+    const create = async (title, line) => (await call('task', { action: 'create', title,
+      trigger_ids: [line.eventId] })).data.task_id;
+    const a = await create('First', first);
+    tasks.report(a, { state: 'done', draft: 'First' });
+    turns[0].finish({ text: '' });
+    await new Promise(resolve => setImmediate(resolve));
+    const b = await create('Second', add('second'));
+    await route(a, add('reopen'));
+    assert.equal(tasks.get(a).round, 2);
+    assert.equal(tasks.liveHolder(first.seq), null);
+    await route(b, first);
+    assert.equal(tasks.liveHolder(first.seq), b);
+    const replay = await route(a, first);
+    assert.equal(replay.data.duplicate, true);
+    assert.equal(tasks.liveHolder(first.seq), b);
+    assert.equal(tasks.undelivered(a).length, 0);
+  });
+
+  for (const seen of [false, true]) {
+    it('accepts an explicit owner route after shared context is released, seen=' + seen, async t => {
+      const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+      const { tasks } = attachTasks(service, store, workspace);
+      const accept = suffix => store.ingest(chatEvent({ messageId: 'om_transfer_' + suffix })).inbound;
+      const create = async title => (await call('task', { action: 'create', title,
+        trigger_ids: [accept(title).eventId] })).data.task_id;
+      const a = await create('Plan');
+      const b = await create('Files');
+      const line = accept('shared');
+      const more = accept('more');
+      const route = (task_id, role, ...events) => call('task', { action: 'route', task_id, role,
+        trigger_ids: events.map(e => e.eventId) });
+      await route(a, 'owner', line);
+      await route(b, 'context', line);
+      if (seen) assert.deepEqual(tasks.check(b).map(row => row.role), ['context']);
+      await assert.rejects(route(b, 'owner', line, more), { code: 'task_exists' });
+      assert.equal(tasks.liveHolder(more.seq), null);
+      assert.equal(tasks.liveHolder(line.seq), a);
+      tasks.handBack(a, tasks.inputsBySeq(a, [line.seq]).map(row => row.id), 'Wrong task');
+      const replay = await route(a, 'owner', line);
+      assert.equal(replay.data.duplicate, true);
+      assert.equal(tasks.liveHolder(line.seq), null);
+      await route(b, 'owner', line);
+      assert.equal((await route(b, 'owner', line)).data.duplicate, true);
+      assert.equal(tasks.liveHolder(line.seq), b);
+      assert.deepEqual(tasks.check(b).map(row => [row.seq, row.role]), [[line.seq, 'owner']]);
+      assert.deepEqual(tasks.check(b), []);
+    });
+  }
+
+  it('uses the reopened round for routing and checks every input in a reopening batch', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const accept = (suffix, chatId, senderId = 'ou_stranger12345') => store.ingest(chatEvent({
+      chatType: 'group', chatId, senderId, messageId: 'om_reopen_' + suffix })).inbound.eventId;
+    const first = accept('start', 'oc_first');
+    const { data } = await call('task', { action: 'create', title: 'Plan', trigger_ids: [first] });
+    tasks.report(data.task_id, { state: 'done', draft: 'Ready' });
+    turns[0].finish({ text: '' });
+    await new Promise(resolve => setImmediate(resolve));
+    const route = (...trigger_ids) => call('task', { action: 'route', task_id: data.task_id, role: 'owner', trigger_ids });
+    const second = accept('second', 'oc_second', OWNER.id);
+    const unrelated = accept('old', 'oc_first');
+    await assert.rejects(route(second, unrelated), error => {
+      assert.equal(error.code, 'other_chat');
+      assert.equal(error.message.match(/No action was taken\./g)?.length, 1);
+      return true;
+    });
+    assert.equal(tasks.get(data.task_id).round, 1);
+    await route(second);
+    await assert.rejects(route(unrelated), { code: 'other_chat' });
+    await route(accept('more', 'oc_second'));
+    assert.equal(tasks.get(data.task_id).round, 2);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs WHERE round=2').get().n, 2);
+  });
+
   it('routes lines from another chat to a task only when the owner wrote them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace);

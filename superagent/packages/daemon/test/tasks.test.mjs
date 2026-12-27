@@ -1213,6 +1213,20 @@ describe('TaskManager', () => {
     assert.equal(tasks.routerTurnEnded({ receiptIds: [second], ok: false }), 0, 'nothing to offer after the answer');
   });
 
+  it('a background line seen on an interrupted turn stays unseen as work until the worker takes it', async t => {
+    const { tasks, relayed } = setup(t);
+    tasks.create({ rows: [row()], title: 'Check', runtime: 'pi' });
+    const line = row({ content: 'Handle this separately' });
+    tasks.route('t1', [line], 'context');
+    assert.equal(tasks.check('t1')[0].role, 'context');
+    // A failed turn releases the claim but leaves the previous read time.
+    tasks.settleInputs(tasks.get('t1'), { error: 'interrupted' });
+    tasks.route('t1', [line], 'owner');
+    assert.deepEqual(tasks.unseen('t1').map(input => input.seq), [line.seq]);
+    tasks.stop('t1');
+    assert.equal(relayed.filter(entry => entry.meta.kind === 'task.handback').length, 1);
+  });
+
   it('hands back the follow-ups a task never saw when it fails or is stopped, never its request or what a turn took', async (t) => {
     const { tasks, executor, relayed } = setup(t);
     tasks.create({ rows: [row({ content: '查 X' })], title: 'X', runtime: 'pi' });

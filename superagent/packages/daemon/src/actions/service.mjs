@@ -539,6 +539,7 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.assertTaskScope(rows, rows[0]);
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -607,25 +608,49 @@ export class ActionService {
     };
   }
 
+  // Chat IDs are local to a connector account and tenant. Apply the
+  // existing owner exception to the initial batch as well as later input.
+  assertTaskScope(rows, origin) {
+    if (!origin?.chat_id) return;
+    const foreign = rows.filter(row => row.chat_id && (row.chat_id !== origin.chat_id
+      || row.connector_instance !== origin.connector_instance || row.tenant_key !== origin.tenant_key)
+      && !this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}));
+    if (foreign.length) {
+      throw blocked('other_chat', `Only the owner's lines may join a task across chats. Decide on ${foreign.map(row => row.event_id).join(', ')} where received. ${NO_ACTION}`);
+    }
+  }
+
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
-    // A task's worker reports to the chat it was asked in: lines from another
-    // chat join it only when the owner wrote them.
-    const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
-      && !this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {})) : [];
-    if (foreign.length) {
-      throw blocked('other_chat', `Not routed: ${foreign.map((row) => `event=${row.event_id}`).join(', ')} is from another chat than ${target.id}, and only the owner's lines may join a task across chats. Decide on it where it was written. ${NO_ACTION}`);
-    }
     let task;
+    let routed = [];
     const before = target?.round ?? 1;
     try {
-      task = tasks.route(input.task_id, rows, input.role, { requester: senderLabel(this.store.inboundBySeq(rows[0].seq)) });
+      task = tasks.route(input.task_id, rows, input.role, {
+        prepareInputs: (fresh, round, reopening) => {
+          // A new round may move with the owner. Its first new input
+          // determines the audience for the rest of this batch.
+          const origin = this.store.inboundBySeq(round.origin_seq);
+          this.assertTaskScope(reopening ? [fresh[0]] : fresh, { chat_id: round.origin_chat,
+            connector_instance: round.origin_instance, tenant_key: origin?.tenantKey ?? null });
+          if (reopening) this.assertTaskScope(fresh, fresh[0]);
+          routed = fresh;
+          return senderLabel(this.store.inboundBySeq(fresh[0].seq));
+        },
+      });
     } catch (error) {
+      if (error.code === 'other_chat') throw error;
       throw blocked(error.code ?? 'unknown_task', `${error.message}. ${NO_ACTION}`);
     }
-    this.routedDecisions(rows);
+    if (!routed.length) {
+      return {
+        text: `No new input for ${task.id}. Previously routed inputs keep their recorded role and any hand-back.`,
+        data: { task_id: task.id, status: task.status, duplicate: true },
+      };
+    }
+    this.routedDecisions(routed);
     if ((task.round ?? 1) > before) {
       return {
         text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
@@ -633,7 +658,7 @@ export class ActionService {
       };
     }
     return {
-      text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
+      text: `Routed ${routed.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
       data: { task_id: task.id, status: task.status },
     };
   }

@@ -157,6 +157,18 @@ minutes ago.
 
 ### A task is one result, pushed forward in rounds
 
+Both creation and routing check the connector account, tenant and chat.
+Only the owner may contribute lines from another chat. A follow-up can
+change one live task. Use the context role for shared background.
+When the owner reopens a task in another chat, the first new input
+sets the chat for that round, including other lines in the same batch.
+Only the current round holds inputs. Repeating a route returns the task
+without reopening old rounds or reclaiming returned inputs. A task that
+has a line as background can receive it as `owner` on an explicit route
+after the previous holder releases it. A pending copy changes role once.
+A worker that already took the background receives a new owner input.
+A conflicting claim fails the entire batch with `task_exists`.
+
 A week of online traffic (221 tasks) showed what happens when a task takes
 whatever arrives near it: 307 of 398 follow-ups reopened a task that had
 already reported, some a day later, and a task became "the thread's worker".
