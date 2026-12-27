@@ -10,6 +10,7 @@ import {
   isOvMcpTool,
   isOvWriteTool,
 } from "./policy.mjs";
+import { createDshSealing } from "./seal.mjs";
 import { runStage } from "./shared/flow/index.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
 import { createUriGuards } from "./uri-guard.mjs";
@@ -179,6 +180,14 @@ export function apply(ctx, input = {}) {
   // The listener must resolve to undefined: any other value bails the serial
   // dispatch and skips the listeners registered after this one. AgentLoop holds
   // queued input until it settles.
+  const sealing = createDshSealing({ configFor });
+  // Seal injected recall context at the read boundary when sealSecrets is on.
+  const emitSealed = async (event, output, session) => {
+    if (!output?.context || typeof output.context !== "string") return host.emit(event, output);
+    const text = await sealing.sealText(output.context, session);
+    return text === null ? null : host.emit(event, { ...output, context: text });
+  };
+
   ctx.on("agent/created", async ({ agent, source, signal }) => {
     if (source === undefined) {
       if (!unsupported) ctx.logger?.warn?.("[openviking:dsh] this DeepSeek Harness version is not supported (needs 0.1.7-rc.2 or later); the OpenViking plugin stays off");
@@ -193,7 +202,7 @@ export function apply(ctx, input = {}) {
     if (policyFor(agent.session) === "off") return undefined;
     await untilAborted((async () => {
       const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
-      const message = host.emit("agent/created", output);
+      const message = await emitSealed("agent/created", output, agent.session);
       if (message && !signal?.aborted && agent.status === "idle" && policyFor(agent.session) !== "off") {
         agent.inject(message);
       }
@@ -213,7 +222,7 @@ export function apply(ctx, input = {}) {
     const prompt = promptText(decision.messages);
     if (!prompt) return decision;
     const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
-    const message = host.emit("agent/pre-step", output);
+    const message = await emitSealed("agent/pre-step", output, agent.session);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
     return message && !signal.aborted && policyFor(agent.session) !== "off"
@@ -239,9 +248,11 @@ export function apply(ctx, input = {}) {
   const { guardVikingUri, noticeVikingUri } = createUriGuards(policyFor);
   ctx.on("tools/pre-execute", guardVikingUri);
   ctx.on("tools/post-execute", noticeVikingUri);
-  ctx.on("tools/execute", (exec, next) => (
-    unsupported || skipMemory(exec.agent?.session) ? next() : fillHistorySession(ctx.tools, exec, next, ctx.sessions)
-  ));
+  ctx.on("tools/execute", async (exec, next) => {
+    const session = exec.agent?.session;
+    const result = unsupported || skipMemory(session) ? await next() : await fillHistorySession(ctx.tools, exec, next, ctx.sessions);
+    return sealing.sealToolResult(result, session, { allowed: policyFor(session) !== "off" });
+  });
 
   // Mounted last, and deliberately not awaited: the bridge's apply blocks on
   // its first tools/list, so a server that accepts the connection but never

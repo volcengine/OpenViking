@@ -97,6 +97,21 @@ The installer needs Node.js, which Desktop does not provide. On macOS, without N
 
 Recall, capture, commits, offline retries and the rest are shared with the other integrations: see the [Capability Reference](plugin-development.md).
 
+## Seal secrets {#seal-secrets}
+
+With `sealSecrets` on, the plugin replaces the secrets your OpenViking server knows with <code v-pre>{{ov_privacy:…}}</code> references in the context it injects and in tool results. It is off by default and needs OpenViking server 0.5.7 or newer. It runs on your machine.
+
+| Setting | Environment variable | Default | Effect |
+|---------|----------------------|---------|--------|
+| `sealSecrets` | `OPENVIKING_SEAL_SECRETS` | `false` | Turns sealing on |
+| `enrollToolSecrets` | `OPENVIKING_ENROLL_TOOL_SECRETS` | `false` | Also stores new secrets found in tool output |
+
+Set them in `ovcli.conf` (`plugin.dsh`) or in the environment; a changed setting takes effect in a new session. In the Desktop app, restart Desktop after changing environment variables.
+
+- **Sealed:** tool results and injected recall context (session-start instructions and per-prompt recall). New secrets in tool results are stored only when `enrollToolSecrets` is on.
+- **When sealing cannot be done** (a server older than 0.5.7, or an unreachable server, or a failed seal call): the tool result is withheld instead of being shown, and injected recall context is omitted for that turn. Sessions whose privacy policy is `off` are not sealed.
+- **Not covered:** tool call arguments are not rewritten. OpenViking tools understand references as written; for other tools, follow the plugin guidance and use `ov privacy run` with references.
+
 ## Upgrade and uninstall
 
 Re-run the install command to upgrade. To uninstall, run:

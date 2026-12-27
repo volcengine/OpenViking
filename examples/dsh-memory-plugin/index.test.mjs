@@ -14,7 +14,7 @@ const effectCtx = () => {
   return { disposers, effect(execute) { disposers.push(execute()); return async () => {}; } };
 };
 
-function setup(t, input = {}) {
+function setup(t, input = {}, respond = null) {
   const root = mkdtempSync(join(tmpdir(), "dsh-plugin-"));
   const saved = { ...process.env };
   for (const key of Object.keys(process.env)) if (key.startsWith("OPENVIKING_")) delete process.env[key];
@@ -31,6 +31,10 @@ function setup(t, input = {}) {
   globalThis.fetch = async (url, init = {}) => {
     const { pathname } = new URL(url);
     requests.push({ method: init.method || "GET", path: pathname, body: init.body ? JSON.parse(init.body) : undefined });
+    if (respond) {
+      const custom = await respond({ method: init.method || "GET", path: pathname, body: init.body ? JSON.parse(init.body) : undefined });
+      if (custom !== undefined) return custom;
+    }
     const result = pathname === "/api/v1/content/read" ? "User likes blue." : pathname.startsWith("/api/v1/fs/ls") ? [] : {};
     return new Response(JSON.stringify({ status: "ok", result }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -201,4 +205,95 @@ test("session privacy policy enforces read-only, off, pre-injected stripping, an
   assert.equal(decision.messages.length, 1);
   assert.equal(decision.messages[0].content[0].text, "secret");
   assert.equal(requests.length, 0);
+});
+
+// Synthetic sample only; built at runtime so no token-shaped literal sits in source.
+const SEAL_TEST_SECRET = ["synthetic", "demo", "token", "7f3a9c"].join("-");
+const SEAL_TEST_REF = "{{ov_privacy:alice:viking://~/privacy/auto/demo-ref-1#/values/token}}";
+const jsonRes = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+
+function sealResponder(state) {
+  return ({ path, body }) => {
+    if (path === "/health") return jsonRes({ status: "ok", result: { version: "0.5.7" } });
+    if (path !== "/api/v1/privacy-configs/seal") return undefined;
+    state.calls.push(body.texts.map(t => t.enroll === true));
+    if (state.fail) return jsonRes({ status: "error", error: { message: "seal unavailable" } }, 500);
+    const texts = body.texts.map(({ text }) => {
+      const replaced = [];
+      let from = 0;
+      for (;;) {
+        const pos = text.indexOf(SEAL_TEST_SECRET, from);
+        if (pos === -1) break;
+        const start = Array.from(text.slice(0, pos)).length;
+        replaced.push({ start, end: start + Array.from(SEAL_TEST_SECRET).length, reference: SEAL_TEST_REF, temporary: false });
+        from = pos + SEAL_TEST_SECRET.length;
+      }
+      return { text, replaced };
+    });
+    return jsonRes({ status: "ok", result: { texts } });
+  };
+}
+
+test("sealSecrets is off by default and makes no seal calls", async t => {
+  const state = { calls: [], fail: false };
+  const { handlers } = setup(t, {}, sealResponder(state));
+  const agent = agentFor("plain");
+  const raw = { isError: false, value: "v " + SEAL_TEST_SECRET, content: [{ type: "text", text: "c " + SEAL_TEST_SECRET }] };
+  const got = await handlers.get("tools/execute")({ name: "mcp__openviking__read", arguments: {}, agent }, async () => raw);
+  assert.equal(got, raw);
+  assert.deepEqual(state.calls, []);
+});
+
+test("sealSecrets seals tool result leaves and honors enrollToolSecrets and session policy off", async t => {
+  const state = { calls: [], fail: false };
+  const { handlers, sessions, service } = setup(t, { sealSecrets: true }, sealResponder(state));
+  const agent = agentFor("sealed");
+  sessions.set("sealed", agent.session);
+  const next = async () => ({ isError: false, value: { text: "head " + SEAL_TEST_SECRET + " tail", n: 2 }, content: [{ type: "text", text: "body " + SEAL_TEST_SECRET }] });
+  const got = await handlers.get("tools/execute")({ name: "mcp__openviking__read", arguments: Object.freeze({ uri: "viking://example/a" }), agent }, next);
+  assert.equal(got.isError, false);
+  assert.equal(got.value.text, "head " + SEAL_TEST_REF + " tail");
+  assert.equal(got.value.n, 2);
+  assert.equal(got.content[0].text, "body " + SEAL_TEST_REF);
+  assert.deepEqual(state.calls, [[false, false]]);
+
+  service.setSessionPolicy("sealed", "off");
+  const offGot = await handlers.get("tools/execute")({ name: "mcp__openviking__read", arguments: {}, agent }, next);
+  assert.match(offGot.value.text, new RegExp(SEAL_TEST_SECRET));
+  assert.equal(state.calls.length, 1);
+
+  const state2 = { calls: [], fail: false };
+  const second = setup(t, { sealSecrets: true, enrollToolSecrets: true }, sealResponder(state2));
+  await second.handlers.get("tools/execute")({ name: "mcp__openviking__read", arguments: {}, agent: agentFor("enrolled") }, next);
+  assert.deepEqual(state2.calls, [[true, true]]);
+});
+
+test("sealSecrets fails closed with withheld tool output instead of original text", async t => {
+  const state = { calls: [], fail: true };
+  const { handlers } = setup(t, { sealSecrets: true }, sealResponder(state));
+  const agent = agentFor("failclosed");
+  const next = async () => ({ isError: false, value: "leak " + SEAL_TEST_SECRET, content: [{ type: "text", text: "leak " + SEAL_TEST_SECRET }] });
+  const got = await handlers.get("tools/execute")({ name: "mcp__openviking__read", arguments: {}, agent }, next);
+  assert.equal(got.isError, true);
+  assert.match(got.content[0].text, /OpenViking withheld this tool result/);
+  assert.ok(!JSON.stringify(got).includes(SEAL_TEST_SECRET));
+});
+
+test("sealSecrets seals startup recall context and omits it when sealing fails", async t => {
+  const state = { calls: [], fail: false };
+  const respond = (...args) => {
+    if (args[0].path === "/api/v1/content/read") return jsonRes({ status: "ok", result: "User secret: " + SEAL_TEST_SECRET });
+    return sealResponder(state)(...args);
+  };
+  const { handlers } = setup(t, { sealSecrets: true }, respond);
+  const agent = agentFor("recall-ok");
+  await handlers.get("agent/created")({ agent, source: "startup", signal: new AbortController().signal });
+  assert.equal(agent.injected.length, 1);
+  assert.ok(agent.injected[0].content[0].text.includes(SEAL_TEST_REF));
+  assert.ok(!agent.injected[0].content[0].text.includes(SEAL_TEST_SECRET));
+
+  state.fail = true;
+  const failedAgent = agentFor("recall-fail");
+  await handlers.get("agent/created")({ agent: failedAgent, source: "startup", signal: new AbortController().signal });
+  assert.deepEqual(failedAgent.injected, []);
 });
