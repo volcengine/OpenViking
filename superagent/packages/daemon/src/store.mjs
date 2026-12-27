@@ -1493,6 +1493,8 @@ export class Store {
   settleOutbox(id, status, { result = null, error = null, journalText = null } = {}, now = Date.now()) {
     return this.transaction(() => {
       const row = this.db.prepare('SELECT * FROM outbox WHERE id = ?').get(id);
+      // A delayed callback must not overwrite a terminal provider receipt.
+      if (row.status === 'SENT' || row.status === 'FAILED' || row.status === status) return;
       const remoteMessageId = typeof result?.message_id === 'string' ? result.message_id : null;
       this.db.prepare(`
         UPDATE outbox SET status = ?, result_json = ?, remote_message_id = ?, last_error = ?, updated_at_ms = ?,
