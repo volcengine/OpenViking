@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
-import { Fillers, trimSilence } from '../src/lark-meeting/fillers.mjs';
+import { Fillers, shape } from '../src/lark-meeting/fillers.mjs';
 import { LarkMeetingClient, Room, spokenLength } from '../src/lark-meeting/client.mjs';
 import { decode, encode, MeetingAudio } from '../src/lark-meeting/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/lark-meeting/speech.mjs';
@@ -170,8 +170,18 @@ test('fillers are made once per voice, and not repeated in a row', async () => {
   assert.deepEqual(made, ['a嗯', 'a啊', 'b嗯', 'b啊']);
   const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
   assert.ok(picks.every((text, index) => text !== picks[index - 1]));
-  assert.equal(fillers.pick('a').pcm.length, 960 + 4_800 + 5_760);
-  assert.equal(trimSilence(Buffer.alloc(100)).length, 0);
+});
+
+test('a filler is as loud as a reply and ends in a pause', () => {
+  const tone = (level) => Buffer.from(Int16Array.from({ length: 2_400 }, (_, index) => (index % 2 ? level : -level)).buffer);
+  const silence = Buffer.alloc(48_000);
+  for (const level of [1_200, 4_800]) {
+    const pcm = shape(Buffer.concat([silence, tone(level), silence]));
+    assert.equal(pcm.length, 960 + 4_800 + 19_200);
+    assert.equal(Math.abs(pcm.readInt16LE(2_000)), 2_400);
+    assert.ok(pcm.subarray(-19_200).every((byte) => byte === 0));
+  }
+  assert.equal(shape(Buffer.alloc(100)).length, 0);
 });
 
 test('its own voice from a loudspeaker is not a message', async (t) => {

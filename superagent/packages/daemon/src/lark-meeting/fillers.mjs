@@ -6,24 +6,39 @@
 // and agree to nothing, because any reply may follow.
 import { DEFAULT_SPEAKER, synthesize } from './speech.mjs';
 
-export const FILLERS = ['嗯，我看看啊。', 'OK，我看一下。', '嗯，我想想。', '呃，是这样的。', '这个嘛，我想想。',
-  '嗯，怎么说呢。', '我看看啊。', '嗯，是这样。', '呃，这个嘛。', '哦，这个啊。'];
+export const FILLERS = ['嗯，我看看啊。', 'OK，我看一下。', '嗯，我想想。', '呃，是这样的。', '我想想啊。',
+  '嗯，怎么说呢。', '我看看啊。', '嗯，是这样。', '我看一下。', '那个，是这样。'];
 
 const RETRY_MS = 60_000;
-const LOUD = 300; // of 32768: quieter than this is silence
-const LEAD = 24 * 20; // samples of silence kept before and after
-const TAIL = 24 * 120;
+const QUIET = 100; // of 32768: nothing below this is a word, not even its end
+const LEAD = 24 * 20; // samples kept before the words
+const PAUSE = 24 * 400; // and after them: run into the reply, the two sound cut together
+// Synthesis makes short phrases up to 6 dB softer than sentences; this is the
+// level of a sentence, measured over the 20 ms windows that have speech in them.
+const LEVEL = 2_400;
+const WINDOW = 480;
+const VOICED = 300;
+const PEAK = 28_000;
 
-// 24 kHz, 16-bit mono without the silence around the words.
-export function trimSilence(pcm) {
-  const count = pcm.length >> 1;
-  const loud = (index) => Math.abs(pcm.readInt16LE(index * 2)) >= LOUD;
-  let start = 0;
-  while (start < count && !loud(start)) start += 1;
-  let end = count;
-  while (end > start && !loud(end - 1)) end -= 1;
-  if (start === end) return Buffer.alloc(0);
-  return Buffer.from(pcm.subarray(Math.max(0, start - LEAD) * 2, Math.min(count, end + TAIL) * 2));
+// 24 kHz, 16-bit mono: the words as loud as a reply, then a pause.
+export function shape(pcm) {
+  const input = Int16Array.from({ length: pcm.length >> 1 }, (_, index) => pcm.readInt16LE(index * 2));
+  const start = input.findIndex((sample) => Math.abs(sample) >= QUIET);
+  if (start < 0) return Buffer.alloc(0);
+  const end = input.findLastIndex((sample) => Math.abs(sample) >= QUIET) + 1;
+  const powers = [];
+  for (let at = start; at < end; at += WINDOW) {
+    const part = input.subarray(at, Math.min(end, at + WINDOW));
+    powers.push(part.reduce((sum, sample) => sum + sample * sample, 0) / part.length);
+  }
+  const voiced = powers.filter((power) => power > VOICED ** 2);
+  const level = Math.sqrt(voiced.reduce((sum, power) => sum + power, 0) / voiced.length);
+  const peak = input.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+  const gain = voiced.length ? Math.min(LEVEL / level, PEAK / peak) : 1;
+  const words = input.subarray(Math.max(0, start - LEAD), end);
+  const output = Buffer.alloc((words.length + PAUSE) * 2);
+  words.forEach((sample, index) => output.writeInt16LE(Math.round(sample * gain), index * 2));
+  return output;
 }
 
 export class Fillers {
@@ -44,7 +59,7 @@ export class Fillers {
       for (const text of this.texts.filter((item) => !voice.clips.some((clip) => clip.text === item))) {
         const parts = [];
         for await (const chunk of this.synthesizer(text, { ...this.speech, speaker: key })) parts.push(chunk);
-        const pcm = trimSilence(Buffer.concat(parts));
+        const pcm = shape(Buffer.concat(parts));
         if (pcm.length) voice.clips.push({ text, pcm });
       }
     } catch (error) {
