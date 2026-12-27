@@ -298,7 +298,7 @@ function mentionSignals(messages,decisions,tasks,responded,end,flag) {
 
 export function deliverySignals({db,columns,start,end,flag,messages,decisions,tasks,flags,blocks}) {
   function recordReply(message,o) {
-    if (!o.textAction || o.caller !== 'agent' || o.ownerNotice || o.acknowledgement) return;
+    if (!o.textAction || o.caller !== 'agent' || o.ownerNotice) return;
     message.firstContent ??= {id:o.id,at:o.at};
   }
   const sent = new Map(), responded = new Set(), duplicates = new Map();

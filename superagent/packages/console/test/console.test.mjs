@@ -488,6 +488,9 @@ test('report handling, outbox receipts, and input rounds use their own records',
         CREATE TABLE task_report_parts(report_id,part,total,outbox_id);
         INSERT INTO task_report_parts VALUES (1,1,2,1)`);
       assert.equal((await task()).timeline.at(-1).kind, 'task.report_partial');
+      db.exec("ALTER TABLE outbox ADD COLUMN caller TEXT; UPDATE outbox SET caller='receipt' WHERE id=1");
+      assert.equal((await task()).timeline.some(step => step.kind === 'task.report_partial'), false);
+      db.exec("UPDATE outbox SET caller='agent' WHERE id=1");
       update.run('UNCERTAIN', NOW, null);
       assert.equal((await task()).timeline.at(-1).kind, 'task.report_uncertain');
       db.exec(`UPDATE task_report_parts SET outbox_id = 999;

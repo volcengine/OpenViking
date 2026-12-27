@@ -4,7 +4,7 @@
 // Tasks: what the worker scheduler keeps about each one, and the worker
 // session its runtime still holds.
 
-import { fields, reportStatusSql } from './quality-facts.mjs';
+import { fields, reportMessageSql, reportStatusSql } from './quality-facts.mjs';
 import { transcriptPage } from './transcript-page.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
@@ -115,7 +115,8 @@ export function readTask(agent, taskId) {
     if (hasUpdatedAt && ['report_id','part','total','outbox_id'].every(field => partFields.has(field))) {
       const parts = reader.all(`SELECT p.part,p.total,o.status,o.sent_at_ms,o.updated_at_ms
         FROM task_reports r JOIN task_report_parts p ON r.id=p.report_id
-        JOIN outbox o ON o.id=p.outbox_id WHERE r.task_id=? AND p.part<p.total ORDER BY p.outbox_id`, taskId);
+        JOIN outbox o ON o.id=p.outbox_id WHERE r.task_id=? AND p.part<p.total
+          AND ${reportMessageSql(table => fields(reader, table))} ORDER BY p.outbox_id`, taskId);
       for (const part of parts) {
         const kind = { SENT: 'task.report_partial', UNCERTAIN: 'task.report_uncertain',
           FAILED: 'task.report_failed', PENDING: 'task.report_queued' }[part.status];

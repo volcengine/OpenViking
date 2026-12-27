@@ -873,13 +873,16 @@ test('first reply latency and slow alerts use the same substantive reply after a
       (4,2,'message.react','SENT',170,NULL);
     INSERT INTO outbox(id,inbound_seq,action,status,sent_at_ms,caller,payload_json)
       VALUES (5,3,'message.reply','SENT',130,'receipt','{"message_id":"msg3"}');
-    UPDATE decisions SET outcome='missing' WHERE seq=3;`);
+    INSERT INTO cognition_journal VALUES ('outbox:6','{"acknowledgement":true}');
+    INSERT INTO outbox(id,inbound_seq,action,status,sent_at_ms,payload_json)
+      VALUES (6,4,'message.reply','SENT',140,'{"message_id":"msg4"}');
+    UPDATE decisions SET outcome='missing' WHERE seq IN (3,4);`);
   db.close();
   const data = await qualityReader({start:0,end:200000})(agent,1);
   assert.deepEqual(data.latency.firstReply,{count:1,p50:180000,p95:180000});
   assert.deepEqual(data.rows.filter(row => row.flags.firstSlow).map(row => [row.seq,row.flags.firstSlow]),
     [[1,{outbox:3,seconds:180}]]);
-  assert.ok(!data.rows.some(row => row.seq === 3 && row.flags.sentMissing));
+  assert.ok(!data.rows.some(row => [3,4].includes(row.seq) && row.flags.sentMissing));
   assert.equal(data.latency.firstResult.count,0);
   assert.equal(data.latency.complete.count,0);
 });
@@ -948,17 +951,23 @@ test('the last part alone cannot confirm a result when an earlier receipt is mis
   const data = await qualityReader({start:0,end:10000})(agent,1);
   assert.deepEqual(data.latency.complete,{count:1,p50:680,p95:680});
   assert.equal(data.latency.firstResult.count,1);
-  for (const change of [
-    "UPDATE outbox SET status='UNCERTAIN' WHERE id=3",
-    "UPDATE outbox SET status='SENT',sent_at_ms=NULL WHERE id=3",
-    "UPDATE outbox SET sent_at_ms=550 WHERE id=3; ALTER TABLE task_report_parts DROP COLUMN destination",
-    "ALTER TABLE task_report_parts DROP COLUMN report_id",
-  ]) {
+  async function incomplete(change,uncertain=false) {
     db.exec(change);
     const historical = await qualityReader({start:0,end:10000})(agent,1);
     assert.equal(historical.latency.complete.count,0,change);
     assert.equal(historical.latency.firstResult.count,0,change);
+    assert.equal(historical.rows.some(r => r.seq === 2 && r.flags.reportUncertain),uncertain,change);
   }
+  await incomplete("ALTER TABLE outbox ADD COLUMN caller DEFAULT 'agent'; UPDATE outbox SET caller='receipt' WHERE id=3");
+  await incomplete(`UPDATE outbox SET caller='agent' WHERE id=3;
+    CREATE TABLE cognition_journal(dedupe_key TEXT UNIQUE,detail_json);
+    INSERT INTO cognition_journal VALUES ('outbox:3','{"acknowledgement":true}')`);
+  await incomplete(`UPDATE cognition_journal SET detail_json='{"notify":"owner"}'`);
+  await incomplete("DROP TABLE cognition_journal; UPDATE outbox SET status='UNCERTAIN',caller='receipt' WHERE id=3");
+  await incomplete("UPDATE outbox SET caller='agent' WHERE id=3",true);
+  await incomplete("UPDATE outbox SET status='SENT',sent_at_ms=NULL WHERE id=3");
+  await incomplete("UPDATE outbox SET sent_at_ms=550 WHERE id=3; ALTER TABLE task_report_parts DROP COLUMN destination");
+  await incomplete("ALTER TABLE task_report_parts DROP COLUMN report_id");
 });
 
 test('late delivery of an earlier result controls completion even when the newer result was sent first', async t => {

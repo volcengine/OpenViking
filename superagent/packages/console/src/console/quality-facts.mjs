@@ -20,32 +20,43 @@ function hasJournalDetail(columns) {
   return journal.has('dedupe_key') && journal.has('detail_json');
 }
 
+// Apply the same exclusions to each part, the final send and the task timeline.
+// Older stores used either a dedicated caller or an outbound journal marker.
+export function reportMessageSql(columns,{alias='o',final=false}={}) {
+  const checks = [`coalesce(${alias}.action,'') IN ('message.reply','message.send')`];
+  if (columns('outbox').has('caller')) checks.push(`${alias}.caller IS NOT 'receipt'`);
+  if (hasJournalDetail(columns)) {
+    // A journaled numbered send cannot prove delivery without its binding.
+    // Keep unknown or failed attempts visible even if the ledger is missing.
+    let unbound = '';
+    if (final) {
+      const parts = columns('task_report_parts');
+      const bound = parts.has('report_id') && parts.has('outbox_id')
+        ? `EXISTS (SELECT 1 FROM task_report_parts x WHERE x.report_id=p.id AND x.outbox_id=${alias}.id)` : '0';
+      unbound = `OR (${alias}.status='SENT' AND json_type(j.detail_json,'$.reportPart') IS NOT NULL AND NOT ${bound})`;
+    }
+    checks.push(`NOT EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||${alias}.id
+      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.acknowledgement')=1
+        OR json_extract(j.detail_json,'$.notify')='owner' ${unbound} END)`);
+  }
+  return checks.join(' AND ');
+}
+
 // Queries alias the report as p, delivery as d and final outbox row as o. A SENT
 // final attempt proves a whole result only with every numbered receipt.
 // Keep pre-parts databases readable without referencing a missing table.
 export function reportStatusSql(columns) {
   const parts = columns('task_report_parts');
   const delivery = columns('task_report_deliveries');
-  const invalid = ["coalesce(o.action,'') NOT IN ('message.reply','message.send')",
-    'o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms'];
-  if (columns('outbox').has('caller')) invalid.push("o.caller='receipt'");
+  const invalid = ['o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms'];
   if (delivery.has('settled_by')) invalid.push("coalesce(d.settled_by,'') NOT IN ('reply_message','send_message')");
   if (delivery.has('ready')) invalid.push('d.ready IS NOT 1');
-  if (hasJournalDetail(columns)) {
-    // A journaled numbered send cannot fall back to an unnumbered
-    // delivery if the part ledger is missing from an archive.
-    const bound = parts.has('report_id') && parts.has('outbox_id')
-      ? 'EXISTS (SELECT 1 FROM task_report_parts x WHERE x.report_id=p.id AND x.outbox_id=o.id)' : '0';
-    invalid.push(`EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||o.id
-      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.acknowledgement')=1
-        OR json_extract(j.detail_json,'$.notify')='owner'
-        OR (json_type(j.detail_json,'$.reportPart') IS NOT NULL AND NOT ${bound}) END)`);
-  }
-  if (parts.size) invalid.push(incompletePartsSql(parts));
-  return `CASE WHEN o.status='SENT' AND (${invalid.join(' OR ')}) THEN NULL ELSE o.status END`;
+  if (parts.size) invalid.push(incompletePartsSql(parts,columns));
+  return `CASE WHEN NOT (${reportMessageSql(columns,{final:true})}) THEN NULL
+    WHEN o.status='SENT' AND (${invalid.join(' OR ')}) THEN NULL ELSE o.status END`;
 }
 
-function incompletePartsSql(parts) {
+function incompletePartsSql(parts,columns) {
   if (!parts.has('report_id')) return '1';
   const canVerify = ['part','total','outbox_id','destination'].every(field => parts.has(field));
   const incomplete = canVerify ? `LEFT JOIN outbox receipt ON receipt.id=x.outbox_id
@@ -55,7 +66,7 @@ function incompletePartsSql(parts) {
       OR COUNT(x.total)<>COUNT(*) OR MIN(x.total)<>COUNT(*) OR MAX(x.total)<>COUNT(*)
       OR COUNT(DISTINCT x.outbox_id)<>COUNT(*)
       OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1
-      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' AND receipt.action IN ('message.reply','message.send')
+      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' AND ${reportMessageSql(columns,{alias:'receipt'})}
         AND receipt.sent_at_ms BETWEEN p.created_at_ms AND o.sent_at_ms THEN 1 ELSE 0 END)
       OR MAX(CASE WHEN x.part=x.total THEN x.outbox_id END) IS NOT o.id` : 'WHERE x.report_id=p.id';
   return `EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})`;
@@ -143,8 +154,9 @@ export function* deliveriesFor(db,columns,start,end) {
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
     if (o.caller === 'receipt') continue;
     const metadata = o.journal && parseJson(o.journal);
+    if (metadata?.acknowledgement === true) continue;
     yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json),
-      acknowledgement:metadata?.acknowledgement === true,ownerNotice:metadata?.notify === 'owner'};
+      ownerNotice:metadata?.notify === 'owner'};
   }
 }
 
