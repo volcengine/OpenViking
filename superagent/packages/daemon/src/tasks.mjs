@@ -1310,6 +1310,26 @@ export class TaskManager {
     return origin && this.allowsPublicCheckpoint(task, origin) ? origin : null;
   }
 
+  // A receipt has no worker-supplied content and is never automatic. Its
+  // limit is per original request across siblings and daemon restarts.
+  acknowledgementOrigin(taskId) {
+    if (this.stopped || !this.progress) return null;
+    const task = this.get(taskId);
+    if (!task || !['queued', 'running'].includes(task.status)) return null;
+    const origin = this.progressOrigin(task);
+    // After a root gains a thread, the original decision no longer
+    // checks freshness where a receipt would land.
+    if (origin?.chatType !== 'p2p' || origin.conversationKey !== this.roundOf(task).origin_scope) return null;
+    // A reopened round can give its origin back before it stops.
+    if (!this.db.prepare(`SELECT 1 FROM task_inputs WHERE task_id = ? AND round = ? AND seq = ?
+        AND role = 'owner' AND handed_back_at_ms IS NULL`).get(task.id, task.round, origin.seq)) return null;
+    if (this.db.prepare(`SELECT 1 FROM outbox WHERE inbound_seq = ?
+        AND action IN ('message.reply', 'message.send') LIMIT 1`).get(origin.seq)) return null;
+    if (this.db.prepare(`SELECT 1 FROM task_rounds t JOIN task_reports r USING(task_id, round)
+        WHERE t.origin_seq = ? AND r.state != 'progress' LIMIT 1`).get(origin.seq)) return null;
+    return origin;
+  }
+
   // Whether the task's worker may share an interim result now: its turn is
   // on, has filed no final report, and has read every follow-up to the
   // request, and the round takes an update. { task, round, turn, origin },

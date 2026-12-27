@@ -739,6 +739,14 @@ Antigravity keep their own session files in their homes; those are not swept.
 
 ### What the router sees
 
+**Acknowledgements.** With progress enabled, the router may choose
+`reply_message` with `acknowledge_task` and `interim: true` for an active
+private Lark request when permitted. The original message is the only target.
+All items share one receipt. A final report or previous send suppresses it.
+There is no automatic send or progress slot consumption.
+If the root has since moved to a thread, skip the receipt. An existing
+thread requires a reply inside that thread.
+
 ```
 [task report] task=t3 round=2 state=done title="排查飞书名字泄露" requester=陈锦
 origin: chat=oc_... thread=omt_... source=lark message_id=om_... event=...

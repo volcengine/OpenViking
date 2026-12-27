@@ -255,6 +255,10 @@ export const TOOLS = [
   {
     name: 'reply_message',
     action: 'message.reply',
+    progressInput: {
+      acknowledge_task: { ...TASK_ID, description: 'With interim text only. One receipt per original direct request while the task is queued or running, only if requested or allowed by the Soul.' },
+    },
+    progressDescription: 'For a permitted receipt on a private task, use acknowledge_task with interim and reply to the original message.',
     title: 'Reply to a message',
     description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, sticker, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({

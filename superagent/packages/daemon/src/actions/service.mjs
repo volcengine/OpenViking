@@ -602,7 +602,7 @@ export class ActionService {
       ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
       : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}${this.acknowledgementHint(task)}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
@@ -627,8 +627,11 @@ export class ActionService {
     }
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
+      const delivery = tasks.reportsToOwner(task)
+        ? 'Keep the origin silent and relay the result privately with notify_owner.'
+        : this.acknowledgementHint(task).trim() || 'Acknowledge at most once if the active Soul calls for it.';
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. ${delivery} The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }
@@ -636,6 +639,12 @@ export class ActionService {
       text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
       data: { task_id: task.id, status: task.status },
     };
+  }
+
+  acknowledgementHint(task) {
+    return this.tasks.acknowledgementOrigin(task.id)
+      ? ` Only if the requester or Soul calls for it, acknowledge once with reply_message(interim=true, acknowledge_task="${task.id}") on the original message. State only the current queue or work status. Skip for silent or final-only requests.`
+      : '';
   }
 
   async taskStop(input) {
@@ -990,6 +999,11 @@ export class ActionService {
           // Recovery can reveal due timers; failure must keep the service polling.
           this.onTimersChanged?.();
         }
+      }
+      caller.acknowledgeTask = effectiveInput.acknowledge_task;
+      if (caller.acknowledgeTask && (effectiveInput.interim !== true || effectiveInput.markdown === undefined
+        || effectiveInput.task_ids?.length || effectiveInput.covers || effectiveInput.response_to_id)) {
+        throw blocked('invalid_input', 'Acknowledge only with interim text on the original request.');
       }
       const taskIds = Array.isArray(effectiveInput.task_ids) ? [...new Set(effectiveInput.task_ids)] : [];
       caller.taskIds = taskIds;
@@ -1742,6 +1756,16 @@ export class ActionService {
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
+    if (caller.acknowledgeTask) {
+      const origin = this.tasks.acknowledgementOrigin(caller.acknowledgeTask);
+      if (!origin || origin.seq !== fence.seq || origin.messageId !== input.message_id
+        || origin.connectorInstance !== connector || origin.chatId !== scope.chatId
+        || Boolean(origin.threadId || origin.threadRootId) !== Boolean(input.reply_in_thread)) {
+        throw blocked('acknowledgement_unavailable', 'Skip this receipt. Only an active, unanswered direct request can be acknowledged.');
+      }
+      key = actionKey('task-acknowledgement', connector, origin.seq);
+      metadata = { ...metadata, acknowledgement: true };
+    }
     if (this.config.dryRun) {
       this.settleDecision(caller, fence, final);
       return { dry_run: true };
@@ -1922,6 +1946,7 @@ export class ActionService {
     const chatId = target ? target.chat_id : fence.chat_id;
     const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
+    if (caller.acknowledgeTask && spec.approval) throw blocked('unsupported', 'Approval drafts cannot acknowledge a task.');
     if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
