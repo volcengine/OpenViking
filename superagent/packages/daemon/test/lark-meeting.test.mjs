@@ -121,7 +121,7 @@ const FILLER = { pick: () => ({ text: '嗯，我看看啊。', pcm: Buffer.alloc
 test('a filler is said while the reply is synthesized, and the reply follows it', async (t) => {
   const { it, log, hear } = voice(t, { fillers: FILLER, slow: 300 });
   hear('final', '现在几点了');
-  await sleep(550);
+  await sleep(650);
   const said = it.say('现在下午一点半', 2_000);
   await sleep(120);
   assert.ok(log.frames >= 2, 'heard before synthesis answers');
@@ -141,10 +141,26 @@ test('no filler when nobody waits for the reply, or for one of a few words', asy
   assert.ok(!log.pcm.includes(1));
 });
 
+test('no filler after words the reply does not answer: the agent has not thought about them', async (t) => {
+  const { it, log, hear } = voice(t, { fillers: FILLER });
+  hear('final', '现在几点了');
+  await sleep(650);
+  hear('partial', '其实我是说');
+  const said = it.say('现在下午一点半', 3_000);
+  await sleep(200);
+  hear('final', '其实我是说明天');
+  await said;
+  assert.ok(log.pcm.length && !log.pcm.includes(1), 'still unfinished when the reply came');
+  await sleep(900);
+  const late = it.say('明天是周一', 3_000);
+  await late;
+  assert.ok(log.pcm.includes(1), 'their words have reached the agent since');
+});
+
 test('cut off during the filler, the reply counts as not said; without a reply it is an error', async (t) => {
   const { it, log, hear } = voice(t, { fillers: FILLER, slow: 1_000 });
   hear('final', '现在几点了');
-  await sleep(550);
+  await sleep(650);
   const said = it.say('现在下午一点半', 3_000);
   await sleep(150);
   hear('final', '算了先说别的');
@@ -159,7 +175,7 @@ test('cut off during the filler, the reply counts as not said; without a reply i
 
 test('fillers are made once per voice, and not repeated in a row', async () => {
   const made = [];
-  const fillers = new Fillers({ speech: {}, logger, texts: ['嗯', '啊'], async* synthesizer(text, { speaker }) {
+  const fillers = new Fillers({ speech: {}, logger, texts: ['嗯', '啊', '好'], neutral: ['嗯', '啊'], async* synthesizer(text, { speaker }) {
     made.push(speaker + text);
     yield Buffer.concat([Buffer.alloc(48_000), Buffer.alloc(4_800, 0x20), Buffer.alloc(48_000)]);
   } });
@@ -167,9 +183,10 @@ test('fillers are made once per voice, and not repeated in a row', async () => {
   await fillers.load('a');
   assert.equal(fillers.pick('b'), null, 'another voice has none yet');
   await sleep(10);
-  assert.deepEqual(made, ['a嗯', 'a啊', 'b嗯', 'b啊']);
+  assert.deepEqual(made, ['a嗯', 'a啊', 'a好', 'b嗯', 'b啊', 'b好']);
   const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
-  assert.ok(picks.every((text, index) => text !== picks[index - 1]));
+  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好'), 'only neutral ones without a name');
+  assert.deepEqual(['好', '好', '没有'].map((name) => fillers.pick('a', name)?.text), ['好', '好', undefined]);
 });
 
 test('a filler is as loud as a reply and ends in a pause', () => {

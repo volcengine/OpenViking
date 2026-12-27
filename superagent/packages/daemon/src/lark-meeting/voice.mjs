@@ -118,6 +118,7 @@ export class MeetingVoice {
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
     this.odd = Buffer.alloc(0);
     this.lines = [];
+    this.messages = 0; // handed to the agent so far
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
     this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames, total }
@@ -182,6 +183,7 @@ export class MeetingVoice {
       const text = [...this.lines, ...(this.cut ? [this.cut] : [])].join('\n');
       this.lines = [];
       this.cut = '';
+      this.messages += 1;
       this.onText(text);
     }, this.partial ? STUCK_MS : ASSEMBLE_MS);
   }
@@ -205,17 +207,17 @@ export class MeetingVoice {
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
-  // `speaker` is a voice for this text alone.
-  say(text, withinMs, speaker = this.speech.speaker) {
+  // `speaker` is a voice for this text alone, `filler` the opener that suits it.
+  say(text, withinMs, speaker = this.speech.speaker, filler = undefined) {
     const audible = Promise.withResolvers();
-    const turn = { expired: false };
+    const turn = { expired: false, messages: this.messages };
     const timer = setTimeout(() => {
       turn.expired = true;
       turn.synthesis?.abort();
       audible.reject(notSent('there was no gap to say it in'));
     }, withinMs);
     const started = () => { clearTimeout(timer); audible.resolve(); };
-    this.tail = this.tail.then(() => this.speak(text, turn, started, speaker)).catch((error) => {
+    this.tail = this.tail.then(() => this.speak(text, turn, started, speaker, filler)).catch((error) => {
       if (error.name !== 'AbortError') this.logger.warn('meeting_speech_failed', { error });
       audible.reject(error.code === 'not_sent' ? error : notSent(`speech failed (${error.message})`));
     }).finally(() => clearTimeout(timer));
@@ -233,12 +235,15 @@ export class MeetingVoice {
   }
 
   // Something to say while the reply is synthesized, for those waiting for it.
-  filler(text, speaker) {
+  // None once they have said more than the reply answers: right after those
+  // words it would sound like an answer to them, before any thought.
+  filler(text, speaker, name, turn) {
+    if (this.partial || this.lines.length || this.messages !== turn.messages) return null;
     if (!this.fillers || bare(text).length < FILL_CHARS || Date.now() - this.lastVoice > FILL_WITHIN_MS) return null;
-    return this.fillers.pick(speaker);
+    return this.fillers.pick(speaker, name);
   }
 
-  async speak(text, turn, started, speaker) {
+  async speak(text, turn, started, speaker, opener) {
     const sentences = splitSentences(speakable(text));
     if (!sentences.length) throw notSent('there is nothing to read out in it');
     if (!await this.gap(turn)) return;
@@ -268,7 +273,7 @@ export class MeetingVoice {
     let begun = false;
     try {
       clip(0);
-      const filler = this.filler(text, speaker);
+      const filler = this.filler(text, speaker, opener, turn);
       if (filler) {
         // Not counted in `total`: when they are cut off here, the reply was not said.
         this.said = [filler.text];

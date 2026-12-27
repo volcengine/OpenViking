@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Short openers, synthesized ahead of time, that are said at once while the
-// first sentence of a reply is still being synthesized. They promise nothing
-// and agree to nothing, because any reply may follow.
+// first sentence of a reply is still being synthesized. The agent names the one
+// that suits its reply; NEUTRAL ones, which any reply may follow, go before a
+// reply that names none.
 import { DEFAULT_SPEAKER, synthesize } from './speech.mjs';
 
-export const FILLERS = ['嗯，我看看啊。', 'OK，我看一下。', '嗯，我想想。', '呃，是这样的。', '我想想啊。',
-  '嗯，怎么说呢。', '我看看啊。', '嗯，是这样。', '我看一下。', '那个，是这样。'];
+const NEUTRAL = ['嗯，是这样。', '那个，是这样。'];
+export const FILLERS = [...NEUTRAL, '嗯，我想想。', '嗯，怎么说呢。', '我看看啊。', 'OK，我看一下。',
+  '好，没问题。', '行，明白了。', '哦，你说这个啊。', '啊，不好意思。'];
+// What the agent calls one: without punctuation, which models do not copy exactly.
+export const fillerName = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
 
 const RETRY_MS = 60_000;
 const QUIET = 100; // of 32768: nothing below this is a word, not even its end
@@ -42,8 +46,8 @@ export function shape(pcm) {
 }
 
 export class Fillers {
-  constructor({ speech, logger, synthesizer = synthesize, texts = FILLERS }) {
-    Object.assign(this, { speech, logger, synthesizer, texts });
+  constructor({ speech, logger, synthesizer = synthesize, texts = FILLERS, neutral = NEUTRAL }) {
+    Object.assign(this, { speech, logger, synthesizer, texts, neutral });
     this.voices = new Map(); // speaker => { clips, triedAt, last }
   }
 
@@ -67,12 +71,13 @@ export class Fillers {
     } finally { voice.loading = false; }
   }
 
-  // One in this voice, never the same twice in a row. Null while there is none:
-  // it is made for the next time.
-  pick(speaker) {
+  // The one named, in this voice; without a name a neutral one, not the same
+  // twice in a row. Null while it is not made yet: it is there the next time.
+  pick(speaker, name) {
     void this.load(speaker);
     const voice = this.voices.get(speaker || DEFAULT_SPEAKER);
-    const choice = voice.clips.filter((clip) => clip !== voice.last || voice.clips.length === 1);
+    const fit = voice.clips.filter((clip) => (name ? fillerName(clip.text) === fillerName(name) : this.neutral.includes(clip.text)));
+    const choice = fit.filter((clip) => clip !== voice.last || fit.length === 1);
     if (!choice.length) return null;
     voice.last = choice[Math.floor(Math.random() * choice.length)];
     return voice.last;

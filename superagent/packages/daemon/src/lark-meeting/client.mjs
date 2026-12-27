@@ -152,7 +152,7 @@ class Call {
     });
   }
 
-  say(text, voice) { return this.voice.say(text, SPEAK_WITHIN_MS, voice); }
+  say(text, voice, filler) { return this.voice.say(text, SPEAK_WITHIN_MS, voice, filler); }
 }
 
 export class LarkMeetingClient {
@@ -248,7 +248,7 @@ export class LarkMeetingClient {
     }
     const call = this.calls.get(meeting);
     if (!call) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(text, content?.voice);
+    await call.say(text, content?.voice, content?.filler);
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }

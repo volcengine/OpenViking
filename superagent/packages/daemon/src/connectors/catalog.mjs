@@ -15,7 +15,7 @@ const EMPTY_SCHEMA = Object.freeze({ type: 'object', additionalProperties: false
 // outbox. `content` lists the message bodies an action accepts; `idempotent`
 // means the provider honours the idempotency key, so an UNCERTAIN attempt may
 // be retried with the same key; `interim: false` refuses interim messages
-// there; `voice: true` takes a voice for one message. `conversations` narrows an action for targets in
+// there; `voice: true` takes a voice and an opener for one message. `conversations` narrows an action for targets in
 // one type of conversation (null: not there at all). `queries` are read-only
 // operations.
 const LARK_CONTENT = ['markdown', 'file', 'file_key', 'sticker', 'card'];
