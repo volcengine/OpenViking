@@ -1730,7 +1730,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1792,7 +1792,7 @@ export class ActionService {
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
-    this.store.settleOutbox(reservation.id, 'SENT', { result });
+    this.store.settleOutbox(reservation.id, 'SENT', { result, journalText });
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.
@@ -1862,7 +1862,7 @@ export class ActionService {
         caller, connector, action: 'message.send',
         input: { chat_id: input.chat_id, content: content.payload },
         key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: { chatId: input.chat_id, convKey: responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
@@ -1891,7 +1891,7 @@ export class ActionService {
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
         key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: {},
         fence,
         inboundSeq: responseTo.seq,
@@ -1932,7 +1932,7 @@ export class ActionService {
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
         key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
           input.message_id, inThread, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
