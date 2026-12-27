@@ -105,8 +105,7 @@ export async function stopActionApi(server) {
 export function agentToolServer(config, authority) {
   return {
     command: process.execPath,
-    args: [config.actionMcpPath, '--socket', config.actionSocketPath,
-      ...(config.workerToolSignal ? ['--tool-signal', config.workerToolSignal] : []), '--authority', authority],
+    args: [config.actionMcpPath, '--socket', config.actionSocketPath, '--authority', authority],
   };
 }
 

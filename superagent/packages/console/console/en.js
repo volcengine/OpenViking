@@ -30,6 +30,8 @@ export default {
   "手动添加技能名称": "Add a skill by name",
   "添加": "Add",
   "跟随 Worker": "Follow worker",
+  "跟随 Worker（旧配置）": "Follow worker (legacy)",
+  "改为固定 Runtime 前请备份此角色。保存后只能通过 config.json 恢复旧配置。": "Back up this profile before choosing a fixed runtime. Once saved, you can restore the legacy setting only through config.json.",
   "已停用": "Disabled",
   "正在加载…": "Loading…",
   "启用": "Enable",

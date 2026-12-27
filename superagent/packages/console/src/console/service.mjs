@@ -10,9 +10,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
-import { profileRevision } from '../../../daemon/src/worker-profiles.mjs';
+import { profileRevision, WORKER_NAME, WORKER_SKILL_SOURCES } from '../../../daemon/src/worker-profiles.mjs';
 import { getRuntimeDefinition, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import * as platform from '../../../daemon/src/platform/index.mjs';
@@ -46,6 +47,37 @@ export class ServiceError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+// Match the daemon's skill search order. Return only front matter summaries,
+// never the body or an arbitrary path supplied by a browser.
+export function installedWorkerSkills(home = os.homedir()) {
+  const entries = new Map();
+  for (const source of WORKER_SKILL_SOURCES) {
+    const root = path.join(home, source, 'skills');
+    let names;
+    try { names = fs.readdirSync(root); } catch { continue; }
+    for (const name of names) {
+      if (!WORKER_NAME.test(name) || entries.has(name)) continue;
+      const file = path.join(root, name, 'SKILL.md');
+      let fd;
+      try {
+        if (!fs.statSync(file).isFile()) continue;
+        fd = fs.openSync(file, 'r');
+        const buffer = Buffer.alloc(8192);
+        const text = buffer.toString('utf8', 0, fs.readSync(fd, buffer));
+        const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? '';
+        const match = /^description:[ \t]*(.*)((?:\r?\n[ \t]+[^\r\n]*)*)/m.exec(header);
+        const first = match?.[1].trim() ?? '';
+        const description = /^[|>][-+]?$/.test(first)
+          ? match[2].trim().replace(/\s+/g, ' ') : first.replace(/^['"]|['"]$/g, '');
+        entries.set(name, { name, source, description: description.slice(0, 320) });
+      } catch { /* Missing or unreadable. */ } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+    }
+  }
+  return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function workerProfileSettings(agent, writable) {

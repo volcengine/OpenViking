@@ -91,14 +91,14 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
       const previous = new Map(current.workerProfiles.map((p) => [p.id, p]));
       try {
         validateWorkerProfiles(profiles);
-        // Validate the entire persisted list above, but only bind new, changed
-        // or re-enabled selections to today's preferred runtime. An existing
-        // incompatible profile must not block editing its neighbours or disabling it.
+        // Only a profile that already inherited may keep that legacy setting.
+        // A stale client cannot add it, even on a disabled profile.
         for (const profile of profiles) {
-          if (profile.runtime !== 'inherit' || profile.enabled === false) continue;
+          if (profile.runtime !== 'inherit') continue;
           const prior = previous.get(profile.id);
-          if (prior?.runtime === 'inherit' && prior.enabled !== false
-            && prior.model === profile.model && prior.effort === profile.effort) continue;
+          if (prior?.runtime !== 'inherit') refuse('worker_runtime_required', 400);
+          if (profile.enabled === false || (prior.enabled !== false
+            && prior.model === profile.model && prior.effort === profile.effort)) continue;
           if (!isWorkerRuntime(preferred)) refuse('worker_runtime_unsupported', 400);
           validateWorkerProfiles([{ ...profile, runtime: preferred }]);
         }

@@ -1551,7 +1551,7 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal((await save('/worker', changes)).status, 409);
     assert.equal((await read('/worker')).overrides.codex.effort, 'low');
     const path = '/worker-profiles';
-    const profile = { id: 'review', description: 'Review', runtime: 'inherit', instructions: 'A'.repeat(4050) };
+    const profile = { id: 'review', description: 'Review', runtime: 'codex', instructions: 'A'.repeat(4050) };
     const write = async (profiles) => save(path, { profiles, expected: (await read(path)).revision });
     const rawAgent = () => JSON.parse(fs.readFileSync(config.manifestPath, 'utf8')).agents[0];
     assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
@@ -1567,27 +1567,40 @@ test('worker editor shares card settings and updates live profiles across the au
   });
 });
 
-test('a non-worker default requires an explicit runtime for new active profiles', async () => {
-  await withWorkerConsole(async ({ read, save }) => {
-    const route = '/worker-profiles';
-    const { revision: expected } = await read(route);
-    const profile = { id: 'review', description: 'Review', runtime: 'inherit' };
-    const write = (item) => save(route, { expected, profiles: [item] });
-    const result = await write(profile);
-    assert.equal(result.status, 400);
-    assert.equal(result.body.error, 'worker_runtime_unsupported');
-    assert.equal((await read(route)).revision, expected);
-    assert.equal((await write({ ...profile, runtime: 'codex' })).status, 200);
-  }, { routerRuntime: 'copilot' });
+test('the console requires a fixed runtime for new profiles, even when disabled', async () => {
+  for (const routerRuntime of ['codex', 'copilot']) {
+    await withWorkerConsole(async ({ config, read, save }) => {
+      const route = '/worker-profiles';
+      const { revision: expected } = await read(route);
+      const profile = { id: 'review', description: 'Review', runtime: 'inherit' };
+      for (const item of [profile, { ...profile, enabled: false }]) {
+        const result = await save(route, { expected, profiles: [item] });
+        assert.equal(result.status, 400);
+        assert.equal(result.body.error, 'worker_runtime_required');
+        assert.equal((await read(route)).revision, expected);
+        assert.deepEqual(config.workerProfiles, []);
+      }
+      const fixed = { ...profile, runtime: 'codex' };
+      assert.equal((await save(route, { expected, profiles: [fixed] })).status, 200);
+      const revision = (await read(route)).revision;
+      assert.equal((await save(route, { expected: revision, profiles: [profile] })).status, 400);
+      assert.deepEqual((await read(route)).profiles, [fixed]);
+    }, { routerRuntime });
+  }
 });
 
 test('an incompatible inherited profile does not block unrelated edits or disabling', async () => {
-  await withWorkerConsole(async ({ read, save, workerSettings }) => {
+  await withWorkerConsole(async ({ config, read, save, workerSettings }) => {
     const route = '/worker-profiles';
     const write = async (profiles) => (await save(route, { profiles, expected: (await read(route)).revision })).status;
     const inherited = { id: 'review', runtime: 'inherit', effort: 'high', description: 'Review' };
     const other = { id: 'build', runtime: 'codex', description: 'Build' };
-    assert.equal(await write([inherited]), 200);
+    // Simulate a manifest persisted by an older version.
+    const manifest = JSON.parse(fs.readFileSync(config.manifestPath, 'utf8'));
+    manifest.agents[0].workerProfiles = [inherited];
+    fs.writeFileSync(config.manifestPath, JSON.stringify(manifest));
+    assert.deepEqual((await read(route)).profiles, [inherited]);
+    assert.equal(await write([inherited, { ...inherited, id: 'copy' }]), 400);
     workerSettings.setRuntime('agy');
     assert.equal(await write([inherited, other]), 200);
     assert.equal(await write([inherited, { ...other, description: 'Updated' }]), 200);
@@ -1596,6 +1609,11 @@ test('an incompatible inherited profile does not block unrelated edits or disabl
     assert.equal(await write([{ ...inherited, enabled: false }]), 200);
     assert.equal(await write([inherited]), 400);
     assert.equal(await write([{ ...inherited, enabled: false, effort: 'bogus' }]), 400);
+    const pinned = { ...inherited, runtime: 'codex' };
+    assert.equal(await write([pinned]), 200);
+    assert.deepEqual((await read(route)).profiles, [pinned]);
+    assert.equal(config.workerProfiles[0].runtime, 'codex');
+    assert.equal(await write([inherited]), 400);
     assert.equal(await write([]), 200);
   });
 });
@@ -1712,6 +1730,29 @@ test('console profiles are revision checked and published to the running worker 
     assert.deepEqual(read(), changed);
     assert.equal(publications, 4);
   }, { jobs, live, onWorkerChange: () => { publications++; } });
+});
+
+test('the worker skill catalog prefers .agents and exposes only selectable summaries', async () => {
+  await withWorkerConsole(async ({ root, read }) => {
+    const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+    const previous = process.env[key];
+    process.env[key] = root;
+    try {
+      for (const source of ['.agents', '.codex']) {
+        for (const name of ['review', 'bad name']) {
+          const dir = path.join(root, source, 'skills', name);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\r\ndescription: "From ' + source + '"\r\n---\r\nprivate body');
+        }
+      }
+      assert.deepEqual(await read('/worker/skills'), {
+        skills: [{ name: 'review', description: 'From .agents', source: '.agents' }],
+      });
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
 });
 
 test('read-only console exposes profile summaries and selected task IDs without role text or paths', async () => {

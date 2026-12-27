@@ -48,7 +48,8 @@ const workerDefinitions = RUNTIME_IDS.map(getRuntimeDefinition).filter((def) => 
 const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills', 'enabled'];
 export const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
 
-const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+export const WORKER_SKILL_SOURCES = Object.freeze(['.agents', '.codex']);
+export const WORKER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const singleLine = (value, max) => typeof value === 'string' && value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const localPath = (value) => singleLine(value, 1024) && (value.startsWith('~/') || path.isAbsolute(value) || path.posix.isAbsolute(value));
 
@@ -64,7 +65,7 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
       if (!FIELDS.includes(field)) throw new Error(`${at} has unknown field ${field}`);
     }
     const { id, description, runtime, model, effort, instructions, instructionsFile, skills = [] } = profile;
-    if (typeof id !== 'string' || !NAME.test(id) || ids.has(id)) throw new Error(`${at}.id is invalid or repeated`);
+    if (typeof id !== 'string' || !WORKER_NAME.test(id) || ids.has(id)) throw new Error(`${at}.id is invalid or repeated`);
     ids.add(id);
     if (!singleLine(description, 240)) throw new Error(`${at}.description must be one line of up to 240 characters`);
     if (profile.enabled !== undefined && typeof profile.enabled !== 'boolean') throw new Error(at + '.enabled must be boolean');
@@ -83,7 +84,7 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
       throw new Error(`${at}.instructionsFile needs an absolute path or ~/ path and cannot be combined with instructions`);
     }
     if (!Array.isArray(skills) || skills.length > 12 || new Set(skills).size !== skills.length
-      || skills.some((s) => typeof s !== 'string' || !(NAME.test(s) || (localPath(s) && path.basename(s) === 'SKILL.md')))) {
+      || skills.some((s) => typeof s !== 'string' || !(WORKER_NAME.test(s) || (localPath(s) && path.basename(s) === 'SKILL.md')))) {
       throw new Error(`${at}.skills must list up to 12 distinct skill names or SKILL.md paths`);
     }
   }
@@ -122,7 +123,8 @@ function readProfileFiles(profile) {
     }
   }
   const skills = (profile.skills ?? []).map((s) => {
-    const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
+    const files = WORKER_NAME.test(s)
+      ? WORKER_SKILL_SOURCES.map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
     const file = files.find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
     if (!file) throw new Error(`missing skill ${s}`);
     return file;
@@ -161,35 +163,4 @@ export function loadUsableWorkerProfiles(raw) {
     }
   }
   return { profiles, unavailable };
-}
-
-// Match readProfileFiles' search order. Return only front matter summaries,
-// never the body or an arbitrary path supplied by a browser.
-export function installedWorkerSkills(home = os.homedir()) {
-  const entries = new Map();
-  for (const source of ['.agents', '.codex']) {
-    const root = path.join(home, source, 'skills');
-    let names;
-    try { names = fs.readdirSync(root); } catch { continue; }
-    for (const name of names) {
-      if (!NAME.test(name) || entries.has(name)) continue;
-      const file = path.join(root, name, 'SKILL.md');
-      let fd;
-      try {
-        if (!fs.statSync(file).isFile()) continue;
-        fd = fs.openSync(file, 'r');
-        const buffer = Buffer.alloc(8192);
-        const text = buffer.toString('utf8', 0, fs.readSync(fd, buffer));
-        const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? '';
-        const match = /^description:[ \t]*(.*)((?:\r?\n[ \t]+[^\r\n]*)*)/m.exec(header);
-        const first = match?.[1].trim() ?? '';
-        const description = /^[|>][-+]?$/.test(first)
-          ? match[2].trim().replace(/\s+/g, ' ') : first.replace(/^['"]|['"]$/g, '');
-        entries.set(name, { name, source, description: description.slice(0, 320) });
-      } catch { /* Missing or unreadable. */ } finally {
-        if (fd !== undefined) fs.closeSync(fd);
-      }
-    }
-  }
-  return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

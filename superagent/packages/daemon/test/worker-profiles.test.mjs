@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { installedWorkerSkills, loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
+import { loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
 
 const base = (over = {}) => ({ id: 'dev', description: 'Implement features', runtime: 'claude', ...over });
 
@@ -24,17 +24,7 @@ function home(t) {
 }
 
 describe('worker profiles', () => {
-  it('discovers only selectable skills and prefers .agents without leaking instructions', (t) => {
-    const root = home(t);
-    for (const source of ['.agents', '.codex']) {
-      const directory = path.join(root, source, 'skills', 'review');
-      fs.mkdirSync(directory, { recursive: true });
-      fs.writeFileSync(path.join(directory, 'SKILL.md'), '---\r\ndescription: "From ' + source + '"\r\n---\r\nprivate body');
-    }
-    assert.deepEqual(installedWorkerSkills(), [{ name: 'review', description: 'From .agents', source: '.agents' }]);
-  });
-
-  it('supports inherited runtime and rejects invalid enabled flags', () => {
+  it('reads legacy inherited runtime and rejects invalid enabled flags', () => {
     assert.doesNotThrow(() => validateWorkerProfiles([base({ runtime: 'inherit', enabled: false })]));
     assert.throws(() => validateWorkerProfiles([base({ enabled: 'no' })]), /enabled/);
   });

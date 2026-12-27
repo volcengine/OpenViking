@@ -88,7 +88,6 @@ export class PersonalAgentDaemon {
   constructor(config, logger, { ovClient = null } = {}) {
     this.connectorIds = config.connectors;
     this.config = { ...config, connectors: this.connectorIds };
-    if (config.scheduler === 'workers' && config.dataDir) this.config.workerToolSignal = path.join(config.dataDir, 'worker-tools.revision');
     this.logger = logger;
     this.lock = new InstanceLock(config.lockPath);
     this.registry = new ProcessRegistry(logger);
@@ -657,6 +656,10 @@ export class PersonalAgentDaemon {
         status: 'RUNNING',
       }, 'codex-connected');
 
+      const checkProfiles = () => {
+        if (this.shuttingDown) return;
+        this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+      };
       if (this.config.httpEnabled) {
         let consoleRouter;
         try {
@@ -671,13 +674,7 @@ export class PersonalAgentDaemon {
             logger: this.logger,
             tasks: this.tasks,
             workerSettings: this.workerSettings,
-            onWorkerChange: () => {
-              this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }))
-                .finally(() => {
-                  try { fs.writeFileSync(this.config.workerToolSignal, randomUUID(), { mode: 0o600 }); }
-                  catch (error) { this.logger.warn('worker_tool_signal_failed', { error: safeError(error) }); }
-                });
-            },
+            onWorkerChange: checkProfiles,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -757,10 +754,6 @@ export class PersonalAgentDaemon {
       // the router is offered only those that can, and the owner hears once
       // of each that stops (actions/service.mjs).
       if (this.workerSettings) {
-        const checkProfiles = () => {
-          if (this.shuttingDown) return;
-          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
-        };
         checkProfiles();
         this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
         this.profileCheckTimer.unref();

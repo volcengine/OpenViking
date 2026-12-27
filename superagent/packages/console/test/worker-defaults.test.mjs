@@ -11,13 +11,12 @@ const defaults = {
   overrides: { codex: { model: '', effort: 'medium' }, pi: { model: 'other-model', effort: '' } },
 };
 
-test('only new or copied profiles need a runtime choice when the default cannot run Workers', () => {
+test('only an existing legacy profile may keep its inherited runtime', () => {
   const inherited = { runtime: 'inherit' };
-  assert.equal(profileRuntimeChoice({}, null, true), 'inherit');
-  assert.equal(profileRuntimeChoice({}, null, false), '');
-  assert.equal(profileRuntimeChoice(inherited, null, false), '');
-  assert.equal(profileRuntimeChoice(inherited, inherited, false), 'inherit');
-  assert.equal(profileRuntimeChoice({ runtime: 'pi' }, null, false), 'pi');
+  assert.equal(profileRuntimeChoice({}, null), '');
+  assert.equal(profileRuntimeChoice(inherited, null), '');
+  assert.equal(profileRuntimeChoice(inherited, inherited), 'inherit');
+  assert.equal(profileRuntimeChoice({ runtime: 'pi' }, null), 'pi');
 });
 
 test('worker efforts use case-insensitive catalog ids and only unambiguous provider aliases', () => {

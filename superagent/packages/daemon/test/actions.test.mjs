@@ -3874,16 +3874,28 @@ describe('workers scheduler', () => {
     assert.ok(notices.some((text) => text.endsWith('这期间本该用它的任务改用默认 worker。在实例设置里把它的模型改成列表里有的即可恢复；codex 列出这个模型后也会自动恢复。')), notices.join('\n'));
   });
 
-  it('refreshes inherited profiles and excludes disabled ones even for a cached tool call', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+  it('refreshes profiles on the next tools/list and rejects disabled roles on cached calls', async (t) => {
+    const { service, store, workspace, call, directory } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace, 'pi');
+    const socketPath = localSocketPath(directory);
+    const server = await startActionApi({ socketPath, service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+    assert.equal(init.result.capabilities.tools.listChanged, false);
+    const offered = async (id) => {
+      const { result } = await handle({ jsonrpc: '2.0', id, method: 'tools/list' });
+      return result.tools.find((tool) => tool.name === 'task').inputSchema.properties.worker_profile?.enum;
+    };
+    assert.equal(await offered(2), undefined);
     const profile = { id: 'dev', description: 'Code', runtime: 'inherit' };
     service.config.workerProfiles = [profile];
+    assert.deepEqual(await offered(3), ['dev']);
     assert.equal(service.workerProfiles()[0].runtime, 'pi');
     service.taskRuntime = () => 'codex';
     assert.equal(service.workerProfiles()[0].runtime, 'codex');
     service.config.workerProfiles = [{ ...profile, enabled: false }];
-    assert.deepEqual(service.workerProfiles(), []);
+    assert.equal(await offered(4), undefined);
     store.ingest(chatEvent({ messageId: 'om_disabledProfile', chatType: 'p2p', senderId: OWNER.id }));
     const input = { trigger_ids: ['message:om_disabledProfile'], title: 'Code', worker_profile: 'dev' };
     await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
