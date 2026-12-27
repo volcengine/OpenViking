@@ -1865,7 +1865,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-directory .gov-group-row, .gov-directory .gov-only { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 28px; font-size: 13px; }
 .gov-directory .gov-group-row { padding: 10px 8px; min-height: 44px; border-radius: 6px; font-size: 14px; }
 .gov-group-row:has(:checked) { background: var(--blue-bg); }
-.gov-group-row:hover { background: var(--conv-list); }
+.gov-group-row:not(:has(:checked, :disabled)):hover { background: var(--conv-list); }
+.gov-group-row:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
 .gov-group-row:has(:disabled) { cursor: not-allowed; color: var(--muted); }
 .gov-group-row span { flex: 1; overflow-wrap: anywhere; }
 .gov-group-row span small { display: block; }

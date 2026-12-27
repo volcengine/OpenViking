@@ -312,11 +312,19 @@ function groupPicker(data, client, changed, modal) {
         const unavailable = row.external || row.unknown || row.missing;
         const check = input('', { type: 'checkbox', checked: chosen.has(key), disabled: unavailable && !chosen.has(key) });
         check.addEventListener('change', () => {
+          const index = document.activeElement === check
+            ? Array.from(list.querySelectorAll('input:enabled')).indexOf(check) : -1;
           if (check.checked) {
             chosen.delete(row.id);
             chosen.set(key, row.group);
           } else chosen.delete(key);
           draw();
+          // The selected-only filter can remove this row. Keep focus in the directory.
+          if (index >= 0) {
+            const controls = list.querySelectorAll('input:enabled');
+            const target = controls[Math.min(index, controls.length - 1)] ?? picked;
+            target.focus();
+          }
         });
         const title = row.name || (row.missing ? t("未在当前群列表中找到") : t("未命名群聊"));
         const detail = row.pending ? t("旧条目待确认，仅旁听") : row.external ? t("外部群不可委派")
