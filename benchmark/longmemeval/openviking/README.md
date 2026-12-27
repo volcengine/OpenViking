@@ -92,5 +92,9 @@ The judge writes `result` values back into the same CSV. Use `--force` to
 re-grade rows that already have a result. Use `--strict-prompt` when you want the
 stricter LongMemEval judge prompt instead of the default lenient prompt.
 
+If the judge request fails or returns no verdict, the row keeps an empty
+`result` and a diagnostic in `reasoning`. The command exits nonzero after
+saving progress. Rerun without `--force` to retry only the ungraded rows.
+
 `stat_judge_result.py` prints overall accuracy, average memory token/character
 usage, and accuracy grouped by LongMemEval question type.
