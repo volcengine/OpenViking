@@ -354,6 +354,26 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(activities.at(-1).status, 'MISSING');
   });
 
+  it('does not notify a group revoked after the first loop-stop recovery', async t => {
+    const notices = [];
+    const { policy, ingest, stopped, submitted, activities, store } = setup(t, {
+      notifyFailure: info => notices.push(info),
+    });
+    const group = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_recovery' };
+    policy.harness.config.governance = { whitelist: [group], internalAccess: 'delegate' };
+    const row = ingest({ ...group, messageId: 'first', chatType: 'group', external: false });
+    await stopped([row.seq]);
+    assert.deepEqual(submitted.map(item => item.seq), [row.seq]);
+    assert.equal(policy.recovered.has(row.seq), true);
+
+    policy.harness.config.governance.whitelist = [];
+    await stopped([row.seq]);
+    assert.deepEqual(notices, []);
+    assert.equal(submitted.length, 1);
+    assert.deepEqual(activities.map(entry => entry.status), ['NUDGED']);
+    assert.equal(store.decisionOutcome(row.seq), null);
+  });
+
   it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
     const { policy, submitted, ingest, stopped, fire } = setup(t);
     const row = ingest({ messageId: 'om_staleThenStop1' });

@@ -265,6 +265,8 @@ export class DecisionPolicy {
         counts.decided += 1;
         continue;
       }
+      // Repeated stops would otherwise notify a now-revoked group.
+      if (!this.harness.admittedEvent(row)) continue;
       if (this.recovered.has(row.seq)) {
         counts.missing += 1;
         this.missing(row, 'MISSING', runtime, 'loop_stopped');
