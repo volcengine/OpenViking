@@ -5,7 +5,18 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createActivityInspector } from '../console/activity-inspector.js';
-import { isTurnActivity } from '../console/trace-debug.js';
+import { deliveryState, isTurnActivity } from '../console/trace-debug.js';
+
+test('historical acknowledgements never count as delivered answers', () => {
+  for (const [status, expected] of [
+    ['SENT', 'receipt'], ['FAILED', 'failed'], ['UNCERTAIN', 'uncertain'], ['PENDING', 'uncertain'], [null, 'uncertain'],
+  ]) {
+    assert.equal(deliveryState({ kind: 'delivery.receipt', status }), expected);
+  }
+  for (const state of ['sent', 'failed', 'uncertain', 'blocked', 'queued', 'silent']) {
+    assert.equal(deliveryState({ kind: 'delivery.' + state }), state);
+  }
+});
 
 test('idle compaction cannot create a phantom turn, but an in-turn or paged event stays in the trace', () => {
   const row = { kind: 'agent.context_compacted', inboundSeq: null };

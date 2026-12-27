@@ -446,6 +446,7 @@ export default {
   "外发操作": "Outbound action",
   "尚未结束": "Not yet finished",
   "已发送": "Sent",
+  "回执已发送": "Acknowledgement sent",
   "缺少决策记录": "Decision record missing",
   "这些消息在同一批输入或同一项决策中出现": "These messages share an input batch or a decision",
   "任务当前状态：{0}": "Current task status: {0}",
