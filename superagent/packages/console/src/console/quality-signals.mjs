@@ -190,14 +190,14 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
   const deliveries = columns('task_report_deliveries');
   // A delivered report may cover only part of a round. Mark the later
   // assignment for inspection, never use it alone to reject a new input.
-  const delivered = tasks.size && reports && db.prepare(`SELECT o.id,o.sent_at_ms AS sent FROM task_inputs i
+  const delivered = tasks.size && reports && ['id','status','action','sent_at_ms'].every(k => columns('outbox').has(k))
+    && db.prepare(`SELECT o.id,o.sent_at_ms AS sent FROM task_inputs i
     JOIN task_rounds tr USING(task_id,round)
     JOIN task_reports p USING(task_id,round)
-    JOIN task_report_deliveries rd ON rd.report_id=p.id
-    JOIN outbox o ON o.id=rd.outbox_id
+    JOIN task_report_deliveries d ON d.report_id=p.id
+    JOIN outbox o ON o.id=d.outbox_id
     WHERE i.seq=? AND i.task_id=? AND i.role='owner' AND tr.outcome='done'
-    AND p.state='done' AND ${reportStatusSql(columns('task_report_parts'))}='SENT' AND o.action IN ('message.send','message.reply')
-    ${deliveries.has('settled_by') ? "AND rd.settled_by IS NOT 'notify_owner'" : ''}
+    AND p.state='done' AND ${reportStatusSql(columns)}='SENT'
     AND i.created_at_ms<=p.created_at_ms AND p.created_at_ms<=o.sent_at_ms
     AND o.sent_at_ms<? ORDER BY o.sent_at_ms,o.id LIMIT 1`);
   for (const [seq,rows] of tasks) {
@@ -297,6 +297,12 @@ function mentionSignals(messages,decisions,tasks,responded,end,flag) {
 }
 
 export function deliverySignals({db,columns,start,end,flag,messages,decisions,tasks,flags,blocks}) {
+  function recordReply(message,o) {
+    if (!o.textAction || o.caller !== 'agent' || o.ownerNotice) return;
+    // Preserve the original slow-reply rule, including interim replies.
+    message.first ??= {id:o.id,at:o.at};
+    if (!o.acknowledgement) message.firstContentAt ??= o.at;
+  }
   const sent = new Map(), responded = new Set(), duplicates = new Map();
   const targets = new Map();
   for (const [seq,a] of blocks) flag(seq,'thread',{id:a.id});
@@ -322,13 +328,13 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
     if (o.status !== 'SENT' || o.at == null) continue;
     if (target && target.received <= o.at) {
       responded.add(target.seq);
-      if (textAction && o.caller === 'agent' && !target.first) target.first = {id:o.id,at:o.at};
+      recordReply(target,o);
     }
     if (!sameDestination(o,m) || m.received > o.at) continue;
     responded.add(m.seq);
     if (!textAction) continue;
-    if (o.caller === 'agent' && !payload?.message_id && o.conv_key && o.conv_key === (m.conv_key ?? m.scope_key) && !m.first) {
-      m.first = {id:o.id,at:o.at};
+    if (!payload?.message_id && o.conv_key && o.conv_key === (m.conv_key ?? m.scope_key)) {
+      recordReply(m,o);
     }
     const block = blocks.get(m.seq);
     if (block && o.at > block.at) {

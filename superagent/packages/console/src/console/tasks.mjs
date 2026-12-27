@@ -90,15 +90,16 @@ export function readTask(agent, taskId) {
     // with only some of its fields. Keep the report, never infer a send.
     const delivery = fields(reader, 'task_report_deliveries');
     const hasLedger = delivery.has('report_id');
-    const hasOutboxId = hasLedger && delivery.has('outbox_id')
-      && ['id', 'status', 'sent_at_ms'].every(field => outbox.has(field));
+    const hasOutboxId = hasLedger && delivery.has('outbox_id') && delivery.has('settled_by')
+      && fields(reader, 'task_reports').has('created_at_ms')
+      && ['id', 'status', 'action', 'sent_at_ms'].every(field => outbox.has(field));
     const hasUpdatedAt = hasOutboxId && outbox.has('updated_at_ms');
     const partFields = fields(reader, 'task_report_parts');
     const reports = reader.all(`SELECT p.*,
         ${hasLedger && delivery.has('settled_at_ms') ? 'd.settled_at_ms' : 'NULL AS settled_at_ms'},
         ${hasLedger && delivery.has('settled_by') ? 'd.settled_by' : 'NULL AS settled_by'},
         ${hasUpdatedAt ? 'o.updated_at_ms' : 'NULL'} AS outbox_updated_at_ms,
-        ${hasOutboxId ? reportStatusSql(partFields) + ' AS status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
+        ${hasOutboxId ? reportStatusSql(table => fields(reader, table)) + ' AS status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
       FROM task_reports p
       ${hasLedger ? 'LEFT JOIN task_report_deliveries d ON d.report_id = p.id' : ''}
       ${hasOutboxId ? 'LEFT JOIN outbox o ON o.id = d.outbox_id' : ''}

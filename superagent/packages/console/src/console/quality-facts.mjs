@@ -14,24 +14,51 @@ export function fields(reader,table) {
   return schema.get(table);
 }
 
-// Queries alias the report as p and its final outbox row as o. A SENT
+// Outbound metadata belongs to the reservation, not the provider payload.
+function hasJournalDetail(columns) {
+  const journal = columns('cognition_journal');
+  return journal.has('dedupe_key') && journal.has('detail_json');
+}
+
+// Queries alias the report as p, delivery as d and final outbox row as o. A SENT
 // final attempt proves a whole result only with every numbered receipt.
 // Keep pre-parts databases readable without referencing a missing table.
-export function reportStatusSql(parts) {
-  if (!parts.has('report_id')) return 'o.status';
-  const canVerify = ['part','total','outbox_id'].every(field => parts.has(field));
-  const destination = parts.has('destination')
-    ? 'OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1' : '';
+export function reportStatusSql(columns) {
+  const parts = columns('task_report_parts');
+  const delivery = columns('task_report_deliveries');
+  const invalid = ["coalesce(o.action,'') NOT IN ('message.reply','message.send')",
+    'o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms'];
+  if (columns('outbox').has('caller')) invalid.push("o.caller='receipt'");
+  if (delivery.has('settled_by')) invalid.push("coalesce(d.settled_by,'') NOT IN ('reply_message','send_message')");
+  if (delivery.has('ready')) invalid.push('d.ready IS NOT 1');
+  if (hasJournalDetail(columns)) {
+    // A journaled numbered send cannot fall back to an unnumbered
+    // delivery if the part ledger is missing from an archive.
+    const bound = parts.has('report_id') && parts.has('outbox_id')
+      ? 'EXISTS (SELECT 1 FROM task_report_parts x WHERE x.report_id=p.id AND x.outbox_id=o.id)' : '0';
+    invalid.push(`EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||o.id
+      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.acknowledgement')=1
+        OR json_extract(j.detail_json,'$.notify')='owner'
+        OR (json_type(j.detail_json,'$.reportPart') IS NOT NULL AND NOT ${bound}) END)`);
+  }
+  if (parts.size) invalid.push(incompletePartsSql(parts));
+  return `CASE WHEN o.status='SENT' AND (${invalid.join(' OR ')}) THEN NULL ELSE o.status END`;
+}
+
+function incompletePartsSql(parts) {
+  if (!parts.has('report_id')) return '1';
+  const canVerify = ['part','total','outbox_id','destination'].every(field => parts.has(field));
   const incomplete = canVerify ? `LEFT JOIN outbox receipt ON receipt.id=x.outbox_id
     WHERE x.report_id=p.id GROUP BY x.report_id
     HAVING COUNT(*)<2 OR MIN(x.part)<>1 OR MAX(x.part)<>COUNT(*) OR COUNT(DISTINCT x.part)<>COUNT(*)
       OR SUM(CASE WHEN x.part=CAST(x.part AS INTEGER) THEN 1 ELSE 0 END)<>COUNT(*)
       OR COUNT(x.total)<>COUNT(*) OR MIN(x.total)<>COUNT(*) OR MAX(x.total)<>COUNT(*)
-      OR COUNT(DISTINCT x.outbox_id)<>COUNT(*) ${destination}
-      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' THEN 1 ELSE 0 END)
+      OR COUNT(DISTINCT x.outbox_id)<>COUNT(*)
+      OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1
+      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' AND receipt.action IN ('message.reply','message.send')
+        AND receipt.sent_at_ms BETWEEN p.created_at_ms AND o.sent_at_ms THEN 1 ELSE 0 END)
       OR MAX(CASE WHEN x.part=x.total THEN x.outbox_id END) IS NOT o.id` : 'WHERE x.report_id=p.id';
-  return `CASE WHEN o.status='SENT' AND EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})
-    THEN NULL ELSE o.status END`;
+  return `EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})`;
 }
 
 export function taskFacts(reader) {
@@ -103,13 +130,21 @@ export function sourceFacts(reader,start,end) {
 
 export function* deliveriesFor(db,columns,start,end) {
   const fields = columns('outbox');
+  if (!['id','action','status','sent_at_ms'].every(key => fields.has(key))) return;
   const optional = ['caller','chat_id','payload_json','remote_message_id','connector','conv_key'].map((key) =>
     fields.has(key) ? key : 'NULL AS '+key);
   if (fields.has('last_error')) optional.push("CASE WHEN action='message.reply' AND status IN ('FAILED','UNCERTAIN') THEN last_error END AS last_error");
   const timestamp = fields.has('created_at_ms') ? 'coalesce(sent_at_ms,created_at_ms)' : 'sent_at_ms';
-  for (const o of db.prepare('SELECT id,inbound_seq AS seq,action,status,sent_at_ms AS at,'+optional.join(',')
+  optional.push((fields.has('inbound_seq') ? 'inbound_seq' : 'NULL')+' AS seq');
+  if (hasJournalDetail(columns)) {
+    optional.push("(SELECT detail_json FROM cognition_journal WHERE dedupe_key='outbox:'||outbox.id) AS journal");
+  }
+  for (const o of db.prepare('SELECT id,action,status,sent_at_ms AS at,'+optional.join(',')
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
-    yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json)};
+    if (o.caller === 'receipt') continue;
+    const metadata = o.journal && parseJson(o.journal);
+    yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json),
+      acknowledgement:metadata?.acknowledgement === true,ownerNotice:metadata?.notify === 'owner'};
   }
 }
 

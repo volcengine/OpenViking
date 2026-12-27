@@ -117,7 +117,7 @@ function latencyTable(h, latency, duration) {
           ...[s.p50,s.p95].map(n => h('td',{},n == null ? '—' : duration(n) || '0s')));
       }))),
     h('div', { class:'panel-foot' },
-      t("已关联 {0} 条请求。前五项按任务轮次统计，后三项按请求统计。首回可含临时确认，未确认的结果不计入送达耗时。",latency.requests)));
+      t("已关联 {0} 条请求。前五项按任务轮次统计，后三项按请求统计。首次正文排除已标记的收件确认，送达耗时只统计渠道已确认的结果。",latency.requests)));
 }
 
 function performancePanel(h, data, duration) {

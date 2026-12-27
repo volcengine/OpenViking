@@ -617,11 +617,18 @@ are needed in the request.
 
 ### Measuring delivery
 
-The quality view separates first replies from confirmed result deliveries.
-It measures per-round assignment, queue, execution, relay and transport times
-where timestamps exist. Request-level completion requires confirmed results
-for every observed, non-returned item in the window. The original slow-reply
-threshold includes interim replies and is unchanged.
+The quality view measures first substantive replies, first confirmed reports
+and completion from the same request receipt time. The first reply metric
+excludes reactions and acknowledgements marked by the receipt caller or
+the outbound journal. For older logs without either marker, the console
+does not attempt to identify acknowledgements by their wording.
+
+The console measures assignment, queue, execution, relay and transport
+times per round where timestamps exist. Completion requires confirmed results
+for every observed, non-returned item in the window. Owner notices do not
+qualify. Numbered deliveries require a distinct confirmed receipt for every
+part at the same destination. The original slow-reply rule still includes
+interim replies from the agent.
 
 ### Slots
 

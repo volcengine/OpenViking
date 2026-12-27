@@ -475,6 +475,8 @@ test('report handling, outbox receipts, and input rounds use their own records',
         assert.deepEqual(result.timeline.filter(({ kind }) => kind.startsWith('task.report_')).map(({ kind, at }) => [kind, at]),
           [['task.report_queued', NOW - 2900], ...(receipt ? [[receipt, NOW]] : [])]);
       }
+      db.exec("UPDATE task_report_deliveries SET settled_by = 'notify_owner'");
+      assert.equal((await task()).timeline.some(step => step.kind === 'task.report_sent'), false);
       for (const [action, kind] of [['stay_silent', 'task.report_silent'], ['unrelayed', 'task.unrelayed'],
         ['superseded', 'task.report_superseded'], ['handed_back', 'task.report_handed_back']]) {
         db.prepare('UPDATE task_report_deliveries SET outbox_id = NULL, settled_by = ?').run(action);

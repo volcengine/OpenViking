@@ -51,11 +51,12 @@ function roundIndex({db,columns,start,end,flag,unavailable}) {
   }
   if (reports) {
     const reportRows = db.prepare(`SELECT p.task_id task,p.round,p.id report,p.created_at_ms created,
-      d.settled_by,d.outbox_id,${reportStatusSql(columns('task_report_parts'))} AS status,o.action,o.sent_at_ms sent,
+      d.outbox_id,${reportStatusSql(columns)} AS status,o.sent_at_ms sent,
       ${columns('outbox').has('created_at_ms') ? 'o.created_at_ms' : 'NULL'} queued
       FROM task_reports p JOIN task_report_deliveries d ON p.id=d.report_id
       LEFT JOIN outbox o ON o.id=d.outbox_id
-      WHERE p.state='done' AND p.created_at_ms>=? AND p.created_at_ms<? ORDER BY p.id`);
+      WHERE p.state='done' ${columns('task_report_deliveries').has('ready') ? 'AND d.ready=1' : ''}
+        AND p.created_at_ms>=? AND p.created_at_ms<? ORDER BY p.id`);
     for (const p of reportRows.iterate(start,end)) {
       const r = index.get(p.task)?.find((v) => v.round === p.round);
       if (!r || r.outcome !== 'done' || r.ended == null || r.ended >= end) continue;
@@ -64,8 +65,7 @@ function roundIndex({db,columns,start,end,flag,unavailable}) {
       // catch-up report has already reached the chat.
       r.created = p.created;
       r.sent = null;
-      if (p.status === 'SENT' && ['message.reply','message.send'].includes(p.action)
-          && Number.isFinite(p.sent) && p.sent >= p.created && p.sent < end && p.settled_by !== 'notify_owner') {
+      if (p.status === 'SENT' && Number.isFinite(p.sent) && p.sent >= p.created && p.sent < end) {
         r.sent = {id:p.outbox_id,at:p.sent,queued:p.queued};
         r.firstConfirmed = Math.min(r.firstConfirmed ?? p.sent,p.sent);
         // Report IDs order the handoffs. The connector may confirm
@@ -111,7 +111,7 @@ function latency(index,messages) {
   for (const [seq,rows] of requests) {
     const m = messages.get(seq);
     const confirmed = rows.filter(r => r.firstConfirmed >= m.received);
-    add('firstReply',m.received,m.first?.at);
+    add('firstReply',m.received,m.firstContentAt);
     if (confirmed.length) add('firstResult',m.received,Math.min(...confirmed.map(r => r.firstConfirmed)));
     if (confirmed.length === rows.length && rows.every(r => !r.incomplete)) {
       add('complete',m.received,Math.max(...rows.map(r => r.lastConfirmed.at)));
