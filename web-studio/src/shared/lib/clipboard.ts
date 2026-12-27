@@ -28,6 +28,6 @@ export async function copyTextToClipboard(value: string): Promise<void> {
       throw new Error(i18n.t('studio:errors.clipboardFailed'))
     }
   } finally {
-    document.body.removeChild(textArea)
+    if (textArea.parentNode === document.body) textArea.remove()
   }
 }
