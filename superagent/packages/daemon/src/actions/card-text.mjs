@@ -16,7 +16,7 @@ function label(node) {
 
 function tableLines(table, add) {
   const columns = list(table.columns).filter((column) => text(column?.name)
-    && ['text', 'lark_md', 'number', 'options'].includes(column.data_type ?? 'text'));
+    && ['text', 'lark_md', 'markdown', 'number', 'options'].includes(column.data_type ?? 'text'));
   if (!columns.length) return;
   const line = (cells) => { if (cells.some(Boolean)) add(cells.join(' | ')); };
   line(columns.map((column) => text(column.display_name)));
@@ -62,7 +62,7 @@ export function cardJournalText(card) {
         case 'column_set':
           for (const column of list(node.columns)) visit(column?.elements, depth + 1);
           break;
-        case 'note': case 'form':
+        case 'note': case 'form': case 'interactive_container':
           visit(node.elements, depth + 1);
           break;
         case 'table':

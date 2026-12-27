@@ -132,6 +132,24 @@ test('card history keeps one translation, bounds Unicode text and falls back for
     '[interactive card] ' + '🌱'.repeat(3999) + '…');
 });
 
+test('card history keeps Card 2.0 markdown table columns and interactive_container text without callbacks', () => {
+  const history = (card) => resolveContent({ card }, {}).journalText;
+  assert.equal(history({ schema: '2.0', body: { elements: [
+    { tag: 'interactive_container', behaviors: [{ type: 'callback', value: { secret: 'private' } }], elements: [
+      { tag: 'markdown', content: 'Wrapped summary' },
+      { tag: 'interactive_container', elements: [
+        { tag: 'div', text: { tag: 'plain_text', content: 'Nested detail' } },
+      ] },
+    ] },
+  ] } }), '[interactive card] Wrapped summary\nNested detail');
+  assert.equal(history({ schema: '2.0', body: { elements: [
+    { tag: 'table', columns: [
+      { name: 'note', display_name: 'Note', data_type: 'markdown' },
+      { name: 'when', display_name: 'Date', data_type: 'date' },
+    ], rows: [{ note: 'See [doc](https://example.org/doc)', when: 1700000000000, secret: 'private' }] },
+  ] } }), '[interactive card] Note\nSee [doc](https://example.org/doc)');
+});
+
 test('multiple aliases and repeated img_key nodes deduplicate by content, not by filename', async (t) => {
   const f = fixture(t);
   await f.send({ card: card('a', 'b', 'same', 'a'), card_images: { same: 'copy.png', b: 'b.gif', a: 'a.png' } });
