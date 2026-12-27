@@ -1051,12 +1051,12 @@ def _workspace_path() -> str:
 
 def _next_backup_path(config_path: Path) -> Path:
     """Return a non-conflicting backup path: .bak, then .bak.1, .bak.2, ..."""
-    base = config_path.with_suffix(".conf.bak")
+    base = config_path.with_name(f"{config_path.name}.bak")
     if not base.exists():
         return base
     i = 1
     while True:
-        candidate = base.with_suffix(f".bak.{i}")
+        candidate = base.with_name(f"{base.name}.{i}")
         if not candidate.exists():
             return candidate
         i += 1

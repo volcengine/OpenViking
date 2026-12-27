@@ -852,6 +852,29 @@ class TestBackupRotation:
         (tmp_path / "ov.conf.bak.2").write_text("2", encoding="utf-8")
         assert _next_backup_path(config_path) == tmp_path / "ov.conf.bak.3"
 
+    def test_custom_config_filename_keeps_its_name(self, tmp_path):
+        config_path = tmp_path / "my.openviking.json"
+        assert _next_backup_path(config_path) == tmp_path / "my.openviking.json.bak"
+        (tmp_path / "my.openviking.json.bak").write_text("old", encoding="utf-8")
+        assert _next_backup_path(config_path) == tmp_path / "my.openviking.json.bak.1"
+
+    def test_distinct_config_extensions_do_not_share_backups(self, tmp_path):
+        json_config = tmp_path / "ov.json"
+        yaml_config = tmp_path / "ov.yaml"
+        (tmp_path / "ov.json.bak").write_text("json", encoding="utf-8")
+        (tmp_path / "ov.yaml.bak").write_text("yaml", encoding="utf-8")
+        assert _next_backup_path(json_config) == tmp_path / "ov.json.bak.1"
+        assert _next_backup_path(yaml_config) == tmp_path / "ov.yaml.bak.1"
+
+    def test_write_config_backs_up_custom_config_name(self, tmp_path):
+        config_path = tmp_path / "local.json"
+        config_path.write_text('{"old":true}', encoding="utf-8")
+        assert _write_config({"new": True}, config_path) is True
+        assert json.loads((tmp_path / "local.json.bak").read_text(encoding="utf-8")) == {
+            "old": True
+        }
+        assert not (tmp_path / "local.conf.bak").exists()
+
     def test_write_config_rotates_existing_backup(self, tmp_path):
         config_path = tmp_path / "ov.conf"
         config_path.write_text('{"v":1}', encoding="utf-8")
