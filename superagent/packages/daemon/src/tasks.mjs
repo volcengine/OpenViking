@@ -1459,7 +1459,7 @@ export class TaskManager {
         `Your directory: ${task.workdir}`,
         ...dirNote,
         ...(recovery && task.summary ? [opening ? 'What your earlier rounds found:' : 'Previous work summary (may be incomplete):', quoted(task.summary)] : []),
-        ...(recovery && task.draft ? [opening ? 'Your answer to the previous round (the requester has it):' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
+        ...(recovery && task.draft ? [opening ? 'Your draft for the previous round. Do not assume the requester saw the previous report.' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
         ...(recovery && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
         round
           ? `Work on the request of round ${task.round}, then finish with task_report: its result answers that request. You cannot message anyone: the agent replies to the requester from your report.`
