@@ -251,30 +251,33 @@ def matches_time_bounds(
 
 
 def _parse_time_value(value: str, now: datetime, *, is_upper_bound: bool) -> datetime:
-    relative_match = _RELATIVE_RE.fullmatch(value)
-    if relative_match:
-        amount = int(relative_match.group("value"))
-        unit = relative_match.group("unit")
-        delta = _duration_from_unit(amount, unit)
-        return now - delta
+    try:
+        relative_match = _RELATIVE_RE.fullmatch(value)
+        if relative_match:
+            amount = int(relative_match.group("value"))
+            unit = relative_match.group("unit")
+            delta = _duration_from_unit(amount, unit)
+            return now - delta
 
-    if _DATE_ONLY_RE.fullmatch(value):
-        parsed_date = datetime.strptime(value, "%Y-%m-%d").date()
-        if is_upper_bound:
-            combined = datetime.combine(parsed_date, time.max)
-        else:
-            combined = datetime.combine(parsed_date, time.min)
-        if now.tzinfo is not None:
-            return combined.replace(tzinfo=now.tzinfo)
-        return combined
+        if _DATE_ONLY_RE.fullmatch(value):
+            parsed_date = datetime.strptime(value, "%Y-%m-%d").date()
+            if is_upper_bound:
+                combined = datetime.combine(parsed_date, time.max)
+            else:
+                combined = datetime.combine(parsed_date, time.min)
+            if now.tzinfo is not None:
+                return combined.replace(tzinfo=now.tzinfo)
+            return combined
 
-    dt = parse_iso_datetime(value)
-    # Ensure it's in UTC for consistency
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    elif dt.tzinfo != timezone.utc:
-        dt = dt.astimezone(timezone.utc)
-    return dt
+        dt = parse_iso_datetime(value)
+        # Ensure it's in UTC for consistency
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        elif dt.tzinfo != timezone.utc:
+            dt = dt.astimezone(timezone.utc)
+        return dt
+    except OverflowError:
+        raise ValueError(f"time value out of range: {value}") from None
 
 
 def _serialize_time_value(value: datetime) -> str:

@@ -97,6 +97,22 @@ def test_merge_time_filter_rejects_invalid_time_value():
         merge_time_filter(None, since="not-a-time")
 
 
+@pytest.mark.parametrize("bound", ["since", "until"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1000000000d",
+        "999999999d",
+        "999999999999999999w",
+        "0001-01-01T00:00:00+14:00",
+        "9999-12-31T23:59:59-14:00",
+    ],
+)
+def test_merge_time_filter_rejects_out_of_range_time_value(bound, value):
+    with pytest.raises(ValueError, match="out of range"):
+        merge_time_filter(None, **{bound: value})
+
+
 def test_merge_time_filter_rejects_invalid_time_field():
     with pytest.raises(ValueError, match="time_field must be one of"):
         merge_time_filter(None, since="2h", time_field="published_at")
