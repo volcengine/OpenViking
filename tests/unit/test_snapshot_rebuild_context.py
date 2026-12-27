@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context, get_task_context
+from openviking.service.task.work_index import bind_task_context, get_task_context
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -68,7 +68,7 @@ async def test_fallback_rebuild_detaches_all_operations(monkeypatch):
             await record("delete", uri, level, ctx)
 
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.ReindexExecutor", lambda **kwargs: Executor()
+        "openviking.service.search.reindex.ReindexExecutor", lambda **kwargs: Executor()
     )
     with bind_task_context("restore-caller", "account", "user"):
         owner = get_task_context()

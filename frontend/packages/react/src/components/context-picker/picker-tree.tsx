@@ -1,19 +1,32 @@
-import { useCallback, useRef, type RefObject } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button, Input } from '@arco-design/web-react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type RefObject,
+} from 'react';
+
 import CloseIcon from '../../../../icons/svg/viking-bot/remove.svg?react';
-import { Input } from '../../shared/primitives/input/input.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
-import { CheckIcon } from '../../icons/index.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
-import { FileTree } from '../file-tree/index.js';
-import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
-import type { Locale } from '../../shared/locale.js';
-import { normalizeUri } from './use-context-reveal.js';
-import type { ContextPickerProps } from './types.js';
+import { InternalFileTree } from '../file-tree/file-tree.js';
+import type {
+  FileTreeEntryRow,
+  FileTreeHandle,
+  FileTreeRow,
+} from '../file-tree/types.js';
+import {
+  PickerCheck,
+  PickerRows,
+  PickerTrailing,
+  type PickerRowContext,
+  type SelectionStore,
+} from './picker-row-slots.js';
+import { normalizeUri } from './selection.js';
+import type { PickerPanelProps } from './types.js';
 
 export function PickerTree({
   props,
-  locale,
   selected,
   select,
   blocked,
@@ -23,8 +36,7 @@ export function PickerTree({
   emptyLabel,
   clearLabel,
 }: {
-  props: ContextPickerProps;
-  locale: Locale;
+  props: PickerPanelProps;
   selected: ReadonlySet<string>;
   select: (row: FileTreeEntryRow) => void;
   blocked: boolean;
@@ -36,23 +48,88 @@ export function PickerTree({
 }) {
   const { rows, multiple, operations, onQueryChange, query = '' } = props;
   const input = useRef<HTMLInputElement>(null);
-  const focusSearch = useCallback((node: HTMLInputElement | null) => {
-    input.current = node;
-    node?.focus();
+  const selectedRef = useRef(selected);
+  const selectRef = useRef(select);
+  const listenersRef = useRef(new Set<() => void>());
+
+  useLayoutEffect(() => {
+    selectRef.current = select;
+  }, [select]);
+
+  useLayoutEffect(() => {
+    selectedRef.current = selected;
+    for (const listener of listenersRef.current) {
+      listener();
+    }
+  }, [selected]);
+
+  const selectionStore = useMemo<SelectionStore>(
+    () => ({
+      subscribe: (listener) => {
+        listenersRef.current.add(listener);
+        return () => listenersRef.current.delete(listener);
+      },
+      isSelected: (uri) => selectedRef.current.has(uri),
+    }),
+    [],
+  );
+
+  const stableSelect = useCallback((row: FileTreeEntryRow) => {
+    selectRef.current(row);
   }, []);
-  const selectedIds = rows
-    .filter(
-      (row) => row.kind === 'entry' && selected.has(normalizeUri(row.uri)),
-    )
-    .map((row) => row.id);
+
+  const focusSearch = useCallback(
+    (control: { dom?: HTMLInputElement | null } | null) => {
+      const node = control?.dom ?? null;
+      input.current = node;
+      node?.focus();
+    },
+    [],
+  );
+
+  const getRowAttributes = useCallback(
+    (row: FileTreeRow) => ({
+      'aria-label': row.kind === 'entry' ? row.name : undefined,
+      'aria-disabled':
+        blocked || (row.kind === 'entry' && row.disabled) || undefined,
+    }),
+    [blocked],
+  );
+
+  const rowContext = useMemo<PickerRowContext>(
+    () => ({
+      selectionStore,
+      select: stableSelect,
+      blocked,
+      multiple,
+      Trailing: props.slots?.rowTrailing,
+    }),
+    [selectionStore, stableSelect, blocked, multiple, props.slots?.rowTrailing],
+  );
+
+  const selectedIds = useMemo(
+    () =>
+      rows
+        .filter(
+          (row) => row.kind === 'entry' && selected.has(normalizeUri(row.uri)),
+        )
+        .map((row) => row.id),
+    [rows, selected],
+  );
+
   return (
-    <div className="ov-context-picker__tree-panel">
+    <div
+      className="ov-context-picker__tree-panel"
+      onPointerDownCapture={stopReveal}
+      onKeyDownCapture={stopReveal}
+      onWheelCapture={stopReveal}
+      onTouchMoveCapture={stopReveal}
+    >
       {onQueryChange ? (
         <Input
           ref={focusSearch}
           type="search"
           prefix={<SearchIcon width={14} height={14} />}
-          suffixAriaHidden={false}
           suffix={
             query ? (
               <Button
@@ -74,87 +151,59 @@ export function PickerTree({
           placeholder={searchLabel}
           value={query}
           disabled={blocked}
-          onChange={(event) => {
+          onChange={(value) => {
             stopReveal();
-            onQueryChange(event.target.value);
+            onQueryChange(value);
           }}
         />
       ) : null}
-      <FileTree
-        ref={tree}
-        rows={rows}
-        locale={locale}
-        rootOrder={props.rootOrder}
-        search={false}
-        refresh={false}
-        loading={props.loading}
-        isReady={props.isReady}
-        loadingFallback={props.loadingFallback}
-        errorFallback={props.errorFallback}
-        emptyFallback={props.emptyFallback ?? emptyLabel}
-        aria-label={props.title ?? searchLabel}
-        selectedId={!multiple ? selectedIds[0] : undefined}
-        selectedIds={multiple ? selectedIds : undefined}
-        operations={
-          blocked
-            ? undefined
-            : {
-                ...operations,
-                select: (row) => {
-                  select(row);
-                  return Promise.resolve();
-                },
-                toggleExpand: operations?.toggleExpand
-                  ? (row) => {
-                      stopReveal();
-                      return operations.toggleExpand!(row);
-                    }
-                  : undefined,
-                loadMore: operations?.loadMore
-                  ? (row) => {
-                      stopReveal();
-                      return operations.loadMore!(row);
-                    }
-                  : undefined,
-              }
-        }
-        getRowAttributes={(row) => ({
-          'aria-label': row.kind === 'entry' ? row.name : undefined,
-          'aria-disabled':
-            blocked || (row.kind === 'entry' && row.disabled) || undefined,
-        })}
-        renderRowIcon={props.renderRowIcon}
-        renderRowTooltip={props.renderRowTooltip}
-        renderRowLeading={
-          multiple
-            ? (row) =>
-                row.selectable === false ? null : (
-                  <Checkbox
-                    checked={selected.has(normalizeUri(row.uri))}
-                    disabled={blocked || row.disabled}
-                    inputTabIndex={-1}
-                    className="ov-context-picker__check"
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={() => select(row)}
-                  >
-                    <span className="ov-context-picker__sr">{row.name}</span>
-                  </Checkbox>
-                )
-            : undefined
-        }
-        renderRowTrailing={(row) => (
-          <>
-            {props.renderRowTrailing?.(row)}
-            {!multiple && selected.has(normalizeUri(row.uri)) ? (
-              <CheckIcon
-                className="ov-context-picker__checked"
-                width={14}
-                height={14}
-              />
-            ) : null}
-          </>
-        )}
-      />
+      <PickerRows.Provider value={rowContext}>
+        <InternalFileTree
+          ref={tree}
+          rows={rows}
+          rootOrder={props.rootOrder}
+          treeLoading={props.treeLoading}
+          aria-label={props.title ?? searchLabel}
+          {...(multiple
+            ? { selectedKeys: selectedIds }
+            : { selectedKey: selectedIds[0] })}
+          onRowSelect={blocked || !props.onChange ? undefined : stableSelect}
+          operations={
+            blocked
+              ? undefined
+              : {
+                  retry: operations?.retry
+                    ? (row) => {
+                        stopReveal();
+                        return operations.retry!(row);
+                      }
+                    : undefined,
+                  toggleExpand: operations?.toggleExpand
+                    ? (row) => {
+                        stopReveal();
+                        return operations.toggleExpand!(row);
+                      }
+                    : undefined,
+                  loadMore: operations?.loadMore
+                    ? (row) => {
+                        stopReveal();
+                        return operations.loadMore!(row);
+                      }
+                    : undefined,
+                }
+          }
+          getRowAttributes={getRowAttributes}
+          slots={{
+            fileIcon: props.slots?.fileIcon,
+            rowTooltip: props.slots?.rowTooltip,
+            loadingFallback: props.slots?.loadingFallback,
+            errorFallback: props.slots?.errorFallback,
+            emptyFallback: props.slots?.emptyFallback ?? emptyLabel,
+            rowLeading: multiple ? PickerCheck : undefined,
+            rowTrailing: PickerTrailing,
+          }}
+        />
+      </PickerRows.Provider>
     </div>
   );
 }

@@ -606,8 +606,11 @@ async def test_one_read_per_tool_result_per_call(service, monkeypatch):
 
 
 async def test_json_looking_text_over_the_http_transport(service):
-    from mcp.server.fastmcp.server import StreamableHTTPASGIApp
-    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from mcp.server.streamable_http_manager import (
+        StreamableHTTPASGIApp,
+        StreamableHTTPSessionManager,
+    )
+    from mcp.server.transport_security import TransportSecuritySettings
 
     queries = ('{"detail":"Not Found"}', "null")
     await _add(
@@ -619,9 +622,9 @@ async def test_json_looking_text_over_the_http_transport(service):
     )
     # A private session manager: the module's own one can be started only once per process.
     manager = StreamableHTTPSessionManager(
-        app=mcp_endpoint.mcp._mcp_server,
+        app=mcp_endpoint.mcp._lowlevel_server,
         stateless=True,
-        security_settings=mcp_endpoint.mcp.settings.transport_security,
+        security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     headers = {"Accept": "application/json, text/event-stream"}
     async with manager.run():
@@ -782,8 +785,8 @@ async def test_read_returns_an_exact_range(stored):
 async def test_mcp_tool_is_registered_read_only_with_flat_schema():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
     tool = tools["session_history"]
-    assert tool.annotations.readOnlyHint is True
-    schema = tool.inputSchema
+    assert tool.annotations.read_only_hint is True
+    schema = tool.input_schema
     assert schema["required"] == ["action"]
     assert schema["properties"]["action"]["enum"] == ["search", "read", "overview"]
     assert set(schema["properties"]) == {
@@ -862,7 +865,7 @@ async def test_rest_route_answers_exactly_as_the_mcp_tool(stored, app, client, a
 
     app.dependency_overrides[get_session_request_context] = lambda: CTX
     result = await mcp_endpoint.mcp.call_tool("session_history", arguments)
-    mcp_text = (result[0] if isinstance(result, tuple) else result)[0].text
+    mcp_text = result.content[0].text
     resp = await client.post("/api/v1/sessions/history", json=arguments)
     assert resp.status_code == 200, resp.text
     assert resp.json()["result"]["text"] == mcp_text

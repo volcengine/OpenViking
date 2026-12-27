@@ -15,7 +15,6 @@ import { executeCommand } from './commands.js';
 import { clearRequested } from './command-parser.js';
 import {
   appendCommandHistory,
-  clearCommandHistory,
   readCommandHistory,
 } from './command-history-storage.js';
 
@@ -49,12 +48,8 @@ export function createConsoleController(
   const cancel = () => cancelRunning?.(true);
   const clear = () => {
     cancel();
-    const history = commandHistoryKey
-      ? clearCommandHistory(commandHistoryKey)
-      : [];
     update({
       records: [],
-      history,
       command: '',
       error: undefined,
       failedCommand: undefined,

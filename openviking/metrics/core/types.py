@@ -22,6 +22,7 @@ import struct
 from typing import Mapping
 
 _LABEL_KEY_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_ERROR_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
 FORBIDDEN_LABEL_KEYS: set[str] = {
     "user_id",
@@ -33,6 +34,14 @@ FORBIDDEN_LABEL_KEYS: set[str] = {
     "path",
     "url",
 }
+
+
+def normalize_error_code(value: object, *, default: str = "UNKNOWN") -> str:
+    """Normalize an error code label to a bounded canonical token."""
+    if not isinstance(value, str):
+        return default
+    code = value.strip().upper()
+    return code if _ERROR_CODE_RE.match(code) else default
 
 
 def histogram_schema(bounds: tuple[float, ...]) -> str:

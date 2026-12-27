@@ -51,6 +51,7 @@ class CompileSandboxManager(SandboxManager):
             raise ValueError("Compile shell requires the authenticated account and user")
         self._cli_config = {
             "url": config.ov_server.server_url,
+            "output": "json",
             "account": "default" if dev else connection["account_id"],
             "user": "default" if dev else connection["user_id"],
             "api_key": None if dev else connection.get("api_key"),

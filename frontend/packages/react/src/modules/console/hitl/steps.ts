@@ -40,13 +40,13 @@ export function withEarlierAnswer(
   const { answer } = earlier;
   // Each branch pairs an answer kind with its request kind, so the value type matches.
   if (answer.kind === 'text' && request.kind === 'text')
-    return { ...card, request: { ...request, initialValue: answer.value } };
+    return { ...card, request: { ...request, defaultValue: answer.value } };
   if (answer.kind === 'choice' && request.kind === 'choice')
-    return { ...card, request: { ...request, initialValue: answer.value } };
+    return { ...card, request: { ...request, defaultValue: answer.value } };
   if (answer.kind === 'repair' && request.kind === 'repair')
-    return { ...card, request: { ...request, initialValue: answer.value } };
+    return { ...card, request: { ...request, defaultValue: answer.value } };
   if (answer.kind === 'schedule' && request.kind === 'schedule')
-    return { ...card, request: { ...request, initialValue: answer.value } };
+    return { ...card, request: { ...request, defaultValue: answer.value } };
   return card;
 }
 
@@ -63,6 +63,6 @@ export function stepBack(
   delete rest[previous.id];
   return {
     answers: rest,
-    earlier: { id: previous.id, answer: answers[previous.id]! },
+    earlier: { id: previous.id, answer: answers[previous.id] },
   };
 }

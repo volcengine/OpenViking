@@ -19,18 +19,25 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Optional
+from functools import partial
+from typing import TYPE_CHECKING, Any, Optional
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.storage.acl import AclUpdate
-from openviking.storage.context_update_plan import ContextUpdatePlan, execute_content_tree_actions
+from openviking.storage.context_update_plan import (
+    ContextUpdatePlan,
+    execute_content_tree_actions,
+)
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking_cli.utils import VikingURI, get_logger
+
+if TYPE_CHECKING:
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 logger = get_logger(__name__)
 
@@ -52,8 +59,9 @@ async def enqueue_direct_index_actions(
     *,
     ctx: RequestContext,
     acl_update: AclUpdate | None = None,
+    write_embedding: EmbeddingWriter | None = None,
 ) -> bool:
-    """Enqueue plan-level direct index actions (delete / upsert / field update).
+    """Apply plan-level index mutations through the supplied writer or background queue.
 
     This is the inline-file counterpart of ``ResourceProcessor``'s richer
     artifact executor. Deletes are coalesced into one message, file L2 upserts
@@ -68,8 +76,14 @@ async def enqueue_direct_index_actions(
     from openviking.telemetry import get_current_telemetry
     from openviking.utils.embedding_utils import _enqueue_embedding_message
 
-    queue_manager = get_queue_manager()
-    embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING, allow_create=True)
+    submit: EmbeddingWriter
+    if write_embedding is None:
+        manager = get_queue_manager()
+        queue = manager.get_queue(manager.EMBEDDING, allow_create=True)
+
+        submit = partial(_enqueue_embedding_message, queue)
+    else:
+        submit = write_embedding
     telemetry_id = get_current_telemetry().telemetry_id
     action_counts = Counter(action.action.value for action in actions)
     enqueued_any = False
@@ -85,14 +99,7 @@ async def enqueue_direct_index_actions(
             },
             telemetry_id=telemetry_id,
         )
-        enqueued_any = (
-            await _enqueue_embedding_message(
-                embedding_queue,
-                message,
-                failure_message="Failed to enqueue planned vector deletes",
-            )
-            or enqueued_any
-        )
+        enqueued_any = await submit(message) or enqueued_any
     for action in actions:
         if action.action in {IndexAction.UPSERT, IndexAction.MERGE}:
             if action.level != int(ContextLevel.DETAIL):
@@ -109,6 +116,7 @@ async def enqueue_direct_index_actions(
                 summary=action.summary,
                 action=action.action.value,
                 field_patch=action.field_patch,
+                write_embedding=write_embedding,
             )
             if vector_enqueued:
                 enqueued_any = True
@@ -125,14 +133,7 @@ async def enqueue_direct_index_actions(
                     },
                     telemetry_id=telemetry_id,
                 )
-                enqueued_any = (
-                    await _enqueue_embedding_message(
-                        embedding_queue,
-                        delete_message,
-                        failure_message=f"Failed to enqueue stale vector delete for {action.uri}",
-                    )
-                    or enqueued_any
-                )
+                enqueued_any = await submit(delete_message) or enqueued_any
             continue
         if action.action != IndexAction.UPDATE_FIELDS:
             continue
@@ -148,14 +149,7 @@ async def enqueue_direct_index_actions(
             },
             telemetry_id=telemetry_id,
         )
-        enqueued_any = (
-            await _enqueue_embedding_message(
-                embedding_queue,
-                message,
-                failure_message=f"Failed to enqueue scalar update for {action.uri}",
-            )
-            or enqueued_any
-        )
+        enqueued_any = await submit(message) or enqueued_any
     logger.debug(
         "%s root=%s action_counts=%s action_count=%d",
         log_correlation(),
@@ -176,6 +170,7 @@ async def vectorize_resource_file(
     field_patch: FieldPatch | None = None,
     summary: str = "",
     action: str = "merge",
+    write_embedding: EmbeddingWriter | None = None,
 ) -> bool:
     """Enqueue a single file's L2 vector using the standard file text policy.
 
@@ -210,6 +205,7 @@ async def vectorize_resource_file(
         scalar_override=scalar_override,
         field_patch=field_patch,
         action=action,
+        write_embedding=write_embedding,
     )
 
 

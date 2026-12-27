@@ -1,13 +1,17 @@
 import {
   createElement,
+  useCallback,
+  useId,
+  useMemo,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from 'react';
 import { isAbortError } from '../../../client/response.js';
-import type { Locale } from '../../../shared/locale.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { useNotification } from '../../../shared/primitives/notification/index.js';
+import { Button } from '@arco-design/web-react';
+import { Notification } from '../../../shared/primitives/notification/notification.js';
+import type { NotificationItem } from '../../../shared/primitives/notification/types.js';
 import type {
   TaskReference,
   TaskSnapshot,
@@ -28,7 +32,6 @@ export interface MemoryCommitSubmissions {
 }
 
 export function useSubmitMemoryCommit({
-  locale,
   chat,
   owner,
   sessionId,
@@ -40,7 +43,6 @@ export function useSubmitMemoryCommit({
   automaticTask,
   setSubmissions,
 }: {
-  locale: Locale;
   chat: VikingBotChatResult;
   owner: MemoryCommitOwner;
   sessionId?: string;
@@ -52,8 +54,34 @@ export function useSubmitMemoryCommit({
   automaticTask?: Pick<TaskSnapshot, 'status'>;
   setSubmissions: Dispatch<SetStateAction<MemoryCommitSubmissions | undefined>>;
 }) {
-  const [notification, feedback] = useNotification({ locale });
-  const copy = resolveConsoleLocale(locale).memoryCommit;
+  const [notices, setNotices] = useState<NotificationItem[]>([]);
+  const noticeSeq = useRef(0);
+  const removeNotice = useCallback((id: string) => {
+    setNotices((previous) => previous.filter((item) => item.id !== id));
+  }, []);
+  const pushNotice = useCallback(
+    (item: Omit<NotificationItem, 'id'> & { id?: string }) => {
+      const id = item.id ?? `memory-commit-notice-${++noticeSeq.current}`;
+      const nextItem: NotificationItem = { ...item, id };
+      setNotices((previous) => [
+        ...previous.filter((existing) => existing.id !== id),
+        nextItem,
+      ]);
+    },
+    [],
+  );
+  const feedback = useMemo(
+    () =>
+      notices.length > 0
+        ? createElement(Notification, {
+            notices,
+            onRemove: removeNotice,
+          })
+        : null,
+    [notices, removeNotice],
+  );
+  const notificationScope = useId();
+  const copy = resolveConsoleLocale().memoryCommit;
   const currentCopy = useRef(copy);
   currentCopy.current = copy;
   const retry = useRef(
@@ -116,7 +144,10 @@ export function useSubmitMemoryCommit({
           update(empty ? { messageId: message, status: 'success' } : undefined);
           const labels = currentCopy.current;
           if (result.reason === 'submission_unconfirmed') {
-            const notice = notification.info({
+            const noticeId = `memory-commit-${notificationScope}-${sessionId}`;
+            pushNotice({
+              id: noticeId,
+              type: 'info',
               content: labels.unconfirmed,
               duration: 0,
               btn: createElement(
@@ -124,7 +155,7 @@ export function useSubmitMemoryCommit({
                 {
                   size: 'small',
                   onClick: () => {
-                    notification.remove(notice);
+                    removeNotice(noticeId);
                     retry.current(owner, sessionId, message);
                   },
                 },
@@ -132,7 +163,8 @@ export function useSubmitMemoryCommit({
               ),
             });
           } else {
-            notification.info({
+            pushNotice({
+              type: 'info',
               content:
                 result.reason === 'storage_unavailable'
                   ? labels.storageUnavailable
@@ -149,20 +181,18 @@ export function useSubmitMemoryCommit({
           update({ messageId: message, status: 'submitted', taskKey });
         }
       } catch (error) {
-        if (signal.aborted) {
-          return;
-        }
+        if (signal.aborted) return;
         update();
         if (!isAbortError(error)) {
-          notification.error({
+          pushNotice({
+            type: 'error',
             title: currentCopy.current.failed,
             content: error instanceof Error ? error.message : String(error),
           });
         }
       } finally {
-        if (owner.requests.get(sessionId) === request) {
+        if (owner.requests.get(sessionId) === request)
           owner.requests.delete(sessionId);
-        }
       }
     })();
   }

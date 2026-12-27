@@ -30,12 +30,11 @@ async function browser(lookup, requestOptions) {
   const view = await mount(
     h(
       OpenVikingProvider,
-      { fetch },
+      { fetch, ...requestOptions },
       h(FileBrowser, {
         ref: handle,
         rootUri: root,
-        dashboardKinds: [],
-        requestOptions,
+        slots: { dashboard: null },
       }),
     ),
   );
@@ -110,7 +109,7 @@ test('a concrete user root accepts the alias form on the first click', async () 
       h(FileBrowser, {
         ref: handle,
         rootUri: concreteRoot,
-        dashboardKinds: [],
+        slots: { dashboard: null },
       }),
     ),
   );
@@ -190,8 +189,8 @@ test('a new controlled URI cancels the outstanding home alias navigation', async
         ref: handle,
         rootUri: root,
         uri,
-        dashboardKinds: [],
-        onUriChange: (value) => seen.push(value),
+        slots: { dashboard: null },
+        onNavigate: ({ uri: value }) => seen.push(value),
       }),
     );
   const view = await mount(render(alias));

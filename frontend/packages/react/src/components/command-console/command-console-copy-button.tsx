@@ -1,8 +1,10 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { getBuiltInLabels as getFeedbackLabels } from '../../shared/feedback/built-in-labels.js';
 import { copyCommandConsoleText } from './command-console-text.js';
 
 export interface CommandConsoleCopyButtonProps {
@@ -20,11 +22,10 @@ export function CommandConsoleCopyButton({
   onCopy,
   className,
 }: CommandConsoleCopyButtonProps) {
-  const locale = useLocale();
+  useI18nRevision();
   const { status, copy } = useCopyFeedback(text);
   const copied = status === 'copied';
-  const failure =
-    locale === 'zh-CN' ? '复制失败，请重试' : 'Could not copy. Try again.';
+  const failure = getFeedbackLabels().copyFailed;
   const Icon = copied ? CheckIcon : CopyIcon;
   return (
     <CopyFeedbackPopover

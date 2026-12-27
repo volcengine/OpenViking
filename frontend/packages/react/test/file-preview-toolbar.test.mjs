@@ -10,7 +10,9 @@ const { FileBrowser } = await import('@openviking/react/modules/file-browser');
 const { OpenVikingProvider } = await import('@openviking/react/client');
 
 function button(view, label) {
-  return Array.from(view.container.querySelectorAll('button')).find(
+  return Array.from(
+    view.container.querySelectorAll('button, [role="tab"]'),
+  ).find(
     (node) =>
       (node.getAttribute('aria-label') ?? node.textContent.trim()) === label,
   );
@@ -18,7 +20,7 @@ function button(view, label) {
 
 async function click(view, label) {
   const target = button(view, label);
-  assert.ok(target, `Missing button: ${label}`);
+  assert.ok(target, `Missing control: ${label}`);
   await act(async () => target.click());
   await settle();
 }
@@ -117,8 +119,8 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     return requests(input, init);
   };
   let previewContext;
-  const previewSlots = {
-    actionItems: (context) => {
+  const previewActions = {
+    items: (context) => {
       previewContext = context;
       return context.defaultActions;
     },
@@ -127,7 +129,7 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     createElement(
       OpenVikingProvider,
       { fetch },
-      createElement(FileBrowser, { rootUri, uri, readOnly, previewSlots }),
+      createElement(FileBrowser, { rootUri, uri, readOnly, previewActions }),
     );
   const view = await mount(render(false));
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');

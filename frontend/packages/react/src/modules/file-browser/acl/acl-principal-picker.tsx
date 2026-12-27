@@ -1,5 +1,7 @@
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Empty } from '../../../shared/primitives/empty/empty.js';
+import { Button } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../../shared/empty-state/illustrated-empty.js';
+
 import type { FileBrowserAclLevel } from '../acl-types.js';
 import { AclCandidate } from './acl-candidate.js';
 import type { AclText } from './acl-labels.js';
@@ -19,7 +21,7 @@ export function AclPrincipalPicker({
   canAdd,
   text,
   onTypeChange,
-  onLevelChange,
+  onActiveLevelChange,
   onCancel,
   onAdd,
 }: {
@@ -33,7 +35,10 @@ export function AclPrincipalPicker({
   canAdd: boolean;
   text: AclText;
   onTypeChange: (_type: PrincipalType) => void;
-  onLevelChange: (_principal: string, _level?: FileBrowserAclLevel) => void;
+  onActiveLevelChange: (
+    _principal: string,
+    _level?: FileBrowserAclLevel,
+  ) => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
@@ -55,7 +60,7 @@ export function AclPrincipalPicker({
             principal={principal}
             level={pending[principal]}
             text={text}
-            onChange={(level) => onLevelChange(principal, level)}
+            onChange={(level) => onActiveLevelChange(principal, level)}
           />
         ))}
         {directory.loading && !candidates.length ? (
@@ -75,10 +80,16 @@ export function AclPrincipalPicker({
           </div>
         ) : null}
         {!directory.loading && !candidates.length && !directory.error ? (
-          <Empty
+          <IllustratedEmpty
             size="compact"
             illustration={hasKeyword ? 'search' : 'people'}
-            title={hasKeyword ? text.noMatches : text.empty}
+            title={
+              hasKeyword
+                ? text.noMatches
+                : type === 'group'
+                  ? text.emptyGroups
+                  : text.empty
+            }
           />
         ) : null}
       </div>

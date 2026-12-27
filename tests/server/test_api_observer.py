@@ -14,8 +14,8 @@ from fastapi import FastAPI
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import observer
-from openviking.service.debug_service import ComponentStatus
-from openviking.service.session_service import SessionService
+from openviking.service.debug.service import ComponentStatus
+from openviking.service.session.service import SessionService
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.named_queue import QueueStatus
 from openviking.storage.viking_fs import VikingFS
@@ -46,7 +46,7 @@ async def test_observer_session_archives_counts_persisted_markers(
 
     app = FastAPI()
     app.include_router(observer.router)
-    context = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
+    context = RequestContext(user=UserIdentifier("acme", "alice"), role=Role(Role.USER))
     app.dependency_overrides[get_request_context] = lambda: context
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -64,21 +64,21 @@ async def test_observer_session_archives_counts_persisted_markers(
                 "pending": 1,
             }
 
-        context = RequestContext(user=UserIdentifier("acme", "bob"), role=Role.USER)
+        context = RequestContext(user=UserIdentifier("acme", "bob"), role=Role(Role.USER))
         assert (await client.get("/api/v1/observer/session-archives")).json()["result"] == {
             "total": 1,
             "completed": 1,
             "failed": 0,
             "pending": 0,
         }
-        context = RequestContext(user=UserIdentifier("other", "alice"), role=Role.ROOT)
+        context = RequestContext(user=UserIdentifier("other", "alice"), role=Role(Role.ROOT))
         assert (await client.get("/api/v1/observer/session-archives")).json()["result"] == {
             "total": 1,
             "completed": 1,
             "failed": 0,
             "pending": 0,
         }
-        context = RequestContext(user=UserIdentifier("empty", "nobody"), role=Role.USER)
+        context = RequestContext(user=UserIdentifier("empty", "nobody"), role=Role(Role.USER))
         assert (await client.get("/api/v1/observer/session-archives")).json()["result"] == {
             "total": 0,
             "completed": 0,
@@ -105,7 +105,7 @@ async def test_observer_session_archives_does_not_hide_storage_errors(tmp_path, 
     app.include_router(observer.router)
     app.dependency_overrides[get_request_context] = lambda: RequestContext(
         user=UserIdentifier("acme", "alice"),
-        role=Role.USER,
+        role=Role(Role.USER),
     )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -174,9 +174,10 @@ async def test_observer_vikingdb(client: httpx.AsyncClient, service):
 
 
 async def test_observer_models(client: httpx.AsyncClient):
-    resp = await client.get("/api/v1/observer/models", params={"format": "json"})
-    assert resp.status_code == 200
-    body = resp.json()
+    table = await client.get("/api/v1/observer/models")
+    structured = await client.get("/api/v1/observer/models", params={"format": "json"})
+    assert table.status_code == structured.status_code == 200
+    body = structured.json()
     assert body["status"] == "ok"
     result = body["result"]
     assert result["name"] == "models"
@@ -184,6 +185,9 @@ async def test_observer_models(client: httpx.AsyncClient):
     assert {"account_id", "embedding_dimension", "vlm", "embedding", "rerank"} <= result[
         "status"
     ].keys()
+    configured = result["status"]["embedding"]
+    assert configured and all(row["Status"] == "configured" for row in configured)
+    assert all(row["Model"] in table.json()["result"]["status"] for row in configured)
 
 
 async def test_observer_system(client: httpx.AsyncClient):
@@ -199,18 +203,23 @@ async def test_observer_system(client: httpx.AsyncClient):
     assert isinstance(result["components"], dict)
 
 
-async def test_observer_system_structured(client: httpx.AsyncClient, service, monkeypatch):
+async def test_observer_system_structured(client: httpx.AsyncClient, app, service, monkeypatch):
     monkeypatch.setattr(
         service.debug.observer,
         "get_filesystem_status_async",
         AsyncMock(return_value=ComponentStatus("filesystem", False, True, {})),
     )
     async with asyncio.timeout(10):
-        runtime, account, models = await asyncio.gather(
+        runtime, models = await asyncio.gather(
             client.get("/api/v1/observer/system", params={"format": "json"}),
-            client.get("/api/v1/observer/system", params={"format": "json", "scope": "account"}),
             client.get("/api/v1/observer/models", params={"format": "json"}),
         )
+        monkeypatch.setitem(
+            app.dependency_overrides,
+            get_request_context,
+            lambda: RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER),
+        )
+        account = await client.get("/api/v1/observer/system", params={"format": "json"})
     assert runtime.status_code == account.status_code == models.status_code == 200
     runtime, account = runtime.json()["result"], account.json()["result"]
     components = runtime["components"]

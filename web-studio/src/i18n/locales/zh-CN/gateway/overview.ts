@@ -105,6 +105,22 @@ const overview = {
       none: '还没有召回',
     },
   },
+  cost: {
+    title: '预估费用',
+    today: '今日',
+    recent_one: '最近 {{number}} 次请求',
+    recent_other: '最近 {{number}} 次请求',
+    since: '自 {{time}} 起',
+    amount: '预估 {{value}}',
+    description: '根据配置的模型价格和上报的 Token 用量估算，各币种分别统计。',
+    unavailable: '此时段暂无可用的费用估算。',
+    byModel: '各模型预估费用',
+    model: '模型',
+    coverage:
+      '用量上报覆盖率：{{reported}} / {{eligible}} 次成功的 API Key 请求（{{percent}}）',
+    missingUsage:
+      '缺少 Token 用量会导致部分费用无法计入估算。对于 Chat 流式请求，请检查上游是否返回 usage。',
+  },
   cacheMiss: {
     title_one: '有 {{count}} 段长对话连续没有命中提示词缓存',
     title_other: '有 {{count}} 段长对话连续没有命中提示词缓存',

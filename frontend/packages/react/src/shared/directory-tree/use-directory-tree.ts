@@ -1,3 +1,9 @@
+import {
+  emptyDirectoryRef,
+  getEmptyDirectorySnapshot,
+  subscribeEmpty,
+} from './empty-directory-state.js';
+import { observedDirectory } from './observed-directory.js';
 import { tagData } from '../monitoring/data.js';
 import { useDirectoryMonitoring } from './use-directory-monitoring.js';
 import {
@@ -15,24 +21,18 @@ import { useDirectoryExpansion } from './use-directory-expansion.js';
 import { useDirectoryRows } from './use-directory-rows.js';
 import { DirectoryQueries } from './directory-queries.js';
 import { useQueryScope } from '../request/use-query-scope.js';
-import type { DirState, UseDirectoryTreeOptions } from './types.js';
+import type { UseDirectoryTreeOptions } from './types.js';
 import { useUserRootMode } from './user-root-context.js';
 
-const empty: Record<string, DirState> = {};
-const subscribeEmpty = () => () => {};
-const emptySnapshot = () => empty;
-const emptyDirectoryRef = { current: empty };
 const DIRECTORY_LOAD = 'file_browser_directory_load';
 
 export function useDirectoryTree({
   client,
   rootUri,
-  hideDeniedEntries,
+  filterDeniedEntries,
   cacheScopeKey,
-  defaultExpandedUri,
-  defaultExpandedUris,
+  defaultExpandedPathUri,
   defaultExpansionSnapshot,
-  onExpandedUrisChange,
   onExpansionSnapshotChange,
   requestOptions,
 }: UseDirectoryTreeOptions) {
@@ -51,7 +51,7 @@ export function useDirectoryTree({
   );
   const dirs = useSyncExternalStore(
     aborted ? subscribeEmpty : (session?.subscribe ?? subscribeEmpty),
-    session?.getSnapshot ?? emptySnapshot,
+    session?.getSnapshot ?? getEmptyDirectorySnapshot,
   );
   const activeSession = useRef(session);
   // Publish the committed query scope before event or restore callbacks run.
@@ -65,10 +65,10 @@ export function useDirectoryTree({
     request,
     rootUri,
     cacheScopeKey,
-    defaultExpandedUris,
+    defaultExpandedPathUri,
     defaultExpansionSnapshot,
   });
-  const { expanded, isExpanded, edit } = expansion;
+  const { expanded, isExpanded, edit, identifyUri } = expansion;
   const {
     initialLoad,
     initializing,
@@ -78,7 +78,6 @@ export function useDirectoryTree({
   } = useInitializeDirectoryTree({
     session,
     rootUri,
-    initialPath: expansion.savedExpansion ? undefined : defaultExpandedUri,
     expansion,
   });
   const scope = useRequestScope(
@@ -120,16 +119,17 @@ export function useDirectoryTree({
         edit(row.uri, !isOpen);
         if (!isOpen) await fetchPage(row.uri, 0);
       },
-      loadMore: async (uri: string) => {
-        await fetchPage(uri, 1);
-      },
+      loadMore: (uri: string) => fetchPage(uri, 1).then(() => undefined),
       retry: async (uri: string) =>
         activeSession.current ? retryDirectory(uri) : retryScope(),
-      refresh: async () => {
+      refresh: async (directoryUri?: string) => {
         const current = activeSession.current;
         if (!current) return retryScope();
-        await current.refresh();
-        if (activeSession.current === current) retryExpansion();
+        const target = directoryUri
+          ? observedDirectory(current.dirs.current, directoryUri, identifyUri)
+          : undefined;
+        await current.refresh(target);
+        if (!target && activeSession.current === current) retryExpansion();
       },
     }),
     [
@@ -137,6 +137,7 @@ export function useDirectoryTree({
       rootUri,
       isExpanded,
       edit,
+      identifyUri,
       fetchPage,
       retryScope,
       retryDirectory,
@@ -147,7 +148,7 @@ export function useDirectoryTree({
     session,
     rootUri,
     dirs,
-    hideDeniedEntries,
+    filterDeniedEntries,
     expanded,
     collapsed: expansion.collapsed,
     pendingEdits: expansion.pendingEdits,
@@ -175,7 +176,6 @@ export function useDirectoryTree({
     unresolved,
     expansion,
     reconciling,
-    onExpandedUrisChange,
     onExpansionSnapshotChange,
   );
   return {

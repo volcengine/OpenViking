@@ -185,8 +185,17 @@ export const useConnectionInfo = (
   options?: GatewayQueryOptions<ConnectionInfo>,
 ) => useGatewayQuery('connection', [], getConnectionInfo, options)
 
-export const useOverview = (options?: GatewayQueryOptions<Overview>) =>
-  useGatewayQuery('overview', [], getOverview, options)
+export function useOverview(options?: GatewayQueryOptions<Overview>) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayStart = today.getTime() / 1000
+  return useGatewayQuery(
+    'overview',
+    [todayStart],
+    (connection) => getOverview(connection, todayStart),
+    options,
+  )
+}
 
 /** Newest-first request log, up to `limit` (≤ 1,000) records. */
 export const useLogs = (

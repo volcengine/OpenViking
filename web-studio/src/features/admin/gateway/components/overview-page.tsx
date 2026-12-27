@@ -18,6 +18,7 @@ import {
 } from '#/features/admin/gateway/components/empty-state'
 import { MetricCard } from '#/features/admin/gateway/components/metric-card'
 import { CacheNotices } from '#/features/admin/gateway/components/overview-cache'
+import { OverviewCostCard } from '#/features/admin/gateway/components/overview-cost'
 import { RecentRequests } from '#/features/admin/gateway/components/overview-recent'
 import { OverviewSetup } from '#/features/admin/gateway/components/overview-setup'
 import {
@@ -188,6 +189,7 @@ export function OverviewPage() {
         <>
           {data.last_request_at == null ? <OverviewSetup /> : null}
           <MetricRow data={data} />
+          {data.cost ? <OverviewCostCard cost={data.cost} /> : null}
           {data.cache_alerts ? (
             <CacheNotices alerts={data.cache_alerts} />
           ) : null}

@@ -7,6 +7,11 @@ from typing import Any, Iterator
 
 import httpx
 
+from openviking.models.model_error import (
+    MODEL_ERROR_KIND_TO_CODE,
+    ModelErrorKind,
+    model_error_from_exception,
+)
 from openviking.pyagfs.exceptions import (
     AGFSAlreadyExistsError,
     AGFSClientError,
@@ -50,37 +55,6 @@ from openviking_cli.exceptions import (
     UnimplementedError,
 )
 
-_UPSTREAM_ERROR_MARKERS = (
-    "api error",
-    "apierror",
-    "badrequesterror",
-    "authenticationerror",
-    "permissiondeniederror",
-    "ratelimiterror",
-    "httpstatuserror",
-    "openai",
-    "litellm",
-    "volcengine",
-    "ark",
-    "gemini",
-    "jina",
-    "voyage",
-    "cohere",
-    "dashscope",
-    "minimax",
-    "embedding",
-    "embedder",
-    "vlm",
-    "model",
-    "upstream",
-    "invalid api key",
-    "unauthorized",
-    "forbidden",
-    "too many requests",
-    "rate limit",
-    "quota",
-    "accountoverdue",
-)
 _API_KEY_CONFIG_MARKERS = (
     "vlm configuration",
     "embedding",
@@ -95,11 +69,6 @@ _API_KEY_CONFIG_MARKERS = (
     "dashscope",
     "minimax",
     "cohere",
-)
-_HTTP_STATUS_PATTERNS = (
-    re.compile(r"\bHTTP\s*(\d{3})\b", re.IGNORECASE),
-    re.compile(r"\bstatus(?:\s+code)?\s*[:=]?\s*(\d{3})\b", re.IGNORECASE),
-    re.compile(r"\berror(?:\s+code)?\s*[:=]?\s*(\d{3})\b", re.IGNORECASE),
 )
 
 
@@ -216,11 +185,6 @@ def _upstream_detail_message(exc: Exception) -> str:
     return _extract_provider_error_message(text) or text
 
 
-def _looks_like_upstream_model_error(exc: Exception) -> bool:
-    text = _exception_chain_text(exc).lower()
-    return any(marker in text for marker in _UPSTREAM_ERROR_MARKERS)
-
-
 def _is_model_api_key_configuration_error(exc: Exception) -> bool:
     text = _exception_chain_text(exc).lower()
     if "api_key" not in text and "api key" not in text:
@@ -264,19 +228,6 @@ def _extract_structured_http_status(
                 if status is not None:
                     return status, item
     return None, None
-
-
-def _extract_text_http_status(exc: Exception) -> int | None:
-    if not _looks_like_upstream_model_error(exc):
-        return None
-    text = _exception_chain_text(exc)
-    for pattern in _HTTP_STATUS_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            status = _coerce_http_status(match.group(1))
-            if status is not None:
-                return status
-    return None
 
 
 def _extract_vlm_info(exc: Exception | None) -> tuple[str | None, str | None]:
@@ -335,6 +286,22 @@ def _build_upstream_error(
     return OpenVikingError(display, code=code, details=details)
 
 
+_TIMEOUT_ERROR_NAMES = frozenset({"APITimeoutError", "ArkAPITimeoutError", "Timeout"})
+_TEXT_STATUS_RE = re.compile(
+    r"\b(?:HTTP|status(?:\s+code)?|error(?:\s+code)?)\s*[:=]?\s*(\d{3})\b",
+    re.IGNORECASE,
+)
+_TEXT_MODEL_MARKERS = (*_API_KEY_CONFIG_MARKERS, "api error", "ark", "litellm", "vlm", "model")
+
+
+def _extract_text_http_status(exc: Exception) -> int | None:
+    text = _exception_chain_text(exc)
+    if not any(marker in text.lower() for marker in _TEXT_MODEL_MARKERS):
+        return None
+    match = _TEXT_STATUS_RE.search(text)
+    return _coerce_http_status(match.group(1)) if match else None
+
+
 def _map_upstream_api_error(exc: Exception) -> OpenVikingError | None:
     for item in _iter_exception_chain(exc):
         if isinstance(item, AllCredentialsFailedError):
@@ -351,76 +318,68 @@ def _map_upstream_api_error(exc: Exception) -> OpenVikingError | None:
                 vlm_context=exc,
             )
 
-    status, source = _extract_structured_http_status(exc)
-    if status is None:
-        for item in _iter_exception_chain(exc):
-            if isinstance(item, httpx.TimeoutException):
-                code = "DEADLINE_EXCEEDED"
-            elif isinstance(item, (httpx.NetworkError, httpx.RemoteProtocolError)):
-                code = "UNAVAILABLE"
-            else:
-                continue
+    model_error = model_error_from_exception(exc)
+    if model_error is not None:
+        code = MODEL_ERROR_KIND_TO_CODE.get(model_error.kind)
+        if code is None and model_error.status_code is not None:
+            code = error_code_from_http_status(model_error.status_code, default="UNKNOWN")
+            if code == "UNKNOWN":
+                code = None
+        if code is None and model_error.kind in {
+            ModelErrorKind.TRANSIENT_NETWORK_ERROR,
+            ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+        }:
+            is_timeout = any(
+                isinstance(item, (TimeoutError, httpx.TimeoutException))
+                or type(item).__name__ in _TIMEOUT_ERROR_NAMES
+                for item in _iter_exception_chain(exc)
+            )
+            code = "DEADLINE_EXCEEDED" if is_timeout else "UNAVAILABLE"
+        if code is not None:
             return _build_upstream_error(
                 code=code,
+                status=model_error.status_code,
+                source=model_error,
                 message=_upstream_detail_message(exc),
-                source=item,
                 vlm_context=exc,
             )
+
+    status, source = _extract_structured_http_status(exc)
+    if status is None:
         status = _extract_text_http_status(exc)
     if status is not None:
         code = error_code_from_http_status(status, default="UNKNOWN")
-        if code == "UNKNOWN":
-            return None
-        return _build_upstream_error(
-            code=code,
-            status=status,
-            source=source,
-            message=_upstream_detail_message(exc),
-            vlm_context=exc,
-        )
+        if code != "UNKNOWN":
+            return _build_upstream_error(
+                code=code,
+                status=status,
+                source=source,
+                message=_upstream_detail_message(exc),
+                vlm_context=exc,
+            )
 
     if _is_model_api_key_configuration_error(exc):
         return FailedPreconditionError(
             "Model provider API key is not configured",
             details={"reason": _trim_message(_exception_chain_text(exc))},
         )
-
-    if not _looks_like_upstream_model_error(exc):
-        return None
-    text = _exception_chain_text(exc)
-    lowered = text.lower()
-    if "invalid api key" in lowered or "unauthorized" in lowered:
-        return _build_upstream_error(
-            code="UNAUTHENTICATED",
-            message=_upstream_detail_message(exc),
-            source=exc,
-            vlm_context=exc,
-        )
-    if "forbidden" in lowered:
-        return _build_upstream_error(
-            code="PERMISSION_DENIED",
-            message=_upstream_detail_message(exc),
-            source=exc,
-            vlm_context=exc,
-        )
-    if any(
-        marker in lowered
-        for marker in (
-            "too many requests",
-            "rate limit",
-            "ratelimit",
-            "quota",
-            "accountoverdue",
-            "resource exhausted",
-        )
-    ):
-        return _build_upstream_error(
-            code="RESOURCE_EXHAUSTED",
-            message=_upstream_detail_message(exc),
-            source=exc,
-            vlm_context=exc,
-        )
     return None
+
+
+def map_upstream_model_error(exc: Exception) -> OpenVikingError | None:
+    """Map an upstream model provider error to a canonical OpenVikingError."""
+    return _map_upstream_api_error(exc)
+
+
+def mapped_error_result(exc: Exception) -> dict[str, Any] | None:
+    """Project a mapped exception into a persisted Task failure result payload."""
+    mapped = map_exception(exc)
+    if mapped is None or not mapped.code:
+        return None
+    payload: dict[str, Any] = {"code": mapped.code}
+    if isinstance(mapped.details, dict) and mapped.details:
+        payload["details"] = mapped.details
+    return payload
 
 
 def is_not_found_error(exc: Exception) -> bool:

@@ -4,7 +4,6 @@ import {
   act,
   createElement as h,
   createRef,
-  forwardRef,
   useImperativeHandle,
   useState,
 } from 'react';
@@ -23,11 +22,11 @@ test('a rejected lazy load retries on reset without refetching or remounting hea
   let attempts = 0;
   let allowLoad = false;
   const ref = createRef();
-  const Content = forwardRef(function Content({ title }, handle) {
+  const Content = function Content({ ref: handle, title }) {
     const [value] = useState('retained view state');
     useImperativeHandle(handle, () => ({ value }), [value]);
     return h('p', null, `${title}: ${value}`);
-  });
+  };
   const load = async () => {
     attempts++;
     if (!allowLoad) throw new Error('chunk unavailable');

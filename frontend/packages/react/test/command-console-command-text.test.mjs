@@ -13,7 +13,7 @@ const commands = [
     usage: 'host read <uri>',
   },
 ];
-const props = { records: [], value: '', commands, onValueChange() {} };
+const props = { records: [], value: '', commands, onChange() {} };
 const commandText =
   '<span class="ov-command-console__command-prefix">host </span><span class="ov-command-console__command-name">read</span>';
 

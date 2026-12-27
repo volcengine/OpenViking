@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import type { ComponentType } from 'react';
 
-/** A render function receives the retry action for the current failed region. */
-export type ErrorFallback = ReactNode | ((reset: () => void) => ReactNode);
+export interface ErrorFallbackSlotProps {
+  /** Retry only the failed region or resource. */
+  reset: () => void;
+}
+export type ErrorFallback = ComponentType<ErrorFallbackSlotProps> | null;

@@ -1,0 +1,112 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../token.less";
+
+.@{agentic-prefix}-file-viewer-image {
+  display: flex;
+  min-height: @agentic-file-viewer-image-min-height;
+  flex: 1;
+  align-items: stretch;
+  justify-content: stretch;
+  background:
+    linear-gradient(
+        45deg,
+        color-mix(in srgb, var(--color-text-1) 4%, transparent) 25%,
+        transparent 25%
+      )
+      0 0 / 20px 20px,
+    linear-gradient(
+        -45deg,
+        color-mix(in srgb, var(--color-text-1) 4%, transparent) 25%,
+        transparent 25%
+      )
+      0 10px / 20px 20px,
+    var(--color-bg-2);
+}
+
+.@{agentic-prefix}-file-viewer-image__stage {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: @agentic-file-viewer-image__stage-padding;
+  background: transparent;
+  border: 0;
+  cursor: zoom-in;
+}
+
+.@{agentic-prefix}-file-viewer-image__annotations {
+  position: absolute;
+  inset: 16px;
+  width: calc(100% - 32px);
+  height: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.@{agentic-prefix}-file-viewer-image__img {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.@{agentic-prefix}-file-viewer-image__img
+  :is(
+    .@{arco-prefix}-image-img,
+    [class$="-arco-image-img"],
+    [class*="-arco-image-img "]
+  ) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.@{agentic-prefix}-file-viewer-image__preview:is(
+    .@{arco-prefix}-image-preview-hide,
+    [class$="-arco-image-preview-hide"],
+    [class*="-arco-image-preview-hide "]
+  ) {
+  display: none !important;
+}
+
+.@{agentic-prefix}-file-viewer-image-mobile-preview {
+  background: var(--color-bg-1);
+  color: var(--color-text-1);
+  --image-preview-mask-background: var(--color-bg-1);
+  --mask-content-color: var(--color-text-1);
+}
+
+.@{agentic-prefix}-file-viewer-image[data-selection-active="true"]
+  .@{agentic-prefix}-file-viewer-image__stage {
+  cursor: crosshair;
+}
+
+.@{agentic-prefix}-file-viewer-image__selection-overlay {
+  position: absolute;
+  inset: @agentic-file-viewer-image__stage-padding;
+  width: calc(100% - 2 * @agentic-file-viewer-image__stage-padding);
+  height: calc(100% - 2 * @agentic-file-viewer-image__stage-padding);
+  pointer-events: none;
+}
+
+.@{agentic-prefix}-file-viewer-image__selection-region {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.@{agentic-prefix}-file-viewer-image__selection-region.is-draft {
+  pointer-events: none;
+}

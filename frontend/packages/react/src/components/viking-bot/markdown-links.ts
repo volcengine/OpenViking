@@ -1,3 +1,5 @@
+import type { MDRendererProps } from '@openviking/agentic-ui/markdown-renderer';
+
 interface MarkdownNode {
   type?: string;
   value?: string;
@@ -90,7 +92,7 @@ export function linkResourceNodes(node: MarkdownNode): MarkdownNode {
 
 export const resourceAstPlugin = {
   name: 'openviking-viking-uri-linkify',
-  config: {},
+  config: { priority: 0 },
   before: () => {},
   after: () => {},
   beforeEach: () => {},
@@ -100,3 +102,11 @@ export const resourceAstPlugin = {
       linkResourceNodes(ast as MarkdownNode);
   },
 };
+
+export const withResourceAstPlugin: MDRendererProps['astPlugins'] = (
+  builtInPlugins,
+) =>
+  // 裸 URI 必须在自动排版给中英文插入空格之前变成链接，避免改写目标路径。
+  [...builtInPlugins, resourceAstPlugin].sort(
+    (left, right) => (left.config.priority ?? 0) - (right.config.priority ?? 0),
+  );

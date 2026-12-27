@@ -8,9 +8,9 @@ const member = 'workbench:staging:library-a:member-a';
 const otherMember = 'workbench:staging:library-a:member-b';
 const otherLibrary = 'workbench:staging:library-b:member-a';
 const importCommand = 'ov add-resource https://example.com/readme.md';
-const props = (commandHistoryKey) => ({
+const props = (historyKey) => ({
   modes: ['command'],
-  commandHistoryKey,
+  commandOptions: { historyKey },
 });
 const listedCommands = () =>
   [...document.querySelectorAll('.ov-console__history-command')].map(
@@ -77,17 +77,45 @@ test('Console restores command recall for the same library and user after a relo
     await reopened.render(props(member));
     assert.deepEqual(listedCommands(), ['ov health', importCommand]);
     await reopened.press('New session');
+    assert.equal(reopened.records.length, 0);
   } finally {
     await reopened.dispose();
   }
 
-  const cleared = await mount(transport, props(member));
+  const afterNewSession = await mount(transport, props(member));
   try {
-    await cleared.press('Command history');
-    assert.deepEqual(listedCommands(), []);
-    await key(cleared.input, 'ArrowUp');
-    assert.equal(cleared.input.value, '');
+    await afterNewSession.press('Command history');
+    assert.deepEqual(listedCommands(), ['ov health', importCommand]);
+    await afterNewSession.press('Command history');
+    await key(afterNewSession.input, 'ArrowUp');
+    assert.equal(afterNewSession.input.value, 'ov health');
   } finally {
-    await cleared.dispose();
+    await afterNewSession.dispose();
+  }
+});
+
+test('Console starts a clean terminal session while preserving scoped history by default', async (t) => {
+  const storage = new JSDOM('', { url: 'https://workbench.test' }).window;
+  t.after(() => storage.close());
+  t.mock.getter(window, 'localStorage', () => storage.localStorage);
+  const options = props(member);
+  const transport = async () => ok({});
+  const view = await mount(transport, options);
+  try {
+    await view.execute('ov help');
+    assert.equal(view.records.length, 1);
+    await view.press('New session');
+    assert.equal(view.records.length, 0);
+    await view.press('Command history');
+    assert.deepEqual(listedCommands(), ['ov help']);
+  } finally {
+    await view.dispose();
+  }
+  const reopened = await mount(transport, options);
+  try {
+    await reopened.press('Command history');
+    assert.deepEqual(listedCommands(), ['ov help']);
+  } finally {
+    await reopened.dispose();
   }
 });

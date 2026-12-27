@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">定时器执行链路与飞书会议纪要自动收录</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">上：定时器按计划唤醒 Agent 执行并投递，状态持久存在 OpenViking；下：会议纪要后台静默归档，不打扰日常对话</text>
+<rect x="40" y="106" width="1400" height="232" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">一、定时器（主动按时提醒或执行周期任务）</text>
+<rect x="68" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">创建与审批</text>
+<text x="221.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">主人私聊直接建</text>
+<text x="221.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">他人请求先私聊问主人</text>
+<text x="221.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">一次性 / 间隔 / 每天 / 每周</text>
+<polyline points="374,223 408,223" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,223.0 399.0,227.7 399.0,218.3" fill="#3370FF"/>
+<rect x="410" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="563.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">存入 OpenViking</text>
+<text x="563.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">timers-state.json</text>
+<text x="563.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">换机器或重装不丢失</text>
+<text x="563.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">节假日等条件写进描述</text>
+<polyline points="716,223 750,223" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,223.0 741.0,227.7 741.0,218.3" fill="#0A7C93"/>
+<rect x="752" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="905.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">到点唤醒执行</text>
+<text x="905.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">拿到原任务描述</text>
+<text x="905.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">可直接发提醒</text>
+<text x="905.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">或先查资料、派 Worker</text>
+<polyline points="1058,223 1092,223" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,223.0 1083.0,227.7 1083.0,218.3" fill="#7F3BF5"/>
+<rect x="1094" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">投递并记完成</text>
+<text x="1247.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">发回原对话或主人私聊</text>
+<text x="1247.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">钉钉群走钉钉提醒</text>
+<text x="1247.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">确认发出后才记完成</text>
+<text x="68" y="318" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">注：发送失败会再次提醒处理；因发送与记完成并非同一事务，极少数崩溃场景可能重复发送一次。</text>
+<rect x="40" y="362" width="1400" height="232" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="68" y="392" font-size="15.5" font-weight="700" fill="#0A7C93" text-anchor="start">二、飞书会议纪要（后台静默归档，不唤醒、不发消息）</text>
+<rect x="68" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">每 15 分钟轮询</text>
+<text x="221.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">以你的身份查近期会议</text>
+<text x="221.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">首次启动回看 30 天</text>
+<text x="221.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">同机只在一个实例开启</text>
+<polyline points="374,479 408,479" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,479.0 399.0,483.7 399.0,474.3" fill="#3370FF"/>
+<rect x="410" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<text x="563.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">等待纪要生成</text>
+<text x="563.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">会后 1–4 分钟生成</text>
+<text x="563.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">约 15–20 分钟后归档</text>
+<text x="563.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">满 2 小时无纪要则放弃</text>
+<polyline points="716,479 750,479" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,479.0 741.0,483.7 741.0,474.3" fill="#D97706"/>
+<rect x="752" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="905.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">静默写入 OpenViking</text>
+<text x="905.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">resources/meetings/&lt;id&gt;/</text>
+<text x="905.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">智能纪要 + 完整逐字稿</text>
+<text x="905.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">无权读的不收；链接按需读</text>
+<polyline points="1058,479 1092,479" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,479.0 1083.0,483.7 1083.0,474.3" fill="#0A7C93"/>
+<rect x="1094" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">任意对话按需检索</text>
+<text x="1247.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">收录时不打扰聊天</text>
+<text x="1247.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">私聊追问“上次会定了什么”</text>
+<text x="1247.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">读全文给出处（限主人私聊）</text>
+<text x="68" y="574" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">默认策略：第一个飞书同事型实例默认开启会议纪要收录，答疑型默认关闭；可在 ovsa setup 的“其他设置”中开关。</text>
+</svg>

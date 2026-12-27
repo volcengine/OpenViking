@@ -18,15 +18,8 @@ export type RegionByComponent = {
   ScopeSelector: 'root';
   AgentConnect: 'root';
   VikingBot: 'root' | 'composer' | 'message-list' | 'interaction';
-  DirectoryTour: 'root';
   WikiDashboard: 'root';
   ExperienceDashboard: 'root';
-  EmailLoginForm: 'root';
-  ApiKeyLoginForm: 'root';
-  PasswordResetRequestForm: 'root';
-  PasswordSetupForm: 'root';
-  LoginMethodSelector: 'root';
-  InvitationConfirmation: 'root';
   FileBrowser:
     | 'root'
     | 'directory'

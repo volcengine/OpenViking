@@ -1,0 +1,132 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../token.less";
+
+.@{agentic-prefix}-file-viewer-table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.@{agentic-prefix}-file-viewer-table__container {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.@{agentic-prefix}-file-viewer-table__partial-notice,
+.@{agentic-prefix}-file-viewer-table__warning {
+  flex: 0 0 auto;
+  padding: @agentic-file-viewer-table__partial-notice-padding;
+  font-size: @agentic-file-viewer-table__partial-notice-font-size;
+  background: var(--agentic-file-viewer-control);
+  border-bottom: 1px solid var(--agentic-file-viewer-border);
+  color: var(--agentic-file-viewer-muted);
+}
+
+.@{agentic-prefix}-file-viewer-table__error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--agentic-file-viewer-muted);
+  font-size: @agentic-file-viewer-table__loading-font-size;
+}
+
+.@{agentic-prefix}-file-viewer-table__error {
+  color: rgb(var(--danger-6));
+}
+.@{agentic-prefix}-file-viewer-table__container
+  footer
+  > section
+  > *:not(:first-child) {
+  display: none !important;
+}
+.@{agentic-prefix}-file-viewer-table__container footer [class*="zoom-slider"] {
+  display: none !important;
+}
+
+// Bridge the engine's native variable contract at this container only. Workbook
+// cell colours remain authored content; no Univer global dark-mode mutation.
+.@{agentic-prefix}-file-viewer-table__container {
+  --univer-white: var(--color-bg-1);
+  --univer-black: var(--color-text-1);
+  --univer-primary-50: rgb(var(--primary-1));
+  --univer-primary-100: rgb(var(--primary-2));
+  --univer-primary-200: rgb(var(--primary-3));
+  --univer-primary-300: rgb(var(--primary-4));
+  --univer-primary-400: rgb(var(--primary-5));
+  --univer-primary-500: rgb(var(--primary-6));
+  --univer-primary-600: rgb(var(--primary-7));
+  --univer-primary-700: rgb(var(--primary-8));
+  --univer-primary-800: rgb(var(--primary-9));
+  --univer-primary-900: rgb(var(--primary-10));
+  // 引擎表面需要不透明色；AML 暗色的 bg-2/3/4 是透明叠层。
+  --univer-gray-50: color-mix(
+    in srgb,
+    rgb(var(--gray-10)) 4%,
+    var(--color-bg-1)
+  );
+  --univer-gray-100: color-mix(
+    in srgb,
+    rgb(var(--gray-10)) 8%,
+    var(--color-bg-1)
+  );
+  --univer-gray-200: color-mix(
+    in srgb,
+    rgb(var(--gray-10)) 12%,
+    var(--color-bg-1)
+  );
+  --univer-gray-300: var(--color-border-2);
+  --univer-gray-400: var(--color-text-4);
+  --univer-gray-500: var(--color-text-3);
+  --univer-gray-600: var(--color-text-2);
+  --univer-gray-700: var(--color-text-2);
+  --univer-gray-800: var(--color-text-1);
+  --univer-gray-900: var(--color-text-1);
+  --univer-red-50: rgb(var(--danger-1));
+  --univer-red-100: rgb(var(--danger-2));
+  --univer-red-200: rgb(var(--danger-3));
+  --univer-red-300: rgb(var(--danger-4));
+  --univer-red-400: rgb(var(--danger-5));
+  --univer-red-500: rgb(var(--danger-6));
+  --univer-red-600: rgb(var(--danger-7));
+  --univer-red-700: rgb(var(--danger-8));
+  --univer-red-800: rgb(var(--danger-9));
+  --univer-red-900: rgb(var(--danger-10));
+  --univer-green-50: rgb(var(--success-1));
+  --univer-green-100: rgb(var(--success-2));
+  --univer-green-200: rgb(var(--success-3));
+  --univer-green-300: rgb(var(--success-4));
+  --univer-green-400: rgb(var(--success-5));
+  --univer-green-500: rgb(var(--success-6));
+  --univer-green-600: rgb(var(--success-7));
+  --univer-green-700: rgb(var(--success-8));
+  --univer-green-800: rgb(var(--success-9));
+  --univer-green-900: rgb(var(--success-10));
+  --univer-orange-50: rgb(var(--warning-1));
+  --univer-orange-100: rgb(var(--warning-2));
+  --univer-orange-200: rgb(var(--warning-3));
+  --univer-orange-300: rgb(var(--warning-4));
+  --univer-orange-400: rgb(var(--warning-5));
+  --univer-orange-500: rgb(var(--warning-6));
+  --univer-orange-600: rgb(var(--warning-7));
+  --univer-orange-700: rgb(var(--warning-8));
+  --univer-orange-800: rgb(var(--warning-9));
+  --univer-orange-900: rgb(var(--warning-10));
+  --univer-blue-50: rgb(var(--primary-1));
+  --univer-blue-100: rgb(var(--primary-2));
+  --univer-blue-200: rgb(var(--primary-3));
+  --univer-blue-300: rgb(var(--primary-4));
+  --univer-blue-400: rgb(var(--primary-5));
+  --univer-blue-500: rgb(var(--primary-6));
+  --univer-blue-600: rgb(var(--primary-7));
+  --univer-blue-700: rgb(var(--primary-8));
+  --univer-blue-800: rgb(var(--primary-9));
+  --univer-blue-900: rgb(var(--primary-10));
+}

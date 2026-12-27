@@ -1,6 +1,7 @@
+import { Button } from '@arco-design/web-react';
 import { Exposure } from '../../shared/analytics/exposure.js';
 import type { ReactNode } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { EditIcon } from '../../icons/index.js';
 import { useFilePreviewCommands } from './file-preview-command-state.js';
 import { FilePreviewActionList } from './file-preview-action-list.js';
@@ -26,7 +27,6 @@ export function FilePreviewToolbar({
   extraActions?: ReactNode;
 }) {
   const commands = useFilePreviewCommands();
-  // Hosts also receive draft updates through the action source while editing.
   const entries =
     typeof actionItems === 'function' ? actionItems(actions) : actionItems;
   if (actions.editing) {
@@ -36,7 +36,7 @@ export function FilePreviewToolbar({
           <Button
             size="small"
             type="default"
-            className="ov-file-preview__edit-action"
+            className="ov-file-preview__edit-action ov-inline-button"
             icon={
               <span
                 aria-hidden="true"
@@ -52,7 +52,7 @@ export function FilePreviewToolbar({
             <Button
               size="small"
               type="primary"
-              className="ov-file-preview__edit-action"
+              className="ov-file-preview__edit-action ov-inline-button"
               icon={
                 <span
                   aria-hidden="true"
@@ -73,8 +73,10 @@ export function FilePreviewToolbar({
   const groups = normalizeFilePreviewActions(entries ?? []);
   const pinned = groups.flat().filter((action) => action.pinned);
   const items = groups.map((group) => group.filter((action) => !action.pinned));
-  const switchVisible = actions.canSwitchView && options?.viewSwitch !== false;
-  const editVisible = actions.canEdit && options?.edit !== false;
+  const switchVisible =
+    actions.canSwitchView && !options?.excludedActions?.includes('viewSwitch');
+  const editVisible =
+    actions.canEdit && !options?.excludedActions?.includes('edit');
   const hasItems = items.some((group) => group.length > 0);
   if (
     !switchVisible &&

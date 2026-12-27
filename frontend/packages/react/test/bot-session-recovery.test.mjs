@@ -1,11 +1,9 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const { createChatController } = await import(
-  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-chat.js'))
-);
-const tick = () => new Promise((resolve) => setImmediate(resolve));
+import {
+  assert,
+  createChatController,
+  test,
+  tick,
+} from './bot-session-recovery-fixture.mjs';
 
 test('consecutive creation failures recover every input once in one invocation, without client errors or duplicated history', async () => {
   let creations = 0;
@@ -131,6 +129,59 @@ test('reset discards undelivered context and late creation failures cannot leak 
         .getSnapshot()
         .messages.every((message) => !message.clientError),
     );
+  } finally {
+    stop();
+  }
+});
+
+test('subscribing to running history keeps chat busy and never submits a second prompt', async () => {
+  let finish;
+  let submits = 0;
+  const history = [
+    {
+      id: 'question',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Question' }],
+    },
+  ];
+  const final = [
+    ...history,
+    {
+      id: 'answer',
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Answer' }],
+    },
+  ];
+  const controller = createChatController(
+    {
+      createSession: async () => ({ id: 'session', title: 'Session' }),
+      loadMessages: async () => {
+        throw new Error('watch owns the history read');
+      },
+      async *watchMessages() {
+        yield { status: 'streaming', messages: history };
+        await new Promise((resolve) => {
+          finish = resolve;
+        });
+        yield { status: 'idle', responseComplete: true, messages: final };
+      },
+      stream() {
+        submits++;
+        throw new Error('An active turn must not start a second stream');
+      },
+    },
+    { sessionId: 'session' },
+  );
+  const stop = controller.start();
+  try {
+    await tick();
+    assert.equal(controller.getSnapshot().status, 'streaming');
+    assert.equal(await controller.send('Duplicate question'), false);
+    assert.equal(submits, 0);
+    finish();
+    await tick();
+    assert.equal(controller.getSnapshot().status, 'idle');
+    assert.deepEqual(controller.getSnapshot().messages, final);
   } finally {
     stop();
   }

@@ -68,6 +68,7 @@ def test_result_serializes_public_fields_and_round_trips_tags():
         abstract="Architecture doc",
         score=0.5,
         search_tags=["default", "team=infra", "bad=", "project=viking"],
+        size=0,
     )
     untagged = MatchedContext(
         uri="viking://resources/docs/readme.md", context_type=ContextType.RESOURCE
@@ -81,10 +82,25 @@ def test_result_serializes_public_fields_and_round_trips_tags():
         "abstract": "Architecture doc",
         "score": 0.5,
         "tags": ["team=infra", "project=viking"],
+        "size": 0,
     }
     assert result["resources"][1]["tags"] == []
+    assert result["resources"][1]["size"] is None
     restored = FindResult.from_dict(result)
+    assert [item.size for item in restored.resources] == [0, None]
     assert [item.search_tags for item in restored.resources] == [
         ["team=infra", "project=viking"],
         [],
     ]
+    assert FindResult.from_dict({"resources": [{"size": True}]}).resources[0].size is None
+
+
+def test_item_root_does_not_report_candidate_file_size():
+    hit = MatchedContext(
+        uri="viking://resources/item",
+        context_type=ContextType.RESOURCE,
+        item_uuid="item-id",
+        size=123,
+    )
+    result = FindResult(memories=[], resources=[hit], skills=[]).to_dict()
+    assert result["resources"][0]["size"] is None

@@ -45,6 +45,7 @@ import type {
 } from '#/features/admin/gateway/lib/api'
 import { GatewayError } from '#/features/admin/gateway/lib/api'
 import { gatewayDocsUrl } from '#/features/admin/gateway/lib/client-guides'
+import { formatDateTime } from '#/features/admin/gateway/lib/format'
 import { PROFILE_DEFAULTS } from '#/features/admin/gateway/lib/profile-schema'
 import { UPSTREAM_DEFAULTS } from '#/features/admin/gateway/lib/upstream-schema'
 
@@ -425,6 +426,97 @@ describe('OverviewPage', () => {
     ).toBeTruthy()
   })
 
+  it('hides the cost card when the gateway has no prices', async () => {
+    api.getOverview.mockResolvedValue({ ...BUSY_OVERVIEW, cost: null })
+    renderOverview()
+
+    expect(await screen.findByText('92%')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Estimated cost' })).toBeNull()
+  })
+
+  it('shows today estimates by currency and model with usage coverage gaps', async () => {
+    const since = 1795996800
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'today',
+        since,
+        request_count: 10,
+        totals: [
+          { currency: 'USD', amount: 0.03 },
+          { currency: 'CNY', amount: 0.2 },
+        ],
+        models: [
+          { model: 'gpt-5', currency: 'USD', amount: 0.01 },
+          { model: 'gpt-5', currency: 'CNY', amount: 0.2 },
+          { model: 'claude-sonnet-4-5', currency: 'USD', amount: 0.02 },
+        ],
+        usage_reported: 3,
+        usage_eligible: 4,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(card.getByText('Today', { exact: false })).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.getByText('Estimated 0.03 USD')).toBeTruthy()
+    expect(card.getByText('Estimated 0.2 CNY')).toBeTruthy()
+    expect(card.queryByText(/0\.23/)).toBeNull()
+    const table = within(
+      card.getByRole('table', { name: 'Estimated cost by model' }),
+    )
+    expect(table.getAllByRole('row')).toHaveLength(4)
+    expect(table.getByRole('row', { name: 'gpt-5 0.01 USD' })).toBeTruthy()
+    expect(table.getByRole('row', { name: 'gpt-5 0.2 CNY' })).toBeTruthy()
+    expect(
+      table.getByRole('row', { name: 'claude-sonnet-4-5 0.02 USD' }),
+    ).toBeTruthy()
+    expect(
+      card.getByText('Usage coverage: 3 / 4 successful API-key requests (75%)'),
+    ).toBeTruthy()
+    expect(
+      card.getByText(
+        /^Missing token usage leaves part of the cost uncounted\./,
+      ),
+    ).toBeTruthy()
+  })
+
+  it('labels bounded recent estimates with their own request count and start time', async () => {
+    const since = NOW - 3600
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'recent',
+        since,
+        request_count: 1200,
+        totals: [{ currency: 'credits', amount: 0 }],
+        models: [{ model: 'gpt-5', currency: 'credits', amount: 0 }],
+        usage_reported: 900,
+        usage_eligible: 900,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(
+      card.getByText('Recent 1,200 requests', { exact: false }),
+    ).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.queryByText('Today')).toBeNull()
+    expect(card.getByText('Estimated 0 credits')).toBeTruthy()
+    expect(
+      card.getByText(
+        'Usage coverage: 900 / 900 successful API-key requests (100%)',
+      ),
+    ).toBeTruthy()
+    expect(card.queryByText(/^Missing token usage/)).toBeNull()
+  })
+
   it('warns about long conversations that keep missing the prompt cache', async () => {
     api.getOverview.mockResolvedValue({
       ...BUSY_OVERVIEW,
@@ -556,6 +648,7 @@ describe('OverviewPage', () => {
 
 const ARK: Upstream = {
   ...UPSTREAM_DEFAULTS,
+  priority: 0,
   id: 'vlm-ark',
   revision: 1,
   name: 'vlm-ark',

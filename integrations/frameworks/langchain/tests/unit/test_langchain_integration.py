@@ -2900,16 +2900,16 @@ def test_langgraph_middleware_captures_latest_only_state_each_turn():
         session_id_resolver=lambda state, runtime: "middleware-latest-only",
     )
     first_turn = [
-        HumanMessage(content="Remember latest first."),
-        AIMessage(content="Latest first stored."),
+        HumanMessage(content="Remember latest first.", id=None),
+        AIMessage(content="Latest first stored.", id=None),
     ]
     replayed_first_turn = [
-        HumanMessage(content="Remember latest first."),
-        AIMessage(content="Latest first stored."),
+        HumanMessage(content="Remember latest first.", id=None),
+        AIMessage(content="Latest first stored.", id=None),
     ]
     second_turn = [
-        HumanMessage(content="Remember latest second."),
-        AIMessage(content="Latest second stored."),
+        HumanMessage(content="Remember latest second.", id=None),
+        AIMessage(content="Latest second stored.", id=None),
     ]
 
     middleware.after_agent({"messages": first_turn}, runtime=None)

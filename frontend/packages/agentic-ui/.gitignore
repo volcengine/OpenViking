@@ -1,0 +1,7 @@
+# Generated runtime assets for PDF/3D/CAD viewers (prepared via `prepare:assets`)
+src/components/file-viewer/adapters/pdf/assets/
+src/components/three-d-file-viewer/assets/
+src/components/file-viewer/adapters/cad/cad.worker.js
+src/components/file-viewer/adapters/cad/assets/
+src/components/file-viewer/adapters/table/xlsx.worker.js
+src/components/file-viewer/adapters/table/xlsx.worker.js.LICENSE.txt

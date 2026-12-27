@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """System endpoints for OpenViking HTTP Server."""
 
-from typing import Literal
-
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -13,7 +11,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import AuthMode, RequestContext
+from openviking.server.identity import AuthMode, RequestContext, Role
 from openviking.server.models import Response
 from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import UnauthenticatedError
@@ -232,7 +230,6 @@ class WaitRequest(BaseModel):
         deprecated=True,
         description="Deprecated compatibility parameter; accepted and ignored.",
     )
-    scope: Literal["account", "runtime"] | None = None
 
 
 class ConsistencyRequest(BaseModel):
@@ -243,15 +240,15 @@ class ConsistencyRequest(BaseModel):
 
 @router.post("/api/v1/system/wait", tags=["system"])
 async def wait_processed(
-    request: WaitRequest | None = Body(None),
+    _request: WaitRequest | None = Body(None),
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Wait for all processing to complete."""
     service = get_service()
     result = (
-        await service.resources.wait_processed(ctx=ctx)
-        if request is not None and request.scope == "account"
-        else await service.resources.wait_processed()
+        await service.resources.wait_processed()
+        if ctx.role == Role.ROOT
+        else await service.resources.wait_processed(ctx=ctx)
     )
     return Response(status="ok", result=result)
 

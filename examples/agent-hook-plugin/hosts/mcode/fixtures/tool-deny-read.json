@@ -1,0 +1,21 @@
+{
+  "what": "read on a viking:// path is denied",
+  "tool": {
+    "payload": {
+      "tool_name": "read",
+      "tool_input": {
+        "path": "viking://user/memories/profile.md"
+      },
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000002",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/9eeac72be2e067b9e96f3dcb13df36fe.compatible.jsonl"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP read instead.\nExample: mcp__openviking__read(uri=\"viking://user/memories/profile.md\")"
+    }
+  }
+}

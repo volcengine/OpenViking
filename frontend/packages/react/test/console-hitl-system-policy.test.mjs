@@ -1,28 +1,29 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h, useState } from 'react';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
-import { card } from './helpers/console-hitl.mjs';
 import {
-  blocked,
-  group,
-  source,
-  target,
-} from './helpers/compile-system-policy.mjs';
-
-const {
   SourceField,
   TargetField,
+  act,
+  assert,
+  blocked,
+  compileTargetError,
+  createOvClient,
   entries,
-  presentCard,
-  withEarlierAnswer,
-  sourceSuggestions,
+  group,
+  h,
+  isSystemUri,
+  mount,
+  ok,
   parseCompileUri,
   parseSourceUris,
-  compileTargetError,
-  isSystemUri,
-  createOvClient,
-} = await import(`${process.env.OV_UI_TEST_HOOKS}/console-overlays.js`);
+  presentCard,
+  recordingFetch,
+  settle,
+  source,
+  sourceSuggestions,
+  target,
+  test,
+  useState,
+  withEarlierAnswer,
+} from './console-hitl-system-policy-fixture.mjs';
 
 test('system identity decodes only the namespace and preserves valid URI spelling', () => {
   for (const uri of blocked) {
@@ -70,7 +71,7 @@ test('initial and previous-step values discard system sources and targets', () =
           cardType,
           title: 'Directory',
           payload: {},
-          request: { kind: 'text', question: 'Directory', initialValue: value },
+          request: { kind: 'text', question: 'Directory', defaultValue: value },
         };
         const current = restored
           ? withEarlierAnswer(original, {
@@ -87,11 +88,11 @@ test('initial and previous-step values discard system sources and targets', () =
           [],
           { kept: restored },
         );
-        assert.equal(presented.request.initialValue, expected);
+        assert.equal(presented.request.defaultValue, expected);
         if (cardType === 'compile_target') {
           assert.equal(
             presentCard(current, 'en-US', {}, [uri], [], [], { kept: restored })
-              .request.initialValue,
+              .request.defaultValue,
             undefined,
           );
         }
@@ -156,7 +157,7 @@ test('system references and canonical filesystem suggestions cannot prefill a so
       isDir: true,
     }),
   );
-  const client = createOvClient({ fetch, baseURL: 'https://ov.test' });
+  const client = createOvClient({ fetch, baseUrl: 'https://ov.test' });
   let value;
   function Host() {
     const [current, onChange] = useState('');

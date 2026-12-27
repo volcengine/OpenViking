@@ -1,49 +1,50 @@
+import { Tabs } from '@arco-design/web-react';
+import { cloneElement, isValidElement } from 'react';
+import type { ReactElement } from 'react';
+import { tabDomId } from './use-file-preview-ids.js';
 import type { FilePreviewLevel } from './types.js';
-import { useTabIndicator } from '../../shared/primitives/tabs/use-tab-indicator.js';
 
 export function FilePreviewLevelTabs({
+  id,
   levels,
   activeKey,
   disabled,
   onSelect,
+  label,
 }: {
+  id: string;
   levels?: readonly FilePreviewLevel[];
   activeKey?: string;
   disabled: boolean;
+  label: string;
   onSelect: (key: string) => void;
 }) {
-  const { ref, indicator } = useTabIndicator(
-    '[aria-pressed="true"]',
-    activeKey,
-    levels?.length ?? 0,
-  );
   if (!levels?.length) return null;
   return (
-    <div
-      className="ov-tabs ov-file-preview__levels ov-file-preview__levels--file"
-      role="group"
-      ref={ref}
+    <Tabs
+      type="line"
+      headerPadding={false}
+      activeTab={activeKey ?? ''}
+      className="ov-file-preview__levels ov-file-preview__levels--file"
+      aria-label={label}
+      renderTabTitle={(node, info) =>
+        isValidElement(node)
+          ? cloneElement(node as ReactElement<{ id?: string }>, {
+              id: tabDomId(id, String(info.key)),
+            })
+          : node
+      }
+      onChange={(key) => {
+        if (key !== activeKey) onSelect(key);
+      }}
     >
-      {levels.map((level) => (
-        <button
-          key={level.key}
-          type="button"
-          className="ov-tabs__tab ov-file-preview__level"
-          aria-pressed={level.key === activeKey}
-          disabled={disabled || level.disabled}
-          onClick={() => onSelect(level.key)}
-        >
-          {level.label}
-        </button>
+      {levels.map(({ key, label: itemLabel, disabled: inactive }) => (
+        <Tabs.TabPane
+          key={key}
+          title={itemLabel}
+          disabled={disabled || inactive}
+        />
       ))}
-      <span
-        aria-hidden="true"
-        className="ov-tabs__indicator ov-file-preview__level-indicator"
-        style={{
-          transform: `translateX(${indicator.left}px)`,
-          width: indicator.width,
-        }}
-      />
-    </div>
+    </Tabs>
   );
 }

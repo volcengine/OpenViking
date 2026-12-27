@@ -1,0 +1,22 @@
+[package]
+name = "ov-svr-volcengine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91.1"
+authors = ["OpenViking Contributors"]
+description = "Volcengine authentication and Signature V4 primitives for OpenViking server-side Rust components"
+license = "AGPL-3.0"
+repository = "https://github.com/OpenViking/openviking"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+hmac = "0.12"
+sha2 = "0.10"
+# ureq (not reqwest::blocking): a runtime-free synchronous client that runs
+# on the calling thread. reqwest::blocking needs a background tokio runtime
+# thread, which stalls inside the pyo3-embedded Python process.
+ureq = { version = "3", features = ["rustls", "gzip"] }
+
+[dev-dependencies]
+flate2 = "1"

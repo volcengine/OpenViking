@@ -13,7 +13,7 @@ from openviking.models.embedder.base import (
     SparseEmbedderBase,
 )
 from openviking.models.model_error import model_error_boundary, model_error_from_status
-from openviking.storage.vectordb.collection.volcengine_clients import (
+from openviking.storage.vectordb.collection.vikingdb_clients import (
     DEFAULT_TIMEOUT,
     ClientForDataApi,
 )

@@ -70,6 +70,38 @@ def test_tools_default_to_all_and_only_raw_disabled_names_are_excluded():
     assert "attachment_index" not in str(MCP_TOOLS)
 
 
+def test_read_only_profile_offers_only_tools_marked_read_only():
+    def tool(name, **hints):
+        return {**mcp_tool(name, {}), **({"annotations": hints} if hints else {})}
+
+    catalog = [
+        tool("find", readOnlyHint=True),
+        tool("forget", readOnlyHint=True, destructiveHint=True),
+        tool("write", readOnlyHint=False),
+        tool("health"),
+    ]
+    policy = Policy(tools_read_only=True).model_dump()
+    assert [t["function"]["name"] for t in select_tools(catalog, policy)] == ["openviking_find"]
+    assert len(select_tools(catalog, Policy().model_dump())) == 4
+
+
+@pytest.mark.parametrize(
+    "disabled,expected",
+    [
+        (["forget"], ["read"]),
+        (["rm"], ["mv", "read"]),
+        (["mv"], ["forget", "rm", "read"]),
+        (["rm", "mv"], ["read"]),
+    ],
+)
+def test_legacy_delete_exclusions_also_cover_moves(disabled, expected):
+    catalog = [mcp_tool(name, {}) for name in ("forget", "rm", "mv", "read")]
+    selected = select_tools(catalog, {"disabled_tools": disabled})
+    assert [tool["function"]["name"] for tool in selected] == [
+        f"openviking_{name}" for name in expected
+    ]
+
+
 def test_file_bytes_and_extracted_text():
     name, data = attachment_bytes(
         {
@@ -411,17 +443,12 @@ async def test_real_stateless_fastmcp_transport(json_response):
 
     import aiohttp
     import uvicorn
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server import MCPServer
     from mcp.server.transport_security import TransportSecuritySettings
 
     from openviking_gateway.client import VikingClient
 
-    mcp = FastMCP(
-        "gateway-test",
-        stateless_http=True,
-        json_response=json_response,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    )
+    mcp = MCPServer("gateway-test")
 
     @mcp.tool()
     async def find(query: str) -> str:
@@ -432,7 +459,15 @@ async def test_real_stateless_fastmcp_transport(json_response):
     listener.listen()
     port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(mcp.streamable_http_app(), access_log=False, log_level="error")
+        uvicorn.Config(
+            mcp.streamable_http_app(
+                stateless_http=True,
+                json_response=json_response,
+                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+            ),
+            access_log=False,
+            log_level="error",
+        )
     )
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
@@ -643,7 +678,7 @@ async def test_request_scoped_refusal_does_not_block_the_next_load(refusal):
     finally:
         if token:
             CALL.reset(token)
-    assert client.tools_retry_at == 0
+    assert not client.tools_retry_at
     assert calls == ([] if refusal == "budget_exhausted" else ["tools/list"])
     assert len(await client.tools("key")) == 1
 
@@ -814,3 +849,30 @@ async def test_malformed_mcp_result_is_a_failed_tool(setup_kernel, credential, p
     )
     assert result["failed"]
     assert result["content"] == "Invalid tool arguments or OpenViking operation failed"
+
+
+async def test_tool_catalog_is_kept_per_resource():
+    from openviking_gateway.client import CALL, CallContext, VikingClient, VikingError
+
+    async def mcp(method, key, params=None, timeout=120):
+        if key == "down":
+            raise VikingError("openviking_unavailable")
+        return {"tools": [mcp_tool("search-" + key, {})]}
+
+    client = VikingClient(None, "http://one", "0.4.16")
+    client.mcp = mcp
+
+    async def names(resource, key):
+        token = CALL.set(CallContext("r-1", resource=resource))
+        try:
+            return [tool["name"] for tool in await client.tools(key)]
+        finally:
+            CALL.reset(token)
+
+    assert await names("library-a", "a") == ["search-a"]
+    assert await names("library-b", "b") == ["search-b"]
+    assert await names("library-a", "b") == ["search-a"]
+    # A resource whose OpenViking does not answer gets no other resource's last list.
+    with pytest.raises(VikingError, match="openviking_unavailable"):
+        await names("library-c", "down")
+    assert await names("", "shared") == ["search-shared"]

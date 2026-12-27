@@ -25,8 +25,7 @@ export function nativeChatInput({
   });
   return {
     session_id: sessionId,
-    // The same prompt the bubble shows, so the model receives the constraints the
-    // user can see rather than a bare list of URIs.
+    // Keep the full reference envelope in the request; the UI shows only the query.
     message: buildVikingBotMessage(text, references),
     images,
     stream: true,
