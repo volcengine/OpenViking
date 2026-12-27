@@ -3,7 +3,7 @@ export function splitMarkdownFrontmatter(
   markdown: string,
 ): { rawFrontmatter: string; body: string } | null {
   const match =
-    /^(?:\uFEFF)?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(
+    /^(?:\uFEFF)?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(
       markdown,
     )
   if (!match) return null
