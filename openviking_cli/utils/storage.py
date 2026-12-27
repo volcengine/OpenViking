@@ -237,7 +237,10 @@ class StoragePath:
         # Remove leading/trailing underscores and spaces
         safe = safe.strip("_ ")
         # Limit length
-        return safe[:100] if safe else "unnamed"
+        safe = safe[:100]
+        # "." and ".." (and other all-dot names) must stay one safe segment
+        # below the media root instead of redirecting it.
+        return safe if safe and safe.strip(". ") else "unnamed"
 
 
 # Default storage instance
