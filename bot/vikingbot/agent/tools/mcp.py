@@ -149,7 +149,7 @@ class MCPToolWrapper(Tool):
             # AgentLoop uses this prefix to classify execution failure. MCP's
             # isError must not be lost when content blocks become plain text.
             return f"Error: MCP tool '{self._name}' failed: {text or '(no output)'}"
-        if not result.content and result.structured_content is not None:
+        if result.structured_content is not None and not text.strip():
             return json.dumps(result.structured_content, ensure_ascii=False)
         return text or "(no output)"
 
