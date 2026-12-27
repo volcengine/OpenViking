@@ -1205,7 +1205,7 @@ tr.clickable:hover .row-link { color: var(--text); }
   background: var(--conv-canvas);
 }
 .settings-flow > .settings-summary {
-  display: grid; flex-grow: var(--summary-grow, 0);
+  display: grid; grid-template-columns: minmax(0, 1fr);
   padding: 0 16px; background: var(--conv-list); font-size: var(--type-label); line-height: 1.55;
 }
 .settings-scheduler {
@@ -1218,16 +1218,25 @@ tr.clickable:hover .row-link { color: var(--text); }
 .page-workspace[data-view-page="settings"] .settings-scheduler .router-pill.active {
   background: var(--blue); color: var(--on-primary); border-color: var(--blue); opacity: 1;
 }
-.settings-scheduler, .role-header .settings-row, .runtime-heading {
+.settings-scheduler, .runtime-heading {
   background: var(--conv-list); border-radius: 9px 9px 0 0; border-top: 0;
 }
-.role-header .settings-row, .runtime-heading { border-bottom: 1px solid var(--conv-border-hairline); }
+.runtime-heading { border-radius: 9px; }
+.runtime-help { padding: 10px 16px 0; font-size: var(--type-label); border-top: 1px solid var(--conv-border-hairline); }
+.settings-line[hidden], .runtime-heading [hidden] { display: none; }
+.settings-toggle {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  padding: 4px 0; border: 0; background: transparent; color: var(--blue); font: inherit; cursor: pointer;
+}
+.settings-toggle:hover { text-decoration: underline; }
+.runtime-heading .chip { white-space: normal; height: auto; min-height: 22px; overflow-wrap: anywhere; }
+.settings-toggle[aria-expanded=true] .select-caret { transform: rotate(180deg); }
 .settings-flow .role-header { margin-bottom: 12px; }
 .settings-columns + .settings-row { border-top: 0; padding-top: 5px; }
 .settings-line, .settings-fact, .settings-channels { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; }
 .settings-line { gap: 9px 28px; padding: 11px 0; }
 .settings-line + .settings-line { border-top: 1px solid var(--conv-border-hairline); }
-.settings-line .panel-head-links { margin-left: auto; }
+.settings-line .panel-head-links { flex-wrap: wrap; margin-left: auto; }
 .settings-fact { gap: 5px 9px; overflow-wrap: anywhere; }
 .settings-fact b { font-weight: 600; }
 .settings-fact .mono { font-size: var(--type-meta); padding: 0; background: none; }
@@ -1240,13 +1249,10 @@ tr.clickable:hover .row-link { color: var(--text); }
 .settings-notice { color: var(--muted); border-top: 1px solid var(--conv-border-hairline); }
 .settings-row, .settings-columns {
   display: grid; gap: 12px; align-items: center;
-  grid-template-columns: var(--role-width) minmax(0, 22%) minmax(0, 20%) minmax(0, 1fr) var(--actions-width, 100px);
+  grid-template-columns: var(--role-width) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
   padding: 12px 16px; font-size: var(--type-label); border-top: 1px solid var(--conv-border-hairline);
 }
 .settings-columns { padding-block: 5px 0; color: var(--muted); font-size: var(--type-meta); }
-@container settings (min-width: 681px) {
-  .settings-row > .settings-value:last-child { grid-column: 4 / -1; }
-}
 .settings-row > *, .settings-value > *, .settings-value .inline-value > .mono { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .settings-row .mono { padding: 0; background: transparent; font-size: var(--type-label); white-space: normal; overflow-wrap: anywhere; }
 .settings-value { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -1256,8 +1262,6 @@ tr.clickable:hover .row-link { color: var(--text); }
   background: var(--conv-accent-soft); border-color: var(--conv-border-agent); color: var(--conv-accent-text);
 }
 .settings-actions .btn[hidden] { display: none; }
-.settings-value .router-pill-group { justify-content: flex-start; gap: 2px; }
-.settings-value .router-pill, .settings-value .router-pill-wrap .router-pill { padding-inline: 6px; }
 .settings-value .settings-model-btn { text-align: left; }
 .settings-value .settings-model-btn:not(:disabled) { color: var(--conv-accent-text); }
 .runtime-heading { font-size: var(--type-label); }
@@ -1267,76 +1271,9 @@ tr.clickable:hover .row-link { color: var(--text); }
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 10px;
   font-size: var(--type-label); line-height: 1.4; min-width: 0;
 }
-/* With no role list, share room between the overview and the controls.
-   Runtime rows keep their intrinsic height, including when labels wrap. */
+/* Empty directories and Inbox keep the same compact controls. */
 .settings-flow:has(> .role-directory[hidden], .role-empty) {
-  --summary-grow: 1;
-  --settings-tracks: 26% 28% minmax(0, 1fr);
   --tile-padding: clamp(8px, 3dvh - 17px, 16px);
-  gap: clamp(10px, 4dvh - 20px, 22px);
-
-  > .settings-execution { display: grid; flex-grow: 2; }
-  .settings-execution > div { display: flex; flex-direction: column; }
-  .settings-scheduler, .settings-row, .settings-notice { flex-grow: 1; }
-  .role-directory { flex-grow: 1; }
-
-  @container settings (min-width: 941px) {
-    @media (min-height: 825px) {
-      .settings-line { display: grid; grid-template-columns: var(--settings-tracks) auto; column-gap: 16px; }
-      .settings-fact > .muted { flex-basis: 100%; font-size: var(--type-meta); }
-      .settings-fact:last-child { grid-column: 3 / -1; }
-    }
-    @media (min-height: 960px) {
-      .runtime-check { padding: 18px 16px; gap: 14px 16px; }
-      .runtime-heading { padding-block: 16px; }
-    }
-  }
-}
-
-/* With Workers off, label each Router control directly instead of using a comparison header. */
-@container settings (min-width: 681px) {
-  .settings-flow:has(> .role-directory[hidden]) {
-    > .settings-execution { grid-template-rows: 1fr auto; }
-    .settings-notice { padding-block: clamp(12px, 2dvh, 22px); }
-    .settings-scheduler {
-      flex-grow: 0; padding-block: clamp(10px, 4dvh - 17px, 24px);
-      border-bottom: 1px solid var(--conv-border-hairline);
-    }
-    .scheduler-note { order: 1; flex-basis: 100%; }
-    .settings-columns { display: none; }
-    .settings-row {
-      grid-template-columns: var(--settings-tracks);
-      align-content: center; gap: clamp(14px, 4dvh - 14px, 28px) 16px; padding: 14px 16px;
-    }
-    .router-row-title { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; }
-    .settings-value { grid-column: auto; align-self: start; gap: 10px; }
-    .settings-key {
-      position: static; clip-path: none; width: 100%; height: auto; font-size: var(--type-meta);
-    }
-    .settings-value .router-pill { height: 30px; padding-inline: clamp(5px, 1cqi - 3px, 9px); font-size: var(--type-label); }
-    .settings-value .router-pill-group {
-      background: var(--conv-input); padding: 2px; border: 1px solid var(--conv-border-hairline); border-radius: 8px;
-    }
-    .settings-model-btn {
-      margin: 0; padding: 5px 10px; border-color: var(--conv-border-canvas);
-      width: min(84%, 24em); min-height: 36px; justify-content: space-between;
-    }
-    .runtime-check { padding: clamp(12px, 2dvh, 20px) 16px; gap: 12px 16px; }
-    .runtime-heading { padding-block: 14px; }
-    @container settings (max-width: 940px) {
-      .settings-row { --settings-tracks: 30% 25% minmax(0, 1fr); }
-      .settings-value .router-pill { padding-inline: 4px; height: 25px; font-size: var(--type-meta); }
-      .settings-model-btn { min-height: 31px; width: 100%; }
-      .runtime-check { padding-block: 9px; gap: 8px; }
-      .runtime-heading { padding-block: 8px; }
-    }
-    @media (min-height: 1120px) {
-      .settings-row { grid-template-columns: 1fr; align-content: stretch; gap: 0; padding-block: 0; }
-      .settings-value { align-self: stretch; border-top: 1px solid var(--conv-border-hairline); }
-      .settings-key { width: 20%; font-size: var(--type-label); }
-      .router-row-title { align-items: center; }
-    }
-  }
 }
 .runtime-check-name { overflow-wrap: anywhere; font-weight: 550; }
 .runtime-health { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: var(--type-meta); color: var(--muted); }
@@ -1753,25 +1690,23 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   --control-edge: light-dark(#aabcce, #5b6a82);
   --control-surface: light-dark(#fff, #222c3b);
 }
-.settings-execution .settings-value :is(.router-pill-group, .router-pill-wrap):has(button) {
-  padding: 0; gap: 4px; background: none; border: 0;
-}
-.settings-execution .settings-value .router-pill,
+.settings-execution :is(.settings-effort, .ui-select) { width: 100%; }
+.settings-execution .settings-value .select-trigger,
 .settings-execution .settings-value .settings-model-btn {
   min-height: 32px; background: var(--control-surface); color: var(--text);
   border: 1px solid var(--control-edge); border-radius: 7px;
   font-size: var(--type-label); box-shadow: 0 1px 2px #1018280d;
 }
-.settings-execution .settings-value .router-pill { padding-inline: 7px; }
-.settings-execution .settings-value .router-pill.active[aria-pressed="true"] {
-  color: var(--on-primary); background: var(--blue); border-color: var(--blue); opacity: 1;
-}
+.settings-execution .select-trigger { height: auto; padding: 5px 9px; }
+.settings-execution .select-value { display: flex; align-items: center; gap: 6px; white-space: normal; overflow-wrap: anywhere; }
+.settings-execution .select-caret { stroke: var(--conv-accent); stroke-width: 2.5; width: 16px; height: 16px; }
+.settings-execution .unsupported .select-trigger { border-color: var(--red); }
 .settings-execution .settings-value :is(.settings-model-btn[aria-expanded="true"], button:hover:not(:disabled)) {
   background: var(--conv-accent-soft); color: var(--conv-accent-text); border-color: var(--conv-accent);
 }
 .settings-execution button:focus-visible { outline: 2px solid var(--conv-accent); outline-offset: 2px; }
 .settings-execution .settings-value .settings-model-btn {
-  justify-content: space-between; margin: 0; padding: 5px 11px 5px 9px; width: min(100%, 285px);
+  justify-content: space-between; margin: 0; padding: 5px 11px 5px 9px; width: 100%;
 }
 .settings-execution .settings-value .settings-model-btn::after {
   width: 7px; height: 7px; border-width: 0 2px 2px 0; color: var(--conv-accent);
@@ -1786,25 +1721,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .worker-feedback:empty { display: none; }
 .worker-feedback.ok { color: var(--green); }
 .worker-feedback.bad { color: var(--red); }
-@container settings (max-width: 1250px) {
-  .settings-execution .settings-value .router-pill { padding-inline: 5px; font-size: var(--type-meta); }
+@container settings (max-width: 940px) {
   .worker-row-title { column-gap: 4px; }
-}
-@container settings (min-width: 941px) {
-  .settings-flow:has(> .role-directory:not([hidden])) {
-    .settings-row, .settings-columns, .role-workspace { --role-width: max(158px, 16%); }
-    .settings-row, .settings-columns {
-      grid-template-columns: var(--role-width) max(219px, 21%) 19% minmax(0, 1fr) var(--actions-width, 80px);
-      column-gap: 8px;
-    }
-  }
-}
-@container settings (min-width: 941px) and (max-width: 1120px) {
-  .settings-execution .settings-value .router-pill { padding-inline: 4px; }
-  .settings-execution .settings-value :is(.router-pill-group, .router-pill-wrap):has(button) { gap: 3px; }
   .worker-row-title .btn { padding-inline: 5px; }
   .settings-execution .settings-row .mono { font-size: var(--type-meta); }
-  .settings-execution .settings-value .settings-model-btn { padding-inline: 6px 8px; }
 }
 
 .router-inline-status { padding: 0 18px 14px; font-size: var(--type-meta); color: var(--muted); }
@@ -1819,7 +1739,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 .role-directory:has(.role-view), .role-view { flex: 1 0 auto; }
 .role-empty { flex: 1; display: flex; flex-direction: column; }
-.role-empty-head {
+.role-header, .role-empty-head {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
   padding: 9px 16px; background: var(--conv-list); border-radius: 9px 9px 0 0;
   border-bottom: 1px solid var(--conv-border-hairline);
@@ -1831,29 +1751,14 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-empty-body strong { font-size: var(--type-body); font-weight: 600; }
 .role-heading, .role-label, .role-skills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .role-heading .num { color: var(--muted); font-size: var(--type-meta); font-weight: 400; }
-.role-header { --actions-width: max-content; }
-/* Solid buttons select a policy. A soft outline marks the runtime it resolves to. */
-.settings-execution .worker-runtimes .router-pill.inherited {
-  background: var(--conv-accent-soft); border-color: var(--conv-border-agent); color: var(--conv-accent-text);
-}
-.role-header .settings-value .inline-value { gap: 4px 7px; max-width: 100%; }
-.role-header .settings-value .chip:not(.warn) {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 29px; padding: 3px 10px;
-  background: light-dark(#e5edf7, #293950); color: light-dark(#162f51, #ebf3ff);
-  border: 0; border-radius: 6px; font-size: 14px; font-weight: 650; line-height: 1.4;
-}
-.role-header .settings-value .chip-brand .brand-ico { width: 19px; height: 19px; }
-.role-header .settings-value .chip-brand .brand-ico img { width: 15px; height: 15px; }
-.role-header .role-source { font-size: var(--type-meta); color: var(--conv-accent-text); font-weight: 550; }
-.settings-execution .worker-runtimes .router-pill { min-width: 32px; }
-.role-header .settings-actions .btn { border-color: var(--line-2); }
-.role-header .role-heading .num { font-weight: 600; color: var(--text); }
-@container settings (min-width: 941px) and (max-width: 1120px) {
-  .settings-execution .settings-value .worker-runtimes .router-pill { padding-inline: 6px; }
-  .role-header .settings-value .chip:not(.warn) { padding-inline: 7px; font-size: var(--type-meta); }
-  .role-header .settings-value .inline-value { column-gap: 4px; }
-}
-.role-header .settings-actions .role-create, .role-empty-head .role-create {
+.role-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.role-title h3 { overflow-wrap: anywhere; }
+.role-title .btn { min-height: 30px; padding: 4px 10px; }
+.role-values { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+.role-values .inline-value { min-width: 0; max-width: 100%; gap: 4px 7px; }
+.role-values .muted { font-size: var(--type-meta); }
+.role-source { font-size: var(--type-meta); color: var(--conv-accent-text); }
+.role-header .role-create, .role-empty-head .role-create {
   background: var(--blue); border-color: var(--blue); color: var(--on-primary); font-weight: 600;
   min-height: 32px; padding-inline: 12px; gap: 5px;
 }
@@ -1866,9 +1771,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-index, .role-detail { gap: 8px; }
 @container settings (min-width: 681px) {
   .role-detail { contain: size; min-height: 150px; overflow: auto; scrollbar-width: thin; }
-  .role-brief { display: flex; flex-direction: column; min-height: 4.5em; }
-  .role-brief p { min-height: 1.7em; overflow-y: auto; scrollbar-width: thin; }
-  .role-skills { flex: none; }
+  .role-brief p { max-height: 5.1em; overflow-y: auto; scrollbar-width: thin; }
+  .role-detail > * { flex-shrink: 0; }
 }
 .role-index input {
   width: 100%; flex: none; min-width: 0; border: 1px solid var(--conv-border-canvas); padding: 7px 9px;
@@ -1902,11 +1806,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-choice:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .role-id { display: flex; min-width: 0; max-width: 100%; white-space: nowrap; }
 .role-id > span { overflow: hidden; text-overflow: ellipsis; }
-.role-brief { padding-inline: 12px; }
-.role-brief h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.role-brief h3 .chip { max-width: 100%; height: auto; min-height: 22px; overflow-wrap: anywhere; white-space: normal; font-size: var(--type-label); }
-.role-brief p { margin: 5px 0 0; line-height: 1.7; font-size: var(--type-body); max-width: 76em; text-wrap: pretty; overflow-wrap: anywhere; }
-.role-skills { max-height: 64px; overflow: auto; scrollbar-width: thin; }
+.role-brief p { margin: 0; line-height: 1.7; font-size: var(--type-body); max-width: 76em; text-wrap: pretty; overflow-wrap: anywhere; }
+.role-skills { max-height: 82px; overflow: auto; scrollbar-width: thin; }
 .role-instruction-box {
   flex: 1 0 auto; display: flex; flex-direction: column;
   border: 1px solid var(--conv-border-hairline); border-radius: 8px; background: var(--conv-list);
@@ -1915,26 +1816,12 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-instruction-scroll > div {
   padding: 3px 12px 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
-.settings-value .chip, .role-skills .chip, .role-side .skill-tags .chip {
+.role-values .chip, .settings-value .chip, .role-skills .chip, .role-side .skill-tags .chip {
   white-space: normal; overflow-wrap: anywhere; max-width: 100%; min-height: 22px; height: auto; line-height: 1.5;
 }
-@container settings (min-width: 681px) and (max-width: 1220px) {
-  .settings-row, .settings-columns {
-    gap: 8px;
-    grid-template-columns: var(--role-width) minmax(0, 20%) minmax(0, 20%) minmax(0, 1fr) var(--actions-width, 82px);
-  }
-  .role-workspace { column-gap: 8px; }
-  .settings-value .router-pill, .settings-value .router-pill-wrap .router-pill { padding-inline: 4px; }
-}
-@container settings (min-width: 941px) and (max-width: 1020px) {
-  .settings-value .router-pill-wrap { gap: 0; }
-  .settings-value .router-pill-wrap .router-pill { padding-inline: 3px; }
-}
 @container settings (min-width: 681px) and (max-width: 940px) {
-  .settings-row, .settings-columns {
-    grid-template-columns: 145px minmax(0, 24%) minmax(0, 26%) minmax(0, 1fr) var(--actions-width, 52px);
-    padding-inline: 12px;
-  }
+  .settings-row, .settings-columns { --role-width: 145px; gap: 8px; padding-inline: 12px; }
+  .role-workspace { column-gap: 8px; }
   .settings-row, .settings-line, .runtime-heading { padding-block: 6px; }
   .settings-line { gap: 6px 9px; }
   .settings-fact, .settings-channels { gap: 5px; }
@@ -1945,37 +1832,30 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   .scheduler-note { flex-basis: 220px; }
   .runtime-check { padding-block: 8px; row-gap: 6px; }
   .role-instruction-scroll { min-height: 55px; }
-  .role-header .settings-row {
-    grid-template-columns: 145px minmax(0, 24%) minmax(0, 18%) minmax(0, 1fr) max-content;
-  }
-  .role-header .settings-actions { gap: 4px; }
-  .role-header .settings-actions .btn { padding-inline: 6px; }
   .settings-row .mono, .settings-value .chip { font-size: var(--type-meta); }
 }
 @container settings (max-width: 680px) {
   .worker-row-title .btn { min-height: 32px; }
   .worker-row-title { grid-column: 1 / -1; justify-content: space-between; }
   .settings-execution .settings-key { width: 5em; }
-  .settings-execution .settings-value > :is(.settings-model-btn, .router-pill-group, .router-pill-wrap) {
-    flex: 1 1 175px; min-height: 36px;
+  .settings-execution .settings-value > :is(.settings-model-btn, .ui-select, .settings-effort) {
+    width: auto; flex: 1 1 130px;
   }
-  .settings-execution .settings-value .router-pill { min-height: 34px; }
+  .settings-execution .settings-value :is(.select-trigger, .settings-model-btn) { min-height: 36px; }
   .settings-columns { display: none; }
   .settings-columns + .settings-row { padding-top: 12px; }
   .scheduler-note { order: 1; flex-basis: 100%; }
   .settings-row { grid-template-columns: minmax(0, 1fr) auto; }
   .router-row-title { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
-  .settings-actions, .role-header .settings-actions { grid-area: 1 / 2; }
   .settings-value { grid-column: 1 / -1; }
   .settings-key { position: static; clip-path: none; width: 6em; height: auto; }
   .role-list-space { min-height: 154px; }
-  .role-instruction-scroll { min-height: 175px; }
+  .role-detail .role-instruction-scroll { min-height: 175px; }
 }
 @container settings (max-width: 600px) {
   .settings-line { gap: 8px 18px; }
   .settings-fact:has(.settings-channels) { flex-basis: 100%; }
   .settings-value { gap: 4px 8px; }
-  .settings-value .router-pill-group { flex: 1 1 180px; }
   .role-workspace { display: flex; flex-direction: column; }
   .role-detail { flex: 1; }
   .role-list-space { min-height: 117px; }
@@ -1985,8 +1865,9 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 @container settings (max-width: 430px) {
   .settings-scheduler { column-gap: 8px; }
   .settings-scheduler .router-pill-wrap .router-pill { padding-inline: 9px; }
-  .role-header .settings-actions { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
-  .role-header .role-heading { grid-column: 1 / -1; }
+  .runtime-heading .settings-toggle { margin-left: auto; }
+  .role-header, .role-empty-head { padding-inline: 10px; }
+  .role-workspace { padding-inline: 10px; }
 }
 .role-expand { padding: 3px 0; background: transparent; border: 0; font-size: var(--type-meta); color: var(--blue); cursor: pointer; }
 .profile-fields { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; gap: 15px; }
@@ -2049,7 +1930,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   visibility: hidden;
   transition: none;
 }
-:is(.settings-model-menu, .settings-modal .select-menu[popover]) {
+:is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover]) {
   --offset: -4px;
   animation: none;
   opacity: 0;
@@ -2058,15 +1939,15 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   transition: opacity 90ms ease-in, translate 100ms ease-in,
     display 100ms allow-discrete, overlay 100ms allow-discrete;
 }
-:is(.settings-model-menu, .settings-modal .select-menu[popover])[data-side=above] { --offset: 4px; }
-:is(.settings-model-menu, .settings-modal .select-menu[popover]):popover-open[data-side] {
+:is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover])[data-side=above] { --offset: 4px; }
+:is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover]):popover-open[data-side] {
   opacity: 1;
   translate: 0 0;
   pointer-events: auto;
   transition: opacity 105ms var(--settle), translate var(--menu-time) var(--settle);
 }
 @starting-style {
-  :is(.settings-model-menu, .settings-modal .select-menu[popover]):popover-open[data-side] {
+  :is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover]):popover-open[data-side] {
     opacity: 0;
     translate: 0 var(--offset);
   }
@@ -2095,8 +1976,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   :is(.settings-flow, .settings-modal) { --control-time: 0ms; --menu-time: 0ms; }
   :is(.settings-flow, .settings-modal) button:enabled:active,
   :is(.settings-flow, .settings-modal) summary:active,
-  :is(.settings-model-menu, .settings-modal .select-menu[popover]),
-  :is(.settings-model-menu, .settings-modal .select-menu[popover]):popover-open[data-side] { transition: none; }
+  :is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover]),
+  :is(.settings-model-menu, :is(.settings-modal, .settings-execution) .select-menu[popover]):popover-open[data-side] { transition: none; }
 }
 
 /* Instance settings dialogs share a fixed title and action bar. */
@@ -2137,7 +2018,7 @@ html:has(.settings-modal[open]) { overflow: hidden; }
 .settings-modal .worker-field :is(.select-trigger, .draft-model-btn)[aria-invalid="true"] { border-color: var(--red); }
 .worker-field .select-caret { width: 18px; height: 18px; stroke: var(--conv-accent); stroke-width: 2.4; }
 .worker-field .settings-model-btn::after { border-color: var(--conv-accent); width: 7px; height: 7px; margin-right: 5px; }
-.settings-modal .select-menu[popover] {
+:is(.settings-modal, .settings-execution) .select-menu[popover] {
   position: fixed; inset: auto; min-width: 0; max-width: calc(100vw - 16px); --option-inset: 5px;
   background: var(--conv-canvas); color: var(--text); border-color: var(--conv-border-canvas);
   overscroll-behavior: contain; font-weight: 400;

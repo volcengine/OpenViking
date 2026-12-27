@@ -2407,8 +2407,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   let busy = false;
   let syncSeq = 0;
   const headSub = h('span', { class: 'router-head-sub' });
-  const runtimeGroup = h('div', { class: 'router-pill-group', role: 'group', 'aria-label': 'Runtime' });
-  const effortGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("推理档位") });
+  const runtimePicker = createSelect({ label: 'Router Runtime', options: [], iconFor: runtimeIcon,
+    onChange: id => quickApply('runtime', id) });
+  const effortGroup = h('div', { class: 'settings-effort' });
   const schedulerGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("调度模式") });
   const modelPicker = modelPickerControl(quickApply);
   const status = h('div', { class: 'router-inline-status', role: 'status' }, t("正在检查 Router 控制…"));
@@ -2421,7 +2422,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     h('div', { class: 'settings-columns', 'aria-hidden': 'true' },
       [t("运行设置"), 'Runtime', t("模型"), t("推理档位")].map((name) => h('span', {}, name))),
     settingsRow(h('div', { class: 'router-row-title' }, h('h2', {}, t("Router 设置")), headSub),
-      runtimeGroup, modelPicker.nodes, effortGroup),
+      runtimePicker.el, modelPicker.nodes, effortGroup),
     status);
 
   async function quickApply(key, value) {
@@ -2460,48 +2461,30 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     const runtimeIds = live?.runtimes?.length
       ? live.runtimes
       : [...new Set([shown.runtime, ...data.runtimes.filter((item) => item.available).map((item) => item.id)].filter(Boolean))];
-    runtimeGroup.replaceChildren(...runtimeIds.map((id) => {
-      const active = id === shown.runtime;
-      return h('button', {
-        type: 'button',
-        class: `router-pill ${active ? 'active' : ''}`.trim(),
-        'aria-pressed': String(active),
-        disabled: !canEdit || active,
-        onclick: () => quickApply('runtime', id),
-      }, active ? runtimeIcon(id) : null, runtimeLabel(id));
-    }));
+    runtimePicker.setOptions(runtimeIds.map(id => [id, runtimeLabel(id)]), shown.runtime);
+    runtimePicker.setDisabled(!canEdit);
 
     const activeEffort = shown.effort || shown.defaultEffort || '';
     const suffixVariants = !live?.efforts?.length
       ? modelEffortVariants(shown.runtime, shown.model || shown.resolvedModel, live?.models ?? [])
       : null;
-    if (live?.efforts?.length || activeEffort) {
-      const effortList = live?.efforts?.length ? live.efforts : [activeEffort];
-      effortGroup.replaceChildren(...effortList.map((level) => {
-        const active = level === activeEffort;
-        return h('button', {
-          type: 'button',
-          class: `router-pill ${active ? 'active' : ''}`.trim(),
-          'aria-pressed': String(active),
-          disabled: !canEdit || (shown.effort ? active : false),
-          onclick: () => quickApply('effort', level),
-        }, level);
-      }));
-    } else if (suffixVariants) {
-      effortGroup.replaceChildren(...suffixVariants.levels.map((level) => {
-        const active = level === suffixVariants.active;
-        const targetModel = suffixVariants.targets.get(level);
-        return h('button', {
-          type: 'button',
-          class: `router-pill ${active ? 'active' : ''}`.trim(),
-          'aria-pressed': String(active),
-          disabled: !canEdit || active || !targetModel,
-          title: targetModel ? `${level} (${targetModel})` : level,
-          onclick: () => quickApply('model', targetModel),
-        }, level);
-      }));
+    if (live?.efforts?.length || activeEffort || suffixVariants) {
+      // Some CLIs encode effort in the model ID. Preserve that command and
+      // allow pinning the displayed default when no explicit effort is set.
+      const variants = activeEffort ? null : suffixVariants;
+      const levels = variants?.levels ?? (live?.efforts?.length ? live.efforts : [activeEffort]);
+      const effort = createSelect({
+        label: t("推理档位"), value: variants?.active ?? (shown.effort || ''), placeholder: activeEffort,
+        options: levels.map(level => {
+          const target = variants?.targets.get(level);
+          return [level, level, { hint: target, disabled: !!variants && !target }];
+        }),
+        onChange: level => variants ? quickApply('model', variants.targets.get(level)) : quickApply('effort', level),
+      });
+      effort.setDisabled(!canEdit);
+      effortGroup.replaceChildren(effort.el);
     } else {
-      effortGroup.replaceChildren(h('span', { class: 'muted', style: 'padding:0 6px;font-size:12px' }, '—'));
+      effortGroup.replaceChildren(h('span', { class: 'muted' }, '—'));
     }
 
     const activeScheduler = live?.scheduler ?? configuredScheduler;
@@ -2624,13 +2607,24 @@ async function renderSettings(seq) {
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const runtimeList = h('div', { class: 'runtime-check' });
-  const availableRuntimes = data.runtimes.filter((item) => item.available).length;
+  const runtimeAlert = h('span', { class: 'chip warn', role: 'status', hidden: true });
+  const runtimeCount = document.createTextNode('');
   const profiles = workerProfilePanel({ client, data, runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
     createSelect, createPicker: modelPickerControl,
     render, errors: ROUTER_SETTING_ERRORS, errorText, onSettings: syncDefaults });
-  const defaults = workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: profiles.showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
+  const defaults = workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
     editDefaults: profiles.editDefaults, errors: ROUTER_SETTING_ERRORS, errorText });
   let workerView;
+  function showDefaults(next) {
+    profiles.showDefaults(next);
+    warnUnavailable(next.router.runtime, next.runtime || next.router.runtime);
+  }
+  function warnUnavailable(router, worker) {
+    const missing = [...new Set([router, worker])].filter(id =>
+      id && !data.runtimes.some(item => item.id === id && item.available));
+    runtimeAlert.hidden = !missing.length;
+    runtimeAlert.textContent = missing.length ? t("{0}（不可启动）", missing.map(runtimeLabel).join(' / ')) : '';
+  }
   function syncDefaults() {
     const { router, busy } = workerView;
     defaults.sync(router && resolveWorker(router), router, busy ? null : profiles.settings);
@@ -2662,9 +2656,11 @@ async function renderSettings(seq) {
     };
   }
   function syncRelated(routerState, mode, busy) {
+    runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
     workerView = { router: mode === 'workers' ? routerState : null, busy };
     profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState);
     const runtimeId = routerState.runtime;
+    warnUnavailable(runtimeId, workerView.router && resolveWorker(routerState)?.runtime);
     runtimeList.replaceChildren(...data.runtimes.map(({ id, available }) => {
       const state = available ? t("可启动") : t("不可启动");
       const active = id === runtimeId;
@@ -2679,13 +2675,20 @@ async function renderSettings(seq) {
   const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
   const [serviceLabel, tone] = serviceState(statusData?.service);
   const fact = (label, ...values) => h('div', { class: 'settings-fact' }, h('span', { class: 'muted' }, label), values);
+  function disclosure(label, content) {
+    return h('button', { type: 'button', class: 'link settings-toggle', 'aria-controls': content.id,
+      'aria-expanded': 'false', onclick(event) {
+        content.hidden = !content.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!content.hidden));
+      } }, label, chevronIcon());
+  }
+  const paths = h('div', { id: 'instance-paths', class: 'settings-line', hidden: true },
+    fact(t("显示名称"), h('b', {}, basics.displayName)),
+    fact(t("角色"), soul, basics.soul.uri && h('span', { class: 'mono' }, basics.soul.uri)),
+    fact(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—')));
   const summary = h('section', { class: 'settings-summary', 'aria-label': t("基本信息") },
-    h('div', { class: 'settings-line' },
-      fact(t("显示名称"), h('b', {}, basics.displayName),
-        h('span', { class: 'chip ' + tone, title: t("服务状态") }, serviceLabel)),
-      fact(t("角色"), h('span', { title: basics.soul.uri ?? '' }, soul)),
-      fact(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
     h('div', { class: 'settings-line', role: 'group', 'aria-label': t("记忆与消息渠道") },
+      h('span', { class: 'chip ' + tone, title: t("服务状态") }, serviceLabel),
       fact('OpenViking', ovSourceLabel,
         conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread()),
       fact(t("主渠道"), channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
@@ -2696,15 +2699,20 @@ async function renderSettings(seq) {
           item.state ? connectorChip(item) : null)))),
       h('div', { class: 'panel-head-links' },
         h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
-        h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")))));
+        h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")),
+        disclosure(t("实例详情"), paths))),
+    paths);
 
+  const checks = h('div', { id: 'runtime-checks', hidden: true },
+    h('div', { class: 'runtime-help muted' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。")),
+    runtimeList);
   const runtimePanel = h('section', { class: 'runtime-summary' },
     h('div', { class: 'runtime-heading' },
       h('h2', {}, t("本机 Runtime 检测")),
-      h('span', { class: 'muted num inline-value available' }, h('span', { class: 'runtime-state' }),
-        t("{0} / {1} 可用", availableRuntimes, data.runtimes.length)),
-      h('span', { class: 'muted' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
-    runtimeList);
+      h('span', { class: 'muted num inline-value' }, runtimeCount),
+      runtimeAlert,
+      disclosure(t("详情"), checks)),
+    checks);
 
   const router = routerSettingsPanel(data, initialRouter, client, syncRelated);
   show(
@@ -4593,15 +4601,14 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     if (!menu.hidden || trigger.matches(':disabled') || !items.length) return;
     closeOpenSelects(el);
     menu.hidden = false;
-    if (el.closest('.settings-modal')) {
-      // A top-layer list stays inside the dialog's focus scope without being
-      // clipped by the independently scrolling editor columns.
+    if (el.closest('.settings-modal, .settings-execution')) {
+      // Keep the menu above scrolling panels and within its dialog, if any.
       menu.popover = 'manual';
       menu.showPopover();
       const position = () => {
         const rect = trigger.getBoundingClientRect();
-        const bounds = el.closest('dialog').getBoundingClientRect();
-        if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return close();
+        const bounds = el.closest('dialog, .settings-flow').getBoundingClientRect();
+        if (rect.bottom <= Math.max(0, bounds.top) || rect.top >= Math.min(innerHeight, bounds.bottom)) return close();
         const viewport = window.visualViewport;
         const top = viewport?.offsetTop ?? 0;
         const below = (viewport?.height ?? innerHeight) + top - rect.bottom - 14;

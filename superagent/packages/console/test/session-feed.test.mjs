@@ -279,9 +279,12 @@ test('narrow and short embedded viewports protect flex bands, auto-stack dense g
   // Settings stack values and reveal their labels based on the available panel width.
   assert.match(css, /\.settings-flow\s*\{[^}]*container:\s*settings\s*\/\s*inline-size;/);
   assert.match(css, /\.settings-flow\s*\{[^}]*min-height:\s*100%;/);
-  // Short pages spread spare room across the overview and controls, keeping runtime tiles compact.
-  assert.match(css, /\.settings-flow:has\(> \.role-directory\[hidden\], \.role-empty\)\s*\{[^}]*--summary-grow:\s*1;/);
-  assert.match(css, /\.settings-execution\s*\{[^}]*flex-grow:\s*2;/);
+  // Inbox and empty directories keep their controls compact. Only the role
+  // workspace grows, and the instruction preview scrolls independently.
+  assert.doesNotMatch(css, /--summary-grow/);
+  assert.match(css, /\.role-directory:has\(\.role-view\), \.role-view\s*\{[^}]*flex:\s*1 0 auto;/);
+  assert.match(css, /\.role-instruction-scroll > div\s*\{[^}]*overflow-y:\s*auto;/);
+  assert.match(css, /\.settings-line\[hidden\], \.runtime-heading \[hidden\]\s*\{[^}]*display:\s*none;/);
   assert.match(css, /--tile-padding:\s*clamp\(8px,[^;]+,\s*16px\);/);
   assert.doesNotMatch(css, /--runtime-grow/);
   assert.match(css, /\.role-brief p\s*\{[^}]*overflow-y:\s*auto/);

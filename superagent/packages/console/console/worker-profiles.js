@@ -87,11 +87,11 @@ function skillPicker(client, initial, errorText) {
 }
 
 // Shared column order on desktop, explicit field labels in the stacked mobile layout.
-export function settingsRow(title, runtime, model, effort, actions) {
+export function settingsRow(title, runtime, model, effort) {
   const cell = (label, value) => h('div', { class: 'settings-value' },
     h('span', { class: 'settings-key muted' }, label), value);
   return h('div', { class: 'settings-row' }, title, cell('Runtime', runtime),
-    cell(t("模型"), model), cell(t("推理档位"), effort), actions && h('div', { class: 'settings-actions' }, actions));
+    cell(t("模型"), model), cell(t("推理档位"), effort));
 }
 
 // A blank override inherits. Preserve the distinction even if the effective value
@@ -127,7 +127,7 @@ function routerModelFor(runtime, router, resolved = router?.resolvedModel) {
   return router.model && router.model !== runtime ? router.model : resolved || '';
 }
 
-export function workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, runtimeChip, onDefaults, modelInline, effortInline, createPicker, editDefaults, errors, errorText }) {
+export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults, modelInline, effortInline, createPicker, editDefaults, errors, errorText }) {
   const panel = h('div');
   const status = h('div', { class: 'worker-feedback', role: 'status' });
   const picker = createPicker((_, model) => chooseModel(model), 'worker');
@@ -239,28 +239,20 @@ export function workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, run
     }
   }
 
+  const runtimePicker = createSelect({ label: 'Worker Runtime', options: [],
+    iconFor: id => runtimeIcon(id || snapshot?.router.runtime), onChange: id => save({ runtime: id }) });
   function runtimeChoices() {
-    const group = h('div', { class: 'router-pill-group worker-runtimes', role: 'group', 'aria-label': 'Worker Runtime' });
-    const allowed = (id) => metadata.runtimes.some((def) => def.id === id) && !!snapshot.overrides[id];
+    const allowed = id => metadata.runtimes.some(def => def.id === id) && !!snapshot.overrides[id];
+    const base = snapshot.router.runtime;
+    const options = [['', t("跟随 Router") + ' · ' + runtimeLabel(base), { disabled: !allowed(base) }]];
     for (const { id, available } of data.runtimes) {
       if (!allowed(id) || (!available && definition?.id !== id)) continue;
-      const active = snapshot.runtime === id;
-      const inherited = !snapshot.runtime && definition?.id === id;
       const label = runtimeLabel(id);
-      group.append(button([definition?.id === id && runtimeIcon(id), label], () => save({ runtime: id }), {
-        class: 'router-pill' + (active ? ' active' : inherited ? ' inherited' : ''),
-        title: available ? t("固定使用 {0}", label) : t("{0}（不可启动）", label),
-        disabled: saving || active || !available, 'aria-pressed': String(active),
-      }));
+      options.push([id, available ? label : t("{0}（不可启动）", label), { disabled: !available }]);
     }
-    const follow = !snapshot.runtime;
-    const description = t("跟随 Router") + ' · ' + runtimeLabel(snapshot.router.runtime);
-    if (follow) group.append(h('span', { class: 'worker-source', title: description }, t("跟随 Router")));
-    else group.append(button(t("跟随 Router"), () => save({ runtime: '' }), {
-      class: 'router-pill', title: description, 'aria-label': description,
-      disabled: saving || !allowed(snapshot.router.runtime),
-    }));
-    return group;
+    runtimePicker.setOptions(options, snapshot.runtime || '');
+    runtimePicker.setDisabled(saving);
+    return runtimePicker.el;
   }
 
   function draw() {
@@ -297,18 +289,17 @@ export function workerDefaultsRow({ client, data, runtimeLabel, runtimeIcon, run
         effort = effortInline({ ...worker, runtime, model: display, effort: baseEffort,
           defaultEffort: display === baseModel ? router.defaultEffort : null }, t("CLI 默认"));
       } else {
-        effort = h('div', { class: 'router-pill-wrap worker-efforts', role: 'group', 'aria-label': t("Worker 推理档位") });
-        for (const level of [...levels, '']) {
-          const active = level === own.effort;
-          const inherit = [label, baseEffort].filter(Boolean).join(' · ');
-          const text = level || (active ? inherit : router.runtime === runtime ? t("跟随") : label);
-          effort.append(button(text, () => save({ effort: level }), {
-            class: 'router-pill' + (active ? ' active' : ''), 'aria-pressed': String(active),
-            title: level || inherit, 'aria-label': level || inherit,
-            disabled: saving || active || (!level && !!baseEffort && !levels.includes(baseEffort)),
-          }));
-        }
-        if (effective && !levels.includes(effective)) effort.append(h('span', { class: 'chip warn' }, t("{0}（不支持）", effective)));
+        const inherit = [label, baseEffort].filter(Boolean).join(' · ');
+        const choice = createSelect({
+          label: t("Worker 推理档位"), value: own.effort || '',
+          placeholder: t("{0}（不支持）", effective),
+          options: [...levels.map(level => [level, level]),
+            ['', inherit, { disabled: !!baseEffort && !levels.includes(baseEffort) }]],
+          onChange: level => save({ effort: level }),
+        });
+        choice.setDisabled(saving);
+        effort = choice.el;
+        if (effective && !levels.includes(effective)) effort.classList.add('unsupported');
       }
     }
     const runtimeField = snapshot ? runtimeChoices() : h('span', { class: 'inline-value' }, runtimeChip(runtime),
@@ -369,7 +360,7 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         h('strong', {}, t("尚未创建角色，任务将使用默认 Worker。")),
         h('span', { class: 'muted' }, t("可为不同角色设置职责、指令和技能。Router 会按任务选择合适的角色。"))));
 
-    const header = h('div', { class: 'role-header' });
+    const header = h('div', { class: 'role-header' }, heading, add);
     const detail = h('article', { class: 'role-detail', id: 'worker-profile-detail' });
     const results = h('div', { class: 'role-list', id: 'worker-profile-options', role: 'group', 'aria-label': t("切换角色") });
     const empty = h('div', { class: 'muted', role: 'status', hidden: true }, t("没有匹配的角色"));
@@ -421,8 +412,8 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       const model = h('div', { class: 'inline-value' });
       const effort = h('div', { class: 'inline-value' });
       const source = () => h('span', { class: 'role-source' }, t("跟随 Worker"));
-      function metric(node, explicit, value) {
-        node.replaceChildren(chip(value || t("CLI 默认")));
+      function metric(node, label, explicit, value) {
+        node.replaceChildren(h('span', { class: 'muted' }, label), chip(value || t("CLI 默认")));
         if (!explicit) node.append(source());
       }
       redrawSummary = () => {
@@ -431,24 +422,25 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         if (inherits) runtime.append(h('span', { class: 'role-source' }, t("跟随 Worker（旧配置）")));
         if (profile.enabled === false) runtime.append(h('span', { class: 'chip warn' }, t("已停用")));
         else if (!available(values.runtime) || !settings.runtimes.some((item) => item.id === values.runtime)) runtime.append(h('span', { class: 'chip warn' }, t("不可启动")));
-        metric(model, profile.model, values.model);
-        metric(effort, profile.effort, values.effort);
+        metric(model, t("模型"), profile.model, values.model);
+        metric(effort, t("推理档位"), profile.effort, values.effort);
       };
       redrawSummary();
-      header.replaceChildren(settingsRow(heading, runtime, model, effort, editable && [
+      const actions = editable && h('div', { class: 'settings-actions' },
         button(t("编辑"), (e) => openEditor(profile, e.currentTarget), { 'aria-haspopup': 'dialog', 'aria-label': t("编辑 {0}", profile.id) }),
         canCopy && button(t("复制"), (e) => openEditor(profile, e.currentTarget, 'copy'),
-          { 'aria-haspopup': 'dialog', 'aria-label': t("复制 {0}", profile.id), disabled: profiles.length >= 16 }), add]));
+          { 'aria-haspopup': 'dialog', 'aria-label': t("复制 {0}", profile.id), disabled: profiles.length >= 16 }));
 
       const policy = profile.instructionsFile || profile.instructions;
       const policyLabel = profile.instructionsFile ? t("指令文件（只读）") : t("角色指令");
       detail.scrollTop = 0;
       detail.setAttribute('aria-label', profile.id);
-      detail.replaceChildren(h('div', { class: 'role-brief' },
-        h('h3', {}, t("职责描述"), h('span', { class: 'chip info' }, profile.id)),
-        h('p', {}, profile.description)));
+      detail.replaceChildren(
+        h('div', { class: 'role-title' }, h('h3', {}, profile.id), actions),
+        h('div', { class: 'role-brief' }, h('p', { 'aria-label': t("职责描述") }, profile.description)),
+        h('div', { class: 'role-values' }, runtime, model, effort));
       if (profile.skills?.length) detail.append(h('div', { class: 'role-skills' },
-        h('span', { class: 'muted' }, t("技能")), profile.skills.map((name) => chip(name))));
+        h('span', { class: 'muted num' }, t("技能") + ' ' + profile.skills.length), profile.skills.map(name => chip(name))));
       if (editable) detail.append(h('div', { class: 'role-instruction-box' },
         h('h3', {}, policyLabel),
         h('div', { class: 'role-instruction-scroll' },

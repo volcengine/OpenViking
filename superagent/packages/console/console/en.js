@@ -1,5 +1,6 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
+  "实例详情": "Instance details",
   "角色指令": "Role instructions",
   "按 ID 或职责搜索": "Search by ID or responsibility",
   "没有匹配的角色": "No matching roles",
