@@ -188,7 +188,8 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   } finally {
     await server.close();
     await new Promise((resolve) => health.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
+    // Windows can briefly retain a handle after the server releases its test database.
+    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
