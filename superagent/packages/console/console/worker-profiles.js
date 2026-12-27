@@ -328,7 +328,7 @@ export function profileValues(profile, preferred, overrides, router) {
   };
 }
 
-export function workerProfilePanel({ client, onSettings, data, runtimeLabel, runtimeChip, runtimeIcon, createSelect, createPicker, openSettingsModal, render, errors, errorText }) {
+export function workerProfilePanel({ client, onSettings, position, data, runtimeLabel, runtimeChip, runtimeIcon, createSelect, createPicker, openSettingsModal, render, errors, errorText }) {
   const panel = h('section', { class: 'role-directory' });
   const available = (id) => data.runtimes.some((r) => r.id === id && r.available);
   const runtimeOption = ({ id }) => [id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))];
@@ -338,7 +338,8 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
   let settings;
   let preferred;
   let activeRouter;
-  let selectedId;
+  let selectedId = position?.id;
+  let finishRestore;
   let savedDefaults;
   let redrawSummary;
   const initialOverrides = Object.fromEntries(data.runtimes.map((r) =>
@@ -348,6 +349,9 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
     savedDefaults = state;
     preferred = state.runtime || state.router.runtime;
     redrawSummary?.();
+    // Loading the editable defaults can shrink the reading area after the first paint.
+    if (finishRestore) requestAnimationFrame(finishRestore);
+    finishRestore = null;
   }
 
   function profileView(profiles, editable) {
@@ -445,17 +449,29 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
         h('h3', {}, policyLabel),
         h('div', { class: 'role-instruction-scroll' },
           h('div', { role: 'region', tabindex: 0, 'aria-label': policyLabel },
-            policy || h('span', { class: 'muted' }, t("未设置角色指令"))))));
+            policy ? h('div', { class: 'role-instruction-text' }, policy) : h('span', { class: 'muted' }, t("未设置角色指令"))))));
     }
     const current = profiles.find((p) => p.id === selectedId) ?? profiles[0];
     filter();
     select(current);
     const index = h('div', { class: 'role-index' }, profiles.length > 1 && search,
       h('div', { class: 'role-list-space' }, results, empty));
-    // Restore the selected row after saving without scrolling the whole page.
+    // Restore only the matching role on entry, never after saving or switching roles.
+    const initial = position;
+    position = null;
     requestAnimationFrame(() => {
       const item = options.get(current);
-      if (item.isConnected && item.offsetTop + item.offsetHeight > results.clientHeight) results.scrollTop = item.offsetTop;
+      if (!item.isConnected || current.id !== selectedId) return;
+      if (item.offsetTop + item.offsetHeight > results.clientHeight) results.scrollTop = item.offsetTop;
+      if (initial?.id !== selectedId || !editable || !initial.scroll) return;
+      const reader = detail.querySelector('.role-instruction-scroll > div');
+      reader.scrollTop = initial.scroll;
+      const applied = reader.scrollTop;
+      if (applied < initial.scroll) {
+        finishRestore = () => {
+          if (reader.isConnected && reader.scrollTop === applied) reader.scrollTop = initial.scroll;
+        };
+      }
     });
     return h('div', { class: 'role-view' }, header, h('div', { class: 'role-workspace' }, index, detail));
   }
@@ -813,5 +829,9 @@ export function workerProfilePanel({ client, onSettings, data, runtimeLabel, run
       editDefaults.hidden = true;
     }
   }
-  return { panel, sync, editDefaults, showDefaults, get settings() { return settings; } };
+  function readingPosition() {
+    if (!selectedId || panel.hidden || !panel.querySelector('.role-detail')) return null;
+    return { id: selectedId, scroll: panel.querySelector('.role-instruction-scroll > div')?.scrollTop ?? 0 };
+  }
+  return { panel, sync, editDefaults, showDefaults, readingPosition, get settings() { return settings; } };
 }

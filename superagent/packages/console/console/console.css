@@ -1778,6 +1778,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   width: 100%; flex: none; min-width: 0; border: 1px solid var(--conv-border-canvas); padding: 7px 9px;
   border-radius: 7px; background: var(--conv-canvas); color: var(--text); font: inherit;
 }
+.role-index input::placeholder { color: var(--muted); opacity: 1; }
 .role-list-space, .role-instruction-scroll { flex: 1 0 auto; position: relative; min-height: 92px; }
 .role-list, .role-instruction-scroll > div {
   position: absolute; inset: 0; overflow-y: auto; scrollbar-width: thin;
@@ -1819,6 +1820,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-instruction-scroll > div {
   padding: 3px 12px 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
+.role-instruction-text { max-inline-size: 68em; font-size: 14px; }
 .role-values .chip, .settings-value .chip, .role-skills .chip, .role-side .skill-tags .chip {
   white-space: normal; overflow-wrap: anywhere; max-width: 100%; min-height: 22px; height: auto; line-height: 1.5;
 }

@@ -2595,6 +2595,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   return panel;
 }
 
+// Scope reading positions to the current instance list, without persisting profile data.
+const workerPositions = new WeakMap();
+
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
@@ -2619,9 +2622,14 @@ async function renderSettings(seq) {
   const runtimeList = h('div', { class: 'runtime-check' });
   const runtimeAlert = h('span', { class: 'chip warn', role: 'status', hidden: true });
   const runtimeCount = document.createTextNode('');
-  const profiles = workerProfilePanel({ client, data, runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
+  const instance = state.instances.find((item) => item.id === state.instance);
+  const profiles = workerProfilePanel({ client, data, position: workerPositions.get(instance), runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
     createSelect, createPicker: modelPickerControl,
     render, errors: ROUTER_SETTING_ERRORS, errorText, onSettings: syncDefaults });
+  state.cleanup = () => {
+    const position = profiles.readingPosition();
+    if (instance && position) workerPositions.set(instance, position);
+  };
   const defaults = workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
     editDefaults: profiles.editDefaults, errors: ROUTER_SETTING_ERRORS, errorText });
   let workerView;
