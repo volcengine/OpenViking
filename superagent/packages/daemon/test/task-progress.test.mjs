@@ -370,6 +370,8 @@ test('an unconfirmed report part is not presented as sent on retry', async (t) =
   const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
   assert.match(retry.item.text, /Delivery unconfirmed:\n\| Part one/);
   assert.doesNotMatch(retry.item.text, /Already sent:/);
+  await assert.rejects(replyToReport(s, [id], { markdown: 'Final' }), { code: 'uncertain_not_retried' });
+  assert.equal(s.replies().length, 1);
 });
 
 async function finishReport(s, title, fields = {}) {
@@ -489,6 +491,7 @@ test('numbered parts survive restore, with no speculative send on an unconfirmed
   assert.match(s.inbox.entries.at(-1).item.text, /report_part=\{"index":2,"total":3\}/);
   await assert.rejects(s.call('stay_silent', { decision_id: s.accepted.eventId, task_ids: [id] }), { code: 'report_part_conflict' });
   await assert.rejects(part(2), /timeout/);
+  await assert.rejects(part(2), { code: 'uncertain_not_retried' });
   await assert.rejects(part(3), { code: 'report_part_conflict' });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
   assert.equal(attempts, 2);
@@ -512,12 +515,50 @@ test('an unknown outcome cannot be bypassed by changing text, and a private resu
   const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
   const id = await finishReport(s, 'Report');
   await assert.rejects(replyToReport(s, [id], { markdown: 'One' }), /timeout/);
+  await assert.rejects(replyToReport(s, [id], { markdown: 'One' }), { code: 'uncertain_not_retried' });
+  await assert.rejects(replyToReport(s, null, { markdown: 'One' }), { code: 'uncertain_not_retried' });
+  await assert.rejects(replyToReport(s, null, { markdown: 'One', idempotency_key: 'another' }), { code: 'uncertain_not_retried' });
   await assert.rejects(replyToReport(s, [id], { markdown: 'Two' }), { code: 'report_already_reserved' });
   const other = await finishReport(s, 'Private', { report_to_owner: true });
   await assert.rejects(replyToReport(s, [other], { markdown: 'Sensitive' }), { code: 'private_report' });
   assert.equal(s.replies().length, 1);
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
   assert.equal(s.tasks.delivery(s.tasks.get(other)).state, 'offered');
+});
+
+test('dropping report fields cannot replay an uncertain part, even on an idempotent connector', async t => {
+  for (const fields of [{ interim: true }, { report_part: { index: 1, total: 2 } }]) {
+    const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
+    const id = await finishReport(s, 'Parts');
+    const send = () => replyToReport(s, [id], { markdown: 'First', idempotency_key: 'original', ...fields });
+    await assert.rejects(send(), /timeout/);
+    await assert.rejects(send(), { code: 'uncertain_not_retried' });
+    await assert.rejects(replyToReport(s, null, { markdown: 'First', interim: true }), { code: 'uncertain_not_retried' });
+    await assert.rejects(replyToReport(s, null, { markdown: 'First' }), { code: 'uncertain_not_retried' });
+    assert.equal(s.replies().length, 1);
+    const out = s.store.db.prepare('SELECT status, attempt_count FROM outbox').all();
+    assert.deepEqual(out.map(row => [row.status, row.attempt_count]), [['UNCERTAIN', 1]]);
+  }
+});
+
+test('an uncertain receipt holds only its own report until verified', async t => {
+  let attempts = 0;
+  const s = setup(t, { connectorSend: () => {
+    if (++attempts === 1) throw new Error('timeout');
+    return { message_id: 'om_other_result' };
+  } });
+  const a = await finishReport(s, 'First');
+  const b = await finishReport(s, 'Second');
+  const send = id => replyToReport(s, [id], { markdown: 'Ready' });
+  await assert.rejects(send(a), /timeout/);
+  await send(b);
+  await assert.rejects(send(a), { code: 'uncertain_not_retried' });
+  assert.equal(s.tasks.delivery(s.tasks.get(b)).state, 'sent');
+  const outboxId = s.store.db.prepare('SELECT id FROM outbox WHERE status = ?').get('UNCERTAIN').id;
+  s.store.settleOutbox(outboxId, 'SENT', { result: { message_id: 'om_verified' } });
+  assert.equal((await send(a)).data.duplicate, true);
+  assert.equal(s.tasks.delivery(s.tasks.get(a)).sent.messageId, 'om_verified');
+  assert.equal(attempts, 2);
 });
 
 test('owner notifications do not close public reports and private bundles keep their owner route', async t => {

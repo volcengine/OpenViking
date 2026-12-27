@@ -30,6 +30,7 @@ import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { uncertainReportReply } from '../task-delivery.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
@@ -1769,7 +1770,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true, canonical,
+    caller, connector, action, input, key, reportKey, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true, canonical,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1796,13 +1797,21 @@ export class ActionService {
     // approval is the only action that may send the mail itself.
     const by = metadata.approval ? 'notify_owner' : caller.trace.tool;
     const part = caller.reportPart;
-    const select = this.tasks && caller.authority && fence && SETTLING.has(by) && (final || caller.taskIds?.length);
+    const canSettle = caller.authority && fence && SETTLING.has(by);
+    const select = this.tasks && canSettle && (final || caller.taskIds?.length);
     const reports = select ? this.tasks.reportTargets({
       taskIds: caller.taskIds, reportIds: caller.reportIds, by, strict: true,
       scope: { ...scope, connector, decisionScope: fence.scope_key, decisionSeq: fence.seq, inThread: input.reply_in_thread },
       seqs: (caller.covers ?? [fence]).map(row => row.seq),
     }) : [];
     const reportIds = reports.map(row => row.id);
+    // A retry can drop the task IDs, part number or caller's optional label.
+    if (canSettle && uncertainReportReply(this.store.db, {
+      connector, key, reportKey, reportIds, named: Boolean(caller.taskIds?.length),
+    })) {
+      throw blocked('uncertain_not_retried', `This report may already have arrived. Verify delivery before proceeding. ${NO_ACTION}`);
+    }
+    if (reportIds.length) metadata = { ...metadata, reportKey };
     let destination;
     if (part) {
       if (!reports.length) throw blocked('invalid_input', 'No matching task report for this part.');
@@ -1826,7 +1835,7 @@ export class ActionService {
     let settled = 0;
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
-      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent) && !reports.length,
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
       onReserve: reports.length ? (outboxId) => {
@@ -1845,7 +1854,7 @@ export class ActionService {
       }
       throw reservation.status === 'PENDING'
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
-        : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
+        : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. Verify delivery before proceeding. ${NO_ACTION}`);
     }
     if (settled) caller.trace.settledReports = settled;
     else this.settleDecision(caller, fence, final);
@@ -1930,7 +1939,7 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { chat_id: input.chat_id, content: content.payload },
-        key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
+        ...this.deliveryKeys(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
         summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { chatId: input.chat_id, convKey },
         fence,
@@ -1964,7 +1973,7 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
-        key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
+        ...this.deliveryKeys(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
         summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { owner: owner.id },
         fence,
@@ -2005,7 +2014,7 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.reply',
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
-        key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
+        ...this.deliveryKeys(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
           input.message_id, inThread, content.canonical),
         summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key,
@@ -2072,8 +2081,8 @@ export class ActionService {
       to: reply.to, subject: reply.subject, responseSeq: responseTo.seq,
       ...(typeof reply.from === 'string' ? { from: reply.from } : {}),
     };
-    const key = this.key(input.idempotency_key, 'approval', connector, eventRef(fence), input.message_id, draftText);
-    const delivery = { caller, connector: im, action: 'message.send', key,
+    const delivery = { caller, connector: im, action: 'message.send',
+      ...this.deliveryKeys(input.idempotency_key, 'approval', connector, eventRef(fence), input.message_id, draftText),
       summary: `[mail reply draft for the owner to approve] ${draftText}`,
       scope: { approvalSeq: target.seq }, fence, inboundSeq: responseTo.seq,
       metadata: { notify: 'owner', decisionEvent: fence.event_id, approval: true } };
@@ -2235,7 +2244,7 @@ export class ActionService {
     const result = await this.deliver({
       caller, connector, action: 'message.react',
       input: { message_id: input.message_id, emoji_type: input.emoji_type },
-      key: this.key(null, 'reaction', connector, eventRef(fence), eventRef(responseTo), input.message_id, input.emoji_type, temporary),
+      key: actionKey('reaction', connector, eventRef(fence), eventRef(responseTo), input.message_id, input.emoji_type, temporary),
       summary: `[reaction ${input.emoji_type}]`,
       scope: { chatId: target?.chat_id ?? fence.chat_id, threadId: target?.thread_id ?? null, convKey: responseTo.conv_key },
       fence,
@@ -2267,7 +2276,7 @@ export class ActionService {
     const result = await this.deliver({
       caller, connector, action: 'message.retract',
       input: { message_id: input.message_id },
-      key: this.key(null, 'retract', connector, input.message_id),
+      key: actionKey('retract', connector, input.message_id),
       summary: '[message retracted]',
       scope: { chatId: target?.chat_id ?? null, convKey: target?.conv_key ?? null },
       fence,
@@ -2276,11 +2285,11 @@ export class ActionService {
     return this.deliveryResult(result, `retraction of message_id=${input.message_id}`);
   }
 
-  key(requested, ...parts) {
-    const canonical = actionKey(...parts);
-    // A caller label is bound to the payload, so reusing one label for two
-    // different messages cannot make the provider collapse the second.
-    return requested ? actionKey('caller', requested, canonical) : canonical;
+  deliveryKeys(requested, ...parts) {
+    // Labels still distinguish provider requests, but cannot clear a hold
+    // on the same report content, decision and destination.
+    const reportKey = actionKey(...parts);
+    return { reportKey, key: requested ? actionKey('caller', requested, reportKey) : reportKey };
   }
 
   deliveryResult(result, what, warning = null) {

@@ -3,6 +3,26 @@
 
 import { conversationKeyFor } from './event.mjs';
 
+// A final reservation has already settled its report, so an unlabelled
+// retry may select no reports. Consult the original send's durable binding.
+export function uncertainReportReply(db, { connector, key, reportKey, reportIds, named }) {
+  // Explicitly named siblings may send identical content. Unnumbered
+  // interim replies have no parts ledger, so check their report IDs too.
+  if (db.prepare(`SELECT 1 FROM outbox o JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
+    WHERE o.status = 'UNCERTAIN' AND o.connector = ? AND (
+      json_extract(j.detail_json, '$.reportKey') = ? OR
+      (json_extract(j.detail_json, '$.reportPart') IS NULL AND EXISTS (
+        SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value IN (SELECT value FROM json_each(?))
+      ))) LIMIT 1`).get(connector, named ? null : reportKey, JSON.stringify(reportIds))) return true;
+  if (named) return false;
+  // Older final replies have no journal key. A store that never ran the
+  // workers scheduler may not have the task tables at all.
+  const prior = db.prepare(`SELECT id FROM outbox
+    WHERE connector = ? AND idempotency_key = ? AND status = 'UNCERTAIN'`).get(connector, key);
+  return Boolean(prior && db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'task_report_deliveries'").get()
+    && db.prepare('SELECT 1 FROM task_report_deliveries WHERE outbox_id = ? LIMIT 1').get(prior.id));
+}
+
 // A request can acquire a thread after it was recorded. Keep the original
 // scope intact and verify the adopted thread against the same account and tenant.
 export function reportDestination(db, row, scope) {

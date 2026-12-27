@@ -789,8 +789,15 @@ a row in `task_report_parts` in the outbox transaction. The key includes the
 canonical content (file name and digest for local files), report set, target
 and position. An identical retry reuses its receipt. Changing content, skipping
 a position or advancing without success fails before connector invocation.
-A restart can offer the next item after a confirmed part. An uncertain receipt
-requires reconciliation. The worker's artifact list grants no send permission.
+A restart can offer the next item after a confirmed part. The worker's
+artifact list grants no send permission.
+
+An `UNCERTAIN` report receipt blocks automatic retries, including identical
+requests on connectors that support idempotency keys. This applies to final
+answers, interim replies and numbered parts. Dropping task or part fields
+or changing a caller label does not clear the hold. Verify delivery with
+the destination before taking further action. A restart preserves this hold.
+Ordinary messages keep the connector's existing retry policy.
 
 Group reports refresh their audience when leaving the inbox. If a newer
 observation changes that audience before a report part goes out, the Core
