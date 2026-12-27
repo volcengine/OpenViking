@@ -17,7 +17,7 @@ from .windows import native_definitions
 TOOL_OVERRIDES = {
     "find": {"notice": ("query",)},
     "search": {"notice": ("query",)},
-    "read": {"notice": ("uris",)},
+    "read": {"notice": ("uri", "uris")},
     "download": {
         "notice": ("uri",),
         "description": " Run the returned curl command with the client's shell tool.",
@@ -40,6 +40,13 @@ TOOL_OVERRIDES = {
             " For a file attached to this conversation, set attachment_index (zero-based). "
             "Local directories must be zipped and uploaded using the client's shell tool "
             "and the returned signed instructions. The gateway cannot read local paths."
+        ),
+    },
+    "session_history": {
+        "notice": ("query", "id"),
+        "description": (
+            " session defaults to this conversation's saved sessions; leave it out unless you "
+            "need another session."
         ),
     },
 }
@@ -87,10 +94,23 @@ def tool_block_reason(body, protocol, upstream, restores_reasoning=True):
 def select_tools(catalog, policy):
     """Freeze the MCP tools the policy leaves enabled, then any native tools, as functions."""
     disabled = set(policy.get("disabled_tools", []))
+    # Legacy profiles could not opt out of mv, which removes the source and can
+    # overwrite a destination. New profiles can restrict rm and mv independently.
+    if "forget" in disabled:
+        disabled.update({"rm", "mv"})
+    elif "rm" in disabled:
+        disabled.add("forget")  # Older MCP servers still expose this name.
+    read_only = policy.get("tools_read_only", False)
     selected = []
     for tool in catalog:
         name = tool["name"]
-        if name in disabled:
+        hints = tool.get("annotations") or {}
+        # Without capture there is no saved session for session_history to default to.
+        if (
+            name in disabled
+            or (name == "session_history" and not policy.get("capture", True))
+            or (read_only and not (hints.get("readOnlyHint") and not hints.get("destructiveHint")))
+        ):
             continue
         override = TOOL_OVERRIDES.get(name, {})
         schema = copy.deepcopy(tool["inputSchema"])

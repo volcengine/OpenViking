@@ -11,7 +11,12 @@ The installer asks for the harness and OpenViking credentials:
 
 1. Select **DeepSeek Harness**. The plugin goes into the `web` profile; for another profile, run the command with `bash -s -- --dsh-profile <name>` in place of `bash`.
    On macOS with the DeepSeek Harness Desktop app, also select **DeepSeek Harness Desktop** (selected by default when Desktop is found). Open Desktop once and quit it with ⌘Q before running the installer, and reopen it afterwards. On Windows, set it up by hand: put the server URL and API key in `%USERPROFILE%\.openviking\ovcli.conf`, then in Desktop's **Plugins** page click **Add plugin**, enter `@openviking/dsh-memory-plugin` and **Install** (see the full guide's [manual setup](https://docs.openviking.net/en/agent-integrations/17-dsh#desktop-plugins-page)).
-2. Select **Volcengine OpenViking Cloud** and enter the API key:
+2. Select **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
 
 {{OPENVIKING_API_KEY_BLOCK}}
 
@@ -20,6 +25,16 @@ The installer asks for the harness and OpenViking credentials:
 1. Run `dsh --profile web` and open a new conversation. Confirm that “context injection · openviking-memory” appears at the top.
 2. Confirm that the model has `mcp__openviking__*` tools and can call them.
 3. For Desktop, open a new conversation in the app and check the same two points. `--dump-config` does not work for Desktop's `desktop` profile; check that `~/.dsh/profiles/desktop/package.json` lists the plugin under `dsh.profile.bundles` instead.
+
+## Step 3: Start using
+
+Start a new DeepSeek Harness session and send:
+
+```text
+Follow https://docs.openviking.net/agents/en/onboarding.md to walk me through my first use of OpenViking.
+```
+
+The agent checks the connection and walks you through the first use.
 
 ## Troubleshooting
 

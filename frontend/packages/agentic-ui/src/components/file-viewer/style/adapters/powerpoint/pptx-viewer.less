@@ -1,0 +1,77 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../token.less";
+
+.@{agentic-prefix}-file-viewer-pptx {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.@{agentic-prefix}-file-viewer-pptx__content {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  background: var(--agentic-file-viewer-internal-document-backdrop);
+}
+
+.@{agentic-prefix}-file-viewer-pptx__content
+  > .@{agentic-prefix}-file-viewer-pptx__viewport {
+  padding: 20px 20px 24px;
+}
+
+.@{agentic-prefix}-file-viewer-pptx[data-initial-fit="fit-page"]
+  .@{agentic-prefix}-file-viewer-pptx__content {
+  > .@{agentic-prefix}-file-viewer-pptx__viewport,
+  > .@{agentic-prefix}-file-viewer-minimap {
+    padding-block: 0;
+  }
+}
+
+.@{agentic-prefix}-file-viewer-pptx__viewport {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: auto;
+  padding: @agentic-file-viewer-pptx__viewport-padding;
+  background: var(--agentic-file-viewer-internal-document-backdrop);
+  box-sizing: border-box;
+}
+
+.@{agentic-prefix}-file-viewer-pptx[data-page-flow="continuous"]
+  .@{agentic-prefix}-file-viewer-pptx__viewport
+  [data-slide-index] {
+  margin-bottom: var(--agentic-file-viewer-internal-page-gap) !important;
+}
+
+.@{agentic-prefix}-file-viewer-pptx__notice {
+  flex: 0 0 auto;
+  padding: @agentic-file-viewer-pptx__notice-padding;
+  font-size: @agentic-file-viewer-pptx__notice-font-size;
+  color: var(--agentic-file-viewer-muted, var(--color-text-3));
+  background: var(--agentic-file-viewer-control, var(--color-bg-2));
+  border-top: 1px solid var(--agentic-file-viewer-border, var(--color-border-2));
+}
+
+.@{agentic-prefix}-file-viewer-pptx__annotation {
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.@{agentic-prefix}-file-viewer-pptx[data-document-backdrop="false"] {
+  --agentic-file-viewer-internal-document-backdrop: transparent;
+  --agentic-file-viewer-internal-page-gap: 0px;
+}
+
+.@{agentic-prefix}-file-viewer-pptx[data-document-backdrop="false"]
+  .@{agentic-prefix}-file-viewer-pptx__viewport {
+  padding: 0;
+}

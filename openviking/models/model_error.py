@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Provider-neutral model API errors."""
+"""Provider-neutral model API errors and user-facing error briefs."""
 
 from __future__ import annotations
 
@@ -45,6 +45,18 @@ class ModelError(Exception):
         self.code = code
 
 
+def chat_finish_error(finish_reason: str | None, provider: str) -> ModelError | None:
+    """Classify explicit content filtering in a Chat Completions choice."""
+    if finish_reason in ("content_filter", "sensitive"):
+        return ModelError(
+            ModelErrorKind.CONTENT_SAFETY,
+            f"Model output was filtered (finish_reason={finish_reason}).",
+            provider=provider,
+            code=finish_reason,
+        )
+    return None
+
+
 _CODE_KINDS = {
     # Authentication and authorization.
     "APIKEYINVALID": ModelErrorKind.AUTHENTICATION_ERROR,
@@ -55,6 +67,7 @@ _CODE_KINDS = {
     "ACCESSDENIED": ModelErrorKind.PERMISSION_DENIED,
     # Quota and billing exhaustion.
     "INSUFFICIENTQUOTA": ModelErrorKind.QUOTA_EXHAUSTED,
+    "CREDITBALANCEEXHAUSTED": ModelErrorKind.QUOTA_EXHAUSTED,
     "ACCOUNTQUOTAEXCEEDED": ModelErrorKind.QUOTA_EXHAUSTED,
     "MODELQUOTAEXCEEDED": ModelErrorKind.QUOTA_EXHAUSTED,
     "QUOTAEXCEEDED": ModelErrorKind.QUOTA_EXHAUSTED,
@@ -220,6 +233,9 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
         kind = _kind_from_code(error)
+        if kind is None and _status_code(error) == 400 and _body(error).get("code") == 20015:
+            # SiliconFlow reports oversized inputs as HTTP 400 with integer code 20015 (#4676).
+            kind = ModelErrorKind.INPUT_TOO_LARGE
         if kind is None and _status_code(error) == 500:
             # llama.cpp reports inputs above its physical batch capacity as
             # HTTP 500 without a business code. Retrying the same input cannot help.
@@ -266,7 +282,12 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "ServiceUnavailableError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
-        return _kind_from_code(error) or class_kinds.get(name, ModelErrorKind.UNKNOWN), provider
+        kind = (
+            _kind_from_code(error)
+            or class_kinds.get(name)
+            or _kind_from_status(_status_code(error))
+        )
+        return kind or ModelErrorKind.UNKNOWN, provider
 
     if module.startswith("google.genai"):
         kind = _kind_from_code(error)
@@ -386,3 +407,62 @@ def model_error_boundary(func: F) -> F:
             raise converted from error
 
     return cast(F, _sync_wrapper)
+
+
+# ---------------------------------------------------------------------------
+# User-facing brief: model error kind -> one short, actionable sentence
+# ---------------------------------------------------------------------------
+
+#: Generic sentence for any failure the user cannot fix by changing input.
+UNKNOWN_BRIEF = "Failed to process the resource. Please try again."
+
+_MODEL_BRIEFS: dict["ModelErrorKind", str] = {
+    ModelErrorKind.AUTHENTICATION_ERROR: (
+        "Model authentication failed; check the API key configuration."
+    ),
+    ModelErrorKind.PERMISSION_DENIED: "Permission denied for the selected model.",
+    ModelErrorKind.QUOTA_EXHAUSTED: "Model service quota has been exhausted.",
+    ModelErrorKind.MODEL_NOT_FOUND: "The configured model is unavailable or does not exist.",
+    ModelErrorKind.UNSUPPORTED: "The model does not support this request.",
+    ModelErrorKind.INVALID_REQUEST: (
+        "The content could not be processed; it may be corrupted or unsupported."
+    ),
+    ModelErrorKind.INPUT_TOO_LARGE: "The content exceeds the model's size limit.",
+    ModelErrorKind.CONTENT_SAFETY: "The content was blocked by the model's safety filter.",
+    ModelErrorKind.RATE_LIMIT_ERROR: "The model service is rate-limited; please try again later.",
+    ModelErrorKind.UNKNOWN: UNKNOWN_BRIEF,
+}
+
+# Transient model failures are retried internally and carry no user action.
+_TRANSIENT_KINDS: frozenset[str] = frozenset(
+    [
+        ModelErrorKind.TRANSIENT_SERVICE_ERROR.value,
+        ModelErrorKind.TRANSIENT_NETWORK_ERROR.value,
+    ]
+)
+
+
+# Canonical API error code for non-transient ModelErrorKind values.
+MODEL_ERROR_KIND_TO_CODE: dict[ModelErrorKind, str] = {
+    ModelErrorKind.AUTHENTICATION_ERROR: "UNAUTHENTICATED",
+    ModelErrorKind.PERMISSION_DENIED: "PERMISSION_DENIED",
+    ModelErrorKind.QUOTA_EXHAUSTED: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.RATE_LIMIT_ERROR: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.MODEL_NOT_FOUND: "NOT_FOUND",
+    ModelErrorKind.UNSUPPORTED: "INVALID_ARGUMENT",
+    ModelErrorKind.INVALID_REQUEST: "INVALID_ARGUMENT",
+    ModelErrorKind.INPUT_TOO_LARGE: "INVALID_ARGUMENT",
+    ModelErrorKind.CONTENT_SAFETY: "INVALID_ARGUMENT",
+}
+
+
+def brief_for(error_type: str | None) -> str | None:
+    """Map a model error kind to one short user brief, or ``None`` if unclassified."""
+    if not isinstance(error_type, str) or not error_type:
+        return None
+    for kind, brief in _MODEL_BRIEFS.items():
+        if kind.value == error_type:
+            return brief
+    if error_type in _TRANSIENT_KINDS:
+        return UNKNOWN_BRIEF
+    return None

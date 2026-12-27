@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -18,15 +18,19 @@ func (c *Client) CreateSession(ctx context.Context, opts *CreateSessionOptions) 
 	}
 	payload := map[string]any{}
 	setString(payload, "session_id", opts.SessionID)
-	setAny(payload, "memory_policy", opts.MemoryPolicy)
+	if opts.MemoryPolicy != nil {
+		payload["memory_policy"] = opts.MemoryPolicy
+	}
 	if opts.DisableAutoCommit {
 		payload["auto_commit_policy"] = nil
-	} else {
-		setAny(payload, "auto_commit_policy", opts.AutoCommitPolicy)
+	} else if opts.AutoCommitPolicy != nil {
+		payload["auto_commit_policy"] = opts.AutoCommitPolicy
 	}
-	setAny(payload, "memory_extraction_config", opts.MemoryExtractionConfig)
+	if opts.MemoryExtractionConfig != nil {
+		payload["memory_extraction_config"] = opts.MemoryExtractionConfig
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
-	if err := mergeExtra(payload, opts.Extra); err != nil {
+	if err := mergeExtraProtected(payload, opts.Extra, "memory_policy", "auto_commit_policy", "memory_extraction_config"); err != nil {
 		return nil, err
 	}
 	var result map[string]any
@@ -102,9 +106,11 @@ func (c *Client) GetSessionArchive(ctx context.Context, sessionID, archiveID str
 	return result, err
 }
 
-// DeleteSession deletes a session.
-func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(sessionID), nil, nil, nil)
+// DeleteSession deletes a session and returns the server result.
+func (c *Client) DeleteSession(ctx context.Context, sessionID string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(sessionID), nil, nil, &result)
+	return result, err
 }
 
 // AddMessage appends a message to a session.

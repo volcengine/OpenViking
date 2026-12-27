@@ -27,19 +27,21 @@ class CohereRerankClient(RerankBase):
         api_key: str,
         model: str = "rerank-v3.5",
         api_base: str = "https://api.cohere.com",
+        timeout: float = 30.0,
     ):
         super().__init__()
         self.api_key = api_key
         self.model = model
         self.api_base = api_base.rstrip("/")
         self.provider = "cohere"
+        self._timeout = timeout
         self._client = httpx.Client(
             base_url=self.api_base,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
             },
-            timeout=30.0,
+            timeout=self._timeout,
         )
 
     def rerank_batch(self, query: str, documents: List[str]) -> Optional[List[float]]:
@@ -87,14 +89,24 @@ class CohereRerankClient(RerankBase):
                 idx = result["index"]
                 scores[idx] = result["relevance_score"]
 
-            logger.debug(f"[CohereRerank] Reranked {len(documents)} documents")
+            logger.debug(
+                "rerank completed total=%d", len(documents), extra={"total": len(documents)}
+            )
             return scores
 
         except httpx.HTTPStatusError as e:
-            logger.error(f"[CohereRerank] API error: {e.response.status_code} {e.response.text}")
+            logger.info(
+                "rerank request rejected; using vector scores http_status_code=%d degraded=true",
+                e.response.status_code,
+                extra={"http_status_code": e.response.status_code, "degraded": True},
+            )
             return None
         except Exception as e:
-            logger.error(f"[CohereRerank] Rerank failed: {e}")
+            logger.info(
+                "rerank failed; using vector scores error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
             return None
 
     def close(self):
@@ -116,4 +128,5 @@ class CohereRerankClient(RerankBase):
         return cls(
             api_key=config.api_key,
             model=config.model_name if config.model_name != "doubao-seed-rerank" else "rerank-v3.5",
+            timeout=config.timeout,
         )

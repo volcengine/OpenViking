@@ -4,15 +4,18 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Optional
 
 from fastapi import Request
 
+from openviking.config.binding import has_valid_cluster_resources
 from openviking.server.auth.plugin import AuthPlugin
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking_cli.exceptions import PermissionDeniedError, UnauthenticatedError
+from openviking_cli.utils.config import get_openviking_config
 
 _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/status",
@@ -25,10 +28,23 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/console",
     "/api/v1/tasks",
 )
+# Paths under a root-allowed prefix that remain user-scoped and must stay
+# unavailable to control-plane ROOT API keys.
+_API_KEY_ROOT_EXCLUDED_PATHS = {
+    "/api/v1/tasks/emit",
+}
 
 
 def _api_key_root_can_access_path(path: str) -> bool:
+    if path.rstrip("/") in _API_KEY_ROOT_EXCLUDED_PATHS:
+        return False
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
+        return True
+    if re.fullmatch(
+        r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        r"(?:/manifest|/parts/[0-9]+)?",
+        path,
+    ):
         return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
@@ -126,9 +142,7 @@ class ApiKeyAuthPlugin(AuthPlugin):
 
         recorded_fp = record.authorizing_key_fp
         manager = request.app.state.api_key_manager
-        current_fp = await manager.get_user_key_fingerprint(
-            record.account_id, record.user_id
-        )
+        current_fp = await manager.get_user_key_fingerprint(record.account_id, record.user_id)
         if not recorded_fp or not current_fp or not hmac.compare_digest(recorded_fp, current_fp):
             raise UnauthenticatedError(
                 "OAuth token's authorizing API key has been rotated or revoked; "
@@ -152,43 +166,51 @@ class ApiKeyAuthPlugin(AuthPlugin):
     def validate_config(self, config) -> None:
         if config.root_api_key and config.root_api_key != "":
             return
-        import logging
-
-        logger = logging.getLogger(__name__)
         if _is_localhost(config.host):
-            logger.error(
-                "server.auth_mode='api_key' requires server.root_api_key to be configured.\n"
+            print(
+                "server.auth_mode='api_key' requires server.root_api_key to be configured. "
                 'To run without authentication on localhost, either set server.auth_mode="dev" '
-                "or simply remove the server.auth_mode setting to auto-detect."
+                "or simply remove the server.auth_mode setting to auto-detect.",
+                file=sys.stderr,
+                flush=True,
             )
         else:
-            logger.error(
+            print(
                 "SECURITY: server.auth_mode='api_key' requires server.root_api_key "
-                "to be configured when server.host is '%s' (non-localhost).",
-                config.host,
+                "to be configured for a non-localhost server.host.",
+                file=sys.stderr,
+                flush=True,
             )
-        logger.error(
-            "To fix, either:\n"
-            "  1. Set server.root_api_key in ov.conf, or\n"
-            '  2. Use server.auth_mode="dev" (localhost only)'
+        print(
+            'Set server.root_api_key in ov.conf, or use server.auth_mode="dev" (localhost only).',
+            file=sys.stderr,
+            flush=True,
         )
         sys.exit(1)
 
     async def initialize(self, app, service, config) -> None:
         if not config.root_api_key or config.root_api_key == "":
             raise RuntimeError("api_key mode requires root_api_key")
+        cluster_config = get_openviking_config()
         manager = build_api_key_manager(
             root_key=config.root_api_key,
             viking_fs=service.viking_fs,
             api_key_hashing_enabled=config.api_key_hashing_enabled,
             service_name=app.state.service_name,
+            workspace=cluster_config.storage.workspace,
             account_store_provider=config.account_store.provider,
             account_store_params=config.account_store.params,
             account_store_watch_enabled=config.api_key_watch_enabled,
             account_store_watch_interval_seconds=config.api_key_watch_interval_seconds,
+            bootstrap_default_account=(
+                config.account_store.bootstrap_default_account
+                and has_valid_cluster_resources(cluster_config)
+            ),
             issue_user_keys=True,
         )
         await manager.load()
+        if service.viking_fs.acl_manager is not None:
+            service.viking_fs.acl_manager.set_principal_directory(manager)
         self._api_key_manager = manager
         app.state.api_key_manager = manager
 

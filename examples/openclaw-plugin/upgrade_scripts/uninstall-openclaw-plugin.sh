@@ -296,6 +296,7 @@ if [ -d "${PLUGIN_BACKUP_DIR}" ]; then
 fi
 info ""
 info "如需重新安装新版 openviking 插件："
-info "  npm install -g openclaw-openviking-setup-helper && ov-install"
+info "  openclaw plugins install clawhub:@openviking/openclaw-plugin"
+info "  openclaw openviking setup"
 
 trap - ERR

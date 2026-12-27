@@ -11,7 +11,12 @@ curl -fsSL https://openviking.ai/install | bash
 
 1. Harness 选择 **DeepSeek Harness**。插件会装到 `web` profile；要装到其他 profile，把命令末尾的 `bash` 换成 `bash -s -- --dsh-profile <name>`。
    在装有 DeepSeek Harness Desktop 桌面应用的 macOS 上，同时选择 **DeepSeek Harness Desktop**（检测到 Desktop 时默认选中）。运行安装器前先打开一次 Desktop 再用 ⌘Q 退出，装完后重新打开。Windows 上手动安装：先把服务地址和 API Key 写进 `%USERPROFILE%\.openviking\ovcli.conf`，再在 Desktop 的 **插件** 页点击 **添加插件**，输入 `@openviking/dsh-memory-plugin` 并 **安装**（见完整文档的[手动安装](https://docs.openviking.net/zh/agent-integrations/17-dsh#desktop-plugins-page)）。
-2. 连接方式选择 **火山引擎 OpenViking 云服务**，并填入 API Key：
+2. 连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
+
+   - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+
+   旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
 {{OPENVIKING_API_KEY_BLOCK}}
 
@@ -20,6 +25,16 @@ curl -fsSL https://openviking.ai/install | bash
 1. 启动 `dsh --profile web` 并打开新会话，确认会话顶部显示“上下文注入 · openviking-memory”。
 2. 确认模型具有 `mcp__openviking__*` 工具，并能够在会话中正常调用。
 3. Desktop 用户在应用中新开会话，检查以上两点。`--dump-config` 对 Desktop 的 `desktop` profile 不可用，改为确认 `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` 中有该插件。
+
+## 步骤3：开始使用
+
+在 DeepSeek Harness 中新开一个会话，发送：
+
+```text
+按 https://docs.openviking.net/agents/zh/onboarding.md 带我完成 OpenViking 首次使用。
+```
+
+Agent 会检查连接，并带你完成首次使用。
 
 ## 故障排查
 

@@ -19,6 +19,7 @@ from openviking.storage.vectordb_adapters.opengauss.sql import (
     _resolve_build_params,
 )
 from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
+from openviking_cli.exceptions import UnimplementedError
 from openviking_cli.utils.config.vectordb_config import (
     OpenGaussConfig,
     VectorDBBackendConfig,
@@ -175,7 +176,18 @@ def test_build_default_index_meta_uses_configured_index_knobs():
     assert meta["ScalarIndex"] == ["uri"]
 
 
-def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields():
+@pytest.mark.parametrize(
+    "pool_settings,minimum,maximum",
+    [
+        ({"connection_pool_min_size": "2", "connection_pool_max_size": "4"}, 2, 4),
+        ({"connection_pool_max_size": 8}, 8, 8),
+        ({}, 32, 32),
+        ({"connection_pool_max_size": 64}, 32, 64),
+    ],
+)
+def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields(
+    pool_settings, minimum, maximum
+):
     with patch.object(OpenGaussCollectionAdapter, "_connect", return_value=None):
         adapter = OpenGaussCollectionAdapter(
             collection_name="context",
@@ -189,16 +201,15 @@ def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields()
                 shard_count="4",
                 index_type="hnsw",
                 maintenance_work_mem_mb=128,
-                connection_pool_min_size="2",
-                connection_pool_max_size="4",
+                **pool_settings,
             ),
         )
 
     assert adapter._port == 5432
     assert adapter._shard_count == 4
     assert adapter._maintenance_work_mem_mb == 128
-    assert adapter._connection_pool_min_size == 2
-    assert adapter._connection_pool_max_size == 4
+    assert adapter._connection_pool_min_size == minimum
+    assert adapter._connection_pool_max_size == maximum
 
 
 @pytest.mark.parametrize(
@@ -461,18 +472,13 @@ def test_from_config_ignores_unvalidated_custom_params():
     assert adapter._search_params.get("ef_search") == 40
 
 
-def test_opengauss_rejects_sparse_weight_configuration():
-    with pytest.raises(ValidationError, match="sparse_weight"):
-        VectorDBBackendConfig(backend="opengauss", sparse_weight=0.5)
-
-
 def test_opengauss_collection_rejects_unsupported_search_modes():
     collection = OpenGaussCollection.__new__(OpenGaussCollection)
     collection._distributed = False
     collection._distance = "cosine"
-    with pytest.raises(NotImplementedError, match="keyword"):
-        collection.search_by_keywords("default", query="hello")
-    with pytest.raises(NotImplementedError, match="multimodal"):
+    with pytest.raises(ValueError, match="mode|bm25"):
+        collection.search_by_keywords("default", query="hello", mode="fts")
+    with pytest.raises(UnimplementedError, match="multimodal"):
         collection.search_by_multimodal("default", text="hello", image=None, video=None)
 
 

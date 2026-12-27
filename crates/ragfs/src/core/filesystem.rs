@@ -5,6 +5,8 @@
 //! different storage backends.
 
 use async_trait::async_trait;
+use grep_matcher::Matcher;
+use grep_regex::RegexMatcher;
 use regex::Regex;
 use std::any::Any;
 use std::cmp::Ordering;
@@ -12,10 +14,12 @@ use std::path::{Component, Path};
 
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
+use super::internal_names::is_hidden_internal_name;
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
-    TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepContentCallback, GrepMatch, GrepOptions, GrepResult,
+    ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
+use crate::shape::SHAPE_MANIFEST_PATH;
 
 /// Reject virtual paths that can escape a mounted backend lexically.
 pub(crate) fn validate_virtual_path(path: &str) -> Result<()> {
@@ -132,6 +136,11 @@ pub(crate) fn is_excluded_path(path: &str, exclude_path: &str) -> bool {
             .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
+/// Return true for internal files whose content is not user search data.
+pub(crate) fn is_internal_grep_name(name: &str) -> bool {
+    name == SHAPE_MANIFEST_PATH.trim_start_matches('/') || is_hidden_internal_name(name)
+}
+
 /// Convert an absolute/plugin path to a query-root-relative grep match path.
 ///
 /// Contract:
@@ -174,9 +183,8 @@ pub(crate) fn relative_depth(rel: &str) -> usize {
 
 /// Compile a grep pattern into a `Regex`, applying the case-insensitive `(?i)` prefix.
 ///
-/// Shared by the trait's default `grep` and by `EncryptionWrappedFS::grep`, so the regex setup
-/// lives in exactly one place (no copy-paste drift between the two call sites).
-pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
+/// Used by the binding for matching already-read text.
+pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
     let regex_pattern = if case_insensitive {
         format!("(?i){}", pattern)
     } else {
@@ -185,6 +193,78 @@ pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Resul
     Regex::new(&regex_pattern)
         .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))
 }
+
+/// Apply content callbacks in order and match lines for a single file's bytes.
+pub(crate) fn grep_content_bytes(
+    matcher: &RegexMatcher,
+    callback_path: &str,
+    rel_file: String,
+    mut content: Vec<u8>,
+    callbacks: &[GrepContentCallback],
+    limit: usize,
+    context: (usize, usize),
+) -> Result<Vec<GrepMatch>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    for callback in callbacks {
+        content = callback(callback_path, content)?;
+    }
+
+    let text = String::from_utf8_lossy(&content);
+    let lines: Vec<_> = text.lines().collect();
+    let (before, after) = context;
+    Ok(lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| matcher.is_match(line.as_bytes()).unwrap_or(false))
+        .take(limit)
+        .map(|(index, _)| {
+            GrepMatch::from_lines(rel_file.clone(), content.len() as u64, &lines, index, before, after)
+        })
+        .collect())
+}
+
+/// Read one file from `fs`, apply any content callbacks off the async worker, and return matches.
+pub(crate) async fn grep_file_content(
+    fs: &(impl FileSystem + ?Sized),
+    base_path: &str,
+    path: &str,
+    matcher: &RegexMatcher,
+    options: GrepOptions<'_>,
+    limit: usize,
+) -> Result<Vec<GrepMatch>> {
+    let limit = if options.files_with_matches { limit.min(1) } else { limit };
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    if !options.content_callbacks.is_empty()
+        && is_internal_grep_name(path.rsplit('/').next().unwrap_or(path))
+    {
+        return Ok(Vec::new());
+    }
+
+    let content = fs.read(path, 0, 0).await?;
+    let rel_file = relative_match_file(base_path, path);
+    let context = if options.files_with_matches {
+        (0, 0)
+    } else {
+        (options.before_context, options.after_context)
+    };
+    if options.content_callbacks.is_empty() {
+        return grep_content_bytes(matcher, path, rel_file, content, &[], limit, context);
+    }
+
+    let matcher = matcher.clone();
+    let callback_path = path.to_string();
+    let callbacks = options.content_callbacks.to_vec();
+    tokio::task::spawn_blocking(move || {
+        grep_content_bytes(&matcher, &callback_path, rel_file, content, &callbacks, limit, context)
+    })
+    .await
+    .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))?
+}
+
 
 /// Core filesystem abstraction trait
 ///
@@ -435,14 +515,19 @@ pub trait FileSystem: Send + Sync + Any {
     ///
     /// # Errors
     /// * `Error::NotFound` - If the path doesn't exist
-    /// * `Error::Regex` - If the pattern is invalid
+    /// * `Error::InvalidOperation` - If the pattern is invalid for line matching
     async fn grep(
         &self,
         path: &str,
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        let re = compile_grep_regex(pattern, options.case_insensitive)?;
+        let re = if options.case_insensitive {
+            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+        } else {
+            RegexMatcher::new_line_matcher(pattern)
+        }
+        .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))?;
 
         let mut result = GrepResult::new();
         let normalized_path = normalize_prefix_path(path);
@@ -469,7 +554,7 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         base_path: &str,
         current_path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
@@ -542,43 +627,16 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         base_path: &str,
         path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        if options
+        let remaining = options
             .node_limit
-            .is_some_and(|limit| result.count >= limit)
-        {
-            return Ok(());
-        }
-
-        let content = self.read(path, 0, 0).await?;
-
-        let content_str = String::from_utf8_lossy(&content);
-        let rel_file = relative_match_file(base_path, path);
-        let lines: Vec<_> = content_str.lines().collect();
-
-        for (line_index, line) in lines.iter().enumerate() {
-            if options
-                .node_limit
-                .is_some_and(|limit| result.count >= limit)
-            {
-                break;
-            }
-
-            if re.is_match(line) {
-                result.matches.push(GrepMatch::from_lines(
-                    rel_file.clone(),
-                    &lines,
-                    line_index,
-                    options.before_context,
-                    options.after_context,
-                ));
-                result.count += 1;
-            }
-        }
-
+            .map_or(usize::MAX, |limit| limit.saturating_sub(result.count));
+        let matches = grep_file_content(self, base_path, path, re, options, remaining).await?;
+        result.count += matches.len();
+        result.matches.extend(matches);
         Ok(())
     }
 
@@ -832,71 +890,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    // Mock filesystem for testing
-    struct MockFS;
-
-    #[async_trait]
-    impl FileSystem for MockFS {
-        async fn create(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn mkdir(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove_all(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn read(&self, _path: &str, _offset: u64, _size: u64) -> Result<Vec<u8>> {
-            Ok(vec![])
-        }
-
-        async fn write(
-            &self,
-            _path: &str,
-            _data: &[u8],
-            _offset: u64,
-            _flags: WriteFlag,
-        ) -> Result<u64> {
-            Ok(_data.len() as u64)
-        }
-
-        async fn read_dir(
-            &self,
-            _path: &str,
-            _offset: Option<usize>,
-            _limit: Option<usize>,
-            _sort_by: Option<ListSortBy>,
-            _sort_order: Option<SortOrder>,
-        ) -> Result<Vec<FileInfo>> {
-            Ok(vec![])
-        }
-
-        async fn stat(&self, _path: &str) -> Result<FileInfo> {
-            Ok(FileInfo::new_file("test".to_string(), 0, 0o644))
-        }
-
-        async fn rename(&self, _old_path: &str, _new_path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn chmod(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn test_filesystem_trait() {
-        let fs = MockFS;
-        assert!(fs.exists("/test").await);
-    }
-
     #[derive(Default)]
     struct TreeFS {
         /// Map: directory path -> entries (name, is_dir)
@@ -1045,6 +1038,7 @@ mod tests {
 
         assert_eq!(out.count, 1);
         let matched = &out.matches[0];
+        assert_eq!(matched.size, b"first\nbefore\nhit\nafter\n".len() as u64);
         assert_eq!(matched.line, 3);
         let before = matched.before_context.as_ref().unwrap();
         assert_eq!(before.len(), 2);

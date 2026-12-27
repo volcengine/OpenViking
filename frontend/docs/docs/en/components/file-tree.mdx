@@ -1,0 +1,357 @@
+# FileTree
+
+FileTree renders the rows your app provides as an expandable, keyboard-operable file tree.
+
+## Quick start
+
+Expand or collapse notes and select a file to highlight it. `toFileTreeRows` builds rows from each URI and its `children`. The second argument controls which folders are open.
+
+```tsx file="../../_demos/file-tree-local.tsx" preview
+
+```
+
+### When to use
+
+- Your application manages permissions, expansion and paging. Supply flattened rows and handle selection, loading and retry.
+- You want to decide the search UI, import entry points and row-end actions yourself: the component only renders and calls back. It sends no requests and does not need `OpenVikingProvider`.
+- When you use [FileBrowser](../modules/file-browser), the file tree is built in and needs no separate setup.
+
+## More examples
+
+### Async expansion and pagination
+
+Expand a folder and load another page. Select a file or use a trailing action to see which entry it targets.
+
+```tsx file="../../_demos/file-tree-basic.tsx" preview
+
+```
+
+Pass `rows` to display a tree. File names determine the icons.
+
+## API
+
+### FileTree
+
+| Property         | Description                                                                                                             | Type                              | Default  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------- |
+| rows             | Visible rows in render order                                                                                            | `readonly FileTreeRow[]`          | Required |
+| selectedKey      | `id` of the selected row, owned by your app                                                                             | `string \| null`                  | -        |
+| selectedKeys     | Selected row IDs. Mutually exclusive with selectedKey.                                                                  | `readonly string[]`               | -        |
+| treeLoading      | Show the initial tree placeholder. Refreshing existing rows is separate.                                                | `boolean`                         | false    |
+| operations       | Guards against duplicate row actions. Selection and expansion can report success.                                       | `FileTreeOperations`              | -        |
+| onRowSelect      | Handles selection directly. With operations.select, only a successful operation on a still-valid row notifies the host. | `(row: FileTreeEntryRow) => void` | -        |
+| onToggleExpand   | Expand or collapse a folder. With an operation, called on success only.                                                 | `(row: FileTreeEntryRow) => void` | -        |
+| slots            | Custom rows and state views; see `FileTreeSlots` below                                                                  | `FileTreeSlots`                   | -        |
+| labels           | Overrides interface text                                                                                                | `FileTreeLabels`                  | -        |
+| className, style | Root style and layout with accessibility, focus and keyboard attributes, and `aria-label` also names the tree           | HTML attributes                   | -        |
+| ref              | Gives access to `FileTreeHandle` for finding row elements or scrolling to a row                                         | `Ref<FileTreeHandle>`             | -        |
+
+### FileTreeSlots
+
+Use `loadingFallback`, `emptyFallback` and `errorFallback` for state content. Use `rowLeading`, `rowTrailing`, `rowTooltip`, `fileIcon` and `directoryIcon` for rows. Loading indicators are built in.
+
+| Property        | Description                                                                                                                                 | Type                                            | Default |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------- |
+| rowLeading      | Content between the toggle and icon                                                                                                         | `ComponentType<FileTreeRowSlotProps>`           | -       |
+| loadingFallback | Shown during the first load; falls back to `labels.loading`                                                                                 | `ReactNode`                                     | -       |
+| errorFallback   | Shown when the whole tree fails to load, usually with a title and a retry entry; falls back to the `message` of the error row               | `ReactNode`                                     | -       |
+| emptyFallback   | Shown when `rows` is empty; falls back to `labels.empty`                                                                                    | `ReactNode`                                     | -       |
+| rowTrailing     | Renders a trailing marker such as a board entry or a status badge; `null` hides it, and the content and click behavior are yours            | `ComponentType<FileTreeRowSlotProps>`           | -       |
+| directoryIcon   | Folder icon with the default icon as children                                                                                               | `ComponentType<FileTreeDirectoryIconSlotProps>` | -       |
+| fileIcon        | Override the file type icon inferred from the name. Directories use folder icons.                                                           | `ComponentType<FileTreeIconSlotProps>`          | -       |
+| rowTooltip      | Renders the hover tooltip of a row; when provided it replaces the built-in directory description, and `null` hides the tooltip for that row | `FileTreeRowTooltip \| null`                    | -       |
+
+### FileTreeOperations
+
+| Property     | Description                 | Type                                          | Default |
+| ------------ | --------------------------- | --------------------------------------------- | ------- |
+| select       | Select a row                | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| toggleExpand | Expand or collapse a folder | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| loadMore     | Load the next page          | `(row: FileTreeLoadMoreRow) => Promise<void>` | -       |
+| retry        | Retry loading               | `(row: FileTreeErrorRow) => Promise<void>`    | -       |
+
+### FileTreeHandle
+
+| Property      | Description                                                                                | Type                                                       | Default |
+| ------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------- |
+| getRowElement | Returns the root element of the row with the given `id`, or `null` when it is not rendered | `(id: string) => HTMLElement \| null`                      | -       |
+| scrollToRow   | Scrolls a row into view and returns whether it was found; `block` defaults to `'nearest'`  | `(id: string, options?: ScrollIntoViewOptions) => boolean` | -       |
+
+:::details Rows and pagination states
+
+### FileTreeRow
+
+Every item in `rows` is one of the five types below, told apart by `kind`.
+
+| Value         | Description                                                                                                                        | Type                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `'entry'`     | A directory or a file, one row per node                                                                                            | `FileTreeEntryRow`    |
+| `'loading'`   | The children of a directory are loading; sits under the parent, and you can skip it and use `busy` on the entry row instead        | `FileTreeLoadingRow`  |
+| `'load-more'` | The "Load more" row for paged children when another page exists; not needed when a data source returns all children at once        | `FileTreeLoadMoreRow` |
+| `'error'`     | A failed children load with a retry button; when it is the only row in `rows` and has no `parentId`, the whole tree failed to load | `FileTreeErrorRow`    |
+| `'empty'`     | An expanded directory with no children                                                                                             | `FileTreeEmptyRow`    |
+
+### FileTreeRowBase
+
+Fields shared by every row.
+
+| Property | Description                                                 | Type     | Default  |
+| -------- | ----------------------------------------------------------- | -------- | -------- |
+| id       | Unique identifier of the row, used for selection and lookup | `string` | Required |
+| depth    | Indentation level; the root level is `0`                    | `number` | Required |
+
+### FileTreeEntryRow
+
+A directory or file row; extends `FileTreeRowBase`.
+
+| Property    | Description                                                                                                                               | Type                                     | Default  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
+| kind        | Row type, always `'entry'`                                                                                                                | `'entry'`                                | Required |
+| uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                 | `string`                                 | Required |
+| name        | Display name; truncates to the available width by default and reveals the full text on hover                                              | `string`                                 | Required |
+| type        | Node type                                                                                                                                 | `'directory' \| 'file'`                  | Required |
+| hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                       | `boolean`                                | `true`   |
+| expanded    | Whether the directory is currently expanded                                                                                               | `boolean`                                | `false`  |
+| disabled    | The row is visible but can be neither selected nor expanded, for example a node without detail permission                                 | `boolean`                                | `false`  |
+| selectable  | When `false` the row cannot be selected, but a directory can still be expanded, for example a traverse-only directory                     | `boolean`                                | `true`   |
+| access      | Permission metadata with no badge; behavior is controlled by `disabled` and `selectable`                                                  | `'read-only' \| 'denied' \| 'container'` | -        |
+| description | Text after the name; falls back to the built-in directory description for the `uri`, and an empty string hides it                         | `string`                                 | -        |
+| levelLabel  | Short badge at the row end, for example a summary or context level                                                                        | `string`                                 | -        |
+| busy        | The node has a load or write in progress; directory rows swap the expand arrow for a spinner and other rows show a spinner after the name | `boolean`                                | `false`  |
+| expiresAt   | Expiry text after the filename. Supply any action through `slots.rowTrailing`.                                                            | `string \| null`                         | -        |
+| matched     | Mark a row as a search match                                                                                                              | `boolean`                                | -        |
+
+### FileTreeChildRow
+
+Fields shared by rows inside a children area; extends `FileTreeRowBase`.
+
+| Property | Description                                                                 | Type     | Default |
+| -------- | --------------------------------------------------------------------------- | -------- | ------- |
+| parentId | `id` of the owning parent; omit it when the failure is not tied to a parent | `string` | -       |
+
+### FileTreeLoadingRow
+
+A row shown while children are loading; extends `FileTreeChildRow`.
+
+| Property | Description                                   | Type        | Default  |
+| -------- | --------------------------------------------- | ----------- | -------- |
+| kind     | Row type, always `'loading'`                  | `'loading'` | Required |
+| parentId | `id` of the parent whose children are loading | `string`    | Required |
+
+### FileTreeLoadMoreRow
+
+A paging row that offers to load more; extends `FileTreeChildRow`.
+
+| Property | Description                                                                              | Type          | Default  |
+| -------- | ---------------------------------------------------------------------------------------- | ------------- | -------- |
+| kind     | Row type, always `'load-more'`                                                           | `'load-more'` | Required |
+| parentId | `id` of the parent whose children should be loaded next                                  | `string`      | Required |
+| loading  | Whether the next page is loading; when `true` a spinner shows and the button is disabled | `boolean`     | `false`  |
+
+### FileTreeErrorRow
+
+A failed children load with a retry button; extends `FileTreeChildRow`.
+
+| Property | Description                                  | Type      | Default  |
+| -------- | -------------------------------------------- | --------- | -------- |
+| kind     | Row type, always `'error'`                   | `'error'` | Required |
+| message  | Failure reason; falls back to `labels.error` | `string`  | -        |
+
+### FileTreeEmptyRow
+
+An expanded directory with no children; extends `FileTreeChildRow`.
+
+| Property | Description                 | Type      | Default  |
+| -------- | --------------------------- | --------- | -------- |
+| kind     | Row type, always `'empty'`  | `'empty'` | Required |
+| parentId | `id` of the empty directory | `string`  | Required |
+
+:::
+
+:::details Labels, descriptions and utilities
+
+### FileTreeLabels
+
+The table lists English defaults. The active i18next language controls the displayed text.
+
+| Property       | Description                                                                     | Type                 | Default                |
+| -------------- | ------------------------------------------------------------------------------- | -------------------- | ---------------------- |
+| empty          | Message when the whole tree is empty                                            | `string`             | `No files yet`         |
+| emptyDirectory | Message inside an expanded empty folder                                         | `string`             | `This folder is empty` |
+| shared         | Label on the shared resources and agent roots. An empty string hides it.        | `string`             | `Shared`               |
+| system         | Label on the system root. An empty string hides it.                             | `string`             | `System`               |
+| error          | Default message when a children load or the whole tree fails                    | `string`             | `Failed to load`       |
+| retry          | Text of the retry button                                                        | `string`             | `Retry`                |
+| loadMore       | Text of the load-more button                                                    | `string`             | `Load more`            |
+| loading        | Message while loading                                                           | `string`             | `Loading…`             |
+| expand         | Accessible name of the expand button; `{name}` is replaced with the node name   | `string`             | `Expand {name}`        |
+| collapse       | Accessible name of the collapse button; `{name}` is replaced with the node name | `string`             | `Collapse {name}`      |
+| info           | Directory description copy                                                      | `FileTreeInfoLabels` | -                      |
+
+### FileTreeInfoLabels
+
+Keys you leave out use the built-in copy for the current language.
+
+| Property        | Description                                                                                                                     | Type                                                                | Default                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
+| description     | Overrides the description per key; shown in the tooltip and, for some keys, after the name; an empty string hides it            | `Partial<Record<FileTreeInfoKey, string>>`                          | -                                |
+| triggerBehavior | Overrides the trigger copy per key (when the node is written or generated); shown in the tooltip only; an empty string hides it | `Partial<Record<FileTreeInfoKey, string>>`                          | -                                |
+| field           | Field names of the rows inside the tooltip                                                                                      | `{ description?: string; triggerBehavior?: string; path?: string }` | `Description`, `Trigger`, `Path` |
+
+### FileTreeInfoKey
+
+Semantic key of a directory. The component matches it from the structure of a row's `uri` and uses it to pick the description and trigger copy. The first URI segments `user`, `agent`, `memory` and `session` also accept their plural forms (`users`, `agents`, `memories`, `sessions`).
+
+| Value             | Matching URI                               |
+| ----------------- | ------------------------------------------ |
+| `userRoot`        | `viking://user`, `viking://user/{id}`      |
+| `memories`        | `viking://user/{id}/memories`              |
+| `peers`           | `viking://user/{id}/peers`                 |
+| `privacy`         | `viking://user/{id}/privacy`               |
+| `userResources`   | `viking://user/{id}/resources`             |
+| `sessions`        | `viking://user/{id}/sessions`              |
+| `skills`          | `viking://user/{id}/skills`                |
+| `profile`         | `viking://user/{id}/memories/profile.md`   |
+| `preferences`     | `viking://user/{id}/memories/preferences`  |
+| `entities`        | `viking://user/{id}/memories/entities`     |
+| `events`          | `viking://user/{id}/memories/events`       |
+| `identity`        | `viking://user/{id}/memories/identity.md`  |
+| `soul`            | `viking://user/{id}/memories/soul.md`      |
+| `cases`           | `viking://user/{id}/memories/cases`        |
+| `trajectories`    | `viking://user/{id}/memories/trajectories` |
+| `experiences`     | `viking://user/{id}/memories/experiences`  |
+| `sharedResources` | `viking://resources`                       |
+| `agentRoot`       | `viking://agent`                           |
+| `agentEndpoints`  | `viking://agent/endpoints`                 |
+| `agentPayments`   | `viking://agent/payments`                  |
+| `agentSkills`     | `viking://agent/skills`                    |
+| `agentTools`      | `viking://agent/tools`                     |
+| `memoryRoot`      | `viking://memory`                          |
+| `resourceRoot`    | `viking://resource`                        |
+| `sessionRoot`     | `viking://session`                         |
+| `systemRoot`      | `viking://system`                          |
+
+### Other exports
+
+| Name                      | Description                                                                                                                                                       | Type                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `resolveFileTreeInfoKey`  | Returns the directory description key matched by the structure of a URI, or `null` when none matches                                                              | `(uri: string) => FileTreeInfoKey \| null`                                                                  |
+| `showsInlineDescription`  | Whether the description of a key is shown after the name; `false` for `null` and for the nine long-term memory keys (`profile` to `experiences`)                  | `(key: FileTreeInfoKey \| null) => boolean`                                                                 |
+| `resolveInfoCopy`         | Returns the description and trigger copy of a key: the passed `labels` first, then the built-in copy for the current language; an empty string yields `undefined` | `(key: FileTreeInfoKey, labels?: FileTreeInfoLabels) => { description?: string; triggerBehavior?: string }` |
+| `splitVikingUri`          | Splits a URI into lower-cased path segments, ignoring the `viking://` prefix, query string and trailing slashes                                                   | `(uri: string) => string[]`                                                                                 |
+| `FILE_TREE_ROW_ATTRIBUTE` | Name of the attribute that holds the row `id` on row elements                                                                                                     | `'data-file-tree-row-id'`                                                                                   |
+
+:::
+
+## Notes
+
+:::details Rows, callbacks and keyboard controls
+
+### Exports
+
+- Types and helper functions are exported from `@openviking/react/components/file-tree`; the package root exports only `FileTree` and `FileTreeProps`.
+- `FileTree` is typed as `FileTreeComponent`; obtain `FileTreeHandle` through `ref`.
+
+### Rows
+
+- Your app owns the tree state: expansion, selection and children loading all live there, and the component only renders `rows`. After an expand or a select, update `expanded` and `selectedKey` and pass the rows in again.
+- `rows` is a flat list rendered in the order you pass it and indented by `depth`; the component does not check how rows relate to each other. Place child rows and their state rows right after the parent, with a `depth` one higher.
+- Rows are plain objects, so you can sort, filter or trim them by permission before passing them in.
+
+### Row actions
+
+Pass `onRowSelect` and `onToggleExpand` for immediate actions. When `operations.select` or `operations.toggleExpand` is present, callbacks run only after success. Use `operations.loadMore` and `operations.retry` for paging and recovery. Repeated actions on the same row are suppressed while pending and can be retried after a failure.
+
+### Selection, keyboard and permissions
+
+- Files and directories can be selected. The arrow only toggles directories. A known empty folder cannot expand.
+- Content returned by `slots.rowTrailing` sits inside the row, so a click on it bubbles up and selects the row. Call `event.stopPropagation()` when it needs its own click behavior, as the board icons in the example do.
+- Keyboard: Up and Down move focus, Right expands a directory, Left collapses it, and Enter and Space select.
+- The tree uses `role="tree"` and rows use `role="treeitem"` with `aria-level` (`depth` plus 1), `aria-selected`, `aria-expanded` and `aria-disabled`. Name the tree with `aria-label`.
+- Permission state comes from your app and the component sends no authorization requests: a `disabled` row can be neither selected nor expanded, a row with `selectable: false` cannot be selected but can be expanded, and `access` only carries permission metadata without displaying a badge or changing behavior.
+
+:::
+
+:::details Search, navigation and layout
+
+### Search and refresh
+
+Compose controls above the tree. Use [FileBrowser](../modules/file-browser) for built-in search, filters, refresh and preview.
+
+### Directory descriptions
+
+- The component derives a directory's meaning from the structure of a row's `uri` and ships built-in description and trigger copy, so you pass nothing. Matching looks only at the path, ignoring the `viking://` prefix, letter case, query string and trailing slashes, and never at `type`.
+- Built-in copy covers fixed levels only: `viking://resources` matches `sharedResources`, `viking://resources/docs` does not, and deeper nodes are up to you.
+- The description appears after the name. Hovering a row opens a tooltip on its right with the title, description, trigger copy and path. The nine long-term memory keys (`profile` to `experiences`) show their description in the tooltip only.
+- A row's own `description` wins over the built-in one, and an empty string hides it. `labels.info` overrides copy per key, an empty string hides that key too, and keys you leave out use the built-in copy for the current language.
+- Set `labels.info.field.description` to display a label before the description. The default layout shows the description directly below the title.
+- A `uri` that matches no key gets no built-in tooltip. When you provide `slots.rowTooltip`, the tooltip content is entirely yours. Hovering over trailing slot content hides the row's information card.
+
+```tsx
+<FileTree
+  rows={rows}
+  labels={{
+    info: {
+      description: { userRoot: 'Current user' },
+      triggerBehavior: {
+        memories: 'Distilled whenever a session is committed',
+      },
+      field: {
+        description: 'About this directory',
+        triggerBehavior: 'Trigger',
+        path: 'Path',
+      },
+    },
+  }}
+/>
+```
+
+### Finding rows
+
+- Every row element carries `data-file-tree-row-id` with the row's `id` (exported as `FILE_TREE_ROW_ATTRIBUTE`). Locate rows via this attribute or `ref` instead of querying internal class names.
+- `ref` gives you `getRowElement(id)` and `scrollToRow(id, options)`, so your app can locate a mounted row for its own onboarding flow.
+
+```tsx
+const treeRef = useRef<FileTreeHandle>(null);
+
+<FileTree ref={treeRef} rows={rows} />;
+
+treeRef.current?.scrollToRow('resources', { block: 'center' });
+```
+
+### Layout
+
+- The root element is `100%` tall and scrolls its content internally, so give its container a height.
+- The panel and sticky trailing area share `--ov-ui-color-bg-1` in both light and dark themes. On hover or selection, the trailing area follows the row background.
+- Long names scroll horizontally while `slots.rowTrailing` stays pinned to the visible right edge with an edge fade when overlapping text.
+- Descriptions are at most 200px wide and truncate beyond that, so a long description does not stretch the row.
+
+:::
+
+:::details Theme variables
+
+## Theme variables
+
+The root element has the class `ov-file-tree`. Colors read the `--ov-ui-color-*` variables you set on an ancestor element and fall back to built-in values when they are not set, see the Theme section of [Getting started](../guide/getting-started); override the variables below to restyle only the file tree.
+
+| CSS variable                      | Default                               | Purpose                                         |
+| --------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| `--ov-ui-file-tree-text`          | Same as `--ov-ui-color-text-1`        | Row text                                        |
+| `--ov-ui-file-tree-text-muted`    | Same as `--ov-ui-color-text-3`        | Descriptions, badges, expand arrows, state rows |
+| `--ov-ui-file-tree-icon`          | Same as `--ov-ui-color-text-3`        | Leading icon                                    |
+| `--ov-ui-file-tree-row-hover`     | Same as `--ov-ui-color-bg-5`          | Hover background                                |
+| `--ov-ui-file-tree-row-selected`  | Same as `--ov-ui-color-primary-light` | Selected background                             |
+| `--ov-ui-file-tree-guide`         | Same as `--ov-ui-color-border-1`      | Level guides                                    |
+| `--ov-ui-file-tree-spinner`       | Same as `--ov-ui-color-primary`       | Spinner arc                                     |
+| `--ov-ui-file-tree-spinner-track` | Same as `--ov-ui-color-border-3`      | Spinner track                                   |
+| `--ov-ui-file-tree-action`        | Same as `--ov-ui-color-primary`       | Outline of a row that has keyboard focus        |
+| `--ov-ui-file-tree-warning`       | Same as `--ov-ui-color-warning`       | Expiry time                                     |
+| `--ov-ui-file-tree-row-height`    | `32px`                                | Row height                                      |
+| `--ov-ui-file-tree-row-radius`    | `4px`                                 | Row radius                                      |
+| `--ov-ui-file-tree-indent`        | `20px`                                | Indent per level                                |
+
+:::
+
+## Analytics
+
+Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.

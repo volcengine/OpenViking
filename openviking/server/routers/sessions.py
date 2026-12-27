@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Sessions endpoints for OpenViking HTTP Server."""
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StrictBool, field_validator, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.peer_id import normalize_peer_id
@@ -17,6 +17,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.models import Response
 from openviking.server.responses import error_response
 from openviking.server.telemetry import run_operation
+from openviking.session import history
 from openviking.session.auto_commit_policy import validate_idle_timeout_input
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.image_search import is_viking_uri
@@ -151,6 +152,7 @@ class AddMessageRequest(BaseModel):
         Literal["user_query", "assistant_step", "tool_transport", "checkpoint"]
     ] = None
     source_message_ids: Optional[List[str]] = None
+    interrupted: bool = False
     telemetry: TelemetryRequest = False
 
     @field_validator("peer_id")
@@ -315,7 +317,6 @@ async def create_session(
     event_tags = _event_tags_from_extraction_config(request.memory_extraction_config)
 
     async def _create() -> dict[str, Any]:
-        await service.initialize_user_directories(_ctx)
         session = await service.sessions.create(
             _ctx,
             request.session_id,
@@ -352,6 +353,56 @@ async def list_sessions(
     return Response(status="ok", result=result)
 
 
+_HistoryText = Annotated[str, BeforeValidator(history.argument_text)]
+
+
+class SessionHistoryRequest(BaseModel):
+    """The arguments of the MCP tool ``session_history``, read the same way.
+
+    Any JSON value is accepted and names the tool does not declare are ignored.
+    """
+
+    action: _HistoryText = Field("", description='"search", "read" or "overview"')
+    session: _HistoryText = Field("", description="Session id(s), comma-separated, newest first")
+    query: _HistoryText = ""
+    role: _HistoryText = ""
+    from_id: _HistoryText = ""
+    to_id: _HistoryText = ""
+    id: _HistoryText = ""
+    before: Any = None
+    after: Any = None
+    offset: Any = None
+    limit: Any = None
+
+
+@router.post("/history")
+async def session_history(
+    request: SessionHistoryRequest,
+    _ctx: RequestContext = Depends(get_session_request_context),
+):
+    """Read-only lookup over saved session history (archives, live tail, tool outputs).
+
+    Answers exactly as the MCP tool ``session_history``; problems such as a missing or
+    unknown session or a bad id are answered in ``text``.
+    """
+    result = await history.session_history(
+        get_service(),
+        _ctx,
+        action=request.action,
+        sessions=request.session,
+        query=request.query,
+        role=request.role,
+        from_id=request.from_id,
+        to_id=request.to_id,
+        id=request.id,
+        before=request.before,
+        after=request.after,
+        offset=request.offset,
+        limit=request.limit,
+    )
+    return Response(status="ok", result=result.to_dict())
+
+
 @router.get("/{session_id}")
 async def get_session(
     session_id: str = Path(..., description="Session ID"),
@@ -363,7 +414,9 @@ async def get_session(
 
     service = get_service()
     try:
-        session = await service.sessions.get(session_id, _ctx, auto_create=auto_create)
+        session = await service.sessions.get(
+            session_id, _ctx, auto_create=auto_create, load_messages=False
+        )
     except NotFoundError:
         return error_response("NOT_FOUND", f"Session {session_id} not found")
     result = session.meta.to_dict()
@@ -398,9 +451,10 @@ async def update_session_config(
     request: UpdateSessionConfigRequest = Body(default_factory=UpdateSessionConfigRequest),
     _ctx: RequestContext = Depends(get_session_request_context),
 ):
-    """Update mutable session config (event-memory default tags).
+    """Update event-memory default tags or the session's auto-commit policy.
 
-    Takes effect on subsequent message writes, idle scans, and commits.
+    Takes effect on subsequent message writes, idle scans, and commits. Saving
+    a policy also checks the existing backlog against its thresholds.
     ``auto_commit_policy=null`` disables automatic commits.
     """
     from openviking_cli.exceptions import NotFoundError
@@ -531,7 +585,7 @@ async def get_session_archive(
     archive_id: str = Path(..., description="Archive ID"),
     _ctx: RequestContext = Depends(get_session_request_context),
 ):
-    """Get one completed archive for a session."""
+    """Get one archive; failed/pending archives include retry inputs."""
     from openviking_cli.exceptions import NotFoundError
 
     service = get_service()
@@ -635,6 +689,25 @@ class CommitRequest(BaseModel):
         le=10_000,
         description="Minimum number of latest atomic assistant Steps kept raw.",
     )
+    session_window_context: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Model context window used to derive Working Memory budgets.",
+    )
+    summary_token_ratio: Optional[float] = Field(
+        default=None,
+        gt=0,
+        description="Working Memory summary budget ratio of session_window_context.",
+    )
+    retained_token_ratio: Optional[float] = Field(
+        default=None,
+        gt=0,
+        description="Retained raw-message budget ratio of session_window_context.",
+    )
+    reasoning_effort: Optional[str] = Field(
+        default=None,
+        description="Per-call reasoning effort forwarded to Working Memory generation.",
+    )
     extraction_metadata: Optional[ExtractionMetadataRequest] = Field(
         default=None,
         description=(
@@ -663,6 +736,49 @@ class CommitRequest(BaseModel):
         return self
 
 
+class ArchiveRetryRequest(BaseModel):
+    """Hash-bound authorization for one audited archive recovery."""
+
+    expected_messages_sha256: str = Field(
+        ...,
+        pattern=r"^[0-9a-f]{64}$",
+        description="messages_sha256 returned by GET .../archives/{archive_id}, passed back unchanged.",
+    )
+    allow_ownerless_ready: bool = Field(
+        default=False,
+        description=(
+            "Permit a Phase 1 ready archive with no QueueFS or active task owner. "
+            "Failed archives do not require this opt-in."
+        ),
+    )
+    allow_cancelled_failure: bool = Field(
+        default=False,
+        description=(
+            "Permit a failed archive whose recorded failure is cancellation. "
+            "This is an explicit post-review opt-in; hash, ownership, and "
+            "durable-receipt safety checks still apply."
+        ),
+    )
+
+
+@router.post("/{session_id}/archives/{archive_id}/retry")
+async def retry_session_archive(
+    session_id: str = Path(...),
+    archive_id: str = Path(..., pattern=r"^archive_[0-9]+$"),
+    body: ArchiveRetryRequest = Body(...),
+    _ctx: RequestContext = Depends(get_session_request_context),
+):
+    result = await get_service().sessions.retry_archive(
+        session_id,
+        archive_id,
+        _ctx,
+        expected_messages_sha256=body.expected_messages_sha256,
+        allow_ownerless_ready=body.allow_ownerless_ready,
+        allow_cancelled_failure=body.allow_cancelled_failure,
+    )
+    return Response(status="ok", result=result).model_dump(exclude_none=True)
+
+
 @router.post("/{session_id}/commit")
 async def commit_session(
     session_id: str = Path(..., description="Session ID"),
@@ -683,6 +799,10 @@ async def commit_session(
         "keep_recent_turn_count": body.keep_recent_turn_count,
         "retained_message_token_budget": body.retained_message_token_budget,
         "min_raw_tail_steps": body.min_raw_tail_steps,
+        "session_window_context": body.session_window_context,
+        "summary_token_ratio": body.summary_token_ratio,
+        "retained_token_ratio": body.retained_token_ratio,
+        "reasoning_effort": body.reasoning_effort,
     }
     commit_kwargs.update(
         {key: value for key, value in optional_retention.items() if value is not None}
@@ -732,8 +852,8 @@ async def add_message(
     service = get_service()
 
     async def _add() -> dict[str, Any]:
-        session = await service.sessions.open(session_id, _ctx, auto_create=True)
         parts = _resolve_message_parts(request, _ctx)
+        session = await service.sessions.open(session_id, _ctx, auto_create=True)
 
         specs = [
             {
@@ -743,14 +863,11 @@ async def add_message(
                 "created_at": request.created_at,
                 "turn_id": request.turn_id,
                 "message_kind": request.message_kind,
+                **({"interrupted": True} if request.interrupted else {}),
                 "source_message_ids": request.source_message_ids,
             }
         ]
-        add_many_async = getattr(session, "add_messages_async", None)
-        if callable(add_many_async):
-            await add_many_async(specs)
-        else:
-            session.add_messages(specs)
+        await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
             _ctx,
@@ -787,7 +904,6 @@ async def batch_add_messages(
     service = get_service()
 
     async def _batch_add() -> dict[str, Any]:
-        session = await service.sessions.open(session_id, _ctx, auto_create=True)
         specs = []
         for msg_request in request.messages:
             parts = _resolve_message_parts(msg_request, _ctx)
@@ -799,14 +915,12 @@ async def batch_add_messages(
                     "created_at": msg_request.created_at,
                     "turn_id": msg_request.turn_id,
                     "message_kind": msg_request.message_kind,
+                    **({"interrupted": True} if msg_request.interrupted else {}),
                     "source_message_ids": msg_request.source_message_ids,
                 }
             )
-        add_many_async = getattr(session, "add_messages_async", None)
-        if callable(add_many_async):
-            msgs = await add_many_async(specs)
-        else:
-            msgs = session.add_messages(specs)
+        session = await service.sessions.open(session_id, _ctx, auto_create=True)
+        msgs = await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
             _ctx,

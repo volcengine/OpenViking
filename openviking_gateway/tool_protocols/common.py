@@ -31,17 +31,32 @@ SUMMARY_HEADROOM = 16000
 
 
 class ToolLoopError(Exception):
-    def __init__(self, reason, status=502, content=None, headers=None):
+    """``code`` is the request record's error reason; the message is what clients see."""
+
+    def __init__(
+        self,
+        reason,
+        status=502,
+        content=None,
+        headers=None,
+        event=None,
+        *,
+        code="tool_upstream_invalid",
+    ):
         super().__init__(reason)
         self.status, self.content, self.headers = status, content, headers or {}
+        self.event, self.code = event, code
 
 
 class SummaryError(Exception):
-    """A summary request that produced no usable summary; ``reason`` becomes a metric."""
+    """A summary request that produced no usable summary; ``reason`` becomes a metric.
 
-    def __init__(self, reason):
+    ``switch`` is the ``(status, reason)`` of a failure another upstream may retry.
+    """
+
+    def __init__(self, reason, switch=None):
         super().__init__(reason)
-        self.reason = reason
+        self.reason, self.switch = reason, switch
 
 
 def append(target, key, text):
@@ -216,6 +231,7 @@ class ToolProtocol(ABC):
 
     def __init__(self, body: dict):
         self.body = body
+        self.gateway_tools: set[str] = set()
         self.identifier = self.id_prefix + "ovgw-" + uuid.uuid4().hex
         self.visible: list[dict] = []
         self.started = False
@@ -340,7 +356,8 @@ class ToolProtocol(ABC):
 
         System, tools and reasoning settings stay as the client sent them, so
         the upstream can reuse its cached prefix. Output settings a plain-text
-        summary cannot follow are dropped, and a forced tool choice becomes none.
+        summary cannot follow are dropped, and a forced tool choice becomes none;
+        protocols whose cache ignores the tool choice set none whenever tools are present.
         """
         request = {
             **functools.reduce(without, cls.summary_drops, body),
@@ -355,6 +372,30 @@ class ToolProtocol(ABC):
     @abstractmethod
     def summary_text(response: dict) -> str:
         """Return the reply's text; raise SummaryError for tool calls or a cut-off reply."""
+
+    @classmethod
+    def refuse_calls(cls, body: dict, response: dict, text: str) -> dict:
+        """``body`` followed by its nonstreaming reply and ``text`` as the result of each call.
+
+        Nothing before the reply changes, so the upstream can reuse its cached prefix.
+        """
+        adapter = cls(body)
+        adapter.begin()
+        adapter.load(response)
+        reply = adapter.end()
+        # Only Responses marks custom calls this way; their results have their own type.
+        results = adapter.results(
+            [
+                {
+                    "role": "tool",
+                    "tool_call_id": c["id"],
+                    "content": text,
+                    **({"custom": True} if c.get("custom") is True else {}),
+                }
+                for c in reply.calls
+            ]
+        )
+        return {**body, cls.field: [*body[cls.field], *reply.output, *results]}
 
     def begin(self) -> None:
         self.output, self.calls, self.usage, self.envelope = [], [], {}, {}
@@ -445,8 +486,12 @@ class ToolProtocol(ABC):
     def terminal(self, final: dict) -> list[StreamEvent]:
         """Return the protocol's success terminal events."""
 
-    def error(self, message: str) -> list[StreamEvent]:
-        return [{"type": "error", "error": {"type": "gateway_tool_error", "message": message}}]
+    def error(self, message: str, kind: str = "gateway_tool_error") -> list[StreamEvent]:
+        return [{"type": "error", "error": {"type": kind, "message": message}}]
+
+    def upstream_error(self, event: dict) -> list[StreamEvent]:
+        """Return a normalized upstream error with this protocol's terminator."""
+        return [event]
 
     def encode(self, value: StreamEvent) -> bytes:
         if value is None:

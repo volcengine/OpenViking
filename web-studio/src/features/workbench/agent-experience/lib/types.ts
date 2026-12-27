@@ -1,0 +1,57 @@
+export type ExperienceFileItem = {
+  /** File name, e.g. `exchange.md`. */
+  name: string
+  /** Full Viking URI, e.g. `viking://user/default/memories/experiences/exchange.md`. */
+  uri: string
+  /** Last modification time reported by `GET /api/v1/fs/ls` (`modTime`). */
+  modTime?: string
+  /** File size in bytes. */
+  size?: number
+}
+
+export type ExperiencePage = {
+  items: ExperienceFileItem[]
+  hasMore: boolean
+  page: number
+  pageSize: number
+}
+
+export type TrajectoryOutcome =
+  | 'success'
+  | 'failure'
+  | 'partial'
+  | 'unknown'
+  | 'unfinished'
+
+export type OutcomeCount = {
+  outcome: TrajectoryOutcome
+  count: number
+}
+
+export type TrajectoryItem = {
+  uri: string
+  name: string
+  description?: string
+  created_at?: string
+  updated_at?: string
+  outcome?: TrajectoryOutcome
+}
+
+export type TrajectoryPage = {
+  experienceUri: string
+  items: TrajectoryItem[]
+  total: number
+  limit: number
+  offset: number
+  hasMore: boolean
+}
+
+export type OutcomeDistribution = {
+  experienceUri: string
+  distribution: OutcomeCount[]
+}
+
+export type TimeRange = {
+  startDate?: string
+  endDate?: string
+}

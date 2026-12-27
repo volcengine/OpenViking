@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import re
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Iterable
+from urllib.parse import urlsplit
 
-from vikingbot.compile.models import CompileLimits
+from loguru import logger
+
+from openviking.parse.parsers.media.utils import get_media_type
+from openviking.service.filesystem.service import is_binary_read_error
+from openviking.utils.compile_recovery import source_set_digest
+from openviking_cli.exceptions import InvalidArgumentError
+from vikingbot.agent.tools.ov_file import VikingMultiReadTool
+from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.models import CompileFailure, CompileLimits
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -25,6 +35,7 @@ class CompileSourceRange:
     frontmatter, enclosing headings and a table header when they fit the repeat budget.
     Continuation flags identify cuts inside an oversized line or table row;
     these fragments require their adjacent ranges for complete interpretation.
+    Images keep zero offsets and carry their original bytes and hash instead of text.
     """
 
     uri: str
@@ -36,14 +47,80 @@ class CompileSourceRange:
     context: str = ""
     continues_before: bool = False
     continues_after: bool = False
+    image: dict | None = None
+    sha256: str | None = None
+
+    def as_assignment(self) -> dict:
+        """Attach exact text ranges or bounded references to original images."""
+        if self.image:
+            return {"uri": self.uri, "sha256": self.sha256, "media_kind": "image"}
+        return asdict(self)
 
     @property
     def input_chars(self) -> int:
         """Count source text and repeated context against the batch character budget."""
+        if self.image:
+            return len(json.dumps(self.as_assignment(), ensure_ascii=False))
         return len(self.content) + len(self.context)
 
 
-def split_source(uri: str, content: str, max_chars: int) -> list[CompileSourceRange]:
+class UnsupportedSource(CompileFailure):
+    """Input with no Compile reader. Transport, access and decoding failures remain errors."""
+
+
+async def read_source(client, uri) -> str | CompileSourceRange:
+    """Keep text reads intact; consume image sources through multi-read's native reader."""
+    if get_media_type(urlsplit(uri).path, None) != "image":
+        try:
+            text = await client.read_raw(uri)
+        except InvalidArgumentError as exc:
+            if not is_binary_read_error(exc):
+                raise
+            raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
+        # The storage decoder can return arbitrary bytes as Latin-1 for unknown formats.
+        if "\x00" in text:
+            raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
+        return text
+    if VikingMultiReadTool._media_kind(uri) != "image":
+        raise UnsupportedSource(
+            "INVALID_ARGUMENT", f"Unsupported Compile image format: {uri}", stage="pipeline"
+        )
+    result = await VikingMultiReadTool._read_image(client, uri, for_compile=True)
+    if not result["success"]:
+        raise CompileFailure("SOURCE_READ_FAILED", f"{uri}: {result['content']}", stage="pipeline")
+    return CompileSourceRange(uri, 0, 0, 0, 0, "", image=result["image"], sha256=result["sha256"])
+
+
+async def verify_recovery_sources(
+    client,
+    changes,
+    source_hashes: dict[str, str],
+    target_hashes: dict[str, str] | None = None,
+) -> str | None:
+    """Verify the processed source set and the bytes used against the frozen plan."""
+    expected = changes.get("recovery_sources")
+    head = changes.get("head")
+    if (
+        not expected
+        or not head
+        or not source_hashes
+        or source_set_digest(source_hashes) != expected
+    ):
+        return None
+    for uri, digest in {**source_hashes, **(target_hashes or {})}.items():
+        try:
+            frozen = await client.git_show_bytes(uri, head)
+        except Exception as error:
+            logger.warning("Could not verify Compile recovery source ({})", type(error).__name__)
+            return None
+        if not isinstance(frozen, bytes) or content_hash(frozen) != digest:
+            return None
+    return expected
+
+
+def split_source(
+    uri: str, content: str | CompileSourceRange, max_chars: int
+) -> list[CompileSourceRange]:
     """Partition original text by characters, preferring headings, paragraphs and whole lines.
 
     Complete table rows fit together with their header whenever the budget permits.
@@ -51,6 +128,12 @@ def split_source(uri: str, content: str, max_chars: int) -> list[CompileSourceRa
     frontmatter/headings/table headers use at most one quarter of the budget; their
     original text remains in the source ranges. Empty files retain one empty range.
     """
+    if isinstance(content, CompileSourceRange):
+        return [content]
+    if get_media_type(urlsplit(uri).path, None) == "image":
+        raise CompileFailure(
+            "INVALID_ARGUMENT", "Image evidence must not be split as text", stage="pipeline"
+        )
     if max_chars < 1:
         raise ValueError("Source character budget must be positive")
     lines = content.splitlines(keepends=True)
@@ -135,25 +218,67 @@ def split_source(uri: str, content: str, max_chars: int) -> list[CompileSourceRa
     return ranges
 
 
-def pack_source_batches(
-    sources: Iterable[tuple[str, str]], limits: CompileLimits
-) -> list[list[CompileSourceRange]]:
-    """Pack exact source ranges in input order, bounded only by characters.
+class SourceShards:
+    """Pack exact source ranges and image references into shards.
 
-    Adjacent ranges may share a batch when they fit. Small files share remaining
-    capacity; original URIs remain the citation targets for all ranges. Source text
-    and repeated context both count toward ``source_batch_chars``.
+    A shard is one Map worker's assignment. It holds at most ``shard_chars`` of source text
+    and repeated context, within the inline image limits. Sources join the open shard in
+    reading order, so small files share a worker and files of one directory stay together.
+    Original URIs remain the citation targets for all ranges.
     """
-    batches: list[list[CompileSourceRange]] = []
-    batch: list[CompileSourceRange] = []
-    size = 0
+
+    def __init__(self, limits: CompileLimits):
+        self.limits = limits
+        self.shard: list[CompileSourceRange] = []
+        self.size = 0
+        self.image_count = 0
+        self.media_bytes = 0
+
+    def _fits(self, chars: int, part_bytes: int, is_image: bool) -> bool:
+        """Report whether a range fits the open shard."""
+        return not self.shard or (
+            self.size + chars <= self.limits.shard_chars
+            and self.image_count + is_image <= VikingMultiReadTool._MAX_INLINE_IMAGES
+            and self.media_bytes + part_bytes <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+        )
+
+    def add(self, uri, content) -> list[list[CompileSourceRange]]:
+        """Add one source and return every shard that filled up to make room for it."""
+        closed = []
+        for part in split_source(uri, content, self.limits.shard_chars):
+            chars, part_bytes = part.input_chars, 0
+            if part.image:
+                from vikingbot.agent.loop import _inline_media_bytes
+
+                part_bytes = _inline_media_bytes([{"content": [part.image]}])
+                if (
+                    chars > self.limits.shard_chars
+                    or part_bytes > VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+                ):
+                    raise CompileFailure(
+                        "MEDIA_LIMIT", "Image exceeds the shard budget", stage="pipeline"
+                    )
+            if not self._fits(chars, part_bytes, bool(part.image)):
+                closed.append(self.shard)
+                self.shard, self.size, self.image_count, self.media_bytes = [], 0, 0, 0
+            self.shard.append(part)
+            self.size += chars
+            self.image_count += bool(part.image)
+            self.media_bytes += part_bytes
+        return closed
+
+    def flush(self) -> list[list[CompileSourceRange]]:
+        """Return the open shard, if any."""
+        shard, self.shard = self.shard, []
+        return [shard] if shard else []
+
+
+def pack_source_shards(
+    sources: Iterable[tuple[str, str | CompileSourceRange]], limits: CompileLimits
+) -> list[list[CompileSourceRange]]:
+    """Pack all sources into shards; see ``SourceShards`` for the limits of one shard."""
+    packer = SourceShards(limits)
+    shards = []
     for uri, content in sources:
-        for part in split_source(uri, content, limits.source_batch_chars):
-            if batch and size + part.input_chars > limits.source_batch_chars:
-                batches.append(batch)
-                batch, size = [], 0
-            batch.append(part)
-            size += part.input_chars
-    if batch:
-        batches.append(batch)
-    return batches
+        shards.extend(packer.add(uri, content))
+    return shards + packer.flush()
