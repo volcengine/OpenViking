@@ -1,8 +1,9 @@
+import type { VikingBotInteractionFields } from '../../../components/viking-bot/interaction/field-types.js';
+import type { ReactNode } from 'react';
 import type {
   VikingBotInteractionAnswer,
-  VikingBotInteractionFields,
   VikingBotInteractionRequest,
-} from '../../../components/viking-bot/index.js';
+} from '../../../components/viking-bot/interaction/types.js';
 
 export interface ConsoleHitlCard {
   /** Tool call ID followed by the zero-based card index. */
@@ -29,6 +30,14 @@ export interface ConsoleHitlOptions {
   cards?: Readonly<Record<string, ConsoleHitlCardOptions>>;
   /** Distinguishes cards with the same type using their public ID and payload. */
   configureCard?: (card: ConsoleHitlCard) => ConsoleHitlCardOptions | undefined;
+  /** Renders the first selected source with the host's tag component. */
+  slots?: {
+    sourceTag?: import('react').ComponentType<ConsoleSourceTagSlotProps>;
+  };
+}
+export interface ConsoleSourceTagSlotProps {
+  content: ReactNode;
+  remove?: { label: string; onRemove: () => void };
 }
 
 export interface HitlCard extends ConsoleHitlCard {

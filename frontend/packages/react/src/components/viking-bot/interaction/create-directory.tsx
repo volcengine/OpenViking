@@ -1,3 +1,4 @@
+import { Button, Input } from '@arco-design/web-react';
 import {
   useEffect,
   useId,
@@ -6,11 +7,9 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Modal } from '../../../shared/primitives/modal/modal.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Input } from '../../../shared/primitives/input/input.js';
-import { FormField } from '../../../shared/primitives/form-field/form-field.js';
-import type { Locale } from '../../../shared/locale.js';
+import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
+
+import { InteractionFormItem } from './interaction-form-item.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryOperations } from './directory-picker-types.js';
 import { childDirectoryUri, interactionError } from './directory-state.js';
@@ -19,7 +18,6 @@ export function CreateDirectory({
   parentUri,
   operations,
   labels,
-  locale,
   triggerRef,
   onClose,
   onCreated,
@@ -27,7 +25,6 @@ export function CreateDirectory({
   parentUri: string;
   operations: VikingBotInteractionDirectoryOperations;
   labels: InteractionLabels;
-  locale: Locale;
   triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onCreated: (uri: string) => void;
@@ -80,11 +77,11 @@ export function CreateDirectory({
     }
   };
   return (
-    <Modal
+    <ScopedModal
       open
       title={labels.directoryCreateTitle}
       triggerRef={triggerRef}
-      locale={locale}
+
       onClose={pending ? undefined : onClose}
       className="ov-viking-bot__create-directory"
     >
@@ -107,7 +104,7 @@ export function CreateDirectory({
         <p className="ov-viking-bot__directory-status">
           {labels.directoryParent(parentUri)}
         </p>
-        <FormField
+        <InteractionFormItem
           id={`${id}-name`}
           label={labels.directoryName}
           description={labels.directoryNameHint}
@@ -120,7 +117,7 @@ export function CreateDirectory({
           {(field) => (
             <Input
               {...field}
-              ref={focusInput}
+              ref={(control) => focusInput(control?.dom ?? null)}
               name="directory-name"
               value={name}
               required
@@ -129,13 +126,13 @@ export function CreateDirectory({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              onChange={(event) => {
-                setName(event.target.value);
+              onChange={(value) => {
+                setName(value);
                 setError(undefined);
               }}
             />
           )}
-        </FormField>
+        </InteractionFormItem>
         <div className="ov-viking-bot__create-directory-actions">
           <Button type="outline" disabled={pending} onClick={onClose}>
             {labels.cancel}
@@ -150,6 +147,6 @@ export function CreateDirectory({
           </Button>
         </div>
       </form>
-    </Modal>
+    </ScopedModal>
   );
 }

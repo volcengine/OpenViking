@@ -1,0 +1,52 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-message-list-components-chat-state-surfaces-1 {
+  animation: ~'@{agentic-prefix}-spin' 1s linear infinite;
+}
+.@{agentic-prefix}-message-list-components-chat-state-surfaces-2 {
+  border-radius: 9999px;
+  background-color: var(--color-bg-1);
+  @supports (color: color-mix(in lab, red, red)) {
+    background-color: color-mix(in oklab, var(--color-bg-1) 90%, transparent);
+  }
+  padding: calc(0.25rem * 2);
+  --agentic-internal-shadow:
+    @agentic-message-list-shadow-geometry-3
+      var(
+        --agentic-internal-shadow-color,
+        color-mix(in srgb, var(--color-text-1) 10%, transparent)
+      ),
+    @agentic-message-list-shadow-geometry-4
+      var(
+        --agentic-internal-shadow-color,
+        color-mix(in srgb, var(--color-text-1) 10%, transparent)
+      );
+  box-shadow:
+    var(--agentic-internal-inset-shadow, 0 0 transparent),
+    var(--agentic-internal-inset-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-offset-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-shadow, 0 0 transparent);
+  --agentic-internal-ring-shadow: ~"var(--agentic-internal-ring-inset,)" 0 0 0
+    calc(1px + var(--agentic-internal-ring-offset-width, 0px))
+    var(--agentic-internal-ring-color, currentcolor);
+  box-shadow:
+    var(--agentic-internal-inset-shadow, 0 0 transparent),
+    var(--agentic-internal-inset-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-offset-shadow, 0 0 transparent),
+    var(--agentic-internal-ring-shadow, 0 0 transparent),
+    var(--agentic-internal-shadow, 0 0 transparent);
+  --agentic-internal-ring-color: var(--color-border-2);
+}
+.@{agentic-prefix}-message-list-components-chat-state-surfaces-3 {
+  display: block;
+  height: calc(0.25rem * 5);
+  width: calc(0.25rem * 5);
+  animation: ~'@{agentic-prefix}-spin' 1s linear infinite;
+  vertical-align: middle;
+  color: var(--color-text-4);
+}

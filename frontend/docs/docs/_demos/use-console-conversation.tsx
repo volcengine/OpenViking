@@ -1,19 +1,18 @@
 import { useState } from 'react';
 import type {
-  VikingBotAttachment,
   VikingBotReference,
   VikingBotSession,
-  VikingBotProps,
+  VikingBotMessage,
 } from '@openviking/react/components/viking-bot';
 import { VikingBotIcon } from '@openviking/react/icons';
 
 /** Fixed offline data; the host owns real conversations. */
-export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
+export function useConsoleConversation(
+  zh: boolean,
+): import('@openviking/react/modules/console').ConsoleHostConversation {
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState<readonly VikingBotReference[]>([]);
-  const [attachments, setAttachments] = useState<
-    readonly VikingBotAttachment[]
-  >([]);
+  const [local, setLocal] = useState<readonly VikingBotMessage[]>([]);
   const [sessions] = useState<readonly VikingBotSession[]>([
     {
       id: 'session_20261109030400_6c4ebf',
@@ -26,26 +25,26 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
       updatedAt: '2026-11-08T09:16:00Z',
     },
   ]);
-  const [currentId, setCurrentId] = useState<string>();
+  const [activeKey, setCurrentId] = useState<string>();
   const [expanded, setExpanded] = useState(true);
   const reset = (id?: string) => {
     setCurrentId(id);
     setDraft('');
-    setAttachments([]);
+    setLocal([]);
     setSelected([]);
   };
   const prompts: readonly [string, string] = zh
     ? [
-        '将选中的目录中的文件整理成 Wiki，保留来源和文档之间的关联',
+        '将选中目录中的文件整理成 Wiki。',
         '基于选中的目录生成日报，并设置定时更新',
       ]
     : [
-        'Organize files in the selected directory into a Wiki, preserving sources and relationships.',
+        'Organize the files in the selected directory into a Wiki.',
         'Create a daily report from the selected directory and schedule updates.',
       ];
   return {
-    messages:
-      currentId === 'session_20261109030400_6c4ebf'
+    messages: [
+      ...((activeKey === 'session_20261109030400_6c4ebf'
         ? [
             {
               id: 'demo-user',
@@ -85,51 +84,70 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
               ],
             },
           ]
-        : [],
+        : []) as VikingBotMessage[]),
+      ...local,
+    ],
     draft,
     onDraftChange: setDraft,
-    attachments,
-    onFilesAdded: (files) =>
-      setAttachments((items) => [
-        ...items,
-        ...files.map((file, index) => ({
-          key: `${file.name}-${file.lastModified}-${Date.now()}-${index}`,
-          name: file.name,
-          sizeBytes: file.size,
-          mimeType: file.type,
-          status: 'pending' as const,
-        })),
-      ]),
-    onAttachmentRemove: (item) =>
-      setAttachments((items) =>
-        items.filter((entry) => entry.key !== item.key),
-      ),
+    onSend: ({ text, references }) => {
+      setLocal((previous) => [
+        ...previous,
+        {
+          role: 'user',
+          id: 'local-' + previous.length,
+          parts: [{ type: 'text', text }],
+          references,
+        },
+        {
+          role: 'assistant',
+          id: 'reply-' + previous.length,
+          parts: [
+            {
+              type: 'text',
+              text: zh
+                ? '本地示例已收到消息。'
+                : 'Message received by the local demo.',
+            },
+          ],
+        },
+      ]);
+      setDraft('');
+      setSelected([]);
+    },
     quickInputs: [
       {
         id: 'wiki',
-        label: zh ? '创建 Wiki' : 'Create Wiki',
+        label: 'Wiki',
         prompt: prompts[0],
-        icon: <VikingBotIcon name="book" viewBox="-0.833333 -2.357143 16 16" />,
+        icon: (
+          <VikingBotIcon
+            name="book"
+            width={14}
+            height={14}
+            viewBox="-0.833333 -2.357143 16 16"
+            strokeWidth={8 / 7}
+          />
+        ),
       },
       {
         id: 'report',
         label: zh ? '定时日报' : 'Scheduled report',
         prompt: prompts[1],
-        icon: <VikingBotIcon name="report" />,
+        icon: <VikingBotIcon name="report" width={14} height={14} />,
       },
     ],
     sessions: {
       items: sessions,
-      currentId,
-      currentUri: currentId ? `viking://session/${currentId}` : undefined,
+      activeKey,
+      currentUri: activeKey ? `viking://session/${activeKey}` : undefined,
       // 与内置对话一致：新建只清空当前会话，真正的会话在首次发送时才创建。
       // Like the built-in conversation, starting anew only clears the current
       // session; a real session is created on the first send.
       onNew: () => reset(),
-      onSelect: reset,
+      onActiveChange: reset,
     },
     references: {
-      selected,
+      value: selected,
       onChange: setSelected,
       onExpand: () => setExpanded((value) => !value),
       rows: [

@@ -53,7 +53,7 @@ class TestUriGeneration:
             user_space="default",
         )
 
-        assert uri == "viking://user/default/memories/preferences/Python code style.md"
+        assert uri == "viking://user/default/memories/preferences/Python_code_style.md"
 
     def test_generate_uri_tools(self):
         """Test generating URI for tools memory type."""
@@ -190,7 +190,7 @@ class TestUriGeneration:
         ("name", "expected_filename"),
         [
             ("CON.md", "_CON~ov~ab20d2f97c036c47.md"),
-            ("bad:name.md", "bad_name~ov~a5895459cfd9b57c.md"),
+            ("bad name:1.md", "bad_name_1~ov~f4b8074ec7c0fc80.md"),
         ],
     )
     def test_generate_uri_rewrites_other_windows_invalid_names_and_keeps_extension(

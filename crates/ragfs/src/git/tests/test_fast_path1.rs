@@ -154,7 +154,7 @@
             };
             let g = self.files.lock().unwrap();
             let mut out = Vec::new();
-            for (full_path, (_bytes, _mtime)) in g.iter() {
+            for (full_path, (bytes, mtime)) in g.iter() {
                 if !full_path.starts_with(&prefix) {
                     continue;
                 }
@@ -170,7 +170,13 @@
                 out.push(TreeEntry {
                     path: full_path.clone(),
                     rel_path: rel,
-                    info: FileInfo::new_file(name, 0, 0o644),
+                    info: FileInfo::new(
+                        name,
+                        bytes.len() as u64,
+                        0o644,
+                        nanos_to_systemtime(*mtime),
+                        false,
+                    ),
                     extra: HashMap::new(),
                 });
             }

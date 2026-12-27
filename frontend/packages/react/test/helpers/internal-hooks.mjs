@@ -1,5 +1,18 @@
+import './browser-env.mjs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import {
+  Button,
+  Input,
+  Modal,
+  Notification,
+  Message,
+} from '@arco-design/web-react';
+
+export { Button, Input, Modal };
+export const TextArea = Input.TextArea;
+export const useNotification = Notification.useNotification;
+export const useToast = Message.useMessage;
 
 const output = process.env.OV_UI_TEST_HOOKS;
 if (!output) throw new Error('Run private Hook tests with npm test.');
@@ -9,6 +22,15 @@ export const useFileBrowser = browser.useFileBrowser;
 export const useConsole = consoleModule.useConsole;
 const provider = await import(pathToFileURL(join(output, 'provider.js')));
 export const OpenVikingProvider = provider.OpenVikingProvider;
+export const { initI18n, getI18n } = await import(
+  pathToFileURL(join(output, 'ui-i18n.js'))
+);
+export const { WikiDashboard } = await import(
+  pathToFileURL(join(output, 'wiki-view.js'))
+);
+export const { VikingBotSessionActions } = await import(
+  pathToFileURL(join(output, 'session-actions.js'))
+);
 const wiki = await import(pathToFileURL(join(output, 'wiki-pane.js')));
 export const WikiDashboardPane = wiki.WikiDashboardPane;
 const conflicts = await import(
@@ -16,25 +38,23 @@ const conflicts = await import(
 );
 export const parseWikiFileConflicts = conflicts.parseWikiFileConflicts;
 export const locateWikiConflict = conflicts.locateWikiConflict;
+export const { ExperienceDashboard } = await import(
+  pathToFileURL(join(output, 'experience-view.js'))
+);
+export const { ExperienceDashboardContent } = await import(
+  pathToFileURL(join(output, 'experience-content.js'))
+);
 const experience = await import(
   pathToFileURL(join(output, 'experience-pane.js'))
 );
 export const ExperienceDashboardPane = experience.ExperienceDashboardPane;
 
-const button = await import(pathToFileURL(join(output, 'button.js')));
-export const Button = button.Button;
-const input = await import(pathToFileURL(join(output, 'input.js')));
-export const Input = input.Input;
-export const TextArea = input.TextArea;
-const modal = await import(pathToFileURL(join(output, 'modal.js')));
-export const Modal = modal.Modal;
 const entries = await import(pathToFileURL(join(output, 'browser-entries.js')));
 export const FileBrowserActionBar = entries.FileBrowserActionBar;
 
-const notification = await import(
-  pathToFileURL(join(output, 'notification.js'))
+export const { groupByActivity } = await import(
+  pathToFileURL(join(output, 'bot-message-groups.js'))
 );
-export const useNotification = notification.useNotification;
-
-const toast = await import(pathToFileURL(join(output, 'toast.js')));
-export const useToast = toast.useToast;
+export const { ContextPicker } = await import(
+  pathToFileURL(join(output, 'private-picker.js'))
+);

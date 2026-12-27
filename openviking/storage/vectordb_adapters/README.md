@@ -90,11 +90,20 @@
 - `_sanitize_scalar_index_fields(...)`
 - `_build_default_index_meta(...)`
 
-若后端支持服务端全文检索（BM25 grep）并需要写入 `content` 全文字段，设置类属性：
+若后端支持服务端全文召回（BM25 grep），设置 `supports_fulltext_grep = True`，
+默认值为 `False`。Grep 根据这项能力选择候选召回路径，不依赖自定义后端的名称。
 
-- `USE_CONTENT_FIELD = True`（默认为 `False`）
+内容写入独立由 `USE_CONTENT_FIELD` 控制，默认值为 `False`，写入时会跳过
+`content` 字段。需要存储正文的 Adapter 设置 `USE_CONTENT_FIELD = True`；
+只查询已有全文索引的 Adapter 可以保持写入关闭。
 
-默认 `False` 时，写入时会自动跳过 `content` 字段（该字段仅 VikingDB 系后端使用），新增后端无需额外代码。
+可重写 `fulltext_available()` 探测实际服务是否就绪：`True` 使用全文召回，
+`False` 回退文件系统；默认返回 `None`，沿用集合元数据检查和缓存。
+
+`fulltext_candidate_limit` 是单次全文召回允许的正整数候选上限，默认值为
+`100000`。Grep 读取当前账户 Adapter 的上限，并在达到有效候选预算时设置
+`candidate_limit_reached`。已有的 `prepare_content_for_write()` 扩展点可以在
+写入边界处理正文及后端字节限制；Grep 始终读取原文进行正则匹配。
 
 目的：把后端特性差异收敛在 adapter 内。
 

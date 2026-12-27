@@ -12,13 +12,10 @@ A stylesheet here is imported by the consuming component's own `style.css`, not 
 
 The directories are the source of truth for what exists; each entry below says what its directory is for.
 
-### `primitives/`
-
 General-purpose basic pieces. The caller supplies business content and specific styles through `children` or props.
 
 - `button`: a trimmed Arco button with variants, sizes, icons, a loading state, native events and a ref. It submits a form only when `htmlType="submit"`. Links, button groups and `ConfigProvider` coupling are omitted.
 - `input`: a trimmed Arco `Input` with native events, form attributes, a ref, sizes and decorative prefix and suffix, plus a styled `TextArea`. Password toggle, counter, clear button and auto-size are omitted.
-- `select`: children-based single and multiple selection with array values, an Input shell, a borderless Simple variant, and custom value and trigger rendering. See [Select](./primitives/select/README.md).
 - `modal`: a controlled, centered modal derived from Arco, with transitions, a focus lock and the shared body scroll lock. Its close label lives in its own `locales/`.
 - `drawer`: a right-side drawer with transitions, a focus lock and the shared body scroll lock. It receives its content through `children`.
 - `tooltip`: a positioned surface rendered into `document.body`, shown on hover or focus, or toggled by click. It renders into the body because an ancestor's `overflow: hidden` would clip an in-flow surface.
@@ -30,33 +27,26 @@ General-purpose basic pieces. The caller supplies business content and specific 
 - `toast`: compact, top-center feedback. See [Toast](#toast).
 - `notification`: a top-right notification stack for task status and result feedback; see [Notification](#notification).
 
-### `auth/`
-
-What the six forms in `components/auth/` share: the `<form>` frame with title, description, error alert, submit button and agreement consent (`form-frame.tsx`), fields with an optional password toggle (`fields.tsx`), agreement links and the confirmation dialog (`agreements.tsx`), `useForm` for values and validation, `useAuthLabels` for localized labels, and `auth.css`.
-
 ### `dashboard/`
 
-`DashboardState`, the loading, error (with a retry button) and empty block, and `dashboard.css` for the state block, tab bar and body that WikiDashboard and ExperienceDashboard share.
+`DashboardState`, the loading, error (with a retry button) and empty block, and `dashboard.css` for the state block, tab bar and body that the built-in FileBrowser Wiki view and ExperienceDashboard share.
 
 ### Language
 
-- `locale.ts`: the `Locale` type (`'en-US' | 'zh-CN'`), `resolveLocale` and `mergeLabels`. An explicit `labels` entry beats the locale's default, `undefined` inherits the default, and an empty string stays an explicit override. It holds no business messages.
-- `locale-context.tsx`: `useLocale` and `LocaleProvider`, the language scope all public entries share. It is separate from the request client's Context, so switching language keeps requests and state.
-
-Translations stay with their owner in `locales/en-US.ts` and `locales/zh-CN.ts`; `auth/` and `primitives/modal/` follow the same layout.
+- `locale.ts`: the `Locale` type (`'en-US' | 'zh-CN'`), `mergeLabels`. An explicit `labels` entry beats the locale's default, `undefined` inherits the default, and an empty string stays an explicit override. It holds no business messages.
+- `useLocale()` in `locale-context.tsx` subscribes to the shared i18next instance independently of the request context.
 
 ### Toast
 
-- `useToast` returns `[toast, holder]`. Place the holder inside the caller's locale and theme scope. Import from the internal `primitives/toast/index` and include `primitives/toast/style.css` in the consuming stylesheet.
 - The API matches Notification: `loading`, `info`, `success`, `warning`, `error`, `normal`, `remove` and `clear`. Each variant accepts a config with `content` and returns an ID; reusing an ID updates in place. Toast has content only, without Notification's `title` or `btn`.
 - `loading` uses the built-in LoadingIcon and stays visible by default. Other types dismiss after 3000 ms. Explicit `duration` takes precedence; `duration: 0` disables auto-dismiss. Hover or focus within a toast pauses the timer; a close button is shown by default.
 - `onDismiss` runs when manual or timed dismissal begins. `onClose` runs after the exit animation, including `remove` and `clear`; those methods do not call `onDismiss`. Unmount cleans up the instance. There is no global API.
-- `locale` and per-key `labels` overrides control built-in text. Locale changes preserve notices and caller-supplied content. Toast and Notification share the internal `notice` state, timers, icons and portal implementation, with separate instances and presentation.
-- The [internal feedback demo](../../../../docs/docs/_demos/toast-feedback.tsx) contrasts client validation with a simulated API failure and updates loading to a result. Error routing and copy rules live in the [block guide](../modules/AGENTS.md#错误反馈).
+- Application language and per-key `labels` overrides control built-in text. Locale changes preserve notices and caller-supplied content. Toast and Notification share the internal `notice` state, timers, icons and portal implementation, with separate instances and presentation.
+- The [internal feedback demo](../../../../docs/docs/_demos/toast-feedback.tsx) contrasts client validation with a simulated API failure and updates loading to a result. Error routing and copy rules live in the [block guide](../modules/README.md).
 
 ### Notification
 
-- `useNotification` returns an instance-local API and a context holder. Mount the holder inside the caller's locale and theme scope.
+- `useNotification` returns an instance-local API and a context holder. Mount the holder inside the caller's theme scope.
 - The API provides `loading`, `info`, `success`, `warning`, `error`, `normal`, `remove` and `clear`; reusing an `id` updates the notice in place, and `btn` supplies actions.
 - `loading` uses the built-in `LoadingIcon` shared with Button and stays open by default. Other notices default to 3000 ms; `duration: 0` disables auto-dismiss. Hover and keyboard focus pause the timer.
 - The close button and auto-dismiss timer call `onDismiss` before removal begins. Removal and clearing call each notice's `onClose` after its exit animation. Task polling, cancellation and terminal-state actions belong to the caller.
@@ -66,7 +56,5 @@ Translations stay with their owner in `locales/en-US.ts` and `locales/zh-CN.ts`;
 ## Notes
 
 - Button and Input reuse Arco's interaction logic. Their visual rules adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT) instead of Arco's default skin, with colors mapped to `--ov-ui-color-*` in `src/theme.css` so hosts can override them. No global reset, private icon or font asset is imported. The Arco notice is in [`LICENSE.arco-design`](../../LICENSE.arco-design).
-- The documentation site consumes built internal controls through `docs/internal-controls.ts` (the `docs-controls` entry in `rslib.config.ts`). These docs-only artifacts are excluded from npm; `#demo-controls` is for the documentation site, and hosts use their own controls.
-- Tests access internal primitives through a private build in `scripts/test.mjs`, not through package exports.
 
 Development commands are in the [workspace README](../../../../README.md); component conventions are in the [components guide](../components/AGENTS.md).

@@ -1,7 +1,7 @@
-import { Switch } from '../../shared/primitives/switch/switch.js';
+import { Select, Switch, Tooltip } from '@arco-design/web-react';
+
 import { PathCopyButton } from '../../shared/path-copy-button/path-copy-button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+
 import type { usePreviewHistory } from './use-preview-history.js';
 import type { PreviewHistoryProps } from './preview-history.js';
 import type {
@@ -47,6 +47,7 @@ export function PreviewHistoryControls({
   comparison?: boolean;
 }) {
   const entries = history.query.data ?? [];
+  const version = comparison ? history.base?.id : history.selected?.id;
   return (
     <div
       className={
@@ -56,18 +57,16 @@ export function PreviewHistoryControls({
       }
     >
       {comparison ? <span>{text.comparisonVersion}</span> : null}
-      <Select<string>
+      <Select
         aria-label={comparison ? text.comparisonVersion : text.selectVersion}
-        value={
-          (comparison ? history.base?.id : history.selected?.id)
-            ? [(comparison ? history.base?.id : history.selected?.id)!]
-            : []
-        }
-        locale={locale}
+        unmountOnExit
+        value={version}
         disabled={history.query.loading || !entries.length}
-        onChange={(values) =>
-          comparison ? history.setBaseId(values[0]) : history.select(values[0]!)
-        }
+        onChange={(value) => {
+          const next = value as string | undefined;
+          if (comparison) history.setBaseId(next);
+          else if (next !== undefined) history.select(next);
+        }}
       >
         {entries
           .filter((entry) => !comparison || entry.id !== history.selected?.id)
@@ -78,14 +77,14 @@ export function PreviewHistoryControls({
               text,
             );
             return (
-              <SelectOption key={entry.id} value={entry.id}>
+              <Select.Option key={entry.id} value={entry.id}>
                 {historyVersionLabel(entry, locale)}
                 {badge ? (
                   <span className="ov-file-history__version-badge">
                     {badge}
                   </span>
                 ) : null}
-              </SelectOption>
+              </Select.Option>
             );
           })}
       </Select>
@@ -116,7 +115,7 @@ export function PreviewHistoryPath({
 }) {
   return (
     <div className="ov-file-history__file-path">
-      <Tooltip content={path}>
+      <Tooltip trigger={['hover', 'focus']} escToClose content={path}>
         <span>{path}</span>
       </Tooltip>
       <PathCopyButton

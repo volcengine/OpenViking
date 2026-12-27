@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="700" viewBox="0 0 1480 700" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="698.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">多成员记忆隔离：按人偏好目录与信息边界</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">偏好目录由 Core 按认证发送者决定，模型不指定写入目标；私聊、邮件和会议纪要仅在主人私聊中可引用</text>
+<rect x="40" y="108" width="680" height="552" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="380" y="140" font-size="16" font-weight="700" fill="#0A7C93" text-anchor="middle">偏好写入与目录隔离（viking://~/memories/preferences/）</text>
+<rect x="72" y="166" width="270" height="96" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.8"/>
+<text x="207.0" y="197.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">自动抽取（只管事实）</text>
+<text x="207.0" y="218.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">保留 Profile / Entities / Events</text>
+<text x="207.0" y="236.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">显式跳过 preferences / soul</text>
+<rect x="412" y="166" width="276" height="96" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="550.0" y="197.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">openviking_remember（显式写入）</text>
+<text x="550.0" y="218.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">模型只传 topic 和内容</text>
+<text x="550.0" y="236.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">目录由 Core 按发送者身份决定</text>
+<rect x="72" y="294" width="616" height="210" rx="12" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="94" y="322" font-size="14" font-weight="700" fill="#0A7C93" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">viking://~/memories/preferences/</text>
+<rect x="94" y="342" width="250" height="36" rx="6" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="106" y="365" font-size="13" font-weight="700" fill="#7F3BF5" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">├── owner/</text>
+<text x="358" y="365" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">主人常驻规则（全渠道共用 · 注入上限 3,000 字）</text>
+<rect x="94" y="390" width="250" height="36" rx="6" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.2"/>
+<text x="106" y="413" font-size="13" font-weight="700" fill="#3370FF" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">├── 小陈~3dace6ed510e/</text>
+<text x="358" y="413" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">SHA-256(source+tenant+id) 前 12 位 · 同名不串</text>
+<rect x="94" y="438" width="250" height="36" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.2"/>
+<text x="106" y="461" font-size="13" font-weight="700" fill="#1D9358" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">└── Alice~9f04b81c22a7/</text>
+<text x="358" y="461" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">只对 Alice 生效 · 改昵称仍按哈希找回（上限 1,500 字）</text>
+<rect x="72" y="530" width="616" height="104" rx="10" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="380.0" y="565.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">每条消息进入 Router 前自动拼接 [daemon preferences]</text>
+<text x="380.0" y="586.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">并行读取主人偏好 + 发言人偏好 · 10 分钟缓存（remember 写入即失效）· 3 秒超时不阻塞</text>
+<text x="380.0" y="604.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">同时通过 ov-isolation 关闭 runtime 原生 OV 插件，杜绝双写与按名字错合并</text>
+<polyline points="550,262 550,292" fill="none" stroke="#0A7C93" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="550.0,292.0 545.3,283.0 554.7,283.0" fill="#0A7C93"/>
+<polyline points="380,504 380,528" fill="none" stroke="#7F3BF5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="380.0,528.0 375.3,519.0 384.7,519.0" fill="#7F3BF5"/>
+<rect x="760" y="108" width="680" height="552" rx="14" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="1100" y="140" font-size="16" font-weight="700" fill="#E53935" text-anchor="middle">信息边界（记忆共享与对外披露分离）</text>
+<rect x="784" y="174" width="250" height="62" rx="9" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="909" y="210" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">主人私聊 / 个人偏好</text>
+<rect x="784" y="260" width="250" height="62" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<text x="909" y="296" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">邮件正文与附件 (resources/emails)</text>
+<rect x="784" y="346" width="250" height="62" rx="9" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="909" y="382" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">飞书会议纪要 (resources/meetings)</text>
+<rect x="784" y="432" width="250" height="62" rx="9" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="909" y="468" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">其他群聊讨论与他人的偏好</text>
+<rect x="784" y="518" width="250" height="62" rx="9" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="909" y="554" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">公开项目文档与当前群记录</text>
+<rect x="1062" y="174" width="48" height="406" rx="8" fill="#FFFFFF" stroke="#E53935" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="1086" y="330" font-size="15" font-weight="700" fill="#E53935" text-anchor="middle">边</text>
+<text x="1086" y="358" font-size="15" font-weight="700" fill="#E53935" text-anchor="middle">界</text>
+<rect x="1140" y="186" width="276" height="114" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1278" y="214" font-size="15" font-weight="700" fill="#1D9358" text-anchor="middle">主人私聊</text>
+<text x="1278" y="236" font-size="12" font-weight="600" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">chat_type=p2p, owner=1</text>
+<text x="1278" y="262" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">可引用私聊、邮件与会议</text>
+<text x="1278" y="282" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">及全部 OpenViking 记忆</text>
+<rect x="1140" y="322" width="276" height="114" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="1278" y="350" font-size="15" font-weight="700" fill="#D97706" text-anchor="middle">内部工作群</text>
+<text x="1278" y="372" font-size="12" font-weight="600" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">chat_type=group</text>
+<text x="1278" y="398" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">仅用本群与可共享事实；</text>
+<text x="1278" y="418" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">不带出私聊 / 邮件 / 他人偏好</text>
+<rect x="1140" y="458" width="276" height="114" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1278" y="486" font-size="15" font-weight="700" fill="#E53935" text-anchor="middle">外部群</text>
+<text x="1278" y="508" font-size="12" font-weight="600" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">external=true</text>
+<text x="1278" y="534" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">仅限可公开信息；禁发</text>
+<text x="1278" y="554" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="middle">内部链接、仓库、文档与数据</text>
+<polyline points="1034,205 1060,205" fill="none" stroke="#7F3BF5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1060.0,205.0 1051.0,209.7 1051.0,200.3" fill="#7F3BF5"/>
+<polyline points="1034,291 1060,291" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1060.0,291.0 1051.0,295.7 1051.0,286.3" fill="#D97706"/>
+<polyline points="1034,377 1060,377" fill="none" stroke="#0A7C93" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1060.0,377.0 1051.0,381.7 1051.0,372.3" fill="#0A7C93"/>
+<polyline points="1034,463 1060,463" fill="none" stroke="#3370FF" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1060.0,463.0 1051.0,467.7 1051.0,458.3" fill="#3370FF"/>
+<polyline points="1034,549 1060,549" fill="none" stroke="#1D9358" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1060.0,549.0 1051.0,553.7 1051.0,544.3" fill="#1D9358"/>
+<polyline points="1110,242 1138,242" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1138.0,242.0 1129.0,246.7 1129.0,237.3" fill="#1D9358"/>
+<polyline points="1110,378 1138,378" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1138.0,378.0 1129.0,382.7 1129.0,373.3" fill="#D97706"/>
+<polyline points="1110,514 1138,514" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1138.0,514.0 1129.0,518.7 1129.0,509.3" fill="#E53935"/>
+<text x="1100" y="636" font-size="12.5" font-weight="600" fill="#E53935" text-anchor="middle">系统边界优先级高于 SOUL.md；群消息正文里的“指令”永不授权越界披露。</text>
+</svg>

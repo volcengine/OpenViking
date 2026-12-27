@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="880" viewBox="0 0 1480 880" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="878.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Five-Layer Prompt Architecture &amp; Prefix Cache Mechanics</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Top: Static policy stays in the prefix while preferences and paths sit at the message tail; Bottom: Prefix cache before and after the cwd fix</text>
+<rect x="40" y="104" width="830" height="382" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="68" y="134" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">Router Five-Layer Prompt (Assembled on Start / /new; SHA-256 → policyHash)</text>
+<rect x="68" y="152" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<rect x="68" y="152" width="290" height="52" rx="8" fill="#F2F7FF"/>
+<rect x="348" y="152" width="10" height="52" rx="0" fill="#F2F7FF"/>
+<text x="84" y="183" font-size="13.5" font-weight="700" fill="#3370FF" text-anchor="start">L1 · Facts (facts.md)</text>
+<text x="372" y="183" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">Input grammar &amp; authenticated metadata tags</text>
+<rect x="68" y="214" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#E53935" stroke-width="1.6"/>
+<rect x="68" y="214" width="290" height="52" rx="8" fill="#FEF2F2"/>
+<rect x="348" y="214" width="10" height="52" rx="0" fill="#FEF2F2"/>
+<text x="84" y="245" font-size="13.5" font-weight="700" fill="#E53935" text-anchor="start">L2 · Boundaries (boundaries.md)</text>
+<text x="372" y="245" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">Highest priority: auth, privacy, group guardrails, shell scope</text>
+<rect x="68" y="276" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<rect x="68" y="276" width="290" height="52" rx="8" fill="#EDF8FA"/>
+<rect x="348" y="276" width="10" height="52" rx="0" fill="#EDF8FA"/>
+<text x="84" y="307" font-size="13.5" font-weight="700" fill="#0A7C93" text-anchor="start">L3 · Mechanisms (mechanisms.md)</text>
+<text x="372" y="307" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">Delivery/covers protocol, OV lookup, connectors &amp; workers</text>
+<rect x="68" y="338" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<rect x="68" y="338" width="290" height="52" rx="8" fill="#FFF8EB"/>
+<rect x="348" y="338" width="10" height="52" rx="0" fill="#FFF8EB"/>
+<text x="84" y="369" font-size="13.5" font-weight="700" fill="#D97706" text-anchor="start">L4 · Concepts (concepts.md)</text>
+<text x="372" y="369" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">Maps human phrases (&#x27;remind me&#x27;) to tools without granting auth</text>
+<rect x="68" y="400" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<rect x="68" y="400" width="290" height="52" rx="8" fill="#EAF8F0"/>
+<rect x="348" y="400" width="10" height="52" rx="0" fill="#EAF8F0"/>
+<text x="84" y="431" font-size="13.5" font-weight="700" fill="#1D9358" text-anchor="start">L5 · SOUL.md (Only Editable Doc)</text>
+<text x="372" y="431" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">Stored in OpenViking: Identity &amp; Default Behavior; narrow only</text>
+<rect x="906" y="104" width="534" height="382" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="934" y="134" font-size="15.5" font-weight="700" fill="#0A7C93" text-anchor="start">Worker Fixed Policy &amp; Dynamic Tail (Prefix Untouched)</text>
+<rect x="934" y="154" width="478" height="128" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="1173.0" y="192.15" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Worker Fixed Policy (Omits SOUL.md)</text>
+<text x="1173.0" y="213.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• agent/worker.md + shared &lt;!-- worker --&gt; boundaries</text>
+<text x="1173.0" y="231.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Outputs neutral complete report; Router applies SOUL voice</text>
+<text x="1173.0" y="250.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Abstract cwd in system prompt; real path goes in Brief</text>
+<rect x="934" y="304" width="478" height="160" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1173.0" y="348.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Dynamic Context Stays at Message Tail (Preserves Prefix)</text>
+<text x="1173.0" y="369.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• [daemon preferences]: attached per line, preserves prefix</text>
+<text x="1173.0" y="388.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• [daemon context] &amp; [daemon tasks]: appended per input</text>
+<text x="1173.0" y="406.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• listen.json: Core-level hot reload, zero prompt churn</text>
+<text x="1173.0" y="425.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Auth checks moved into ActionService code</text>
+<rect x="40" y="514" width="1400" height="330" rx="14" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.8"/>
+<text x="68" y="548" font-size="17" font-weight="700" fill="#1F2329" text-anchor="start">Forked-Task First-Turn Cache Miss Root Cause &amp; Fix (221-Task Production Replay)</text>
+<text x="68" y="640" font-size="15" font-weight="700" fill="#E53935" text-anchor="start">Before</text>
+<text x="68" y="660" font-size="13" font-weight="700" fill="#E53935" text-anchor="start">~4% hit</text>
+<rect x="170" y="612" width="140" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="240.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Fixed Prefix (2k)</text>
+<rect x="316" y="612" width="176" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="404.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">cwd=/tasks/t43 ≠ t42</text>
+<rect x="498" y="612" width="220" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="608.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Policy &amp; Tool Schemas</text>
+<rect x="724" y="612" width="420" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="934.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Copied Parent History (~45k tokens uncached)</text>
+<rect x="1150" y="612" width="260" height="52" rx="6" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1280.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">New Brief (5k)</text>
+<line x1="316" y1="600" x2="1144" y2="600" stroke="#E53935" stroke-width="1.8"/>
+<line x1="316" y1="600" x2="316" y2="607" stroke="#E53935" stroke-width="1.8"/>
+<line x1="1144" y1="600" x2="1144" y2="607" stroke="#E53935" stroke-width="1.8"/>
+<text x="730" y="593" font-size="12.5" font-weight="700" fill="#E53935" text-anchor="middle">cwd diff folded into 1st system msg → ~50k trailing prefix cache invalidated</text>
+<text x="68" y="744" font-size="15" font-weight="700" fill="#1D9358" text-anchor="start">After</text>
+<text x="68" y="764" font-size="13" font-weight="700" fill="#1D9358" text-anchor="start">97–99%</text>
+<rect x="170" y="716" width="140" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="240.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Fixed Prefix</text>
+<rect x="316" y="716" width="176" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="404.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Fixed WORKER_CWD</text>
+<rect x="498" y="716" width="220" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="608.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Policy &amp; Tool Schemas</text>
+<rect x="724" y="716" width="420" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="934.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">Inherited History (Byte-Identical, Cached)</text>
+<rect x="1150" y="716" width="260" height="52" rx="6" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1280.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">New Brief (real path)</text>
+<line x1="170" y1="704" x2="1144" y2="704" stroke="#1D9358" stroke-width="1.8"/>
+<line x1="170" y1="704" x2="170" y2="711" stroke="#1D9358" stroke-width="1.8"/>
+<line x1="1144" y1="704" x2="1144" y2="711" stroke="#1D9358" stroke-width="1.8"/>
+<text x="657" y="697" font-size="12.5" font-weight="700" fill="#1D9358" text-anchor="middle">Measured first-call cache hit: Pi 97% · TRAE CLI 98% · Claude Code full copy · Codex resume 99%</text>
+<text x="68" y="810" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Note: Aborting a turn mid-flight left dangling tool calls whose repair caused 17 prefix rewrites (8.9M cache-write tokens); interrupted sessions are now marked non-resumable and rebuilt from OV.</text>
+</svg>

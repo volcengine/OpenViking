@@ -17,6 +17,8 @@ export interface VikingBotTextPart {
   type: 'text';
   /** 文本内容。Text content. */
   text: string;
+  /** 展示与复制使用的文本；原始 text 保留供请求与持久化使用。 */
+  displayText?: string;
   /**
    * 文本格式，缺省为 `markdown`。逐字展示时显式传 `plain`。
    * Text format, `markdown` by default. Pass `plain` for literal text.
@@ -89,6 +91,8 @@ export interface VikingBotToolPart {
   results?: readonly VikingBotToolResultLink[];
   /** Background task snapshots supplied by the module or host. */
   tasks?: readonly VikingBotTask[];
+  /** The tool result confirms that long-term memory was written. */
+  memoryWritten?: boolean;
   /** 调用耗时，单位毫秒。Call duration in milliseconds. */
   durationMs?: number;
   /** Execution timestamps for the activity duration. */
@@ -98,7 +102,7 @@ export interface VikingBotToolPart {
   groupId?: string;
   /** MCP 服务名，用于按服务分组展示。MCP server name, used to group tools by service. */
   server?: string;
-  /** 该调用对应的后端接口，用于展示可点击的接口标签。Backend endpoint, shown as a tag. */
+  /** 供 Console 识别任务来源，消息列表不直接显示。Used for task attribution. */
   endpoint?: { method: string; path: string };
 }
 
@@ -161,10 +165,14 @@ export type VikingBotMessagePart =
 
 /** 一条消息。A single message. */
 export interface VikingBotMessage {
+  /** Selected resources shown above the user query; original parts are retained. */
+  references?: readonly VikingBotReference[];
   /** Readable submitted answers; original parts remain available for persistence. */
   answerSummary?: readonly { label: string; value: string }[];
   /** 消息唯一标识。Unique message key. */
   id: string;
+  /** Stable host event ID shared by live replies and reloaded history. */
+  sourceEventId?: string;
   /**
    * 消息角色：用户、助手、系统提示，以及独立的工具块。
    * Message role: user, assistant, system notice, or a standalone tool block.
@@ -224,6 +232,8 @@ export interface VikingBotMessage {
 
 /** 助手仍在生成时的增量片段。Parts appended while the assistant is still streaming. */
 export interface VikingBotStreamingState {
+  /** Stable host event ID for the current reply, when available. */
+  sourceEventId?: string;
   /** 已生成的片段。Parts generated so far. */
   parts: readonly VikingBotMessagePart[];
   /** 在 `messages` 中的哪个位置之后追加。Index the parts are appended after. */
@@ -316,14 +326,20 @@ export interface VikingBotLabels extends VikingBotDebugLabels {
   removeAttachment?: string;
   uploadingAttachment?: string;
   attachmentUploadFailed?: string;
+  /** 有附件上传失败时的发送禁用提示。Send hint when an attachment failed to upload. */
+  sendBlockedByAttachment?: string;
+  /** 附件仍在上传时的发送禁用提示。Send hint while an attachment is still uploading. */
+  sendBlockedByUpload?: string;
   /** 复制按钮文案。Copy button label. */
   copy?: string;
   /** 复制成功提示。Message shown after a successful copy. */
   copied?: string;
+  copySessionId?: string;
+  sessionIdCopied?: string;
+  copyMessage?: string;
+  messageCopied?: string;
   /** 推理块标题。Heading of the reasoning block. */
   reasoning?: string;
-  /** 生成中的提示。Message shown while generating. */
-  thinking?: string;
   /** 工具调用标题。Heading of a tool call. */
   tool?: string;
   /** 工具待执行状态。Text for a pending tool call. */
@@ -342,8 +358,6 @@ export interface VikingBotLabels extends VikingBotDebugLabels {
   newSession?: string;
   /** 重试按钮文案。Retry button label. */
   retry?: string;
-  /** 回到最新消息按钮文案。Scroll-to-latest button label. */
-  scrollToLatest?: string;
   /** 不可用时的提示。Message shown while the bot is unavailable. */
   unavailable?: string;
 }

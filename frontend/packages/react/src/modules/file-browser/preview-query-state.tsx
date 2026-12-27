@@ -1,12 +1,12 @@
+import { Button } from '@arco-design/web-react';
 import {
   ErrorNotification,
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
-import type { Locale } from '../../shared/locale.js';
-import { LoadingIcon } from '../../shared/primitives/loading-icon/loading-icon.js';
-import type { DashboardQuery } from './use-dashboard-query.js';
+import { IconLoading } from '@arco-design/web-react/icon/index.js';
+
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
-import { Button } from '../../shared/primitives/button/button.js';
 
 export function PreviewQueryState<T>({
   query,
@@ -34,19 +34,12 @@ export function PreviewQueryState<T>({
 export function PreviewMutationError({
   error,
   title,
-  locale,
 }: {
   error?: unknown;
   title: string;
-  locale?: Locale;
 }) {
   return error === undefined ? null : (
-    <ErrorNotification
-      title={title}
-      identity={error}
-      error={error}
-      locale={locale}
-    >
+    <ErrorNotification title={title} identity={error} error={error}>
       {errorMessage(error)}
     </ErrorNotification>
   );
@@ -59,7 +52,7 @@ export function PreviewLoading({ label }: { label: string }) {
       aria-busy="true"
       aria-label={label}
     >
-      <LoadingIcon />
+      <IconLoading />
     </div>
   );
 }

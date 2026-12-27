@@ -1,10 +1,12 @@
+import { Button, Checkbox, Form, Input } from '@arco-design/web-react';
 import { useMemo, useRef, useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
-import { Button, Checkbox, Input, TextArea } from '#demo-controls';
+
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import type { ConsoleHitlOptions } from '@openviking/react/modules/console';
-import type { VikingBotInteractionRenderContext } from '@openviking/react/components/viking-bot';
+import type { VikingBotInteractionContentSlotProps } from '@openviking/react/components/viking-bot/interaction';
+
 import '@openviking/react/modules/console/style.css';
 import { createHitlDemo } from '#console-hitl-service';
 import { consoleTransport } from '#console-transport';
@@ -16,31 +18,33 @@ function InstructionEditor({
   initial,
   zh,
 }: {
-  context: VikingBotInteractionRenderContext;
+  context: VikingBotInteractionContentSlotProps;
   initial: string;
   zh: boolean;
 }) {
   const [value, setValue] = useState(initial);
   return (
-    <form
+    <Form
       className="ov-viking-bot__interaction-card"
-      onSubmit={(event) => {
-        event.preventDefault();
+      layout="vertical"
+      onSubmit={() => {
         void context.submit({ instruction: value });
       }}
     >
-      <label>
-        {zh ? '自定义指令编辑器' : 'Custom instruction editor'}
-        <TextArea
+      <Form.Item
+        label={zh ? '自定义指令编辑器' : 'Custom instruction editor'}
+        style={{ marginBottom: 12 }}
+      >
+        <Input.TextArea
           value={value}
           rows={3}
           disabled={context.disabled}
-          onChange={(event) => {
-            setValue(event.target.value);
+          onChange={(nextValue) => {
+            setValue(nextValue);
             context.clearError();
           }}
         />
-      </label>
+      </Form.Item>
       <div className="ov-viking-bot__interaction-footer">
         <Button
           type="outline"
@@ -58,7 +62,7 @@ function InstructionEditor({
           {zh ? '提交' : 'Submit'}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -94,14 +98,16 @@ export default function ConsoleHitl() {
                     : 'This name is already used'
                   : undefined,
               ),
-            render: ({ value, onChange, disabled, controlProps }) => (
-              <Input
-                {...controlProps}
-                value={value}
-                disabled={disabled}
-                onChange={(event) => onChange(event.target.value)}
-              />
-            ),
+            slots: {
+              control: ({ value, onChange, disabled, controlProps }) => (
+                <Input
+                  {...controlProps}
+                  value={value}
+                  disabled={disabled}
+                  onChange={(value) => onChange(value)}
+                />
+              ),
+            },
           },
         },
       },
@@ -109,7 +115,7 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'target',
           question: card.title,
-          initialUri:
+          defaultUri:
             typeof card.payload.suggested_value === 'string'
               ? card.payload.suggested_value
               : '',
@@ -139,17 +145,19 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'custom',
           question: card.title,
-          render: (context) => (
-            <InstructionEditor
-              context={context}
-              initial={
-                typeof card.payload.current_value === 'string'
-                  ? card.payload.current_value
-                  : ''
-              }
-              zh={zh}
-            />
-          ),
+          slots: {
+            content: (context) => (
+              <InstructionEditor
+                context={context}
+                initial={
+                  typeof card.payload.current_value === 'string'
+                    ? card.payload.current_value
+                    : ''
+                }
+                zh={zh}
+              />
+            ),
+          },
         }),
         serialize: (answer) =>
           (answer.value as { instruction: string }).instruction,
@@ -176,8 +184,8 @@ export default function ConsoleHitl() {
     <>
       <p>
         {zh
-          ? '模拟服务，不访问后端。发送任意消息体验 Wiki 创建，或发送「日报」体验定时更新。逐项提交后继续对话。'
-          : 'Simulated service, with no backend calls. Send any message to create a Wiki, or send “daily report” to configure scheduled updates. Submit each card to continue.'}
+          ? '模拟服务，不访问后端。发送「完整配置」查看 Wiki 确认卡，或发送「日报」逐步配置定时更新。'
+          : 'This demo uses simulated data. Send “complete configuration” to review a Wiki configuration, or “daily report” to step through scheduled updates.'}
       </p>
       <Checkbox checked={customize} onChange={setCustomize}>
         {zh ? '启用宿主自定义表单' : 'Enable host form customizations'}
@@ -186,17 +194,17 @@ export default function ConsoleHitl() {
         {zh ? '模拟答案发送失败' : 'Simulate answer send failure'}
       </Checkbox>
       <OpenVikingProvider fetch={transport}>
-        <div style={{ height: 720, marginTop: 12 }}>
+        <div style={{ height: 800, marginTop: 12 }}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             modes={['conversation']}
             chatOptions={{ service, hitl: customize ? hitl : undefined }}
-            conversation={{ onCopy: setCopied, onOpenUri: setOpened }}
+            onOpenUri={setOpened}
+            conversation={{ onCopy: setCopied }}
           />
         </div>
       </OpenVikingProvider>
-      {copied ? <pre>{copied}</pre> : null}
-      {opened ? <pre>{opened}</pre> : null}
+      {copied ? <pre className="ov-demo-result">{copied}</pre> : null}
+      {opened ? <pre className="ov-demo-result">{opened}</pre> : null}
     </>
   );
 }

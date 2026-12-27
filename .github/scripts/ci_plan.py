@@ -29,7 +29,8 @@ def plan(paths, full=False):
         r"^(examples/[^/]*(plugin|extension)[^/]*/|examples/memory-plugin-shared/|"
         r"agent-plugins/|\.github/scripts/.*(plugin|marketplace|installer)|"
         r"\.github/workflows/pr\.yml)|"
-        r"^(examples/)?(\.claude-plugin|\.agents/plugins)/marketplace\.json$"
+        r"^(examples/)?(\.claude-plugin|\.agents/plugins)/marketplace\.json$|"
+        r"^tests/fixtures/server_feature_versions\.json$"
     )
     # Keep unfamiliar paths on the safe side: only known independent trees
     # bypass API tests. Added/removed/renamed paths are all included in the diff.
@@ -61,7 +62,7 @@ def plan(paths, full=False):
             r"^\.github/workflows/(pr|python-langchain-release)\.yml$"
         ),
         "openclaw_changed": changed(
-            r"^examples/openclaw-plugin/|^examples/memory-plugin-shared/(lib/|sync\.mjs)|"
+            r"^examples/openclaw-plugin/|^examples/memory-plugin-shared/(lib/|sync\.mjs)|^examples/agent-hook-plugin/lib/|"
             r"^\.github/workflows/pr\.yml$"
         ),
         "sdk_python_changed": changed(r"^sdk/python/|^\.github/workflows/pr\.yml$"),

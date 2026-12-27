@@ -9,12 +9,14 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { buildPluginConfig } from "../lib/plugin-config.mjs";
+import { buildPluginConfig } from "../../agent-hook-plugin/lib/plugin-config.mjs";
 
 /**
  * A built config resolved against nothing at all, for callers that only need
@@ -160,11 +162,17 @@ export async function withMockOpenViking(handler, fn) {
  * the exit code comes back like any other output; call `expectExit` where a
  * clean exit is part of the expectation.
  */
-export function runHookScript(scriptPath, { argv = [], input, env, cwd } = {}) {
+export function runHookScript(scriptPath, { argv = [], input, env, cwd, inheritOpenVikingEnv = true } = {}) {
+  const childEnv = { ...process.env };
+  if (!inheritOpenVikingEnv) {
+    for (const key of Object.keys(childEnv)) {
+      if (key.startsWith("OPENVIKING_")) delete childEnv[key];
+    }
+  }
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [scriptPath, ...argv], {
       cwd,
-      env: { ...process.env, ...env },
+      env: { ...childEnv, ...env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
@@ -193,4 +201,18 @@ export function expectExit(result, code = 0) {
   const detail = result.stderr.trim() || String(result.error || "");
   assert.equal(result.code, code, detail || `expected exit ${code}, got ${result.code}`);
   return result;
+}
+
+export const HOOK_HOSTS_DIR = fileURLToPath(new URL("../../agent-hook-plugin/hosts/", import.meta.url));
+
+/** Every hook host the plugin carries, by client id; a directory may serve several. */
+export async function loadHookHosts() {
+  const hosts = {};
+  for (const entry of readdirSync(HOOK_HOSTS_DIR, { withFileTypes: true })) {
+    const file = join(HOOK_HOSTS_DIR, entry.name, "host.mjs");
+    if (!entry.isDirectory() || !existsSync(file)) continue;
+    const module = await import(pathToFileURL(file).href);
+    Object.assign(hosts, module.hosts || { [module.default.id]: module.default });
+  }
+  return hosts;
 }

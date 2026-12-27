@@ -1,11 +1,8 @@
+import { Checkbox, DatePicker, Radio } from '@arco-design/web-react';
 import { useId } from 'react';
 
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
-import { DatePicker } from '../../shared/primitives/date-picker/date-picker.js';
-import { Radio } from '../../shared/primitives/radio/radio.js';
 import type { SearchFilters } from './search-types.js';
 import type { FilterAvailability } from './search-types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 /**
@@ -19,7 +16,6 @@ export interface FileBrowserSearchTimeProps {
   filters: SearchFilters;
   availability: FilterAvailability;
   /** 当前界面语言，交给日期控件的 `Intl` 格式化。UI language for the date control's `Intl` formatting. */
-  locale: Locale;
   text: ResolvedLabels;
   onChange: (filters: SearchFilters) => void;
 }
@@ -29,7 +25,6 @@ const LEVELS = [0, 1, 2];
 export function FileBrowserSearchTime({
   filters,
   availability,
-  locale,
   text,
   onChange,
 }: FileBrowserSearchTimeProps) {
@@ -84,41 +79,50 @@ export function FileBrowserSearchTime({
             </span>
           ) : null}
         </h4>
-        <div className="ov-file-browser-search__row">
-          <Radio
-            name={timeFieldName}
-            checked={filters.timeField === 'created_at'}
-            disabled={!availability.time}
-            onChange={() => onChange({ ...filters, timeField: 'created_at' })}
-          >
-            {text.searchCreatedAt}
-          </Radio>
-          <Radio
-            name={timeFieldName}
-            checked={filters.timeField === 'updated_at'}
-            disabled={!availability.time}
-            onChange={() => onChange({ ...filters, timeField: 'updated_at' })}
-          >
-            {text.searchUpdatedAt}
-          </Radio>
-        </div>
+        <Radio.Group
+          name={timeFieldName}
+          value={filters.timeField}
+          disabled={!availability.time}
+          className="ov-file-browser-search__row"
+          onChange={(timeField) =>
+            onChange({
+              ...filters,
+              timeField: timeField as SearchFilters['timeField'],
+            })
+          }
+        >
+          <Radio value="created_at">{text.searchCreatedAt}</Radio>
+          <Radio value="updated_at">{text.searchUpdatedAt}</Radio>
+        </Radio.Group>
         {availability.time && filters.timeField ? (
           <div className="ov-file-browser-search__dates">
             <DatePicker
-              aria-label={text.searchSince}
+              format="YYYY-MM-DD"
+              allowClear
+              unmountOnExit
+              inputProps={{ 'aria-label': text.searchSince }}
               placeholder={text.searchSince}
-              value={filters.since}
-              maxDate={filters.until}
-              locale={locale}
-              onChange={(next) => onChange({ ...filters, since: next })}
+              value={filters.since || undefined}
+              disabledDate={
+                filters.until
+                  ? (current) => current.isAfter(filters.until, 'day')
+                  : undefined
+              }
+              onChange={(next) => onChange({ ...filters, since: next || '' })}
             />
             <DatePicker
-              aria-label={text.searchUntil}
+              format="YYYY-MM-DD"
+              allowClear
+              unmountOnExit
+              inputProps={{ 'aria-label': text.searchUntil }}
               placeholder={text.searchUntil}
-              value={filters.until}
-              minDate={filters.since}
-              locale={locale}
-              onChange={(next) => onChange({ ...filters, until: next })}
+              value={filters.until || undefined}
+              disabledDate={
+                filters.since
+                  ? (current) => current.isBefore(filters.since, 'day')
+                  : undefined
+              }
+              onChange={(next) => onChange({ ...filters, until: next || '' })}
             />
           </div>
         ) : null}

@@ -7,7 +7,7 @@ Tests for DebugService and ObserverService.
 import asyncio
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
-from openviking.service.debug_service import (
+from openviking.service.debug.service import (
     ComponentStatus,
     DebugService,
     ObserverService,
@@ -133,16 +133,15 @@ class TestObserverService:
         assert service._vikingdb is mock_vikingdb
         assert service._config is mock_config
 
-    @patch("openviking.service.debug_service.get_queue_manager")
-    @patch("openviking.service.debug_service.QueueObserver")
+    @patch("openviking.service.debug.service.get_queue_manager")
+    @patch("openviking.service.debug.service.QueueObserver")
     def test_queue_property(self, mock_observer_cls, mock_get_queue_manager):
         """Test queue property returns ComponentStatus."""
         mock_queue_manager = MagicMock()
         mock_get_queue_manager.return_value = mock_queue_manager
 
         mock_observer = MagicMock()
-        mock_observer.get_status_table_async = AsyncMock(return_value="Queue Status Table")
-        mock_observer.has_active_errors_async = AsyncMock(return_value=False)
+        mock_observer.observe_async = AsyncMock(return_value=("Queue Status Table", False))
         mock_observer_cls.return_value = mock_observer
 
         service = ObserverService()
@@ -155,7 +154,7 @@ class TestObserverService:
         assert status.status == "Queue Status Table"
         mock_observer_cls.assert_called_once_with(mock_queue_manager)
 
-    @patch("openviking.service.debug_service.VikingDBObserver")
+    @patch("openviking.service.debug.service.VikingDBObserver")
     def test_vikingdb_property(self, mock_observer_cls):
         """Test vikingdb property returns ComponentStatus."""
         mock_vikingdb = MagicMock()
@@ -175,7 +174,7 @@ class TestObserverService:
         assert status.status == "VikingDB Status Table"
         mock_observer_cls.assert_called_once_with(mock_vikingdb)
 
-    @patch("openviking.service.debug_service.ModelsObserver")
+    @patch("openviking.service.debug.service.ModelsObserver")
     def test_models_property(self, mock_observer_cls):
         """Test models property returns ComponentStatus."""
         mock_config = MagicMock(spec=["vlm"])  # Only allow vlm attribute
@@ -202,13 +201,13 @@ class TestObserverService:
             rerank_instance=None,
         )
 
-    @patch("openviking.service.debug_service.run_async")
-    @patch("openviking.service.debug_service.get_viking_fs")
-    @patch("openviking.service.debug_service.RetrievalObserver")
-    @patch("openviking.service.debug_service.ModelsObserver")
-    @patch("openviking.service.debug_service.VikingDBObserver")
-    @patch("openviking.service.debug_service.QueueObserver")
-    @patch("openviking.service.debug_service.get_queue_manager")
+    @patch("openviking.service.debug.service.run_async")
+    @patch("openviking.service.debug.service.get_viking_fs")
+    @patch("openviking.service.debug.service.RetrievalObserver")
+    @patch("openviking.service.debug.service.ModelsObserver")
+    @patch("openviking.service.debug.service.VikingDBObserver")
+    @patch("openviking.service.debug.service.QueueObserver")
+    @patch("openviking.service.debug.service.get_queue_manager")
     def test_system_property_all_healthy(
         self,
         mock_get_queue_mgr,
@@ -232,8 +231,7 @@ class TestObserverService:
             mock_observer.has_errors.return_value = False
             mock_observer.get_status_table.return_value = "OK"
             mock_cls.return_value = mock_observer
-        mock_queue_cls.return_value.get_status_table_async = AsyncMock(return_value="OK")
-        mock_queue_cls.return_value.has_active_errors_async = AsyncMock(return_value=False)
+        mock_queue_cls.return_value.observe_async = AsyncMock(return_value=("OK", False))
 
         # Mock get_viking_fs to return a viking_fs with pathlock_observe
         mock_viking_fs = MagicMock()
@@ -259,13 +257,13 @@ class TestObserverService:
         non_transaction_errors = [e for e in status.errors if "transaction" not in e]
         assert non_transaction_errors == []
 
-    @patch("openviking.service.debug_service.run_async")
-    @patch("openviking.service.debug_service.get_viking_fs")
-    @patch("openviking.service.debug_service.RetrievalObserver")
-    @patch("openviking.service.debug_service.ModelsObserver")
-    @patch("openviking.service.debug_service.VikingDBObserver")
-    @patch("openviking.service.debug_service.QueueObserver")
-    @patch("openviking.service.debug_service.get_queue_manager")
+    @patch("openviking.service.debug.service.run_async")
+    @patch("openviking.service.debug.service.get_viking_fs")
+    @patch("openviking.service.debug.service.RetrievalObserver")
+    @patch("openviking.service.debug.service.ModelsObserver")
+    @patch("openviking.service.debug.service.VikingDBObserver")
+    @patch("openviking.service.debug.service.QueueObserver")
+    @patch("openviking.service.debug.service.get_queue_manager")
     def test_system_property_with_errors(
         self,
         mock_get_queue_mgr,
@@ -282,8 +280,7 @@ class TestObserverService:
         mock_queue.is_healthy.return_value = False
         mock_queue.has_errors.return_value = True
         mock_queue.get_status_table.return_value = "Error"
-        mock_queue.get_status_table_async = AsyncMock(return_value="Error")
-        mock_queue.has_active_errors_async = AsyncMock(return_value=True)
+        mock_queue.observe_async = AsyncMock(return_value=("Error", True))
         mock_queue_cls.return_value = mock_queue
 
         # VikingDB is healthy
@@ -332,12 +329,12 @@ class TestObserverService:
         assert "queue has errors" in non_transaction_errors
         assert "models has errors" in non_transaction_errors
 
-    @patch("openviking.service.debug_service.run_async")
-    @patch("openviking.service.debug_service.get_viking_fs")
-    @patch("openviking.service.debug_service.get_queue_manager")
-    @patch("openviking.service.debug_service.QueueObserver")
-    @patch("openviking.service.debug_service.VikingDBObserver")
-    @patch("openviking.service.debug_service.ModelsObserver")
+    @patch("openviking.service.debug.service.run_async")
+    @patch("openviking.service.debug.service.get_viking_fs")
+    @patch("openviking.service.debug.service.get_queue_manager")
+    @patch("openviking.service.debug.service.QueueObserver")
+    @patch("openviking.service.debug.service.VikingDBObserver")
+    @patch("openviking.service.debug.service.ModelsObserver")
     def test_is_healthy_returns_true(
         self,
         mock_models_cls,
@@ -354,8 +351,7 @@ class TestObserverService:
             mock_observer.has_errors.return_value = False
             mock_observer.get_status_table.return_value = "OK"
             mock_cls.return_value = mock_observer
-        mock_queue_cls.return_value.get_status_table_async = AsyncMock(return_value="OK")
-        mock_queue_cls.return_value.has_active_errors_async = AsyncMock(return_value=False)
+        mock_queue_cls.return_value.observe_async = AsyncMock(return_value=("OK", False))
 
         mock_viking_fs = MagicMock()
         mock_viking_fs._async_agfs.pathlock_observe = AsyncMock(
@@ -393,7 +389,9 @@ class TestObserverService:
     def test_queue_json_status_without_dependency_is_structured(self):
         """Test queue json format returns a structured payload when uninitialized."""
         service = ObserverService()
-        with patch("openviking.service.debug_service.get_queue_manager", side_effect=RuntimeError()):
+        with patch(
+            "openviking.service.debug.service.get_queue_manager", side_effect=RuntimeError()
+        ):
             status = service.get_queue_status(format="json")
         assert isinstance(status, ComponentStatus)
         assert status.name == "queue"
@@ -471,7 +469,7 @@ class TestObserverService:
         assert status is expected
         mock_get_status.assert_called_once_with()
 
-    @patch("openviking.service.debug_service.get_viking_fs", side_effect=RuntimeError())
+    @patch("openviking.service.debug.service.get_viking_fs", side_effect=RuntimeError())
     def test_lock_json_status_without_dependency_is_structured(self, _mock_get_viking_fs):
         """Test lock json format returns a structured payload when uninitialized."""
         service = ObserverService()
@@ -495,10 +493,10 @@ class TestObserverService:
         assert isinstance(status, SystemStatus)
         assert status.is_healthy is False
 
-    @patch("openviking.service.debug_service.get_queue_manager")
-    @patch("openviking.service.debug_service.QueueObserver")
-    @patch("openviking.service.debug_service.VikingDBObserver")
-    @patch("openviking.service.debug_service.ModelsObserver")
+    @patch("openviking.service.debug.service.get_queue_manager")
+    @patch("openviking.service.debug.service.QueueObserver")
+    @patch("openviking.service.debug.service.VikingDBObserver")
+    @patch("openviking.service.debug.service.ModelsObserver")
     def test_is_healthy_returns_false(
         self, mock_models_cls, mock_vikingdb_cls, mock_queue_cls, mock_get_queue_manager
     ):
@@ -508,8 +506,7 @@ class TestObserverService:
         mock_queue.is_healthy.return_value = False
         mock_queue.has_errors.return_value = True
         mock_queue.get_status_table.return_value = "Error"
-        mock_queue.get_status_table_async = AsyncMock(return_value="Error")
-        mock_queue.has_active_errors_async = AsyncMock(return_value=True)
+        mock_queue.observe_async = AsyncMock(return_value=("Error", True))
         mock_queue_cls.return_value = mock_queue
 
         # Others are healthy

@@ -2,20 +2,6 @@ import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { CompileConfig } from './preview-workflow-types.js';
 
-export function savePreviewSnapshot(
-  client: OvClient,
-  uri: string,
-  message: string,
-  options: OvRequestOptions,
-) {
-  return client.request<{ result: 'created' | 'noop' }>({
-    method: 'POST',
-    path: OV_PATHS.snapshotCommit,
-    body: { message, paths: [uri], branch: 'main' },
-    options,
-  });
-}
-
 export function readCompileConfig(
   client: OvClient,
   uri: string,
@@ -26,6 +12,37 @@ export function readCompileConfig(
     method: 'GET',
     path: OV_PATHS.compileConfig,
     query: compileName ? { compile_name: compileName } : { to: uri },
+    options,
+  });
+}
+
+export function updateCompileConfig(
+  client: OvClient,
+  options: OvRequestOptions,
+  config: CompileConfig,
+) {
+  const {
+    compile_name,
+    args,
+    to,
+    from,
+    skill,
+    instruction,
+    auto_update,
+    update_schedule,
+  } = config;
+  return client.request<CompileConfig>({
+    method: 'POST',
+    path: OV_PATHS.compileConfigUpdate,
+    body: {
+      ...(compile_name ? { compile_name, args } : {}),
+      to,
+      from,
+      skill,
+      instruction,
+      auto_update,
+      update_schedule,
+    },
     options,
   });
 }

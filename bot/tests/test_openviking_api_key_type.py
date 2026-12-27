@@ -284,7 +284,7 @@ async def test_viking_client_search_preserves_serialized_group_results(monkeypat
             "resources": [
                 {
                     "context_type": "resource",
-                    "uri": "viking://resources/解释信-杜涛/解释信-杜涛.md",
+                    "uri": "viking://resources/示例文档/示例文档.md",
                     "abstract": "resource hit",
                     "score": 0.4,
                 }
@@ -302,16 +302,16 @@ async def test_viking_client_search_preserves_serialized_group_results(monkeypat
 
     monkeypatch.setattr(client.client, "search", _search)
 
-    result = await client.search("解释信", target_uri="", limit=10)
+    result = await client.search("示例文档", target_uri="", limit=10)
 
     assert result["total"] == 3
-    assert result["query"] == "解释信"
+    assert result["query"] == "示例文档"
     assert result["target_uri"] == ""
     assert [item["uri"] for item in result["memories"]] == [
         "viking://user/default/memories/profile.md"
     ]
     assert [item["uri"] for item in result["resources"]] == [
-        "viking://resources/解释信-杜涛/解释信-杜涛.md"
+        "viking://resources/示例文档/示例文档.md"
     ]
     assert [item["uri"] for item in result["skills"]] == ["viking://user/default/skills/planner.md"]
 
@@ -2830,12 +2830,17 @@ async def test_openviking_request_connection_client_is_closed_after_tool_call(mo
 @pytest.mark.asyncio
 async def test_experience_reminder_follows_direct_case_experience_links(monkeypatch, tmp_path):
     from openviking.session.memory.dataclass import MemoryFile, StoredLink
-    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
     from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+    from openviking.system_assets import builtin_memory_templates_dir
 
     case_uri = "viking://user/admin/memories/cases/case1.md"
     exp_uri = "viking://user/admin/memories/experiences/exp 10%#(1).md"
     direct_exp_uri = "viking://user/admin/memories/experiences/direct.md"
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "cases.yaml"))
+    case_schema = registry.get("cases")
+    assert case_schema is not None
     case_content = MemoryFileUtils.write(
         MemoryFile(
             uri=case_uri,
@@ -2859,7 +2864,7 @@ async def test_experience_reminder_follows_direct_case_experience_links(monkeypa
                 ).model_dump()
             ],
         ),
-        content_template=get_default_registry().get("cases").content_template,
+        content_template=case_schema.content_template,
     )
 
     class _FakeClient:

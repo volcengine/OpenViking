@@ -20,7 +20,7 @@ def _stub_media_prompt(monkeypatch):
 class _FS:
     def __init__(self, content=b"media"):
         self.content = content
-        self.stat = AsyncMock(return_value={"size": len(content)})
+        self.stat_raw = AsyncMock(return_value={"size": len(content)})
 
     async def read(self, _uri, offset=0, size=-1, ctx=None):
         if offset >= len(self.content):
@@ -39,7 +39,7 @@ class _BlockingReadFS:
         self.two_reads_entered = asyncio.Event()
         self.release_reads = asyncio.Event()
 
-    async def stat(self, *_args, **_kwargs):
+    async def stat_raw(self, *_args, **_kwargs):
         return {"size": 5}
 
     async def read(self, _uri, offset=0, size=-1, ctx=None):
@@ -230,11 +230,40 @@ async def test_image_summary_downsamples_large_model_input(monkeypatch):
     assert fs.content == original
 
 
+async def test_image_summary_downsamples_large_high_bit_depth(monkeypatch):
+    buf = io.BytesIO()
+    Image.new("I;16", (80, 80), color=32768).save(buf, format="TIFF")
+    original = buf.getvalue()
+    fs = _FS(original)
+    vlm = _ImageVLM()
+    config = SimpleNamespace(
+        vlm=vlm,
+        image=ImageConfig(
+            preview_max_dimension=64,
+            max_file_size_mb=100.0,
+            large_image_threshold_dimension=10,
+        ),
+    )
+    monkeypatch.setattr(media_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(media_utils, "get_openviking_config", lambda: config)
+
+    result = await media_utils.generate_image_summary(
+        "viking://resources/docs/large.tiff",
+        "large.tiff",
+        vlm=vlm,
+    )
+
+    assert result == {"name": "large.tiff", "summary": "image summary"}
+    assert len(vlm.images) == 1
+    assert max(_image_size(vlm.images[0])) <= 64
+    assert fs.content == original
+
+
 async def test_unknown_size_media_stops_at_hard_staging_limit(
     monkeypatch,
 ):
     fs = _FS()
-    fs.stat.return_value = {"size": 0}
+    fs.stat_raw.return_value = {"size": 0}
     fs.read = AsyncMock(side_effect=[b"a" * 4, b"b" * 4, b"c", b""])
     client = _CapturingPathClient()
     model_config = SimpleNamespace(get_client_instance=lambda: client)
@@ -278,10 +307,9 @@ async def test_media_summary_stat_skips_directory_vector_count(monkeypatch):
         vlm=client,
     )
 
-    fs.stat.assert_awaited_once_with(
+    fs.stat_raw.assert_awaited_once_with(
         "viking://resources/video/clip.mp4",
         ctx=None,
-        skip_count=True,
     )
 
 

@@ -24,7 +24,9 @@ export function backend(intercept) {
       if (call.uri === ROOT) return ok([directory(USER)]);
       if (call.uri.replace(/\/+$/, '') === USER)
         return ok([directory(ALICE), directory(BOB)]);
-      return ok([directory(`${call.uri}/resources`)]);
+      if (call.uri === ALICE || call.uri === BOB)
+        return ok([directory(`${call.uri}/resources`)]);
+      return ok([]);
     }
     return ok('');
   });
@@ -56,7 +58,7 @@ export function harness({
       return h(
         OpenVikingProvider,
         {
-          baseURL: 'https://ov.test',
+          baseUrl: 'https://ov.test',
           fetch,
           userId: 'alice@example.com',
           queryClient,

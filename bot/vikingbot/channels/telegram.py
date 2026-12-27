@@ -84,6 +84,23 @@ def _markdown_to_telegram_html(text: str) -> str:
     return text
 
 
+def _build_telegram_application(token: str, proxy: str | None) -> Application:
+    """Build the polling application with a larger connection pool.
+
+    The proxy goes on the HTTPXRequest: python-telegram-bot rejects
+    Application.Builder.proxy() once a request instance is set, which made
+    every proxy-configured channel crash on startup.
+    """
+    request = HTTPXRequest(
+        connection_pool_size=16,
+        pool_timeout=5.0,
+        connect_timeout=30.0,
+        read_timeout=30.0,
+        proxy=proxy or None,
+    )
+    return Application.builder().token(token).request(request).get_updates_request(request).build()
+
+
 class TelegramChannel(BaseChannel):
     """
     Telegram channel using long polling.
@@ -123,16 +140,7 @@ class TelegramChannel(BaseChannel):
 
         self._running = True
 
-        # Build the application with larger connection pool to avoid pool-timeout on long runs
-        req = HTTPXRequest(
-            connection_pool_size=16, pool_timeout=5.0, connect_timeout=30.0, read_timeout=30.0
-        )
-        builder = (
-            Application.builder().token(self.config.token).request(req).get_updates_request(req)
-        )
-        if self.config.proxy:
-            builder = builder.proxy(self.config.proxy).get_updates_proxy(self.config.proxy)
-        self._app = builder.build()
+        self._app = _build_telegram_application(self.config.token, self.config.proxy)
         self._app.add_error_handler(self._on_error)
 
         # Add command handlers

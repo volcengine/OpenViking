@@ -5,6 +5,14 @@ on:
     branches: [main]
     paths:
       - "frontend/packages/react/src/**"
+      - "frontend/packages/react/package.json"
+      - "frontend/packages/react/rslib.config.ts"
+      - "frontend/packages/react/scripts/**"
+      - "frontend/packages/agentic-ui/src/**"
+      - "frontend/packages/agentic-ui/scripts/**"
+      - "frontend/packages/agentic-ui/package.json"
+      - "frontend/packages/agentic-ui/patches/**"
+      - "frontend/packages/agentic-ui/vendor/**"
       - "frontend/packages/icons/**"
       - "frontend/.changeset/react-stable-release.json"
     tags:
@@ -178,8 +186,10 @@ jobs:
         if: steps.published.outputs.exists == 'false'
       - run: npm run typecheck
         if: steps.published.outputs.exists == 'false'
-      - run: npm run test
+      - name: Test React UI
         if: steps.published.outputs.exists == 'false'
+        timeout-minutes: 10
+        run: timeout --signal=TERM --kill-after=10s 8m npm run test
       - run: npm run build:docs
         if: steps.published.outputs.exists == 'false'
       - run: npm pack --dry-run --workspace @openviking/react

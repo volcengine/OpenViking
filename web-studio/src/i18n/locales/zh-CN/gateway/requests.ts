@@ -1,4 +1,12 @@
 const requests = {
+  cost: {
+    label: '估算费用',
+    estimate: '估算 {{value}}',
+    partial: '部分',
+    partialHint: '部分调用缺少价格或用量；估算仅包含已计价的用量。',
+    includesSummary: '含压缩摘要调用。',
+    unavailable: '无法估算：缺少价格或用量，或调用使用订阅账号。',
+  },
   description:
     '经过网关的模型请求，以及每次请求中记忆的处理情况。这里只记录元数据，不保存提示词、回复或记忆内容。',
   filters: {
@@ -50,6 +58,61 @@ const requests = {
     replayed_other: '此前 {{count}} 条消息补充的记忆仍保留在历史中',
     recallFailed: '召回失败',
   },
+  failover: {
+    badge: '已转移',
+    from: '转移自',
+    transition: '从 {{name}}（{{reason}}）转移',
+    reasons: {
+      upstream_unreachable: '连接失败',
+      upstream_disconnected: '连接断开',
+    },
+  },
+  sealing: {
+    label: '密钥封存',
+    badgeSealed: '已封存 {{value}}',
+    badgeEnrolled: '新登记 {{value}}',
+    badgeUnsealed: '已启封 {{value}}',
+    sealed_one: '封存 {{value}} 段文本',
+    sealed_other: '封存 {{value}} 段文本',
+    enrolled_one: '新登记 {{value}} 个值',
+    enrolled_other: '新登记 {{value}} 个值',
+    unsealed_one: '启封 {{value}} 个引用',
+    unsealed_other: '启封 {{value}} 个引用',
+    nothing: '已开启，本次请求没有封存任何内容',
+    calls_one: '调用封存接口 {{value}} 次',
+    calls_other: '调用封存接口 {{value}} 次',
+    cacheHits_one: '缓存命中 {{value}} 次',
+    cacheHits_other: '缓存命中 {{value}} 次',
+    time: '封存耗时 {{duration}}',
+    failures: {
+      secret_seal_failed: {
+        label: '封存失败',
+        happened:
+          '已打开封存密钥，但这个请求没能封存：OpenViking 低于 0.5.7 或不可达，或者封存调用失败、超时，或需要登记超过 1024 个新值。网关以 HTTP 503 拒绝了请求，未封存的内容没有发给模型。',
+        streamed:
+          '回复已经开始流式输出时，为 OpenViking 工具发起的后续模型调用没能封存：OpenViking 不可达，或者封存调用失败、超时，或需要登记超过 1024 个新值。流以错误事件结束，状态码仍是上游返回的。这次后续调用没有发给模型。',
+        action:
+          '升级 OpenViking 或恢复与它的连接，或者减少单个请求的内容；也可以在上下文配置中关闭封存密钥。',
+      },
+      secret_seal_invalid_request: {
+        label: '无法封存',
+        happened:
+          '已打开封存密钥，但这个请求本身无法封存：某段文本过大，请求体经过压缩或无法解析，或者工具调用无法启封（在网关不认识的接口上带工具定义、使用旧版 functions，或带 background: true 的 Responses 请求）。网关以 HTTP 400 拒绝了请求，未封存的内容没有发给模型。',
+        streamed:
+          '回复已经开始流式输出时，为 OpenViking 工具发起的后续模型调用无法封存：其中某段文本（例如工具结果）过大。流以错误事件结束，状态码仍是上游返回的。这次后续调用没有发给模型。',
+        action:
+          '减少单个请求的内容，发送未压缩的合法 JSON，在支持的接口上使用 tools 且不带 background；也可以在上下文配置中关闭封存密钥。',
+      },
+      secret_unseal_failed: {
+        label: '启封失败',
+        happened:
+          '回复中工具调用里的引用无法解析，或者回复无法读取，客户端收到的是 HTTP 502，而不是工具调用。',
+        streamed:
+          '回复已经开始流式输出时，其中的工具调用无法启封，所以流以错误事件结束，没有交出工具调用；状态码仍是上游返回的。',
+        action: '检查 OpenViking 是否可达，或者在上下文配置中关闭封存密钥。',
+      },
+    },
+  },
   details: {
     show: '展开详情',
     hide: '收起详情',
@@ -84,6 +147,7 @@ const requests = {
     compactionApplied: '发送时较早的历史已被替换',
     compactionWritten: '生成了约 {{tokens}} Token 的摘要，用时 {{duration}}',
     compactionFailed: '压缩失败（{{reason}}），已发送完整历史',
+    compactionBackoff: '最近压缩失败，这次跳过压缩，没有生成新摘要',
     compactionStillOver: '摘要已保留，但用量仍达到压缩时机（{{reason}}）',
     window: '第 {{number}} 个窗口，由模型管理',
     windowReset: '模型开启了新窗口',

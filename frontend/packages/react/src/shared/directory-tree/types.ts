@@ -11,6 +11,7 @@ export interface FsEntry {
   isDir?: boolean;
   size?: number;
   modTime?: string;
+  expires_at?: string | null;
   abstract?: string;
   tags?: readonly string[];
   access?: 'denied' | 'container' | 'read' | 'write' | 'manage';
@@ -41,7 +42,7 @@ export interface UseDirectoryTreeOptions {
   client: OvClient | null;
   rootUri: string;
   /** Presentation only; cached entries and paging retain the server response. */
-  hideDeniedEntries?: boolean;
+  filterDeniedEntries?: boolean;
   /** Isolates cached rows when the host changes an opaque identity. */
   cacheScopeKey?: string;
   /**
@@ -49,10 +50,8 @@ export interface UseDirectoryTreeOptions {
    * Path to expand to after the first load, opening and loading each level.
    * Omitting it leaves only the root expanded.
    */
-  defaultExpandedUri?: string;
-  defaultExpandedUris?: readonly string[];
+  defaultExpandedPathUri?: string;
   defaultExpansionSnapshot?: DirectoryExpansionSnapshot;
-  onExpandedUrisChange?: (uris: readonly string[]) => void;
   onExpansionSnapshotChange?: (snapshot: DirectoryExpansionSnapshot) => void;
   requestOptions?: OvRequestOptions;
 }

@@ -263,13 +263,14 @@ class WatchRun:
 
 @dataclass(frozen=True)
 class WatchCandidate:
-    """Watch identity and target location, without execution parameters."""
+    """Watch identity, target and lock requirement, without execution parameters."""
 
     task_id: str
     account_id: str
     user_id: str
     to_uri: Optional[str]
     run_started_at: Optional[float] = None
+    connector: bool = False
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 import { notificationContent } from './helpers/feedback-dom.mjs';
 
 const click = (node) => act(async () => node.click());
@@ -12,16 +12,18 @@ const button = (view, name) =>
   );
 
 for (const first of [
-  { kind: 'text', initialValue: 'First', multiline: false },
+  { kind: 'text', defaultValue: 'First', multiline: false },
   {
     kind: 'target',
-    initialUri: 'viking://resources/output',
+    defaultUri: 'viking://resources/output',
     directoryPicker: { rows: [] },
   },
   {
     kind: 'custom',
-    render: (context) =>
-      h('button', { onClick: () => context.submit('First') }, 'Next'),
+    slots: {
+      content: (context) =>
+        h('button', { onClick: () => context.submit('First') }, 'Next'),
+    },
   },
 ]) {
   test(`host error belongs only to the active step after visiting a ${first.kind} question`, async () => {
@@ -29,7 +31,7 @@ for (const first of [
       kind: 'steps',
       steps: [
         first,
-        { kind: 'text', initialValue: 'Second', multiline: false },
+        { kind: 'text', defaultValue: 'Second', multiline: false },
       ],
     };
     const render = (error) => h(VikingBotInteraction, { request, error });

@@ -460,6 +460,7 @@ async def test_v3_initializes_only_allowed_memory_files(monkeypatch):
         ctx=_ctx(),
         allowed_memory_types={"profile"},
         agent_evolution_enabled=False,
+        strict_extract_errors=True,
     )
 
     assert initialized_with == [{"profile"}]
@@ -684,7 +685,9 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
                 result.add_error(uri, MemoryReadError(uri, TimeoutError("read timeout")))
             else:
                 result.add_written(uri)
-            return SimpleNamespace(operations=request.operations, apply_result=result)
+            return SimpleNamespace(
+                operations=request.operations, apply_result=result, directory_merge_results=[]
+            )
 
     compressor = SessionCompressorV3(
         vikingdb=None,
@@ -735,6 +738,7 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
     assert [case.name for case in trained_cases] == ["重复预订处理"]
     assert contexts[0].uri.endswith("重复预订处理.md")
     write_file.assert_awaited_once()
+    assert write_file.await_args is not None
     assert write_file.await_args.kwargs["uri"] == f"{archive_uri}/memory_diff.json"
     diff = json.loads(write_file.await_args.kwargs["content"])
     assert diff["summary"]["total_deletes"] == 0
@@ -851,6 +855,7 @@ async def test_v3_extract_trains_only_canonical_case_after_patch_merge(monkeypat
         messages=_messages(),
         ctx=_ctx(),
         allowed_memory_types={"cases", "profile", "trajectories", "experiences"},
+        strict_extract_errors=True,
     )
 
     assert [context.uri for context in result] == [canonical_uri]

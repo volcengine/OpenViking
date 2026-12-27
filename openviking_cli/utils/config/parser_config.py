@@ -135,13 +135,14 @@ class PDFConfig(ParserConfig):
     Supports three strategies:
     - "local": Use pdfplumber for local PDF→Markdown conversion
     - "mineru": Use MinerU API for remote PDF→Markdown conversion
-    - "auto": Try local first, fallback to MinerU if available
+    - "auto": Try MinerU if configured, then fall back to local
 
     Attributes:
         strategy: Parsing strategy ("local" | "mineru" | "auto")
         mineru_endpoint: MinerU API endpoint URL
         mineru_timeout: MinerU request timeout in seconds
-        mineru_bodys: Additional MinerU API multipart form fields
+        mineru_bodys: Additional MinerU API request fields
+        mineru_token: Optional bearer token for the hosted MinerU v4 API
     """
 
     strategy: str = "auto"  # "local" | "mineru" | "auto"
@@ -149,7 +150,8 @@ class PDFConfig(ParserConfig):
     # MinerU API configuration
     mineru_endpoint: Optional[str] = None  # API endpoint URL
     mineru_timeout: float = 300.0  # Request timeout in seconds (5 minutes)
-    mineru_bodys: Optional[dict] = None  # Additional API multipart form fields
+    mineru_bodys: Optional[dict] = None
+    mineru_token: Optional[str] = None
 
     # Heading detection configuration
     heading_detection: str = "auto"  # "bookmarks" | "font" | "auto" | "none"
@@ -538,6 +540,7 @@ class FeishuConfig(ParserConfig):
         app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)
         app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)
         domain: Feishu API domain
+        max_concurrent: Cluster-owned per-identity in-flight Feishu API request ceiling
         max_rows_per_sheet: Maximum rows per sheet for spreadsheets
         max_records_per_table: Maximum records per table for bitable
         download_images: Whether to download images from documents
@@ -547,6 +550,8 @@ class FeishuConfig(ParserConfig):
     app_id: str = ""
     app_secret: str = ""
     domain: str = "https://open.feishu.cn"
+    oauth_base_url: Optional[str] = None
+    max_concurrent: int = 4
     max_rows_per_sheet: int = 1000
     max_records_per_table: int = 1000
     download_images: bool = True
@@ -569,6 +574,13 @@ class FeishuConfig(ParserConfig):
         if not isinstance(self.domain, str) or not self.domain.strip():
             raise ValueError("domain cannot be empty")
         self.domain = self.domain.strip()
+
+        if (
+            isinstance(self.max_concurrent, bool)
+            or not isinstance(self.max_concurrent, int)
+            or self.max_concurrent <= 0
+        ):
+            raise ValueError("max_concurrent must be positive")
 
         if (
             isinstance(self.max_rows_per_sheet, bool)
@@ -700,7 +712,7 @@ class SemanticConfig:
     """Maximum characters of code skeleton used for embedding (~3000 tokens)."""
 
     max_overview_prompt_chars: int = 60000
-    """Maximum characters allowed in the overview generation prompt.
+    """Maximum characters allowed in the directory abstract generation prompt.
     If exceeded, file summaries are batched and merged."""
 
     overview_batch_size: int = 50

@@ -1,8 +1,10 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 import { waitForEditor } from './helpers/preview-editor-dom.mjs';
 import { notificationError } from './helpers/feedback-dom.mjs';
 
@@ -46,6 +48,7 @@ test('dismissed action feedback stays dismissed across locale changes and return
     assert.match(notificationError().textContent, /Raw reason/);
     assert.doesNotMatch(view.container.textContent, /Raw reason/);
     await click(notificationError().querySelector('.ov-notification__close'));
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(run, 'zh-CN'));
     assert.equal(Boolean(notificationError()), false);
     await click(button('Export'));
@@ -70,7 +73,7 @@ test('action and save failures share one stack while the editor retains its draf
     await click(button('Edit'));
     const editor = await waitForEditor(view.container);
     await click(button('Save'));
-    assert.equal(document.querySelectorAll('.ov-notification-stack').length, 1);
+    assert.equal(document.querySelectorAll('.ov-request-notices').length, 1);
     assert.equal(
       document.querySelectorAll('.ov-notification--error').length,
       2,
@@ -93,11 +96,15 @@ test('action failures use the default notification timeout and stay dismissed ac
   try {
     await click(button('Export'));
     assert.ok(notificationError());
-    await act(() => new Promise((resolve) => setTimeout(resolve, 3100)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3250)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
     assert.equal(Boolean(notificationError()), false);
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(run, 'zh-CN'));
     assert.equal(Boolean(notificationError()), false);
   } finally {
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

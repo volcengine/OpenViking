@@ -47,6 +47,7 @@ export type AppConnectionContextValue = {
   activeProfileId: string
   saveProfile: (profile: ConnectionProfile) => void
   activateProfile: (id: string) => void
+  forgetDeletedUser: (target: ConnectionDraft) => void
   deleteProfile: (id: string) => void
   clearGeneratedCredential: () => void
   connection: ConnectionDraft
@@ -166,7 +167,7 @@ export function readStoredConnection(): Partial<ConnectionDraft> {
   }
 }
 
-export function persistConnection(connection: ConnectionDraft): void {
+export function persistConnection(connection: Partial<ConnectionDraft>): void {
   if (!isBrowser()) {
     return
   }

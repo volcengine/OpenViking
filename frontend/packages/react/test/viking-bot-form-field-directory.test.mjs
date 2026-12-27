@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const submit = (view) =>
@@ -40,6 +40,7 @@ test('target field clears errors after confirming a different directory', async 
   const uri = 'viking://resources/wiki';
   const view = await mount(
     h(VikingBotInteraction, {
+      onSubmit: () => assert.fail('invalid answer submitted'),
       request: {
         kind: 'target',
         directoryPicker: {
@@ -65,7 +66,7 @@ test('target field clears errors after confirming a different directory', async 
     assertInvalid(trigger());
     assert.equal(document.activeElement === trigger(), true);
     await click(trigger());
-    const modal = document.querySelector('.ov-context-picker [role=dialog]');
+    const modal = document.querySelector('.ov-context-picker[role=dialog]');
     await click(modal.querySelector('[role=treeitem]'));
     await click(
       [...modal.querySelectorAll('button')].find(
@@ -89,7 +90,7 @@ test('editing a new directory clears its error while preserving the hint', async
     h(VikingBotInteraction, {
       request: {
         kind: 'target',
-        initialUri: uri,
+        defaultUri: uri,
         directoryPicker: {
           rows: [
             {

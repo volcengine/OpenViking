@@ -1,30 +1,34 @@
 import { ComposerAttachments } from './composer-attachments.js';
 import { ReferenceTags } from './composer-reference-tags.js';
-import type { VikingBotComposerProps } from './types.js';
+import type { ComposerViewProps } from './types.js';
 import type { VikingBotLabels } from './model.js';
 
 export function ComposerHeader({
   attachments = [],
   references,
-  onAttachmentRemove,
+  onRemoveAttachment,
   onOpenUri,
   labels,
   disabled,
+  referenceRemovalDisabled,
 }: Pick<
-  VikingBotComposerProps,
-  'attachments' | 'references' | 'onAttachmentRemove' | 'onOpenUri' | 'disabled'
-> & { labels: Required<VikingBotLabels> }) {
+  ComposerViewProps,
+  'attachments' | 'references' | 'onRemoveAttachment' | 'onOpenUri' | 'disabled'
+> & {
+  labels: Required<VikingBotLabels>;
+  referenceRemovalDisabled?: boolean;
+}) {
   return (
     <>
       <ReferenceTags
         config={references}
         labels={labels}
         onOpenUri={onOpenUri}
-        disabled={disabled}
+        disabled={referenceRemovalDisabled}
       />
       <ComposerAttachments
         items={attachments}
-        onRemove={onAttachmentRemove}
+        onRemove={onRemoveAttachment}
         labels={labels}
         disabled={disabled}
       />
