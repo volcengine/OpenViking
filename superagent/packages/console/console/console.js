@@ -2247,9 +2247,14 @@ function modelPickerControl(apply, owner = 'router') {
   let snapshot;
   let matches = [];
   let active = -1;
+  let keyboardIndex = -1;
   trackOptionPointer(list, (index) => highlight(index, true));
+  list.addEventListener('pointerleave', () => {
+    if (menu.matches(':popover-open') && active !== keyboardIndex) highlight(keyboardIndex, true);
+  });
 
   function highlight(index, pointer = false) {
+    if (!pointer) keyboardIndex = index;
     active = index;
     const item = list.children[index];
     highlightOption(list, item, pointer);
@@ -2293,9 +2298,13 @@ function modelPickerControl(apply, owner = 'router') {
     const up = below < 310 && above > below;
     menu.style.maxHeight = Math.max(0, up ? above : below) + 'px';
     const bounds = draft && trigger.closest('dialog').getBoundingClientRect();
+    // A stable scrollbar gutter can be included in the viewport width.
+    const left = viewport?.offsetLeft ?? 0;
+    const edge = Math.min(document.documentElement.getBoundingClientRect().right, left + (viewport?.width ?? innerWidth));
+    const right = Math.min(edge - 8, draft ? bounds.right - 12 : Infinity);
     if (draft) menu.style.width = Math.min(bounds.width - 24, Math.max(264, rect.width)) + 'px';
-    const right = draft ? bounds.right - 12 : document.documentElement.clientWidth - 8;
-    menu.style.left = Math.max(8, Math.min(rect.left, right - menu.offsetWidth)) + 'px';
+    menu.style.maxWidth = Math.max(0, edge - left - 16) + 'px';
+    menu.style.left = Math.max(left + 8, Math.min(rect.left, right - menu.offsetWidth)) + 'px';
     menu.style.top = up ? 'auto' : rect.bottom + 5 + 'px';
     menu.style.bottom = up ? innerHeight - rect.top + 5 + 'px' : 'auto';
     menu.dataset.side = up ? 'above' : 'below';
@@ -2352,6 +2361,7 @@ function modelPickerControl(apply, owner = 'router') {
         else menu.hidePopover();
       }
       caption.replaceChildren(content ?? modelInline(shown, t("Runtime 默认")));
+      trigger.setAttribute('aria-description', caption.textContent);
       trigger.disabled = !editable;
     },
   };
