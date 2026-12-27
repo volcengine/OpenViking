@@ -627,8 +627,9 @@ The console measures assignment, queue, execution, relay and transport
 times per round where timestamps exist. Completion requires confirmed results
 for every observed, non-returned item in the window. Owner notices do not
 qualify. Numbered deliveries require a distinct confirmed receipt for every
-part at the same destination. The original slow-reply rule still includes
-interim replies from the agent.
+part at the same destination. The slow-reply rule uses the same first
+substantive reply as the latency table. It flags replies sent at least
+two minutes after receipt. An acknowledgement alone does not trigger it.
 
 ### Slots
 

@@ -111,7 +111,7 @@ function latency(index,messages) {
   for (const [seq,rows] of requests) {
     const m = messages.get(seq);
     const confirmed = rows.filter(r => r.firstConfirmed >= m.received);
-    add('firstReply',m.received,m.firstContentAt);
+    add('firstReply',m.received,m.firstContent?.at);
     if (confirmed.length) add('firstResult',m.received,Math.min(...confirmed.map(r => r.firstConfirmed)));
     if (confirmed.length === rows.length && rows.every(r => !r.incomplete)) {
       add('complete',m.received,Math.max(...rows.map(r => r.lastConfirmed.at)));
@@ -190,8 +190,9 @@ export function lifecycleSignals(ctx) {
     const corrections = new Map();
     for (const m of messages.values()) {
       if (m.sender_type !== 'user') continue;
-      if (m.first && m.first.at - m.received >= 2*minute) {
-        flag(m.seq,'firstSlow',{outbox:m.first.id,seconds:Math.floor((m.first.at-m.received)/1000)});
+      const first = m.firstContent;
+      if (first && first.at - m.received >= 2*minute) {
+        flag(m.seq,'firstSlow',{outbox:first.id,seconds:Math.floor((first.at-m.received)/1000)});
       }
       if (!(m.mention || m.chat_type === 'p2p' || m.repliesToBot)) continue;
       const text = String(m.text ?? '').replace(/^(@\S+\s*)+/, '').trim();

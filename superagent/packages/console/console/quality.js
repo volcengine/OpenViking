@@ -40,7 +40,7 @@ export function explain(key, value) {
     case 'toolFailure': case 'toolArgs': case 'toolDenied': case 'toolUnavailable': case 'toolTimeout': case 'toolBudget': case 'searchArgs': case 'writeFailed': case 'readFailed': return t("工具 {0} 返回失败，见活动 #{1}。", value.tool,value.id);
     case 'searchEmpty': return t("5 分钟内相邻两次检索均明确返回空结果，见活动 #{0} 和 #{1}。", value.first,value.last);
     case 'compactRepeat': return t("压缩事件 #{0} 前后各 5 分钟内，{1} 使用相同参数成功调用两次。", value.compact,value.tool);
-    case 'firstSlow': return t("从收到消息到首次关联的正文或卡片回复用了 {0} 秒，发送记录 #{1}。", value.seconds,value.outbox);
+    case 'firstSlow': return t("从收到消息到首次正文回复用了 {0} 秒，发送记录 #{1}。", value.seconds,value.outbox);
     case 'finalSlow': return t("从收到起始消息到发出 {0} 第 {1} 轮的完成报告用了 {2} 分钟，发送记录 #{3}。", value.task,value.round,value.minutes,value.outbox);
     case 'unanswered': return t("活动 #{0} 中用户单独 @ 了助手。未找到这条消息的处理决定。",value.id ?? value);
     case 'blockedReply': return t("新消息到达，回复在活动 #{0} 被拦截。之后未找到原消息的处理决定。",value.id);
@@ -203,7 +203,7 @@ export function ruleLabels() {
     writeFailed:t("记忆或资源写入失败"),
     readFailed:t("记忆或上下文读取失败"),
     compactRepeat:t("压缩后重复调用"),
-    firstSlow:t("首次回复 ≥ 2 分钟"),
+    firstSlow:t("首次正文回复 ≥ 2 分钟"),
     finalSlow:t("完成报告发送 ≥ 30 分钟"),
     audit:t("未命中抽查"),
     speech:t("Router 发言"),

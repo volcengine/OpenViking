@@ -852,7 +852,7 @@ test('separates first reply, confirmed report and completion of every item witho
   assert.ok(data.rows.find(row => row.seq === 2).flags.reportUncertain);
 });
 
-test('acknowledgements do not advance first content, even for an explicit reply to another input', async t => {
+test('first reply latency and slow alerts use the same substantive reply after acknowledgements', async t => {
   const { db, agent } = fixture(t);
   db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
     INSERT INTO task_rounds VALUES ('a',1,1,110,NULL,NULL),('b',1,2,120,NULL,NULL);
@@ -868,7 +868,7 @@ test('acknowledgements do not advance first content, even for an explicit reply 
     ALTER TABLE outbox ADD COLUMN payload_json;
     INSERT INTO outbox(id,inbound_seq,action,status,sent_at_ms,payload_json) VALUES
       (1,1,'message.reply','SENT',150,'{"message_id":"msg1"}'),
-      (2,2,'message.reply','SENT',160,NULL),
+      (2,2,'message.reply','SENT',150020,NULL),
       (3,2,'message.reply','SENT',180010,'{"message_id":"msg1"}'),
       (4,2,'message.react','SENT',170,NULL);
     INSERT INTO outbox(id,inbound_seq,action,status,sent_at_ms,caller,payload_json)
@@ -877,7 +877,8 @@ test('acknowledgements do not advance first content, even for an explicit reply 
   db.close();
   const data = await qualityReader({start:0,end:200000})(agent,1);
   assert.deepEqual(data.latency.firstReply,{count:1,p50:180000,p95:180000});
-  assert.equal(data.counts.firstSlow ?? 0,0);
+  assert.deepEqual(data.rows.filter(row => row.flags.firstSlow).map(row => [row.seq,row.flags.firstSlow]),
+    [[1,{outbox:3,seconds:180}]]);
   assert.ok(!data.rows.some(row => row.seq === 3 && row.flags.sentMissing));
   assert.equal(data.latency.firstResult.count,0);
   assert.equal(data.latency.complete.count,0);

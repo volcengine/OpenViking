@@ -298,10 +298,8 @@ function mentionSignals(messages,decisions,tasks,responded,end,flag) {
 
 export function deliverySignals({db,columns,start,end,flag,messages,decisions,tasks,flags,blocks}) {
   function recordReply(message,o) {
-    if (!o.textAction || o.caller !== 'agent' || o.ownerNotice) return;
-    // Preserve the original slow-reply rule, including interim replies.
-    message.first ??= {id:o.id,at:o.at};
-    if (!o.acknowledgement) message.firstContentAt ??= o.at;
+    if (!o.textAction || o.caller !== 'agent' || o.ownerNotice || o.acknowledgement) return;
+    message.firstContent ??= {id:o.id,at:o.at};
   }
   const sent = new Map(), responded = new Set(), duplicates = new Map();
   const targets = new Map();

@@ -207,7 +207,7 @@ flowchart TD
 | 消息、决策、任务、投递 | [quality-facts.mjs](../packages/console/src/console/quality-facts.mjs) 适配表结构和旧记录，[quality-signals.mjs](../packages/console/src/console/quality-signals.mjs) 判断 Router 发言、决策、任务调度和消息投递 | 按目标渠道、会话与引用关系核对回复。通知主人、其他群的发送、表情和 Daemon 故障通知不能充当用户收到的首次正文回复。 |
 | 工具、记忆、上下文 | `quality-signals.mjs` 配对调用与结果，检测相同参数反复失败、检索异常和压缩后重复调用 | 用运行时、原始工具名和调用 ID 配对。中途追加输入可能改变当前序号，能配对时归属于调用开始时的消息。比较参数前先解析 JSON，跳过截断或脱敏的值。 |
 | 用户反馈、Worker 执行、运行时异常 | [quality-lifecycle.mjs](../packages/console/src/console/quality-lifecycle.mjs) 按发言者、任务轮次和运行时处理连续事件 | Router 失败可能覆盖一批输入。Worker 优先按实际轮次归属，旧记录缺少轮次时按发生时间查找。提交报告后进程仍可能报错，执行报错与任务轮次失败分别统计。 |
-| 运行性能 | `quality-lifecycle.mjs` 计算首次回复和完成报告耗时，`quality-worker.mjs` 汇总耗时、Token 与可检查轮次 | 首次回复和报告发送以发送时间为准。无法关联到区间内消息的失败轮次仍可进入运行统计。 |
+| 运行性能 | `quality-lifecycle.mjs` 计算首次正文回复和完成报告耗时，`quality-worker.mjs` 汇总耗时、Token 与可检查轮次 | 首次正文回复耗时和慢回复告警均从收到消息算到首条正文发送成功。达到 2 分钟即告警。已标记的收件确认不计入正文。无法关联到区间内消息的失败轮次仍可进入运行统计。 |
 
 **实线表示有记录可查的事实或阈值。** 例如 `task_inputs.handed_back_at_ms` 能证明 Worker 退回了消息。是否退得合理，还要看原请求和退回理由。
 
