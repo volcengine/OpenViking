@@ -76,7 +76,9 @@ def server_url(temp_dir):
 
     uvi_config = uvicorn.Config(fastapi_app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(uvi_config)
-    thread = threading.Thread(target=server.run, daemon=True)
+    # Keep the service's owner loop alive through shutdown. Server.run() creates
+    # and closes a separate loop before the fixture can close the injected service.
+    thread = threading.Thread(target=loop.run_until_complete, args=(server.serve(),), daemon=True)
     thread.start()
 
     # Wait for server ready
@@ -92,6 +94,7 @@ def server_url(temp_dir):
     yield url
 
     server.should_exit = True
-    thread.join(timeout=5)
+    thread.join(timeout=30)
+    assert not thread.is_alive(), "Uvicorn did not finish shutting down"
     loop.run_until_complete(svc.close())
     loop.close()

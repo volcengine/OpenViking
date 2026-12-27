@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Optional
+from weakref import WeakSet
+
+import httpx
 
 import openviking as ov
 from openviking.ingest.cursor_store import CursorStore
 from openviking.ingest.models import Cursor, NormalizedMessage, SessionRef
 from openviking.ingest.normalize import to_add_message_requests
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import NotFoundError, UnavailableError
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -39,6 +42,55 @@ def _sanitize_id(value: str) -> str:
     return re.sub(r"-{2,}", "-", cleaned).strip("-.") or "unknown"
 
 
+def _is_route_miss(response: httpx.Response) -> bool:
+    if response.status_code != 404:
+        return False
+    try:
+        return response.json() == {
+            "status": "error",
+            "error": {"code": "NOT_FOUND", "message": "Not Found"},
+        }
+    except ValueError:
+        return False
+
+
+class _ReplayHTTPClient(ov.AsyncHTTPClient):
+    """Handle #6432 before the legacy SDK collapses both kinds of 404."""
+
+    def __init__(self, **options: Optional[str]) -> None:
+        super().__init__(**options)
+        self._replay_options = options
+        self._streams: WeakSet[object] = WeakSet()
+
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        response = await super()._request(method, url, **kwargs)
+        stream = response.extensions.get("network_stream")
+        reused = stream is not None and stream in self._streams
+        if stream is not None:
+            self._streams.add(stream)
+        if not _is_route_miss(response):
+            return response
+
+        # Only replay known session requests rejected before route dispatch.
+        # A fresh pool leaves concurrent callers on the original pool untouched.
+        lookup = method == "GET" and re.fullmatch(r"/api/v1/sessions/[^/]+", url)
+        write = method == "POST" and re.fullmatch(
+            r"/api/v1/sessions(?:/[^/]+/(?:messages/batch|commit))?", url
+        )
+        if reused and (lookup or write):
+            fresh = ov.AsyncHTTPClient(**self._replay_options)
+            await fresh.initialize()
+            try:
+                response = await fresh._request(method, url, **kwargs)
+            finally:
+                await fresh.close()
+            if not _is_route_miss(response):
+                return response
+
+        # A missing route must never authorize creation or reset a replay cursor.
+        raise UnavailableError("session API", reason=f"{method} route not found")
+
+
 class ConversationReplayClient:
     """Minimal session-recording surface over the OV SDK HTTP client."""
 
@@ -49,7 +101,7 @@ class ConversationReplayClient:
     async def create(
         cls, *, url: str = "", api_key: str = "", account: str = "", user: str = ""
     ) -> "ConversationReplayClient":
-        client = ov.AsyncHTTPClient(
+        client = _ReplayHTTPClient(
             url=url or None,
             api_key=api_key or None,
             account=account or None,
