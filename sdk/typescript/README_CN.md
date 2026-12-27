@@ -20,9 +20,26 @@ const results = await client.search("部署文档", {
 });
 ```
 
+如需将 OpenViking 日志与单个业务请求串联，可从共享 client 派生请求级视图：
+
+```ts
+const requestClient = client.withOptions({
+  requestId: businessRequestId,
+});
+
+const results = await requestClient.search("部署文档");
+```
+
+该视图会在所有 OpenViking 调用中发送 `X-Request-ID`。它与基础 client 共享
+transport，不修改基础 client，因此并发请求可以安全使用不同的 ID。
+省略 `requestId`，或传入空串、纯空白时，不设置请求级覆盖，并保留基础 client
+上已配置的 `X-Request-ID`。
+
 SDK 与 Python `openviking-sdk`、Go SDK 使用相同的 HTTP API、身份请求头、响应信封和错误码，覆盖资源与技能、MCP Server 与实时上下文、文件系统与内容、资源关系、检索、会话、OVPack、快照、任务、Watch、Observer 状态和租户管理接口。
 
 Node.js 中存在的本地文件路径会自动上传，目录会先压缩后上传；其他字符串会作为 URL 或服务端路径发送。
+
+`client.grep(uri, pattern)` 保留每条命中的 `size`，表示解密后完整文件的字节数。大小未知时为 `null`，旧版服务可能省略字段，可据此选择全文或局部读取。
 
 如果只希望入库并生成向量、不走 VLM 语义理解，可以给 `addResource` 传 `processingMode: "vectors_only"`。该模式会写入/同步资源树并向量化当前文件，但不会生成或刷新 `.abstract.md` / `.overview.md`。
 

@@ -8,12 +8,12 @@ import pytest
 
 from openviking.crypto.encryptor import build_credential_encryptor
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_service import CompileService
-from openviking.service.external_task_service import ExternalTaskService
-from openviking.service.fs_service import FSService
-from openviking.service.task_domain import TaskRecord
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.compile.service import CompileService
+from openviking.service.external_task.service import ExternalTaskService
+from openviking.service.filesystem.service import FSService
+from openviking.service.task.domain import TaskRecord
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.encryption_config import EncryptionConfig
@@ -31,8 +31,8 @@ async def test_connector_monitors_for_same_target_can_be_dequeued_independently(
     import openviking.resource.watch_manager  # noqa: F401
     from openviking.connector.delegate import ConnectorDelegate
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     transport = ragfs_python.RAGFSBindingClient()
     transport.mount(
         "queuefs", "/queue", {"backend": backend, "db_path": str(tmp_path / "queue.sqlite")}

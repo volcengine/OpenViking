@@ -27,7 +27,7 @@ export function latestCommitTurn(
   let memoryWritten = false;
   let memoryTask: TaskReference | undefined;
   for (let index = timeline.length - 1; index >= 0; index--) {
-    const message = timeline[index]!;
+    const message = timeline[index];
     if (message.role === 'user') {
       break;
     }

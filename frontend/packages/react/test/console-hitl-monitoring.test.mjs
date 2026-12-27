@@ -64,7 +64,7 @@ for (const mode of ['ordinary', 'disabled', 'summary']) {
       await act(async () => {
         conversation.onSend({ text: 'Create a wiki', attachments: [] });
       });
-      assert.equal(conversation.isSending, false);
+      assert.equal(conversation.sending, false);
       if (mode === 'summary') {
         await act(() =>
           conversation.interaction.onSubmit({ kind: 'text', value: 'My Wiki' }),

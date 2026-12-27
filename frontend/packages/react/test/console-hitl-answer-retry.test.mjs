@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 
 import {
   card,
+  initHitlI18n,
   mountHitl,
   input,
   submit,
   settle,
 } from './helpers/console-hitl.mjs';
+
+beforeEach(() => initHitlI18n('zh'));
 
 for (const terminal of ['interrupted', 'truncated']) {
   test(`${terminal} streams never activate HITL`, async () => {

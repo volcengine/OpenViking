@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 278" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" role="img" aria-label="DolphinBench results: Hermes Agent with GPT 5.6 Luna, only the memory layer changes">
+<text x="20" y="22" font-size="13" font-weight="600" fill="#0b0b0b">DolphinBench · tasks passed out of 600 · Hermes Agent + GPT 5.6 Luna, only the memory layer changes</text>
+<text x="190" y="44" font-size="11" fill="#898781">tasks passed</text><text x="860" y="44" font-size="11" fill="#898781" text-anchor="end">median s / task</text>
+<line x1="190.0" y1="62" x2="190.0" y2="244" stroke="#c3c2b7" stroke-width="1"/>
+<text x="190.0" y="260" font-size="10" fill="#898781" text-anchor="middle">0</text>
+<line x1="275.0" y1="62" x2="275.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="275.0" y="260" font-size="10" fill="#898781" text-anchor="middle">100</text>
+<line x1="360.0" y1="62" x2="360.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="360.0" y="260" font-size="10" fill="#898781" text-anchor="middle">200</text>
+<line x1="445.0" y1="62" x2="445.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="445.0" y="260" font-size="10" fill="#898781" text-anchor="middle">300</text>
+<line x1="530.0" y1="62" x2="530.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="530.0" y="260" font-size="10" fill="#898781" text-anchor="middle">400</text>
+<line x1="615.0" y1="62" x2="615.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="615.0" y="260" font-size="10" fill="#898781" text-anchor="middle">500</text>
+<line x1="700.0" y1="62" x2="700.0" y2="244" stroke="#e1e0d9" stroke-width="1"/>
+<text x="700.0" y="260" font-size="10" fill="#898781" text-anchor="middle">600</text>
+<text x="178" y="77" font-size="12" font-weight="600" fill="#2a78d6" text-anchor="end">OpenViking</text>
+<path d="M190,84 L190,62 L589.8,62 Q593.8,62 593.8,66 L593.8,80 Q593.8,84 589.8,84 Z" fill="#2a78d6"/>
+<text x="600.8" y="77" font-size="11" font-weight="600" fill="#2a78d6">475 (79.2%)</text>
+<text x="860" y="77" font-size="11" font-weight="600" fill="#2a78d6" text-anchor="end">33.6 s</text>
+<text x="178" y="109" font-size="12" fill="#52514e" text-anchor="end">Mem0 (open source)</text>
+<path d="M190,116 L190,94 L546.4,94 Q550.4,94 550.4,98 L550.4,112 Q550.4,116 546.4,116 Z" fill="#898781"/>
+<text x="557.4" y="109" font-size="11" fill="#52514e">424 (70.7%)</text>
+<text x="860" y="109" font-size="11" fill="#52514e" text-anchor="end">37.7 s</text>
+<text x="178" y="141" font-size="12" fill="#52514e" text-anchor="end">Hindsight</text>
+<path d="M190,148 L190,126 L540.5,126 Q544.5,126 544.5,130 L544.5,144 Q544.5,148 540.5,148 Z" fill="#898781"/>
+<text x="551.5" y="141" font-size="11" fill="#52514e">417 (69.5%)</text>
+<text x="860" y="141" font-size="11" fill="#52514e" text-anchor="end">55.3 s</text>
+<text x="178" y="173" font-size="12" fill="#52514e" text-anchor="end">Honcho</text>
+<path d="M190,180 L190,158 L535.4,158 Q539.4,158 539.4,162 L539.4,176 Q539.4,180 535.4,180 Z" fill="#898781"/>
+<text x="546.4" y="173" font-size="11" fill="#52514e">411 (68.5%)</text>
+<text x="860" y="173" font-size="11" fill="#52514e" text-anchor="end">44.7 s</text>
+<text x="178" y="205" font-size="12" fill="#52514e" text-anchor="end">Hermes built-in memory</text>
+<path d="M190,212 L190,190 L520.9,190 Q524.9,190 524.9,194 L524.9,208 Q524.9,212 520.9,212 Z" fill="#898781"/>
+<text x="531.9" y="205" font-size="11" fill="#52514e">394 (65.7%)</text>
+<text x="860" y="205" font-size="11" fill="#52514e" text-anchor="end">44.4 s</text>
+<text x="178" y="237" font-size="12" fill="#52514e" text-anchor="end">Supermemory</text>
+<path d="M190,244 L190,222 L487.8,222 Q491.8,222 491.8,226 L491.8,240 Q491.8,244 487.8,244 Z" fill="#898781"/>
+<text x="498.8" y="237" font-size="11" fill="#52514e">355 (59.2%)</text>
+<text x="860" y="237" font-size="11" fill="#52514e" text-anchor="end">52.7 s</text>
+</svg>

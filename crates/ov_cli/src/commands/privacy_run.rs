@@ -16,7 +16,7 @@ struct ArgReference {
 }
 
 pub async fn run(
-    client: impl std::ops::Deref<Target = HttpClient>,
+    make_client: impl FnOnce() -> Result<HttpClient>,
     env: &[String],
     env_files: &[PathBuf],
     command: &[OsString],
@@ -79,7 +79,7 @@ pub async fn run(
     let values = if references.is_empty() {
         Vec::new()
     } else {
-        resolve_references(&client, &references).await?
+        resolve_references(&make_client()?, &references).await?
     };
 
     let mut child_command = Command::new(program);
@@ -704,9 +704,7 @@ mod tests {
     #[tokio::test]
     async fn local_command_returns_signal_status_without_building_an_http_client() {
         let status = super::run(
-            std::sync::LazyLock::new(|| {
-                panic!("a local command must not initialize an HTTP client")
-            }),
+            || panic!("a local command must not initialize an HTTP client"),
             &[],
             &[],
             &["/bin/sh".into(), "-c".into(), "kill -TERM $$".into()],

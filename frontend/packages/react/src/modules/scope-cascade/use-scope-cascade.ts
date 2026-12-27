@@ -11,13 +11,13 @@ import type {
 /** Creates a stable coordinator without subscribing the caller to its data. */
 export function useScopeCascade(
   { loadLibraries, loadSpaces, loadUsers }: ScopeCascadeApi,
-  onChange?: ScopeCascadeProps['onChange'],
+  onSelectionChange?: ScopeCascadeProps['onSelectionChange'],
 ) {
   const monitoring = useMonitoringBinding();
   const track = useTrack();
   const userSelected = useRef(false);
-  const notify = useRef(onChange);
-  notify.current = onChange;
+  const notify = useRef(onSelectionChange);
+  notify.current = onSelectionChange;
   const [instance] = useState(() =>
     createScopeController(
       (selection) => {

@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
-import type { Locale } from '../../../shared/locale.js';
-import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
-import { readData, tagData } from '../../../shared/monitoring/data.js';
-import { useTaskTracking } from '../../../shared/task-tracking/context.js';
-import { isTaskTerminal } from '../../../shared/task-tracking/types.js';
 import {
   useSubmitMemoryCommit,
   type MemoryCommitSubmissions,
 } from './use-submit-memory-commit.js';
+import { useEffect, useMemo, useState } from 'react';
+import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
+import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
+import { readData, tagData } from '../../../shared/monitoring/data.js';
+import { useTaskTracking } from '../../../shared/task-tracking/context.js';
+import { isTaskTerminal } from '../../../shared/task-tracking/types.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 import {
   memoryCommitAction,
@@ -26,14 +25,14 @@ export function useMemoryCommit({
   messages,
   enabled,
   switching,
-  locale,
   options,
+  hasHostActions,
 }: {
   chat: VikingBotChatResult;
   messages: readonly VikingBotMessage[];
+  hasHostActions?: boolean;
   enabled: boolean;
   switching: boolean;
-  locale: Locale;
   options: UseVikingBotChatOptions;
 }) {
   const monitoring = useMonitoringBinding();
@@ -143,7 +142,6 @@ export function useMemoryCommit({
       : 'idle';
 
   const { run, feedback } = useSubmitMemoryCommit({
-    locale,
     chat,
     owner,
     sessionId,
@@ -153,30 +151,37 @@ export function useMemoryCommit({
     actionStatus,
     automaticTaskId,
     automaticTask,
+
     setSubmissions,
   });
 
-  const projected =
-    messageId && !restoring
-      ? messages.map((message) => {
-          if (message.id !== messageId) {
-            return message;
-          }
-          const actions =
-            message.actions ??
-            (message.action ? [{ messageId, action: message.action }] : []);
-          return {
-            ...message,
-            actions: [
-              ...actions,
-              {
-                messageId,
-                action: memoryCommitAction(locale, actionStatus),
-              },
-            ],
-          };
-        })
-      : messages;
+  const action = memoryCommitAction(actionStatus);
+  const projected = useMemo(() => {
+    if (
+      (!messageId || restoring) &&
+      (hasHostActions ||
+        !messages.some((item) => item.action || item.actions?.length))
+    )
+      return messages;
+    return messages.map((message) => {
+      const target = messageId && !restoring && message.id === messageId;
+      if (!target && (hasHostActions || (!message.action && !message.actions)))
+        return message;
+      const actions = hasHostActions
+        ? (message.actions ??
+          (message.action
+            ? [{ messageId: message.id, action: message.action }]
+            : []))
+        : [];
+      return {
+        ...message,
+        action: undefined,
+        actions: target
+          ? [...actions, { messageId: message.id, action }]
+          : actions,
+      };
+    });
+  }, [messageId, restoring, messages, action, hasHostActions]);
   tagData(monitoring, projected, readData(monitoring, [messages]));
   return {
     messages: projected,

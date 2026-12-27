@@ -1,0 +1,164 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../token.less";
+
+.@{agentic-prefix}-upload-file-list--wrapper {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  z-index: 0;
+  transform: translate3d(var(--translate-x, 0), var(--translate-y, 0), 0)
+    scaleX(var(--scale, 1)) scaleY(var(--scale, 1));
+  transform-origin: 0 0;
+  touch-action: manipulation;
+}
+.@{agentic-prefix}-upload-file-list--wrapper:hover {
+  z-index: 20;
+}
+.@{agentic-prefix}-upload-file-list--wrapper.@{agentic-prefix}-upload-file-list--fade-in {
+  animation: ~"@{agentic-prefix}-upload-fadeIn" 500ms ease;
+}
+.@{agentic-prefix}-upload-file-list--wrapper.@{agentic-prefix}-upload-file-list--drag-overlay {
+  --scale: calc(64 / 56);
+  opacity: 0.65;
+  z-index: 999;
+}
+.@{agentic-prefix}-upload-file-list--indicator-before::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: -3px;
+  width: 2px;
+  border-radius: @agentic-upload-file-list--indicator-before-border-radius;
+  background: rgb(var(--primary-6));
+  pointer-events: none;
+  z-index: 10;
+}
+.@{agentic-prefix}-upload-file-list--indicator-after::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  right: -3px;
+  width: 2px;
+  border-radius: @agentic-upload-file-list--indicator-after-border-radius;
+  background: rgb(var(--primary-6));
+  pointer-events: none;
+  z-index: 10;
+}
+.@{agentic-prefix}-upload-file-list--indicator-over::after {
+  content: "";
+  position: absolute;
+  border-radius: calc(5px / var(--scale, 1));
+  inset: 1px;
+  box-shadow: @agentic-upload-shadow-geometry-3 rgb(var(--primary-6));
+  pointer-events: none;
+  z-index: 10;
+}
+.@{agentic-prefix}-upload-file-list--item {
+  position: relative;
+  border-radius: calc(5px / var(--scale, 1));
+  transform-origin: 50% 50%;
+  -webkit-tap-highlight-color: transparent;
+  color: var(--color-text-1);
+  font-weight: @agentic-upload-file-list--item-font-weight;
+  font-size: @agentic-upload-file-list--item-font-size;
+  white-space: nowrap;
+  transform: scale(var(--scale, 1));
+  touch-action: manipulation;
+  cursor: grab;
+}
+.@{agentic-prefix}-upload-file-list--item:active {
+  cursor: grabbing;
+  cursor: -webkit-grabbing;
+}
+.@{agentic-prefix}-upload-file-list--item:focus-visible {
+  box-shadow:
+    @agentic-upload-shadow-geometry-1 rgb(var(--primary-6)),
+    0 0 0 calc(1px / var(--scale, 1)) var(--color-border-1),
+    0 1px calc(3px / var(--scale, 1)) 0 var(--color-border-2);
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--dragging:not(
+    .@{agentic-prefix}-upload-file-list--drag-overlay
+  ) {
+  z-index: 0;
+  cursor: grabbing;
+  cursor: -webkit-grabbing;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--disabled {
+  color: var(--color-text-4);
+  background-color: var(--color-bg-4);
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--disabled:focus {
+  box-shadow:
+    @agentic-upload-shadow-geometry-1 var(--color-border-3),
+    0 0 0 calc(1px / var(--scale, 1)) var(--color-border-1),
+    0 1px calc(3px / var(--scale, 1)) 0 var(--color-border-2);
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--drag-overlay {
+  cursor: grabbing;
+  cursor: -webkit-grabbing;
+  animation: ~"@{agentic-prefix}-upload-pop" @agentic-duration-normal
+    cubic-bezier(0.18, 0.67, 0.6, 1.22);
+  transform: scale(var(--scale));
+  box-shadow: var(--box-shadow-picked-up);
+  opacity: 1;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--color:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 0;
+  height: 100%;
+  width: 3px;
+  display: block;
+  border-top-left-radius: 3px;
+  border-bottom-left-radius: 3px;
+  background-color: var(--color);
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable {
+  cursor: pointer;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable:active {
+  cursor: pointer;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable:not(
+    .@{agentic-prefix}-upload-file-list--with-handle
+  ) {
+  cursor: pointer;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable:not(
+    .@{agentic-prefix}-upload-file-list--with-handle
+  ):active {
+  cursor: pointer;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable.@{agentic-prefix}-upload-file-list--disabled {
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable.@{agentic-prefix}-upload-file-list--disabled:active {
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable.@{agentic-prefix}-upload-file-list--disabled:not(
+    .@{agentic-prefix}-upload-file-list--with-handle
+  ) {
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable.@{agentic-prefix}-upload-file-list--disabled:not(
+    .@{agentic-prefix}-upload-file-list--with-handle
+  ):active {
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable
+  img,
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable
+  video,
+.@{agentic-prefix}-upload-file-list--item.@{agentic-prefix}-upload-file-list--not-draggable
+  audio {
+  -webkit-user-drag: none;
+  user-select: none;
+}

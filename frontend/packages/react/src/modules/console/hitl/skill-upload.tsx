@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Button } from '@arco-design/web-react';
+import { useEffect, useRef, useState } from 'react';
 import BackIcon from '../../../../../icons/svg/skill-upload-back.svg?react';
 import UploadIcon from '../../../../../icons/svg/skill-upload-upload.svg?react';
 import { useOvIdentity } from '../../../client/provider.js';
@@ -7,29 +8,30 @@ import { SkillUploadDirectory } from './skill-upload-directory.js';
 import { OV_PATHS } from '../../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import type { ContextPickerEntry } from '../../../components/context-picker/index.js';
-import { useLocale } from '../../../shared/locale-context.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Modal } from '../../../shared/primitives/modal/modal.js';
-import { useToast } from '../../../shared/primitives/toast/use-toast.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
+
+import { useMessage } from '../../../shared/feedback/use-message.js';
 import { hitlLabels } from './locales.js';
 import { uploadedSkillEntry, type SkillResult } from './skill-upload-result.js';
 
-export function SkillUpload({
+export function SkillUploadPanel({
   client,
   options,
-  triggerRef,
+  busy,
+  setBusy,
   onCancel,
   onUploaded,
 }: {
   client: OvClient;
   options?: OvRequestOptions;
-  triggerRef: RefObject<HTMLElement | null>;
+  busy: boolean;
+  setBusy: (_busy: boolean) => void;
   onCancel: () => void;
   onUploaded: (_entry: ContextPickerEntry) => void;
 }) {
-  const locale = useLocale();
-  const labels = hitlLabels(locale);
-  const [toast, feedback] = useToast({ locale });
+  useI18nRevision();
+  const labels = hitlLabels();
+  const [showMessage, feedback, clearMessages] = useMessage();
   const userId = useOvIdentity(options).userId;
   const personalDirectory =
     typeof userId === 'string' && userId
@@ -41,10 +43,15 @@ export function SkillUpload({
   const fileInput = useRef<HTMLInputElement>(null);
   const upload = useRef<AbortController>(undefined);
   const [file, setFile] = useState<File>();
-  const [busy, setBusy] = useState(false);
   // The file read and upload outlive the click handler. Closing the card or
   // changing scope unmounts this dialog and must cancel its pending upload.
-  useEffect(() => () => upload.current?.abort(), []);
+  useEffect(
+    () => () => {
+      upload.current?.abort();
+      setBusy(false);
+    },
+    [setBusy],
+  );
   const choose = (items?: FileList | null) => {
     if (upload.current) {
       return;
@@ -54,9 +61,9 @@ export function SkillUpload({
         ? items[0]
         : undefined;
     setFile(chosen);
-    toast.clear();
+    clearMessages();
     if (items?.length && !chosen) {
-      toast.error({ content: labels.skillFileInvalid });
+      showMessage('error', { content: labels.skillFileInvalid });
     }
   };
   async function submit() {
@@ -69,14 +76,14 @@ export function SkillUpload({
       ? AbortSignal.any([controller.signal, options.signal])
       : controller.signal;
     setBusy(true);
-    toast.clear();
+    clearMessages();
     try {
       let data: string;
       try {
         data = await file.text();
       } catch {
         if (!signal.aborted) {
-          toast.error({ content: labels.skillFileUnreadable });
+          showMessage('error', { content: labels.skillFileUnreadable });
         }
         return;
       }
@@ -105,7 +112,7 @@ export function SkillUpload({
       }
       const entry = uploadedSkillEntry(result);
       if (!entry) {
-        toast.error({ content: labels.skillUploadMissingPath });
+        showMessage('error', { content: labels.skillUploadMissingPath });
         return;
       }
       onUploaded(entry);
@@ -117,14 +124,7 @@ export function SkillUpload({
     }
   }
   return (
-    <Modal
-      open
-      locale={locale}
-      title={labels.skillUploadTitle}
-      triggerRef={triggerRef}
-      onClose={busy ? undefined : onCancel}
-      className="ov-context-picker ov-viking-bot__compile-skill-upload"
-    >
+    <>
       {feedback}
       <header className="ov-viking-bot__compile-skill-upload-header">
         <Button
@@ -145,7 +145,7 @@ export function SkillUpload({
               busy={busy}
               onRemove={() => {
                 setFile(undefined);
-                toast.clear();
+                clearMessages();
               }}
             />
           ) : (
@@ -199,6 +199,6 @@ export function SkillUpload({
           </Button>
         </div>
       </div>
-    </Modal>
+    </>
   );
 }

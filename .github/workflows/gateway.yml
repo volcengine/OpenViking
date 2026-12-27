@@ -25,7 +25,7 @@ jobs:
           python-version: "3.10"
       # The gateway talks to OpenViking over HTTP and reuses only its pure-Python crypto
       # module, so its tests run from the source tree without building the native wheel.
-      - run: pip install "aiohttp>=3.13.3" "async-timeout>=5.0.1" "orjson>=3.11.7" "packaging>=24.0" "fastapi>=0.128.0" "uvicorn>=0.39.0" "pydantic>=2.0.0" "httpx>=0.25.0" "cryptography>=48.0.1" "json-repair>=0.25.0" "loguru>=0.7.3" "mcp>=1.27,<2" "redis==6.4.0" pytest pytest-asyncio
+      - run: pip install "aiohttp>=3.13.3" "async-timeout>=5.0.1" "orjson>=3.11.7" "packaging>=24.0" "fastapi>=0.128.0" "uvicorn>=0.39.0" "pydantic>=2.0.0" "httpx>=0.25.0" "cryptography>=48.0.1" "json-repair>=0.25.0" "loguru>=0.7.3" "mcp>=2.3,<3" "redis==6.4.0" pytest pytest-asyncio
       - name: Start Redis Cluster and configure the gateway ACL
         shell: bash
         run: |

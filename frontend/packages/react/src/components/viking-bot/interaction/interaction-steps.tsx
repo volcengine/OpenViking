@@ -4,7 +4,7 @@ import { ViewActivity, useViewActive } from '../../../shared/view-activity.js';
 import { VikingBotInteractionView } from './viking-bot-interaction.js';
 import type { InteractionLabels } from './labels.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionRequest,
   VikingBotInteractionSingleAnswer,
 } from './types.js';
@@ -15,7 +15,7 @@ export function InteractionSteps({
   onSubmit,
   onCancel,
   ...props
-}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: Extract<VikingBotInteractionRequest, { kind: 'steps' }>;
   labels: InteractionLabels;
 }) {
@@ -91,25 +91,33 @@ export function InteractionSteps({
                       }
                     : undefined
                 }
-                onSubmit={async (answer) => {
-                  if (blocked || inFlight.current || answer.kind === 'steps')
-                    return;
-                  const value = [...answers.slice(0, stepIndex), answer];
-                  setAnswers(value);
-                  if (stepIndex < request.steps.length - 1) {
-                    setVisited((count) => Math.max(count, stepIndex + 2));
-                    setIndex(stepIndex + 1);
-                    return;
-                  }
-                  inFlight.current = true;
-                  setPending(true);
-                  try {
-                    await onSubmit?.({ kind: 'steps', value });
-                  } finally {
-                    inFlight.current = false;
-                    setPending(false);
-                  }
-                }}
+                onSubmit={
+                  stepIndex === request.steps.length - 1 && !onSubmit
+                    ? undefined
+                    : async (answer) => {
+                        if (
+                          blocked ||
+                          inFlight.current ||
+                          answer.kind === 'steps'
+                        )
+                          return;
+                        const value = [...answers.slice(0, stepIndex), answer];
+                        setAnswers(value);
+                        if (stepIndex < request.steps.length - 1) {
+                          setVisited((count) => Math.max(count, stepIndex + 2));
+                          setIndex(stepIndex + 1);
+                          return;
+                        }
+                        inFlight.current = true;
+                        setPending(true);
+                        try {
+                          await onSubmit?.({ kind: 'steps', value });
+                        } finally {
+                          inFlight.current = false;
+                          setPending(false);
+                        }
+                      }
+                }
               />
             </NotificationScope>
           </ViewActivity>

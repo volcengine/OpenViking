@@ -74,6 +74,7 @@ async def test_standalone_disables_administration_and_studio(
         ) as client,
     ):
         for path in (
+            "/context/admin/access",
             "/gateway/admin/access",
             "/api/v1/admin/accounts",
             "/api/v1/admin/accounts/tenant/users",
@@ -88,10 +89,11 @@ async def test_standalone_disables_administration_and_studio(
         response = await client.get("/health")
         assert response.status_code == 200
         assert response.json()["service"] == "openviking-gateway"
-        response = await client.get("/gateway/v1/models", headers=HEADERS)
+        response = await client.get("/context/v1/models", headers=HEADERS)
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["data"]] == ["model"]
-        response = await client.post("/gateway/v1/chat/completions", headers=HEADERS, json=BODY)
+        assert (await client.get("/gateway/v1/models", headers=HEADERS)).status_code == 200
+        response = await client.post("/context/v1/chat/completions", headers=HEADERS, json=BODY)
         assert response.status_code == 200, response.text
 
 
@@ -103,8 +105,8 @@ async def test_embedded_management_can_be_disabled(tmp_path, gateway_backend, ga
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, root_path="/gateway"),
-            base_url="http://server/gateway",
+            transport=httpx.ASGITransport(app=app, root_path="/context"),
+            base_url="http://server/context",
         ) as client,
     ):
         assert (await client.get("/admin/access", headers=HEADERS)).status_code == 404

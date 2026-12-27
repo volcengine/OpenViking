@@ -1,4 +1,4 @@
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { Tooltip } from '@arco-design/web-react';
 import CliTitle from '../../../../icons/svg/command-console/cli-title.svg?react';
 import { ArrowRightIcon } from '../../icons/index.js';
 import type { ReactNode } from 'react';
@@ -136,12 +136,16 @@ export function CommandConsoleEmptyRegion({
           return (
             <li key={command.name} className="ov-command-console__empty-item">
               <Tooltip
-                content={command.description}
-                placement="top"
-                disabled={disabled || !hasTooltip}
+                content={disabled || !hasTooltip ? null : command.description}
+                position="top"
+                trigger={disabled ? 'hover' : ['hover', 'focus']}
+                triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 0 }}
+                escToClose
                 className="ov-command-console__quick-tooltip"
               >
-                {action}
+                <span className="ov-command-console__empty-action-wrap">
+                  {action}
+                </span>
               </Tooltip>
             </li>
           );

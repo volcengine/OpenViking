@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from vikingbot.agent.tools.factory import register_default_tools
 from vikingbot.agent.tools.registry import ToolRegistry
-from vikingbot.config.schema import Config, SessionKey
+from vikingbot.config.schema import Config, SandboxBackend, SessionKey
 from vikingbot.sandbox.backends.direct import DirectBackend
 
 
@@ -64,7 +64,11 @@ def test_compile_exec_requires_opt_in():
 
     service = SimpleNamespace(config=Config())
     assert not BotCompileService._compile_capabilities(service).exec_enabled
-    service.config.sandbox.backends.direct.allow_compile_exec = True
+    service.config.sandbox.backend = SandboxBackend.DOCKER
+    assert not BotCompileService._compile_capabilities(service).exec_enabled
+    service.config.sandbox.allow_compile_exec = True
+    assert BotCompileService._compile_capabilities(service).exec_enabled
+    service.config.sandbox.backend = SandboxBackend.DIRECT
     assert BotCompileService._compile_capabilities(service).exec_enabled
     service.config.sandbox.backends.direct.allow_exec = False
     assert not BotCompileService._compile_capabilities(service).exec_enabled

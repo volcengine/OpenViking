@@ -1,0 +1,61 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-sender-params-config-form-item {
+  margin-bottom: 0;
+  color: var(--color-text-3);
+}
+
+.@{agentic-prefix}-sender-params-config--trigger-wrapper {
+  padding: @agentic-sender-params-config--trigger-wrapper-padding;
+  line-height: @agentic-sender-params-config--trigger-wrapper-line-height;
+  border-radius: @agentic-sender-params-config--trigger-wrapper-border-radius;
+  border: none;
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.@{agentic-prefix}-sender-params-config--trigger-wrapper:hover {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-params-config--trigger-wrapper.@{agentic-prefix}-sender-params-config--disabled {
+  color: var(--color-text-4);
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-sender-params-config--trigger-wrapper.@{agentic-prefix}-sender-params-config--disabled:hover {
+  background-color: transparent;
+}
+.@{agentic-prefix}-sender-params-config--popover-content-wrapper
+  .@{arco-prefix}-popover-content {
+  padding: @agentic-sender-params-config--popover-content-wrapper-padding;
+  border-radius: @agentic-sender-params-config--popover-content-wrapper-border-radius;
+  border: @agentic-border-width solid var(--color-border-2);
+  box-shadow:
+    @agentic-sender-shadow-geometry-5
+      color-mix(in srgb, var(--color-black) 5%, transparent),
+    @agentic-sender-shadow-geometry-6
+      color-mix(in srgb, var(--color-black) 5%, transparent);
+}
+.@{agentic-prefix}-sender-params-config--drawer-body {
+  padding: @agentic-sender-params-config--drawer-body-padding;
+}
+.@{agentic-prefix}-sender-params-config--default-trigger {
+  display: flex;
+  align-items: center;
+  gap: @agentic-sender-params-config--default-trigger-gap;
+  padding: @agentic-sender-params-config--default-trigger-padding;
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-params-config--default-trigger-font-size;
+  font-style: normal;
+  font-weight: @agentic-sender-params-config--default-trigger-font-weight;
+  line-height: @agentic-sender-params-config--default-trigger-line-height;
+}
+.@{agentic-prefix}-sender-params-config--default-summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}

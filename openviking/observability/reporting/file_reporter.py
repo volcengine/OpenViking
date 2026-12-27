@@ -8,7 +8,9 @@ import os
 import queue
 import threading
 import time
+from itertools import count
 from pathlib import Path
+from uuid import uuid4
 
 from openviking.usage_reporter.file_log_sink import ProcessSafeTimedRotatingFileHandler
 
@@ -40,9 +42,28 @@ def _create_log_directory(path: Path, mode: int) -> None:
 
 
 class _MetricFileHandler(ProcessSafeTimedRotatingFileHandler):
-    def __init__(self, filename: Path, *, file_mode: int, **kwargs):
+    def __init__(self, filename: Path, *, file_mode: int, writer: threading.Thread, **kwargs):
         self._file_mode = file_mode
+        self._writer = writer
         super().__init__(filename, **kwargs)
+
+    def acquire(self):
+        # logging.shutdown calls acquire from outside the writer. Keep the
+        # standard lock for FileHandler internals without waiting at shutdown.
+        if threading.current_thread() is self._writer:
+            super().acquire()
+
+    def release(self):
+        if threading.current_thread() is self._writer:
+            super().release()
+
+    def flush(self):
+        if threading.current_thread() is self._writer:
+            super().flush()
+
+    def close(self):
+        if threading.current_thread() is self._writer:
+            super().close()
 
     def _open(self):
         # Apply the restrictive mode at creation, including after rollover or
@@ -77,9 +98,11 @@ class FileEventReporter:
         )
         self.path = Path(os.path.expandvars(os.path.expanduser(path)))
         _create_log_directory(self.path.parent, directory_mode)
+        self._thread = threading.Thread(target=self._run, name="ov-event-file-writer", daemon=True)
         self._handler = _MetricFileHandler(
             filename=self.path,
             file_mode=file_mode,
+            writer=self._thread,
             when="H",
             interval=interval,
             backupCount=backups,
@@ -89,13 +112,27 @@ class FileEventReporter:
         self._handler.setFormatter(logging.Formatter("%(message)s"))
         self.queue: queue.Queue[str] = queue.Queue(maxsize=capacity)
         self.sent = self.failed = self.dropped = 0
+        self._shard = uuid4().hex
+        self._sequence = count(1)
         self._closed = False
         self._lock = threading.Lock()
-        self._thread = threading.Thread(target=self._run, name="ov-event-file-writer", daemon=True)
         self._thread.start()
 
     def report(self, event: dict) -> bool:
         try:
+            if (
+                event.get("execution_namespace") == "ov"
+                or event.get("event_name") == "context_gateway_observation"
+            ):
+                # Count attempts before serialization and enqueue. Gaps can flag
+                # loss after reordering; a clean prefix is not proof of coverage.
+                event = dict(
+                    event,
+                    producer_shard=self._shard,
+                    producer_seq=next(self._sequence),
+                    producer_dropped=self.dropped,
+                    producer_failed=self.failed,
+                )
             payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             with self._lock:
                 if self._closed:

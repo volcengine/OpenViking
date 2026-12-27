@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
-import { useToast } from '../../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../../shared/feedback/use-message.js';
 import { useValidationLifetime } from './use-validation-lifetime.js';
 import { focusError, focusInvalidAnswer } from './focus-error.js';
 import { InteractionActions } from './interaction-actions.js';
@@ -20,16 +20,14 @@ import {
   type FormRequest,
 } from './form-value.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionAnswer,
 } from './types.js';
 
 export function InteractionForm({
   request,
   labels,
-  locale,
   disabled,
   submitting,
   error,
@@ -38,14 +36,13 @@ export function InteractionForm({
   onCancel,
   onPrevious,
   progress,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: FormRequest;
   labels: InteractionLabels;
-  locale: Locale;
   progress?: ReactNode;
 }) {
   const id = useId();
-  const [toast, toastHolder] = useToast({ locale });
+  const [showMessage, toastHolder, clearMessages] = useMessage();
   const formRef = useRef<HTMLFormElement>(null);
   const { validationRequest, mounted } = useValidationLifetime();
   const composing = useRef(false);
@@ -63,7 +60,7 @@ export function InteractionForm({
     if (blocked) return;
     setFieldErrors((errors) => clearChangedErrors(errors, answer, value));
     setAnswer(value);
-    toast.clear();
+    clearMessages();
     setValidation((previous) =>
       clearChangedValidation(previous, answer, value),
     );
@@ -75,18 +72,18 @@ export function InteractionForm({
       ? interactionError(submitError.cause, labels, 'submitFailed')
       : undefined);
   const submit = async () => {
-    if (blocked || inFlight.current || composing.current) return;
+    if (!onSubmit || blocked || inFlight.current || composing.current) return;
     const invalid = validateAnswer(request, answer);
     setValidation(invalid);
     if (invalid || !answer) {
-      toast.warning({
+      showMessage('warning', {
         id: 'validation',
         content: invalid ? labels[invalid] : labels.required,
       });
       focusInvalidAnswer(formRef.current, invalid);
       return;
     }
-    toast.clear();
+    clearMessages();
     inFlight.current = true;
     setPending(true);
     setSubmitError(undefined);
@@ -102,7 +99,7 @@ export function InteractionForm({
         window.requestAnimationFrame(() => focusError(formRef.current));
         return;
       }
-      await onSubmit?.(answer);
+      await onSubmit(answer);
     } catch (cause) {
       if (mounted.current) setSubmitError({ cause });
     } finally {
@@ -167,7 +164,7 @@ export function InteractionForm({
           key={resetCount}
           request={request}
           labels={labels}
-          locale={locale}
+
           id={id}
           answer={answer}
           disabled={blocked}
@@ -190,7 +187,7 @@ export function InteractionForm({
       <InteractionActions
         labels={labels}
         onPrevious={onPrevious}
-        submitDisabled={Boolean(validateAnswer(request, answer))}
+        submitDisabled={!onSubmit || Boolean(validateAnswer(request, answer))}
         disabled={blocked}
         submitting={busy}
       />

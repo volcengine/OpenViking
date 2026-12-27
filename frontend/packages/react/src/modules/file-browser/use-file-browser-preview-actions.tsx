@@ -15,7 +15,8 @@ import { isBinaryFile } from './fs-file-kind.js';
 import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
-import type { FileBrowserPreviewActions } from './preview-types.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
+import type { CanEditCompileSkill } from './preview-workflow-types.js';
 
 export function useFileBrowserPreviewActions({
   uri,
@@ -24,8 +25,11 @@ export function useFileBrowserPreviewActions({
   enabled,
   dashboard,
   canWrite,
+  canEditCompileSkill,
+  renderCompileSourcePicker,
+  renderCompileConfiguration,
+  allowSystemEdit,
   canManage,
-  options,
   locale,
   text,
   requestOptions,
@@ -39,13 +43,16 @@ export function useFileBrowserPreviewActions({
   enabled: boolean;
   dashboard?: FileBrowserDashboard;
   canWrite: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
+  renderCompileSourcePicker?: FileBrowserPreviewSlots['compileSourcePicker'];
+  renderCompileConfiguration?: FileBrowserPreviewSlots['compileConfiguration'];
+  allowSystemEdit?: boolean;
   canManage: boolean;
-  options?: FileBrowserPreviewActions;
   locale: Locale;
   text: ResolvedLabels;
   requestOptions?: OvRequestOptions;
   triggerRef: RefObject<HTMLElement | null>;
-  onDeleted: (uri: string) => void;
+  onDeleted: (_uri: string) => void;
   onUpdated: () => void;
 }) {
   const client = useOvClient();
@@ -55,6 +62,7 @@ export function useFileBrowserPreviewActions({
     rootUri,
     isFile,
     canWrite,
+    allowSystemEdit,
     canManage,
     dashboard,
   });
@@ -64,13 +72,12 @@ export function useFileBrowserPreviewActions({
     uri: string;
   }>();
   const deletion = usePreviewMutation(`${rootUri}:${uri}`, requestOptions);
-  const [transferAction, setTransferAction] = useState<
-    'download' | 'exportPack'
-  >('download');
   const transfer = usePreviewMutation(`${rootUri}:${uri}`, requestOptions);
   const canDelete = Boolean(client && enabled && policy.delete);
   const show = (kind: NonNullable<typeof opened>['kind']) => {
-    if (!uri) return;
+    if (!uri) {
+      return;
+    }
     setOpened({
       key,
       kind,
@@ -84,7 +91,9 @@ export function useFileBrowserPreviewActions({
     }
   };
   const confirm = () => {
-    if (!canDelete || !uri) return;
+    if (!canDelete || !uri) {
+      return;
+    }
     void deletion.run(
       (api, overrides) =>
         api.request({
@@ -104,20 +113,16 @@ export function useFileBrowserPreviewActions({
     client && uri && enabled
       ? defaultPreviewActions({
           policy,
-          options,
           text,
           canDelete,
           show,
           deleteFile,
-          download: (pack) => {
-            if (!transfer.pending)
-              setTransferAction(pack ? 'exportPack' : 'download');
-            return transfer.run(
-              (api, overrides) => downloadPreview(api, uri, pack, overrides),
+          download: () =>
+            transfer.run(
+              (api, overrides) => downloadPreview(api, uri, false, overrides),
               undefined,
-              pack ? 'file_browser_pack_export' : 'file_preview_download',
-            );
-          },
+              'file_preview_download',
+            ),
         })
       : [];
   const kind = opened?.key === key ? opened.kind : undefined;
@@ -129,8 +134,7 @@ export function useFileBrowserPreviewActions({
       <>
         <PreviewMutationError
           error={transfer.error}
-          title={text.workflow.failureTitle(text[transferAction])}
-          locale={locale}
+          title={text.workflow.failureTitle(text.download)}
         />
         {uri && kind === 'delete' ? (
           <FileBrowserDeleteDialog
@@ -140,7 +144,7 @@ export function useFileBrowserPreviewActions({
             busy={deletion.pending}
             error={deletion.error}
             text={text}
-            locale={locale}
+
             triggerRef={triggerRef}
             onClose={() => setOpened(undefined)}
             onConfirm={confirm}
@@ -152,6 +156,9 @@ export function useFileBrowserPreviewActions({
             kind={kind}
             uri={opened?.uri ?? uri}
             canWrite={canWrite}
+            canEditCompileSkill={canEditCompileSkill}
+            renderCompileSourcePicker={renderCompileSourcePicker}
+            renderCompileConfiguration={renderCompileConfiguration}
             versioned={
               policy.versionedFile || (!isFile && dashboard?.kind === 'wiki')
             }

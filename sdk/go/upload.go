@@ -1,11 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,34 +88,41 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", filepath.Base(filePath))
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(part, file); err != nil {
-		return "", err
-	}
-	if c.uploadMode != "" {
-		if err := writer.WriteField("upload_mode", c.uploadMode); err != nil {
-			return "", err
+	pr, pw := io.Pipe()
+	writer := multipart.NewWriter(pw)
+	contentType := writer.FormDataContentType()
+
+	go func() {
+		defer file.Close()
+		part, err := writer.CreateFormFile("file", filepath.Base(filePath))
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			return
 		}
-	}
-	if err := writer.Close(); err != nil {
-		return "", err
-	}
+		if _, err := io.Copy(part, file); err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		if c.uploadMode != "" {
+			if err := writer.WriteField("upload_mode", c.uploadMode); err != nil {
+				_ = pw.CloseWithError(err)
+				return
+			}
+		}
+		_ = pw.CloseWithError(writer.Close())
+	}()
 
-	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, &body)
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, pr)
 	if err != nil {
+		_ = pr.Close()
 		return "", err
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		_ = pr.Close()
 		return "", err
 	}
 	defer resp.Body.Close()

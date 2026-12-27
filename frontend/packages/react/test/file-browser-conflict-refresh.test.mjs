@@ -81,7 +81,7 @@ test('Wiki saving refreshes directory markers when the native index task complet
       return ok({ task_id: taskId, vector_status: 'queued' });
     if (path.endsWith(`/tasks/${taskId}`)) return indexTask.promise;
   });
-  const view = await mount(tree(fetch, file, { defaultExpandedUri: target }));
+  const view = await mount(tree(fetch, file, { defaultExpansion: target }));
   const marker = () =>
     view.container.querySelector(
       `[data-file-tree-row-id="${file}"] [aria-label="View pending Wiki conflicts"]`,

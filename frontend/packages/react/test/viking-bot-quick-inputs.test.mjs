@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { VikingBot } from '@openviking/react/components/viking-bot';
+import { Console } from '@openviking/react/modules/console';
 import { act } from './helpers/command-console-dom.mjs';
 import './helpers/console-dom.mjs';
 
@@ -17,11 +17,14 @@ async function render(props) {
   const root = createRoot(container);
   await act(() =>
     root.render(
-      createElement(VikingBot, {
-        draft: '',
-        onDraftChange: () => {},
-        quickInputs,
-        ...props,
+      createElement(Console, {
+        modes: ['conversation'],
+        conversation: {
+          draft: '',
+          onDraftChange: () => {},
+          quickInputs,
+          ...props,
+        },
       }),
     ),
   );
@@ -58,7 +61,7 @@ test('the welcome leaves the quick inputs to the built-in composer', async () =>
 test('the welcome keeps the quick inputs when the host supplies the composer', async () => {
   const view = await render({
     messages: [],
-    composer: createElement('div'),
+    slots: { composer: createElement('div') },
   });
   try {
     const groups = view.groups();

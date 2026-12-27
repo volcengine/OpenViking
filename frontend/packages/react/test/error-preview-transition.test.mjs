@@ -20,6 +20,12 @@ for (const kind of ['file', 'level']) {
       url: 'https://example.test/second.md',
     };
     const loadingSlots = { loadingFallback: h(LoadingContent) };
+    const Retry = ({ reset }) =>
+      h(
+        'section',
+        { role: 'alert' },
+        h('button', { onClick: reset }, 'Retry failed layer'),
+      );
     const tree = (next = false) =>
       h(
         'main',
@@ -28,12 +34,7 @@ for (const kind of ['file', 'level']) {
         h(FilePreview, {
           activeKey: kind === 'file' && next ? 'second' : 'first',
           slots: {
-            errorFallback: (reset) =>
-              h(
-                'section',
-                { role: 'alert' },
-                h('button', { onClick: reset }, 'Retry failed layer'),
-              ),
+            errorFallback: Retry,
           },
           tabs:
             kind === 'file'

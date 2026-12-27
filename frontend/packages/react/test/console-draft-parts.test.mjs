@@ -17,7 +17,7 @@ const directory = {
   uri: 'viking://user/default/memories/notes',
 };
 
-test('a draft with references is shown as the prompt the model receives', () => {
+test('a draft with references retains the complete model prompt in the timeline', () => {
   const [part, ...rest] = draftParts({
     text: '  Review this\n\n### 用户问题\nDo not lose this.  ',
     attachments: [],
@@ -58,7 +58,7 @@ test('a draft without references is the text as typed, next to its attachments',
       },
     ],
   );
-  // A reference-only draft still carries the prompt, so the bubble is not empty.
+  // A reference-only draft still retains the complete backend prompt.
   const [only] = draftParts({ text: '', attachments: [], references: [file] });
   assert.match(only.text, /### 用户问题\n$/);
 });
@@ -75,11 +75,11 @@ test('a URI that breaks the reference envelope is rejected', () => {
   );
 });
 
-test('the native request sends the same prompt the bubble shows', async () => {
+test('the native request sends the same complete prompt retained in the timeline', async () => {
   const { nativeChatInput } = await load('console-native-input');
   // A directory-only draft: no question typed, which is the case the reviewer asked about.
   const draft = { text: '', attachments: [], references: [directory] };
-  const shown = draftParts(draft)
+  const retained = draftParts(draft)
     .filter((part) => part.type === 'text')
     .map((part) => part.text)
     .join('');
@@ -89,7 +89,7 @@ test('the native request sends the same prompt the bubble shows', async () => {
     references: draft.references,
     attachments: [],
   }).message;
-  assert.equal(sent, shown);
-  // The constraint the user reads is really in the request body.
+  assert.equal(sent, retained);
+  // Hiding the envelope from the bubble must not remove the model instruction.
   assert.match(sent, /先询问用户意图，不自行执行操作/);
 });

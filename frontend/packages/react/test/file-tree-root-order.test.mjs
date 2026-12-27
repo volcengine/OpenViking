@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { initI18n } from '@openviking/react/i18n';
 import test from 'node:test';
 import { act, createElement } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
@@ -70,10 +71,10 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: () => ok(uris.map((uri) => ({ uri, isDir: true }))),
       },
-      createElement(FileBrowser, { dashboardKinds: [] }),
+      createElement(FileBrowser, { slots: { dashboard: null } }),
     ),
   );
   try {
@@ -88,6 +89,7 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
 });
 
 test('FileBrowser badges shared and system roots and labels an expanded empty folder', async () => {
+  await initI18n('zh');
   const shared = 'viking://resources';
   const user = 'viking://user/alice';
   const personal = `${user}/resources`;
@@ -103,7 +105,7 @@ test('FileBrowser badges shared and system roots and labels an expanded empty fo
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: (url) => {
           const uri = new URL(String(url)).searchParams.get('uri');
           return ok(
@@ -113,8 +115,7 @@ test('FileBrowser badges shared and system roots and labels an expanded empty fo
       },
       createElement(FileBrowser, {
         locale: 'zh-CN',
-        dashboardKinds: [],
-        labels: { tree: { empty: '暂无文件' } },
+        slots: { dashboard: null },
       }),
     ),
   );

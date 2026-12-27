@@ -4,7 +4,7 @@ const NO_NEWLINE_MARKER = '\\ No newline at end of file';
 const previewContent = (content: string) => {
   const heading = content.match(/^#{1,6}\s+(.*)$/);
   return heading
-    ? heading[1]!
+    ? heading[1]
     : content
         .replace(/^[-*]\s+/, '')
         .replace(/\*\*(.*?)\*\*/g, '$1')

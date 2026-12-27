@@ -28,22 +28,37 @@ const render = (props = {}) =>
     }),
   );
 
+function levelTabs(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content.querySelectorAll(
+    '.ov-file-preview__levels [role="tab"]',
+  );
+}
+
+const selectedLevel = (html) =>
+  [...levelTabs(html)].find(
+    (tab) => tab.getAttribute('aria-selected') === 'true',
+  );
+
 test('selects the first enabled level and does not leak configuration into the DOM', () => {
   const html = render();
-  assert.match(html, /aria-pressed="true"[^>]*>L1 Overview/);
-  assert.match(html, /disabled=""[^>]*>L0 Abstract/);
+  assert.equal(selectedLevel(html)?.textContent, 'L1 Overview');
+  const first = levelTabs(html)[0];
+  assert.equal(first.textContent, 'L0 Abstract');
+  assert.equal(first.getAttribute('aria-disabled'), 'true');
   assert.match(html, /This file is empty/);
   assert.doesNotMatch(html, /activeLevelKey=|resolveImage=|levels=/);
 });
 test('controlled selection uses the matching source; stale or disabled keys fall back', () => {
-  assert.match(
-    render({ activeLevelKey: 'L2' }),
-    /aria-pressed="true"[^>]*>L2 Content/,
+  assert.equal(
+    selectedLevel(render({ activeLevelKey: 'L2' }))?.textContent,
+    'L2 Content',
   );
   for (const key of ['removed', 'L0'])
-    assert.match(
-      render({ activeLevelKey: key }),
-      /aria-pressed="true"[^>]*>L1 Overview/,
+    assert.equal(
+      selectedLevel(render({ activeLevelKey: key }))?.textContent,
+      'L1 Overview',
     );
 });
 test('legacy tabs and all-disabled levels retain the base source', () => {
@@ -53,16 +68,17 @@ test('legacy tabs and all-disabled levels retain the base source', () => {
     levels: levels.map((level) => ({ ...level, disabled: true })),
   });
   assert.match(html, /This file is empty/);
-  assert.doesNotMatch(html, /aria-pressed="true"/);
+  assert.equal(levelTabs(html).length, levels.length);
+  assert.equal(selectedLevel(html), undefined);
 });
 
-for (const defaultLevelKey of ['l0', 'l1']) {
-  test(`directory indicator appears after loading with default ${defaultLevelKey}`, async () => {
+for (const defaultActiveLevelKey of ['l0', 'l1']) {
+  test(`directory indicator appears after loading with default ${defaultActiveLevelKey}`, async () => {
     const { mount } = await import('./helpers/module-dom.mjs');
     const tab = {
       kind: 'directory',
       key: 'directory',
-      defaultLevelKey,
+      defaultActiveLevelKey,
       levels: ['l0', 'l1'].map((key) => ({
         key,
         label: key,
@@ -74,21 +90,18 @@ for (const defaultLevelKey of ['l0', 'l1']) {
     const view = await mount(render(true));
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        assert.equal(
-          view.container.querySelector('.ov-file-preview__levels'),
-          null,
-        );
+        assert.ok(!view.container.querySelector('.ov-file-preview__levels'));
         await view.render(render(false));
         assert.equal(
           view.container.querySelector(
-            '[role="tab"][aria-selected="true"].ov-file-preview__level',
+            '.ov-file-preview__levels [role="tab"][aria-selected="true"]',
           )?.textContent,
-          defaultLevelKey,
+          defaultActiveLevelKey,
         );
-        assert.equal(
-          view.container.querySelector('.ov-file-preview__level-indicator')
-            ?.style.width,
-          '14px',
+        assert.ok(
+          view.container.querySelector(
+            '.ov-file-preview__levels .arco-tabs-header-ink',
+          ),
           'the selected level must have an indicator without a click or resize',
         );
         await view.render(render(true));

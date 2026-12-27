@@ -1,0 +1,54 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../../token.less";
+
+.@{agentic-prefix}-sender-rich-text-area-extension-input-slot--input-slot-wrapper {
+  @input-slot-margin-inline: extract(
+    @agentic-sender-rich-text-area-extension-input-slot--input-slot-wrapper-margin,
+    2
+  );
+
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  box-sizing: border-box;
+  min-height: @agentic-sender-rich-text-area-extension-input-slot--input-slot-wrapper-min-height;
+  // 为两侧外边距预留空间，避免长插槽超出段落。
+  max-width: calc(100% - @input-slot-margin-inline * 2);
+  margin: @agentic-sender-rich-text-area-extension-input-slot--input-slot-wrapper-margin;
+  padding: @agentic-sender-rich-text-area-extension-input-slot--input-slot-wrapper-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-input-slot--input-slot-wrapper-border-radius;
+  background-color: var(--color-bg-3);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-input-slot--input-slot-wrapper:focus-within {
+  background-color: var(--color-primary-light-1);
+  box-shadow: @agentic-sender-shadow-geometry-12 rgb(var(--primary-6));
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-input-slot--input-slot-field {
+  display: inline-block;
+  min-width: 12px;
+  outline: none;
+  border: none;
+  background: transparent;
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-input-slot--input-slot-field-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-input-slot--input-slot-field-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-input-slot--input-slot-field-line-height;
+  letter-spacing: 0.048px;
+  white-space: pre-wrap;
+  // 连续英文按剩余行宽折行，避免中英文混排时整段英文提前换行。
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  caret-color: rgb(var(--primary-6));
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-input-slot--input-slot-field:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-4);
+  pointer-events: none;
+}

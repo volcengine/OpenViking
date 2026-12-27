@@ -35,7 +35,7 @@ export function useVikingBotSessions(
     ...state,
     refresh: controller.refresh,
     create: controller.create,
-    remove: controller.remove,
+    remove: service.removeSession ? controller.remove : undefined,
     rename: state.sessions.some((item) => item.canRename)
       ? controller.rename
       : undefined,

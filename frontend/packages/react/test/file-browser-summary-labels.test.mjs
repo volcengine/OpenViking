@@ -35,7 +35,7 @@ test('directory copy feedback does not follow a clipboard write to another level
   try {
     await openAction('Copy content');
     const overview = view.container.querySelectorAll(
-      '.ov-file-preview__level',
+      '.ov-file-preview__levels [role="tab"]',
     )[1];
     await click(overview);
     await act(async () => writes[0].resolve());
@@ -102,7 +102,7 @@ for (const [status, error, expected] of [
     const view = await mount(
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(probe(api)),
       ),
     );

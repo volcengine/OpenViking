@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
     adminApiKey: 'ov-root-secret-5678',
   },
   role: 'root',
+  serverMode: 'api_key',
   copy: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('#/features/connection/hooks/use-app-connection', async (original) => ({
   useAppConnection: () => ({
     connection: state.connection,
     connectionRole: state.role,
-    serverMode: 'api_key',
+    serverMode: state.serverMode,
   }),
 }))
 vi.mock('#/shared/lib/clipboard', () => ({ copyTextToClipboard: state.copy }))
@@ -45,6 +46,7 @@ beforeEach(() => {
   state.connection.adminApiKey = 'ov-root-secret-5678'
   state.connection.userId = 'alice'
   state.role = 'root'
+  state.serverMode = 'api_key'
   state.copy.mockResolvedValue(undefined)
 })
 afterEach(cleanup)
@@ -127,4 +129,21 @@ it('does not expose short keys through masking or raw clipboard errors', async (
     expect(state.error).toHaveBeenCalledWith('settings:toast.copyFailed'),
   )
   expect(document.body.innerHTML).not.toContain('short-key')
+})
+
+it('hides the API Key menu in dev mode', () => {
+  state.serverMode = 'dev'
+  state.connection.apiKey = ''
+  state.connection.adminApiKey = ''
+  const { container } = render(<StudioApiKeyMenu managementMode={false} />)
+  expect(container.innerHTML).toBe('')
+})
+
+it('shows the trusted Root key title and label in trusted mode', () => {
+  state.serverMode = 'trusted'
+  state.connection.apiKey = ''
+  render(<StudioApiKeyMenu managementMode={false} />)
+  fireEvent.click(screen.getByRole('button', { name: 'apiKey.trustedTitle' }))
+  expect(screen.getByText('apiKey.trusted')).toBeTruthy()
+  expect(screen.getByText('ov-r…5678')).toBeTruthy()
 })

@@ -1,4 +1,5 @@
-import { Checkbox } from '../../../shared/primitives/checkbox/checkbox.js';
+import { Checkbox } from '@arco-design/web-react';
+
 import type { FileBrowserAclLevel } from '../acl-types.js';
 import { AclAvatar } from './acl-entry.js';
 import { AclMenu } from './acl-menu.js';

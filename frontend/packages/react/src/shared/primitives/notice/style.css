@@ -1,4 +1,4 @@
-@import '../loading-icon/loading-icon.css';
+@import './loading-icon.css';
 
 .ov-notice__icon-mark {
   stroke: var(

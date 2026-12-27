@@ -1,4 +1,5 @@
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import type { HitlCard, HitlGroup } from './types.js';
 import {
   compileTargetError,
@@ -60,7 +61,7 @@ export function formatAnswers(
     answers: group.cards.map((card, index) => ({
       card_type: card.cardType,
       title: card.title,
-      value: wireValue(card, answers[index]!),
+      value: wireValue(card, answers[index]),
     })),
   });
 }

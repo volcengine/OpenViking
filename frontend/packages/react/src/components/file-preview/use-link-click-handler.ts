@@ -1,4 +1,4 @@
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import { useCallback, useContext, useRef } from 'react';
 
 import type { useFilePreviewActions } from './use-file-preview-actions.js';
