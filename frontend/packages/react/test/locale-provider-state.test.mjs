@@ -30,7 +30,7 @@ test('shared language changes preserve Console records, errors, drafts and activ
   const element = (local) =>
     h(
       OpenVikingProvider,
-      { locale: 'en-US', baseURL: 'https://demo.invalid', fetch },
+      { locale: 'en-US', baseUrl: 'https://demo.invalid', fetch },
       h(Demo, { locale: local }),
     );
   const view = await mount(element());
@@ -98,7 +98,7 @@ test('shared language changes translate FileBrowser summaries without refetching
   const element = (local) =>
     h(
       OpenVikingProvider,
-      { locale: 'en-US', baseURL: 'https://demo.invalid', fetch },
+      { locale: 'en-US', baseUrl: 'https://demo.invalid', fetch },
       h(Demo, { locale: local }),
     );
   const view = await mount(element());

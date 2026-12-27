@@ -1,53 +1,57 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useTaskTrackerContext } from '../../shared/task-tracking/context.js';
-import type { ConsoleTrackedTaskReference } from './types.js';
+import { useEffect, useRef } from 'react';
+import { useTaskTracking } from '../../shared/task-tracking/context.js';
+import type {
+  ConsoleProps,
+  ConsoleTaskOptions,
+  ConsoleTaskService,
+} from './types.js';
 
-/** Register host-discovered tasks with the shared scheduler for this owner's lifetime. */
+/** A declared list owns only its registrations, never another route's tasks. */
 export function ConsoleTrackedTasks({
   tasks,
-}: {
-  tasks?: readonly ConsoleTrackedTaskReference[];
+  ...options
+}: Pick<ConsoleProps, 'scopeKey'> & {
+  taskService?: ConsoleTaskService;
+  tasks: NonNullable<ConsoleTaskOptions['tracked']>;
 }) {
-  const tracking = useTaskTrackerContext();
-  const tracked = useRef(new Map<string, string>());
-  const source = useMemo(
-    () =>
-      tracking?.service
-        ? tracking.tracker.source(
-            ['console-host-tasks', tracking.service],
-            tracking.service,
-          )
-        : undefined,
-    [tracking],
-  );
-  // Retain the source across task-list changes so pending task reads can finish.
+  const { tracker, source, signal } = useTaskTracking(options);
+  const owned = useRef(new Map<string, string>());
+
+  // Keep the original owner across list updates. Release it on identity changes
+  // even if the shared source is still retained by another command or view.
   useEffect(() => {
-    if (!tracking || !source) {
-      return;
-    }
-    const release = tracking.tracker.retain(source);
+    const registrations = owned.current;
+    const release = () => {
+      for (const key of registrations.values()) tracker.untrack(key, owned);
+      registrations.clear();
+    };
+    signal?.addEventListener('abort', release, { once: true });
     return () => {
-      tracked.current.clear();
+      signal?.removeEventListener('abort', release);
       release();
     };
-  }, [tracking, source]);
+  }, [tracker, source, signal]);
+
+  // Synchronize committed host data with the external scheduler.
   useEffect(() => {
-    if (!tracking || !source) {
-      return;
+    if (signal?.aborted) return;
+    const registrations = owned.current;
+    const listed = new Set<string>();
+    for (const task of tasks) {
+      if (!task.id.trim()) continue;
+      listed.add(task.id);
+      if (!registrations.has(task.id))
+        registrations.set(
+          task.id,
+          tracker.track(task, source, undefined, 'tool', owned),
+        );
     }
-    const next = new Map<string, string>();
-    for (const task of tasks ?? []) {
-      next.set(
-        task.id,
-        tracked.current.get(task.id) ?? tracking.tracker.track(task, source),
-      );
-    }
-    tracked.current.forEach((taskKey, id) => {
-      if (!next.has(id)) {
-        tracking.tracker.untrack(taskKey);
+    for (const [id, key] of registrations) {
+      if (!listed.has(id)) {
+        tracker.untrack(key, owned);
+        registrations.delete(id);
       }
-    });
-    tracked.current = next;
-  }, [source, tasks, tracking]);
+    }
+  }, [tracker, source, tasks, signal]);
   return null;
 }

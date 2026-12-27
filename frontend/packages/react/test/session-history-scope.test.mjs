@@ -2,7 +2,7 @@ import { act, click } from './helpers/command-console-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement, StrictMode } from 'react';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 import { waitForPopup } from './helpers/popup-dom.mjs';
 
@@ -47,7 +47,7 @@ function mountSessionActions() {
               sessions: {
                 items: [session],
                 onNew() {},
-                onSelect() {},
+                onActiveChange() {},
                 ...overrides,
               },
             }),
@@ -119,7 +119,7 @@ for (const action of ['Rename', 'Delete']) {
           },
         },
       },
-      conversation: { messageList: false, composer: false },
+      conversation: { slots: { messageList: false, composer: false } },
       defaultMode: 'conversation',
     });
     const view = await mount(() => ok([]), props('first'));
@@ -187,12 +187,12 @@ test('hosted Console dismisses confirmation when the Provider account changes', 
     defaultMode: 'conversation',
     conversation: {
       messages: [],
-      messageList: false,
-      composer: false,
+      slots: { messageList: false, composer: false },
+
       sessions: {
         items: [session],
         onNew() {},
-        onSelect() {},
+        onActiveChange() {},
         onRemove: (id) => {
           calls.push(id);
         },

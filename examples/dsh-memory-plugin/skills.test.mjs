@@ -66,11 +66,13 @@ test("the vendored skill ships at the served path", () => {
   assert.match(skill, /mcp__openviking__/);
 });
 
-test("the Rule search skill uses the server-qualified MCP tool", () => {
+test("the Rule search skill uses the SDK or HTTP API", () => {
   const skill = readFileSync(join(SKILLS_DIR, "openviking-rule-search", "SKILL.md"), "utf8");
 
   assert.match(skill, /^---\nname: openviking-rule-search\n/);
-  assert.match(skill, /mcp__openviking__rule_search/);
+  assert.match(skill, /client\.rule_search\(/);
+  assert.match(skill, /POST \/api\/v1\/rules\/search/);
+  assert.doesNotMatch(skill, /mcp__openviking__rule_search/);
 });
 
 test("mounting passes the provider plugin and its config to the host context", () => {

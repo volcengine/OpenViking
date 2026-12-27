@@ -39,7 +39,7 @@ export interface FilePreviewPanelsProps {
   directoryTab?: FilePreviewDirectoryTab;
   fileTab?: FilePreviewFileTab;
   levelKey?: string;
-  onLevelChange: (key: string) => void;
+  onActiveLevelChange: (key: string) => void;
   panelProps: HTMLAttributes<HTMLDivElement>;
   panelClass: string;
   text: Required<FilePreviewLabels>;

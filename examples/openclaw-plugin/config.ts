@@ -93,7 +93,7 @@ const ACTIVE_CONFIG_KEYS = [
 function configNotices(cfg: Record<string, unknown>): string[] {
   const notices = RETIRED_CONFIG_KEYS.filter((key) => key in cfg).map((key) => {
     const guidance = ["enabledTools", "disabledTools", "enableAddResourceTool"].includes(key)
-      ? ' Use OpenClaw tools.deny (for example ["openviking__forget"]) or mcp.servers.openviking.toolFilter.'
+      ? ' Use OpenClaw tools.deny (for example ["openviking__rm", "openviking__mv", "openviking__forget"] to block deletion and moves across server versions) or mcp.servers.openviking.toolFilter.'
       : key.startsWith("commit") ? " OpenViking's server session policy now controls commits."
       : key.startsWith("traceRecall") || key === "runtimeQueryConfigPath" || key === "logFindRequests"
         ? " Use debug logs for diagnosis." : "";

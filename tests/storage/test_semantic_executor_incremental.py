@@ -141,6 +141,7 @@ class _FakeProcessor:
         scalar_override=None,
         action="merge",
         field_patch=None,
+        use_content=False,
     ):
         self.vectorized_files.append(file_path)
         self.file_ingest_options[file_path] = ingest_options
@@ -150,6 +151,7 @@ class _FakeProcessor:
         self.file_contents[("action", file_path)] = action
         self.file_contents[("scalar_override", file_path)] = scalar_override
         self.file_contents[("field_patch", file_path)] = field_patch
+        self.file_contents[("use_content", file_path)] = use_content
         return True
 
     async def _vectorize_directory(
@@ -221,6 +223,7 @@ class _FakeProcessor:
 
 @pytest.mark.asyncio
 async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecars(monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
     from openviking.storage.context_update_plan import (
         IndexSlot,
         SemanticPlan,
@@ -251,20 +254,41 @@ async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecar
             )
         ),
     )
-    executor = SemanticTreeExecutor(
-        processor=processor,
-        context_type="resource",
-        max_concurrent_llm=1,
-        ctx=RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER),
-        semantic_plan=plan,
-    )
+    ctx = RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER)
+    base_kwargs = {
+        "processor": processor,
+        "context_type": "resource",
+        "max_concurrent_llm": 1,
+        "ctx": ctx,
+        "semantic_plan": plan,
+    }
+    executor = SemanticTreeExecutor(**base_kwargs)
 
     await executor.run(file_uri)
 
     assert processor.summarized_files == [file_uri]
     assert processor.vectorized_files == [file_uri]
+    assert processor.file_contents[("use_content", file_uri)] is False
     assert fake_fs.writes == []
     assert executor.get_stats().indexed_records == 1
+
+    # ModelError falls back to raw-content embedding; empty content degrades without raising;
+    # non-model exceptions still fail the run.
+    processor.vectorized_files.clear()
+    processor._generate_single_file_summary = AsyncMock(
+        side_effect=ModelError(ModelErrorKind.CONTENT_SAFETY, "filtered")
+    )
+    await SemanticTreeExecutor(**base_kwargs).run(file_uri)
+    assert processor.vectorized_files == [file_uri]
+    assert processor.file_contents[("use_content", file_uri)] is True
+
+    processor.vectorized_files.clear()
+    await SemanticTreeExecutor(**base_kwargs, source_contents={(file_uri, 2): b""}).run(file_uri)
+    assert processor.vectorized_files == []
+
+    processor._generate_single_file_summary = AsyncMock(side_effect=RuntimeError("bug"))
+    with pytest.raises(RuntimeError, match="bug"):
+        await SemanticTreeExecutor(**base_kwargs).run(file_uri)
 
 
 @pytest.mark.asyncio

@@ -11,11 +11,21 @@ hermes memory setup
 
 Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. Automatic capture and recall run in a small Node bridge, the npm package `@openviking/hermes-plugin` at the exact version this plugin's `package.json` pins. Hermes offers to install it when you install the plugin; the wizard installs it too when it is missing or outdated, using Hermes's Node and npm. Hermes releases without plugin Node dependency support (0.21.x) cannot do either; there the wizard prints the `npm install` command to run in the plugin directory. The wizard then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
 
+Setup gives remote MCP servers `trust: untrusted`; their tools follow Hermes's approval policy, including in cron and delegated agents. Plain HTTP loopback servers, including Quick Local, retain `trust: full`. For an existing remote entry, rerun setup and confirm replacement, or add the field before restarting or using `/reload-mcp`:
+
+```yaml
+mcp_servers:
+  openviking:
+    url: https://your-openviking-server/mcp
+    trust: untrusted
+    # Keep the headers configured for this connection.
+```
+
 ## Upgrading to 3.0.0
 
 **Run `hermes memory setup` once after upgrading**, including Quick Local installations. This installs the Node bridge that automatic capture and recall now need and connects the server's tools; without it neither works. The plugin adds a visible setup reminder to its system prompt and logs it once. Runtime never rewrites your MCP configuration.
 
-- Tool names change from `viking_*` to `mcp__openviking__*`. The server supplies the complete catalog, including `search`, `read`, `remember`, `forget`, `write`, `set_acl` and `privacy_upsert`. They are available in cron and delegated agents too; the automatic-capture restriction on those contexts does not restrict tools. Hermes's MCP include/exclude settings remain available to users.
+- Tool names change from `viking_*` to `mcp__openviking__*`. The server supplies the complete catalog, including `search`, `read`, `remember`, `rm`, `mv` and `write`. Check `tools/list` for the available names. Older servers may expose `forget` instead of `rm`. They are available in cron and delegated agents too; the automatic-capture restriction on those contexts does not restrict tools. Hermes's MCP include/exclude settings remain available to users.
 - Local file/directory packing from the old `viking_add_resource` tool is removed. Remote servers cannot receive local uploads through that removed plugin tool.
 - Automatic capture now uses the shared OpenViking flow and includes results from OpenViking tools, like other supported hosts.
 - Commits use the server's session policy: 20,000 pending tokens by default, plus the shared idle timeout. Session end and pre-compression request a commit. Idle extraction requires `memory.session_auto_commit.enabled` on the server.
@@ -45,6 +55,6 @@ New instances prefer ports 1934–1953; existing instances may keep 1933. The se
 
 Turns captured while the local server starts are queued for replay at the next session start or compaction restart. MCP discovery can finish before a cold local server is ready; if tools are absent, run `/reload-mcp` after the server becomes available.
 
-Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
+Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs and shows one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
 
 See [CONFIGURATION.md](CONFIGURATION.md) for settings and credentials and [DEVELOPMENT.md](DEVELOPMENT.md) for architecture and validation.

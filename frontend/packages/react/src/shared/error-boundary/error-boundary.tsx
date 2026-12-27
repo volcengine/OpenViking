@@ -7,10 +7,8 @@ import type {
 } from '../../client/monitoring/source.js';
 import { useMonitoringBinding } from '../monitoring/context.js';
 import type { MonitoringFrame } from '../monitoring/frame.js';
-import { Component, createContext, useContext } from 'react';
+import { Component, createContext, createElement, useContext } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-
-import type { Locale } from '../locale.js';
 
 import { IllustratedEmpty } from '../empty-state/illustrated-empty.js';
 
@@ -23,7 +21,6 @@ interface ErrorBoundaryProps {
   message?: string;
   fallback?: ErrorFallback;
   resetKeys?: readonly unknown[];
-  locale?: Locale;
   onReset?: () => void;
   onError?: (error: unknown, info: ErrorInfo) => void;
 }
@@ -38,8 +35,12 @@ const changed = (
   before.length !== after.length ||
   before.some((value, index) => !Object.is(value, after[index]));
 
+type RenderBoundaryProps = Omit<ErrorBoundaryProps, 'fallback'> & {
+  fallback: (reset: () => void) => ReactNode;
+};
+
 class RenderBoundary extends Component<
-  ErrorBoundaryProps,
+  RenderBoundaryProps,
   { failed: boolean }
 > {
   state = { failed: false };
@@ -53,7 +54,10 @@ class RenderBoundary extends Component<
     else console.error(error, info.componentStack);
   }
 
-  componentDidUpdate(previous: ErrorBoundaryProps, state: { failed: boolean }) {
+  componentDidUpdate(
+    previous: RenderBoundaryProps,
+    state: { failed: boolean },
+  ) {
     // Only reset an already-failed tree when its meaningful identity changes.
     // A failure during the identity-changing render must not trigger a retry loop.
     if (
@@ -73,13 +77,12 @@ class RenderBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     const { fallback } = this.props;
-    return typeof fallback === 'function' ? fallback(this.reset) : fallback;
+    return fallback(this.reset);
   }
 }
 
 /** Internal rendering isolation. Requests and event handlers keep their own error handling. */
 export function ErrorBoundary({
-  locale: _locale,
   message,
   fallback,
   monitoringRegion,
@@ -127,7 +130,10 @@ export function ErrorBoundary({
                   }
                 />
               )
-            : resolvedFallback
+            : (reset) =>
+                resolvedFallback
+                  ? createElement(resolvedFallback, { reset })
+                  : null
         }
       />
     </FallbackContext.Provider>

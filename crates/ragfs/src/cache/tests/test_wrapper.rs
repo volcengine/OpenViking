@@ -9,6 +9,41 @@ use std::time::Duration;
 
 const SERVICE_NAME: &str = "query-cache-test";
 
+#[tokio::test]
+async fn grep_cache_separates_matching_lines_and_matching_files() {
+    use crate::core::GrepOptions;
+
+    let backend = MemFileSystem::new();
+    backend
+        .write("/a.txt", b"hit one\nhit two\n", 0, WriteFlag::Create)
+        .await
+        .unwrap();
+    backend
+        .write("/b.txt", b"hit three\n", 0, WriteFlag::Create)
+        .await
+        .unwrap();
+    let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
+    let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+    for files_with_matches in [false, true, false, true] {
+        let result = cached
+            .grep(
+                "/",
+                "hit",
+                GrepOptions {
+                    recursive: true,
+                    files_with_matches,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.count, if files_with_matches { 2 } else { 3 });
+    }
+    let metrics = cached.metrics().snapshot();
+    assert_eq!(metrics.query_misses, 2);
+    assert_eq!(metrics.query_hits, 2);
+}
+
 /// An external write must be visible to an uncached stat, without caching its result.
 #[tokio::test]
 async fn stat_refresh_and_bypass_skip_stale_query_cache() {

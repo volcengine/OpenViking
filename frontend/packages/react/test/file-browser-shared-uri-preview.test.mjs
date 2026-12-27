@@ -35,8 +35,8 @@ test('keeps the shared URI visible while a sibling file resolves', async () => {
   const render = (uri) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
-      h(FileBrowser, { rootUri: root, uri, dashboardKinds: [] }),
+      { fetch, baseUrl: 'https://ov.test' },
+      h(FileBrowser, { rootUri: root, uri, slots: { dashboard: null } }),
     );
   const prototype = window.HTMLElement.prototype;
   const clientWidth = Object.getOwnPropertyDescriptor(prototype, 'clientWidth');

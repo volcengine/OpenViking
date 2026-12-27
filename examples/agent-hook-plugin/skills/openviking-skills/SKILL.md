@@ -129,10 +129,15 @@ user asks for a team- or account-wide skill: everyone on the account sees it.
 
 ## Delete a skill
 
-Prefer `ov skills remove <name>` or OpenViking Studio; both also drop the
-skill's stored privacy values. `forget(uri="<skill uri>", recursive=true)`
-removes the directory but leaves those values behind, so use it only after the
-user confirms the exact URI.
+Personal and shared skills can have the same name. Check
+`ov skills show <name> -p <parent> --format json` first. Stop if `root_uri`
+is missing or differs from the intended URI. A missing skill can resolve to
+a same-named installation under another parent.
+
+Confirm the full URI and the removal of the user's Privacy values for that
+skill name. Then run `ov skills remove <name> -p <parent>`. Use `--yes` only
+after confirmation. Deleting the directory with `rm` or `forget` leaves the
+Privacy values behind.
 
 To rename a skill, install it under the new name with `add_skill` and remove
 the old one. Moving or copying the directory does not rename it: the skill's

@@ -1,10 +1,9 @@
-import { Button, Tooltip } from '@arco-design/web-react';
+import { Button, Popover, Tooltip } from '@arco-design/web-react';
 
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
 import type { Locale } from '../../shared/locale.js';
-import { useId, useRef, useState } from 'react';
-import { Popover } from '../../shared/primitives/popover/popover.js';
+import { useId, useState } from 'react';
 import type { ConsoleHistoryEntry } from './types.js';
 import { ConsoleIcon } from '../../icons/console-icons.js';
 
@@ -42,18 +41,16 @@ export function ConsoleHistory({
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const anchor = useRef<HTMLDivElement>(null);
   return (
-    <div className="ov-console__history" ref={anchor}>
+    <div className="ov-console__history">
       <Popover
         trigger="click"
-        placement="bottom"
-        alignment="end"
-        open={open}
-        onOpenChange={setOpen}
-        anchorRef={anchor}
-        role="presentation"
+        position="br"
+        unmountOnExit
+        popupVisible={open}
+        onVisibleChange={setOpen}
         className="ov-console__history-popover"
+        triggerProps={{ escToClose: true }}
         content={
           <div
             id={id}

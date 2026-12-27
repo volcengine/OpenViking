@@ -177,7 +177,7 @@ class RecallLedger:
         try:
             await viking_fs.write_file(
                 uri=self._uri,
-                content=json.dumps(payload, ensure_ascii=False),
+                content=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                 ctx=self._ctx,
             )
         except Exception as exc:

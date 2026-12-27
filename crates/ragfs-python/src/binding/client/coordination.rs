@@ -454,15 +454,16 @@ impl RAGFSBindingClient {
             let lr = lease_ref.clone();
             let ownership = ownership_ref.clone();
             async move {
-                let lease = mgr
+                match mgr
                     .get_releasable_lease_by_capability(&lr, &ownership)
                     .await
-                    .ok_or_else(|| {
-                        PathLockError::InvalidRequest(format!(
-                            "owned lease capability does not match ref '{lr}'"
-                        ))
-                    })?;
-                mgr.release(&lease).await
+                {
+                    Some(lease) => mgr.release(&lease).await,
+                    None if mgr.is_retired_lease_capability(&lr, &ownership) => Ok(()),
+                    None => Err(PathLockError::InvalidRequest(format!(
+                        "owned lease capability does not match ref '{lr}'"
+                    ))),
+                }
             }
         })
         .map_err(pathlock_err_to_py)?;
@@ -487,15 +488,16 @@ impl RAGFSBindingClient {
             let ownership = ownership_ref.clone();
             let paths = lock_paths.clone();
             async move {
-                let lease = mgr
+                match mgr
                     .get_releasable_lease_by_capability(&lr, &ownership)
                     .await
-                    .ok_or_else(|| {
-                        PathLockError::InvalidRequest(format!(
-                            "owned lease capability does not match ref '{lr}'"
-                        ))
-                    })?;
-                mgr.release_selected(&lease, &paths).await
+                {
+                    Some(lease) => mgr.release_selected(&lease, &paths).await,
+                    None if mgr.is_retired_lease_capability(&lr, &ownership) => Ok(()),
+                    None => Err(PathLockError::InvalidRequest(format!(
+                        "owned lease capability does not match ref '{lr}'"
+                    ))),
+                }
             }
         })
         .map_err(pathlock_err_to_py)?;

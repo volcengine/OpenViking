@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 
 from .api import (
     SNAPSHOT_GC_ITEM_TYPE,

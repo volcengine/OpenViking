@@ -46,6 +46,10 @@ import {
   LoadingState,
 } from '#/features/admin/gateway/components/empty-state'
 import { Notice } from '#/features/admin/gateway/components/notice'
+import {
+  CustomName,
+  ProviderName,
+} from '#/features/admin/gateway/components/provider-picker'
 import { SectionHeader } from '#/features/admin/gateway/components/section-header'
 import {
   EmptyValue,
@@ -71,8 +75,8 @@ import { hostFromUrl } from '#/features/admin/gateway/lib/format'
 import {
   authModeLabel,
   gatewayErrorMessage,
-  vendorLabel,
 } from '#/features/admin/gateway/lib/localize'
+import { findPreset } from '#/features/admin/gateway/lib/provider-catalog'
 import { NEW_ID } from '#/features/admin/gateway/lib/search'
 import {
   mayShadow,
@@ -92,7 +96,7 @@ const VISIBLE_MODELS = 3
 
 /**
  * Columns left out below `md`, so a row keeps its name, switch and actions on
- * screen; the name cell then shows the protocol under the host instead.
+ * screen; the name cell then shows protocol and provider under the host.
  */
 const DESKTOP_ONLY = 'hidden md:table-cell'
 
@@ -316,9 +320,6 @@ export function UpstreamsPage() {
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.protocol')}
-            </TableHead>
-            <TableHead className={DESKTOP_ONLY}>
-              {t('upstreams.columns.provider')}
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.models')}
@@ -583,6 +584,7 @@ function UpstreamRow({
   onDelete,
 }: UpstreamRowProps) {
   const { t } = useTranslation('gateway')
+  const provider = findPreset(upstream)?.provider
   const editLink = (
     <Link
       to="/admin/gateway/upstreams/$upstreamId"
@@ -610,22 +612,17 @@ function UpstreamRow({
             >
               {hostFromUrl(upstream.base_url)}
             </span>
-            <ProtocolBadge
-              protocol={upstream.protocol}
-              className="mt-0.5 md:hidden"
-            />
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="md:hidden">
+                <ProtocolBadge protocol={upstream.protocol} />
+              </span>
+              {provider ? <ProviderName provider={provider} /> : <CustomName />}
+            </span>
           </div>
         </div>
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <ProtocolBadge protocol={upstream.protocol} />
-      </TableCell>
-      <TableCell className={cn(DESKTOP_ONLY, 'text-sm')}>
-        {upstream.vendor === 'generic' ? (
-          <EmptyValue />
-        ) : (
-          vendorLabel(t, upstream.vendor)
-        )}
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <ModelsSummary upstream={upstream} shadowing={shadowing} />

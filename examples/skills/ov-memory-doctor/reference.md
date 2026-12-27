@@ -11,7 +11,7 @@ Companion to SKILL.md: where things live, what the exact error strings mean, the
 | `~/.openviking/ovcli.conf.<name>` | Saved CLI profiles (`ov config switch` copies one over `ovcli.conf`). `ovcli.conf.bak.<epoch>` are installer backups, not profiles. |
 | `<repo root>/.openviking/config.json` / `config.local.json` | Workspace config layers, `version: 1` required: `peer.source`, `peer.id`, `recall.*`, `capture.*`, `bypass.session_patterns`, `labels`. `config.json` is committed and shared; `config.local.json` is private and gitignored. Trusted without a prompt, but connection and credential keys (`url`, `api_key`, `account`, `user`, `extra_headers`, …) are stripped with a warning and `${VAR}` is never expanded. A blanket `.openviking/` rule in `.gitignore` stops `config.json` from ever being committed — narrow it to `.openviking/media/` and `.openviking/downloads/`. |
 | `~/.openviking/workspaces/<slot>.json` | Per-machine workspace registry, one file per workspace (`<dir name>-<hash>.json`, mode 0600). Outranks both workspace files, and nothing writes it — a user creates the file by hand. An entry recorded for a different repository is ignored, not inherited. |
-| `~/.openviking/agent-integrations/<client>/` | The runtime the installer assembled for Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot and Antigravity; CodeBuddy Code and Qoder CLI keep a local marketplace under it. |
+| `~/.openviking/agent-integrations/<client>/` | The runtime the installer assembled for Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot, MiniMax Code and Antigravity; CodeBuddy Code and Qoder CLI keep a local marketplace under it. |
 | `~/.openviking/hook-state/<client>/<session>.json` / `.lock` | Per-session hook state (capture cursor, recall and profile bookkeeping) and the lock serializing one session's hooks. |
 | `~/.openviking/logs/<client>-hooks.log` | JSONL hook + proxy log (`cc-hooks.log` for Claude Code); written only when `OPENVIKING_DEBUG=1` or `debug: true`. |
 | `~/.openviking/pending/` | Offline write queue (retryable failures only); drained at session start after `/health` passes. |
@@ -154,7 +154,7 @@ The doctor is `hosts/claude-code/ov-memory-doctor.mjs`; `scripts/ov-memory-docto
 | `~/.claude/settings.json` | `enabledPlugins`, `statusLine`, optional `env`, legacy `hooks`. |
 | `~/.openviking/marketplaces/openviking-claude/` | Directory marketplace older installers generated; a re-run of the installer moves the registration to the TOS URL marketplace. |
 | `~/.openviking/memory-plugin-marketplace/` | Unpacked plugin bundle from the release; the marketplace only before Claude Code 2.1.224, and cannot self-update. |
-| `~/.openviking/state/` | `last-recall.json`, `last-capture.json`, `last-session-event.json`, `daily-stats.json`, `server-probe.json`, `host-cli-probe.json`, `context-face.json`, `recall-digest.json`, `ws-identity-<hash>.json`. Written by Claude Code only. |
+| `~/.openviking/state/` | `last-recall.json`, `last-capture.json`, `last-session-event.json`, `daily-stats.json`, `server-probe.json`, `host-cli-probe.json`, `recall-digest.json`, `ws-identity-<hash>.json`. Written by Claude Code only. |
 | `~/.openviking/last_inject.md` | Full text of the last SessionStart injection. |
 
 | Doctor finding | Meaning | Action |
@@ -167,7 +167,6 @@ The doctor is `hosts/claude-code/ov-memory-doctor.mjs`; `scripts/ov-memory-docto
 | `legacy openviking hooks … settings.json` / extra plugin ids / user-scope MCP `openviking` | Pre-2.0 install residue; every hook fires twice, MCP server registered twice | Remove the openviking entries from `.hooks` in `~/.claude/settings.json` (back it up), `claude plugin uninstall <stale id>`, `claude mcp remove openviking -s user`. |
 | `last auto-recall … reason=offline/bypass/disabled/short_query` | The hook ran and chose not to inject | `offline` → connection; `bypass` → `OPENVIKING_BYPASS_SESSION*`; `short_query` → prompt shorter than `minQueryLength`; only `no_results`/`filtered_out` mean the search ran. A 401 on the search call also reads as `no_results`. |
 | `turns_failed > 0` / `capture payload(s) waiting` | Writes rejected (401/403/404 are dropped, not queued) or server was down (queued, replayed at next SessionStart) | Fix credentials/connection; `OPENVIKING_WRITE_PATH_ASYNC=0` makes the error visible on stderr. |
-| `recall is pinned to the legacy /search/recall endpoint` | One 4xx mentioning "mode" pins recall for 6h | `rm ~/.openviking/state/context-face.json`. |
 
 - `OPENVIKING_DEBUG=1` must reach Claude Code's own process — a shell export does not, the `env` block in `~/.claude/settings.json` does. That block is also the place for `PATH`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`. A `subagent-stop transcript_read ENOENT` line in `cc-hooks.log` is harmless noise.
 - MCP wiring: `claude mcp list` (slow, 30–60s) must show `plugin:openviking-memory:openviking: node <installPath>/servers/mcp-proxy.mjs - ✔ Connected`; `claude mcp get 'plugin:openviking-memory:openviking'` needs the full quoted name. `/mcp` inside a session reconnects the proxy.

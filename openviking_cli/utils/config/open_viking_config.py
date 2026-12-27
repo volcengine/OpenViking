@@ -62,7 +62,6 @@ from .rules_config import RulesConfig
 from .runtime_field import RuntimeField
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig
-from .ttl_config import TTLConfig
 from .vlm_config import VLMConfig
 
 
@@ -403,8 +402,8 @@ class OpenVikingConfig(BaseModel):
             "disable on nodes that should never run the background watch/refresh loop."
         ),
     )
-    watch_leader_provider: Literal["auto", "local", "cache"] = Field(
-        default="auto",
+    watch_leader_provider: Literal["local", "cache"] | None = Field(
+        default=None,
         description=(
             "Deprecated; will be removed in the next version. Use "
             "storage.agfs.coordination.provider instead; explicit coordination takes precedence."
@@ -476,12 +475,25 @@ class OpenVikingConfig(BaseModel):
                 "in the next version; use 'storage.agfs.coordination.provider' instead."
             )
         coordination = self.storage.agfs.coordination
-        uses_cache = self.watch_leader_provider == "cache" or (
-            self.watch_leader_provider == "auto"
-            and self.storage.watch_store.provider in {"mysql", "postgres"}
-        )
-        if uses_cache and "provider" not in coordination.model_fields_set:
+        if "provider" in coordination.model_fields_set:
+            return self
+        if self.watch_leader_provider == "cache":
             self.storage.agfs.coordination = coordination.model_copy(update={"provider": "cache"})
+        elif (
+            self.watch_leader_provider is None
+            and self.enable_watch_scheduler
+            and (
+                (
+                    self.storage.meta_store is not None
+                    and self.storage.meta_store.provider in {"http", "mysql", "postgres"}
+                )
+                or self.storage.watch_store.provider in {"mysql", "postgres"}
+            )
+        ):
+            raise ValueError(
+                "Set storage.agfs.coordination.provider explicitly when scheduling Watch "
+                "with a shared store; use cache for multiple nodes"
+            )
         return self
 
     @model_validator(mode="after")
@@ -570,13 +582,6 @@ class OpenVikingConfig(BaseModel):
         description="Distributed expiry scheduling configuration",
     )
 
-    ttl: TTLConfig = RuntimeField(
-        default_factory=TTLConfig,
-        description=(
-            "Directory TTL recycling policy. Default-off; requires the enabled Redis TTL runtime."
-        ),
-    )
-
     @model_validator(mode="after")
     def _validate_expiry_backend(self) -> "OpenVikingConfig":
         self._check_expiry_backend()
@@ -606,9 +611,7 @@ class OpenVikingConfig(BaseModel):
             return
         if configured_backend is not None and configured_backend != backend:
             field = "cache" if backend == "redis" else "sqlite"
-            raise ValueError(
-                f"Expiry backend '{backend}' requires expiry.{field} configuration"
-            )
+            raise ValueError(f"Expiry backend '{backend}' requires expiry.{field} configuration")
         if not self.expiry.service_name:
             self.expiry.service_name = self.service_name
         if backend == "sqlite":
@@ -617,10 +620,7 @@ class OpenVikingConfig(BaseModel):
                 sqlite = sqlite.model_copy(
                     update={
                         "path": str(
-                            Path(self.storage.workspace)
-                            / "_system"
-                            / "expiry"
-                            / "expiry.db"
+                            Path(self.storage.workspace) / "_system" / "expiry" / "expiry.db"
                         )
                     }
                 )
@@ -635,10 +635,7 @@ class OpenVikingConfig(BaseModel):
         return idle.enabled and idle.idle_backend == "redis"
 
     def uses_redis_compile_schedule(self) -> bool:
-        return (
-            self.compile_api.scheduler_enabled
-            and self.compile_api.scheduler_backend == "redis"
-        )
+        return self.compile_api.scheduler_enabled and self.compile_api.scheduler_backend == "redis"
 
     def uses_snapshot_gc_expiry(self) -> bool:
         gc = self.git.snapshot.gc
@@ -702,9 +699,7 @@ class OpenVikingConfig(BaseModel):
             config_copy = config.copy()
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
-                raise ValueError(
-                    "expiry.redis is no longer supported; use expiry.cache.instance"
-                )
+                raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")
 
             parser_types = [
                 "pdf",
@@ -1093,11 +1088,7 @@ def initialize_openviking_config(
             config.storage.vectordb.path = resolved
         if config._expiry_sqlite_path_derived and config.expiry.sqlite is not None:
             config.expiry.sqlite = config.expiry.sqlite.model_copy(
-                update={
-                    "path": str(
-                        workspace_path / "_system" / "expiry" / "expiry.db"
-                    )
-                }
+                update={"path": str(workspace_path / "_system" / "expiry" / "expiry.db")}
             )
 
     if config.storage.vectordb is not None:

@@ -346,12 +346,6 @@ type BatchWriteOptions struct {
 	Extra          map[string]any
 }
 
-// EnsureDirectoryIndexOptions controls readiness waiting.
-type EnsureDirectoryIndexOptions struct {
-	Wait      *bool // Nil waits for indexes to become readable.
-	Telemetry any
-}
-
 // SetTagsOptions controls SetTags.
 type SetTagsOptions struct {
 	Mode      string
@@ -579,20 +573,12 @@ type ListTasksOptions struct {
 
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
-	// Type selects data or account for backup only; export rejects a nonempty Type.
-	// full is reserved and rejected locally.
-	Type           string
 	IncludeVectors bool
-	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
-	IncludeVectorsSet bool
-	MaxPartSize       int64
+	MaxPartSize    int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
-	// Type selects data or account for restore only; import rejects a nonempty Type.
-	// full is reserved and rejected locally.
-	Type       string
 	OnConflict string
 	VectorMode string
 }
@@ -641,6 +627,7 @@ type MatchedContext struct {
 	Score       float64  `json:"score,omitempty"`
 	MatchReason string   `json:"match_reason,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
+	Size        *int64   `json:"size"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.

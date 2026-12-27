@@ -1,3 +1,4 @@
+import { createChatId } from './chat-id.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 
 export function appendReplyError(
@@ -7,7 +8,7 @@ export function appendReplyError(
   return [
     ...messages,
     {
-      id: globalThis.crypto.randomUUID(),
+      id: createChatId(),
       turnId: messages.at(-1)?.turnId,
       role: 'system' as const,
       tone: 'error' as const,

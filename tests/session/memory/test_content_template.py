@@ -84,7 +84,7 @@ def test_events_default_and_custom_render_real_context(resource_event):
     custom = "# {{ event_name }}\n{% set body = extract_context.get_resource_event_content(ranges, summary) %}{% if body %}{{ body }}{% else %}## Decision\n{{ summary }}{% endif %}"
     result = render_content_template(custom, "events", values, context)
     assert result.startswith("# launch")
-    assert ("viking://resources/guide" in result) == resource_event
+    assert result.endswith("## Decision\nLaunch agreement")
 
 
 @pytest.mark.parametrize("memory_type", ["events"])

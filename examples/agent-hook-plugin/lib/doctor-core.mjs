@@ -22,7 +22,6 @@ import { HARNESS_CONFIG_KEYS, HARNESS_KEYS, harnessKey, KNOB_BY_NAME, pluginConf
 import { expandHome as expandLeadingTilde, userHome, userOvDir } from "./home.mjs";
 import { buildOvHeaders } from "./ov-http.mjs";
 import { resolveWorkspaceSettings } from "./plugin-config.mjs";
-import { peerScopeMemoPath } from "./recall-core.mjs";
 import { CONFIG_DIR_NAME, LOCAL_FILE, TEAM_FILE, workspaceConfigPaths } from "./workspace-config.mjs";
 import { findWorkspaceRoot, resolveWorkspaceIdentity } from "./workspace-identity.mjs";
 import { resolveEffectivePeerId } from "./workspace-peer.mjs";
@@ -70,7 +69,8 @@ export function hasInstallerHook(text) {
 /**
  * The `.mjs` scripts the hook commands in a parsed hooks file name: a
  * single-quoted path (POSIX and the Windows PowerShell literal), a
- * `$env:USERPROFILE/...` path, and a plain absolute path in an `args` list.
+ * `$env:USERPROFILE/...` path, a double-quoted `%USERPROFILE%/...` or drive
+ * path (the cmd.exe form), and a plain absolute path in an `args` list.
  */
 export function hookScriptPaths(data, { home = userHome() } = {}) {
   const found = new Set();
@@ -79,6 +79,8 @@ export function hookScriptPaths(data, { home = userHome() } = {}) {
       // A PowerShell literal writes a quote as two (`''`, or a doubled U+2018..U+201B).
       for (const match of value.matchAll(/'((?:[^']|'')*?\.mjs)'(?!')/gu)) found.add(match[1].replace(/(['\u2018-\u201B])\1/gu, "$1"));
       for (const match of value.matchAll(/\$env:USERPROFILE([\\/][^"]*?\.mjs)/giu)) found.add(`${home}${match[1]}`);
+      // cmd.exe form: "%USERPROFILE%/….mjs" or "<drive>:/….mjs".
+      for (const match of value.matchAll(/"(%USERPROFILE%|[A-Za-z]:)([\\/][^"]*?\.mjs)"/giu)) found.add(`${match[1].startsWith("%") ? home : match[1]}${match[2]}`);
       if (inArgs && /^(?:[A-Za-z]:)?[\\/].*\.mjs$/u.test(value)) found.add(value);
     } else if (Array.isArray(value)) value.forEach((item) => visit(item, inArgs));
     else if (value && typeof value === "object") {
@@ -813,28 +815,6 @@ export function readStateFiles(stateDir, names) {
 }
 
 /**
- * `peer_scope: "actor"` narrows recall to this workspace's own peer. A server
- * that predates the field rejects it, and the plugin retries without it — so
- * recall quietly runs against every peer under the user instead. `postRecall`
- * records that in a state file; without this the widening is invisible.
- */
-export function lintPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
-  let data;
-  try {
-    data = JSON.parse(readFileSync(path, "utf-8"));
-  } catch {
-    return [];
-  }
-  if (!data?.legacyUntil || Number(data.legacyUntil) <= now) return [];
-  return [{
-    level: "warn",
-    message: `recall peer_scope "${str(data.scope, "actor")}" was rejected by the server (HTTP ${Number(data.status) || 0})`,
-    detail: "recall runs against every peer under this user, not just this workspace's",
-    fix: 'upgrade the OpenViking server, or set recallPeerScope to "all" so the wider search is deliberate',
-  }];
-}
-
-/**
  * `.openviking/` is also the parser's scratch directory, and the reflex is to
  * ignore the whole thing — which silently stops a team's `config.json` from
  * ever being committed. Catch the bare rule; narrower ones are fine.
@@ -1364,7 +1344,6 @@ export function reportPeer(report, cfg, { cwd = process.cwd() } = {}) {
         : "already covered by the server's cross-peer sweep under peer_scope all",
     );
   }
-  for (const p of lintPeerScopeDowngrade()) report[p.level](p.message, p.detail, p.fix);
   return peer;
 }
 
@@ -1405,10 +1384,12 @@ export function reportToggles(report, cfg, { harness = "" } = {}, toggles = []) 
 
 /**
  * Where the hooks log, and what the environment does to them. `extra` adds the
- * host's own reading of the OPENVIKING_* vars it found.
+ * host's own reading of the OPENVIKING_* vars it found; `debugHint` replaces the
+ * OPENVIKING_DEBUG advice for a host whose hooks do not inherit its environment.
  */
-export function sweepEnv(report, cfg, { launcherHint = "the harness" } = {}, extra) {
-  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment to record hook errors)`}`);
+export function sweepEnv(report, cfg, { launcherHint = "the harness", debugHint } = {}, extra) {
+  const turnOn = debugHint || `set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment`;
+  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (${turnOn} to record hook errors)`}`);
 
   const env = collectEnv();
   if (env.openviking.length) {

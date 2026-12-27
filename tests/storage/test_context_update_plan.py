@@ -2473,7 +2473,7 @@ async def test_bounded_map_stops_claiming_after_worker_failure():
 @pytest.mark.asyncio
 async def test_content_executor_logs_failed_action_with_correlation(monkeypatch):
     import openviking.storage.context_update_plan as plan_module
-    from openviking.service.task_work_index import bind_task_context
+    from openviking.service.task.work_index import bind_task_context
     from openviking.storage.context_update_plan import (
         ContentTreeAction,
         execute_content_tree_actions,

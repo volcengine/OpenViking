@@ -107,9 +107,9 @@ test('mixed groups keep order, skip empty arrays, and split only at nonempty exp
       [...menu().querySelectorAll('button')].map((node) => node.textContent),
       ['a', 'b', 'c', 'd', 'e', 'f'],
     );
-    assert.equal(menu().querySelectorAll('hr').length, 3);
+    assert.equal(menu().querySelectorAll('[role="separator"]').length, 3);
     await view.render(tree([action('a'), action('b')]));
-    assert.equal(menu().querySelectorAll('hr').length, 0);
+    assert.equal(menu().querySelectorAll('[role="separator"]').length, 0);
   } finally {
     await view.unmount();
   }

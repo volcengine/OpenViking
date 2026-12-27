@@ -1,4 +1,4 @@
-import { Switch, Tooltip, Select } from '@arco-design/web-react';
+import { Select, Switch, Tooltip } from '@arco-design/web-react';
 
 import { PathCopyButton } from '../../shared/path-copy-button/path-copy-button.js';
 
@@ -47,6 +47,7 @@ export function PreviewHistoryControls({
   comparison?: boolean;
 }) {
   const entries = history.query.data ?? [];
+  const version = comparison ? history.base?.id : history.selected?.id;
   return (
     <div
       className={
@@ -58,19 +59,13 @@ export function PreviewHistoryControls({
       {comparison ? <span>{text.comparisonVersion}</span> : null}
       <Select
         aria-label={comparison ? text.comparisonVersion : text.selectVersion}
-        value={
-          comparison
-            ? history.base?.id
-            : history.selected?.id
-              ? (comparison ? history.base?.id : history.selected?.id)!
-              : undefined
-        }
+        unmountOnExit
+        value={version}
         disabled={history.query.loading || !entries.length}
-        onChange={(value: unknown) => {
-          if (typeof value === 'string') {
-            if (comparison) history.setBaseId(value);
-            else history.select(value);
-          } else if (comparison) history.setBaseId(undefined);
+        onChange={(value) => {
+          const next = value as string | undefined;
+          if (comparison) history.setBaseId(next);
+          else if (next !== undefined) history.select(next);
         }}
       >
         {entries

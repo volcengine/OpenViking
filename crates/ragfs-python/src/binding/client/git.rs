@@ -50,6 +50,16 @@ impl RAGFSBindingClient {
         git::gc_report_to_pydict(py, report)
     }
 
+    /// Delete every snapshot stored for an account that is being deleted.
+    #[pyo3(signature = (*, account))]
+    fn git_remove_account(&self, py: Python<'_>, account: &str) -> PyResult<()> {
+        let svc = self.git_service.clone().ok_or_else(|| {
+            git::new_py_err_pub(py, "AGFSNotSupportedError", "git feature disabled".into())
+        })?;
+        py_detach_blocking(py, move || self.rt.block_on(svc.remove_account(account)))
+            .map_err(|e| git::map_git_error(py, e))
+    }
+
     /// Restore a project_dir subtree to the state at source_commit.
     #[pyo3(signature = (*, ctx=None, **kwargs))]
     fn git_restore(

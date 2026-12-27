@@ -26,7 +26,11 @@ test('the five quick commands use scoped native requests and command-specific re
       ]);
       return ok(responses[calls.length - 1]);
     },
-    { taskService: { getTask: async (id) => ({ id, status: 'pending' }) } },
+    {
+      tasks: {
+        service: { getTask: async (id) => ({ id, status: 'pending' }) },
+      },
+    },
   );
   try {
     await host.execute('ov add-resource https://example.com/notes.md');

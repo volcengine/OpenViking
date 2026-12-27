@@ -4,11 +4,11 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any, Generator, Optional
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Generator, Optional
 from urllib.parse import urlparse
 
-from lark_oapi.core.cache import ICache
-
+from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.parser_config import FeishuConfig
 
 from .feishu_auth import (
@@ -16,9 +16,11 @@ from .feishu_auth import (
     get_feishu_tenant_token,
     resolve_feishu_app_credentials,
 )
-from .feishu_token import (
-    resolve_feishu_tenant_token_cache,
-)
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
+
+    from .feishu_token import FeishuTenantTokenCache
 
 
 def normalize_lark_file(options: dict[str, Any]) -> Optional[dict[str, str]]:
@@ -87,14 +89,20 @@ class FeishuApiSession:
         self,
         context: FeishuAccessContext,
         *,
-        tenant_token_cache: ICache | None = None,
+        tenant_token_cache: Optional["ICache"] = None,
         tenant_access_token: Optional[str] = None,
     ):
         self.context = context
         self.tenant_access_token = tenant_access_token
         self._clients: dict[bool, Any] = {}
-        self._tenant_token_cache = resolve_feishu_tenant_token_cache(tenant_token_cache)
+        self._cache_backend = tenant_token_cache
         self._credentials = context.credentials
+
+    @cached_property
+    def _tenant_token_cache(self) -> "FeishuTenantTokenCache":
+        from .feishu_token import resolve_feishu_tenant_token_cache
+
+        return resolve_feishu_tenant_token_cache(self._cache_backend)
 
     def application_credentials(self) -> FeishuAppCredentials:
         if self._credentials is None:
@@ -118,19 +126,15 @@ class FeishuApiSession:
             lark.Client.builder()
             .domain(self.context.config.domain)
             .timeout(self.context.config.request_timeout)
+            .enable_set_token(True)
         )
-        if use_user_token or self.tenant_access_token:
-            builder = builder.enable_set_token(True)
-        else:
+        if not (use_user_token or self.tenant_access_token):
             credentials = self.application_credentials()
             builder = builder.app_id(credentials.app_id).cache(self._tenant_token_cache)
             if credentials.oauth_base_url:
                 builder = builder.oauth_base_url(credentials.oauth_base_url)
-            if credentials.client_assertion_binding:
-                builder = builder.client_assertion_provider(
-                    credentials.client_assertion_binding.provider
-                )
-            else:
+            # Authentication is prepared separately; SDK providers override explicit tokens.
+            if not credentials.client_assertion_binding:
                 builder = builder.app_secret(credentials.app_secret)
 
         client = builder.build()
@@ -138,14 +142,19 @@ class FeishuApiSession:
         return client
 
     @contextmanager
-    def tenant_token_cache_scope(self) -> Generator[None, None, None]:
-        """Bind Account credentials while lark-oapi obtains a tenant token."""
+    def tenant_token_cache_scope(self) -> Generator[str, None, None]:
+        """Prepare a token before admission and bind its Account namespace."""
         credentials = self.application_credentials()
-        get_feishu_tenant_token(credentials, self._tenant_token_cache)
+        try:
+            token = get_feishu_tenant_token(credentials, self._tenant_token_cache)
+        except ValueError:
+            raise OpenVikingError(
+                "Failed to obtain Feishu tenant token", code="UNAUTHENTICATED"
+            ) from None
         with self._tenant_token_cache.sdk_scope(
             app_id=credentials.app_id,
             app_secret=credentials.app_secret,
             domain=credentials.domain,
             auth_identity=credentials.cache_identity,
         ):
-            yield
+            yield token

@@ -79,7 +79,7 @@ export const SESSION_TEXT =
   "Never print a secret or any part of it. " +
   "When the `ov` CLI is installed, `ov privacy run` runs a command with the references it is given; with `--env NAME=…`, use the variable inside `sh -c '…'`, because `$NAME` written directly on the command line is expanded by your own shell before `ov` runs. " +
   "A reference under `…/privacy/auto/…` was created automatically for a secret OpenViking found and works like any other reference. " +
-  "Save one the user gave you and will use again under a proper name with a description, as the note that comes with it says; ones that only appeared in tool output or files need no action.";
+  "If the `ov` CLI is available for this account, save one the user gave you and will use again under a proper name, as the note that comes with it says. Secrets that only appeared in tool output or files need no action.";
 
 /**
  * The note the model gets for a turn whose user text holds a temporary
@@ -87,17 +87,16 @@ export const SESSION_TEXT =
  *
  * The temporary references fill the list and the upsert example. The run
  * example keeps `<reference>` as written: by then the model holds the
- * reference privacy_upsert returned, and the temporary one no longer resolves.
+ * reference `ov privacy upsert` returned, and the temporary one no longer resolves.
  */
 export function sealNote(references) {
   const list = references.join(", ");
   const first = references[0];
   return (
     `OpenViking stored a secret from the user's message and replaced it with a reference: ${list}. ` +
-    "You will not see the value. Unless it is clearly for one-off use, save it under a proper name now with privacy_upsert (or `ov privacy upsert`), " +
-    "passing the reference as the value and a short description of what it is for, " +
-    `for example category="credential", target_key="github", values={"token": "${first}"}, description="GitHub PAT for the acme org". ` +
-    "The temporary entry is removed once it is saved, so use the reference that privacy_upsert returns from then on. " +
+    "You will not see the value. If the `ov` CLI is available for this account and the secret is for repeated use, save it under a proper name. " +
+    "Pass the whole reference unchanged, for example `ov privacy upsert credential github --field token='" + first + "'`. " +
+    "After saving, use the returned reference because the temporary entry is removed. Otherwise reuse the original reference stored in `auto` with tools that support it. " +
     "Write the reference as is wherever the secret is needed, for example " +
     "`ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; " +
     "do not resolve it to plain text or print any part of it. " +

@@ -149,13 +149,16 @@ async function runEndpointCompressionCase({
           writeJson(res, { status: "ok", result: { ok: true } });
           return;
         }
-        if (req.method === "POST" && url.pathname === "/api/v1/search/recall") {
-          requestBody = await readRequestBody(req);
-          writeJson(res, {
-            status: "ok",
-            result: { entries: [entry], rendered, stats: { returned: 1 } },
-          });
-          return;
+        if (req.method === "POST" && url.pathname === "/api/v1/search/search") {
+          const body = await readRequestBody(req);
+          if (body.mode === "context") {
+            requestBody = body;
+            writeJson(res, {
+              status: "ok",
+              result: { entries: [entry], rendered, stats: { returned: 1 } },
+            });
+            return;
+          }
         }
         res.writeHead(404, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ status: "error", error: "not found" }));
@@ -196,9 +199,9 @@ test("UserPromptSubmit applies the relevance compressor to server recall entries
     entry: {
       uri: "viking://user/zeus/memories/events/unrelated.md",
       score: 0.42,
-      type: "events",
-      mode: "summary",
-      summary: "Unrelated remembered detail",
+      category: "events",
+      detail: "overview",
+      text: "Unrelated remembered detail",
     },
     rendered: "<memory_group>Unrelated remembered detail</memory_group>",
     compressorOutput: "NO_RELEVANT_MEMORY",
@@ -207,7 +210,7 @@ test("UserPromptSubmit applies the relevance compressor to server recall entries
 
   assert.deepEqual(result.output, {});
   assert.equal(result.compressorCalls, 1);
-  assert.equal(result.requestBody.max_chars, 18000);
+  assert.equal(result.requestBody.mode, "context");
 });
 
 test("UserPromptSubmit skips the compressor for a bounded short recall", async () => {
@@ -216,9 +219,9 @@ test("UserPromptSubmit skips the compressor for a bounded short recall", async (
     entry: {
       uri: "viking://user/zeus/memories/preferences/editor.md",
       score: 0.91,
-      type: "preferences",
-      mode: "summary",
-      summary: "Use Vim",
+      category: "preferences",
+      detail: "abstract",
+      text: "Use Vim",
     },
     rendered: '<memory uri="viking://user/zeus/memories/preferences/editor.md">Use Vim</memory>',
     compressorOutput: "NO_RELEVANT_MEMORY",
@@ -233,7 +236,7 @@ test("UserPromptSubmit reuses a cached digest for an identical recall", async ()
   const stateDir = await mkdtemp(join(tmpdir(), "ov-auto-recall-cache-"));
   const options = {
     prompt: "How should retries work?",
-    entry: { uri, score: 0.91, type: "events", mode: "full", summary: "Retry with backoff" },
+    entry: { uri, score: 0.91, category: "events", detail: "full", text: "Retry with backoff" },
     rendered: `<memory uri="${uri}">${"Retry with exponential backoff. ".repeat(80)}</memory>`,
     compressorOutput: `- Retry with exponential backoff. source: ${uri}`,
     stateDir,
@@ -269,10 +272,6 @@ test("UserPromptSubmit gives the compressor full content from the raw-search fal
           const url = new URL(req.url, "http://127.0.0.1");
           if (req.method === "GET" && url.pathname === "/health") {
             writeJson(res, { status: "ok", result: { ok: true } });
-            return;
-          }
-          if (req.method === "POST" && url.pathname === "/api/v1/search/recall") {
-            writeStatusJson(res, 404, { status: "error", error: "not found" });
             return;
           }
           if (req.method === "POST" && url.pathname === "/api/v1/search/search") {

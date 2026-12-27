@@ -13,7 +13,7 @@ const PNG_BYTES = new Uint8Array([
 
 test('downloads authenticated file bytes without treating them as JSON', async () => {
   const client = createOvClient({
-    baseURL: 'https://ov.test',
+    baseUrl: 'https://ov.test',
     apiKey: 'test-key',
     resourceId: 'library',
     fetch: async (url, init) => {

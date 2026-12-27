@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from openviking.models.model_error import ModelError
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.utils.media_limits import (
     MAX_INLINE_TOOL_RESULT_MEDIA_BYTES as MAX_INLINE_TOOL_RESULT_MEDIA_BYTES,
 )
@@ -222,6 +222,16 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         self._running = False
         logger.info("Agent loop stopping")
 
+    #: Model failures a repeated request can recover from. Other failures are reported at once.
+    _TRANSIENT_MODEL_ERRORS = frozenset(
+        kind.value
+        for kind in (
+            ModelErrorKind.TRANSIENT_NETWORK_ERROR,
+            ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+            ModelErrorKind.RATE_LIMIT_ERROR,
+        )
+    )
+
     async def _run_agent_loop(
         self,
         messages: list[dict],
@@ -253,6 +263,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         *,
         require_natural_completion: bool = False,
         token_usage: dict[str, int] | None = None,
+        model_retries: int = 0,
     ) -> tuple[str | None, str | None, list[dict], dict[str, int], int]:
         """
         Run the core agent loop: call LLM, execute tools, repeat until done.
@@ -304,8 +315,12 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                 Returning true ends the loop without an extra model call.
             agent_id: Diagnostic identity for model and tool logs; Compile children use
                 their child task ID while sharing the parent's session and workspace.
-            max_iterations: Positive budget for this invocation, or None to use the
-                instance default. Concurrent children do not change each other's budgets.
+        max_iterations: Positive budget for this invocation, or None to use the
+            instance default. Concurrent children do not change each other's budgets.
+        model_retries: Retries of a model request that failed with a transient error, such
+            as a timeout. A failed reply is discarded with everything it streamed, and the
+            request is made again. Compile sets it; a chat reply is not repeated.
+
 
         Returns:
             tuple of (final_content, final_reasoning_content, tools_used, token_usage, iteration)
@@ -372,7 +387,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                 budget = context_compact_budget or 240_000
                 current_chars = _compact_msg_chars(messages)
                 if compact_pending or current_chars > budget:
-                    messages = await self._compact_tool_loop(
+                    messages[:] = await self._compact_tool_loop(
                         messages, session_key, budget_chars=budget
                     )
                     compact_pending = False
@@ -417,21 +432,40 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             )
             budget = context_compact_budget or 240_000
             if _compact_msg_chars(messages) > budget:
-                messages = await self._compact_tool_loop(messages, session_key, budget_chars=budget)
+                messages[:] = await self._compact_tool_loop(
+                    messages, session_key, budget_chars=budget
+                )
             visible_tool_names = {
                 str(definition.get("function", {}).get("name") or "")
                 for definition in tool_definitions
                 if isinstance(definition, dict)
             }
-            response, _streamed_content, streamed_reasoning = await self._chat_with_stream_events(
-                messages=messages,
-                tools=tool_definitions,
-                session_key=session_key,
-                publish_events=publish_events,
-                agent_id=agent_id,
-                iteration=iteration,
-            )
-            accumulate_token_usage(response)
+            retry = 0
+            while True:
+                (
+                    response,
+                    _streamed_content,
+                    streamed_reasoning,
+                ) = await self._chat_with_stream_events(
+                    messages=messages,
+                    tools=tool_definitions,
+                    session_key=session_key,
+                    publish_events=publish_events,
+                    agent_id=agent_id,
+                    iteration=iteration,
+                )
+                accumulate_token_usage(response)
+                kind = getattr(response.error_kind, "value", response.error_kind)
+                if retry >= model_retries or kind not in self._TRANSIENT_MODEL_ERRORS:
+                    break
+                retry += 1
+                logger.warning(
+                    "Model request failed ({}); retry {} of {}",
+                    kind,
+                    retry,
+                    model_retries,
+                )
+                await asyncio.sleep(min(0.5 * 2**retry, 8.0))
             if require_natural_completion:
                 if response.error_kind:
                     raise ModelError(

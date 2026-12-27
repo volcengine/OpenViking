@@ -40,6 +40,7 @@ test('target field clears errors after confirming a different directory', async 
   const uri = 'viking://resources/wiki';
   const view = await mount(
     h(VikingBotInteraction, {
+      onSubmit: () => assert.fail('invalid answer submitted'),
       request: {
         kind: 'target',
         directoryPicker: {
@@ -89,7 +90,7 @@ test('editing a new directory clears its error while preserving the hint', async
     h(VikingBotInteraction, {
       request: {
         kind: 'target',
-        initialUri: uri,
+        defaultUri: uri,
         directoryPicker: {
           rows: [
             {

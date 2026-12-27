@@ -155,7 +155,9 @@ In a new OpenCode session, ask the agent to browse OpenViking context or search 
 - `openviking_search`, `openviking_find`
 - `openviking_read`, `openviking_download`, `openviking_list`, `openviking_tree`, `openviking_grep`, `openviking_glob`
 - `openviking_remember`, `openviking_write`, `openviking_edit`, `openviking_add_resource`, `openviking_add_skill`
-- `openviking_list_watches`, `openviking_cancel_watch`, `openviking_forget`, `openviking_health`
+- `openviking_rm`, `openviking_mv`
+
+Use the tools advertised by `tools/list`. Older servers may offer `openviking_forget` instead of `openviking_rm`. Verify the connection with a read-only tool such as `openviking_list`.
 
 If anything looks wrong, run the doctor. It checks the plugin install, the client configuration, and the server connection, and lists a fix for every problem it finds; the npm package ships the same script under `scripts/`, and the `ov-memory-doctor` skill runs it from inside a session:
 

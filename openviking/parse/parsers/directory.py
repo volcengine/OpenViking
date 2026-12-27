@@ -43,10 +43,7 @@ from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
 from openviking.parse.parsers.upload_utils import detect_and_convert_encoding, is_text_file
 from openviking.storage.viking_fs import LS_ALL_NODES
-from openviking.utils.path_safety import (
-    normalize_storage_path_segments,
-    normalize_storage_target_uri,
-)
+from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 
@@ -75,7 +72,7 @@ def _normalize_output_target(path: str, writer: Optional[ParseArtifactWriter]) -
     if writer is None:
         raise ValueError("non-Viking output paths require an artifact writer")
     root = writer.ref.root.rstrip("/")
-    relative_path = normalize_storage_path_segments(writer.relative_path(path))
+    relative_path = writer.relative_path(path)
     return f"{root}/{relative_path}" if relative_path else root
 
 

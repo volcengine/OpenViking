@@ -37,9 +37,10 @@ Tool names and schemas come from the connected server. Common examples are:
 | `openviking__find`, `openviking__search` | Retrieve memories, resources, and skills. |
 | `openviking__read`, `openviking__list` | Read exact `viking://` URIs and browse directories. |
 | `openviking__remember` | Submit explicit facts or preferences for extraction. |
-| `openviking__rule_search` | Retrieve rules applicable to a task. |
 | `openviking__session_history` | Find and read original conversation messages; supply the session explicitly. |
 | `openviking__add_resource`, `openviking__add_skill` | Import resources and skills using the server's supported sources. |
+
+For task-specific rules, follow the [`openviking-rule-search` skill](./skills/openviking-rule-search/SKILL.md). It requires a Python SDK or trusted HTTP client already authorized for the same server and requester. Built-in MCP alone cannot check rules.
 
 Use the schema shown by OpenClaw. Local file packaging/upload is no longer provided by this plugin; a remote server cannot read an OpenClaw machine's local path.
 

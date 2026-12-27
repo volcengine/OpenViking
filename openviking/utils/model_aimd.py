@@ -115,14 +115,22 @@ def record_model_request(
 
 
 @contextmanager
-def offline_model_scope():
-    token = offline_model_calls.set(True)
-    errors = raise_semantic_model_errors.set(True)
+def model_admission_scope(enabled: bool = True):
+    token = offline_model_calls.set(enabled)
     try:
         yield
     finally:
-        raise_semantic_model_errors.reset(errors)
         offline_model_calls.reset(token)
+
+
+@contextmanager
+def offline_model_scope():
+    with model_admission_scope():
+        errors = raise_semantic_model_errors.set(True)
+        try:
+            yield
+        finally:
+            raise_semantic_model_errors.reset(errors)
 
 
 def all_routes_rate_limited(exc: BaseException) -> bool:
@@ -216,11 +224,13 @@ class ModelAimd:
         ceiling: int,
         *,
         role: str = "unknown",
+        model_type: str = "unknown",
         model_name: str = "unknown",
         provider: str = "unknown",
     ):
         self.ceiling = self.limit = max(1, ceiling)
         self.role = role
+        self.model_type = model_type
         self.model_name = model_name
         self.provider = provider
         self._last_provider_code = "none"
@@ -231,6 +241,7 @@ class ModelAimd:
         self._epoch = 0
         self._active = 0
         self._successes = 0
+        self._reached_limit = False
         logger.debug(
             "model_aimd event=initialize role=%s epoch=0 old_limit=0 new_limit=%d "
             "reason=configured_ceiling model_name=%s provider=%s",
@@ -247,6 +258,7 @@ class ModelAimd:
 
             labels = {
                 "resource": str(self.role),
+                "model_type": str(self.model_type),
                 "model_name": str(self.model_name),
                 "provider": str(self.provider),
             }
@@ -258,7 +270,7 @@ class ModelAimd:
                     MODEL_AIMD_WINDOW_METRIC,
                     float(self.limit),
                     labels=labels,
-                    label_names=("model_name", "provider", "resource"),
+                    label_names=("model_name", "model_type", "provider", "resource"),
                 )
         except Exception:
             # Metrics are optional and must never affect model scheduling.
@@ -294,6 +306,8 @@ class ModelAimd:
         self.ceiling = max(1, ceiling)
         self.limit = min(self.limit, self.ceiling)
         if self.limit != old_limit:
+            self._successes = 0
+            self._reached_limit = False
             logger.debug(
                 "model_aimd event=decrease role=%s epoch=%d old_limit=%d new_limit=%d "
                 "reason=configuration_limit provider_code=none ceiling=%d "
@@ -341,6 +355,7 @@ class ModelAimd:
         self._probing = self.limit == 1
         self._epoch += 1
         self._successes = 0
+        self._reached_limit = False
         self._last_provider_code = provider_code
         cooldown = (
             MODEL_RATE_LIMIT_PROBE_SECONDS if self.limit == 1 else MODEL_RATE_LIMIT_COOLDOWN_SECONDS
@@ -373,14 +388,15 @@ class ModelAimd:
             self.cooldown_until = 0.0
         # Growth keeps this epoch so outstanding rate-limit feedback stays valid.
         if epoch == self._epoch and self.limit < self.ceiling:
-            self._successes += 1
-            if self._successes >= self.limit:
+            self._successes = min(self.limit, self._successes + 1)
+            if self._reached_limit and self._successes >= self.limit:
                 old_limit = self.limit
                 success_credit = self._successes
                 self.limit += 1
                 if old_limit == 1:
                     self.cooldown_until = 0.0
                 self._successes = 0
+                self._reached_limit = False
                 logger.debug(
                     "model_aimd event=increase role=%s epoch=%d old_limit=%d new_limit=%d "
                     "success_credit=%d reason=success_credit last_provider_code=%s "
@@ -432,15 +448,23 @@ class OfflineModelQueue:
         ceiling: int,
         *,
         resource_id: str = "vlm",
+        model_type: str = "unknown",
         model_name: str = "unknown",
         provider: str = "unknown",
     ):
-        self.window = ModelAimd(ceiling, role=resource_id, model_name=model_name, provider=provider)
+        self.window = ModelAimd(
+            ceiling,
+            role=resource_id,
+            model_type=model_type,
+            model_name=model_name,
+            provider=provider,
+        )
         self._lock = threading.RLock()
         self._waiting = deque()
         self._ready = deque()
         self._jobs: set[_ModelJob] = set()
         self._admitted = 0
+        self._inflight = 0
         self._closed = False
         self._sequence = 0
         self._completed = 0
@@ -472,7 +496,7 @@ class OfflineModelQueue:
             # Keep the caller's borrowed model resource alive until HTTP cleanup ends.
             task = job.task
             if task is not None:
-                from openviking.service.task_tracker_concurrency import run_to_completion
+                from openviking.service.task.tracker_concurrency import run_to_completion
 
                 await run_to_completion(lambda: asyncio.gather(task, return_exceptions=True))
             raise
@@ -571,6 +595,7 @@ class OfflineModelQueue:
     async def _run(self, job):
         token = skip_rate_limit_backoff.set(True)
         audit_token = None
+        invoking = False
         try:
             with self._lock:
                 if self._closed or job.future.cancelled():
@@ -583,7 +608,12 @@ class OfflineModelQueue:
                     raise _AdmissionChanged()
                 job.start_window = self.window.limit
                 job.started_at = time.monotonic()
+                self._inflight += 1
+                invoking = True
+                if self._inflight >= self.window.limit:
+                    self.window._reached_limit = True
                 self.window._probe_started()
+                self.window._update_window_metric()
             audit_token = model_request_audit.set(
                 {
                     "resource": self.window.role,
@@ -597,6 +627,9 @@ class OfflineModelQueue:
             )
             return await job.invoke()
         finally:
+            if invoking:
+                with self._lock:
+                    self._inflight -= 1
             if audit_token is not None:
                 model_request_audit.reset(audit_token)
             skip_rate_limit_backoff.reset(token)

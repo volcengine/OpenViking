@@ -155,7 +155,9 @@ repository context、自动 recall、消息 capture 和生命周期 commit 会�
 - `openviking_search`、`openviking_find`
 - `openviking_read`、`openviking_download`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
 - `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`、`openviking_add_skill`
-- `openviking_list_watches`、`openviking_cancel_watch`、`openviking_forget`、`openviking_health`
+- `openviking_rm`、`openviking_mv`
+
+工具名以服务端 `tools/list` 返回的清单为准。旧版服务端的删除工具可能仍叫 `openviking_forget`。验证连接时可用 `openviking_list` 等只读工具。
 
 如果行为异常，先运行诊断。它检查插件安装、客户端配置和服务端连接，并为发现的每个问题给出修复方法；npm 包在 `scripts/` 下带有同一个脚本，会话中也可以用 `ov-memory-doctor` skill 运行它：
 

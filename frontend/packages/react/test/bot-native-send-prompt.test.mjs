@@ -11,7 +11,7 @@ const { draftParts } = await load('console-draft-parts');
 test('both native send paths carry the same prompt the bubble shows', async () => {
   const bodies = [];
   const client = createOvClient({
-    baseURL: 'https://demo.invalid',
+    baseUrl: 'https://demo.invalid',
     fetch: async (url, init) => {
       const body = JSON.parse(init.body);
       bodies.push(body);

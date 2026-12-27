@@ -6,7 +6,6 @@ import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
 from fastapi import APIRouter, Depends, Request
-from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.item_search import validate_item_search_options
@@ -15,7 +14,6 @@ from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.retrieve.context_assembler import (
-    CATEGORY_KEYS,
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
     MAX_EXCLUDE_URIS,
@@ -23,12 +21,6 @@ from openviking.retrieve.context_assembler import (
     AssembleParams,
     DetailRequest,
     assemble_context,
-)
-from openviking.retrieve.context_assembler.recall_preset import (
-    DEFAULT_MAX_CHARS,
-    DEFAULT_MIN_SCORE,
-    deprecation_stats,
-    fold_recall_request,
 )
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -200,9 +192,13 @@ def _reject_unknown_categories(value: Any, label: str, allowed: Sequence[str]) -
 
 
 def _reject_unknown_quota_and_detail(quotas: Any, detail: Any) -> None:
-    # Quotas name a retrieval bucket, `detail` names a reported category: the
-    # catch-all memory category is reportable but owns no bucket to size.
-    _reject_unknown_categories(quotas, "quota", CATEGORY_KEYS)
+    # Quotas name a retrieval bucket (built-in category or custom bucket from
+    # context_quotas.json), so any non-empty bucket name is allowed here;
+    # `detail` names a reported category.
+    if isinstance(quotas, dict):
+        invalid = [k for k in quotas if not isinstance(k, str) or not k.strip()]
+        if invalid:
+            raise ValueError("quota keys must be non-empty strings")
     _reject_unknown_categories(detail, "detail", REPORTED_CATEGORY_KEYS)
 
 
@@ -313,42 +309,6 @@ async def _inline_read_content(
     return result
 
 
-class RecallRequest(BaseModel):
-    """Request model for the recall preset over context assembly.
-
-    Deprecated in favour of ``POST /search`` with ``mode="context"``. The v1
-    fields (``max_chars``, ``min_score``, ``render``) are accepted as aliases
-    here only, and are folded onto the context contract.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    query: str
-    quotas: Optional[Dict[str, int]] = None
-    max_chars: int = DEFAULT_MAX_CHARS
-    min_score: float = DEFAULT_MIN_SCORE
-    peer_scope: Literal["actor", "all"] = "all"
-    other_peer_penalty: Optional[Union[float, Dict[str, float]]] = None
-    render: Union[bool, Literal["full", "compact"]] = True
-    telemetry: TelemetryRequest = False
-
-    session_id: Optional[str] = None
-    query_expansion: Optional[Literal["off", "auto"]] = None
-    max_tokens: Optional[int] = Field(default=None, ge=64, le=32000)
-    purpose: Optional[Literal["chat", "coding"]] = None
-    detail: Optional[DetailRequest] = None
-    score_threshold: Optional[float] = None
-    dedup_turns: Optional[int] = Field(default=None, ge=0, le=100)
-    exclude_uris: List[str] = Field(default_factory=list, max_length=MAX_EXCLUDE_URIS)
-    rewrite: Union[bool, Literal["auto"]] = False
-    rewrite_max_bullets: int = Field(default=6, ge=1, le=20)
-
-    @model_validator(mode="after")
-    def _validate_quotas(self) -> "RecallRequest":
-        _reject_unknown_quota_and_detail(self.quotas, self.detail)
-        return self
-
-
 PatternSearchURI = Annotated[list[str], Field(min_length=1, max_length=10)] | str
 
 
@@ -359,12 +319,17 @@ class GrepRequest(BaseModel):
     exclude_uri: Optional[str] = None
     pattern: str
     case_insensitive: bool = False
-    node_limit: Optional[int] = 256
-    level_limit: int = 10
     tags: Optional[List[str]] = None
-    include_tags: bool = False
+    # Output options: mode, context, then per-match metadata.
+    files_with_matches: bool = Field(
+        default=False,
+        description="Return unique matching file URIs instead of matching lines; context is ignored.",
+    )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    include_tags: bool = False
+    node_limit: Optional[int] = 256
+    level_limit: int = 10
     strict: bool = Field(
         default=False,
         description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
@@ -433,12 +398,12 @@ async def find(
     ).model_dump(exclude_none=True)
 
 
-def _context_ignored_fields(request: SearchRequest) -> List[str]:
+def _context_ignored_fields(request: SearchRequest, *, bucketed: bool = False) -> List[str]:
     """Fields accepted but inert in context mode, surfaced through stats."""
     ignored: List[str] = []
     if request.level is not None:
         ignored.append("level")
-    if (request.quotas is not None or request.purpose is not None) and (
+    if (bucketed or request.quotas is not None or request.purpose is not None) and (
         "limit" in request.model_fields_set or request.node_limit is not None
     ):
         ignored.append("limit")
@@ -482,7 +447,7 @@ async def _search_context(
         fn=lambda: assemble_context(service=service, ctx=ctx, params=params),
     )
     result = execution.result
-    ignored = _context_ignored_fields(request)
+    ignored = _context_ignored_fields(request, bucketed=result.stats.get("quotas") is not None)
     if ignored:
         result.stats["ignored"] = ignored
     http_request.state.retrieval_result_count = len(result.entries)
@@ -566,33 +531,6 @@ async def search(
     ).model_dump(exclude_none=True)
 
 
-@router.post("/recall", deprecated=True)
-async def recall(
-    request: RecallRequest,
-    response: FastAPIResponse,
-    _ctx: RequestContext = Depends(get_request_context),
-):
-    """Deprecated preset over context assembly; use /search with mode="context"."""
-    service = get_service()
-    params, aliases = fold_recall_request(request.model_dump(), request.model_fields_set)
-    params.image_url = _resolve_image_url(params.image_url, _ctx)
-    params.exclude_uris = _resolve_uri_list(params.exclude_uris, _ctx)
-    execution = await run_operation(
-        operation="search.recall",
-        telemetry=request.telemetry,
-        fn=lambda: assemble_context(service=service, ctx=_ctx, params=params),
-    )
-    result = execution.result
-    result.stats["deprecated"] = deprecation_stats(aliases)
-    response.headers["Deprecation"] = "true"
-    response.headers["Link"] = '</api/v1/search/search>; rel="successor-version"'
-    return Response(
-        status="ok",
-        result=_sanitize_floats(result.to_dict()),
-        telemetry=execution.telemetry,
-    ).model_dump(exclude_none=True)
-
-
 @router.post("/grep")
 async def grep(
     request: GrepRequest,
@@ -609,16 +547,17 @@ async def grep(
     result = await service.fs.grep(
         resolved_scopes,
         request.pattern,
-        ctx=_ctx,
         exclude_uri=resolved_exclude_uri,
         case_insensitive=request.case_insensitive,
-        node_limit=request.node_limit,
-        level_limit=request.level_limit,
         tags=request.tags,
-        include_tags=request.include_tags,
+        files_with_matches=request.files_with_matches,
         before_context=request.before_context,
         after_context=request.after_context,
+        include_tags=request.include_tags,
+        node_limit=request.node_limit,
+        level_limit=request.level_limit,
         strict=request.strict,
+        ctx=_ctx,
     )
     return Response(status="ok", result=result)
 

@@ -20,6 +20,8 @@ Connection values use `OPENVIKING_ENDPOINT`, `OPENVIKING_API_KEY`, `OPENVIKING_A
 
 ## MCP credentials
 
+Setup writes `trust: untrusted` for remote endpoints. Hermes applies its MCP approval gate to these tools; unattended calls can be blocked without approval. Plain HTTP loopback endpoints (`localhost`, `127.0.0.1`, `::1`), including Quick Local, use `trust: full`. This tool policy is separate from OpenViking authentication and account/user headers. Existing entries change only when setup replaces them; rerun setup or set `mcp_servers.openviking.trust: untrusted`, then restart Hermes or use `/reload-mcp`.
+
 The wizard writes the server endpoint plus `/mcp` and headers for the configured actor. Without a key, trusted identity uses account/user headers. An API key is represented as `${OPENVIKING_API_KEY}` in both `X-API-Key` and `Authorization: Bearer …`; the key itself stays in the profile `.env`.
 
 When the key exists only in a linked `ovcli.conf`, setup explains how to move it into the profile `.env` and leaves MCP unconfigured until that step is complete. It never copies the clear key into `config.yaml`. Operator extra headers are supported, with reserved `X-OpenViking-*` names filtered out. Secret header values are kept in profile environment variables and referenced by placeholders.
@@ -32,6 +34,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | --- | --- | --- |
 | `recall_scope` | `shared` when unset | `shared` searches all peers; `peer` limits reads to the current sender. |
 | `recall_limit` | 6 | Maximum recalled items. Shared flow caps this at 50. |
+| `recall_max_tokens` | Server default | Token budget for dynamic recall, independent of `profile_token_budget`. Integers are clamped to 64–32,000. Leave unset to omit `max_tokens` from the search request. |
 | `recall_score_threshold` | 0.15 | Minimum relevance score. |
 | `recall_timeout_seconds` | 4 | Recall request deadline; capped at 6 seconds within the process budget. |
 | `recall_compress` | `off` | `off`, `server`, or `auto`; no local compressor. |
@@ -44,6 +47,8 @@ Their `OPENVIKING_<SETTING>` forms override YAML. The four retired keys listed i
 ## State and isolation
 
 All generated state is under the active `$HERMES_HOME/openviking/`: `hooks/` holds flow state and locks, `pending/` holds offline writes, and `state/` holds shared caches. The child starts in `$HERMES_HOME`, receives only explicitly translated OpenViking variables, and has both shared-library config paths pointed at nonexistent files. Its host reports `cwd: null`, so workspace settings and git-derived peers cannot leak into a chat.
+
+The bridge inherits only the runtime, locale, temporary-directory, proxy and CA variables listed in `_flow.py`. Resolved OpenViking settings and `HERMES_HOME` come from the active profile. Unrelated provider/bot credentials and executable-loading settings such as `NODE_OPTIONS` are not forwarded. Connection-specific header secrets must use the profile's `OPENVIKING_EXTRA_HEADERS` configuration.
 
 `pending_sessions/` and `runs/` are old migration files. Recovery directly commits only markers belonging to a matching connection and a dead owner, deleting successful markers. Old run-lock pathnames remain stable so concurrent recovery uses the same inode. Remove stale run files only while all Hermes processes using that profile are stopped.
 

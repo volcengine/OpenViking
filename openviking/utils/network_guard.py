@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 from collections.abc import Callable
@@ -169,6 +170,6 @@ def build_httpx_request_validation_hooks(
         return None
 
     async def _validate_request(request) -> None:
-        request_validator(str(request.url))
+        await asyncio.to_thread(request_validator, str(request.url))
 
     return {"request": [_validate_request]}

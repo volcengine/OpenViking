@@ -221,6 +221,9 @@ test("a Claude-format wrapper sharing Claude Code's config keeps the URL marketp
       `plugin marketplace add ${marketplaceUrl}`,
     ]);
     assert.equal(JSON.parse(readFileSync(join(fake, "marketplaces.json"), "utf8"))[0].path, marketplaceUrl);
+    // What a later uninstall finds the wrapper by.
+    const record = join(home, ".openviking", "agent-integrations", "custom-commands.json");
+    assert.deepEqual(JSON.parse(readFileSync(record, "utf8")), { claude: ["claude-wrap"] });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -536,6 +539,7 @@ test("the docs download tree holds what the installer fetches, under the address
       qoder: readManifestVersion("agent-hook-plugin", "hosts", "qoder", "plugin.json"),
       antigravity: readManifestVersion("agent-hook-plugin", "plugin.json"),
       copilot: readManifestVersion("agent-hook-plugin", "hosts", "copilot", "openviking.integration.json"),
+      mcode: readManifestVersion("agent-hook-plugin", "hosts", "mcode", "openviking.integration.json"),
       opencode: readManifestVersion("opencode-plugin", "package.json"),
       pi: readManifestVersion("pi-coding-agent-extension", "package.json"),
       dsh: readManifestVersion("dsh-memory-plugin", "package.json"),

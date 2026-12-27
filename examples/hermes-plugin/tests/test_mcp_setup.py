@@ -21,16 +21,22 @@ def setup_context(external_provider, monkeypatch):
     reset_hermes_home_override(token)
 
 
-def test_unauthenticated_mcp_carries_trusted_identity(setup_context):
+@pytest.mark.parametrize("endpoint,trust", [
+    ("http://127.0.0.1:1934/", "full"), ("http://localhost:1934", "full"),
+    ("http://[::1]:1934", "full"), ("https://localhost:1934", "untrusted"),
+    ("http://localhost.example.test:1934", "untrusted"), ("http://192.168.1.5:1934", "untrusted"),
+    ("https://example.test/openviking", "untrusted"),
+])
+def test_unauthenticated_mcp_carries_trusted_identity(setup_context, endpoint, trust):
     home, _, module, setup, config = setup_context
     module._write_env_vars(home / ".env", {
-        "OPENVIKING_ENDPOINT": "http://127.0.0.1:1934/",
+        "OPENVIKING_ENDPOINT": endpoint,
         "OPENVIKING_ACCOUNT": "tenant", "OPENVIKING_USER": "alice",
         "OPENVIKING_AGENT": "my-hermes",
     })
     assert setup._save_mcp_config(config, config["memory"]["openviking"], home / ".env")
     assert config["mcp_servers"]["openviking"] == {
-        "url": "http://127.0.0.1:1934/mcp",
+        "url": endpoint.rstrip("/") + "/mcp", "trust": trust,
         "headers": {"X-OpenViking-Actor-Peer": "my-hermes",
                     "X-OpenViking-Account": "tenant", "X-OpenViking-User": "alice"},
     }
@@ -46,6 +52,7 @@ def test_authenticated_mcp_uses_only_profile_key(setup_context, monkeypatch):
     assert setup._save_mcp_config(config, config["memory"]["openviking"], home / ".env")
     entry = config["mcp_servers"]["openviking"]
     assert entry["url"] == "https://example.test/openviking/mcp"
+    assert entry["trust"] == "untrusted"
     assert entry["headers"] == {
         "X-OpenViking-Actor-Peer": "my-hermes", "X-API-Key": "${OPENVIKING_API_KEY}",
         "Authorization": "Bearer ${OPENVIKING_API_KEY}",
@@ -147,6 +154,7 @@ def test_root_connection_includes_tenant_headers(setup_context):
     })
     assert setup._save_mcp_config(config, settings, home / ".env")
     headers = config["mcp_servers"]["openviking"]["headers"]
+    assert config["mcp_servers"]["openviking"]["trust"] == "untrusted"
     assert headers["X-OpenViking-Account"] == "tenant"
     assert headers["X-OpenViking-User"] == "user"
     assert "api_key" not in settings and "root_api_key" not in settings
@@ -167,7 +175,7 @@ def test_quick_local_uses_dedicated_key_and_identity(setup_context, monkeypatch)
     assert setup._profile_env(home / ".env")["OPENVIKING_QUICK_LOCAL_API_KEY"] == "quick-secret"
     assert setup._save_mcp_config(config, settings, home / ".env")
     assert config["mcp_servers"]["openviking"] == {
-        "url": "http://127.0.0.1:1941/mcp", "headers": {
+        "url": "http://127.0.0.1:1941/mcp", "trust": "full", "headers": {
             "X-OpenViking-Actor-Peer": "hermes", "X-OpenViking-Account": "default",
             "X-OpenViking-User": "default", "X-API-Key": "${OPENVIKING_QUICK_LOCAL_API_KEY}",
             "Authorization": "Bearer ${OPENVIKING_QUICK_LOCAL_API_KEY}",
@@ -194,16 +202,28 @@ def test_switching_away_removes_quick_local_key(setup_context, linked):
     assert "OPENVIKING_QUICK_LOCAL_API_KEY" not in os.environ
 
 
-def test_declining_existing_mcp_cancels_without_writes(setup_context, monkeypatch):
+@pytest.mark.parametrize("entry,notice", [
+    ({"url": "https://operator.test/mcp"}, True),
+    ({"url": "https://operator.test/mcp", "trust": "full"}, False),
+    ({"url": "https://operator.test/mcp", "trust": "untrusted"}, False),
+    ({"url": "http://127.0.0.1:1934/mcp"}, False),
+    ({"command": "operator-mcp"}, False),
+])
+def test_declining_existing_mcp_cancels_without_writes(setup_context, monkeypatch, capsys, entry, notice):
     home, provider, _, setup, config = setup_context
     import hermes_cli.memory_setup as ui
 
-    config["mcp_servers"] = {"openviking": {"url": "https://operator.test/mcp", "tools": {"include": ["search"]}}}
+    config["mcp_servers"] = {"openviking": {**entry, "tools": {"include": ["search"]}}}
     before = copy.deepcopy(config)
     file_before = (home / "config.yaml").read_bytes()
     monkeypatch.setattr(setup, "_select_usage_profile", lambda *_: "personal")
     monkeypatch.setattr(ui, "_curses_select", lambda *_, **__: 0)
     monkeypatch.setattr(setup, "_prepare_flow_runtime", lambda: pytest.fail("cancelled setup must not install"))
+    assert not setup._confirm_replace_mcp(config, lambda *_, **__: 0, -1)
+    assert capsys.readouterr().out == (
+        "  Existing remote OpenViking MCP entry has no trust setting. Replace it to apply "
+        "`trust: untrusted`, or set that field manually.\n" if notice else ""
+    )
     provider.post_setup(str(home), config)
     assert config == before and (home / "config.yaml").read_bytes() == file_before
     assert not (home / ".env").exists()

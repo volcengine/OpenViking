@@ -1,6 +1,6 @@
 import { Button } from '@arco-design/web-react';
 import type { RefObject } from 'react';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { useTruncated } from '../../../components/viking-bot/interaction/use-truncated.js';
 import { FolderIcon } from '../../../icons/index.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
@@ -26,7 +26,7 @@ export function SelectionTrigger({
   onOpenUri,
   renderSourceTag,
 }: {
-  field: VikingBotInteractionFieldContext<string>;
+  field: VikingBotInteractionControlSlotProps<string>;
   triggerRef: RefObject<HTMLButtonElement | null>;
   uris: readonly string[];
   displayPath?: string;
@@ -37,7 +37,7 @@ export function SelectionTrigger({
   onRemove?: (uri: string) => void;
   onClear?: () => void;
   onOpenUri?: (uri: string) => void;
-  renderSourceTag?: ConsoleHitlOptions['renderSourceTag'];
+  renderSourceTag?: NonNullable<ConsoleHitlOptions['slots']>['sourceTag'];
 }) {
   useI18nRevision();
   const labels = hitlLabels();

@@ -11,8 +11,8 @@ from async_timeout import timeout
 from openviking.observability.log_safety import safe_log_fields
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import (
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import (
     TASK_WORK_ID_FIELD,
     TaskWorkRejected,
     bind_task_context_from_message,

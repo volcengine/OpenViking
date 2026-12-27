@@ -160,7 +160,7 @@ fn reject_manifest_run_keys(args: &Map<String, Value>) -> Result<()> {
     )))
 }
 
-pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+pub(crate) fn parse_cli_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
     let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
         return Ok(None);
     };
@@ -171,14 +171,13 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
         return match value {
             Value::Object(map) => Ok(Some(map)),
             _ => Err(Error::Client(
-                "--args JSON form must be an object, e.g. '{\"feishu_access_token\":\"u-...\"}'"
-                    .to_string(),
+                "--args JSON form must be an object, e.g. '{\"key\":\"value\"}'".to_string(),
             )),
         };
     }
 
     let mut args = Map::new();
-    for item in split_add_resource_args(raw)? {
+    for item in split_cli_args(raw)? {
         let Some((key, value)) = item.split_once(':') else {
             return Err(Error::Client(format!(
                 "Invalid --args item '{item}'. Expected key:value."
@@ -190,12 +189,16 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
                 "Invalid --args item with empty key.".to_string(),
             ));
         }
-        args.insert(key.to_string(), parse_add_resource_arg_value(value.trim()));
+        args.insert(key.to_string(), parse_cli_arg_value(value.trim()));
     }
     Ok(Some(args))
 }
 
-fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
+pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+    parse_cli_args(raw)
+}
+
+fn split_cli_args(raw: &str) -> Result<Vec<String>> {
     let mut items = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
@@ -259,7 +262,7 @@ fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
     Ok(items)
 }
 
-fn parse_add_resource_arg_value(raw: &str) -> Value {
+fn parse_cli_arg_value(raw: &str) -> Value {
     if raw.is_empty() {
         return Value::String(String::new());
     }
@@ -372,8 +375,7 @@ pub async fn handle_export(
 
 pub async fn handle_backup(
     to: Option<String>,
-    include_vectors: Option<bool>,
-    backup_type: String,
+    include_vectors: bool,
     max_part_size: Option<u64>,
     max_download_mbps: f64,
     wait: bool,
@@ -386,7 +388,6 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
-        &backup_type,
         max_part_size,
         wait,
         ctx.output_format,
@@ -419,7 +420,6 @@ pub async fn handle_import(
 
 pub async fn handle_restore(
     file_path: String,
-    backup_type: Option<String>,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
     wait: bool,
@@ -429,7 +429,6 @@ pub async fn handle_restore(
     commands::pack::restore(
         &client,
         &file_path,
-        backup_type.as_deref(),
         on_conflict.as_deref(),
         vector_mode.as_deref(),
         wait,
@@ -947,7 +946,13 @@ pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()>
             env_file,
             command,
         } => {
-            let status = commands::privacy_run::run(client, &env, &env_file, &command).await?;
+            let status = commands::privacy_run::run(
+                || Ok(ctx.clone().resolve_connection()?.get_client()),
+                &env,
+                &env_file,
+                &command,
+            )
+            .await?;
             if status != 0 {
                 std::process::exit(status);
             }
@@ -1067,10 +1072,15 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
     match cmd {
         Some(ConfigCommands::Show) => {
             let config = Config::load()?;
+            let config_path = crate::config::effective_config_path()?;
             output::output_success(
                 &config_wizard::redacted_config_value(&config)?,
                 output::OutputFormat::Json,
                 true,
+            );
+            eprintln!(
+                "{}",
+                config_command_ui::render_config_show_hint(&config_path)
             );
             Ok(())
         }
@@ -1086,6 +1096,7 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
                     );
                     Ok(())
                 }
+                Err(error @ Error::Config(_)) => Err(error),
                 Err(error) => {
                     print!(
                         "{}",
@@ -2250,12 +2261,13 @@ pub async fn handle_grep(
     exclude_uri: Option<String>,
     pattern: String,
     ignore_case: bool,
-    after_context: i32,
+    tags: Vec<String>,
+    files_with_matches: bool,
     before_context: i32,
+    after_context: i32,
+    fields: Option<Vec<String>>,
     node_limit: i32,
     level_limit: i32,
-    tags: Vec<String>,
-    fields: Option<Vec<String>>,
     strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
@@ -2280,11 +2292,14 @@ pub async fn handle_grep(
     if strict {
         params.push("--strict".to_string());
     }
-    if after_context > 0 {
-        params.push(format!("-a {}", after_context));
+    if files_with_matches {
+        params.push("-l".to_string());
     }
     if before_context > 0 {
         params.push(format!("-b {}", before_context));
+    }
+    if after_context > 0 {
+        params.push(format!("-a {}", after_context));
     }
     if !tags.is_empty() {
         params.push(format!("--tags {}", tags.join(",")));
@@ -2301,12 +2316,13 @@ pub async fn handle_grep(
         exclude_uri,
         &pattern,
         ignore_case,
-        after_context,
+        &tags,
+        files_with_matches,
         before_context,
+        after_context,
+        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
         node_limit,
         level_limit,
-        &tags,
-        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
         strict,
         ctx.output_format,
         ctx.compact,

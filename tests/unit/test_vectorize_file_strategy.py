@@ -1,11 +1,13 @@
 import base64
 import io
 import types
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
+from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -54,11 +56,17 @@ class DummyFS:
         self.read_calls = []
         self.read_file_calls = 0
         self.read_file_bytes_calls = 0
+        self.stat_calls = 0
         self.vector_store = self
         self._vector_config_resolver = self
 
     async def resolve(self, account_id):
         return types.SimpleNamespace(embedding=embedding_utils.get_openviking_config().embedding)
+
+    async def stat_raw(self, _path, ctx=None):
+        self.stat_calls += 1
+        raw = self.content if isinstance(self.content, bytes) else str(self.content).encode("utf-8")
+        return {"size": len(raw)}
 
     async def read(self, _path, offset=0, size=-1, ctx=None):
         self.read_calls.append((offset, size))
@@ -992,6 +1000,26 @@ async def test_vectorize_content_only_reads_embedding_input(monkeypatch):
     assert fs.read_file_calls == 1
     assert fs.read_file_bytes_calls == 0
 
+    queue.items.clear()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/README",
+        summary_dict={"name": "README", "summary": "summary for embedding"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+        use_content=True,
+    )
+    assert len(queue.items) == 1
+    assert queue.items[0].message == "README content"
+    assert fs.read_file_calls == 2
+    assert fs.read_file_bytes_calls == 0
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -1289,14 +1317,18 @@ async def test_context_vectorization_defaults_to_merge_for_legacy_producers(monk
     )
 
     assert [message.action.value for message in queue.items] == ["merge", "merge", "merge"]
-    assert all(message.field_patch is None for message in queue.items)
+    assert all(message.field_patch.modes == {} for message in queue.items)
 
 
 @pytest.mark.asyncio
-async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
+@pytest.mark.parametrize("stat_available", [False, True])
+async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, stat_available):
     queue = DummyQueue()
+    fs = DummyFS("body")
+    if not stat_available:
+        fs.stat_raw = AsyncMock(side_effect=RuntimeError("stat unavailable"))
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("body"))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         embedding_utils,
         "get_openviking_config",
@@ -1319,10 +1351,18 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
 
     msg = queue.items[0]
     assert msg.context_data["abstract"] == "large summary"
-    assert msg.field_patch == FieldPatch(
-        {"search_tags": ["scope=new"]},
-        {"search_tags": "append"},
-    )
+    values, modes = {"search_tags": ["scope=new"]}, {"search_tags": "append"}
+    if stat_available:
+        values["description"] = IndexMetadata(
+            file_info=FileInfo(size=len(fs.content))
+        ).model_dump_json()
+        assert fs.stat_calls == 1
+        assert file_size_from_metadata(values["description"]) == len(fs.content)
+    else:
+        assert msg.context_data["_preserve_file_size"] is True
+        fs.stat_raw.assert_awaited_once()
+    assert "description" not in msg.context_data
+    assert msg.field_patch == FieldPatch(values, modes)
 
 
 def test_semantic_processor_uses_merge_for_unplanned_vectorization():

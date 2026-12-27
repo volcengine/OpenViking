@@ -299,7 +299,6 @@ def _build_event_router(registry: MetricRegistry) -> EventCollectorRouter:
         ("task.terminal", task_outcome_collector),
         ("pathlock.recovery_blocked", pathlock_recovery_collector),
         ("vikingdb.operation", vikingdb_operation_collector),
-        ("vikingdb.retry", vikingdb_operation_collector),
     ):
         router.register(event_name, _receiver(collector, event_name))
     return router

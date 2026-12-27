@@ -500,6 +500,55 @@ async fn bounded_cleanup_forgets_only_local_refs_and_preserves_valid_shared_toke
 }
 
 #[tokio::test]
+async fn expired_lease_cleanup_keeps_late_release_idempotent() {
+    let (manager, _provider) = fixture().await;
+    let lease = manager
+        .acquire_tree("/data", Duration::ZERO, None)
+        .await
+        .unwrap();
+    age_token(
+        &manager,
+        &lease,
+        &lease.lease.lock_paths[0],
+        Duration::from_secs(25),
+    )
+    .await;
+    assert!(manager
+        .require_covered_lease_ref(&lease.lease.lease_ref, &lease.lease.covered_paths)
+        .await
+        .is_err());
+    assert_eq!(
+        lease_invalidation(&manager, &lease).await.reason,
+        InvalidationReason::ConfirmationDeadlineExceeded
+    );
+
+    // Model the heartbeat cleaning an invalidated lease before its caller
+    // reaches the release in a finally block.
+    let owner = manager
+        .lease_registry
+        .resolve(&lease.lease.lease_ref)
+        .unwrap();
+    assert!(PathLockManager::release_lease_paths_with(
+        &manager.provider,
+        &manager.lease_registry,
+        owner,
+        &lease.lease.lease_ref,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap());
+    assert!(manager
+        .lease_registry
+        .resolve(&lease.lease.lease_ref)
+        .is_none());
+
+    manager.release(&lease).await.unwrap();
+    manager.release(&lease).await.unwrap();
+}
+
+#[tokio::test]
 async fn late_refresh_success_does_not_resurrect_an_expired_lease() {
     let fs = Arc::new(MemFileSystem::new());
     fs.mkdir("/data", 0o755).await.unwrap();

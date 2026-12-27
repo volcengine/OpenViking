@@ -26,10 +26,11 @@ async def test_rule_compile_ingests_local_file_before_submission(tmp_path):
     client._upload_temp_file.assert_awaited_once_with(str(source))
     client._request.assert_awaited_once_with(
         "POST",
-        "/api/v1/rules/compile",
+        "/api/v1/compile",
         json={
+            "to": "viking://~/memories/rules",
             "instruction": "Compile these rules",
-            "sources": [
+            "from": [
                 {
                     "temp_file_id": "upload_rules",
                     "source_name": "rules.md",
@@ -64,7 +65,8 @@ async def test_rule_compile_passes_complete_add_resource_source():
     )
 
     payload = client._request.await_args.kwargs["json"]
-    assert payload["sources"] == [
+    assert payload["to"] == "viking://~/memories/rules"
+    assert payload["from"] == [
         {
             "path": "space:home",
             "add_type": "feishu",

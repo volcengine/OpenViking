@@ -12,7 +12,6 @@ import { usePreviewMutation } from './use-preview-mutation.js';
 export function PreviewPackImport({
   uri,
   canWrite,
-  locale,
   text,
   requestOptions,
   onUpdated,
@@ -122,7 +121,6 @@ export function PreviewPackImport({
       <PreviewMutationError
         error={mutation.error}
         title={text.failureTitle(text.importSubmit)}
-        locale={locale}
       />
       {mutation.succeeded ? <p role="status">{text.imported}</p> : null}
       <div className="ov-file-browser-workflow__actions">

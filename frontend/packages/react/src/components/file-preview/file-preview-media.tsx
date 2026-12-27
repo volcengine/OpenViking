@@ -92,11 +92,13 @@ export function FilePreviewMedia({
     { sourceIdentity, generation: attempt, bound: !!url },
   );
   if (failed) {
-    return typeof slots?.errorFallback === 'function'
-      ? slots.errorFallback(retry)
-      : (slots?.errorFallback ?? (
-          <LoadFailedState text={text} onRetry={retry} />
-        ));
+    const Fallback = slots?.errorFallback;
+    if (Fallback === null) return null;
+    return Fallback ? (
+      <Fallback reset={retry} />
+    ) : (
+      <LoadFailedState text={text} onRetry={retry} />
+    );
   }
   if (!loading && !blob && !url) {
     return slots?.unsupportedFallback ?? <UnsupportedState text={text} />;

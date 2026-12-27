@@ -14,9 +14,9 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '#/shared/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/shared/ui/tooltip'
 
 import { AccessNotices } from '#/features/admin/gateway/components/access-notices'
+import { CodeText } from '#/features/admin/gateway/components/connect-text'
 import { CopyButton } from '#/features/admin/gateway/components/copy-button'
 import { LoadingState } from '#/features/admin/gateway/components/empty-state'
 import {
@@ -70,33 +70,6 @@ function AddressChip({ address }: { address: string }) {
       </span>
       <CopyButton value={address} label={t('address.copy')} />
     </div>
-  )
-}
-
-/** "Beta" pill after the title; focus or hover explains what it means. */
-function BetaBadge() {
-  const { t } = useTranslation('gateway')
-  const hintId = React.useId()
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-describedby={hintId}
-            className="inline-flex cursor-default rounded-4xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          />
-        }
-      >
-        <ToneBadge tone="neutral">{t('beta.label')}</ToneBadge>
-      </TooltipTrigger>
-      <span id={hintId} hidden>
-        {t('beta.hint')}
-      </span>
-      <TooltipContent className="max-w-72 text-pretty">
-        {t('beta.hint')}
-      </TooltipContent>
-    </Tooltip>
   )
 }
 
@@ -173,12 +146,12 @@ export function GatewayLayout() {
     <div className="flex w-full min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid max-w-3xl gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {t('title')}
-            </h1>
-            <BetaBadge />
-          </div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {t('title')}
+          </h1>
+          <p className="text-sm leading-6 text-muted-foreground">
+            <CodeText text={t('renameNote')} />
+          </p>
           <p className="text-sm leading-6 text-muted-foreground">
             {t('description')}
           </p>

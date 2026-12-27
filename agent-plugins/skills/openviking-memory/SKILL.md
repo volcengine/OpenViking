@@ -15,16 +15,21 @@ Core tools, available on every supported deployment:
 
 - Recall: `find`, `search`, `read`, `list`, `grep`, `glob`
 - Persist: `remember`, `add_resource`
-- Maintain: `forget`, `health`
 
-Some deployments register more than the core set — `tree`, `write`, `edit`,
-`list_watches`, `cancel_watch`. These are optional: which ones exist depends
-on the server version and hosting mode (the managed cloud service trims some
-of them). Check the session's registered tool list; if any optional tool is
-present, read [references/optional-tools.md](references/optional-tools.md)
-before using it. Never call a tool that is not registered, and do not fall
-back to raw HTTP. If no OpenViking tools are registered at all, continue
-without memory.
+Other tools depend on the server version and hosting mode. The current
+open-source server provides `rm` for deletion and `mv` for resources and memories.
+Some older or managed deployments offer only `forget` for deletion. Check the
+session's registered tools and read [references/optional-tools.md](references/optional-tools.md)
+before using any of these tools, `tree`, `write` or `edit`. Never call an
+unregistered tool or fall back to raw HTTP. For resource watches on the
+current open-source server, use `ov task watch ls` to list tasks and
+`ov task watch rm <target-uri>` to cancel only the requested watch.
+If no OpenViking tools are registered, continue without memory.
+
+Both `rm` and `forget` delete immediately. Show the exact URI to the user
+and wait for approval before calling either tool. Recursive deletion needs
+explicit approval for the entire subtree. For skills, follow the deletion
+steps in `openviking-skills` to verify the exact installation.
 
 ## Recall: before you work
 

@@ -514,8 +514,6 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
         assert oidc_module._check_jwt_available()
         plugin = oidc_module.OIDCAuthPlugin()
         signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
-        public_jwk.update(alg="RS256", kid="test")
         claims = {
             "iss": config.issuer,
             "aud": config.audience,
@@ -537,7 +535,7 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
         server_config = SimpleNamespace(oidc=config)
         plugin.validate_config(server_config)
         await plugin.initialize(None, None, server_config)
-        plugin._jwks["test"] = jwt.PyJWK.from_dict(public_jwk)
+        plugin._jwks["test"] = (signing_key.public_key(), ("RS256",))
 
         # Validly signed tokens must not acquire another identity through
         # implicit character replacement, including after an explicit mapping.

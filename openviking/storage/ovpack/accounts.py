@@ -4,12 +4,7 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
-import os
-import tempfile
-from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from openviking.core.identifiers import (
     validate_account_id,
@@ -31,91 +26,6 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
 )
-
-ACCOUNT_SNAPSHOT_KIND = "openviking.account"
-
-
-def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
-    """Write JSONL atomically; never publish a partial snapshot."""
-    validate_account_snapshot(snapshot)
-    path = Path(to)
-    if path.is_dir():
-        path /= "openviking-account.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-
-            def emit(record):
-                line = (
-                    json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-                ).encode("utf-8")
-                stream.write(line)
-
-            emit(
-                {
-                    "kind": ACCOUNT_SNAPSHOT_KIND,
-                    "version": snapshot["version"],
-                    "account_id": snapshot["account_id"],
-                }
-            )
-            for user in snapshot["users"]:
-                emit({"type": "user", **user})
-            for group in snapshot["groups"]:
-                emit({"type": "group", "group_id": group["group_id"]})
-                for user_id in group["members"]:
-                    emit({"type": "membership", "group_id": group["group_id"], "user_id": user_id})
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    return str(path)
-
-
-def read_account_snapshot(file_path: str) -> dict[str, Any]:
-    """Read JSONL records and validate all references before registry writes."""
-    users, groups = [], {}
-    snapshot = None
-    with open(file_path, "rb") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except (ValueError, UnicodeError) as exc:
-                raise InvalidArgumentError("Invalid account snapshot JSONL record") from exc
-            if not isinstance(record, dict):
-                raise InvalidArgumentError("Account snapshot records must be objects")
-            if snapshot is None:
-                if (
-                    set(record) != {"kind", "version", "account_id"}
-                    or record["kind"] != ACCOUNT_SNAPSHOT_KIND
-                ):
-                    raise InvalidArgumentError("Invalid account snapshot header")
-                snapshot = {
-                    "version": record["version"],
-                    "account_id": record["account_id"],
-                    "users": users,
-                    "groups": [],
-                }
-                continue
-            record_type = record.get("type")
-            if record_type == "user" and set(record) == {"type", "user_id", "role", "frozen_files"}:
-                users.append({key: value for key, value in record.items() if key != "type"})
-            elif record_type == "group" and set(record) == {"type", "group_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id in groups:
-                    raise InvalidArgumentError("Duplicate account snapshot group")
-                groups[group_id] = []
-            elif record_type == "membership" and set(record) == {"type", "group_id", "user_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id not in groups:
-                    raise InvalidArgumentError("Account snapshot membership precedes its group")
-                groups[group_id].append(record["user_id"])
-            else:
-                raise InvalidArgumentError("Invalid account snapshot record fields")
-    if snapshot is None:
-        raise InvalidArgumentError("Empty account snapshot")
-    snapshot["groups"] = [{"group_id": key, "members": value} for key, value in groups.items()]
-    return validate_account_snapshot(snapshot)
 
 
 def _identifier(value: object, name: str) -> str:
@@ -201,25 +111,21 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
 
 
 class AccountRestore:
-    """Preflight and replay registry changes through the configured account provider.
+    """Replay registry changes as ROOT through the configured account provider.
 
     Target-only users/groups and existing credentials survive. Groups present in
     the snapshot regain exactly their saved membership. New users have no API key.
     Frozen settings are restored after identities and memberships.
     """
 
-    def __init__(
-        self,
-        manager,
-        ctx: RequestContext,
-        snapshot: dict[str, Any],
-        *,
-        before_write: Callable[[], Awaitable[None]] | None = None,
-    ):
+    def __init__(self, manager, ctx: RequestContext, snapshot: dict[str, Any]):
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Account restore requires ROOT")
         self.manager = manager
-        self.ctx = ctx
+        self.account_id = ctx.account_id
         self.snapshot = validate_account_snapshot(snapshot)
-        self._before_write = before_write
+        if self.snapshot["account_id"] != self.account_id:
+            raise InvalidArgumentError("Account restore requires the same account_id")
 
     async def restore(self) -> None:
         """Replay serially; retries recompute changes from authoritative state."""
@@ -227,17 +133,12 @@ class AccountRestore:
         await self.restore_frozen_files(users)
 
     async def preflight(self):
-        manager, ctx = self.manager, self.ctx
-        if ctx.role not in {Role.ADMIN, Role.ROOT}:
-            raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
-        if self.snapshot["account_id"] != ctx.account_id:
-            raise InvalidArgumentError("Account restore requires the same account_id")
+        manager = self.manager
         manager.require_writable()
-        state = await manager.export_account_state(ctx.account_id)
+        state = await manager.export_account_state(self.account_id)
         if state is None or state["status"] != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
         current_users = state["users"]
-        roles = {}
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]
             current = current_users.get(user_id)
@@ -246,7 +147,6 @@ class AccountRestore:
             if current and current["deleting"]:
                 raise FailedPreconditionError("Cannot restore a user pending deletion")
             current_role = current["role"] if current else None
-            roles[user_id] = current_role or role
             if (
                 current_role is not None
                 and current_role != role
@@ -255,21 +155,6 @@ class AccountRestore:
                 raise FailedPreconditionError(
                     "GLOBAL identities cannot change roles; delete and recreate first"
                 )
-            current_frozen = set(current["frozen_files"]) if current else set()
-            if (
-                ctx.role != Role.ROOT
-                and role == Role.GLOBAL
-                and (current is None or current_frozen != set(user["frozen_files"]))
-            ):
-                raise PermissionDeniedError("Only ROOT can restore GLOBAL identities")
-            # Gateway authority can be ADMIN even if the stored user is not.
-            if (
-                ctx.role != Role.ROOT
-                and user_id == ctx.user.user_id
-                and current_role == Role.ADMIN
-                and role != Role.ADMIN
-            ):
-                raise FailedPreconditionError("Restore cannot demote the executing administrator")
         active_admins = {
             user_id
             for user_id, state in current_users.items()
@@ -279,17 +164,7 @@ class AccountRestore:
             final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
             if active_admins <= final_roles.keys() and Role.ADMIN not in final_roles.values():
                 raise FailedPreconditionError("Cannot demote the last active account admin")
-        current_groups = state["groups"]
-        for group in self.snapshot["groups"]:
-            current = set(current_groups.get(group["group_id"], []))
-            for member in current.symmetric_difference(group["members"]):
-                role = roles.get(member)
-                if role is None:
-                    user = current_users.get(member)
-                    role = user["role"] if user else None
-                if ctx.role != Role.ROOT and role == Role.GLOBAL:
-                    raise PermissionDeniedError("Only ROOT can restore GLOBAL group memberships")
-        return current_users, current_groups
+        return current_users, state["groups"]
 
     async def restore_identities(self) -> dict[str, AccountUserState]:
         # Read authoritative target state once, immediately before registry mutation.
@@ -305,7 +180,7 @@ class AccountRestore:
                 (promotions if user["role"] == Role.ADMIN else demotions).append(change)
 
         # Finish every creation and promotion before demoting any administrator.
-        account_id = self.ctx.account_id
+        account_id = self.account_id
         await self._write_batches(
             lambda batch: self.manager._create_user_identities(account_id, batch), creations
         )
@@ -339,18 +214,10 @@ class AccountRestore:
             )
         return current_users
 
-    async def _before_mutation(self) -> None:
-        if self._before_write is not None:
-            callback, self._before_write = self._before_write, None
-            await callback()
-
     async def _write_batches(self, write, records) -> None:
-        """Commit at most 100 records; pause outside transactions only between batches."""
+        """Commit at most 100 records per batch, serially."""
         for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
-            await self._before_mutation()
             await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
-            if offset + ACCOUNT_WRITE_BATCH_SIZE < len(records):
-                await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
         """Remove obsolete restrictions before restoring missing paths in atomic batches."""
@@ -374,7 +241,7 @@ class AccountRestore:
         for changes in (removals, additions):
             await self._write_batches(
                 lambda batch: self.manager.set_frozen_files(
-                    self.ctx.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
+                    self.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
                 ),
                 changes,
             )

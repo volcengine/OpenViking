@@ -577,6 +577,8 @@ fn render_search_result_card(
         }
     }
 
+    render_file_size(object, lines);
+
     if render_item_search_details(object, text_width, lines) {
         return;
     }
@@ -608,6 +610,18 @@ fn render_search_result_card(
         for line in content.lines() {
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
+    }
+}
+
+fn render_file_size(object: Option<&serde_json::Map<String, Value>>, lines: &mut Vec<String>) {
+    if let Some(size) = object
+        .and_then(|object| object.get("size"))
+        .and_then(Value::as_u64)
+    {
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("size: {size} bytes"))
+        ));
     }
 }
 
@@ -849,12 +863,13 @@ pub async fn grep(
     exclude_uri: Option<String>,
     pattern: &str,
     ignore_case: bool,
-    after_context: i32,
+    tags: &[String],
+    files_with_matches: bool,
     before_context: i32,
+    after_context: i32,
+    show_tags: bool,
     node_limit: i32,
     level_limit: i32,
-    tags: &[String],
-    show_tags: bool,
     strict: bool,
     output_format: OutputFormat,
     compact: bool,
@@ -865,15 +880,21 @@ pub async fn grep(
             exclude_uri,
             pattern,
             ignore_case,
-            after_context,
+            tags,
+            files_with_matches,
             before_context,
+            after_context,
+            show_tags || !tags.is_empty(),
             node_limit,
             level_limit,
-            tags,
-            show_tags || !tags.is_empty(),
             strict,
         )
         .await?;
+    if files_with_matches && !result.get("files").is_some_and(Value::is_array) {
+        return Err(crate::error::Error::Client(
+            "The server did not return matching files. Update the server to support files_with_matches.".to_string(),
+        ));
+    }
     output_grep_results(&result, output_format, compact, show_tags);
     Ok(())
 }
@@ -886,7 +907,9 @@ fn output_grep_results(
 ) {
     if let Some(rendered) = render_grep_output_for_table_with_tags(result, output_format, show_tags)
     {
-        println!("{rendered}");
+        if !rendered.is_empty() {
+            println!("{rendered}");
+        }
     } else {
         output_success(result, output_format, compact);
     }
@@ -907,6 +930,22 @@ fn render_grep_output_for_table_with_tags(
     }
 
     let object = value.as_object()?;
+    if let Some(files) = object.get("files").and_then(Value::as_array) {
+        let mut lines = Vec::new();
+        if let Some(notice) = object
+            .get("notice")
+            .and_then(Value::as_str)
+            .filter(|notice| !notice.trim().is_empty())
+        {
+            lines.push(theme::warning(notice).to_string());
+        }
+        lines.extend(files.iter().filter_map(Value::as_str).map(str::to_owned));
+        append_profile_lines(
+            object.get("profile").filter(|profile| !profile.is_null()),
+            &mut lines,
+        );
+        return Some(lines.join("\n"));
+    }
     let matches = object.get("matches")?.as_array()?;
     let profile = object.get("profile").filter(|profile| !profile.is_null());
     let mut lines = Vec::new();
@@ -991,15 +1030,7 @@ fn render_grep_match_card(
         }
     }
 
-    let size = object
-        .and_then(|object| object.get("size"))
-        .and_then(Value::as_u64)
-        .map(|size| format!("{size} bytes"))
-        .unwrap_or_else(|| "unknown".to_string());
-    lines.push(format!(
-        "{SEARCH_INDENT}{}",
-        theme::muted(format!("size: {size}"))
-    ));
+    render_file_size(object, lines);
 
     let has_context = object.is_some_and(|object| {
         object.contains_key("before_context") || object.contains_key("after_context")
@@ -1140,6 +1171,7 @@ mod tests {
                 "score": 0.3805481195449829,
                 "origin_score": 0.8,
                 "time_score": 0.5,
+                "size": 16384,
                 "abstract": "Entity memories from user's world. Each entity has its own subdirectory including projects, people, concepts, etc."
             }
         ]);
@@ -1149,6 +1181,7 @@ mod tests {
         assert!(rendered.starts_with("1 result\nRanked by relevance\n\n"));
         assert!(rendered.contains("1. memory · Level 1 · semantic 0.800 · time 0.500 · final 0.381"));
         assert!(rendered.contains("viking://user/default/memories/entities/.overview.md"));
+        assert!(rendered.contains("size: 16384 bytes"));
         assert!(rendered.contains("Entity memories from user's world."));
         assert!(!rendered.contains("peop\n   le"));
         assert!(!rendered.contains("context_type  uri"));
@@ -1174,6 +1207,7 @@ mod tests {
             .collect();
 
         assert!(!abstract_lines.is_empty());
+        assert!(!rendered.contains("size:"));
         assert!(rendered.contains("..."));
         for line in rendered.lines() {
             assert!(
@@ -1419,6 +1453,7 @@ mod tests {
                     "uri": "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md",
                     "level": 2,
                     "score": 0.5194366574287415,
+                    "size": 0,
                     "abstract": "- 8 major individual awards\n- 35 career trophies"
                 }
             ],
@@ -1430,6 +1465,7 @@ mod tests {
         let rendered = strip_ansi(&render_search_results_for_table(&results).expect("cards"));
 
         assert!(rendered.contains("1. memory · Level 2 · score 0.519"));
+        assert!(rendered.contains("size: 0 bytes"));
         assert!(rendered.contains(
             "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md"
         ));
@@ -1499,7 +1535,8 @@ mod tests {
         assert!(rendered.contains("2 matches · 1 file scanned"));
         assert!(rendered.contains("1. line 1"));
         assert!(rendered.contains("size: 16384 bytes"));
-        assert!(rendered.contains("size: unknown"));
+        assert!(!rendered.contains("size: unknown"));
+        assert_eq!(rendered.matches("size:").count(), 1);
         assert!(
             rendered.contains("viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md")
         );
@@ -1511,6 +1548,27 @@ mod tests {
                 "line should not sprawl horizontally: {line}"
             );
         }
+    }
+
+    #[test]
+    fn grep_file_output_lists_uris_without_line_content() {
+        let result =
+            json!({"files": ["viking://resources/a.md", "viking://resources/b.md"], "count": 2});
+        assert_eq!(
+            render_grep_output_for_table(&result, OutputFormat::Table).unwrap(),
+            "viking://resources/a.md\nviking://resources/b.md"
+        );
+        assert!(render_grep_output_for_table(&result, OutputFormat::Json).is_none());
+        let empty = json!({"files": [], "count": 0});
+        assert_eq!(
+            render_grep_output_for_table(&empty, OutputFormat::Table).unwrap(),
+            ""
+        );
+        let indexed = json!({"files": ["viking://resources/a.md"], "notice": "index-based candidate retrieval"});
+        let rendered =
+            strip_ansi(&render_grep_output_for_table(&indexed, OutputFormat::Table).unwrap());
+        assert!(rendered.starts_with("index-based candidate retrieval"));
+        assert!(rendered.ends_with("viking://resources/a.md"));
     }
 
     #[test]

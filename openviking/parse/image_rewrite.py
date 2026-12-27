@@ -13,11 +13,13 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import markdown_safe_viking_uri
 from openviking.storage.viking_fs import get_viking_fs
+from openviking.utils.path_safety import normalize_storage_path_segments
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -77,7 +79,7 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
 
             # Queries/fragments are not part of the local filesystem path, but
             # the exact original reference remains the mapping key used later.
-            path_part = re.split(r"[?#]", ref, maxsplit=1)[0]
+            path_part = re.split(r"[?#]", unwrap_link_destination(ref), maxsplit=1)[0]
             try:
                 ref_path = Path(unquote(path_part, errors="strict"))
                 if not path_part or ref_path.is_absolute():
@@ -92,10 +94,12 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
             if candidate.parent != md_dir or not candidate.is_file():
                 continue
 
-            file_mappings[original_ref] = candidate.name
+            file_mappings[original_ref] = normalize_storage_path_segments(candidate.name)
 
         if file_mappings:
-            mappings[md_path.relative_to(root).as_posix()] = file_mappings
+            mappings[normalize_storage_path_segments(md_path.relative_to(root).as_posix())] = (
+                file_mappings
+            )
 
     if failed_files:
         logger.info("Artifact image mapping incomplete failed=%d degraded=true", failed_files)
@@ -419,7 +423,7 @@ def _rewrite_content(
         """viking:// URI for *path* if the mapping covers it, else None."""
         image_name = mappings.get(path)
         if image_name and image_name in available_images:
-            return f"{image_dir}/{quote(image_name, safe='')}"
+            return markdown_safe_viking_uri(f"{image_dir}/{image_name}")
         if log_stats is not None:
             log_stats["skipped"] = log_stats.get("skipped", 0) + 1
         logger.debug("Image missing; leaving reference unchanged target=%s", safe_uri_for_log(path))

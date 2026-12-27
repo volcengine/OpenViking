@@ -31,12 +31,12 @@ export interface FilePreviewAdapterOptions {
  * 给每个 Adapter 套一层：接住底座交出来的命令式句柄，并上报命中格式支持
  * 的视图模式。
  *
- * 底座没有 forwardRef，句柄是通过渲染组件的 `registerHandle` 属性交出的；
+ * 底座通过渲染组件的 `registerHandle` 属性交出句柄；
  * `load()` 只会对命中的那个 Adapter 调用一次，因此在这里上报视图模式就等价
  * 于「当前文件支持哪些视图」，组件据此决定是否显示预览/源码切换。
  *
  * Wraps every adapter to capture the imperative handle and to report the view
- * modes the matched format supports. The base has no forwardRef: the handle
+ * modes the matched format supports. The handle
  * arrives through the renderer's `registerHandle` prop. `load()` runs once for
  * the matched adapter only, so reporting there is equivalent to "which views
  * this file supports", and the component uses it to decide whether to render the

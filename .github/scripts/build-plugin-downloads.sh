@@ -80,7 +80,7 @@ jq -n \
   '{schema: 1, harnesses: (
       {codex: {version: $version, plugin_version: $plugin_versions.codex, git_url: $git_url}}
       + (["claude", "cursor", "trae", "trae-cli", "trae-cn", "zcode", "kimicode", "codebuddy",
-          "qoder", "antigravity", "copilot", "opencode", "pi", "dsh"]
+          "qoder", "antigravity", "copilot", "mcode", "opencode", "pi", "dsh"]
         | map({key: ., value: {version: $version, plugin_version: $plugin_versions[.], bundle_url: $bundle_url}})
         | from_entries)
     )}' > "${OUT}/releases/latest/channels.json"

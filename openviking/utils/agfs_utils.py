@@ -546,12 +546,17 @@ def _generate_plugin_config(
     primary_plugin_config: Dict[str, Any] = {}
 
     if backend in ("local", "local_to_nas"):
+        respect_ignore_files = getattr(agfs_config, "grep_respect_ignore_files", None)
         primary_plugin_config = {
             "local_dir": str(vikingfs_path),
+            "grep_respect_ignore_files": (
+                True if respect_ignore_files is None else respect_ignore_files
+            ),
         }
         if backend == "local_to_nas":
-            # NAS-backed mount: enable the parallel directory grep walk.
+            # NAS-backed mount: enable parallel metadata reads and directory grep.
             primary_plugin_config["parallel_grep"] = True
+            primary_plugin_config["parallel_stat"] = True
     elif backend == "s3" and s3_config:
         primary_plugin_config = _serialize_s3_plugin_params(s3_config)
 
@@ -684,7 +689,7 @@ def _backup_param_serializers() -> Dict[str, Callable[[Any, Any, Path], Dict[str
         "s3": _serialize_s3_backup_params,
         "local": _serialize_local_backup_params,
         # local_to_nas shares the localfs param shape; only the primary
-        # backend benefits from the parallel grep hint.
+        # backend benefits from the parallel metadata and grep hints.
         "local_to_nas": _serialize_local_backup_params,
     }
 

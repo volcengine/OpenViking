@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints the generated tables of docs/<lang>/agent-integrations/16-capability-reference.md
+// Prints the generated tables of docs/<lang>/agents/plugin-development.md
 // from the host modules and their hook manifests, so neither is typed by hand:
 //
 //   node host-table.mjs --lang en|zh            the host events table   (<!-- host-table:start/end -->)
@@ -67,7 +67,7 @@ import { toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK_PLUGIN = join(EXAMPLES, "agent-hook-plugin");
-const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder", "copilot"];
+const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder", "copilot", "mcode"];
 const IN_PROCESS = ["opencode-plugin", "dsh-memory-plugin", "pi-coding-agent-extension"];
 const MODULES = [
   ...HOOK_HOSTS.map((dir) => ({ path: join(HOOK_PLUGIN, "hosts", dir, "host.mjs"), dir })),
@@ -88,6 +88,7 @@ const NAMES = {
   codebuddy: "CodeBuddy Code",
   qoder: "Qoder CLI",
   copilot: "GitHub Copilot",
+  mcode: "MiniMax Code",
   opencode: "OpenCode",
   dsh: "DSH",
   pi: "pi",

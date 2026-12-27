@@ -100,7 +100,7 @@ async def test_summary_usage_is_saved_even_when_summary_is_not_usable(running_ga
     app.state.test_backend["handler"] = backend
     proxy = ProxyRequest(
         app,
-        SimpleNamespace(headers={}, url=SimpleNamespace(query="")),
+        SimpleNamespace(headers={}, scope={"query_string": b""}),
         "v1/responses",
         {},
         RequestRecord(app, None, recorded=False),

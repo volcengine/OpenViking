@@ -1,4 +1,4 @@
-"""The embedded gateway owns /gateway and starts before deletion recovery."""
+"""The embedded gateway owns /context (and legacy /gateway) and starts before deletion recovery."""
 
 import sqlite3
 from types import SimpleNamespace
@@ -200,6 +200,7 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
         _config=SimpleNamespace(
             reconcile_system_assets_on_startup=False, enable_default_resources=True
         ),
+        pack_tasks=SimpleNamespace(),
         configure_runtime=Mock(),
         initialize=AsyncMock(),
         recover=AsyncMock(),
@@ -245,26 +246,29 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
-            access = await client.get("/gateway/admin/access")
+            access = await client.get("/context/admin/access")
             assert access.status_code == 200
             assert access.json()["can_import_vlm"] is True
             assert access.json()["role"] == "root"
-            upstreams = (await client.get("/gateway/admin/upstreams")).json()
+            guides = await client.get("/context/admin/guides")
+            assert guides.json()["base_url"] == "http://test/context"
+            upstreams = (await client.get("/context/admin/upstreams")).json()
             assert len(upstreams) == 1
             policy = await app.state.gateway_app.state.management.get(
                 "default", "policies", "default"
             )
             assert policy["name"] == "Default"
             created = await client.post(
-                "/gateway/admin/keys",
+                "/context/admin/keys",
                 json={"name": "test", "policy_id": "default", "upstream_ids": [upstreams[0]["id"]]},
             )
             assert created.status_code == 200, created.text
             key = created.json()["key"]
             bearer = {"Authorization": "Bearer " + key}
-            response = await client.get("/gateway/v1/models", headers=bearer)
-            assert response.status_code == 200, response.text
-            assert response.json()["data"][0]["id"] == "gpt"
+            for prefix in ("/context", "/gateway"):
+                response = await client.get(f"{prefix}/v1/models", headers=bearer)
+                assert response.status_code == 200, response.text
+                assert response.json()["data"][0]["id"] == "gpt"
             # The server no longer claims the model-API prefixes at its root.
             for old in ("/v1/models", "/api/v3/models", "/api/v1/admin/gateway/access"):
                 assert (await client.get(old, headers=bearer)).status_code == 404, old
@@ -282,20 +286,20 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
             )
             # Both model discovery and chat pass through the server to the embedded gateway.
             response = await client.post(
-                "/gateway/v1/chat/completions",
+                "/context/v1/chat/completions",
                 headers={"Authorization": "Bearer " + key},
                 json={"model": "gpt", "messages": [{"role": "user", "content": "hello"}]},
             )
             assert response.status_code == 200, response.text
             assert response.json()["choices"][0]["message"]["content"] == "hello"
             # Other methods, the remaining path and the query string reach the upstream unchanged.
-            response = await client.patch("/gateway/v1/files/f-1?purpose=batch", headers=bearer)
+            response = await client.patch("/context/v1/files/f-1?purpose=batch", headers=bearer)
             assert response.status_code == 200, response.text
             assert model_server.seen == [("PATCH", "/v1/files/f-1", "purpose=batch")]
             assert (await client.get("/admin")).status_code == 404
             assert "service" not in (await client.get("/health")).json()
             preflight = await client.options(
-                "/gateway/v1/chat/completions",
+                "/context/v1/chat/completions",
                 headers={
                     "Origin": "https://studio.example",
                     "Access-Control-Request-Method": "POST",
@@ -311,7 +315,7 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
                 "/health",
             ]
         # The gateway refuses Responses WebSocket upgrades itself.
-        for path in ("/gateway/v1/responses", "/gateway/api/v3/responses"):
+        for path in ("/context/v1/responses", "/context/api/v3/responses"):
             with pytest.raises(WebSocketDenialResponse) as exc:
                 with TestClient(app).websocket_connect(path):
                     pass

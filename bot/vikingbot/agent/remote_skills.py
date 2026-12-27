@@ -8,6 +8,7 @@ import fnmatch
 import hashlib
 import html
 import json
+import random
 import re
 import shlex
 import uuid
@@ -20,6 +21,7 @@ from loguru import logger
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.skill_loader import SkillLoader
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import ConflictError
 from vikingbot.agent.remote_skill_cache import (
     RemoteSkillCacheError,
     RemoteSkillCacheKey,
@@ -40,6 +42,9 @@ _SKILL_EXCLUDED_FILES = frozenset(
 _EXEC_PATH_PREFIX = r"(?<![A-Za-z0-9_./-])"
 _EXEC_PATH_SUFFIX = r"(?=$|[\s\"'`;|&()<>])"
 _MATERIALIZED_SKILL_ROOT = ".remote-skill"
+_MANIFEST_LOCK_TIMEOUT_SECONDS = 10.0
+_MANIFEST_LOCK_BASE_DELAY_SECONDS = 0.05
+_MANIFEST_LOCK_MAX_DELAY_SECONDS = 1.0
 _TRANSPORT_TOOLS = frozenset({"openviking_multi_read"})
 _SHELL_CONTROL_TOKENS = frozenset({";", "&", "&&", "|", "||", "<", ">", "<<", ">>"})
 _EXEC_FILE_CONSUMERS = frozenset(
@@ -442,7 +447,9 @@ class SkillRuntimeContext:
     def is_skill_definition_uri(uri: str) -> bool:
         try:
             _skill_identity_from_uri(uri)
-        except SkillRuntimeError:
+        except (SkillRuntimeError, ValueError):
+            # A workspace path is not a Skill definition. The tool call reports it as a
+            # file the Skill does not have, which the model can correct.
             return False
         return _normalize_uri(uri).endswith("/SKILL.md")
 
@@ -475,6 +482,36 @@ class SkillRuntimeContext:
                 return False
         return True
 
+    @staticmethod
+    async def _read_skill_manifest(client: Any, name: str, target_uri: str) -> dict[str, Any]:
+        """Read a Skill's manifest, waiting out another read of the same package.
+
+        OpenViking answers an integrity read under an exclusive lock on the package and
+        refuses a second reader at once, although it holds the lock only briefly. A compile
+        activates its Skill once per task, but another task or agent session can still read
+        the same Skill at the same moment.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _MANIFEST_LOCK_TIMEOUT_SECONDS
+        delay = _MANIFEST_LOCK_BASE_DELAY_SECONDS
+        while True:
+            try:
+                return await client.get_skill(
+                    name,
+                    target_uri=target_uri,
+                    include_content=True,
+                    include_files=True,
+                    include_integrity=True,
+                )
+            except ConflictError:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise
+                # Jitter keeps parallel workers from retrying in step; never sleep
+                # past the budget the caller is waiting on.
+                await asyncio.sleep(min(delay * (1 + random.random()), remaining))
+                delay = min(delay * 2, _MANIFEST_LOCK_MAX_DELAY_SECONDS)
+
     async def activate_from_read(self, uri: str, content: str) -> ActiveRemoteSkill | None:
         """Activate a Skill after the existing multi-read tool reads SKILL.md."""
         if not self.is_skill_definition_uri(uri):
@@ -502,13 +539,7 @@ class SkillRuntimeContext:
 
             client = await self._get_client()
             try:
-                result = await client.get_skill(
-                    name,
-                    target_uri=target_uri,
-                    include_content=True,
-                    include_files=True,
-                    include_integrity=True,
-                )
+                result = await self._read_skill_manifest(client, name, target_uri)
             except Exception as exc:
                 raise SkillRuntimeError("SKILL_NOT_FOUND", str(exc)) from exc
 
@@ -1104,7 +1135,9 @@ class SkillRuntimeContext:
             used.append(matched_skill.root_uri)
         return rewritten, tuple(dict.fromkeys(used))
 
-    async def materialize(self, skill: ActiveRemoteSkill) -> str:
+    async def materialize(
+        self, skill: ActiveRemoteSkill, *, check_requirements: bool = True
+    ) -> str:
         existing = self.materializations.get(skill.root_uri)
         if existing is not None:
             return existing
@@ -1120,7 +1153,9 @@ class SkillRuntimeContext:
                 return existing
             sandbox = await self.sandbox_manager.get_sandbox(self.session_key)
             self._materialization_started = True
-            await self._ensure_requirements(skill)
+            if check_requirements:
+                # Only a sandbox that will run the Skill's scripts needs its binaries.
+                await self._ensure_requirements(skill)
             root = self._materialized_root(skill)
             files = [
                 item
@@ -1359,12 +1394,8 @@ class SkillRuntimeContext:
         client: VikingClient | None = None,
     ) -> None:
         client = client or await self._get_client()
-        latest = await client.get_skill(
-            skill.name,
-            target_uri=_skill_identity_from_uri(skill.root_uri)[1],
-            include_content=True,
-            include_files=True,
-            include_integrity=True,
+        latest = await self._read_skill_manifest(
+            client, skill.name, _skill_identity_from_uri(skill.root_uri)[1]
         )
         if _manifest_signature(latest) != skill.manifest_signature:
             raise SkillRuntimeError(

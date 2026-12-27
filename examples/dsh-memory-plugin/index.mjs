@@ -2,14 +2,23 @@ import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
 import host from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
+import {
+  collectDeniedOvTools,
+  createSessionPolicyStore,
+  isOvBundledSkill,
+  isOvInjectedMessage,
+  isOvMcpTool,
+  isOvWriteTool,
+} from "./policy.mjs";
 import { runStage } from "./shared/flow/index.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
-import { guardVikingUri, noticeVikingUri } from "./uri-guard.mjs";
+import { createUriGuards } from "./uri-guard.mjs";
 
 export const name = "openviking-memory";
 export const inject = ["agents", "sessions", "tools"];
 
 const CAPTURED_EVENTS = new Set(["user/message", "assistant/message", "tool/call", "tool/result"]);
+const WRITE_EVENTS = new Set(["session/event", "compaction/start", "session/dispose"]);
 
 export function apply(ctx, input = {}) {
   const config = resolveConfig(input);
@@ -21,13 +30,137 @@ export function apply(ctx, input = {}) {
     if (!configs.has(cwd)) configs.set(cwd, resolveConfig(input, process.env, cwd));
     return configs.get(cwd);
   };
+
+  const policyStore = createSessionPolicyStore({ sessions: ctx.sessions });
+  const policyFor = session => (session?.id ? policyStore.getSessionPolicy(session.id, session) : "normal");
+
+  const liveAgents = new Set();
+  const agentPolicyState = new Map();
+  let syncingTools = false;
+
+  const disposeAgentPolicy = agent => {
+    const prev = agentPolicyState.get(agent);
+    if (!prev) return;
+    agentPolicyState.delete(agent);
+    try { prev.dispose(); } catch { /* ignore */ }
+  };
+
+  function syncAgentPolicy(agent) {
+    if (!agent?.ctx?.tools || !agent.session) return;
+    const mode = policyFor(agent.session);
+    if (mode === "normal") {
+      disposeAgentPolicy(agent);
+      return;
+    }
+    let available = [];
+    try { available = ctx.tools?.getAll?.(agent) || []; } catch { /* root may not be ready */ }
+    const deny = collectDeniedOvTools(mode, available);
+    const deniedKey = deny.join(",");
+    const prev = agentPolicyState.get(agent);
+    if (prev && prev.mode === mode && prev.deniedKey === deniedKey) return;
+
+    syncingTools = true;
+    try {
+      disposeAgentPolicy(agent);
+      const dispose = agent.ctx.effect(() => {
+        const cleanups = [];
+        if (deny.length > 0 && typeof agent.ctx.tools.restrict === "function") {
+          cleanups.push(agent.ctx.tools.restrict({ deny }));
+        }
+        if (typeof agent.ctx.tools.guard === "function") {
+          cleanups.push(agent.ctx.tools.guard(exec => {
+            const currentMode = policyFor(exec.agent?.session ?? agent.session);
+            if (currentMode === "off") {
+              if (isOvMcpTool(exec.name)) {
+                return { reason: "Blocked by OpenViking privacy mode (off): all OpenViking tools are disabled for this session." };
+              }
+              if (exec.name === "skill" && isOvBundledSkill(exec.arguments?.name)) {
+                return { reason: `Blocked by OpenViking privacy mode (off): OpenViking skill "${exec.arguments.name}" is disabled for this session.` };
+              }
+            } else if (currentMode === "read-only" && isOvMcpTool(exec.name) && isOvWriteTool(exec.name, exec.definition)) {
+              return { reason: `Blocked by OpenViking privacy mode (read-only): write tool "${exec.name}" is disabled for this session.` };
+            }
+            return undefined;
+          }));
+        }
+        return () => {
+          for (let i = cleanups.length - 1; i >= 0; i -= 1) {
+            try { cleanups[i](); } catch { /* ignore */ }
+          }
+        };
+      }, `openvikingMemory.policy(${mode})`);
+      agentPolicyState.set(agent, { mode, deniedKey, dispose });
+    } finally {
+      syncingTools = false;
+    }
+  }
+
+  const syncAllAgents = () => {
+    for (const agent of [...liveAgents]) syncAgentPolicy(agent);
+  };
+
+  function trackAgent(agent) {
+    if (!agent || liveAgents.has(agent)) return;
+    liveAgents.add(agent);
+    agent.ctx.effect(() => () => {
+      liveAgents.delete(agent);
+      disposeAgentPolicy(agent);
+    }, "openvikingMemory.trackAgent()");
+    syncAgentPolicy(agent);
+  }
+
+  for (const agent of ctx.agents?.list?.() || []) trackAgent(agent);
+
+  const offPolicyChange = policyStore.onChange(syncAllAgents);
+  ctx.effect(() => () => {
+    offPolicyChange();
+    for (const agent of [...agentPolicyState.keys()]) disposeAgentPolicy(agent);
+    liveAgents.clear();
+  }, "openvikingMemory.disposePolicies()");
+
+  ctx.on("tools/change", () => {
+    if (!syncingTools) syncAllAgents();
+  });
+
+  const service = {
+    getSessionPolicy: (sessionId, session) => policyStore.getSessionPolicy(sessionId, session),
+    getOwnSessionPolicy: (sessionId, session) => policyStore.getOwnPolicy(sessionId, session),
+    setSessionPolicy: (sessionId, mode) => policyStore.setSessionPolicy(sessionId, mode),
+    clearSessionPolicy: sessionId => policyStore.clearSessionPolicy(sessionId),
+    registerPolicyResolver: resolver => policyStore.registerPolicyResolver(resolver),
+    onPolicyChange: listener => policyStore.onChange(listener),
+    getPolicySnapshot: () => ({
+      overrides: policyStore.snapshot(),
+      liveAgents: [...liveAgents].map(agent => ({
+        sessionId: agent.session?.id,
+        parentSession: agent.session?.header?.parentSession ?? null,
+        origin: agent.session?.header?.origin ?? null,
+        policy: policyFor(agent.session),
+      })),
+    }),
+  };
+  if (typeof ctx.provide === "function") {
+    ctx.provide("openvikingMemory", service);
+    ctx.effect(() => () => {
+      if (ctx.get?.("openvikingMemory") === service) ctx.set?.("openvikingMemory", undefined);
+    }, "openvikingMemory.disposeService()");
+  }
+
   // Called synchronously from the listeners: the flow's session lock keeps
   // calls for one session in the order they were made.
   const inFlight = new Map();
   const run = (event, session, extra = {}) => {
+    const mode = policyFor(session);
+    if (mode === "off") return Promise.resolve({});
+    if (mode === "read-only" && WRITE_EVENTS.has(event)) return Promise.resolve({});
+
     const cwd = session?.header?.cwd || process.cwd();
+    const baseCfg = configFor(cwd);
+    const effectiveCfg = mode === "read-only"
+      ? { ...baseCfg, autoCapture: false, syncTurns: false }
+      : baseCfg;
     const payload = { session_id: session?.id, cwd, subagent: session?.header?.origin === "subagent", ...extra };
-    const pending = runStage(host, event, payload, { cfg: configFor(cwd) }).catch(error => {
+    const pending = runStage(host, event, payload, { cfg: effectiveCfg }).catch(error => {
       log(`${event} ${error instanceof Error ? error.message : String(error)}`);
       return {};
     });
@@ -54,12 +187,16 @@ export function apply(ctx, input = {}) {
     }
     if (unsupported || started.has(agent)) return undefined;
     started.add(agent);
+    trackAgent(agent);
     open.set(agent.session.id, agent.session);
     agent.ctx.effect(() => () => end(agent.session), "openvikingMemory.endSession()");
+    if (policyFor(agent.session) === "off") return undefined;
     await untilAborted((async () => {
       const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
       const message = host.emit("agent/created", output);
-      if (message && !signal?.aborted && agent.status === "idle") agent.inject(message);
+      if (message && !signal?.aborted && agent.status === "idle" && policyFor(agent.session) !== "off") {
+        agent.inject(message);
+      }
     })(), signal);
     return undefined;
   });
@@ -69,17 +206,23 @@ export function apply(ctx, input = {}) {
   ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
     const decision = await next();
     if (unsupported || decision.kind !== "enter" || signal.aborted) return decision;
+    if (policyFor(agent.session) === "off") {
+      const cleaned = decision.messages.filter(m => !isOvInjectedMessage(m));
+      return cleaned.length !== decision.messages.length ? { ...decision, messages: cleaned } : decision;
+    }
     const prompt = promptText(decision.messages);
     if (!prompt) return decision;
     const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
     const message = host.emit("agent/pre-step", output);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted ? { ...decision, messages: [...decision.messages, message] } : decision;
+    return message && !signal.aborted && policyFor(agent.session) !== "off"
+      ? { ...decision, messages: [...decision.messages, message] }
+      : decision;
   }, { prepend: true });
 
   ctx.on("session/event", (session, event) => {
-    if (unsupported) return;
+    if (unsupported || policyFor(session) !== "normal") return;
     const kind = event?.type === "compaction/start" ? "compaction/start"
       : CAPTURED_EVENTS.has(event?.type) ? "session/event" : "";
     if (kind) run(kind, session, { event });
@@ -89,7 +232,11 @@ export function apply(ctx, input = {}) {
     await Promise.all(inFlight.get(session.id) || []);
   });
 
-  const skipMemory = session => config.skipSubagentSessions && session?.header?.origin === "subagent";
+  const skipMemory = session => (
+    policyFor(session) === "off"
+    || (config.skipSubagentSessions && session?.header?.origin === "subagent")
+  );
+  const { guardVikingUri, noticeVikingUri } = createUriGuards(policyFor);
   ctx.on("tools/pre-execute", guardVikingUri);
   ctx.on("tools/post-execute", noticeVikingUri);
   ctx.on("tools/execute", (exec, next) => (

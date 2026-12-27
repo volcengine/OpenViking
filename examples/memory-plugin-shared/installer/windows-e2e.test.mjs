@@ -12,7 +12,7 @@
  * BOM-free JSON that parses; every registration file the renderer makes for
  * the home where HOME_FILES places it, TRAE's MCP file under %APPDATA%
  * included; a re-install over the first one; and an uninstall
- * that leaves nothing of ours in the hosts the installer removes.
+ * that leaves nothing of ours in any host.
  *
  * win32 only. OPENVIKING_E2E_ANY_OS=1 runs the same run on the current OS
  * (with its own file locations), which is how the test itself is debugged
@@ -32,7 +32,6 @@ import { installFakes, readCliLog } from "../testing/fake-cli.mjs";
 import { stagedBundle } from "../testing/staged-bundle.mjs";
 import { withMockOpenViking, writeJson } from "../testing/support.mjs";
 import { renderHost } from "../lib/install/registrations.mjs";
-import { harness } from "./catalog.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE = path.join(HERE, "install.mjs");
@@ -46,8 +45,8 @@ const TARGET = IS_WINDOWS ? "win32" : "linux";
 const PROFILE_NAME = "Jane O'Doe 张三";
 
 // Every agent install.ps1 installs, and the OpenViking CLI.
-const HARNESSES = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "kimicode", "codebuddy", "qoder",
-  "antigravity", "opencode", "pi", "dsh", "cli"];
+const HARNESSES = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "mcode", "kimicode", "codebuddy",
+  "qoder", "antigravity", "opencode", "pi", "dsh", "cli"];
 const FAKES = {
   claude: true, codex: true, kimi: true, codebuddy: true, qodercli: true, qoderclicn: true, agy: true,
   opencode: true, pi: true, npm: true,
@@ -55,8 +54,8 @@ const FAKES = {
   dsh: { responses: [{ prefix: ["--profile", "web", "--dump-config"], stdout: "plugins:\n  - openviking-memory-runtime\n" }] },
 };
 // The agents' own config directories, as a machine with every agent has them.
-const HOST_DIRS = [".claude", ".codex", ".cursor", ".trae", ".trae-cn", ".zcode", ".copilot", ".kimi-code", ".codebuddy",
-  ".qoder", ".gemini", path.join(".config", "opencode"), path.join(".pi", "agent"), ".dsh"];
+const HOST_DIRS = [".claude", ".codex", ".cursor", ".trae", ".trae-cn", ".zcode", ".copilot", ".minimax", ".kimi-code",
+  ".codebuddy", ".qoder", ".gemini", path.join(".config", "opencode"), path.join(".pi", "agent"), ".dsh"];
 const APPDATA_DIRS = IS_WINDOWS ? [path.join("AppData", "Roaming", "Trae", "User"), path.join("AppData", "Roaming", "Trae CN", "User")] : [];
 // What a re-install or an uninstall must find of ours: a hook or MCP script path, or our plugin's name.
 const OURS = /scripts[\\/]+(hook|uri-guard)\.mjs|mcp-proxy\.mjs|openviking-memory/iu;
@@ -151,6 +150,7 @@ function homeFileLocations(host) {
     "trae-cn": { hooks: "~/.trae-cn/hooks.json", mcp: trae },
     copilot: { hooks: "~/.copilot/hooks/openviking-copilot.json", mcp: "~/.copilot/mcp-config.json" },
     zcode: { hooks: "~/.zcode/hooks.json", mcp: "~/.zcode/mcp.json", config: "~/.zcode/cli/config.json" },
+    mcode: { hooks: "~/.minimax/hooks.json", mcp: "~/.minimax/mcp.json" },
     claude: { settings: "~/.claude/settings.json", statuslineLauncher: "~/.openviking/agent-integrations/claude-code/statusline-launch.mjs" },
     codex: {},
     kimicode: { manifest: "~/.kimi-code/plugins/managed/openviking-memory/kimi.plugin.json" },
@@ -161,7 +161,7 @@ function homeFileLocations(host) {
     opencode: { config: "~/.config/opencode/opencode.json" },
   }[host];
 }
-const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode", "antigravity", "opencode"];
+const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "mcode", "qoder", "codebuddy", "kimicode", "antigravity", "opencode"];
 
 /** Every home file the renderer makes for this OS, per host, as absolute paths. */
 function homeFiles(home) {
@@ -196,6 +196,8 @@ test("every agent: install, re-install and uninstall through the engine in a CJK
     for (const [host, files] of Object.entries(written)) {
       for (const file of files) assert.ok(existsSync(file), `${host}: ${file} was not written`);
     }
+    // MiniMax Code runs user hooks only with the top-level "enabled": true.
+    assert.equal(JSON.parse(readFileSync(written.mcode[0], "utf8")).enabled, true);
     for (const file of filesUnder(home, (name) => /\.jsonl?$/u.test(name))) {
       const bytes = readFileSync(file);
       assert.ok(!(bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf), `${file} has a BOM`);
@@ -223,14 +225,19 @@ test("every agent: install, re-install and uninstall through the engine in a CJK
 
     const removed = await runEngine(["--uninstall", "--yes", "--lang", "en", "--harness", HARNESSES.join(",")], env);
     assert.equal(removed.code, 0, `${removed.stdout}\n${removed.stderr}`);
-    for (const host of HOSTS.filter((id) => harness(id)?.uninstall === "installer")) {
-      for (const file of written[host]) {
-        if (!existsSync(file)) continue;
-        assert.doesNotMatch(readFileSync(file, "utf8"), OURS, `${host}: ${file} still holds OpenViking entries`);
-      }
-      const dir = harness(host).integrationDir;
-      assert.ok(!existsSync(path.join(home, ".openviking", "agent-integrations", dir)), `${host}: its integration directory is still there`);
+    const records = [[".codex", "config.toml"], [".claude", "plugins", "installed_plugins.json"], [".dsh", "profiles", "web", "package.json"]]
+      .map((names) => path.join(home, ...names));
+    for (const file of [...Object.values(written).flat(), ...records]) {
+      if (existsSync(file)) assert.doesNotMatch(readFileSync(file, "utf8"), OURS, `${file} still holds OpenViking entries`);
     }
+    for (const file of records) assert.ok(existsSync(file), `${file}: the fake CLI did not keep it`);
+    assert.ok(!existsSync(path.join(home, ".config", "opencode", "plugins", "openviking")), "the OpenCode plugin is still there");
+    assert.ok(!existsSync(path.join(home, ".pi", "agent", "extensions", "openviking")), "the pi extension is still there");
+    // With every agent uninstalled, what they shared goes too.
+    for (const dir of ["agent-integrations", "memory-plugin-marketplace"]) {
+      assert.ok(!existsSync(path.join(home, ".openviking", dir)), `${dir} is still there`);
+    }
+    assert.ok(existsSync(path.join(home, ".openviking", "ovcli.conf")));
     assert.ok(!existsSync(path.join(home, ".kimi-code", "plugins", "managed", "openviking-memory")), "the Kimi Code plugin is still there");
     assert.ok(!existsSync(path.join(home, ".gemini", "config", "plugins", "openviking-memory")), "the Antigravity plugin is still there");
   });

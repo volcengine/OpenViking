@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource.service import ResourceService
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking_cli.exceptions import FailedPreconditionError

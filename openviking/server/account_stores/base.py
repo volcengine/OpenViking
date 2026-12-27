@@ -3,6 +3,7 @@
 """Asynchronous account and API key persistence contract."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from typing_extensions import deprecated
 
@@ -128,15 +129,23 @@ class AccountStore(ABC):
     @abstractmethod
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None: ...
 
-    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
-        """Point-read one user for the admin membership probe.
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
+        """Point-read one or more users for admin membership probes.
 
         Mirrors ``get_account``: stores whose in-memory state can lag a peer
         process (FileStore with the watcher off) override this to refresh from
-        the persisted registry first. Query-per-call stores (MySQL) are always
-        fresh and keep the default delegation.
+        the persisted registry once per batch. Query-per-call stores (SQL)
+        override this with a single chunked ``IN`` query. Stores backed by
+        single-user RPCs inherit this default delegation.
         """
-        return await self.get_user(account_id, user_id)
+        result: dict[str, UserSummary] = {}
+        for user_id in dict.fromkeys(user_ids):
+            user = await self.get_user(account_id, user_id)
+            if user is not None:
+                result[user_id] = user
+        return result
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

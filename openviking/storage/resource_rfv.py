@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
+from openviking.core.index_metadata import FileInfo
 from openviking.core.namespace import context_type_for_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.storage.abstract_overview import body_for_preview
@@ -61,6 +62,7 @@ class RFVSnapshot:
     source_raw_contents: Mapping[tuple[str, int], str | bytes] = field(default_factory=dict)
     source_metadata: Mapping[str, Any] | None = None
     input_only_paths: frozenset[str] = frozenset()
+    source_sizes: Mapping[tuple[str, int], int] = field(default_factory=dict)
 
 
 def _relative_uri(root: str, uri: str) -> str | None:
@@ -101,15 +103,17 @@ async def build_rfv_snapshot(
     the root resolves to an orphan and is deleted during the same reindex.
     """
     root = target_uri.rstrip("/")
-    projection = request_intent.required_vector_fields() | {"abstract"}
+    projection = request_intent.required_vector_fields() | {"abstract", "description"}
     if target_uri.rstrip("/").startswith(("viking://user/", "viking://agent/skills/")):
         projection = projection | {"name", "description", "tags"}
 
+    source_stats: dict[str, Mapping[str, Any]] = {}
     resolved_root_is_dir = root_is_dir
     if formal_inventory is not None:
         resolved_root_is_dir = bool(formal_inventory[0])
     if resolved_root_is_dir is None and not recursive:
         stat = await viking_fs.stat_raw(root, ctx=ctx)
+        source_stats[root] = stat
         resolved_root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
     include_direct_children = bool(resolved_root_is_dir) and not recursive
 
@@ -119,6 +123,7 @@ async def build_rfv_snapshot(
         is_dir = resolved_root_is_dir
         if is_dir is None:
             stat = await viking_fs.stat_raw(root, ctx=ctx)
+            source_stats[root] = stat
             is_dir = bool(stat.get("isDir", stat.get("is_dir")))
         if not is_dir:
             return is_dir, [], True
@@ -179,6 +184,7 @@ async def build_rfv_snapshot(
         if relative is None:
             complete = False
             continue
+        source_stats[uri] = raw
         relative_path = relative.strip("/")
         if not uri or not relative_path:
             continue
@@ -199,6 +205,27 @@ async def build_rfv_snapshot(
         for level, name in ((0, ".abstract.md"), (1, ".overview.md")):
             sidecars[("", level)] = f"{root}/{name}"
 
+    inventory = dict(inventory)
+    expected_levels: dict[str, set[int]] = {}
+    for path, (uri, is_dir) in nodes.items():
+        if is_dir:
+            levels = {level for level in (0, 1) if (path, level) in sidecars}
+        else:
+            levels = {2}
+        if levels:
+            expected_levels[uri] = levels
+    recover = getattr(vikingdb, "recover_missing_inventory_uris", None)
+    # Only full pages can lose same-timestamp ties across a page boundary.
+    if request_intent.vectorize and expected_levels and len(inventory) >= 100 and callable(recover):
+        recovered = await recover(
+            inventory,
+            expected_levels,
+            ctx=ctx,
+            output_fields=sorted(projection),
+        )
+        for record_id, record in recovered.items():
+            inventory.setdefault(record_id, record)
+
     records_by_uri_level: dict[tuple[str, int], Mapping[str, Any]] = {}
     for record in inventory.values():
         uri = str(record.get("uri") or "")
@@ -210,6 +237,7 @@ async def build_rfv_snapshot(
 
     source_contents: dict[tuple[str, int], str | bytes] = {}
     source_raw_contents: dict[tuple[str, int], str | bytes] = {}
+    source_sizes: dict[tuple[str, int], int] = {}
     level_md5s: dict[str, dict[int, str]] = {path: {} for path in nodes}
     source_jobs: list[tuple[str, str, int, bool]] = []
     for path, (uri, is_dir) in nodes.items():
@@ -235,6 +263,9 @@ async def build_rfv_snapshot(
                 return
             raise
         node_uri = nodes[path][0]
+        size = FileInfo(size=source_stats.get(source_uri, {}).get("size")).size
+        if size is not None:
+            source_sizes[(node_uri, level)] = size
         if is_sidecar:
             source_raw_contents[(node_uri, level)] = raw
             body = body_for_preview(raw)
@@ -313,6 +344,7 @@ async def build_rfv_snapshot(
         vectors=VectorIndexSnapshot(vector_records, projection, complete=True),
         source_contents=source_contents,
         source_raw_contents=source_raw_contents,
+        source_sizes=source_sizes,
         source_metadata=source_metadata,
         input_only_paths=frozenset(
             path for path in nodes if include_direct_children and path and "/" not in path

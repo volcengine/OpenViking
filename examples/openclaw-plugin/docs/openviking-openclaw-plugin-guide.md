@@ -19,7 +19,9 @@ setup 会设置 `plugins.entries.openviking.hooks.allowConversationAccess=true`�
 
 默认 `peer_role=sender`；主人消息也按发送人归属，助手、工具消息不带发送人 peer。同一人的跨渠道 ID 不自动合并。显式 `none` 保持共享用户记忆。`assistant` 的采集与召回使用 agent peer，工具则没有 agent peer，因为 SDK 连接解析器拿不到 agent ID。
 
-工具直接来自 `/mcp`，名称为 `openviking__<服务端工具名>`。以宿主实时 schema 为准，不维护插件工具参数副本。常用工具为 `find`、`search`、`read`、`list`、`remember`、`rule_search`、`session_history`，均带上述前缀。
+工具直接来自 `/mcp`，名称为 `openviking__<服务端工具名>`。以宿主实时 schema 为准，不维护插件工具参数副本。常用工具为 `find`、`search`、`read`、`list`、`remember`、`session_history`，均带上述前缀。
+
+规则检查见 [`openviking-rule-search` 技能](../skills/openviking-rule-search/SKILL.md)。需要使用已获授权的 Python SDK 或可信 HTTP 客户端，以当前请求者的身份访问同一服务端。
 
 `openviking__remember` 只确认提交后台抽取，不保证已经新增记忆。`openviking__session_history` 要显式传入注入上下文中的 session。远端导入不再自动打包 OpenClaw 本机文件。
 

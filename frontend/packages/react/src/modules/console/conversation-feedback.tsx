@@ -1,16 +1,15 @@
 import { getFeedbackCopy } from './feedback-copy.js';
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { OvClientError } from '../../client/errors.js';
 import { ErrorNotification } from '../../shared/feedback/error-notification.js';
-import type { Locale } from '../../shared/locale.js';
 import { MessageFeedback } from '../../shared/feedback/message-feedback.js';
 import type { VikingBotChatResult } from './chat/types.js';
 
 export function renderConversationFeedback(
   chat: VikingBotChatResult,
   validationFeedback: ReactNode,
-  { locale, scopeKey }: { locale: Locale; scopeKey?: string },
+  { scopeKey }: { scopeKey?: string },
 ) {
   const error = chat.messages.some(
     (message) => message.clientError === chat.error,
@@ -23,7 +22,6 @@ export function renderConversationFeedback(
     <>
       <ConversationFeedback
         key={`${scopeKey ?? ''}:${chat.sessionId ?? 'new'}`}
-        locale={locale}
         title={
           error === chat.persistenceError
             ? copy.persistFailed
@@ -39,15 +37,14 @@ export function renderConversationFeedback(
 export function ConversationFeedback({
   error,
   title,
-  locale,
 }: {
   error: Error;
   title: string;
-  locale: Locale;
 }) {
   const id = useId();
   const identity = error.cause ?? error;
   const [dismissed, setDismissed] = useState<{ identity: unknown }>();
+  const dismiss = useCallback(() => setDismissed({ identity }), [identity]);
   const notices = useMemo(
     () =>
       Object.is(dismissed?.identity, identity)
@@ -60,20 +57,10 @@ export function ConversationFeedback({
     error instanceof OvClientError &&
     error.code === 'BOT_INVALID_ATTACHMENT'
   ) {
-    return (
-      <MessageFeedback
-        notices={notices}
-        onRemove={() => setDismissed({ identity })}
-      />
-    );
+    return <MessageFeedback notices={notices} onRemove={dismiss} />;
   }
   return (
-    <ErrorNotification
-      title={title}
-      identity={identity}
-      error={error}
-      locale={locale}
-    >
+    <ErrorNotification title={title} identity={identity} error={error}>
       {error.message}
     </ErrorNotification>
   );

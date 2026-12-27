@@ -47,8 +47,8 @@ from openviking.resource.watch_types import (
 )
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool, run_to_completion
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.utils.git_auth import GIT_AUTH_FAILED
 from openviking.utils.network_guard import ensure_public_remote_target
@@ -723,6 +723,8 @@ class WatchManager:
                     auth = apply_feishu_refreshed_token(auth, refreshed)
                     await self.update_auth_state(task.task_id, auth, run_id=run.run_id)
                 kwargs["feishu_access_token"] = auth["access_token"]
+                if auth.get("lark_file") is not None:
+                    kwargs["lark_file"] = {"user_access_token": auth["access_token"]}
             except FeishuTokenRefreshError as exc:
                 if not exc.permanent:
                     raise
@@ -839,7 +841,7 @@ class WatchManager:
             else None
         )
         if status == "completed":
-            from openviking.service.resource_service import ResourceService
+            from openviking.service.resource.service import ResourceService
 
             checkpoint = checkpoint or ResourceService._initial_source_checkpoint(
                 result.get("meta"), instruction=instruction

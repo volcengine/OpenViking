@@ -51,8 +51,10 @@ REFUSED = (401, 403, 404)
 # ``created`` says who commits the OpenViking session as it was last set up. ``idle_at``
 # is when the gateway's idle commit is due, for the key ``account`` and ``credential_id`` name.
 # ``answered`` is the last message of the request whose reply ended the latest saved turn.
+# ``prefix`` is the caller's X-OpenViking-Session-Prefix, fixed when the document is made.
 FIELDS = (
     "ov_session",
+    "prefix",
     "delivered",
     "answered",
     "created",
@@ -65,22 +67,28 @@ FIELDS = (
 )
 
 
-def new_capture(reason="", old=None):
+def new_capture(reason="", old=None, prefix=None):
+    # A reset keeps the prefix the history's first document got.
+    prefix = old.get("prefix") if old else prefix
     value = {
-        "ov_session": "gateway-" + uuid.uuid4().hex,
+        "ov_session": (prefix or "gateway") + "-" + uuid.uuid4().hex,
         "delivered": "",
         "reason": reason,
         "previous": lineage(old or {})[:MAX_PREVIOUS],
     }
+    if prefix:
+        value["prefix"] = prefix
     # A new OpenViking session receives the history again, from the same peers.
     if (old or {}).get("peers"):
         value["peers"] = old["peers"]
     return value
 
 
-def current(value):
+def current(value, prefix=None):
     """The document's fields, or a new document; earlier versions also queued messages here."""
-    return {key: value[key] for key in FIELDS if key in value} if value else new_capture()
+    if not value:
+        return new_capture(prefix=prefix)
+    return {key: value[key] for key in FIELDS if key in value}
 
 
 def lineage(value):
@@ -132,7 +140,7 @@ class CapturePipeline:
         """Name this history's OpenViking session and the peer of each new user message."""
         old = request.capture
         while True:
-            value = record_peers(current(old.value), request)
+            value = record_peers(current(old.value, request.session_prefix), request)
             if value == old.value or await self.store.swap(
                 request.scope, request.session, old, value
             ):
@@ -152,7 +160,7 @@ class CapturePipeline:
         ended, stop = stop is None, len(messages) if stop is None else stop
         policy = Policy.model_validate(request.root["policy"])
         doc = await self.store.get(request.scope, request.session)
-        value = current(doc.value)
+        value = current(doc.value, request.session_prefix)
         # A history ending where a saved turn's request ended, as a compaction after that
         # turn sends it, was written when the turn ended.
         if not ended and chain[stop - 1] == value.get("answered"):

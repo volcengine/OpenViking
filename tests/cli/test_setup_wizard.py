@@ -1177,7 +1177,7 @@ class TestGatewayWizard:
         # Shown once when generated; never in the summary.
         assert output.count(key) == 1
         assert "root-secret" not in output
-        assert "Gateway:       enabled on server port · management key required" in output
+        assert "Context API:   enabled on server port · management key required" in output
 
 
 class TestCurrentConfigSeeding:

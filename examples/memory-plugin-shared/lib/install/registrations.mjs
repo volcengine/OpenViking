@@ -87,9 +87,9 @@ function parseHookTemplate(command, clientId) {
 
 /**
  * win32 hook forms: Cursor and TRAE run `command` in PowerShell and have no other field; Copilot's exec form and
- * ZCode's `process` runner spawn argv without a shell.
+ * ZCode's `process` runner spawn argv without a shell; MiniMax Code runs `command` through cmd.exe.
  */
-const WIN32_HOOK_STYLE = { cursor: "powershell", trae: "powershell", copilot: "exec", zcode: "process" };
+const WIN32_HOOK_STYLE = { cursor: "powershell", trae: "powershell", copilot: "exec", zcode: "process", mcode: "cmd" };
 
 // Cursor fails open on a timeout, and PowerShell plus a cold Node start can exceed its 5-second budget on
 // Windows; every budget below 15 s is raised.
@@ -126,6 +126,9 @@ function renderJsonHookHandler(handler, ctx) {
       ...rest,
     };
   }
+  if (style === "cmd") {
+    return { ...handler, command: [cmdPath(nodeBin, home), cmdPath(scriptPath, home), ...args].join(" ") };
+  }
   if (style === "powershell") {
     const next = { ...handler, command: powershellCommand({ nodeBin, scriptPath, args, home }) };
     if (kind === "cursor" && Number(next.timeout) < CURSOR_WIN32_MIN_TIMEOUT) next.timeout = CURSOR_WIN32_MIN_TIMEOUT;
@@ -159,6 +162,22 @@ function powershellPath(file, home) {
   return rel !== null && isDoubleQuoteSafe(rel)
     ? `"$env:USERPROFILE/${configPath("win32", rel)}"`
     : powershellArg(configPath("win32", file));
+}
+
+// What cmd.exe still acts on inside double quotes: % and (under delayed expansion) ! expand, " ends the quotes.
+const CMD_QUOTE_UNSAFE = /["%!]/u;
+
+/**
+ * `"%USERPROFILE%/<rel>"` for a path under the profile, else the double-quoted path; forward slashes. The command
+ * runs as cmd.exe /d /s /c "<command>": /s strips only the outer quotes, & | < > ^ ( ) and spaces stay literal
+ * inside each quoted path, and %USERPROFILE% expands once, so a user name never needs escaping.
+ */
+function cmdPath(file, home) {
+  const rel = insideHome("win32", home, file);
+  if (CMD_QUOTE_UNSAFE.test(rel ?? file)) {
+    throw new UnsafePathError(file, "contains a character that cmd.exe would expand inside double quotes");
+  }
+  return `"${rel === null ? configPath("win32", file) : `%USERPROFILE%/${configPath("win32", rel)}`}"`;
 }
 
 export function renderJsonHooks({ kind, clientId, root, nodeBin, version, os = "linux", home, template }) {
@@ -364,7 +383,8 @@ export function renderAntigravityPlugin({ os = "linux", root, nodeBin, version, 
 
 /**
  * How each host runs a string command per OS: POSIX sh; win32 Claude and CodeBuddy PowerShell when Git Bash is
- * absent, Codex, Cursor and TRAE PowerShell, Kimi and Antigravity cmd.exe, Qoder's shell form Git Bash.
+ * absent, Codex, Cursor and TRAE PowerShell, Kimi, Antigravity and MiniMax Code cmd.exe, Qoder's shell form Git
+ * Bash.
  */
 const STRING_FORMS = {
   claude: { posix: "claude-shell", win32: "claude-shell" },
@@ -377,6 +397,7 @@ const STRING_FORMS = {
   codebuddy: { posix: "sh", win32: "powershell" },
   qoder: { posix: "sh", win32: "sh" },
   copilot: { posix: "sh", win32: "sh" },
+  mcode: { posix: "sh", win32: "cmd" },
   // ZCode's command runner goes through %ComSpec%; on win32 every hook uses the process form.
   zcode: { posix: "sh", win32: "cmd" },
 };
@@ -449,7 +470,7 @@ function defaults(host, { os, home, ovHome, clientId }) {
   };
 }
 
-const CONFIG_KIND = { cursor: "cursor", trae: "trae", "trae-cn": "trae", zcode: "zcode", copilot: "copilot" };
+const CONFIG_KIND = { cursor: "cursor", trae: "trae", "trae-cn": "trae", zcode: "zcode", copilot: "copilot", mcode: "mcode" };
 const MARKETPLACE_LABEL = { codebuddy: "CodeBuddy Code", qoder: "Qoder CLI" };
 
 /**
@@ -597,6 +618,8 @@ export function ownsHook(value) {
 // Events an earlier release installed and the templates no longer name; an install rewrites only template events.
 const RETIRED_HOOK_EVENTS = {
   cursor: ["beforeShellExecution"],
+  // Builds of the MiniMax Code adapter before its release registered SubagentStop.
+  mcode: ["SubagentStop"],
 };
 
 /** `existing` hooks file with our entries replaced by `rendered`; foreign entries kept first. */

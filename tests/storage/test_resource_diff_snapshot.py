@@ -75,15 +75,6 @@ class _FakeVikingDB:
         self.requested = list(uris)
         return {u: self._records[u] for u in uris if u in self._records}
 
-    async def get_l2_diff_records_under_uri(self, target_uri, *, ctx):
-        self.requested = target_uri
-        prefix = target_uri.rstrip("/") + "/"
-        return {
-            uri: value
-            for uri, value in self._records.items()
-            if uri == target_uri or uri.startswith(prefix)
-        }
-
     async def get_incremental_inventory_under_uri(
         self,
         target_uri,

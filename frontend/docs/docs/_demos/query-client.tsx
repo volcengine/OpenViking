@@ -1,6 +1,6 @@
 import { Button } from '@arco-design/web-react';
 
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { QueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client';
@@ -8,7 +8,7 @@ import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
 export default function QueryClientDemo() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const locale = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const zh = locale === 'zh-CN';
   const [queryClient] = useState(
     () =>
@@ -77,12 +77,7 @@ export default function QueryClientDemo() {
             : `Directory requests: ${calls}; failure simulation: ${failure ? 'on' : 'off'}`}
         </span>
       </div>
-      <OpenVikingProvider
-        queryClient={queryClient}
-        fetch={fetch}
-        locale={locale}
-        requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
-      >
+      <OpenVikingProvider queryClient={queryClient} fetch={fetch}>
         <div
           style={{
             display: 'grid',

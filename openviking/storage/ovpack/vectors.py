@@ -38,6 +38,8 @@ from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+OVPACK_VECTOR_UPSERT_BATCH_SIZE = 10
+
 
 def _index_meta_is_hybrid(index_meta: Any) -> bool:
     if not isinstance(index_meta, dict):
@@ -165,7 +167,7 @@ async def choose_vector_restore_action(
             )
         return "recompute"
 
-    if not vector_store or not hasattr(vector_store, "upsert"):
+    if not vector_store:
         if vector_mode == "require":
             raise InvalidArgumentError("Vector restore requires a writable vector store")
         return "recompute"
@@ -222,8 +224,7 @@ def _read_snapshot_file_bytes(zf: zipfile.ZipFile, base_name: str, rel_path: str
     return raw
 
 
-async def _upsert_vector_snapshot_record(
-    vector_store,
+async def _build_vector_snapshot_payload(
     target_uri: str,
     record: dict[str, Any],
     dense_vector: list[float],
@@ -232,7 +233,7 @@ async def _upsert_vector_snapshot_record(
     is_leaf: bool = False,
     use_content_field: bool = False,
     read_raw: Callable[[], bytes] | None = None,
-) -> None:
+) -> dict[str, Any]:
     level = int(record.get("level", 2))
     scalars = dict(record.get("scalars") or {})
     owner_fields = owner_fields_for_uri(target_uri)
@@ -262,11 +263,7 @@ async def _upsert_vector_snapshot_record(
             preloaded=payload.get("content"),
             read_raw=read_raw,
         )
-
-    try:
-        await vector_store.upsert(payload, ctx=ctx)
-    except TypeError:
-        await vector_store.upsert(payload)
+    return payload
 
 
 async def restore_vector_snapshot_from_zip(
@@ -278,7 +275,7 @@ async def restore_vector_snapshot_from_zip(
     manifest_entries: dict[str, dict[str, Any]],
     ctx: RequestContext,
 ) -> None:
-    """Stream dense vectors from an OVPack ZIP into the vector store one record at a time."""
+    """Stream dense vectors from an OVPack ZIP into the vector store in batches."""
     if manifest_dense_info(manifest) is None:
         return
 
@@ -286,6 +283,7 @@ async def restore_vector_snapshot_from_zip(
     fd, dense_temp_path = tempfile.mkstemp(prefix="ovpack_dense_", suffix=".f32")
     os.close(fd)
     uses_content_by_account: dict[str, bool] = {}
+    batch: list[dict[str, Any]] = []
     try:
         with zf.open(dense_zip_path, "r") as src, open(dense_temp_path, "wb") as dst:
             shutil.copyfileobj(src, dst, length=OVPACK_IO_CHUNK_SIZE)
@@ -319,17 +317,23 @@ async def restore_vector_snapshot_from_zip(
                         owner_ctx.account_id
                     )
                     uses_content_by_account[owner_ctx.account_id] = use_content_field
-                await _upsert_vector_snapshot_record(
-                    vector_store,
-                    target_uri,
-                    record,
-                    dense_vector,
-                    owner_ctx,
-                    is_leaf=int(record.get("level", 2)) == 2
-                    and manifest_entry.get("kind") == "file",
-                    use_content_field=use_content_field,
-                    read_raw=lambda _p=rel_path: _read_snapshot_file_bytes(zf, base_name, _p),
+                batch.append(
+                    await _build_vector_snapshot_payload(
+                        target_uri,
+                        record,
+                        dense_vector,
+                        owner_ctx,
+                        is_leaf=int(record.get("level", 2)) == 2
+                        and manifest_entry.get("kind") == "file",
+                        use_content_field=use_content_field,
+                        read_raw=lambda _p=rel_path: _read_snapshot_file_bytes(zf, base_name, _p),
+                    )
                 )
+                if len(batch) >= OVPACK_VECTOR_UPSERT_BATCH_SIZE:
+                    await vector_store.upsert_many(batch, ctx=ctx)
+                    batch = []
+            if batch:
+                await vector_store.upsert_many(batch, ctx=ctx)
     finally:
         with suppress(FileNotFoundError):
             os.unlink(dense_temp_path)

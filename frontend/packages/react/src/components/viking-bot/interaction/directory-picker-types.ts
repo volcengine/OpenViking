@@ -37,26 +37,30 @@ export interface VikingBotInteractionDirectoryOperations extends Pick<
 /** 目录数据和请求由宿主提供；弹窗、草稿、自动定位及状态由组件处理。 */
 export type VikingBotInteractionDirectoryPicker = Pick<
   FileTreeProps,
-  'rows' | 'isReady' | 'loadingFallback' | 'errorFallback' | 'emptyFallback'
+  'rows' | 'treeLoading'
 > & {
+  slots?: Pick<
+    NonNullable<FileTreeProps['slots']>,
+    'loadingFallback' | 'errorFallback' | 'emptyFallback'
+  >;
   operations?: VikingBotInteractionDirectoryOperations;
   /** 宿主提供当前草稿的权限状态。Host-owned permission state. */
   permission?: VikingBotInteractionDirectoryPermission;
   onSelectionChange?: (uri: string) => void;
-  /** 搜索字符串，与 onQueryChange 一起提供。Controlled directory-name search. */
-  query?: string;
-  onQueryChange?: (query: string) => void;
   /** 搜索或刷新期间的状态。Search or refresh pending state. */
   loading?: boolean;
   /** 加载错误；已有目录行继续显示。Load failure while retaining cached rows. */
   error?: ReactNode;
-};
+} & (
+    | { query?: never; onQueryChange?: never }
+    | { query: string; onQueryChange: (query: string) => void }
+  );
 
 /** 输出目录表单，宿主通过 onSubmit 校验并保存。 */
 export interface VikingBotInteractionTargetRequest {
   kind: 'target';
   question?: ReactNode;
-  initialUri?: string;
+  defaultUri?: string;
   directoryPicker: VikingBotInteractionDirectoryPicker;
 }
 
@@ -80,6 +84,4 @@ export interface VikingBotInteractionDirectoryLabels {
   directoryNameInvalid?: string;
   directoryCreateConfirm?: string;
   directoryCreateFailed?: string;
-  directoryRetry?: string;
-  directoryLoadFailed?: string;
 }

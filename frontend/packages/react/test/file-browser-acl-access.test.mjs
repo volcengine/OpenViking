@@ -60,7 +60,7 @@ test('read and write show effective levels without a management action', async (
     );
     assert.equal(document.querySelector('.ov-file-browser-acl__manage'), null);
     permission = 'write';
-    await view.render(tree(fetch, { requestOptions: { userId: 'writer' } }));
+    await view.render(tree(fetch, {}, { userId: 'writer' }));
     assert.equal(
       document.querySelector('.ov-file-browser-acl__tag').textContent,
       'Can edit',
@@ -98,8 +98,9 @@ test('denied rows cannot open; container rows expand but cannot select or previe
   const view = await mount(
     tree(fetch, {
       defaultUri: undefined,
+      uri: null,
       acl: false,
-      onUriChange: (uri) => selected.push(uri),
+      onNavigate: ({ uri: uri }) => selected.push(uri),
     }),
   );
   try {
@@ -124,7 +125,14 @@ test('denied rows cannot open; container rows expand but cannot select or previe
       ),
     );
     assert.equal(fetch.countOf('/api/v1/content/overview'), 0);
-    await view.render(tree(fetch, { uri: container, acl: false }));
+    await view.render(
+      tree(fetch, {
+        defaultUri: undefined,
+        uri: container,
+        acl: false,
+        onNavigate: () => assert.fail('external route must not echo'),
+      }),
+    );
     await settle();
     assert.match(view.container.textContent, /only be expanded/);
     assert.equal(fetch.countOf('/api/v1/content/overview'), 0);

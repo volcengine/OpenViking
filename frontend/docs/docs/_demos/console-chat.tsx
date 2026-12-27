@@ -16,9 +16,11 @@ export default function ConsoleChat() {
   const zh = useLang() === 'zh';
   return (
     <>
-      <label>
+      <div className="ov-demo-field">
         {zh ? '模拟服务：' : 'Simulated service: '}
         <Select
+          aria-label={zh ? '模拟服务' : 'Simulated service'}
+          style={{ width: 180, maxWidth: '100%' }}
           value={edition}
           onChange={(value: unknown) => {
             if (value === 'commercial' || value === 'native') setEdition(value);
@@ -33,14 +35,10 @@ export default function ConsoleChat() {
               : 'Commercial (neither capability)'}
           </Select.Option>
         </Select>
-      </label>
+      </div>
       <OpenVikingProvider fetch={transport}>
-        <div style={{ height: 640 }}>
-          <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
-            scopeKey={edition}
-            chatOptions={{ service }}
-          />
+        <div style={{ height: 800 }}>
+          <Console scopeKey={edition} chatOptions={{ service }} />
         </div>
       </OpenVikingProvider>
     </>

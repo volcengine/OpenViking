@@ -42,19 +42,42 @@ function setup(t, input = {}) {
   const handlers = new Map();
   const warnings = [];
   const plugin = effectCtx();
+  const sessions = new Map();
+  let provided = null;
   apply({
     logger: { debug() {}, warn: line => warnings.push(line) },
     ...plugin,
-    tools: { register() {} },
+    sessions,
+    tools: { register() {}, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
     plugin() {},
+    provide: (key, val) => { if (key === "openvikingMemory") provided = val; },
+    get: key => (key === "openvikingMemory" ? provided : undefined),
+    set: (key, val) => { if (key === "openvikingMemory") provided = val; },
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
-  return { handlers, requests, warnings, plugin };
+  return { handlers, requests, warnings, plugin, sessions, service: provided };
 }
 
 function agentFor(id, header = {}) {
   const injected = [];
-  return { status: "idle", injected, inject: m => injected.push(m), session: { id, header: { cwd: tmpdir(), ...header } }, ctx: effectCtx() };
+  const restrictions = [];
+  const guards = [];
+  const base = effectCtx();
+  return {
+    status: "idle",
+    injected,
+    restrictions,
+    guards,
+    inject: m => injected.push(m),
+    session: { id, header: { cwd: tmpdir(), ...header } },
+    ctx: {
+      ...base,
+      tools: {
+        restrict: filter => { restrictions.push(filter); return () => { const i = restrictions.indexOf(filter); if (i >= 0) restrictions.splice(i, 1); }; },
+        guard: fn => { guards.push(fn); return () => { const i = guards.indexOf(fn); if (i >= 0) guards.splice(i, 1); }; },
+      },
+    },
+  };
 }
 
 test("a session runs through the flow: profile at startup, recall per prompt, ordered capture, commits", async t => {
@@ -140,4 +163,42 @@ test("mcpEnabled false mounts neither the MCP tools nor the skills", () => {
   };
   assert.equal(mounted({}), 2);
   assert.equal(mounted({ mcpEnabled: false }), 0);
+});
+
+test("session privacy policy enforces read-only, off, pre-injected stripping, and parent inheritance", async t => {
+  const { handlers, requests, sessions, service } = setup(t);
+  assert.ok(service, "openvikingMemory service is provided");
+
+  // read-only: recall works, capture/commit are skipped, only write MCP tools are blocked.
+  const ro = agentFor("ro");
+  sessions.set("ro", ro.session);
+  service.setSessionPolicy("ro", "read-only");
+  await handlers.get("agent/created")({ agent: ro, source: "startup" });
+  assert.ok(ro.guards[0]({ name: "mcp__openviking__remember", agent: ro }));
+  assert.ok(ro.guards[0]({ name: "mcp__openviking__invoke_mcp_tool", agent: ro }));
+  assert.equal(ro.guards[0]({ name: "mcp__openviking__search", definition: { annotations: { readOnlyHint: false } }, agent: ro }), undefined);
+  requests.length = 0;
+  await handlers.get("agent/pre-step")({ agent: ro, signal: new AbortController().signal }, async () => ({ kind: "enter", messages: [message("recall query")] }));
+  assert.ok(requests.some(r => r.path.startsWith("/api/v1/search/")));
+  handlers.get("session/event")(ro.session, { type: "user/message", data: message("private draft") });
+  await handlers.get("session/flush")(ro.session);
+  assert.equal(requests.filter(r => r.path.includes("/sessions/")).length, 0);
+
+  // off: zero HTTP, strips pre-injected OV context, blocks OV MCP & bundled skills, inherited by child.
+  const priv = agentFor("priv");
+  const child = agentFor("priv-child", { parentSession: "priv", origin: "subagent" });
+  sessions.set("priv", priv.session);
+  sessions.set("priv-child", child.session);
+  service.setSessionPolicy("priv", "off");
+  assert.equal(service.getSessionPolicy("priv-child"), "off");
+  requests.length = 0;
+  await handlers.get("agent/created")({ agent: priv, source: "startup" });
+  await handlers.get("agent/created")({ agent: child, source: "startup" });
+  assert.ok(child.guards[0]({ name: "mcp__openviking__search", agent: child }));
+  assert.ok(child.guards[0]({ name: "skill", arguments: { name: "openviking-memory" }, agent: child }));
+  const preInjected = { role: "user", content: [{ type: "text", text: "<openviking-context>p</openviking-context>" }], source: { kind: "plugin:openviking-memory", plugin: "openviking-memory" } };
+  const decision = await handlers.get("agent/pre-step")({ agent: priv, signal: new AbortController().signal }, async () => ({ kind: "enter", messages: [preInjected, message("secret")] }));
+  assert.equal(decision.messages.length, 1);
+  assert.equal(decision.messages[0].content[0].text, "secret");
+  assert.equal(requests.length, 0);
 });

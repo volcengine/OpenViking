@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from openviking.models.rerank import CohereRerankClient
 from openviking.retrieve.rerank_scoring import Reranker
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.rerank_config import RerankConfig
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig

@@ -334,9 +334,12 @@ test("doctor finds the scripts each hook form names", () => {
       b: [{ command: "& 'C:/nodejs/node.exe' \"$env:USERPROFILE/.openviking/agent-integrations/cursor/scripts/hook.mjs\" x cursor" }],
       c: [{ exec: "C:/nodejs/node.exe", args: ["C:/Users/Jane O'Doe/.openviking/agent-integrations/copilot/scripts/hook.mjs", "x", "copilot"] }],
       d: [{ command: "node", args: ["${QODER_PLUGIN_ROOT}/agent-integrations/qoder/scripts/hook.mjs", "x"] }],
+      // The cmd.exe form: the quoted node path is not a script.
+      e: [{ command: '"C:/Program Files/nodejs/node.exe" "%USERPROFILE%/.openviking/agent-integrations/mcode/scripts/hook.mjs" stop mcode' }],
     },
   };
   assert.deepEqual(hookScriptPaths(data, { home: WIN_HOME }).sort(), [
+    `${WIN_HOME}/.openviking/agent-integrations/mcode/scripts/hook.mjs`,
     "/h/.openviking/agent-integrations/cursor/scripts/hook.mjs",
     "C:/Users/Jane O'Doe/.openviking/agent-integrations/copilot/scripts/hook.mjs",
     `${WIN_HOME}/.openviking/agent-integrations/cursor/scripts/hook.mjs`,

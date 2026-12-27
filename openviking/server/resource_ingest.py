@@ -254,7 +254,15 @@ async def ingest_temp_upload(
     raise (PermissionDenied / InvalidArgument) before anything is resolved — the caller
     surfaces that.
     """
-    resolved = await store.resolve_for_consume(temp_file_id, ctx)
+    shared_source_ref = await store.resolve_shared_reference(temp_file_id, ctx)
+    resolved = None
+    if shared_source_ref is not None:
+        source_path = shared_source_ref.original_filename or temp_file_id
+        source_name = shared_source_ref.original_filename or None
+    else:
+        resolved = await store.resolve_for_consume(temp_file_id, ctx)
+        source_path = resolved.local_path
+        source_name = resolved.original_filename
     try:
         try:
             ingest_args = dict(args or {})
@@ -264,18 +272,19 @@ async def ingest_temp_upload(
                     str(parse_mode.value if isinstance(parse_mode, ParseMode) else parse_mode),
                 )
             result = await get_service().resources.add_resource(
-                path=resolved.local_path,
+                path=source_path,
                 ctx=ctx,
                 to=to or None,
                 parent=parent or None,
                 create_parent=bool(parent),
                 reason=reason,
-                source_name=resolved.original_filename,
+                source_name=source_name,
                 wait=False,
                 processing_mode=processing_mode,
                 allow_local_path_resolution=True,
                 enforce_public_remote_targets=True,
                 temp_file_id=temp_file_id,
+                shared_source=shared_source_ref,
                 args=ingest_args,
                 tags=tags,
                 tag_mode=tag_mode,
@@ -286,6 +295,7 @@ async def ingest_temp_upload(
         except Exception:
             raise
     finally:
-        await resolved.cleanup()
+        if resolved is not None:
+            await resolved.cleanup()
 
     return result

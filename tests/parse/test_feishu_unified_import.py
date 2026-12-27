@@ -15,7 +15,7 @@ from openviking.parse.feishu_import import FeishuImportPlan
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.understanding_api import UnderstandingAPI
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task.domain import TaskPatch
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.config.open_viking_config import ParserApiConfig
@@ -114,6 +114,12 @@ async def test_folder_remote_doc_and_empty_directory(monkeypatch):
     monkeypatch.setattr(
         accessor, "_fetch_document", AsyncMock(side_effect=AssertionError("no Markdown conversion"))
     )
+    with pytest.raises(InvalidArgumentError, match="requires the internal Feishu parser"):
+        await accessor.access(
+            "https://example.feishu.cn/drive/folder/root",
+            _feishu_use_understanding=True,
+            feishu_expand_mentions=True,
+        )
     resource = await accessor.access(
         "https://example.feishu.cn/drive/folder/root", _feishu_use_understanding=True
     )
@@ -322,7 +328,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
 ):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking_cli.session.user_id import UserIdentifier
 
     _configure_understanding(monkeypatch, ["pdf"])
@@ -338,7 +344,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
         runtime_config_manager=_runtime_config_manager(),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     preflight = AsyncMock(
@@ -355,7 +361,11 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
         ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
         mode=ParseMode.DEFAULT,
         allow_local_path_resolution=False,
-        processor_kwargs={"feishu_recursive": recursive, "feishu_access_token": "secret"},
+        processor_kwargs={
+            "feishu_recursive": recursive,
+            "feishu_access_token": "secret",
+            "feishu_preflight": True,
+        },
         watch_auth_state=None,
     )
     submit.assert_not_awaited()
@@ -371,7 +381,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
 async def test_direct_understanding_receives_effective_account_feishu_config(monkeypatch):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking_cli.session.user_id import UserIdentifier
 
     config = FeishuConfig(app_id="account-app", app_secret="account-secret")
@@ -385,7 +395,7 @@ async def test_direct_understanding_receives_effective_account_feishu_config(mon
         seen["submit"] = kwargs["feishu_config"]
         return "response-1"
 
-    monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _path: False)
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _path: False)
     monkeypatch.setattr(
         FeishuAccessor,
         "preflight_source",
@@ -423,6 +433,12 @@ async def test_checkpoint_is_written_before_polling():
 
     api = _understanding_api_for_parse()
     api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
+    with pytest.raises(InvalidArgumentError, match="requires the internal Feishu parser"):
+        await api.submit_url(
+            "https://example.feishu.cn/docx/doc",
+            feishu_expand_mentions=True,
+        )
+    api._create_response_for_url.assert_not_awaited()
     saved = []
 
     async def record(response_id):
@@ -606,19 +622,25 @@ async def test_folder_processor_routes_each_content_and_keeps_tree(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_checkpoint(monkeypatch):
+@pytest.mark.parametrize("preflight_enabled", [False, True])
+async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_checkpoint(
+    monkeypatch, preflight_enabled
+):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
     from openviking_cli.session.user_id import UserIdentifier
 
     config = _configure_understanding(monkeypatch, ["pdf"])
     config.parser_api.enable_feishu_url = True
-    monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _: False)
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
     source = "https://example.feishu.cn/wiki/node"
     title = "产品方案 v1.2"
-    resolve = Mock(side_effect=[("file", "queued-obj", title), ("file", "worker-obj", title)])
+    resolve = Mock(
+        side_effect=([("file", "queued-obj", title)] if preflight_enabled else [])
+        + [("file", "worker-obj", title)]
+    )
     monkeypatch.setattr(FeishuAccessor, "_resolve_wiki_node", resolve)
     monkeypatch.setattr(FeishuAccessor, "_probe_document_permission", lambda *a, **k: None)
     download = Mock(return_value=(b"%PDF-1.7", "application/pdf", title))
@@ -633,7 +655,7 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         get=AsyncMock(return_value=SimpleNamespace(meta={"feishu_responses": {"file": "old"}})),
         patch_task=AsyncMock(),
     )
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     service = ResourceService(
         resource_processor=processor, runtime_config_manager=_runtime_config_manager()
     )
@@ -643,13 +665,15 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         ctx=ctx,
         mode=ParseMode.DEFAULT,
         allow_local_path_resolution=False,
-        processor_kwargs={"feishu_access_token": "secret"},
+        processor_kwargs={"feishu_access_token": "secret", "feishu_preflight": preflight_enabled},
         watch_auth_state=None,
     )
-    assert plan.source_identity.source_name == title
-    assert plan.processor_args["_feishu_prepared_source"]
+    assert plan.source_identity.source_name == (title if preflight_enabled else None)
+    assert plan.processor_args[
+        "_feishu_prepared_source" if preflight_enabled else "_feishu_deferred_source"
+    ]
     assert "secret" not in str(plan.processor_args)
-    assert resolve.call_count == 1
+    assert resolve.call_count == int(preflight_enabled)
 
     async def ingest(*, path, **options):
         await processor.process(path, **options)
@@ -673,7 +697,7 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         stage_callback=AsyncMock(),
         task_auth=plan.task_auth,
     )
-    assert resolve.call_count == 2  # Enqueue and worker each resolve once.
+    assert resolve.call_count == 1 + int(preflight_enabled)
     assert download.call_args.args == ("worker-obj",)
     assert download.call_args.kwargs["feishu_access_token"] == "secret"
     api.parse.assert_awaited_once()

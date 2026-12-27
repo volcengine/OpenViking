@@ -20,7 +20,6 @@ from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
 from openviking.server.api_keys.key_mgr import APIKeyManager
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.ovpack import accounts
 from openviking.storage.ovpack.accounts import AccountRestore
 from openviking_cli.exceptions import (
     AlreadyExistsError,
@@ -244,7 +243,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-async def test_typed_write_batches_validate_and_roll_back(authority, backend, monkeypatch):
+async def test_typed_write_batches_validate_and_roll_back(authority, backend):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -358,13 +357,10 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
                 for user in [f"u{i}" for i in range(100)] + ["z-existing"]
             ],
         }
-        sleep = AsyncMock()
-        monkeypatch.setattr(accounts, "asyncio", SimpleNamespace(sleep=sleep))
         manager.add_group_members = AsyncMock(side_effect=asyncio.CancelledError)
         with pytest.raises(asyncio.CancelledError):
             await AccountRestore(manager, ctx, snapshot).restore()
         assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "user"
-        sleep.assert_awaited_once_with(0.1)
         del manager.add_group_members
         await AccountRestore(manager, ctx, snapshot).restore()
         state = await store.export_account_state("acme")
@@ -383,6 +379,13 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
     finally:
         if backend == "file":
             await store.close()
+
+
+def test_account_restore_rejects_account_admin():
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ADMIN)
+    snapshot = {"version": 1, "account_id": "acme", "users": [], "groups": []}
+    with pytest.raises(PermissionDeniedError, match="Account restore requires ROOT"):
+        AccountRestore(None, ctx, snapshot)
 
 
 @pytest.mark.asyncio
@@ -426,9 +429,9 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
 @pytest.mark.asyncio
 async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
     reader = object.__new__(RedisMySQLAccountStore)
-    reader._mysql = authority.store
+    reader._authority = authority.store
     reader._closing = False
-    reader._mysql_tasks = set()
+    reader._sql_tasks = set()
     reader._redis_runtime = SimpleNamespace(run=run_inline)
     reader._read_through = AsyncMock(side_effect=AssertionError("Redis cache read"))
     reader._cache_runtime = SimpleNamespace(
@@ -473,16 +476,16 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-    reader._mysql = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
+    reader._authority = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
     reader._bump_generation = AsyncMock()
     await reader.create_users("acme", [UserCreate(**record) for record in []])
-    reader._mysql.create_users.assert_not_awaited()
+    reader._authority.create_users.assert_not_awaited()
     await reader.set_frozen_file("acme", "alice", "settings/locked.md", True)
     reader._bump_generation.assert_awaited_once()
     await reader.create_users(
         "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
     )
-    reader._mysql.create_users.side_effect = RuntimeError("failed")
+    reader._authority.create_users.side_effect = RuntimeError("failed")
     with pytest.raises(RuntimeError):
         await reader.create_users(
             "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]

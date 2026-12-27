@@ -10,9 +10,9 @@ from uuid import UUID
 import pytest
 
 from openviking.pyagfs import AsyncAGFSClient
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.observers.queue_observer import QueueObserver
 from openviking.storage.queuefs.named_queue import (
     DequeueHandlerBase,
@@ -36,8 +36,8 @@ def queue_client(tmp_path):
 
 @pytest.fixture
 async def account_manager(queue_client, monkeypatch):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     try:
         yield QueueManager(queue_client), tracker
     finally:
