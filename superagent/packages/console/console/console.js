@@ -2184,6 +2184,45 @@ const ROUTER_SETTING_ERRORS = localized(() => ({
   busy: t("有实例操作正在运行，请稍后重试。"),
 }));
 
+// A wheel can move a new row under a stationary mouse. Only follow those
+// pointer crossings during wheel input, never during keyboard scrolling.
+function trackOptionPointer(list, activate) {
+  let wheeling = false;
+  function point(event) {
+    const item = event.target.closest('[role=option]');
+    if (event.pointerType === 'touch' || item?.parentElement !== list || item.matches('.active, [aria-disabled=true]')) return;
+    activate(Array.prototype.indexOf.call(list.children, item));
+  }
+  list.addEventListener('pointermove', point);
+  list.addEventListener('wheel', () => { wheeling = true; }, { passive: true });
+  list.addEventListener('pointerover', (event) => { if (wheeling) point(event); });
+  const stopWheel = () => { wheeling = false; };
+  list.addEventListener('pointerleave', stopWheel);
+  list.parentElement.addEventListener('keydown', stopWheel, true);
+  list.parentElement.addEventListener('input', stopWheel, true);
+}
+
+// The backdrop lives in the scrollport. Never move a hit target or scroll
+// the menu when the pointer crosses a partially visible row.
+function highlightOption(list, item, pointer = false) {
+  const previous = list.querySelector('.active');
+  previous?.classList.remove('active');
+  if (!item) {
+    list.classList.remove('option-highlight');
+    return;
+  }
+  item.classList.add('active');
+  if (!pointer) item.scrollIntoView({ block: 'nearest' });
+  // Snap after filtering or a keyboard jump past the visible rows.
+  if (!previous || previous.offsetTop < list.scrollTop || previous.offsetTop >= list.scrollTop + list.clientHeight) {
+    list.classList.remove('option-highlight');
+  }
+  if (!item.offsetHeight) return;
+  list.style.setProperty('--option-y', item.offsetTop + 'px');
+  list.style.setProperty('--option-height', item.offsetHeight + 'px');
+  list.classList.add('option-highlight');
+}
+
 // Keep the search draft separate from the daemon's acknowledged selection.
 function modelPickerControl(apply, owner = 'router') {
   const worker = owner === 'worker';
@@ -2208,15 +2247,14 @@ function modelPickerControl(apply, owner = 'router') {
   let snapshot;
   let matches = [];
   let active = -1;
+  trackOptionPointer(list, (index) => highlight(index, true));
 
-  function highlight(index) {
-    list.children[active]?.classList.remove('active');
+  function highlight(index, pointer = false) {
     active = index;
     const item = list.children[index];
+    highlightOption(list, item, pointer);
     if (!item) return search.removeAttribute('aria-activedescendant');
-    item.classList.add('active');
     search.setAttribute('aria-activedescendant', item.id);
-    item.scrollIntoView({ block: 'nearest' });
   }
 
   function filter() {
@@ -4532,16 +4570,15 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
   const isDisabled = (index) => Boolean(options[index]?.[2]?.disabled);
-  function setActive(index, step = 1) {
+  function setActive(index, step = 1, pointer = false) {
     if (!items.length) return;
     let at = ((index % items.length) + items.length) % items.length;
     for (let tried = 0; tried < items.length && isDisabled(at); tried += 1) {
       at = ((at + step) % items.length + items.length) % items.length;
     }
     if (isDisabled(at)) return;
-    items.forEach((item, i) => item.classList.toggle('active', i === at));
+    highlightOption(menu, items[at], pointer);
     menu.setAttribute('aria-activedescendant', items[at].id);
-    items[at].scrollIntoView({ block: 'nearest' });
   }
   const selected = () => options.find(([v]) => v === current);
   const selectedLabel = () => selected()?.[1] ?? placeholder ?? options[0]?.[1] ?? '';
@@ -4624,13 +4661,13 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
         title: hint ? `${text} · ${hint}` : text,
         ...(disabled ? { 'aria-disabled': 'true' } : {}),
         onclick: () => { if (!disabled) choose(optValue); },
-        onpointermove: () => { if (!disabled && activeIndex() !== index) setActive(index); },
       },
       h('div', { class: 'select-option-body' },
         h('b', {}, iconFor?.(optValue), text),
         hint ? h('small', { class: 'select-option-hint' }, hint) : null),
       checkMark());
     });
+    menu.classList.remove('option-highlight');
     menu.replaceChildren(...items);
     sync();
     if (menu.hidden) return;
@@ -4642,6 +4679,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     trigger.disabled = value;
   }
 
+  trackOptionPointer(menu, (index) => setActive(index, 1, true));
   el._closeSelect = close;
   setOptions(options);
   trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
@@ -4677,13 +4715,12 @@ function closeOpenSelects(except) {
   }
 }
 
-function setActiveOption(index) {
+function setActiveOption(index, pointer = false) {
   const options = pickerOptions();
   if (!options.length) return;
   const at = (index + options.length) % options.length;
-  options.forEach((option, i) => option.classList.toggle('active', i === at));
+  highlightOption(pickerMenu, options[at], pointer);
   pickerMenu.setAttribute('aria-activedescendant', options[at].id);
-  options[at].scrollIntoView({ block: 'nearest' });
 }
 const activeOption = () => pickerOptions().findIndex((option) => option.classList.contains('active'));
 
@@ -4719,22 +4756,22 @@ function renderPicker() {
   const current = state.instances.find((item) => item.id === state.instance);
   document.getElementById('instance-name').textContent = current ? `${current.displayName} · ${current.id}` : t("没有实例");
   picker.disabled = Boolean(sourceState.id) && state.instances.length === 0;
+  pickerMenu.classList.remove('option-highlight');
   pickerMenu.replaceChildren(...state.instances.map((item, index) => h('li', {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
-    onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
+    onclick: () => pickInstance(item.id),
   }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
   ...(!sourceState.id ? [
     h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-new', 'aria-selected': 'false',
       onclick: () => { closePicker({ focus: true }); location.hash = '#/instances/new'; },
-      onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
     }, h('b', {}, t("+ 新建实例"))),
     h('li', { class: 'instance-option instance-manage-sub', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
       onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
-      onpointermove: () => { if (activeOption() !== state.instances.length + 1) setActiveOption(state.instances.length + 1); },
     }, h('b', {}, t("管理或删除实例…"))),
   ] : []));
 }
 
+trackOptionPointer(pickerMenu, (index) => setActiveOption(index, true));
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
 picker.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

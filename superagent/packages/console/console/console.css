@@ -158,7 +158,7 @@ html.kbd-nav .instance-trigger:focus-visible, html.kbd-nav .select-trigger:focus
 .instance-caret, .select-caret { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform 140ms ease, stroke 120ms ease; }
 .instance-trigger:hover .instance-caret, .select-trigger:hover .select-caret, .instance-trigger[aria-expanded="true"] .instance-caret, .select-trigger[aria-expanded="true"] .select-caret { stroke: var(--text); }
 .instance-trigger[aria-expanded="true"] .instance-caret, .instance-trigger[aria-expanded="true"] .select-caret, .select-trigger[aria-expanded="true"] .select-caret { transform: rotate(180deg); }
-.instance-menu, .select-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 100%; max-width: 260px; max-height: min(320px, 60vh); overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-md); outline: none; transform-origin: top; animation: instance-menu-in 120ms ease-out; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.instance-menu, .select-menu { --option-inset: 4px; position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 100%; max-width: 260px; max-height: min(320px, 60vh); overflow-y: auto; margin: 0; padding: var(--option-inset); list-style: none; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-md); outline: none; transform-origin: top; animation: instance-menu-in 120ms ease-out; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .select-menu { width: max-content; min-width: max(100%, 148px); }
 .ui-select.select-up .select-menu { top: auto; bottom: calc(100% + 6px); transform-origin: bottom; animation-name: select-menu-up; }
 .instance-menu[hidden], .select-menu[hidden] { display: none; }
@@ -171,7 +171,23 @@ html.kbd-nav .instance-trigger:focus-visible, html.kbd-nav .select-trigger:focus
 .instance-option > svg { grid-column: 2; grid-row: 1 / span 2; }
 .instance-option[aria-selected="true"], .select-option[aria-selected="true"] { color: var(--blue); }
 .instance-option[aria-selected="true"] > svg, .select-option[aria-selected="true"] > svg { visibility: visible; }
-.instance-option.active, .select-option.active { background: var(--hover); }
+/* One backdrop per scrollport. No list children, hit targets or text move. */
+.option-highlight { isolation: isolate; }
+.option-highlight::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: 0; inset-inline: var(--option-inset, 0);
+  height: var(--option-height); transform: translateY(var(--option-y));
+  border-radius: 7px; background: var(--conv-accent-soft);
+  box-shadow: inset 3px 0 var(--conv-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .option-highlight::before {
+    transition: transform 155ms cubic-bezier(.22,.72,.25,1), height 130ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .option-highlight > .active { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @keyframes instance-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 @keyframes select-menu-up { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .instance-menu, .select-menu { animation: none; } .instance-caret, .select-caret, .instance-trigger, .select-trigger { transition: none; } }
@@ -1724,9 +1740,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   font: inherit; background: var(--conv-canvas); color: var(--text);
 }
 .settings-model-menu input:focus { outline: 2px solid var(--ring); border-color: var(--blue); }
-.settings-model-menu [role=listbox] { max-height: 238px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.settings-model-menu [role=listbox] { position: relative; max-height: 238px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .settings-model-menu .select-option { min-height: 34px; font-size: inherit; }
-.settings-model-menu .select-option.active { background: var(--conv-accent-soft); }
 .settings-model-menu .select-option .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .settings-model-menu [role=status] { padding: 10px; }
 .settings-model-menu > small { padding: 7px 8px 1px; border-top: 1px solid var(--conv-border-hairline); font-size: var(--type-meta); }
@@ -2123,12 +2138,11 @@ html:has(.settings-modal[open]) { overflow: hidden; }
 .worker-field .select-caret { width: 18px; height: 18px; stroke: var(--conv-accent); stroke-width: 2.4; }
 .worker-field .settings-model-btn::after { border-color: var(--conv-accent); width: 7px; height: 7px; margin-right: 5px; }
 .settings-modal .select-menu[popover] {
-  position: fixed; inset: auto; min-width: 0; max-width: calc(100vw - 16px); padding: 5px;
+  position: fixed; inset: auto; min-width: 0; max-width: calc(100vw - 16px); --option-inset: 5px;
   background: var(--conv-canvas); color: var(--text); border-color: var(--conv-border-canvas);
   overscroll-behavior: contain; font-weight: 400;
 }
 .settings-modal .select-menu .select-option { min-height: 36px; padding: 8px 10px; }
-.settings-modal .select-option.active { background: var(--conv-accent-soft); }
 .worker-field .select-option-body b { white-space: normal; overflow-wrap: anywhere; }
 .worker-field .select-option .brand-ico { flex: none; }
 .worker-field .settings-model-menu { font-weight: 400; }
