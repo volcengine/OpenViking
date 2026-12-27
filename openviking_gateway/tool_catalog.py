@@ -56,12 +56,18 @@ def reply_block_reason(body):
     """Why the reply is not a single text completion the gateway may add to, or ``""``."""
     if body.get("n", 1) != 1:
         return "tools_multiple_choices"
-    output_format = (
-        body.get("response_format")
-        or body.get("text", {}).get("format")
-        or body.get("output_config", {}).get("format")
-        or {}
-    )
+    output_format = body.get("response_format") or {}
+    for key in ("text", "output_config"):
+        if output_format:
+            break
+        section = body.get(key)
+        if not section:
+            continue
+        if not isinstance(section, dict):
+            return "tools_structured_output"
+        output_format = section.get("format") or {}
+    if not isinstance(output_format, dict):
+        return "tools_structured_output"
     if output_format.get("type", "text") != "text":
         return "tools_structured_output"
     return ""

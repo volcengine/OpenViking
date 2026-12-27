@@ -38,7 +38,14 @@ class ChatProtocol(ToolProtocol):
 
     @staticmethod
     def block_reason(body):
-        if any(t.get("type", "function") != "function" for t in body.get("tools", [])):
+        tools = body.get("tools")
+        if tools and (
+            not isinstance(tools, list)
+            or any(
+                not isinstance(tool, dict) or tool.get("type", "function") != "function"
+                for tool in tools
+            )
+        ):
             return "tools_non_function"
         return ToolProtocol.block_reason(body)
 

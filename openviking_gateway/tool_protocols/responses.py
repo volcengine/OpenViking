@@ -125,7 +125,7 @@ class ResponsesProtocol(ToolProtocol):
     def add_tools(cls, body, tools):
         super().add_tools(body, tools)
         body["include"] = list(
-            dict.fromkeys([*body.get("include", []), "reasoning.encrypted_content"])
+            dict.fromkeys([*(body.get("include") or []), "reasoning.encrypted_content"])
         )
 
     @staticmethod

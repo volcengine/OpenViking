@@ -288,7 +288,7 @@ class ToolProtocol(ABC):
 
     @classmethod
     def add_tools(cls, body: dict, tools: list[dict]) -> None:
-        body["tools"] = [*body.get("tools", []), *cls.wire_tools(tools)]
+        body["tools"] = [*(body.get("tools") or []), *cls.wire_tools(tools)]
 
     @staticmethod
     def disable_tools(body: dict) -> None:
