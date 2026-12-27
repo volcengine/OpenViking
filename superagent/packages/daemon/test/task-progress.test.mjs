@@ -225,6 +225,43 @@ test('a completed report can span replies with progress disabled and settles onl
   assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
 });
 
+test('a matching chat ID on another account or tenant never makes a task a candidate', async t => {
+  const s = setup(t);
+  await s.start();
+  for (const [index, fields] of [{ connectorInstance: 'second' }, { tenantKey: 'other' }].entries()) {
+    const other = s.store.ingest(chatEvent({ eventId: 'evt-other-' + index, messageId: 'om_more_' + index,
+      chatType: 'group', chatId: GROUP, threadId: s.accepted.threadId, ...fields })).inbound;
+    assert.equal(s.tasks.candidatesFor(other).length, 0);
+  }
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
+});
+
+test('a reply follows a confirmed delivery or interim before its shared request', async t => {
+  const s = setup(t);
+  const ids = [];
+  for (const title of ['First', 'Second', 'Unrelated']) {
+    ids.push(await s.start({ title }));
+    await s.report({ state: 'done', draft: title });
+    s.turns.at(-1).finish({ text: '' });
+    await settle();
+  }
+  const matches = parentId => s.tasks.candidatesFor({ ...s.accepted, parentId })
+    .filter(hit => hit.reasons.includes('replies to its message')).map(hit => hit.task.id).sort();
+  const send = fields => s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId,
+    decision_id: s.accepted.eventId, reply_in_thread: true, interim: true, ...fields });
+  await send({ markdown: 'Preview', task_ids: [ids[0]] });
+  await send({ markdown: 'Acknowledged' });
+  assert.deepEqual(matches('om_test_outbox_1'), [ids[0]]);
+  assert.deepEqual(matches('om_test_outbox_2'), []);
+  const { db } = s.store;
+  const out = s.store.reserveOutbox({ connector: 'lark', action: 'message.reply', idempotencyKey: 'combined',
+    caller: 'agent', inboundSeq: s.accepted.seq, payload: {}, summary: 'Both' });
+  s.store.settleOutbox(out.id, 'SENT', { result: { message_id: 'om_joint' } });
+  db.prepare(`UPDATE task_report_deliveries SET outbox_id = ? WHERE report_id IN
+    (SELECT id FROM task_reports WHERE task_id IN (?, ?))`).run(out.id, ids[0], ids[1]);
+  assert.deepEqual(matches('om_joint'), ids.slice(0, 2));
+});
+
 test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {
   const s = setup(t, { enabled: false, eventFields: { external: true } });
   const id = await s.start();
