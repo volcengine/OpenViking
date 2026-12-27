@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from openviking.message.message import Message
-from openviking.message.part import TextPart
+from openviking.message.part import TextPart, ToolPart
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import MemoryOperationSkipCode
 from openviking.session.memory.memory_isolation_handler import (
@@ -29,6 +29,21 @@ def create_message(
         id=f"msg_{role}_{peer_id or 'self'}",
         role=role,
         parts=[TextPart(text=content)],
+        peer_id=peer_id,
+    )
+
+
+def create_tool_message(
+    tool_id: str = "tool_1",
+    tool_name: str = "preview",
+    tool_output: str = "OK",
+    peer_id: str | None = None,
+) -> Message:
+    """Helper to create a tool-only user message (tool transport)."""
+    return Message(
+        id=f"msg_tool_{tool_id}",
+        role="user",
+        parts=[ToolPart(tool_id=tool_id, tool_name=tool_name, tool_output=tool_output)],
         peer_id=peer_id,
     )
 
@@ -583,6 +598,116 @@ class TestCalculateMemoryUris:
         assert uris == ["viking://user/support_bot/peers/web-visitor-alice/memories/events/demo"]
         assert operation.memory_fields["user_id"] == "support_bot"
         assert "peer_id" not in operation.memory_fields
+
+    @patch("openviking.session.memory.memory_isolation_handler.generate_uri")
+    def test_calculate_memory_uris_range_with_tool_result_routes_to_peer_only(
+        self, mock_generate_uri
+    ):
+        mock_generate_uri.side_effect = lambda **kwargs: (
+            f"viking://user/{kwargs.get('user_space')}/memories/events/demo"
+        )
+
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", "Use blue.", peer_id="peer-demo"),
+            create_tool_message("t1"),
+            create_message("user", "Confirmed.", peer_id="peer-demo"),
+        ]
+        extract_ctx = ExtractContext(messages, split_long_text_messages=False)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"peer-demo"},
+        )
+
+        from openviking.session.memory.dataclass import MemoryTypeSchema, ResolvedOperation
+
+        schema = MemoryTypeSchema(
+            memory_type="events",
+            filename_template="demo.md",
+            directory="viking://user/{user_space}/memories/events",
+        )
+        operation = ResolvedOperation(
+            old_memory_file_content=None,
+            memory_fields={"event_name": "demo", "ranges": "0-2"},
+            memory_type="events",
+            uris=[],
+        )
+
+        uris = handler.calculate_memory_uris(schema, operation, extract_ctx)
+
+        assert uris == ["viking://user/support_bot/peers/peer-demo/memories/events/demo"]
+        assert operation.memory_fields["user_id"] == "support_bot"
+        assert "peer_id" not in operation.memory_fields
+
+    def test_tool_only_user_message_is_not_an_owner_in_peer_range(self):
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", "Use blue.", peer_id="peer-demo"),
+            create_tool_message("t1"),
+            create_message("user", "Confirmed.", peer_id="peer-demo"),
+        ]
+        extract_ctx = ExtractContext(messages, split_long_text_messages=False)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"peer-demo"},
+        )
+
+        assert handler._range_targets("0,2").target_ids == ["peer-demo"]
+        assert handler._range_targets("0-2").target_ids == ["peer-demo"]
+
+    def test_tool_only_user_message_keeps_genuine_self_owner_in_range(self):
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", "Use blue.", peer_id="peer-demo"),
+            create_tool_message("t1"),
+            create_message("user", "I prefer green."),
+            create_message("user", "Confirmed.", peer_id="peer-demo"),
+        ]
+        extract_ctx = ExtractContext(messages, split_long_text_messages=False)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"peer-demo"},
+        )
+
+        assert handler._range_targets("0-3").target_ids == ["peer-demo", "__self"]
+
+    def test_mixed_text_and_tool_message_remains_a_self_owner(self):
+        ctx = create_ctx(user_id="support_bot")
+        message = Message(
+            id="msg_mixed",
+            role="user",
+            parts=[
+                TextPart("Self-authored note."),
+                ToolPart(tool_id="t1", tool_name="preview", tool_output="OK"),
+            ],
+        )
+        extract_ctx = ExtractContext([message], split_long_text_messages=False)
+        handler = MemoryIsolationHandler(ctx, extract_ctx, allow_self=True)
+
+        assert handler._range_targets("0-0").target_ids == ["__self"]
+
+    def test_tool_only_range_falls_back_to_unique_conversation_owner(self):
+        ctx = create_ctx(user_id="support_bot")
+        messages = [
+            create_message("user", "Use blue.", peer_id="peer-demo"),
+            create_tool_message("t1"),
+            create_message("user", "Confirmed.", peer_id="peer-demo"),
+        ]
+        extract_ctx = ExtractContext(messages, split_long_text_messages=False)
+        handler = MemoryIsolationHandler(
+            ctx,
+            extract_ctx,
+            allow_self=True,
+            allowed_peer_ids={"peer-demo"},
+        )
+
+        assert handler._range_targets("1-1").target_ids == ["peer-demo"]
 
     @patch("openviking.session.memory.memory_isolation_handler.generate_uri")
     def test_ranges_without_user_fall_back_to_unique_user_peer(self, mock_generate_uri):
