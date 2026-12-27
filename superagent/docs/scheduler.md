@@ -506,6 +506,14 @@ On:
   and why, for the router to tell the person. `/task` shows what was asked,
   what a CLI refused, and the moves.
 
+**Session compatibility.** The executor prepares one policy snapshot before
+claiming inputs. A changed or missing policy drops the resume checkpoint,
+records `task.session_rebuilt` for this round and builds a fresh brief from
+the ledger. This consumes no failure retry. Actual execution failures keep
+the existing retry limits.
+A failed policy check stops the attempt before launching a worker.
+The task follows its regular failure and recovery path.
+
 ### Worker profiles
 
 In the console, open **Instance settings → Worker Profiles** on an

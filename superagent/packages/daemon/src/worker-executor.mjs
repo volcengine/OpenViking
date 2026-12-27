@@ -526,7 +526,27 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null }) {
+  cachedPolicy(taskId) {
+    try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
+    catch { return null; }
+  }
+
+  // Snapshot the policy before the scheduler builds a resume prompt or
+  // claims any input. A native resume retains the old developer prompt.
+  prepare(task) {
+    const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+    if (task.worker_profile && !profile) {
+      const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === task.worker_profile);
+      const error = unread
+        ? `Worker profile ${task.worker_profile} cannot be used here: ${unread.reason}. Restore the file and restart, or start a new task.`
+        : `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`;
+      return { error };
+    }
+    const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
+    return { policy, rebuild: Boolean(task.native_session && this.cachedPolicy(task.id) !== policy) };
+  }
+
+  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null, prepared = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -535,30 +555,16 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
-      if (task.worker_profile && !profile) {
-        // Still configured, but left out at startup for a file it cannot read
-        // (config.mjs), or gone from the configuration.
-        const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === task.worker_profile);
-        const error = unread
-          ? `Worker profile ${task.worker_profile} cannot be used here: ${unread.reason}. Restore the file and restart, or start a new task.`
-          : `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`;
-        return { text: '', error, transient: false };
-      }
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
+      const { policy, error, rebuild } = prepared ?? this.prepare(task);
+      if (error) return { text: '', error, transient: false };
       const policyFile = path.join(scratch, 'worker-policy.md');
-      const cachedPolicy = (taskId) => {
-        try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
-        catch { return null; }
-      };
-      // Native resume keeps the original developer/system prompt. Rebuild from
-      // the task ledger rather than silently resume a different or legacy policy.
-      if (task.native_session && cachedPolicy(task.id) !== policy) {
+      // Standalone callers can still ask to resume without preflight.
+      if (task.native_session && rebuild) {
         return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
       }
       // A followed task is still useful through its brief and artifacts when
       // its native session predates this fixed policy; do not fork that policy.
-      const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
+      const compatibleFork = fork?.taskId && this.cachedPolicy(fork.taskId) === policy ? fork : null;
       const preferences = workerPreferencesContext(await this.preferencesFor(task));
       // Skills that may fit the request, pushed after the brief of a turn
       // that starts the task or a round (TaskManager.skillQuery).

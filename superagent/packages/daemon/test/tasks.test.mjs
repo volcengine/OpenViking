@@ -591,6 +591,91 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').status, 'done');
   });
 
+  it('prepares one policy snapshot before claiming inputs and counting a worker turn', async t => {
+    const { tasks, executor, activities } = setup(t);
+    tasks.create({ rows: [row()], title: 'Check', runtime: 'claude' });
+    tasks.report('t1', { state: 'done', draft: 'Answer' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    const prepared = { policy: 'updated', rebuild: true };
+    let snapshot;
+    executor.prepare = task => {
+      snapshot = task;
+      return prepared;
+    };
+    const start = executor.start.bind(executor);
+    let received;
+    executor.start = args => { received = args.prepared; return start(args); };
+    tasks.route('t1', [row({ content: 'Another question' })], 'owner');
+    assert.ok(snapshot.native_session);
+    assert.equal(received, prepared);
+    assert.equal(executor.turns[1].task.native_session, null);
+    assert.match(executor.turns[1].prompt, /Another question/);
+    assert.equal(tasks.get('t1').turns, 2);
+    assert.equal(activities.filter(a => a.kind === 'task.session_rebuilt').length, 1);
+    assert.equal(activities.filter(a => a.kind === 'task.turn_started').length, 2);
+    executor.turns[1].finish({ text: 'Done' });
+    await settle();
+  });
+
+  it('hands an unread follow-up back when policy preparation fails before the next worker starts', async t => {
+    const { tasks, executor, relayed } = setup(t);
+    tasks.create({ rows: [row()], title: 'Check', runtime: 'pi' });
+    tasks.report('t1', { state: 'needs_user', question: 'Which version?' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    executor.prepare = () => ({ error: 'Worker profile is no longer configured' });
+    const follow = row({ content: 'Use the current version' });
+    tasks.route('t1', [follow], 'owner');
+    await settle();
+    assert.equal(executor.turns.length, 1);
+    assert.equal(tasks.get('t1').status, 'failed');
+    assert.deepEqual(relayed.filter(entry => entry.meta.kind === 'task.handback')
+      .map(entry => entry.item.text.includes(follow.content)), [true]);
+  });
+
+  it('never starts an executor after its policy preflight failed', async t => {
+    for (const throws of [true, false]) {
+      const { tasks, executor } = setup(t);
+      executor.prepare = () => {
+        if (throws) throw new Error('Policy could not be loaded');
+        return { error: 'Policy could not be loaded' };
+      };
+      tasks.create({ rows: [row()], title: 'Check', runtime: 'claude' });
+      await settle();
+      assert.equal(executor.turns.length, 0);
+      assert.equal(tasks.get('t1').status, 'failed');
+      assert.equal(tasks.db.prepare('SELECT COUNT(*) n FROM task_input_claims').get().n, 0);
+    }
+  });
+
+  it('a policy rebuild cannot spend the retry budget for transient execution failures', async t => {
+    const { tasks, executor, activities } = setup(t);
+    const first = row();
+    tasks.create({ rows: [first], title: 'Check', runtime: 'claude' });
+    tasks.report('t1', { state: 'done', draft: 'Answer' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    const next = row();
+    tasks.route('t1', [next], 'owner');
+    executor.turns.at(-1).finish({ error: 'Policy changed', sessionLost: true, policyChanged: true });
+    await settle();
+    for (let i = 0; i < 2; i++) {
+      executor.turns.at(-1).finish({ error: 'Temporary error', transient: true });
+      await settle();
+    }
+    assert.equal(tasks.get('t1').status, 'running');
+    tasks.report('t1', { state: 'done', draft: 'Checked' });
+    executor.turns.at(-1).finish({ text: '' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+    assert.equal(activities.filter(a => a.kind === 'task.turn_completed' && a.status === 'failed').length, 2);
+    assert.equal(activities.filter(a => a.kind === 'task.session_rebuilt').length, 1);
+    const last = activities.findLast(a => a.kind === 'task.session_rebuilt');
+    assert.equal(last.inboundSeq, next.seq);
+    assert.equal(last.metadata.round, 2);
+  });
+
   it('a profile task takes its profile\'s model and effort as the profile stands now, round after round', async (t) => {
     const { tasks, executor } = setup(t);
     tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus', effort: 'high' }];

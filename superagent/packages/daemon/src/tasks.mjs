@@ -1603,12 +1603,30 @@ export class TaskManager {
     return this.get(task.id);
   }
 
+  recordRebuild(task) {
+    const round = task.round ?? 1;
+    this.recordActivity('task.session_rebuilt', {
+      summary: `${task.id} worker policy changed`, inboundSeq: this.roundOf(task, round).origin_seq,
+      metadata: { task: task.id, round, runtime: task.runtime, reason: 'policy_changed' },
+    });
+  }
+
   async runTurn(task, { reserved = false } = {}) {
     task = this.leaveUnavailable(task);
     task = this.refreshProfile(task);
+    let prepared;
+    try { prepared = this.executor.prepare?.(task); }
+    catch (error) { prepared = { error: safeError(error) }; }
+    if (task.native_session && prepared?.rebuild && !prepared.error) {
+      this.db.prepare('UPDATE tasks SET native_session = NULL WHERE id = ?').run(task.id);
+      this.recordRebuild(task);
+      task = this.get(task.id);
+    }
     const token = randomUUID();
     const fork = this.forkSource(task);
-    const inputs = this.undelivered(task.id);
+    // Claiming input marks it seen. If preparation failed there is no
+    // worker to see it, so preserve the normal hand-back on failure.
+    const inputs = prepared?.error ? [] : this.undelivered(task.id);
     const brief = this.brief(task, inputs);
     // A round that may take an interim update: the worker learns how to file one.
     const prompt = this.progressOrigin(task) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
@@ -1625,8 +1643,11 @@ export class TaskManager {
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
+      // A failed preflight belongs to this turn's normal failure path.
+      // Never rely on an executor to inspect a rejected preparation.
+      if (prepared?.error) throw new Error(prepared.error);
       slot.handle = this.executor.start({
-        task: this.get(task.id), prompt, skillQuery, authority: token, fork,
+        task: this.get(task.id), prompt, skillQuery, authority: token, fork, prepared,
         // Record the live session as soon as the runtime reports it so the
         // console can inspect an in-progress turn without marking native_session
         // as a resumable checkpoint before the turn completes.
@@ -1669,6 +1690,14 @@ export class TaskManager {
     // stands, and running the turn again could repeat what it did outside.
     const failed = Boolean(result.error) && !final;
     this.settleInputs(task, result, { reported: Boolean(final) });
+    // Older executors can signal a pre-launch rejection from start(). The
+    // checkpoint has just been discarded, bounding this to one rebuild.
+    if (failed && result.policyChanged && result.sessionLost && task.native_session) {
+      this.recordRebuild(task);
+      this.setStatus(taskId, 'queued');
+      this.request(taskId);
+      return;
+    }
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
