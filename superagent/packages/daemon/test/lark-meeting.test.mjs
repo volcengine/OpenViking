@@ -19,7 +19,7 @@ import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {}) {
+function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false, broken = () => false } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
@@ -31,7 +31,7 @@ function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {
       (log.sessions ??= []).push(session);
       log.speakers.push(speaker);
       if (slow) await sleep(slow);
-      if (fails) throw new Error('no voice');
+      if (fails || broken(session)) throw new Error('no voice');
       yield Buffer.alloc(seconds * 48_000);
       if (timed) onWords(timed(text));
     },
@@ -48,6 +48,19 @@ test('a voice holds for the message that names it', async (t) => {
   await it.say('接着说', 2_000);
   assert.deepEqual(log.speakers, ['other', 'default', 'default']);
   assert.ok(log.sessions[1] === log.sessions[2] && log.sessions[0] !== log.sessions[1], 'each voice goes on from itself');
+});
+
+test('a broken synthesis session is left behind and the reply still said', async (t) => {
+  let bad;
+  const { it, log } = voice(t, { broken: (session) => session && session === bad });
+  await it.say('第一句', 2_000);
+  [bad] = log.sessions;
+  await it.say('第二句。第三句', 2_000);
+  await it.tail;
+  await it.say('第四句', 2_000);
+  assert.deepEqual(it.said, ['第四句']);
+  assert.deepEqual([...log.said].sort(), ['第一句', '第三句', '第三句', '第二句。', '第二句。', '第四句'].sort());
+  assert.ok(log.sessions.at(-1) && log.sessions.at(-1) !== bad, 'the next reply starts a new session');
 });
 
 test('sentences said without a pause are one message', async (t) => {

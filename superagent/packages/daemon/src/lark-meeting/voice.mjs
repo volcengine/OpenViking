@@ -225,6 +225,20 @@ export class MeetingVoice {
     return this.fillers.pick(speaker, opener?.text, opener?.tone);
   }
 
+  // One sentence. A synthesis session can break on the server and then refuses
+  // everything: forget it, and say the sentence without one.
+  async* synthesis(sentence, options) {
+    let heard = false;
+    try {
+      for await (const pcm of this.synthesizer(sentence, options)) { heard = true; yield pcm; }
+    } catch (error) {
+      if (this.sessions.get(options.speaker) === options.session) this.sessions.delete(options.speaker);
+      if (heard || options.signal.aborted) throw error;
+      this.logger.warn('meeting_speech_retried', { error });
+      yield* this.synthesizer(sentence, { ...options, session: undefined });
+    }
+  }
+
   async speak(text, turn, started, speaker, opener) {
     const sentences = splitSentences(speakable(text));
     if (!sentences.length) throw notSent('there is nothing to read out in it');
@@ -238,7 +252,7 @@ export class MeetingVoice {
     const session = this.sessions.get(speaker);
     const clips = [];
     const clip = (index) => {
-      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
+      if (index < sentences.length) clips[index] ??= eager(this.synthesis(sentences[index], {
         ...this.speech, speaker, session, signal, onWords: (parts) => { timed[index] = parts; },
       }));
       return clips[index];
