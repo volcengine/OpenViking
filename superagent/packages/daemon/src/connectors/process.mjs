@@ -99,8 +99,8 @@ export function childConfig(config, instance) {
     larkVoiceExactDuration: instance.type === 'lark' ? Boolean(config.larkVoiceExactDuration) : false,
     larkVoiceFileFallback: instance.type === 'lark' ? Boolean(config.larkVoiceFileFallback) : false,
     // A mailbox stores each mail in OV before reporting it; so does the Lark
-    // Connector each meeting note.
-    openVikingConfigPath: instance.type === 'email' || (instance.type === 'lark' && config.meetingNotes)
+    // Connector each meeting note, and the meeting voice each opener it makes.
+    openVikingConfigPath: ['email', 'lark-meeting'].includes(instance.type) || (instance.type === 'lark' && config.meetingNotes)
       ? config.openVikingConfigPath || null : null,
   };
 }

@@ -524,9 +524,10 @@ describe('agent tools', () => {
     assert.ok(send(service.tools()).voice);
     assert.equal(send(setup(t).service.tools()).voice, undefined);
     inbound({ source: 'lark-meeting', messageId: 'm1:owner:1', chatId: 'm1:owner' });
-    await call('send_message', { chat_id: 'm1:owner', source: 'lark-meeting', decision_id: 'message:m1:owner:1', markdown: '好', voice: 'v1', filler: '好没问题' });
+    await call('send_message', { chat_id: 'm1:owner', source: 'lark-meeting', decision_id: 'message:m1:owner:1', markdown: '好', voice: 'v1', filler: '好，没问题。', filler_tone: '轻快' });
     assert.equal(connectors.calls.at(-1).input.content.voice, 'v1');
-    assert.equal(connectors.calls.at(-1).input.content.filler, '好没问题');
+    assert.equal(connectors.calls.at(-1).input.content.filler_tone, '轻快');
+    assert.equal(connectors.calls.at(-1).input.content.filler, '好，没问题。');
     inbound({ messageId: 'om_voice12345', chatId: 'oc_voice12345' });
     await assert.rejects(call('send_message', { chat_id: 'oc_voice12345', decision_id: 'message:om_voice12345', markdown: '好', voice: 'v1' }), { code: 'invalid_input' });
     await assert.rejects(call('send_message', { chat_id: 'oc_voice12345', decision_id: 'message:om_voice12345', markdown: '好', filler: '好没问题' }), { code: 'invalid_input' });

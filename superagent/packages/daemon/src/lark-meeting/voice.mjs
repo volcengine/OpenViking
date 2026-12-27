@@ -4,8 +4,10 @@
 // The ears and the mouth of one meeting, and no mind: what people say goes out
 // as text once they pause, and what the agent sends is spoken word for word.
 // Barge-in and the bot's own echo are settled here, where they cannot wait.
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Recognizer, synthesize } from './speech.mjs';
+import { overlap } from './text.mjs';
 
 const ASSEMBLE_MS = 600; // a pause this long ends the message
 const GAP_MS = 500; // speak only after this much quiet
@@ -34,27 +36,6 @@ export function speakable(text) {
 // A dot is no boundary: "3.5" is likelier in speech than an ASCII full stop.
 export function splitSentences(text) {
   return (text.match(/[^。！？!?；;\n]+[。！？!?；;\n]*/g) ?? []).map((part) => part.trim()).filter((part) => bare(part));
-}
-
-// How much of `heard` is in `said`, counting shared runs of two or more
-// characters: single ones match between any two Chinese sentences.
-export function overlap(heard, said) {
-  let best = 0;
-  let endHeard = 0;
-  let endSaid = 0;
-  let row = new Uint16Array(said.length + 1);
-  for (let i = 1; i <= heard.length; i += 1) {
-    const next = new Uint16Array(said.length + 1);
-    for (let j = 1; j <= said.length; j += 1) {
-      if (heard[i - 1] !== said[j - 1]) continue;
-      next[j] = row[j - 1] + 1;
-      if (next[j] > best) [best, endHeard, endSaid] = [next[j], i, j];
-    }
-    row = next;
-  }
-  if (best < 2) return 0;
-  return best + overlap(heard.slice(0, endHeard - best), said.slice(0, endSaid - best))
-    + overlap(heard.slice(endHeard), said.slice(endSaid));
 }
 
 // `sentence` as [heard, not heard] after `seconds` of it. `timed` is what
@@ -116,6 +97,7 @@ export class MeetingVoice {
     recognizer = (options) => new Recognizer(options), synthesizer = synthesize }) {
     Object.assign(this, { speech, play, clear, onText, onVoice, logger, synthesizer, fillers });
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
+    this.sessions = new Map(); // speaker => what it has said here, for synthesis to go on from
     this.odd = Buffer.alloc(0);
     this.lines = [];
     this.messages = 0; // handed to the agent so far
@@ -207,7 +189,7 @@ export class MeetingVoice {
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
-  // `speaker` is a voice for this text alone, `filler` the opener that suits it.
+  // `speaker` is a voice for this text alone, `filler` its opener: { text, tone }.
   say(text, withinMs, speaker = this.speech.speaker, filler = undefined) {
     const audible = Promise.withResolvers();
     const turn = { expired: false, messages: this.messages };
@@ -237,10 +219,10 @@ export class MeetingVoice {
   // Something to say while the reply is synthesized, for those waiting for it.
   // None once they have said more than the reply answers: right after those
   // words it would sound like an answer to them, before any thought.
-  filler(text, speaker, name, turn) {
+  filler(text, speaker, opener, turn) {
     if (this.partial || this.lines.length || this.messages !== turn.messages) return null;
     if (!this.fillers || bare(text).length < FILL_CHARS || Date.now() - this.lastVoice > FILL_WITHIN_MS) return null;
-    return this.fillers.pick(speaker, name);
+    return this.fillers.pick(speaker, opener?.text, opener?.tone);
   }
 
   async speak(text, turn, started, speaker, opener) {
@@ -252,10 +234,12 @@ export class MeetingVoice {
     turn.synthesis = control;
     const timed = sentences.map(() => []);
     this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0, total: 0 };
+    if (!this.sessions.has(speaker)) this.sessions.set(speaker, randomUUID());
+    const session = this.sessions.get(speaker);
     const clips = [];
     const clip = (index) => {
       if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
-        ...this.speech, speaker, signal, onWords: (parts) => { timed[index] = parts; },
+        ...this.speech, speaker, session, signal, onWords: (parts) => { timed[index] = parts; },
       }));
       return clips[index];
     };

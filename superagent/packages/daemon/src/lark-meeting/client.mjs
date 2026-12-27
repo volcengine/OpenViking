@@ -11,11 +11,12 @@
 // nobody, because a mixed recording cannot. Speech waits for no headcount: who
 // is there is read in the background, and what may be said with others there is
 // for the agent's rules (agent/connectors/lark-meeting.md) to decide.
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eventMessage } from '../connectors/protocol.mjs';
 import { safeError } from '../logger.mjs';
 import { LarkClient } from '../lark.mjs';
-import { Fillers } from './fillers.mjs';
+import { FillerRecords, Fillers } from './fillers.mjs';
 import { MeetingAudio } from './realtime.mjs';
 import { MeetingVoice, notSent } from './voice.mjs';
 
@@ -164,7 +165,8 @@ export class LarkMeetingClient {
     const name = config.agentName ? [config.agentName] : [];
     this.names = [...name, ...aliases].map((item) => item.toLowerCase());
     this.speech = { apiKey, speaker, hotwords: [...name, ...hotwords] };
-    this.fillers = createFillers({ speech: this.speech, logger });
+    this.fillers = createFillers({ speech: this.speech, logger, dir: path.join(config.dataDir, 'meeting-fillers'),
+      records: config.openVikingConfigPath ? FillerRecords.fromConfigFile(config.openVikingConfigPath, { logger }) : null });
     this.calls = new Map();
     this.onLine = null;
   }
@@ -248,7 +250,7 @@ export class LarkMeetingClient {
     }
     const call = this.calls.get(meeting);
     if (!call) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(text, content?.voice, content?.filler);
+    await call.say(text, content?.voice, { text: content?.filler, tone: content?.filler_tone });
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }

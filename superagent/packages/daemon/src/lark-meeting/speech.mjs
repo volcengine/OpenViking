@@ -153,10 +153,13 @@ async function* lines(body) {
 
 // The request for one sentence. A voice belongs to one model: 3.0 voices have
 // _v3_ in their id and an API of their own.
-function ttsRequest(text, speaker, apiKey) {
+// `tone` ({ instruction, tag }) is how a 3.0 voice says it; a 2.0 one goes without both.
+// Requests of one `session` follow on from each other in manner and pitch.
+function ttsRequest(text, speaker, apiKey, tone, session) {
   if (speaker.includes('_v3_')) {
     return [`${TTS3_URL}/${encodeURIComponent(speaker)}/streaming`, { 'X-Api-Key': apiKey, 'X-Request-Id': randomUUID() },
-      { model_id: 'doubao-seed-tts-3.0', text, output_format: { format: 'pcm', sample_rate: 24_000 }, enable_inline_tag: false, enable_subtitle: true }];
+      { model_id: 'doubao-seed-tts-3.0', text: tone?.tag ? `[${tone.tag}]${text}` : text, output_format: { format: 'pcm', sample_rate: 24_000 },
+        ...(session ? { session_id: session } : {}), ...(tone ? { voice_settings: { instructions: [tone.instruction] } } : {}), enable_inline_tag: Boolean(tone?.tag), enable_subtitle: true }];
   }
   return [TTS_URL, { 'X-Api-Key': apiKey, 'X-Api-Resource-Id': TTS_RESOURCE, 'X-Api-Request-Id': randomUUID() },
     { user: { uid: 'ov-superagent' }, req_params: { text, speaker, audio_params: { format: 'pcm', sample_rate: 24_000, enable_subtitle: true } } }];
@@ -166,8 +169,8 @@ function ttsRequest(text, speaker, apiKey) {
 // onWords([{ text, words: [{ word, endTime }] }]) gets when each word is said, in
 // seconds from the start, once the audio is complete; a 3.0 voice's `text` has
 // numbers the way they are read.
-export async function* synthesize(text, { apiKey, speaker, signal, onWords = () => {}, fetchImpl = globalThis.fetch }) {
-  const [url, headers, body] = ttsRequest(text, speaker || DEFAULT_SPEAKER, apiKey);
+export async function* synthesize(text, { apiKey, speaker, tone, session, signal, onWords = () => {}, fetchImpl = globalThis.fetch }) {
+  const [url, headers, body] = ttsRequest(text, speaker || DEFAULT_SPEAKER, apiKey, tone, session);
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetchImpl(url, {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),

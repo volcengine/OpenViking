@@ -1858,7 +1858,7 @@ export class ActionService {
       conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
-    const spoken = ['voice', 'filler'].filter((name) => input[name]);
+    const spoken = ['voice', 'filler', 'filler_tone'].filter((name) => input[name]);
     if (spoken.length && !spec.voice) throw blocked('invalid_input', `${spoken.join(' and ')} is only for a chat whose messages are spoken; omit it here. ${NO_ACTION}`);
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
     for (const name of spoken) {

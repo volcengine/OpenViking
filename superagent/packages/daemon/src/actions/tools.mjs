@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { CONTENT_PROPERTIES } from './content.mjs';
-import { FILLERS, fillerName } from '../lark-meeting/fillers.mjs';
+import { TONES } from '../lark-meeting/fillers.mjs';
 
 // One tool surface for every runtime. The MCP adapter relays these definitions
 // and calls to the Core; it neither validates nor executes.
@@ -226,8 +226,10 @@ const TASK_IDS = {
 const VOICE = {
   voice: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$',
     description: 'Only for source=lark-meeting: the Volcengine voice id that speaks this one message. Leave it out for the configured voice.' },
-  filler: { type: 'string', enum: FILLERS.map(fillerName),
-    description: 'Only for source=lark-meeting: the opener said at once, right before the message, to cover the second its speech takes to make. Name the one your message follows on from naturally, and do not repeat it in the message.' },
+  filler: { type: 'string', maxLength: 30,
+    description: 'Only for source=lark-meeting: the opener of this message, a few spoken words (at most 12 characters) heard while the rest is still being made into speech. The message continues from it; do not repeat it there.' },
+  filler_tone: { type: 'string', enum: Object.keys(TONES),
+    description: 'Only for source=lark-meeting: how the opener is said.' },
 };
 
 export const TOOLS = [

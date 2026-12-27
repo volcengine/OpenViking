@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
-import { Fillers, shape } from '../src/lark-meeting/fillers.mjs';
+import { FillerRecords, Fillers, pitch, shape } from '../src/lark-meeting/fillers.mjs';
 import { LarkMeetingClient, Room, spokenLength } from '../src/lark-meeting/client.mjs';
 import { decode, encode, MeetingAudio } from '../src/lark-meeting/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/lark-meeting/speech.mjs';
-import { MeetingVoice, overlap, speakable, splitAt, splitSentences } from '../src/lark-meeting/voice.mjs';
+import { overlap } from '../src/lark-meeting/text.mjs';
+import { MeetingVoice, speakable, splitAt, splitSentences } from '../src/lark-meeting/voice.mjs';
 import { childConfig, connectorInstances } from '../src/connectors/process.mjs';
 import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 
@@ -22,8 +26,9 @@ function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {
     speech: { speaker: 'default' }, logger, fillers,
     play: (pcm) => { log.frames += 1; (log.pcm ??= []).push(pcm[0]); }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
-    async* synthesizer(text, { speaker, onWords }) {
+    async* synthesizer(text, { speaker, session, onWords }) {
       log.said.push(text);
+      (log.sessions ??= []).push(session);
       log.speakers.push(speaker);
       if (slow) await sleep(slow);
       if (fails) throw new Error('no voice');
@@ -40,7 +45,9 @@ test('a voice holds for the message that names it', async (t) => {
   const { it, log } = voice(t);
   await it.say('换个声音', 2_000, 'other');
   await it.say('换回来了', 2_000);
-  assert.deepEqual(log.speakers, ['other', 'default']);
+  await it.say('接着说', 2_000);
+  assert.deepEqual(log.speakers, ['other', 'default', 'default']);
+  assert.ok(log.sessions[1] === log.sessions[2] && log.sessions[0] !== log.sessions[1], 'each voice goes on from itself');
 });
 
 test('sentences said without a pause are one message', async (t) => {
@@ -173,20 +180,94 @@ test('cut off during the filler, the reply counts as not said; without a reply i
   await assert.rejects(broken.it.say('现在下午一点半', 3_000), { code: 'not_sent', message: /no voice/ });
 });
 
-test('fillers are made once per voice, and not repeated in a row', async () => {
+// A voice at 120 Hz, unless the text or the tone says otherwise.
+const hum = (hz, seconds = 0.6) => Buffer.from(Int16Array.from({ length: seconds * 24_000 }, (_, i) => 8_000 * Math.sin((2 * Math.PI * hz * i) / 24_000)).buffer);
+function library(t, { hz = () => 120, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fillers-')), ...options } = {}) {
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const made = [];
-  const fillers = new Fillers({ speech: {}, logger, texts: ['嗯', '啊', '好'], neutral: ['嗯', '啊'], async* synthesizer(text, { speaker }) {
-    made.push(speaker + text);
-    yield Buffer.concat([Buffer.alloc(48_000), Buffer.alloc(4_800, 0x20), Buffer.alloc(48_000)]);
-  } });
+  const fillers = new Fillers({ speech: {}, logger, dir, seeds: [['嗯', '平和'], ['啊', '平和'], ['好，没问题。', '轻快']],
+    neutral: [['嗯', '平和'], ['啊', '平和']], async* synthesizer(text, { speaker, tone }) {
+      if (tone) made.push(speaker + text);
+      yield hum(tone ? hz(text) : 120);
+    }, ...options });
+  return { fillers, made, dir };
+}
+
+test('openers are made once per voice, kept on disk, and a neutral one is not repeated in a row', async (t) => {
+  const { fillers, made, dir } = library(t);
   await fillers.load('a');
   await fillers.load('a');
   assert.equal(fillers.pick('b'), null, 'another voice has none yet');
-  await sleep(10);
-  assert.deepEqual(made, ['a嗯', 'a啊', 'a好', 'b嗯', 'b啊', 'b好']);
+  await sleep(150);
+  assert.deepEqual(made, ['a嗯', 'a啊', 'a好，没问题。', 'b嗯', 'b啊', 'b好，没问题。']);
   const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
-  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好'), 'only neutral ones without a name');
-  assert.deepEqual(['好', '好', '没有'].map((name) => fillers.pick('a', name)?.text), ['好', '好', undefined]);
+  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好，没问题。'), 'only neutral ones without words');
+  const again = library(t, { dir });
+  assert.equal(again.fillers.pick('a', '好没问题', '轻快').text, '好，没问题。');
+  assert.deepEqual(again.made, [], 'not made again after a restart');
+});
+
+test('a new opener is stood in for by a close one, and is there the next time', async (t) => {
+  const { fillers, made } = library(t);
+  await fillers.load('a');
+  assert.equal(fillers.pick('a', '好的，没问题。', '轻快').text, '好，没问题。');
+  assert.ok(['嗯', '啊'].includes(fillers.pick('a', '哎呀，记错了。', '抱歉').text), 'nothing close: a neutral one');
+  await sleep(150);
+  assert.deepEqual(made.slice(3), ['a好的，没问题。', 'a哎呀，记错了。']);
+  assert.equal(fillers.pick('a', '哎呀记错了', '抱歉').text, '哎呀，记错了。');
+  fillers.pick('a', '这一句实在是太长了不能算是开头的话', '平和');
+  fillers.pick('a', '哈', '没有这种语气');
+  await sleep(50);
+  assert.equal(made.length, 5, 'neither is an opener');
+});
+
+test('the least used openers make room, a worn one is made again, and OpenViking follows', async (t) => {
+  const log = [];
+  const records = { put: async (_, clip) => log.push(`+${clip.text}`), drop: async (_, id) => log.push(`-${id}`) };
+  const { fillers, made, dir } = library(t, { keep: 4, records });
+  await fillers.load('a');
+  const { id } = fillers.pick('a', '好没问题', '轻快');
+  await sleep(5);
+  for (const text of ['明白', '记下了']) { fillers.pick('a', text, '轻快'); await sleep(120); }
+  assert.deepEqual(log, ['+嗯', '+啊', '+好，没问题。', '+明白', '+记下了', `-${id}`]);
+  assert.equal(fs.readdirSync(path.join(dir, 'a')).filter((name) => name.endsWith('.pcm')).length, 4);
+  const count = made.length;
+  for (let n = 0; n < 8; n += 1) fillers.pick('a', '明白', '轻快');
+  await sleep(120);
+  assert.deepEqual(made.slice(count), ['a明白']);
+  assert.equal(log.at(-1), '+明白');
+});
+
+test('of several takes, the one closest to the pitch of the voice is kept', async (t) => {
+  assert.ok(Math.abs(pitch(hum(120)) - 120) < 3 && Math.abs(pitch(hum(220)) - 220) < 6);
+  assert.equal(pitch(Buffer.alloc(48_000)), 0);
+  const takes = [240, 125, 200];
+  const { fillers, made } = library(t, { seeds: [['嗯', '平和']], neutral: [['嗯', '平和']], hz: () => takes.shift() });
+  await fillers.load('a');
+  assert.equal(made.length, 2, 'the second is close enough');
+  assert.ok(Math.abs(pitch(fillers.pick('a').pcm) - 125) < 4);
+});
+
+test('an opener is recorded in OpenViking with its tone and where its sound is', async () => {
+  const calls = [];
+  const records = new FillerRecords({ json: async (route, body) => { calls.push([route, body]); return {}; }, delete: async (route) => { throw Object.assign(new Error(route), { httpStatus: 404 }); } });
+  await records.put('v', { id: 'abc', text: '嗯，我想想。', tone: '思考', madeAt: 0 }, '/data/abc.pcm');
+  assert.equal(calls[0][1].uri, 'viking://~/resources/meeting-fillers/v/abc.md');
+  assert.match(calls[0][1].content, /嗯，我想想。[\s\S]*思考（边想边说[\s\S]*\/data\/abc\.pcm/);
+  await records.drop('v', 'abc');
+});
+
+test('a tone directs a 3.0 voice, in words or with a tag for a sound', async () => {
+  const bodies = [];
+  const fetchImpl = async (_, { body }) => { bodies.push(JSON.parse(body)); return new Response(''); };
+  const run = async (speaker, tone) => { for await (const _ of synthesize('好', { apiKey: 'k', speaker, tone, fetchImpl })); };
+  await run('a_v3_b', { instruction: '轻快', tag: 'chuckles' });
+  await run('a_v3_b', { instruction: '轻快' });
+  await run('a_v3_b');
+  for await (const _ of synthesize('好', { apiKey: 'k', speaker: 'a_v3_b', session: 's', fetchImpl }));
+  assert.equal(bodies.pop().session_id, 's');
+  assert.deepEqual(bodies.map((b) => [b.text, b.voice_settings?.instructions, b.enable_inline_tag]),
+    [['[chuckles]好', ['轻快'], true], ['好', ['轻快'], false], ['好', undefined, false]]);
 });
 
 test('a filler is as loud as a reply and ends in a pause', () => {
@@ -326,7 +407,7 @@ async function meeting(t) {
       return { data: { url: 'wss://meeting' } };
     },
   };
-  const client = new LarkMeetingClient({ agentName: 'Fern', meetingVoice: { apiKey: 'k', speaker: 'v', aliases: ['Burn'] } }, null, logger, {
+  const client = new LarkMeetingClient({ agentName: 'Fern', dataDir: os.tmpdir(), meetingVoice: { apiKey: 'k', speaker: 'v', aliases: ['Burn'] } }, null, logger, {
     lark,
     createVoice: (options) => { Object.assign(world, options); return { hear() {}, setSpeakable() {}, close() {}, say: async (text) => world.said.push(text) }; },
     createAudio: () => { const end = Promise.withResolvers(); return { connect: async () => {}, closed: end.promise, close: () => end.resolve({ reason: 'closed' }) }; },
