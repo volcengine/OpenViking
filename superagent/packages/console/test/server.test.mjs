@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import {
   mkdir,
@@ -666,14 +666,19 @@ test('the Windows replacement is a hidden Node worker that outlives the console'
   t.after(() => fs.rmSync(release, { recursive: true, force: true }));
   await mkdir(path.join(release, 'bin'), { recursive: true });
   await writeFile(path.join(release, 'bin', 'pm2.cmd'), '@echo off\r\n');
+  let launcherReleased = false;
   const calls = [];
   scheduleConsoleRestart({
     release,
     pm2Bin: 'fallback-pm2.cmd',
     pm2Env: { PM2_HOME: 'C:\\Users\\u\\.ov-superagent\\pm2' },
     implementation: windows,
-    spawnImpl: (command, args, options) => { calls.push({ command, args, options }); return { unref() {} }; },
+    spawnImpl: (command, args, options) => {
+      calls.push({ command, args, options });
+      return { unref() { launcherReleased = true; } };
+    },
   });
+  assert.equal(launcherReleased, true);
   const [{ command, args, options }] = calls;
   assert.equal(command, process.execPath);
   assert.equal(args[0], '-e');
@@ -690,7 +695,7 @@ test('the Windows replacement is a hidden Node worker that outlives the console'
   assert.ok(!worker.includes("'/k'"));
 });
 
-test('Windows runs the PM2 restart sequence with Unicode, spaces and ampersands in the release path', {
+test('Windows completes the PM2 handoff after console exit with Unicode, spaces and ampersands in the release path', {
   skip: process.platform !== 'win32',
 }, async (t) => {
   const release = await mkdtemp(path.join(os.tmpdir(), '控制台 restart & spaces-'));
@@ -712,10 +717,18 @@ test('Windows runs the PM2 restart sequence with Unicode, spaces and ampersands 
     '"%TEST_NODE%" "%~dp0record.cjs" %*',
     'exit /b %errorlevel%',
   ].join('\r\n'));
-  scheduleConsoleRestart({
-    release,
-    pm2Bin: 'missing-pm2.cmd',
-    pm2Env: { ...process.env, TEST_NODE: process.execPath, PM2_HOME: release, TEMP: release, TMP: release },
+  // The test runner stays alive while polling. Use a short-lived console so
+  // the recorded commands also prove the handoff survives its caller's exit.
+  const server = new URL('../src/server.mjs', import.meta.url);
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { appendFileSync } from 'node:fs';
+    const [server, release, log] = process.argv.slice(1);
+    const { scheduleConsoleRestart } = await import(server);
+    process.once('exit', () => appendFileSync(log, '["console-exit"]\\n'));
+    scheduleConsoleRestart({ release, pm2Bin: 'missing-pm2.cmd', pm2Env: process.env });
+  `, server.href, release, log], {
+    windowsHide: true, timeout: 15_000,
+    env: { ...process.env, TEST_NODE: process.execPath, PM2_HOME: release, TEMP: release, TMP: release },
   });
   const deadline = Date.now() + 15_000;
   let calls = [];
@@ -725,9 +738,10 @@ test('Windows runs the PM2 restart sequence with Unicode, spaces and ampersands 
     const lines = (await readFile(log, 'utf8')).split('\n');
     lines.pop(); // Ignore a partially written final record.
     calls = lines.map((line) => JSON.parse(line));
-    if (calls.length >= 4) break;
+    if (calls.length >= 5) break;
   }
   assert.deepEqual(calls, [
+    ['console-exit'],
     ['delete', 'superagent-updater'],
     ['delete', 'superagent-console'],
     ['start', path.join(release, 'ecosystem.config.cjs'), '--only', 'superagent-console', '--update-env'],
