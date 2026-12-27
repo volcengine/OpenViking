@@ -373,7 +373,9 @@ function loading(title) {
     ensureActivityShell(title);
     return;
   }
-  show(pageHead(title), h('div', { class: 'skeleton' }));
+  const head = state.page === 'settings' && !sourceState.pending && state.instance
+    ? settingsHeader() : pageHead(title);
+  show(head, h('div', { class: 'skeleton' }));
 }
 
 function failed(title, error) {
@@ -2464,8 +2466,8 @@ function leaveGovernance() {
   return true;
 }
 
-function settingsHeader(actions, name = '') {
-  const header = pageHead(t("实例设置"), [], actions, { badge: name });
+function settingsHeader(actions) {
+  const header = pageHead(t("实例设置"), [], actions, { badge: instanceName() });
   if (!sourceState.id && apiKey()) {
     const selected = state.path[0] === 'persona';
     const tab = (href, text, active) => h('a', { href, 'aria-current': active ? 'page' : null }, text);
@@ -2482,7 +2484,7 @@ function renderGovernance() {
     editor.dispose();
     governancePage = null;
   };
-  show(settingsHeader(editor.actions, instanceName()), editor.panel);
+  show(settingsHeader(editor.actions), editor.panel);
 }
 
 async function renderSettings(seq) {
@@ -2592,7 +2594,7 @@ async function renderSettings(seq) {
         item.state ? connectorChip(item) : null))));
 
   show(
-    settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), `${basics.displayName} · ${basics.id}`),
+    settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
@@ -4331,10 +4333,15 @@ async function render() {
     return;
   }
   const view = [state.page, ...state.path].join('/');
+  const oldTab = state.page === 'settings' && main.querySelector('.instance-settings-tabs [aria-current="page"]');
   if (!main.firstChild || main.dataset.page !== view) loading(title);
   main.dataset.page = view;
   try {
     await renderer(seq);
+    if (oldTab && seq === state.seq && document.activeElement === document.body) {
+      const current = main.querySelector('.instance-settings-tabs [aria-current="page"]');
+      if (current && current.hash !== oldTab.hash) current.focus({ preventScroll: true });
+    }
   } catch (error) {
     if (seq !== state.seq) return;
     if (error?.status === 401) showLogin();

@@ -1596,8 +1596,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   --gov-line: light-dark(#d1d9e6, #414959);
   --gov-toggle: light-dark(#7a879b, #697587);
 }
-.page-head:has(.gov-actions) { min-height: 56px; height: auto; padding-inline: 4px 2px; }
-.page-head:has(.gov-actions) h1 { font-size: 17px; }
+.page-head:has(.instance-settings-tabs) { height: auto; }
+.page-head:has(.instance-settings-tabs) .conv-shell-subtitle { color: var(--muted); }
 .page-head .gov-actions { gap: 12px; max-width: 100%; }
 .page-head .gov-actions .btn {
   height: 38px; font-size: 14px; padding-inline: 15px; border-radius: 8px; gap: 8px;
@@ -1617,7 +1617,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .page-head .gov-feedback .chip { display: inline-flex; gap: 6px; align-items: center; height: 32px; font-size: 13px; font-weight: 550; padding: 0 10px; }
 .page-head .gov-feedback:has(.gov-draft:not([hidden])) .chip.ok { display: none; }
-.gov-draft { font-size: var(--type-label); color: var(--amber); font-weight: 550; }
+.gov-draft { font-size: var(--type-label); color: light-dark(#a34b08, var(--amber)); font-weight: 550; }
 .gov-icon { width: 17px; height: 17px; }
 .gov-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .gov-editor > :is(.muted, .banner) { margin: 18px 22px; }
@@ -1772,7 +1772,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .instance-settings-tabs a[aria-current="page"] {
   color: var(--conv-accent-text); background: var(--conv-elevated); box-shadow: 0 1px 4px #0002;
 }
-.instance-settings-tabs a:hover { color: var(--blue); }
+.instance-settings-tabs a:hover { color: var(--conv-accent-text); }
+.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accent-text); outline-offset: 1px; }
 .gov-fields .gov-policy > .gov-model-row { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .gov-policy > section > .gov-line:first-child, .gov-persona-foot { justify-content: flex-start; flex-wrap: wrap; }
 .gov-line [data-save], .gov-model-row .gov-judge { margin-inline-start: auto; }
