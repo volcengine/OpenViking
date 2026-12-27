@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
 import {
   mount,
   ok,
@@ -14,6 +15,7 @@ const REGULAR = 'viking://resources/example';
 const summaryPath = /^\/api\/v1\/content\/(abstract|overview)$/;
 
 test('system directories show no content without summary tabs or requests', async () => {
+  await initI18n('zh');
   const children = new Map([
     ['viking://', [SYSTEM, REGULAR]],
     [SYSTEM, [COMPILE]],
@@ -31,12 +33,12 @@ test('system directories show no content without summary tabs or requests', asyn
     tree(fetch, uri, {
       rootUri: 'viking://',
       locale: 'zh-CN',
-      dashboardKinds: [],
+      slots: { dashboard: null },
     });
   const view = await mount(render(REGULAR));
   const levels = () =>
     Array.from(
-      view.container.querySelectorAll('.ov-file-preview__level'),
+      view.container.querySelectorAll('.ov-file-preview__levels [role="tab"]'),
       (item) => item.textContent.trim(),
     );
   try {

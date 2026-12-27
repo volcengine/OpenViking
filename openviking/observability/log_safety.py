@@ -21,11 +21,22 @@ LEGACY_LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 LOG_FIELDS = frozenset(
     "ts account_id user_id request_id trace_id span_id operation http_method http_route "
     "http_status_code duration_ms role task_id task_type task_status task_stage "
-    "attempt retry_limit delay queue_depth error_code error_type file_type "
+    "attempt retry_limit delay queue_depth error_code error_type error_cause error_stack file_type "
     "target_id "
     "degraded sensitive truncated payload total failed skipped original_length".split()
 )
 _TEXT_ID = re.compile(r"^[A-Za-z0-9_.:/{}@-]{1,256}$")
+_ERROR_STACK = re.compile(r"^[A-Za-z0-9_./:<>,-]{1,512}$")
+_SAFE_FRAME_RELPATH = re.compile(r"^[A-Za-z0-9_./-]{1,180}$")
+_SITE_PACKAGES_RE = re.compile(r"(?:^|/)(?:site-packages|dist-packages)/(.+)$")
+_STDLIB_PATH_RE = re.compile(r"(?:^|/)(?:lib/python\d+\.\d+|Lib)/(.+)$")
+_OWNED_PACKAGE_ROOTS = (
+    "openviking",
+    "openviking_cli",
+    "openviking_gateway",
+    "openviking_sdk",
+    "vikingbot",
+)
 _COUNTS = frozenset(
     "http_status_code duration_ms attempt retry_limit delay queue_depth total failed skipped original_length".split()
 )
@@ -58,6 +69,38 @@ def safe_path_for_log(path: str, workspace: str | Path | None = None) -> str:
     return f"path:{short_hash(path)}"
 
 
+def safe_frame_path_for_log(path: str) -> str:
+    """Normalize a traceback frame path to a package/stdlib relative path or opaque hash."""
+    normalized = path.replace("\\", "/")
+    rel: str | None = None
+    site_match = _SITE_PACKAGES_RE.search(normalized)
+    if site_match:
+        rel = site_match.group(1)
+    else:
+        for pkg in _OWNED_PACKAGE_ROOTS:
+            marker = f"/{pkg}/"
+            if marker in normalized:
+                rel = f"{pkg}/{normalized.rsplit(marker, 1)[1]}"
+                break
+            if normalized.startswith(f"{pkg}/"):
+                rel = normalized
+                break
+        if rel is None:
+            stdlib_match = _STDLIB_PATH_RE.search(normalized)
+            if stdlib_match:
+                rel = stdlib_match.group(1)
+    if (
+        rel is not None
+        and ".." not in rel
+        and "peers/" not in rel
+        and "://" not in rel
+        and not rel.startswith("/")
+        and _SAFE_FRAME_RELPATH.fullmatch(rel)
+    ):
+        return rel
+    return safe_path_for_log(path)
+
+
 def safe_log_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
     """Keep bounded primitive fields; never stringify arbitrary objects or exceptions."""
     safe: dict[str, Any] = {}
@@ -88,6 +131,15 @@ def safe_log_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
                 if "/" in value:
                     safe[key] = safe_path_for_log(value)
                     continue
+            if key == "error_stack":
+                if (
+                    "peers/" not in value
+                    and "://" not in value
+                    and not value.startswith("/")
+                    and _ERROR_STACK.fullmatch(value)
+                ):
+                    safe[key] = value
+                continue
             if "peers/" not in value and "://" not in value and _TEXT_ID.fullmatch(value):
                 safe[key] = value
     return safe

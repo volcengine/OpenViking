@@ -1,18 +1,21 @@
+import { act, click } from './helpers/command-console-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement, StrictMode } from 'react';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
-import { act, click } from './helpers/command-console-dom.mjs';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 
 const { createRoot } = await import('react-dom/client');
 globalThis.HTMLIFrameElement = window.HTMLIFrameElement;
 
 const session = { id: 'fixture', title: 'Fixture' };
 const row = (name) =>
-  [...document.querySelectorAll('[role="menuitem"]')].find(
+  [...document.querySelectorAll('button[aria-label], [role="menuitem"]')].find(
     (item) => (item.getAttribute('aria-label') ?? item.textContent) === name,
   );
+const clickRow = async (name) =>
+  click(await waitForPopup(() => row(name), name));
 const dialog = () => document.querySelector('[role="dialog"]');
 const submit = () =>
   act(() => {
@@ -25,8 +28,8 @@ const submit = () =>
 
 const openDialog = async (history, action) => {
   await click(history);
-  await click(row(`Session actions · ${session.title}`));
-  await click(row(action));
+  await clickRow(`Session actions · ${session.title}`);
+  await clickRow(action);
   assert.ok(dialog());
 };
 
@@ -44,7 +47,7 @@ function mountSessionActions() {
               sessions: {
                 items: [session],
                 onNew() {},
-                onSelect() {},
+                onActiveChange() {},
                 ...overrides,
               },
             }),
@@ -116,7 +119,7 @@ for (const action of ['Rename', 'Delete']) {
           },
         },
       },
-      conversation: { messageList: false, composer: false },
+      conversation: { slots: { messageList: false, composer: false } },
       defaultMode: 'conversation',
     });
     const view = await mount(() => ok([]), props('first'));
@@ -184,12 +187,12 @@ test('hosted Console dismisses confirmation when the Provider account changes', 
     defaultMode: 'conversation',
     conversation: {
       messages: [],
-      messageList: false,
-      composer: false,
+      slots: { messageList: false, composer: false },
+
       sessions: {
         items: [session],
         onNew() {},
-        onSelect() {},
+        onActiveChange() {},
         onRemove: (id) => {
           calls.push(id);
         },

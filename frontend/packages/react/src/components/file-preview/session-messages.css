@@ -1,5 +1,7 @@
 .ov-file-preview__session {
   box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
   block-size: 100%;
   min-block-size: 0;
   overflow: auto;

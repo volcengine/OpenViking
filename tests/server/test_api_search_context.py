@@ -9,6 +9,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
+from tests.utils.mock_context import patch_context_search
 
 
 class _FakeFindResult:
@@ -45,8 +46,37 @@ async def test_context_mode_quotas_use_category_ownership_roots(
         skill_targets.append(kwargs["target_uri"])
         return _FakeFindResult()
 
-    monkeypatch.setattr(service.search, "find", fake_find)
-    monkeypatch.setattr(service.search, "find_skills", fake_find_skills)
+    # Real path: multi-bucket context search embeds once and reuses the vector across buckets.
+    embed_calls = []
+    orig_embed = service.embedding_provider.embed
+
+    async def count_embed(account_id, content, *, is_query=False):
+        if is_query:
+            embed_calls.append(content)
+        return await orig_embed(account_id, content, is_query=is_query)
+
+    monkeypatch.setattr(service.embedding_provider, "embed", count_embed)
+    real_resp = await client.post(
+        "/api/v1/search/search",
+        json={
+            "query": "quota",
+            "mode": "context",
+            "quotas": {"events": 2, "entities": 1, "skills": 1},
+            "peer_scope": "all",
+        },
+    )
+    assert real_resp.status_code == 200, real_resp.text
+    assert embed_calls == ["quota"]
+
+    bad_resp = await client.post(
+        "/api/v1/search/search",
+        content=b'{"query": "broken\\ud8b7", "mode": "context"}',
+        headers={"content-type": "application/json"},
+    )
+    assert bad_resp.status_code == 400
+    assert embed_calls == ["quota"]
+
+    patch_context_search(monkeypatch, service, find=fake_find, find_skills=fake_find_skills)
     response = await client.post(
         "/api/v1/search/search",
         json={
@@ -82,8 +112,7 @@ async def test_context_mode_forwards_keywords_to_every_internal_search(
         search_types.append(("find_skills", kwargs["search_type"]))
         return _FakeFindResult()
 
-    monkeypatch.setattr(service.search, "find", fake_find)
-    monkeypatch.setattr(service.search, "find_skills", fake_find_skills)
+    patch_context_search(monkeypatch, service, find=fake_find, find_skills=fake_find_skills)
     monkeypatch.setattr(
         service.search,
         "ensure_keywords_search_supported",
@@ -124,8 +153,7 @@ async def test_coding_purpose_searches_all_domains_and_actor_resource(
         skill_targets.append(kwargs["target_uri"])
         return _FakeFindResult()
 
-    monkeypatch.setattr(service.search, "find", fake_find)
-    monkeypatch.setattr(service.search, "find_skills", fake_find_skills)
+    patch_context_search(monkeypatch, service, find=fake_find, find_skills=fake_find_skills)
     response = await client.post(
         "/api/v1/search/search",
         headers={"X-OpenViking-Actor-Peer": "current"},
@@ -139,7 +167,13 @@ async def test_coding_purpose_searches_all_domains_and_actor_resource(
     )
 
     assert response.status_code == 200
-    targets = [call["target_uri"] for call in calls]
+    targets = [
+        target
+        for call in calls
+        for target in (
+            call["target_uri"] if isinstance(call["target_uri"], list) else [call["target_uri"]]
+        )
+    ]
     assert any(target.endswith("/memories/events") for target in targets)
     assert any(target.endswith("/memories/entities") for target in targets)
     assert any(target.endswith("/memories/preferences") for target in targets)
@@ -171,7 +205,7 @@ async def test_context_and_list_default_limit_is_ten(
     async def fake_find(*, limit, **kwargs):
         return FindResult(memories=hits[:limit], resources=[], skills=[])
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     monkeypatch.setattr(service.search, "search", fake_find)
 
     expected = [hit.uri for hit in hits[:10]]
@@ -237,7 +271,7 @@ async def test_context_mode_degrades_a_retrieval_failure(
             raise RuntimeError("events embedder unavailable")
         return _FakeFindResult([_memory(entity, 0.9, "Release details")])
 
-    monkeypatch.setattr(service.search, "find", retrieve)
+    patch_context_search(monkeypatch, service, find=retrieve)
     response = await client.post(
         "/api/v1/search/search",
         json={
@@ -290,7 +324,7 @@ async def test_context_mode_reads_real_agfs_content_and_sidecars(
             ]
         )
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     response = await client.post(
         "/api/v1/search/search",
         json={"query": "what shipped", "mode": "context", "max_tokens": 1200},
@@ -308,10 +342,12 @@ async def test_context_mode_reads_real_agfs_content_and_sidecars(
     assert by_uri[directory_uri]["text"] == "Entities directory: projects, people and software."
 
 
+@pytest.mark.parametrize("dedup_turns", [1, 5])
 async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     client: httpx.AsyncClient,
     service,
     monkeypatch,
+    dedup_turns,
 ):
     file_uri = "viking://user/default/memories/events/repeat.md"
     ctx = RequestContext(user=UserIdentifier.the_default_user("default"), role=Role.ROOT)
@@ -321,14 +357,14 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
         del kwargs
         return _FakeFindResult([_memory(file_uri, 0.7, "repeat abstract")])
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     create = await client.post("/api/v1/sessions", json={})
     session_id = create.json()["result"]["session_id"]
     payload = {
         "query": "repeat",
         "mode": "context",
         "session_id": session_id,
-        "dedup_turns": 3,
+        "dedup_turns": dedup_turns,
         "query_expansion": "off",
     }
 
@@ -339,9 +375,20 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
     assert file_uri in ledger["entries"]
 
-    second = await client.post("/api/v1/search/search", json=payload)
-    assert second.json()["result"]["entries"] == []
-    assert second.json()["result"]["stats"]["dedup"]["cooled"] == 1
+    # The window counts recalls, not messages: a turn appending many messages
+    # keeps the URI cooled for the next N recalls, and recall N+1 serves it again.
+    for _ in range(dedup_turns):
+        for i in range(6):
+            await client.post(
+                f"/api/v1/sessions/{session_id}/messages",
+                json={"role": "user", "content": f"tool output {i}"},
+            )
+        cooled = await client.post("/api/v1/search/search", json=payload)
+        assert cooled.json()["result"]["entries"] == []
+        assert cooled.json()["result"]["stats"]["dedup"]["cooled"] == 1
+
+    again = await client.post("/api/v1/search/search", json=payload)
+    assert [entry["uri"] for entry in again.json()["result"]["entries"]] == [file_uri]
 
 
 async def test_context_mode_first_recall_materializes_session_and_records_ledger(
@@ -357,7 +404,7 @@ async def test_context_mode_first_recall_materializes_session_and_records_ledger
         del kwargs
         return _FakeFindResult([_memory(file_uri, 0.7, "recall abstract")])
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     session_id = "context-before-capture"
     payload = {
         "query": "recall before capture",
@@ -422,7 +469,7 @@ async def test_context_mode_session_materialization_failure_stays_stateless(
         return _FakeFindResult([_memory(file_uri, 0.7, "fail-open abstract")])
 
     monkeypatch.setattr(service.viking_fs, "write_file", fail_first_message_file)
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     response = await client.post(
         "/api/v1/search/search",
         json={
@@ -465,7 +512,7 @@ async def test_context_mode_without_dedup_does_not_materialize_a_missing_session
         del kwargs
         return _FakeFindResult()
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     response = await client.post(
         "/api/v1/search/search",
         json={

@@ -75,7 +75,7 @@ export function isSharedSectionLabel(label: string): boolean {
 }
 
 export function isApiReferencePath(path: string): boolean {
-  return /(?:^|\/)(?:en|zh)\/api(?:\/|$)/.test(path)
+  return /(?:^|\/)(?:en|zh)\/reference\/api(?:\/|$)/.test(path)
 }
 
 export function preferredLanguage(

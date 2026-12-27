@@ -34,12 +34,27 @@ export type VikingBotIconName =
   | 'contextFolder'
   | 'contextClose';
 
-/** Reference artwork and the local remove glyph. See packages/icons/README.md. */
+/**
+ * 使用 name 枚举选图，独立语义图标提供可访问名称。
+ * Choose a named icon and label it when meaningful.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotIcon } from '@openviking/react/icons'
+ *
+ * function Demo() {
+ *   return <VikingBotIcon name="book" aria-label="Notes" />
+ * }
+ * ```
+ */
 export function VikingBotIcon({
   name,
   'aria-label': ariaLabel,
   ...props
-}: SVGProps<SVGSVGElement> & { name: VikingBotIconName }) {
+}: SVGProps<SVGSVGElement> & {
+  /** 内置图标名。Built-in icon name. */
+  name: VikingBotIconName;
+}) {
   const Icon = icons[name];
   return (
     <Icon

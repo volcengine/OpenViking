@@ -1,4 +1,6 @@
-import { useContext } from 'react';
+import { useContext, useId } from 'react';
+import { tabDomId } from './use-file-preview-ids.js';
+import { FilePreviewLevelTabs } from './file-preview-level-tabs.js';
 import type { FilePreviewPanelsProps } from './file-preview-panels-types.js';
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewDirectoryBody } from './file-preview-directory.js';
@@ -19,7 +21,7 @@ import { FilePreviewVersionNote } from './file-preview-version-note.js';
 export function FilePreviewPanels({
   toolbar,
   levelKey,
-  onLevelChange,
+  onActiveLevelChange,
   contentTab,
   directoryTab,
   fileTab,
@@ -38,20 +40,19 @@ export function FilePreviewPanels({
   linkClickHandler,
   activeTab,
 }: FilePreviewPanelsProps) {
+  const levelsId = useId();
   const resourceFileLinks = useContext(
     FilePreviewEditContext,
   )?.resourceFileLinks;
-  const toolbarOptions = {
-    viewSwitch:
-      toolbar?.viewSwitch !== false && activeTab.toolbar?.viewSwitch !== false,
-    edit: toolbar?.edit !== false && activeTab.toolbar?.edit !== false,
-    copyPath:
-      toolbar?.copyPath !== false && activeTab.toolbar?.copyPath !== false,
-  };
+  const excludedActions = [
+    ...(toolbar?.excludedActions ?? []),
+    ...(activeTab.toolbar?.excludedActions ?? []),
+  ];
+  const toolbarOptions = { excludedActions };
   const { panelRef, attachPanel } = useFilePreviewReadyRef(
     fileTab,
     actionContext,
-    toolbarOptions.edit,
+    !excludedActions.includes('edit'),
   );
   if (contentTab) {
     // 内容页签整块交给宿主：组件只画页签行，正文不套任何容器，也没有标题行
@@ -89,21 +90,22 @@ export function FilePreviewPanels({
   }
 
   if (!fileTab) return null;
+  const levelLabel =
+    fileTab.levels?.length && levelKey !== undefined
+      ? tabDomId(levelsId, levelKey)
+      : undefined;
 
   return (
     <div {...panelProps} className={panelClass} ref={attachPanel}>
       <FilePreviewHeader
-        levels={fileTab.levels}
-        levelKey={levelKey}
-        onLevelChange={onLevelChange}
         path={fileTab.source.path}
         fileName={fileTab.source.fileName}
         canOpenParent={Boolean(fileTab.operations?.openParent)}
         breadcrumbPending={Boolean(
           fileTab.loading ||
-          fileTab.slots?.breadcrumbPending ||
+          fileTab.breadcrumbPending ||
           (viewModesPending &&
-            toolbarOptions.viewSwitch &&
+            !excludedActions.includes('viewSwitch') &&
             fileTab.slots?.actions === undefined &&
             !editing.showEditor &&
             hasPreviewSource(fileTab.source) &&
@@ -119,7 +121,19 @@ export function FilePreviewPanels({
         text={text}
         onOpenParent={(uri) => void actions.openParent(activeTab, uri)}
       />
-      <div className="ov-file-preview__body">
+      <FilePreviewLevelTabs
+        id={levelsId}
+        levels={fileTab.levels}
+        activeKey={levelKey}
+        onSelect={onActiveLevelChange}
+        label={text.viewSwitch}
+        disabled={actionContext.busy}
+      />
+      <div
+        className="ov-file-preview__body"
+        role={levelLabel ? 'tabpanel' : undefined}
+        aria-labelledby={levelLabel}
+      >
         <FilePreviewTransition
           identity={JSON.stringify([fileTab.key, levelKey])}
           tab={fileTab}
@@ -177,7 +191,6 @@ export function FilePreviewPanels({
       ) : null}
       {editing.versionNoteOpen && fileTab.editing ? (
         <FilePreviewVersionNote
-          locale={locale}
           text={text}
           triggerRef={panelRef}
           onClose={() => editing.finishVersionNote()}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount, ok } from './helpers/console-dom.mjs';
+import { mount, ok } from './helpers/console-activation-dom.mjs';
 import { act, type } from './helpers/command-console-dom.mjs';
 
 const readyActivation = () => ({
@@ -25,7 +25,7 @@ for (const replacement of ['activation adapter', 'chat scope key']) {
       chatOptions: { activation: first, scopeKey: 'chat-a' },
       conversation: {
         messages: [],
-        composer: false,
+        slots: { composer: false },
         quickInputs: [
           { id: 'a', label: 'First draft', prompt: 'Private draft from A' },
           { id: 'b', label: 'Second draft', prompt: 'New draft from B' },

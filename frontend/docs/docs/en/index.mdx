@@ -3,7 +3,7 @@ pageType: home
 hero:
   name: OpenViking UI
   text: React components for OpenViking
-  tagline: A file tree, file preview, command console, conversation, login forms and dashboards for building the interface of an OpenViking app.
+  tagline: Connect to OpenViking for file browsing and chat, or bring your own data to individual views.
   actions:
     - theme: brand
       text: Get started
@@ -11,11 +11,14 @@ hero:
     - theme: alt
       text: Browse business components
       link: /en/components/
+    - theme: alt
+      text: Browse blocks
+      link: /en/modules/
 features:
-  - title: Business components
-    details: Plain views such as FileTree, FilePreview, CommandConsole, VikingBot, auth forms and dashboards. You pass in the data and they send no requests.
-  - title: Blocks that load data
-    details: FileBrowser and Console read the OpenViking native API inside OpenVikingProvider, so you get a file browser and a command panel out of the box.
+  - title: Connect a service
+    details: Browse and edit resources with FileBrowser. Chat or run commands with Console. Both blocks can share an OpenVikingProvider.
+  - title: Bring your own data
+    details: Use FileTree or FilePreview for resources. Connect VikingBot to your own chat service or CommandConsole to a command runner.
   - title: Import what you need
-    details: Run npm install @openviking/react, then import the components and styles you use. Every business component and block has its own subpath, and React 18.2 and 19 are supported.
+    details: Choose a component for the task and import its types and styles from the corresponding subpaths. Supports React 19.
 ---

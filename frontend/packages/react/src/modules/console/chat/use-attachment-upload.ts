@@ -1,20 +1,9 @@
+import { attachmentLimit } from '../../../components/viking-bot/capabilities.js';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { VikingBotAttachment } from '../../../components/viking-bot/model.js';
 import type { VikingBotAttachmentUpload } from './types.js';
 
 const NO_ATTACHMENTS: readonly VikingBotAttachment[] = [];
-
-/**
- * Drop the request identifier the server appends to its message. It is a support handle,
- * not something the person uploading a file can act on, and it is already carried on the
- * error itself for logging.
- *
- * 去掉服务端拼在消息末尾的请求标识。那是排查用的句柄，上传文件的人用不到，而且错误对象
- * 本身已经带着它，日志需要时仍可取到。
- */
-function withoutRequestId(message: string): string {
-  return message.replace(/\s*Request ID:\s*[0-9a-zA-Z-]+\.?/gi, '').trim();
-}
 
 function createUploadOwner(
   config?: VikingBotAttachmentUpload,
@@ -53,7 +42,10 @@ function createUploadOwner(
     },
     add: (files: readonly File[]) => {
       if (!config || parentSignal?.aborted) return;
-      for (const file of files.slice(0, Math.max(0, 10 - items.length))) {
+      for (const file of files.slice(
+        0,
+        Math.max(0, attachmentLimit - items.length),
+      )) {
         const request = new AbortController();
         const signal = parentSignal
           ? AbortSignal.any([request.signal, parentSignal])
@@ -87,11 +79,23 @@ function createUploadOwner(
           })
           .catch((error: unknown) => {
             const raw =
-              error instanceof Error ? error.message || undefined : undefined;
-            const message = raw ? withoutRequestId(raw) : undefined;
+              error instanceof Error
+                ? error.message.trim() || undefined
+                : undefined;
+            const requestId =
+              error &&
+              typeof error === 'object' &&
+              'requestId' in error &&
+              typeof (error as { requestId?: unknown }).requestId === 'string'
+                ? (error as { requestId: string }).requestId.trim()
+                : undefined;
+            const message =
+              raw && requestId && !raw.includes(requestId)
+                ? `${raw} (Request ID: ${requestId})`
+                : raw || (requestId ? `Request ID: ${requestId}` : undefined);
             finish({
               status: 'error',
-              errorMessage: message || undefined,
+              errorMessage: message,
             });
           });
       }
@@ -131,8 +135,8 @@ export function useAttachmentUpload(
       ? {
           accept: config.accept,
           attachments,
-          onAttachmentRemove: owner.remove,
-          onFilesAdded: owner.add,
+          onRemoveAttachment: owner.remove,
+          onAddFiles: owner.add,
         }
       : undefined,
   };

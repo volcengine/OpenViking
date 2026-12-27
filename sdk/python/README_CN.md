@@ -302,6 +302,8 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
+`client.grep(uri, pattern)` 返回的 `matches` 包含 `size`，表示解密后完整文件的字节数。大小未知时为 `None`，旧版服务可能省略字段。可通过 `match.get("size")` 判断全文读取还是按行局部读取。
+
 ### MCP Server 与实时上下文
 
 ```python

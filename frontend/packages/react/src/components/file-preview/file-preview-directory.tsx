@@ -1,15 +1,17 @@
+import { Tabs } from '@arco-design/web-react';
+import { cloneElement, isValidElement, useId, useState } from 'react';
+import type { ReactElement } from 'react';
+import { tabDomId } from './use-file-preview-ids.js';
 import { mediaKind } from './media-kind.js';
 import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
-import { useId, useState } from 'react';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 
 import type {
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 
-import type { FilePreviewActions } from './types.js';
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewHeader } from './file-preview-header.js';
 import {
@@ -19,8 +21,8 @@ import {
 } from './file-preview-transition.js';
 import { LoadingState } from './file-preview-state.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
-import { TabList } from '../../shared/primitives/tabs/tab-list.js';
 import type {
+  FilePreviewActions,
   FilePreviewDirectoryTab,
   FilePreviewLabels,
   FilePreviewViewMode,
@@ -50,9 +52,9 @@ export interface FilePreviewDirectoryBodyProps {
   editing: ReturnType<typeof useFilePreviewEditing>;
   viewMode: FilePreviewViewMode;
   viewModesPending: boolean;
-  onViewModeChange: (mode: FilePreviewViewMode) => void;
-  onHandleChange: (handle: ViewerHandle | null) => void;
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  onViewModeChange: (_mode: FilePreviewViewMode) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
   onCancelEditing: () => void;
 }
@@ -81,14 +83,20 @@ export function FilePreviewDirectoryBody({
   // The level is owned by the outer component, because copy-content follows it; this
   // only supplies the uncontrolled default.
   const [internalKey, setInternalKey] = useState(
-    () => tab.defaultLevelKey ?? tab.levels[0].key,
+    () => tab.defaultActiveLevelKey ?? tab.levels[0].key,
   );
-  const activeKey = tab.activeLevelKey ?? internalKey;
+  const requestedKey = tab.activeLevelKey ?? internalKey;
+  const activeKey =
+    tab.levels.find((level) => level.key === requestedKey)?.key ??
+    tab.levels[0].key;
   const fileTab =
     levelToFileTab(tab, activeKey) ?? levelToFileTab(tab, tab.levels[0].key);
   const tabsId = useId();
   const changeLevel = (key: string) => {
-    if (tab.activeLevelKey === undefined) setInternalKey(key);
+    if (key === activeKey) return;
+    if (tab.activeLevelKey === undefined) {
+      setInternalKey(key);
+    }
     tab.onActiveLevelChange?.(key);
   };
 
@@ -97,7 +105,9 @@ export function FilePreviewDirectoryBody({
   //
   // A mismatched level key leaves `levelToFileTab` undefined; skip the header and
   // body rather than rendering from a tab that does not exist.
-  if (!fileTab) return null;
+  if (!fileTab) {
+    return null;
+  }
   // 摘要还在读取：只渲染外壳与加载态，层级切换与正文都等数据到了再说。
   const header = (
     <FilePreviewHeader
@@ -106,9 +116,10 @@ export function FilePreviewDirectoryBody({
       canOpenParent={Boolean(tab.operations?.openParent)}
       breadcrumbPending={Boolean(
         tab.loading ||
-        tab.slots?.breadcrumbPending ||
+        tab.breadcrumbPending ||
         (viewModesPending &&
-          toolbar?.viewSwitch !== false &&
+          !actions.canSwitchView &&
+          !toolbar?.excludedActions?.includes('viewSwitch') &&
           tab.slots?.actions === undefined &&
           hasPreviewSource(fileTab.source) &&
           !mediaKind(fileTab.source)),
@@ -143,22 +154,31 @@ export function FilePreviewDirectoryBody({
       {/* 同级视图切换：下划线页签，位于标题行与正文之间。 */}
       {/* Sibling switching: underlined tabs between the header and the body. */}
       {tab.levels.length > 1 ? (
-        <TabList
-          id={tabsId}
-          label={text.viewSwitch}
-          items={tab.levels}
-          activeKey={activeKey}
+        <Tabs
+          type="line"
+          headerPadding={false}
+          activeTab={activeKey}
           className="ov-file-preview__levels"
-          tabClassName="ov-file-preview__level"
-          indicatorClassName="ov-file-preview__level-indicator"
+          aria-label={text.viewSwitch}
+          renderTabTitle={(node, info) =>
+            isValidElement(node)
+              ? cloneElement(node as ReactElement<{ id?: string }>, {
+                  id: tabDomId(tabsId, String(info.key)),
+                })
+              : node
+          }
           onChange={changeLevel}
-        />
+        >
+          {tab.levels.map((level) => (
+            <Tabs.TabPane key={level.key} title={level.label} />
+          ))}
+        </Tabs>
       ) : null}
       <div
         className="ov-file-preview__body"
         role={tab.levels.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={
-          tab.levels.length > 1 ? `${tabsId}-${activeKey}` : undefined
+          tab.levels.length > 1 ? tabDomId(tabsId, activeKey) : undefined
         }
       >
         <FilePreviewTransition
@@ -180,7 +200,9 @@ export function FilePreviewDirectoryBody({
               onViewModeChange={onViewModeChange}
               onHandleChange={onHandleChange}
               onViewModesChange={(modes) => {
-                if (layer.tab === fileTab) onViewModesChange(modes);
+                if (layer.tab === fileTab) {
+                  onViewModesChange(modes);
+                }
               }}
               onLinkClick={onLinkClick}
               directoryLinks={tab.operations?.openUri ? 'resources' : 'anchors'}
@@ -192,8 +214,9 @@ export function FilePreviewDirectoryBody({
                   (status === 'failed' || status === 'confirm') &&
                   layer.tab === fileTab &&
                   viewModesPending
-                )
+                ) {
                   onViewModesChange([]);
+                }
               }}
               reports={layer.reports}
             />

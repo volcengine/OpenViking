@@ -15,13 +15,19 @@
 
 ## 2. 安装
 
-**通过安装器（macOS）**：
+**通过安装器（macOS 和 Windows）**：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-安装器需要 Node.js 18 或更高版本。它会找到 Desktop，作为 `dsh-desktop` harness 安装进去。运行前先打开一次 Desktop 让它创建 profile，安装期间用 ⌘Q 退出 Desktop：关闭窗口只是把它隐藏起来。
+Windows 上（Beta）在 PowerShell 中运行：
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
+```
+
+安装器需要 Node.js 18 或更高版本（Windows 上为 22 或更高）。它会找到 Desktop，作为 `dsh-desktop` harness 安装进去。运行前先打开一次 Desktop 让它创建 profile，安装期间退出 Desktop：macOS 上用 ⌘Q，Windows 上从托盘图标退出。关闭窗口只是把它隐藏起来。
 
 **通过插件页面（手动；macOS、Windows 和 `dsh web`）**：插件 → 添加插件 → 输入 `@openviking/dsh-memory-plugin` → 安装，开关未打开时再打开。这一步只添加插件，不会询问 OpenViking 凭据，所以要先完成第 1 步。
 

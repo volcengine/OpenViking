@@ -8,6 +8,7 @@
 import { join } from "node:path";
 
 import { sanitizeCapturedText } from "../../lib/capture-utils.mjs";
+import { userHome } from "../../lib/home.mjs";
 import { denyHookSpecificOutput, noticeHookSpecificOutput, readToolEvent } from "../../lib/uri-guard.mjs";
 import { decode } from "./decode.mjs";
 
@@ -40,7 +41,8 @@ export default {
     };
   },
   locate(sessionId) {
-    const home = process.env.HOME || process.env.USERPROFILE || "";
+    // USERPROFILE on Windows, HOME elsewhere: where ZCode itself writes.
+    const home = userHome();
     return sessionId && home ? join(home, ".zcode", "cli", "rollout", `model-io-${sessionId}.jsonl`) : null;
   },
   decode,

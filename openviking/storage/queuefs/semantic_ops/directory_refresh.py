@@ -5,9 +5,9 @@
 from openviking.core.namespace import context_type_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker import run_tracked_operation
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import detach_task_context
+from openviking.service.task.tracker import run_tracked_operation
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import detach_task_context
 from openviking.storage.abstract_overview import plan_abstract_overview_refresh
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.semantic_msg import SemanticMsg, build_semantic_coalesce_key

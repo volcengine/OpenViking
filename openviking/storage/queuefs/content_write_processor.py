@@ -10,10 +10,11 @@ from copy import deepcopy
 from typing import Any, Dict, Optional
 
 from openviking.observability.log_safety import short_hash
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import TaskPatch, TaskStatus
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import TaskPatch, TaskStatus
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import (
     bind_task_context_from_message,
     extract_task_metadata,
 )
@@ -26,7 +27,6 @@ from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.telemetry import bind_telemetry, resolve_telemetry, unregister_telemetry
 from openviking.utils.ingest_options import IngestOptions
-from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
@@ -109,16 +109,12 @@ class ContentWriteProcessor(DequeueHandlerBase):
         return True
 
     async def _release_orphaned_lock_handoff(self, msg: ContentWriteMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is None:
             return
 
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
-        try:
-            await lock_guard.adopt(msg.lock_handoff)
-        except Exception as exc:
-            logger.info("Failed to release orphaned lock handoff: %s", type(exc).__name__)
-        finally:
-            await lock_guard.close()
+        await lock_guard.abandon(msg.lock_handoff)
 
     async def on_cancelled(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Release a queued content-write lock before cancelled work is ACKed."""
@@ -130,7 +126,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._release_orphaned_lock_handoff(msg)
+        try:
+            await self._release_orphaned_lock_handoff(msg)
+        except Exception as exc:
+            logger.warning("Cancelled content-write lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         unregister_telemetry(msg.telemetry_id or "")
         return ProcessResult.cancelled()
 
@@ -278,24 +278,6 @@ class ContentWriteProcessor(DequeueHandlerBase):
             )
             result = deepcopy(checkpoint_result or msg.result)
             result.update(result_updates)
-            if msg.operation == "ensure_directory_index":
-                from openviking.server.dependencies import get_service
-
-                stat = await self._viking_fs.stat(msg.resource_id, ctx=ctx, skip_count=True)
-                if not stat.get("isDir"):
-                    raise OpenVikingError(
-                        f"Directory index target is not a directory: {msg.resource_id}",
-                        code="FAILED_PRECONDITION",
-                    )
-                expected = set(msg.refresh["indexed_levels"])
-                if (queue_status.get("Embedding") or {}).get("error_count", 0):
-                    raise OpenVikingError(
-                        f"Directory index processing failed: {msg.resource_id}",
-                        code="PROCESSING_ERROR",
-                    )
-                await get_service().fs._wait_for_directory_index(msg.resource_id, ctx, expected)
-                result["indexed_levels"] = sorted(expected)
-                result["vector_status"] = "complete"
             result["queue_status"] = queue_status
             result.setdefault("task_id", msg.task_id)
             if msg.failure is not None:
@@ -334,9 +316,7 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result={"code": exc.code, "details": exc.details}
-                if isinstance(exc, OpenVikingError)
-                else None,
+                result=mapped_error_result(exc),
             )
             if msg.lock_scope == "descendants" and lock_guard.lease is not None:
                 await tracker.wait_for_task_work(

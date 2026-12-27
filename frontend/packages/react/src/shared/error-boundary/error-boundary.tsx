@@ -1,3 +1,5 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
 import { useMonitoringFlow } from '../monitoring/flow-context.js';
 import type {
   ComponentName,
@@ -5,15 +7,12 @@ import type {
 } from '../../client/monitoring/source.js';
 import { useMonitoringBinding } from '../monitoring/context.js';
 import type { MonitoringFrame } from '../monitoring/frame.js';
-import { Component, createContext, useContext } from 'react';
+import { Component, createContext, createElement, useContext } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 
-import type { Locale } from '../locale.js';
-import { Button } from '../primitives/button/button.js';
-import { Empty } from '../primitives/empty/empty.js';
-import { useLocale } from '../locale-context.js';
-import { enUS } from './locales/en-US.js';
-import { zhCN } from './locales/zh-CN.js';
+import { IllustratedEmpty } from '../empty-state/illustrated-empty.js';
+
+import { useI18nRevision } from '../locale-context.js';
 import type { ErrorFallback } from './types.js';
 
 interface ErrorBoundaryProps {
@@ -22,7 +21,6 @@ interface ErrorBoundaryProps {
   message?: string;
   fallback?: ErrorFallback;
   resetKeys?: readonly unknown[];
-  locale?: Locale;
   onReset?: () => void;
   onError?: (error: unknown, info: ErrorInfo) => void;
 }
@@ -37,8 +35,12 @@ const changed = (
   before.length !== after.length ||
   before.some((value, index) => !Object.is(value, after[index]));
 
+type RenderBoundaryProps = Omit<ErrorBoundaryProps, 'fallback'> & {
+  fallback: (reset: () => void) => ReactNode;
+};
+
 class RenderBoundary extends Component<
-  ErrorBoundaryProps,
+  RenderBoundaryProps,
   { failed: boolean }
 > {
   state = { failed: false };
@@ -52,7 +54,10 @@ class RenderBoundary extends Component<
     else console.error(error, info.componentStack);
   }
 
-  componentDidUpdate(previous: ErrorBoundaryProps, state: { failed: boolean }) {
+  componentDidUpdate(
+    previous: RenderBoundaryProps,
+    state: { failed: boolean },
+  ) {
     // Only reset an already-failed tree when its meaningful identity changes.
     // A failure during the identity-changing render must not trigger a retry loop.
     if (
@@ -72,13 +77,12 @@ class RenderBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     const { fallback } = this.props;
-    return typeof fallback === 'function' ? fallback(this.reset) : fallback;
+    return fallback(this.reset);
   }
 }
 
 /** Internal rendering isolation. Requests and event handlers keep their own error handling. */
 export function ErrorBoundary({
-  locale: localeProp,
   message,
   fallback,
   monitoringRegion,
@@ -89,8 +93,8 @@ export function ErrorBoundary({
   const inheritedFallback = useContext(FallbackContext);
   const resolvedFallback =
     fallback === undefined ? inheritedFallback : fallback;
-  const locale = useLocale(localeProp);
-  const labels = locale === 'zh-CN' ? zhCN : enUS;
+  useI18nRevision();
+  const labels = getBuiltInLabels();
   return (
     <FallbackContext.Provider value={resolvedFallback}>
       <RenderBoundary
@@ -108,7 +112,7 @@ export function ErrorBoundary({
         fallback={
           resolvedFallback === undefined
             ? (reset) => (
-                <Empty
+                <IllustratedEmpty
                   size="compact"
                   illustration="crash"
                   role="alert"
@@ -126,7 +130,10 @@ export function ErrorBoundary({
                   }
                 />
               )
-            : resolvedFallback
+            : (reset) =>
+                resolvedFallback
+                  ? createElement(resolvedFallback, { reset })
+                  : null
         }
       />
     </FallbackContext.Provider>

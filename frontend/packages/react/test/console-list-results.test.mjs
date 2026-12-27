@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { act } from './helpers/command-console-dom.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 
@@ -8,6 +9,7 @@ function rows(record) {
 }
 
 test('task list renders each task and a localized empty result', async () => {
+  await initI18n('zh');
   const taskId = '12345678-90ab-4cde-8f12-34567890abcd';
   const host = await mount(
     async (url) =>
@@ -58,7 +60,7 @@ test('task list renders each task and a localized empty result', async () => {
 
     await host.execute('ov task list --status running');
     assert.match(host.records.at(-1).textContent, /暂无任务/);
-    await host.render({ locale: 'en-US' });
+    await act(() => getI18n().changeLanguage('en'));
     assert.match(host.records.at(-1).textContent, /No tasks/);
     assert.doesNotMatch(host.records.at(-1).textContent, /暂无任务/);
   } finally {
@@ -67,6 +69,7 @@ test('task list renders each task and a localized empty result', async () => {
 });
 
 test('grep renders linked hits with line context and reports result limits', async () => {
+  await initI18n('en');
   const uri = 'viking://resources/demo/notes.md';
   const opened = [];
   const onOpenUri = (value) => opened.push(value);
@@ -113,7 +116,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     await act(() => link.click());
     assert.deepEqual(opened, [uri]);
 
-    await host.render({ locale: 'zh-CN', onOpenUri });
+    await act(() => getI18n().changeLanguage('zh'));
     const localized = host.records.at(-1);
     assert.match(localized.textContent, /已达到搜索上限/);
     assert.doesNotMatch(localized.textContent, /More matches may exist/);

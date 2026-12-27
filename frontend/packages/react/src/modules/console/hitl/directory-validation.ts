@@ -3,11 +3,12 @@ import { isOvClientError } from '../../../client/errors.js';
 import { OV_PATHS } from '../../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import type { HitlCard } from './types.js';
 import { object } from './json.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { parseCompileUri } from './uris.js';
+import { sourceDirectoryReferences } from '../chat/viking-bot-message.js';
 
 export async function statCompileLocation(
   client: OvClient,
@@ -87,16 +88,27 @@ export async function checkDestination(
   }
 }
 
-export function sourceSuggestions(card: HitlCard, user?: VikingBotMessage) {
+export function sourceSuggestions(
+  card: HitlCard,
+  user?: VikingBotMessage,
+  prompt?: string,
+) {
   if (card.cardType !== 'compile_source') return [];
 
   const references = [
     ...new Set(
-      user?.parts.flatMap((part) =>
-        part.type === 'context' && part.contextType === 'resource'
-          ? [parseCompileUri(part.uri)].filter((uri) => uri !== undefined)
-          : [],
-      ),
+      [
+        ...(user?.parts.flatMap((part) =>
+          part.type === 'context' && part.contextType === 'resource'
+            ? [part.uri]
+            : part.type === 'text'
+              ? sourceDirectoryReferences(part.text)
+              : [],
+        ) ?? []),
+        ...sourceDirectoryReferences(prompt ?? ''),
+      ]
+        .map(parseCompileUri)
+        .filter((uri) => uri !== undefined),
     ),
   ].filter((uri) => !isSystemUri(uri));
   const supplied = card.payload.suggested_values;
@@ -110,7 +122,7 @@ export function sourceSuggestions(card: HitlCard, user?: VikingBotMessage) {
 }
 
 export function useSuggestedSources(
-  field: VikingBotInteractionFieldContext<string>,
+  field: VikingBotInteractionControlSlotProps<string>,
   suggested: readonly string[],
   client?: OvClient,
   options?: OvRequestOptions,
@@ -121,7 +133,7 @@ export function useSuggestedSources(
   const candidates = useRef(suggested);
   candidates.current = suggested;
   const uris = JSON.stringify(suggested);
-  const { baseURL, apiKey, accountId, resourceId, userId, signal } =
+  const { baseUrl, apiKey, accountId, resourceId, userId, signal } =
     options ?? {};
   // Effect necessity: confirm suggested directories with the scoped filesystem.
   // Cancel its reads when the clarification, scope, or suggestions change.
@@ -135,7 +147,7 @@ export function useSuggestedSources(
       ? AbortSignal.any([request.signal, signal])
       : request.signal;
     const requestOptions = {
-      baseURL,
+      baseUrl,
       apiKey,
       accountId,
       resourceId,
@@ -159,7 +171,7 @@ export function useSuggestedSources(
       if (paths.length) draft.onChange([...new Set(paths)].join('\n'));
     });
     return () => request.abort();
-  }, [uris, client, baseURL, apiKey, accountId, resourceId, userId, signal]);
+  }, [uris, client, baseUrl, apiKey, accountId, resourceId, userId, signal]);
   return () => {
     edited.current = true;
   };

@@ -1,8 +1,9 @@
+import { Button, Input } from '@arco-design/web-react';
 import { useId, useRef, useState } from 'react';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Input } from '../../../shared/primitives/input/input.js';
-import { Modal } from '../../../shared/primitives/modal/modal.js';
-import { useLocale } from '../../../shared/locale-context.js';
+
+import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
+
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { hitlLabels } from './locales.js';
 import type { CompilePickerScope } from './picker-fields.js';
 import {
@@ -22,7 +23,8 @@ export function CreateDirectoryDialog({
   onCancel: () => void;
   onCreated: (_uri: string) => void;
 }) {
-  const labels = hitlLabels(useLocale());
+  useI18nRevision();
+  const labels = hitlLabels();
   const id = useId();
   const anchor = useRef<HTMLElement>(null);
   const [name, setName] = useState('');
@@ -54,7 +56,7 @@ export function CreateDirectoryDialog({
     );
   };
   return (
-    <Modal
+    <ScopedModal
       open
       title={labels.createDirectoryTitle}
       triggerRef={anchor}
@@ -79,8 +81,8 @@ export function CreateDirectoryDialog({
           disabled={busy}
           aria-invalid={Boolean(error)}
           aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
-          onChange={(event) => {
-            setName(event.currentTarget.value);
+          onChange={(value) => {
+            setName(value);
             setError(undefined);
           }}
         />
@@ -110,6 +112,6 @@ export function CreateDirectoryDialog({
           {labels.createDirectoryAndSelect}
         </Button>
       </div>
-    </Modal>
+    </ScopedModal>
   );
 }

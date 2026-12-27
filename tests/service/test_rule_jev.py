@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from openviking.service.rule_jev import (
+from openviking.service.rule.jev import (
     RuleJevClient,
     RuleJevInput,
     RuleJevScore,
@@ -24,7 +24,7 @@ def test_rule_jev_input_rejects_placeholder_applies_when(applies_when):
         )
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_scenario_jev_judge_uses_scenario_protocol_and_headers(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
@@ -79,7 +79,7 @@ def test_scenario_jev_judge_uses_scenario_protocol_and_headers(mock_client_class
 @pytest.mark.parametrize(
     "log_payloads,level", [(False, logging.DEBUG), (True, logging.INFO), (True, logging.DEBUG)]
 )
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_judgment_logs_safe_debug_summaries(
     mock_client_class, monkeypatch, caplog, log_payloads, level
 ):
@@ -88,7 +88,7 @@ def test_judgment_logs_safe_debug_summaries(
     response_text = "private-response-sentinel"
     api_key = "private-key-sentinel"
     capture_logger = logging.getLogger("test.judgment.summary")
-    monkeypatch.setattr("openviking.service.rule_jev.logger", capture_logger)
+    monkeypatch.setattr("openviking.service.rule.jev.logger", capture_logger)
     caplog.set_level(level, logger=capture_logger.name)
     mock_client_class.return_value.post.return_value = httpx.Response(
         200,
@@ -119,7 +119,7 @@ def test_judgment_logs_safe_debug_summaries(
 
 
 @pytest.mark.parametrize("failure", ["http", "exception", "missing_answers"])
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_judgment_fallback_logs_once_without_sensitive_text(
     mock_client_class, monkeypatch, caplog, failure
 ):
@@ -128,7 +128,7 @@ def test_judgment_fallback_logs_once_without_sensitive_text(
     response_text = "private-response-sentinel"
     api_key = "private-key-sentinel"
     capture_logger = logging.getLogger("test.judgment.fallback")
-    monkeypatch.setattr("openviking.service.rule_jev.logger", capture_logger)
+    monkeypatch.setattr("openviking.service.rule.jev.logger", capture_logger)
     caplog.set_level(logging.DEBUG, logger=capture_logger.name)
     request = httpx.Request("POST", "https://example.com")
     if failure == "http":
@@ -167,7 +167,7 @@ def test_judgment_fallback_logs_once_without_sensitive_text(
         assert sensitive not in str(record.__dict__)
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_sends_rule_state_and_clause_criteria(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
@@ -234,7 +234,7 @@ def test_rule_jev_sends_rule_state_and_clause_criteria(mock_client_class):
     client.close()
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_rejects_missing_expected_answer(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
@@ -260,7 +260,7 @@ def test_rule_jev_rejects_missing_expected_answer(mock_client_class):
     client.close()
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_omits_empty_exception_question(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
@@ -285,7 +285,7 @@ def test_rule_jev_omits_empty_exception_question(mock_client_class):
     client.close()
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_empty_applies_when_judges_exception_only(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
@@ -307,7 +307,7 @@ def test_rule_jev_empty_applies_when_judges_exception_only(mock_client_class):
     client.close()
 
 
-@patch("openviking.service.rule_jev.httpx.Client")
+@patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_unconditional_rules_do_not_request_judgment(mock_client_class):
     client = RuleJevClient.from_config(JevConfig(provider="typesafe", api_key="key"))
     assert client is not None

@@ -1,4 +1,3 @@
-import { useLang } from '@rspress/core/runtime';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import '@openviking/react/modules/scope-cascade/style.css';
 
@@ -42,10 +41,9 @@ const api = {
 };
 
 export default function ScopeCascadeBasic() {
-  const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   return (
-    <div style={{ minHeight: 320 }}>
-      <ScopeCascade locale={componentLocale} {...api} />
+    <div className="ov-demo-scope">
+      <ScopeCascade loaders={api} />
     </div>
   );
 }

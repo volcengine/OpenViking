@@ -414,7 +414,9 @@ async def get_session(
 
     service = get_service()
     try:
-        session = await service.sessions.get(session_id, _ctx, auto_create=auto_create)
+        session = await service.sessions.get(
+            session_id, _ctx, auto_create=auto_create, load_messages=False
+        )
     except NotFoundError:
         return error_response("NOT_FOUND", f"Session {session_id} not found")
     result = session.meta.to_dict()
@@ -449,9 +451,10 @@ async def update_session_config(
     request: UpdateSessionConfigRequest = Body(default_factory=UpdateSessionConfigRequest),
     _ctx: RequestContext = Depends(get_session_request_context),
 ):
-    """Update mutable session config (event-memory default tags).
+    """Update event-memory default tags or the session's auto-commit policy.
 
-    Takes effect on subsequent message writes, idle scans, and commits.
+    Takes effect on subsequent message writes, idle scans, and commits. Saving
+    a policy also checks the existing backlog against its thresholds.
     ``auto_commit_policy=null`` disables automatic commits.
     """
     from openviking_cli.exceptions import NotFoundError
@@ -864,11 +867,7 @@ async def add_message(
                 "source_message_ids": request.source_message_ids,
             }
         ]
-        add_many_async = getattr(session, "add_messages_async", None)
-        if callable(add_many_async):
-            await add_many_async(specs)
-        else:
-            session.add_messages(specs)
+        await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
             _ctx,
@@ -921,11 +920,7 @@ async def batch_add_messages(
                 }
             )
         session = await service.sessions.open(session_id, _ctx, auto_create=True)
-        add_many_async = getattr(session, "add_messages_async", None)
-        if callable(add_many_async):
-            msgs = await add_many_async(specs)
-        else:
-            msgs = session.add_messages(specs)
+        msgs = await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
             _ctx,

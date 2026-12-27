@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { getI18n } from '@openviking/react/i18n';
 import test from 'node:test';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
 import {
   OpenVikingProvider,
   useFileBrowser,
@@ -59,9 +60,11 @@ test('Wiki file badges count unresolved records in both views and clear after re
     assert.equal(badge(view)?.title, '105 unresolved conflicts');
     assert.equal(boardTab(view).getAttribute('aria-selected'), 'false');
     const reads = fetch.countOf('/api/v1/content/read');
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(fetch, file, { locale: 'zh-CN' }));
     assert.equal(badge(view)?.title, '105 条待解决冲突');
     assert.equal(fetch.countOf('/api/v1/content/read'), reads);
+    await act(() => getI18n().changeLanguage('en'));
     await view.render(tree(fetch, file));
     await click(boardTab(view));
     assert.equal(badge(view)?.textContent, '99+');
@@ -110,7 +113,9 @@ test('Wiki directory badges explain the file unit, cap 100, and hide unknown res
       '3',
     );
     await view.render(
-      tree(fetch, target, { renderDashboard: () => h('p', null, 'Host view') }),
+      tree(fetch, target, {
+        slots: { dashboard: () => h('p', null, 'Host view') },
+      }),
     );
     assert.match(view.container.textContent, /Host view/);
     assert.equal(badge(view)?.textContent, '3');

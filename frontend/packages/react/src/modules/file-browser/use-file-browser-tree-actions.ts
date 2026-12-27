@@ -18,7 +18,11 @@ export function useFileBrowserTreeActions({
       retry: async (row: FileTreeRow) => {
         if ('parentId' in row && row.parentId) await retry(row.parentId);
       },
-      refresh: async () => {
+      refresh: async (directoryUri?: string) => {
+        if (directoryUri) {
+          await refresh(directoryUri);
+          return;
+        }
         setRefreshing(true);
         try {
           setRefreshGeneration((generation) => generation + 1);

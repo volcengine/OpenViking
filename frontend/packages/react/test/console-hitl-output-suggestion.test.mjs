@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  initHitlI18n,
   card,
   click,
   customizeHitl,
@@ -30,9 +31,8 @@ test('an explicit output suggestion is selected only when present and a differen
       assert.equal(radio('wiki').checked, true);
       await click(radio(output));
       await submit(view);
-      const expected =
-        output === 'wiki' ? target : 'viking://resources/notes_report';
-      assert.equal(view.props.interaction.request.initialValue, expected);
+      const expected = `viking://resources/notes_${output}`;
+      assert.equal(view.props.interaction.request.defaultValue, expected);
     } finally {
       await view.unmount();
     }
@@ -56,6 +56,7 @@ test('an explicit output suggestion is selected only when present and a differen
 });
 
 test('the English Wiki task name can be submitted without editing', async () => {
+  await initHitlI18n('en');
   const view = await mountHitl(
     [
       card('compile_output_type', 'Output', {
@@ -71,7 +72,7 @@ test('the English Wiki task name can be submitted without editing', async () => 
     await view.start();
     await submit(view);
     assert.equal(
-      view.props.interaction.request.initialValue,
+      view.props.interaction.request.defaultValue,
       'Wiki-organization',
     );
     await submit(view);

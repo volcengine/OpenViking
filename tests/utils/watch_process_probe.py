@@ -16,8 +16,8 @@ from openviking.resource.watch_store_mysql import MySQLWatchStore
 from openviking.resource.watch_store_postgres import PostgresWatchStore
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import WatchTask
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from tests.utils.watch_fixtures import local_viking_fs
 
 TARGET = "viking://resources/probe"
@@ -44,7 +44,7 @@ async def main():
 
     root = Path(material)
     fs = local_viking_fs(root / "agfs")
-    tracker = TaskTracker(PersistentTaskStore(fs._async_agfs))
+    tracker = TaskTracker(FileTaskWorkStore(fs._async_agfs))
     seen = []
 
     async def refresh(**kwargs):

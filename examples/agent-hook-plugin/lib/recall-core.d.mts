@@ -48,8 +48,10 @@ export type RecallFetchJSON = (
 
 export type RecallOptions = {
   actorPeerId?: string;
+  strictPeerScope?: boolean;
   legacyPeerId?: string;
   sessionId?: string;
+  excludeUris?: string[];
   log?: (stage: string, data?: any) => void;
   localCompressorAvailable?: boolean;
   runCompressor?: ((prompt: string) => Promise<string | null>) | null;
@@ -79,7 +81,6 @@ export function buildRecallBlock(
   options?: RecallOptions,
 ): Promise<string | null>;
 
-export function buildRecallEndpointBody(cfg?: Record<string, any>): Record<string, any>;
 export function estimateTokens(text: string): number;
 export function isRecallEnabled(cfg?: Record<string, any>): boolean;
 

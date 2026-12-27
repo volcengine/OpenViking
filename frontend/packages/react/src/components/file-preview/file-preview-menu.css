@@ -1,4 +1,4 @@
-.ov-dropdown.ov-popover.ov-file-preview__menu-surface {
+.ov-file-preview__menu-surface .arco-dropdown-menu {
   box-sizing: border-box;
   width: 180px;
   border-radius: 8px;
@@ -17,17 +17,42 @@
       );
 }
 
-.ov-file-preview__menu.ov-dropdown__menu {
+.ov-file-preview__menu {
+  display: flex;
+  flex-direction: column;
   gap: 4px;
 }
 
-.ov-file-preview__menu-item.ov-dropdown__item {
+.ov-file-preview__menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+}
+
+.ov-file-preview__menu-row {
+  padding: 0;
+}
+
+.ov-file-preview__menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   box-sizing: border-box;
   min-height: 32px;
   padding: 5px 12px;
-  gap: 6px;
+  border: 0;
   border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   letter-spacing: 0.003em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ov-file-preview__menu-item:disabled {
+  cursor: not-allowed;
 }
 
 .ov-file-preview__menu-label {
@@ -54,13 +79,14 @@
   height: 14px;
 }
 
-.ov-file-preview__menu-item:not(:disabled) .ov-file-preview__action-icon {
+.ov-file-preview__menu-item:not([aria-disabled='true'])
+  .ov-file-preview__action-icon {
   color: var(
     --color-fill-3,
     var(--ov-ui-color-text-2, var(--ov-ui-text-2-default, #3f3f51))
   );
 }
 
-.ov-file-preview__toolbar-button[aria-expanded='true'].ov-button {
+.ov-file-preview__toolbar-button[aria-expanded='true'].arco-btn {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }

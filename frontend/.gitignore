@@ -12,3 +12,4 @@ doc_build/
 .rspress-cache/
 *.tsbuildinfo
 *.tgz
+!packages/agentic-ui/vendor/xlsx-0.20.3.tgz

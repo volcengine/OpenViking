@@ -1,3 +1,4 @@
+import { mount } from './helpers/module-dom.mjs';
 import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -5,7 +6,6 @@ import { act, createElement as h } from 'react';
 import { EditorView } from '@codemirror/view';
 import Prism from 'prismjs';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 import { waitForEditor } from './helpers/preview-editor-dom.mjs';
 const wait = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 130)));
@@ -75,7 +75,9 @@ test('highlight failures retain draft recovery after the notification expires', 
       /Failed to load syntax highlighting/,
     );
     assert.equal(editor.state.doc.toString(), 'const draft = 1;');
-    await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3100)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     assert.equal(Boolean(notificationError()), false);
     Prism.tokenize = original;
     await act(async () =>

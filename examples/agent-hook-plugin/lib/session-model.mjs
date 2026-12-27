@@ -5,7 +5,7 @@
 /**
  * Glob -> RegExp. Minimal implementation: supports `*`, `**`, and literals.
  */
-function globToRe(glob) {
+function globToRe(glob, flags = "") {
   let re = "^";
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -19,20 +19,23 @@ function globToRe(glob) {
     }
   }
   re += "$";
-  return new RegExp(re);
+  return new RegExp(re, flags);
 }
 
-export function isBypassed(cfg, { sessionId, cwd } = {}) {
+export function isBypassed(cfg, { sessionId, cwd, platform = process.platform } = {}) {
   if (cfg.bypassSession) return true;
   const patterns = cfg.bypassSessionPatterns || [];
   if (patterns.length === 0) return false;
   // Windows hands hooks `C:\work\scratch`, while directory patterns are written
-  // with forward slashes.
+  // with forward slashes. Its paths are case-insensitive, and VS Code-family
+  // hosts send a lower-case drive letter, so a directory matches in any case.
   const slashCwd = typeof cwd === "string" && cwd.includes("\\") ? cwd.replace(/\\/g, "/") : "";
-  const haystacks = [sessionId, cwd, slashCwd].filter(Boolean);
+  const cwds = [cwd, slashCwd].filter(Boolean);
+  const cwdFlags = platform === "win32" ? "i" : "";
   for (const pat of patterns) {
-    const re = globToRe(pat);
-    if (haystacks.some((h) => re.test(h))) return true;
+    if (sessionId && globToRe(pat).test(sessionId)) return true;
+    const re = globToRe(pat, cwdFlags);
+    if (cwds.some((h) => re.test(h))) return true;
   }
   return false;
 }

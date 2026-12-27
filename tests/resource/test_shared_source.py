@@ -12,9 +12,10 @@ from openviking_cli.session.user_id import UserIdentifier
 
 def _valid_payload() -> dict:
     return {
-        "temp_file_id": "shared_2026010112abcdef",
-        "content_uri": "viking://upload/2026010112/abcdef/content",
+        "temp_file_id": "shared_20260101-abcdefabcdefabcdefabcdefabcdefab",
+        "content_uri": "viking://buckets/temp/user-1/2026/01/01/up-abcdefabcdefabcdefabcdefabcdefab/content",
         "account_id": "acct-1",
+        "user_id": "user-1",
         "original_filename": "repo.zip",
         "file_ext": ".zip",
         "meta": {"resolved_extension": ".zip"},
@@ -24,8 +25,12 @@ def _valid_payload() -> dict:
 class TestSharedSourceValidation:
     def test_roundtrip(self) -> None:
         src = SharedSource.from_dict(_valid_payload())
-        assert src.temp_file_id == "shared_2026010112abcdef"
-        assert src.content_uri == "viking://upload/2026010112/abcdef/content"
+        assert src.temp_file_id == "shared_20260101-abcdefabcdefabcdefabcdefabcdefab"
+        assert (
+            src.content_uri
+            == "viking://buckets/temp/user-1/2026/01/01/up-abcdefabcdefabcdefabcdefabcdefab/content"
+        )
+        assert src.user_id == "user-1"
         assert SharedSource.from_dict(src.to_dict()) == src
 
     def test_rejects_non_shared_temp_file_id(self) -> None:
@@ -92,15 +97,18 @@ class TestMaterializeSharedSource:
             assert resource.path.read_bytes() == b"PK\x03\x04zip-bytes"
             # Worker downloads the shared object exactly once; API never staged it.
             assert vfs.read_calls == [src.content_uri]
-            assert vfs.read_contexts[0].role == "root"
+            assert vfs.read_contexts[0].role == "user"
             assert vfs.read_contexts[0].account_id == "acct-1"
+            assert vfs.read_contexts[0].user.user_id == "user-1"
         finally:
             resource.cleanup()
         assert not resource.path.exists()
 
     async def test_missing_content_fails_without_writing_file(self) -> None:
         src = SharedSource.from_dict(_valid_payload())
-        vfs = _FakeVikingFS(b"", "viking://upload/other/leaf/content", "acct-1")
+        vfs = _FakeVikingFS(
+            b"", "viking://buckets/temp/other/2026/01/01/up-other/content", "acct-1"
+        )
 
         with pytest.raises(ValueError, match="missing"):
             await materialize_shared_source(src, viking_fs=vfs, ctx=_ctx())

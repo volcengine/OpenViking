@@ -1,5 +1,6 @@
+import { Button } from '@arco-design/web-react';
 import { useMemo } from 'react';
-import { Button } from '#demo-controls';
+
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
@@ -26,18 +27,11 @@ export default function ConsoleTasks() {
           {zh ? '模拟失败' : 'Simulate failure'}
         </Button>
       </div>
-      <div style={{ height: 640 }}>
-        <OpenVikingProvider baseURL="https://demo.invalid" fetch={demo.fetch}>
+      <div style={{ height: 800 }}>
+        <OpenVikingProvider baseUrl="https://demo.invalid" fetch={demo.fetch}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             defaultMode="command"
-            quickCommands={[
-              {
-                name: 'add-resource',
-                value: 'ov add-resource https://example.com/demo',
-              },
-            ]}
-            taskService={demo.taskService}
+            tasks={{ service: demo.taskService }}
             chatOptions={{ service: demo.service }}
           />
         </OpenVikingProvider>

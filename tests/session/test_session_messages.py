@@ -15,7 +15,7 @@ class TestAddMessage:
 
     async def test_add_user_message(self, session: Session):
         """Test adding user message"""
-        msg = session.add_message("user", [TextPart("Hello, world!")])
+        msg = await session.add_message_async("user", [TextPart("Hello, world!")])
 
         assert msg is not None
         assert msg.role == "user"
@@ -24,7 +24,7 @@ class TestAddMessage:
 
     async def test_add_assistant_message(self, session: Session):
         """Test adding assistant message"""
-        msg = session.add_message("assistant", [TextPart("Hello! How can I help?")])
+        msg = await session.add_message_async("assistant", [TextPart("Hello! How can I help?")])
 
         assert msg is not None
         assert msg.role == "assistant"
@@ -32,7 +32,7 @@ class TestAddMessage:
 
     async def test_add_message_with_peer_id(self, session: Session):
         """Test peer_id is persisted on session messages."""
-        msg = session.add_message(
+        msg = await session.add_message_async(
             "user",
             [TextPart("Message from Alice")],
             peer_id="web-visitor-alice",
@@ -44,7 +44,7 @@ class TestAddMessage:
     async def test_add_message_rejects_peer_id_with_path_separator(self, session: Session):
         """Test direct session usage validates peer_id path safety."""
         with pytest.raises(InvalidArgumentError):
-            session.add_message(
+            await session.add_message_async(
                 "user",
                 [TextPart("Message from Alice")],
                 peer_id="web/visitor/alice",
@@ -54,8 +54,8 @@ class TestAddMessage:
         """Test message list update"""
         initial_count = len(session.messages)
 
-        session.add_message("user", [TextPart("Message 1")])
-        session.add_message("assistant", [TextPart("Response 1")])
+        await session.add_message_async("user", [TextPart("Message 1")])
+        await session.add_message_async("assistant", [TextPart("Response 1")])
 
         assert len(session.messages) == initial_count + 2
 

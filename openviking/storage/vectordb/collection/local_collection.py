@@ -903,7 +903,9 @@ class LocalCollection(ICollection):
         result.ids = primary_keys
         return result
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         result = FetchDataInCollectionResult()
         pk = self.meta.primary_key
         labels_list = (
@@ -916,22 +918,36 @@ class LocalCollection(ICollection):
         cands_list: List[CandidateData] = self.store_mgr.fetch_cands_data(labels_list)
         vk = self.meta.vector_key
         svk = self.meta.sparse_vector_key
+        requested = set(output_fields) if output_fields is not None else None
+        field_meta = (
+            {k: v for k, v in self.meta.fields_dict.items() if k in requested}
+            if requested is not None
+            else self.meta.fields_dict
+        )
         raw_data_list: List[Optional[Dict[str, Any]]] = []
         for cand_data in cands_list:
             if not cand_data:
                 raw_data_list.append(None)
                 continue
             raw_data = json.loads(cand_data.fields)
-            raw_data[vk] = list(cand_data.vector)
-            if svk and cand_data.sparse_raw_terms and cand_data.sparse_values:
+            if requested is not None:
+                raw_data = {k: v for k, v in raw_data.items() if k in requested}
+            if vk and (requested is None or vk in requested):
+                raw_data[vk] = list(cand_data.vector)
+            if (
+                svk
+                and (requested is None or svk in requested)
+                and cand_data.sparse_raw_terms
+                and cand_data.sparse_values
+            ):
                 raw_data[svk] = dict(
                     zip(cand_data.sparse_raw_terms, cand_data.sparse_values, strict=False)
                 )
-            raw_data = validation.fix_fields_data(raw_data, self.meta.fields_dict)
+            raw_data = validation.fix_fields_data(raw_data, field_meta)
             raw_data_list.append(raw_data)
 
         for i, item_data in enumerate(raw_data_list):
-            if not item_data:
+            if item_data is None:
                 result.ids_not_exist.append(primary_keys[i])
                 continue
             result.items.append(DataItem(id=primary_keys[i], fields=item_data))

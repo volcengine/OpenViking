@@ -81,6 +81,8 @@ type UpstreamSettings = {
   base_url: string
   /** Append the selected protocol's endpoint path to base_url. */
   append_endpoint_path: boolean
+  /** Full address of the model list; null derives it from base_url. */
+  models_url?: string | null
   auth_mode: AuthMode
   key_header: KeyHeader
   models: string[]
@@ -117,7 +119,8 @@ export type Upstream = UpstreamSettings & {
 /**
  * Body of `PUT upstreams/{id}`. A blank `api_key` keeps the stored key; a
  * header with a blank value keeps its stored value; omitted headers are retained.
- * Changing base_url clears retained API-key and header secrets.
+ * Changing base_url or setting a new models_url clears retained API-key and
+ * header secrets.
  */
 export type UpstreamInput = Omit<UpstreamSettings, 'priority'> & {
   /** Omit to preserve the stored routing position; new upstreams default to 0. */
@@ -387,6 +390,24 @@ export type LogRecord = {
   duration_ms?: number
   /** Profile fields the client set with `X-OpenViking-Context`; values are not logged. */
   context_override?: string[]
+  /**
+   * Texts in which secrets were sealed, outbound sweep included. Set (to 0 or
+   * more) once Seal secrets handles the request.
+   */
+  secrets_sealed?: number
+  /** Distinct values this request newly stored; absent when none. */
+  secrets_enrolled?: number
+  /** Distinct references unsealed in the reply's tool calls. */
+  secrets_unsealed?: number
+  /** Calls to OpenViking's seal endpoint, and how many texts came from cache. */
+  seal_calls?: number
+  seal_cache_hits?: number
+  /** Time spent sealing; absent when no seal pass ran. */
+  seal_ms?: number
+  /** Fixed reason code of a failed request. */
+  error_reason?: string
+  /** Why a response body that had started did not end normally. */
+  stream_error?: string
 }
 
 /** Where clients reach the gateway. */
@@ -543,7 +564,7 @@ export function toGatewayError(error: unknown): GatewayError {
   )
 }
 
-const BASE_PATH = '/gateway/admin'
+const BASE_PATH = '/context/admin'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
@@ -615,7 +636,7 @@ async function send<T>(
 
 /**
  * Gateway address for clients; also the layout's availability probe. A 404
- * means the OpenViking server has no OpenViking Gateway management at all.
+ * means the OpenViking server has no OpenViking Context API management at all.
  */
 export async function getConnectionInfo(
   connection: GatewayConnection,

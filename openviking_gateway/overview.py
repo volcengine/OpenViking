@@ -60,7 +60,7 @@ def miss_streak(calls):
             or first_upstream(call, "cached_tokens")
             or call.get("window_reset")
             or call.get("compaction_tokens")
-            or call.get("degradation") in PREFIX_RESETS
+            or not PREFIX_RESETS.isdisjoint(call.get("degradations") or [call.get("degradation")])
         ):
             break
         streak.append(call)

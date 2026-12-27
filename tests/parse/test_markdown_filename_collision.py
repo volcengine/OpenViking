@@ -10,9 +10,13 @@ from openviking.parse.registry import ParserRegistry
 from openviking_cli.utils.config.parser_config import ParserConfig
 
 
-async def test_repeated_headings_with_different_section_sizes_preserve_all_groups(tmp_path):
+@pytest.mark.parametrize("vary_size", [True, False])
+async def test_repeated_headings_preserve_all_merged_groups(tmp_path, vary_size):
     source = tmp_path / "notes.md"
-    sections = [f"# Repeated heading\n\nSection {i} " + ("内容" * (22 + i)) for i in range(8)]
+    sections = [
+        f"# Repeated heading\n\nSection {i} " + ("内容" * (22 + i if vary_size else 22))
+        for i in range(8)
+    ]
     source.write_text("\n\n".join(sections), encoding="utf-8")
     store = LocalParseOutputStore(str(tmp_path / "out"))
     registry = ParserRegistry({"markdown": ParserConfig(max_section_chars=180)})
@@ -25,6 +29,38 @@ async def test_repeated_headings_with_different_section_sizes_preserve_all_group
     assert all("Repeated_heading" in file.name for file in files)
     bodies = [file.read_text(encoding="utf-8") for file in files]
     assert all(sum(section in body for body in bodies) == 1 for section in sections)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+async def test_colliding_section_names_preserve_each_body(tmp_path, nested):
+    source = tmp_path / "notes.md"
+    store = LocalParseOutputStore(str(tmp_path / "out"))
+    sections = []
+    expected = {}
+    titles_and_names = [
+        ("结论", "结论"),
+        ("结论_1", "结论_1"),
+        ("结论", "结论_2"),
+        ("结、论", "结论_3"),
+        ("1.2 概览", "1.2_概览"),
+        ("1.2 概览", "1.2_概览_1"),
+    ]
+    for i, (title, name) in enumerate(titles_and_names):
+        body = f"Page {i + 1} " + "文" * (1100 if nested else 600)
+        if nested:
+            sections.append(f"# {title}\n\n## Details\n\n{body}\n\n## Notes\n\n{body}")
+            expected[f"notes/{name}/Details.md"] = f"## Details\n\n{body}"
+            expected[f"notes/{name}/Notes.md"] = f"## Notes\n\n{body}"
+        else:
+            sections.append(f"# {title}\n\n{body}")
+            expected[f"notes/{name}.md"] = sections[-1]
+    source.write_text("\n\n".join(sections), encoding="utf-8")
+
+    result = await ParserRegistry().parse(source, parse_output_store=store)
+
+    assert result.artifact_ref is not None
+    for path, body in expected.items():
+        assert await store.read_text(result.artifact_ref, path) == body
 
 
 @pytest.mark.parametrize(

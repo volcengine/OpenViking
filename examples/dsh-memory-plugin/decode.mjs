@@ -70,16 +70,16 @@ export function decode({ cursor, payload = {}, cfg = {} }) {
   if (!message || isSyntheticUserMessage(message)) return done([]);
   if (message.source?.kind === "tool" && !tools) return done([]);
   if (event.type === "tool/result") {
-    delete toolNames[String(message.source?.callId || message.content?.[0]?.toolCallId || "")];
+    delete toolNames[String(message.source?.callId)];
   }
-  const role = message.role === "assistant" ? "assistant" : "user";
+  const role = message.role;
   // The event's own time: a write replayed from the offline queue must not
   // land on the day of the replay.
   const time = Number(event.time);
   return done([{
     role,
     content: extractTextFromPayload(message),
-    payload: { role, content: message.content },
+    payload: message,
     ...(Number.isFinite(time) && time >= 0 ? { createdAt: new Date(time).toISOString() } : {}),
   }]);
 }

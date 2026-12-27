@@ -10,7 +10,7 @@ import yaml
 
 from openviking.core.context import ContextLevel
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.session.memory.account_templates import memory_template_data
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
@@ -88,7 +88,14 @@ async def test_resource_parent_refresh_reports_submission_result(
     """A parent queue error does not hide the outcome of the completed file write."""
     uri = "viking://resources/demo/note.md"
     fake_fs: Any = _FakeVikingFS()
-    fake_fs.stat = AsyncMock(side_effect=NotFoundError(uri))
+
+    async def stat_raw(path, **kwargs):
+        if path == uri:
+            raise NotFoundError(uri)
+        assert path == "viking://resources/demo/.abstract.md"
+        return {"isDir": False}
+
+    fake_fs.stat_raw = stat_raw
     fake_fs.read_file = AsyncMock(side_effect=NotFoundError(uri))
     semantic: Any = SimpleNamespace(refresh_file=AsyncMock())
     queue = SimpleNamespace(enqueue=AsyncMock(side_effect=enqueue_error))
@@ -124,14 +131,14 @@ async def test_resource_parent_refresh_reports_submission_result(
 @pytest.mark.asyncio
 async def test_content_write_stat_skips_directory_vector_count(ctx):
     fake_fs = _FakeVikingFS()
-    fake_fs.stat = AsyncMock(return_value={"isDir": True})
+    fake_fs.stat_raw = AsyncMock(return_value={"isDir": True})
     coordinator = ContentWriteCoordinator(viking_fs=fake_fs)
 
     assert await coordinator._safe_stat("viking://resources/demo", ctx=ctx) == {"isDir": True}
-    fake_fs.stat.assert_awaited_once_with(
+    fake_fs.stat_raw.assert_awaited_once_with(
         "viking://resources/demo",
         ctx=ctx,
-        skip_count=True,
+        refresh=False,
     )
 
 

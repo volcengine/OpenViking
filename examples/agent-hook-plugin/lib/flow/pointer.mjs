@@ -11,7 +11,7 @@ import { formatSessionHistoryPointer } from "../session-history-pointer.mjs";
 
 /** "compact", "resume" or "": what this event says happened to the context. */
 export function contextEvent(ctx) {
-  if (ctx.stage === "compactSoon") return "compact";
+  if (ctx.stage === "compactSoon" || ctx.stage === "compacted") return "compact";
   return ctx.read.resumed || "";
 }
 
@@ -28,9 +28,12 @@ function pointerEnabled(ctx) {
 }
 
 // A resumed transcript still holds the note sent before, so a resume brings one
-// only when none was sent or is pending; a pending compaction note stays.
-function pointerFor(state, kind) {
-  return kind === "resume" && (state.historyPointerSent || state.historyPointer) ? "" : kind;
+// only when none was sent, or where the host's resume replaces the start answer
+// that carried it; a pending note stays and goes out in its place.
+function pointerFor(ctx, state, kind) {
+  if (kind !== "resume") return kind;
+  if (state.historyPointer) return "";
+  return state.historyPointerSent && !ctx.host.facts?.resumeDropsStart ? "" : kind;
 }
 
 export function formatPointer(ctx, kind) {
@@ -48,16 +51,19 @@ export function deferContext(ctx, state) {
   const kind = contextEvent(ctx);
   if (!kind) return state;
   let next = state;
-  const pointer = pointerEnabled(ctx) ? pointerFor(state, kind) : "";
+  const pointer = pointerEnabled(ctx) ? pointerFor(ctx, state, kind) : "";
   if (pointer) next = { ...next, historyPointer: pointer };
   if (kind === "compact" && ctx.host.facts?.compactionDropsProfile) next = { ...next, profileStale: true };
+  if (kind === "compact" && ctx.host.facts?.peer === "counterpart") {
+    next = { ...next, profiledPeers: [], promptHash: undefined, promptEventId: undefined };
+  }
   if (ctx.cfg.resumeArchiveInject && !next.archivePending) next = { ...next, archivePending: true };
   return next;
 }
 
 /** The note this event delivers, its own or one left waiting, and the state once it has. */
 export function deliverPointer(ctx, state) {
-  const kind = pointerEnabled(ctx) ? pointerFor(state, contextEvent(ctx)) || state.historyPointer || "" : "";
+  const kind = pointerEnabled(ctx) ? pointerFor(ctx, state, contextEvent(ctx)) || state.historyPointer || "" : "";
   if (!kind) return { pointer: "", state };
   return {
     pointer: formatPointer(ctx, kind),

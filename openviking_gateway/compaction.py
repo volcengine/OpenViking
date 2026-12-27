@@ -41,6 +41,8 @@ INSTRUCTION = (
     "into this one. Leave out the gateway's opening notes; the gateway adds them again. Write "
     "plain text, do not call tools, and stay under {tokens} tokens."
 )
+# The result of each tool call a summary reply makes; the summary is then asked for once more.
+TOOLS_UNAVAILABLE = "Tools are unavailable while summarizing. Write the summary as plain text."
 # With session_history the cut part stays searchable, but only by exact strings.
 LOOKUP_STRINGS = (
     'End the summary with a short section "Strings to look up later": exact strings from the '

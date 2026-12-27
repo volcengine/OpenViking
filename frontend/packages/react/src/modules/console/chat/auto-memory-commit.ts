@@ -104,7 +104,7 @@ export function createAutoMemoryCommit({
         unwatch();
       };
     },
-    updateIdleTimer() {
+    updateIdleTimer(this: void) {
       const batch = canLeave(false) ? snapshot() : undefined;
       if (batch || settledBatch?.id !== getState().sessionId) {
         settledBatch = batch;
@@ -150,7 +150,7 @@ export function createAutoMemoryCommit({
       const result = resultFor(batch);
       return result || inFlight.has(batchKey(batch)) ? { result } : undefined;
     },
-    async retry(taskId: string, taskMissing = false) {
+    async retry(this: void, taskId: string, taskMissing = false) {
       const batch = snapshot();
       if (!batch) {
         return;

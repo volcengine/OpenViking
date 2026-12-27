@@ -4,7 +4,10 @@
 """Tests for session endpoints."""
 
 import asyncio
+import base64
+import hashlib
 import json
+import re
 from unittest.mock import patch
 
 import httpx
@@ -506,7 +509,7 @@ async def test_direct_session_add_message_records_last_message_at(service):
     )
     assert session.meta.last_message_at == ""
 
-    session.add_message("user", [TextPart("Hello, world!")])
+    await session.add_message_async("user", [TextPart("Hello, world!")])
 
     assert session.meta.last_message_at
 
@@ -821,7 +824,7 @@ async def test_session_load_recovers_message_count_from_live_messages(service):
     await service.initialize_user_directories(ctx)
 
     session = await service.sessions.create(ctx)
-    session.add_message("user", [TextPart("我爱吃西瓜")])
+    await session.add_message_async("user", [TextPart("我爱吃西瓜")])
 
     session = await service.sessions.get(session.session_id, ctx, auto_create=False)
     session.meta.message_count = 0
@@ -904,6 +907,68 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
     }
 
 
+async def test_policy_update_schedules_commit_for_threshold_exceeding_first_batch(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    """Installing a policy after the first capture must commit an existing backlog."""
+
+    async def _no_memories(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(
+        service.sessions._session_compressor,
+        "extract_long_term_memories",
+        _no_memories,
+    )
+
+    session_id = "first-batch-over-threshold"
+    batch_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages/batch",
+        json={
+            "messages": [
+                _message_request("user", content="remember this " * 2000),
+                _message_request("assistant", content="noted " * 2000),
+            ]
+        },
+    )
+    assert batch_resp.status_code == 200
+    pending_tokens = batch_resp.json()["result"]["pending_tokens"]
+    assert pending_tokens > 1
+
+    before = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+    assert before["commit_count"] == 0
+    assert before["pending_tokens"] == pending_tokens
+
+    config_resp = await client.patch(
+        f"/api/v1/sessions/{session_id}/config",
+        json={
+            "auto_commit_policy": {
+                "pending_token_threshold": pending_tokens - 1,
+                "message_count_threshold": 0,
+                "idle_timeout_seconds": 0,
+                "keep_recent_count": 0,
+                "min_commit_interval_seconds": 0,
+            }
+        },
+    )
+    assert config_resp.status_code == 200
+
+    for _ in range(100):
+        after = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        if after["commit_count"] == 1:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        pytest.fail(
+            "threshold-crossing policy update did not schedule a commit: "
+            f"commit_count={after['commit_count']} pending_tokens={after['pending_tokens']}"
+        )
+
+    assert after["pending_tokens"] == 0
+
+
 async def test_add_message_resolves_image_part_url_path_variables(
     client: httpx.AsyncClient,
     service,
@@ -973,6 +1038,44 @@ async def test_add_message_accepts_mixed_parts(client: httpx.AsyncClient, servic
             "image_url": {"url": "https://example.com/image.png", "detail": "auto"},
         },
     ]
+
+
+async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.AsyncClient, service):
+    create_resp = await client.post("/api/v1/sessions", json={})
+    session_id = create_resp.json()["result"]["session_id"]
+    image_bytes = b"\x89PNG\r\n\x1a\n" + b"session-image"
+    data_uri = "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+
+    resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request(
+            "user",
+            parts=[
+                {"type": "text", "text": "Remember this image"},
+                {"type": "image_url", "image_url": {"url": data_uri, "detail": "high"}},
+            ],
+        ),
+    )
+
+    assert resp.status_code == 200, resp.text
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    session = service.sessions.session(ctx, session_id)
+    await session.load()
+    image_part = session.messages[0].parts[1]
+    assert isinstance(image_part, ImagePart)
+    assert image_part.detail == "high"
+    digest = hashlib.sha256(image_bytes).hexdigest()[:16]
+    assert re.fullmatch(
+        rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
+        image_part.url,
+    )
+    assert await service.viking_fs.read_file_bytes(image_part.url, ctx=ctx) == image_bytes
+    context = await client.get(f"/api/v1/sessions/{session_id}/context")
+    assert context.status_code == 200, context.text
+    assert (
+        context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"]
+        == image_part.url
+    )
 
 
 async def test_add_message_rejects_image_part_without_url(client: httpx.AsyncClient):

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Account authentication contracts against configured Redis and MySQL."""
+"""Account authentication contracts against Redis and either SQL backend."""
 
 import asyncio
 import base64
@@ -12,12 +12,10 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, delete
-from sqlalchemy.engine import URL
 
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.account_stores.mysql import MySQLAccountStore
-from openviking.server.account_stores.mysql_schema import Account, Base
-from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+from openviking.server.account_stores.sql_schema import Account, Base
+from openviking.server.store_assembly import build_account_store
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 from openviking_cli.utils.config.cache_config import CacheConfig
@@ -48,23 +46,17 @@ class _CacheRuntimeObserver:
         await self._runtime.ping()
 
 
-@pytest.fixture
-async def backend(tmp_path):
-    raw_mysql = os.environ.get("OV_TEST_MYSQL")
+@pytest.fixture(params=["mysql", "postgres"])
+async def backend(tmp_path, request):
+    database = request.param
+    env = f"OV_TEST_{database.upper()}"
+    connection_json = os.environ.get(env)
     endpoint = os.environ.get("OV_TEST_REDIS")
-    if not raw_mysql or not endpoint:
-        pytest.skip("Set OV_TEST_MYSQL (JSON) and OV_TEST_REDIS for account-store contracts")
+    if not connection_json or not endpoint:
+        pytest.skip(f"Set {env} (JSON) and OV_TEST_REDIS for account-store contracts")
     redis = pytest.importorskip("redis")
-    params = json.loads(raw_mysql)
+    params = json.loads(connection_json)
     service = f"test-{uuid4().hex}"
-    engine = create_engine(
-        URL.create(
-            "mysql+pymysql",
-            username=params["user"],
-            **{key: params[key] for key in ("host", "port", "password", "database")},
-        )
-    )
-    Base.metadata.create_all(engine)
     inspection = redis.Redis.from_url(endpoint, decode_responses=True)
     stores: list[AccountStore] = []
     cache_client = create_agfs_client(
@@ -73,41 +65,62 @@ async def backend(tmp_path):
             cache=CacheConfig(
                 instances={
                     "default": {"provider": "redis", "params": {"endpoints": [endpoint]}},
-                    "accountstore": {"provider": "redis", "params": {"endpoints": [endpoint]}},
+                    "accountstore": {
+                        "provider": "redis",
+                        "params": {"endpoints": [endpoint], "default_ttl_seconds": 90},
+                    },
                 }
             ),
             service_name=service,
-            required_cache_instances={"Redis MySQL Account Store": "accountstore"},
+            required_cache_instances={"Redis SQL Account Store": "accountstore"},
         )
     )
     cache_runtime = _CacheRuntimeObserver(cache_client.cache_runtime("accountstore"))
 
-    async def make_store():
-        mysql = MySQLAccountStore(service_name=service, params=params)
-        stores.append(mysql)
-        await mysql.load()
-        store = RedisMySQLAccountStore(
+    def make_store(cache_options=None):
+        store = build_account_store(
+            viking_fs=SimpleNamespace(agfs=SimpleNamespace(cache_runtime=lambda _: cache_runtime)),
+            api_key_hashing_enabled=False,
             service_name=service,
-            mysql_store=mysql,
-            cache_runtime=cache_runtime,
-            params={"cache": {"instance": "accountstore"}},
+            account_store_provider=f"redis_{database}",
+            account_store_params={
+                database: params,
+                "cache": {"instance": "accountstore", **(cache_options or {})},
+            },
+            account_store_watch_enabled=False,
+            account_store_watch_interval_seconds=30,
         )
         stores.append(store)
-        await store.load()
-        return store, mysql
+        return store
 
+    reader, writer = make_store(), make_store()
+    authority = writer._authority
+    url = authority._url
+    if database == "mysql":
+        url = url.set(drivername="mysql+pymysql")
+    engine = create_engine(url, connect_args=authority._engine_options.get("connect_args", {}))
+    account_tag = base64.urlsafe_b64encode(f"{service}\0acme".encode()).decode().rstrip("=")
+    key_pattern = f"{reader._key_prefix}:v2:{{{account_tag}}}:*"
     try:
-        reader, mysql = await make_store()
-        writer, authority = await make_store()
-        # Seed through MySQL so the first Redis authentication is genuinely cold.
+        Base.metadata.create_all(engine)
+        await reader.load()
+        await writer.load()
+        # Seed through SQL so the first Redis authentication is genuinely cold.
         await authority.create_account_with_api_key("acme", "admin", "admin-key")
         await authority.create_user_with_api_key("acme", "alice", "user", "old-key")
-        yield SimpleNamespace(reader=reader, writer=writer, mysql=mysql)
+        yield SimpleNamespace(
+            reader=reader,
+            writer=writer,
+            sql=reader._authority,
+            database=database,
+            inspection=inspection,
+            key_pattern=key_pattern,
+            make_store=make_store,
+        )
     finally:
         for store in reversed(stores):
             await store.close()
-        account_tag = base64.urlsafe_b64encode(f"{service}\0acme".encode()).decode().rstrip("=")
-        keys = list(inspection.scan_iter(match=f"ov:account-cache:v2:{{{account_tag}}}:*"))
+        keys = list(inspection.scan_iter(match=key_pattern))
         if keys:
             inspection.delete(*keys)
         inspection.close()
@@ -118,6 +131,33 @@ async def backend(tmp_path):
 
 async def snapshot(store, key="old-key"):
     return await store.get_auth_snapshot(key, account_id_hint="acme", user_id_hint="alice")
+
+
+@pytest.mark.asyncio
+async def test_account_cache_payload_ttl(backend):
+    user = await backend.reader.get_user("acme", "alice")
+    assert user is not None
+    keys = list(backend.inspection.scan_iter(match=backend.key_pattern))
+    payloads = [key for key in keys if ":g:" in key]
+    assert len(payloads) == 1
+    payload = payloads[0]
+    assert 55_000 < backend.inspection.pttl(payload) <= 60_000
+    if backend.database == "postgres":
+        assert payload.startswith("ov:redis-postgres:account-cache:")
+    backend.inspection.delete(payload)
+    reader = backend.make_store({"ttl_seconds": 1})
+    await reader.load()
+    await reader.get_user("acme", "alice")
+    assert 0 < backend.inspection.pttl(payload) <= 1000
+
+    await backend.sql.set_role("acme", "alice", "admin")
+
+    async def wait_for_expiry():
+        while backend.inspection.exists(payload):
+            await asyncio.sleep(0.05)
+
+    await asyncio.wait_for(wait_for_expiry(), timeout=5)
+    assert (await reader.get_user("acme", "alice"))["role"] == "admin"
 
 
 async def wait(event):
@@ -136,7 +176,7 @@ def paused_snapshot(backend, monkeypatch):
         calls=0,
     )
     gate.cleanup.set()
-    original = backend.mysql.get_auth_snapshot
+    original = backend.sql.get_auth_snapshot
     execute_script = backend.reader._cache_runtime.execute_script
     reads = 0
 
@@ -165,10 +205,72 @@ def paused_snapshot(backend, monkeypatch):
         return value
 
     monkeypatch.setattr(backend.reader._cache_runtime, "execute_script", observed_execute)
-    monkeypatch.setattr(backend.mysql, "get_auth_snapshot", paused)
+    monkeypatch.setattr(backend.sql, "get_auth_snapshot", paused)
     yield gate
     gate.release.set()
     gate.cleanup.set()
+
+
+@pytest.mark.parametrize("user_id", ["alice", None], ids=["user", "account"])
+async def test_trusted_snapshot_hot_read_and_cross_replica_invalidation(
+    backend, monkeypatch, user_id
+):
+    reader, writer = backend.reader, backend.writer
+    scripts = []
+    sql_calls = 0
+    execute_script = reader._cache_runtime.execute_script
+    load = backend.sql.get_trusted_auth_snapshot
+
+    async def observe_script(script_id, keys, args):
+        scripts.append(script_id)
+        return await execute_script(script_id, keys, args)
+
+    async def observe_sql(*args):
+        nonlocal sql_calls
+        sql_calls += 1
+        return await load(*args)
+
+    monkeypatch.setattr(reader._cache_runtime, "execute_script", observe_script)
+    monkeypatch.setattr(backend.sql, "get_trusted_auth_snapshot", observe_sql)
+
+    async def read():
+        return await reader.get_trusted_auth_snapshot("acme", "alice")
+
+    initial = await read()
+    assert initial["user"] == {"user_id": "alice", "role": "user"}
+    assert initial["group_ids"] == ()
+    assert initial["deletion"] is None
+    assert sql_calls == 1
+    scripts.clear()
+    assert await read() == initial
+    assert scripts == ["accountstore.v2.read_generations"]
+    assert sql_calls == 1
+
+    await writer.set_role("acme", "alice", "admin")
+    assert (await read())["user"]["role"] == "admin"
+    await writer.create_group("acme", "team")
+    await writer.add_group_members("acme", "team", ["alice"])
+    assert (await read())["group_ids"] == ("team",)
+    await writer.begin_deletion(
+        "acme", user_id, task_id="delete", owner_account_id="system", owner_user_id="system"
+    )
+    deleting = await read()
+    assert deleting["deletion"] == {
+        "task_id": "delete",
+        "owner_account_id": "system",
+        "owner_user_id": "system",
+    }
+    scripts.clear()
+    assert await read() == deleting
+    assert scripts == ["accountstore.v2.read_generations"]
+    assert sql_calls == 4
+
+    async def offline(*args):
+        raise OSError("offline")
+
+    monkeypatch.setattr(reader._cache_runtime, "execute_script", offline)
+    assert await read() == deleting
+    assert sql_calls == 5
 
 
 @pytest.mark.parametrize("user_id", ["alice", None], ids=["user", "account"])
@@ -201,7 +303,7 @@ async def test_revoke_does_not_join_or_publish_an_earlier_snapshot(
     if not cold:
         await snapshot(backend.reader)
     started, release = threading.Event(), threading.Event()
-    original = backend.mysql.get_auth_snapshot
+    original = backend.sql.get_auth_snapshot
     first = True
 
     async def paused(*args, **kwargs):
@@ -213,7 +315,7 @@ async def test_revoke_does_not_join_or_publish_an_earlier_snapshot(
             await wait(release)
         return value
 
-    monkeypatch.setattr(backend.mysql, "get_auth_snapshot", paused)
+    monkeypatch.setattr(backend.sql, "get_auth_snapshot", paused)
     old_read = asyncio.create_task(snapshot(backend.reader))
     try:
         await wait(started)
@@ -273,7 +375,7 @@ async def test_close_waits_for_orphan_read_cleanup(backend, paused_snapshot):
 async def test_redis_failure_reads_authority_and_preserves_database_errors(backend, monkeypatch):
     await snapshot(backend.reader)
     await snapshot(backend.reader)
-    await backend.mysql.set_role("acme", "alice", "admin")
+    await backend.sql.set_role("acme", "alice", "admin")
 
     async def offline(*args, **kwargs):
         raise OSError("offline")
@@ -281,7 +383,7 @@ async def test_redis_failure_reads_authority_and_preserves_database_errors(backe
     monkeypatch.setattr(backend.reader._cache_runtime, "execute_script", offline)
     assert (await snapshot(backend.reader))["role"] == "admin"
     with monkeypatch.context() as patch:
-        patch.setattr(backend.mysql, "get_auth_snapshot", offline)
+        patch.setattr(backend.sql, "get_auth_snapshot", offline)
         with pytest.raises(OSError, match="offline"):
             await snapshot(backend.reader)
     assert (await snapshot(backend.reader))["role"] == "admin"
@@ -336,14 +438,14 @@ async def test_main_batch_membership_and_conditional_key_rotation_invalidate_sna
 
     await writer.add_group_members("acme", "team", ["alice"])
     assert (await snapshot(reader))["group_ids"] == ("team",)
-    remove = writer._mysql.remove_group_members
+    remove = writer._authority.remove_group_members
 
     async def commit_before_connection_loss(*args, **kwargs):
         assert await remove(*args, **kwargs)
         raise OSError("connection lost after commit")
 
     with monkeypatch.context() as patch:
-        patch.setattr(writer._mysql, "remove_group_members", commit_before_connection_loss)
+        patch.setattr(writer._authority, "remove_group_members", commit_before_connection_loss)
         with pytest.raises(OSError, match="connection lost after commit"):
             await writer.remove_group_members("acme", "team", ["alice", "alice"])
     assert await writer.get_group_members("acme", "team") == []
@@ -365,13 +467,13 @@ async def test_frozen_metadata_reads_use_authoritative_user_rows(backend, monkey
     for user_id in ("alice", "bob"):
         await writer.set_frozen_file("acme", user_id, "resources/a.md", True)
     loads = []
-    original = backend.mysql.get_frozen_files
+    original = backend.sql.get_frozen_files
 
     async def observe(account_id, user_id):
         loads.append(user_id)
         return await original(account_id, user_id)
 
-    monkeypatch.setattr(backend.mysql, "get_frozen_files", observe)
+    monkeypatch.setattr(backend.sql, "get_frozen_files", observe)
     for _ in range(2):
         for user_id in ("alice", "bob"):
             assert await reader.get_frozen_files("acme", user_id) == (

@@ -1,4 +1,9 @@
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import type {
+  HTMLAttributes,
+  KeyboardEvent,
+  ReactNode,
+  RefAttributes,
+} from 'react';
 
 import type {
   FileTreeEntryRow,
@@ -6,9 +11,12 @@ import type {
   FileTreeInfoLabels,
   FileTreeLabels,
   FileTreeLoadMoreRow,
-  FileTreeProps,
   FileTreeRow,
 } from './types.js';
+
+export type FileTreeRowAttributes = (
+  row: FileTreeRow,
+) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
 
 /**
  * 文案的内部形状：标量项都有默认值，嵌套的 `info` 保持可选。
@@ -25,24 +33,21 @@ export interface FileTreeRowContext {
   text: ResolvedLabels;
   /** 目录说明的宿主覆盖，用于解析内置说明。Host overrides for directory copy. */
   infoLabels?: FileTreeInfoLabels;
-  /** 当前选中的行 id。Currently selected row id. */
-  selectedId?: string | null;
-  selectedIds?: readonly string[];
   renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
-  rowTrailingPosition?: FileTreeProps['rowTrailingPosition'];
+  rowTrailingPosition?: 'row-end' | 'viewport-end' | 'viewport-end-scroll';
   /** 当前展示浮层的行 id。Row whose tooltip is showing. */
   /** 为行追加属性。Extra attributes for a row. */
-  getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
+  getRowAttributes?: FileTreeRowAttributes;
   /** 行尾标记。Row-end marker. */
   renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
   /** 悬停浮层内容。Hover content. */
   renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
   /** 行首文件图标。Leading icon for a file row. */
   renderRowIcon?: (row: FileTreeEntryRow) => ReactNode;
-  /** 加载转圈；省略时用内置的 CSS 圆环。Loading spinner; defaults to the CSS ring. */
-  renderSpinner?: () => ReactNode;
+  /** 行首目录图标。Leading icon for a directory row. */
+  renderDirectoryIcon?: (row: FileTreeEntryRow, expanded: boolean) => ReactNode;
   /** 选中。Selects a row. */
-  onSelect?: (row: FileTreeEntryRow) => void;
+  onRowSelect?: (row: FileTreeEntryRow) => void;
   /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */
   expandOnUnselectableClick?: boolean;
   /** 展开或折叠。Expands or collapses a directory. */
@@ -51,8 +56,6 @@ export interface FileTreeRowContext {
   onLoadMore?: (row: FileTreeLoadMoreRow) => void;
   /** 重试失败的子节点。Retries a failed children load. */
   onRetry?: (row: FileTreeErrorRow) => void;
-  /** 打开保留策略设置。Opens retention settings. */
-  onOpenRetentionSettings?: (uri: string) => void;
   /** 行的键盘处理。Key handling for a row. */
   onRowKeyDown: (
     event: KeyboardEvent<HTMLDivElement>,

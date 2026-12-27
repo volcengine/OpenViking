@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
+import { initI18n } from '@openviking/react/i18n';
 
 import {
   OpenVikingProvider,
@@ -80,7 +81,9 @@ test('directory placeholders become empty summaries without removing real Markdo
   }
 });
 
-test('native directory summary placeholders show level-specific Chinese empty states', async () => {
+test('native directory summary placeholders show level-specific Chinese empty states', async (t) => {
+  t.after(() => initI18n('en'));
+  await initI18n('zh');
   const uri = 'viking://user/alice/memories/experiences';
   const fetch = fixture(uri, true, (call) => {
     if (call.path.endsWith('/content/abstract'))
@@ -91,14 +94,15 @@ test('native directory summary placeholders show level-specific Chinese empty st
   const view = await mount(
     tree(fetch, uri, {
       rootUri: 'viking://',
-      locale: 'zh-CN',
-      dashboardKinds: [],
+      slots: { dashboard: null },
     }),
   );
 
   try {
     const levels = [
-      ...view.container.querySelectorAll('.ov-file-preview__level'),
+      ...view.container.querySelectorAll(
+        '.ov-file-preview__levels [role="tab"]',
+      ),
     ];
     assert.deepEqual(
       levels.map((level) => level.textContent),
@@ -133,7 +137,7 @@ test('directory summary Markdown can mention the native placeholder suffixes', a
   const view = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(probe(api)),
     ),
   );

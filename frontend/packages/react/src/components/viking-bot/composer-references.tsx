@@ -1,9 +1,9 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import type { Locale } from '../../shared/locale.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
 import { createContext, useContext } from 'react';
 import type { RefObject } from 'react';
-import type { SenderInstance } from '@ark-design/ui/sender';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
+
 import type {
   VikingBotReferences,
   VikingBotReference,
@@ -17,18 +17,18 @@ export function selectReference(
   config: VikingBotReferences,
   item: VikingBotReference,
 ) {
-  if (!config.selected.some((entry) => entry.uri === item.uri))
+  if (!config.value.some((entry) => entry.uri === item.uri)) {
     config.onChange([
-      ...config.selected,
+      ...config.value,
       { uri: item.uri, name: item.name, type: item.type },
     ]);
+  }
 }
 
 export const ComposerReferenceContext = createContext<{
   config?: VikingBotReferences;
   disabled: boolean;
   labels: VikingBotLabels;
-  locale: Locale;
 } | null>(null);
 
 function MentionReferencePicker({
@@ -37,10 +37,11 @@ function MentionReferencePicker({
   command,
 }: Parameters<NonNullable<MentionConfig['render']>>[0]) {
   const context = useContext(ComposerReferenceContext);
-  if (!context?.config || context.disabled) return null;
+  if (!context?.config || context.disabled) {
+    return null;
+  }
   return (
     <ReferencePicker
-      locale={context.locale}
       config={context.config}
       editor={editor}
       query={query}
@@ -61,7 +62,9 @@ export function composerMention(
     shouldShow: ({ editor }) =>
       Boolean(config && !disabled && editor.isFocused),
     onSelect: (item, { editor, range }) => {
-      if (disabled || !config) return;
+      if (disabled || !config) {
+        return;
+      }
       const reference = config.rows.find(
         (row) => row.kind === 'entry' && row.uri === item.value,
       );
@@ -70,8 +73,9 @@ export function composerMention(
         reference.kind !== 'entry' ||
         reference.disabled ||
         reference.selectable === false
-      )
+      ) {
         return;
+      }
       selectReference(config, reference);
       editor.chain().focus().deleteRange(range).run();
     },
@@ -82,7 +86,6 @@ export function composerMention(
 }
 
 export function ReferenceButton({
-  locale,
   config,
   disabled,
   labels,
@@ -91,26 +94,25 @@ export function ReferenceButton({
   config: VikingBotReferences;
   disabled?: boolean;
   labels: Required<VikingBotLabels>;
-  locale: Locale;
   senderRef: RefObject<SenderInstance | null>;
 }) {
   return (
     <BotPopover
-      key={disabled ? 'disabled' : 'enabled'}
+      disabled={disabled}
       label={labels.reference}
       placement="top"
       alignment="start"
-      trigger={(props) => (
-        <Tooltip
-          content={labels.reference}
-          disabled={props['aria-expanded'] === true}
-        >
+      trigger={({ onClick, ...triggerProps }) => {
+        const button = (
           <Button
-            {...props}
+            {...triggerProps}
+            onClick={(event) =>
+              onClick?.(event as unknown as React.MouseEvent<HTMLButtonElement>)
+            }
             size="mini"
             type="text"
             iconOnly
-            className="ov-viking-bot__attach"
+            className="ov-viking-bot__attach ov-viking-bot__attach--reference"
             htmlType="button"
             aria-label={labels.reference}
             disabled={disabled}
@@ -119,16 +121,31 @@ export function ReferenceButton({
               @
             </span>
           </Button>
-        </Tooltip>
-      )}
+        );
+        return (
+          <Tooltip
+            trigger={['hover', 'focus']}
+            triggerProps={{ mouseEnterDelay: 0 }}
+            disabled={triggerProps['aria-expanded'] === true}
+            content={labels.reference}
+          >
+            {disabled ? (
+              <span className="ov-viking-bot__attach-trigger">{button}</span>
+            ) : (
+              button
+            )}
+          </Tooltip>
+        );
+      }}
     >
       {(close) => (
         <ReferencePicker
-          locale={locale}
           config={config}
           labels={labels}
           onSelect={(item) => {
-            if (disabled) return;
+            if (disabled) {
+              return;
+            }
             selectReference(config, item);
             close();
             senderRef.current?.getEditor()?.commands.focus();

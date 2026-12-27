@@ -1,13 +1,11 @@
 const common = {
-  title: 'OpenViking Gateway',
+  title: 'OpenViking Context API',
+  renameNote:
+    'Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same.',
   description:
     'Give any API-key model client OpenViking memory. Point the client at the gateway, and it adds relevant memory to each new message and saves conversations back to OpenViking.',
-  beta: {
-    label: 'Beta',
-    hint: 'Beta: OpenViking Gateway is still evolving; later releases may change its settings and APIs.',
-  },
   tabs: {
-    label: 'OpenViking Gateway sections',
+    label: 'OpenViking Context API sections',
     overview: 'Overview',
     upstreams: 'Upstreams',
     profiles: 'Profiles',
@@ -105,7 +103,7 @@ const common = {
     notEnabled: {
       title: 'The gateway is not enabled on this OpenViking server',
       description:
-        'Run openviking-server init and choose Update gateway, or add the configuration below to ov.conf and restart OpenViking.',
+        'Run openviking-server init and choose Update Context API, or add the configuration below to ov.conf and restart OpenViking.',
     },
     contact: 'Ask the person who deployed OpenViking to enable it.',
     trusted: {
@@ -119,7 +117,7 @@ const common = {
         "Make sure OpenViking is running and that the gateway's openviking_url (in gateway.conf or OPENVIKING_GATEWAY_OPENVIKING_URL) points to it, then retry.",
     },
     failed: {
-      title: "Couldn't load the OpenViking Gateway",
+      title: "Couldn't load OpenViking Context API",
     },
     fixLabel: 'What to change',
     terminal: 'Terminal',
@@ -237,8 +235,6 @@ const common = {
     headerValue: 'Enter a value for “{{name}}”',
     aliasTarget: 'Enter the upstream model for “{{name}}”',
     contextWindow: 'The window for “{{name}}” must be at least {{min}} tokens',
-    protocolUnsupported:
-      '$t(enums.vendor.{{vendor}}) does not offer $t(enums.protocol.{{protocol}}). Pick another protocol, or set the provider to $t(enums.vendor.generic).',
   },
   units: {
     bytes: 'bytes',
