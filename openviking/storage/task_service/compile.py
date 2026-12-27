@@ -31,6 +31,7 @@ class ListConfigsRequest(WireModel):
     fresh: bool = False
     auto_update: bool | None = None
     after_key: CompileConfigKey | None = None
+    include_last_task: bool = True
 
 
 class UpdateConfigRequest(WireModel):

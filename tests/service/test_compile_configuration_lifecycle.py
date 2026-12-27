@@ -42,6 +42,7 @@ from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.task_service.compile import ListConfigsRequest
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import (
     ConflictError,
@@ -1083,6 +1084,10 @@ async def test_empty_source_counts_publish_completed_noop(setup, registered):
     assert setup.fs.commits == []
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
     assert run["meta"]["noop_reason"] == "empty_sources"
+
+
+def test_http_compile_store_requests_last_task_fields():
+    assert ListConfigsRequest().model_dump(mode="json", by_alias=True)["include_last_task"] is True
 
 
 async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setup, tmp_path):
