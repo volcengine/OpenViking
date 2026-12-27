@@ -284,6 +284,11 @@ pull request, a document), and it takes only what is about that result:
 
 ### Router tools
 
+The compact task tool lists the allowed and required fields of each action.
+The list follows the active worker-choice and profile settings. It also
+identifies compatibility fields that an action ignores. Reopening
+uses the route fields only. Notes and worker settings belong to creation.
+
 | Tool | Does |
 |---|---|
 | `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with [profiles](#worker-profiles), a `worker_profile` ID, or with `agents[].taskWorkerChoice`, the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
