@@ -7,6 +7,7 @@ from openviking.core.namespace import relative_uri_path
 from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.utils.path_safety import safe_join_viking_uri
 from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.pipeline_io import read_existing
 from vikingbot.compile.renderer import declared_frontmatter, output_path_key
 
@@ -65,13 +66,16 @@ async def run(runtime, documents):
     except Exception as exc:
         runtime.failures.append(f"Could not read current Wiki summary revisions: {str(exc)[:400]}")
         return documents
+    roots = getattr(getattr(runtime, "request", None), "from_", ()) or ()
     inventory = []
     for doc in documents:
+        raw_sources = sorted(
+            {runtime.evidence[ref]["uri"] for ref in doc.source_refs if ref in runtime.evidence}
+        )
+        doc_sources = sorted({document_id(uri, roots) for uri in raw_sources})
         entry = {
             "path": doc.path,
-            "sources": sorted(
-                {runtime.evidence[ref]["uri"] for ref in doc.source_refs if ref in runtime.evidence}
-            ),
+            "sources": doc_sources if len(documents) > 20 else raw_sources,
             **({"summary": doc.worker_summary} if doc.worker_summary else {}),
         }
         try:
@@ -91,7 +95,9 @@ async def run(runtime, documents):
             "wiki-summary",
             "Read assignment.json and the finished page inventory. Write fresh Markdown "
             "reports using summary_paths when present, distinguishing unchanged pages from "
-            "newly processed ones. Do not rewrite topic pages or the root index.\n"
+            "newly processed ones. Include valid YAML frontmatter (type, title, description, "
+            "tags), link only to page paths listed in summary_inventory, and end with an empty "
+            "CONFLICTS_CONTENT comment. Do not rewrite topic pages or the root index.\n"
             + transform.instructions,
             {"summary_inventory": inventory, "summary_paths": paths, "draft_only": True},
             refs,

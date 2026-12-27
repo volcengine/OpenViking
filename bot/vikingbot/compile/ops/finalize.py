@@ -186,6 +186,10 @@ async def relink_documents(runtime, documents) -> dict[str, str]:
             known_by_key[output_path_key(rel)] = rel
     for doc in documents:
         known_by_key[output_path_key(doc.path)] = doc.path
+    for old_key, target_path in (getattr(runtime, "merged_path_aliases", None) or {}).items():
+        target_key = output_path_key(target_path)
+        if old_key not in known_by_key and target_key in known_by_key:
+            known_by_key[old_key] = known_by_key[target_key]
     overrides: dict[str, str] = {}
     relinked = []
     broken = []

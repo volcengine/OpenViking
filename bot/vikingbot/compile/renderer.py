@@ -121,10 +121,39 @@ def normalize_conflict_blocks(content: str) -> str:
     """Normalize CONFLICTS_CONTENT comments to comma-separated JSON objects (or empty).
 
     Storage accepts only comma-separated JSON objects inside the comment. Empty payloads
-    (``[]`` or ``{}``), fenced JSON blocks, and outer JSON arrays (``[{...}, ...]``) are
-    rewritten deterministically to the accepted storage format.
+    (``[]`` or ``{}``), fenced JSON blocks, outer JSON arrays (``[{...}, ...]``),
+    newline-separated JSON objects without commas, and trailing commas are rewritten
+    deterministically to the accepted storage format.
     """
     content = _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+    decoder = json.JSONDecoder()
+
+    def _parse_objects(raw: str) -> list[dict[str, Any]] | None:
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                return None
+            if isinstance(parsed, list) and all(isinstance(item, dict) for item in parsed):
+                return parsed
+            return None
+        items: list[dict[str, Any]] = []
+        pos = 0
+        length = len(raw)
+        while pos < length:
+            while pos < length and raw[pos] in " \t\r\n,":
+                pos += 1
+            if pos >= length:
+                break
+            try:
+                obj, end = decoder.raw_decode(raw, pos)
+            except ValueError:
+                return None
+            if not isinstance(obj, dict):
+                return None
+            items.append(obj)
+            pos = end
+        return items
 
     def _rewrite(match: re.Match[str]) -> str:
         payload = match.group(2)
@@ -136,20 +165,13 @@ def normalize_conflict_blocks(content: str) -> str:
             stripped = fenced.group(1).strip()
         if not stripped or stripped in {"[]", "{}"}:
             return "<!-- CONFLICTS_CONTENT\n-->"
-        if stripped.startswith("["):
-            try:
-                parsed = json.loads(stripped)
-            except ValueError:
-                return match.group(0)
-            if isinstance(parsed, list):
-                if not parsed:
-                    return "<!-- CONFLICTS_CONTENT\n-->"
-                if all(isinstance(item, dict) for item in parsed):
-                    body = ",\n".join(json.dumps(item, ensure_ascii=False) for item in parsed)
-                    return f"{match.group(1)}\n{body}\n{match.group(3)}"
-        elif fenced:
-            return f"{match.group(1)}\n{stripped}\n{match.group(3)}"
-        return match.group(0)
+        parsed = _parse_objects(stripped)
+        if parsed is None:
+            return f"{match.group(1)}\n{stripped}\n{match.group(3)}" if fenced else match.group(0)
+        if not parsed:
+            return "<!-- CONFLICTS_CONTENT\n-->"
+        body = ",\n".join(json.dumps(item, ensure_ascii=False) for item in parsed)
+        return f"{match.group(1)}\n{body}\n{match.group(3)}"
 
     return _CONFLICT_BLOCK_PARTS.sub(_rewrite, content)
 

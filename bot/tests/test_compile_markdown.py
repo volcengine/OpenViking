@@ -1371,6 +1371,12 @@ def test_empty_conflict_list_is_stored_as_an_empty_comment():
         "```\n-->\n"
     )
     assert validate_resource_markdown(uri, normalize_conflict_blocks(fenced).encode()) is None
+    jsonl = (
+        "# Topic\n\nClaim A vs B. Claim C vs D.\n\n<!-- CONFLICTS_CONTENT\n"
+        '{"state":"unfixed","match_text":"Claim A vs B.","problem_description":"d1","reason":"r1","severity":"low","conflict_type":"fact"}\n'
+        '{"state":"unfixed","match_text":"Claim C vs D.","problem_description":"d2","reason":"r2","severity":"low","conflict_type":"fact"},\n-->\n'
+    )
+    assert validate_resource_markdown(uri, normalize_conflict_blocks(jsonl).encode()) is None
     bad = '# T\n\n- **规则**：保留 7 天 [[s1]]。\n\n<!-- CONFLICTS_CONTENT\n{"state":"unfixed","match_text":"规则：保留 7 天。"}\n-->\n'
     assert validate_resource_markdown(uri, repair_conflict_anchors(bad).encode()) is None
     linked = (

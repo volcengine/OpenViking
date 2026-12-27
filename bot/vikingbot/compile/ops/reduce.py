@@ -118,9 +118,28 @@ async def run(runtime, node, groups):
             documents = next_level
         return documents
 
+    aliases = getattr(runtime, "merged_path_aliases", None)
+    if aliases is None:
+        aliases = {}
+        try:
+            runtime.merged_path_aliases = aliases
+        except AttributeError:
+            aliases = None
+
+    async def merge_tracked(group):
+        result = await merge(group)
+        if aliases is not None and len(result) == 1:
+            final_path = result[0].path
+            final_key = output_path_key(final_path)
+            for draft in group.documents:
+                draft_key = output_path_key(draft.path)
+                if draft_key != final_key:
+                    aliases[draft_key] = final_path
+        return result
+
     outputs = await bounded_jobs(
         groups,
-        merge,
+        merge_tracked,
         concurrency=runtime.limits.merge_concurrency,
         failures=runtime.failures,
     )
