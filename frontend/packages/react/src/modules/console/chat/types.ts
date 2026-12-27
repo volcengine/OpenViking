@@ -3,7 +3,6 @@ import type {
   TaskService,
 } from '../../../shared/task-tracking/types.js';
 import type { OvRequestOptions } from '../../../client/types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type {
   VikingBotMessage,
   VikingBotMessagePart,
@@ -28,6 +27,11 @@ export type VikingBotChatEvent = { sourceEventId?: string } & (
       tasks?: readonly TaskReference[];
     }
   | { type: 'complete'; text?: string }
+  | {
+      type: 'recovered-history';
+      messages: readonly VikingBotMessage[];
+      outcome: 'completed' | 'interrupted' | 'failed';
+    }
   | { type: 'interrupted' }
 );
 
@@ -45,17 +49,31 @@ export interface VikingBotAttachmentUpload {
 
 /** All methods receive the operation's signal; adapters must stop when it aborts. */
 export interface VikingBotChatService {
+  /** 逐条返回对话事件，收到取消信号时停止。Yield events until completion or abort. */
   stream: (
     input: VikingBotChatInput,
     signal: AbortSignal,
     /** Report acceptance of this input before any response events are available. */
     onAccepted?: () => void,
   ) => AsyncIterable<VikingBotChatEvent>;
+  /** 创建会话并返回稳定的 id 和标题。Return a stable ID and title for the new session. */
   createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
-  loadMessages: (
+  /** Omit for a single conversation without history. watchMessages also supplies history. */
+  loadMessages?: (
     id: string,
     signal: AbortSignal,
   ) => Promise<readonly VikingBotMessage[]>;
+  /** Read history and continue following any turn that was already running. */
+  watchMessages?: (
+    id: string,
+    signal: AbortSignal,
+  ) => AsyncIterable<{
+    messages: readonly VikingBotMessage[];
+    status: 'streaming' | 'idle';
+    responseComplete?: boolean;
+    /** Persisted events confirm the latest historical reply finished normally. */
+    restoredResponseComplete?: boolean;
+  }>;
   /** Enables the built-in attachment picker when Console owns the draft. */
   attachmentUpload?: VikingBotAttachmentUpload;
   /** Omit when the backend already persists chat, as in the commercial service. */
@@ -77,6 +95,7 @@ export interface VikingBotChatService {
     | { status: 'accepted'; taskId: string }
     | { status: 'skipped'; reason?: string }
   >;
+  /** 请求中断指定会话，返回是否中断。Interrupt a session and report its outcome. */
   interrupt?: (
     id: string,
     signal: AbortSignal,
@@ -88,10 +107,14 @@ export interface VikingBotChatService {
   ) => Promise<{ accepted: boolean }>;
 }
 
-export interface VikingBotSessionService {
-  listSessions: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
-  createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
-  removeSession: (id: string, signal: AbortSignal) => Promise<void>;
+export interface VikingBotSessionService extends Pick<
+  VikingBotChatService,
+  'createSession'
+> {
+  /** Optional history list. Console also requires loadMessages or watchMessages for navigation. */
+  listSessions?: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
+  /** Omit to hide deletion. */
+  removeSession?: (id: string, signal: AbortSignal) => Promise<void>;
   /** Omit when the service cannot persist a session title. */
   renameSession?: (
     id: string,
@@ -101,11 +124,11 @@ export interface VikingBotSessionService {
 }
 
 export interface VikingBotHookOptions {
-  locale?: Locale;
   /** False keeps the hook inert, including initial history/list requests. */
   enabled?: boolean;
   /** Change alongside a function-valued identity when switching accounts. */
   scopeKey?: string;
+  /** 局部覆盖请求配置。Overrides for chat requests. */
   requestOptions?: OvRequestOptions;
 }
 
@@ -114,8 +137,8 @@ export interface UseVikingBotChatOptions extends VikingBotHookOptions {
   taskService?: TaskService;
   sessionId?: string;
   initialMessages?: readonly VikingBotMessage[];
-  /** Defaults to true. Native session persistence does not store reasoning. */
-  persist?: boolean;
+  /** Defaults to false. Persistence also requires service.saveMessage. */
+  persistenceDisabled?: boolean;
   service?: VikingBotChatService;
   /** Opt in to session lifecycle commits with a stable, credential-free scope for page-exit recovery. */
   autoMemoryCommit?: { recoveryKey: string };
@@ -126,6 +149,8 @@ export interface VikingBotChatState {
   historyKey?: object;
   /** Live reply outcome: true for completion, false while underway or stopped, and undefined for loaded history. */
   responseComplete?: boolean;
+  /** Completion of a reply loaded from history. */
+  restoredResponseComplete?: boolean;
   sessionId?: string;
   messages: readonly VikingBotMessage[];
   streaming?: VikingBotStreamingState;
@@ -179,6 +204,6 @@ export interface VikingBotSessionsState {
 export interface VikingBotSessionsResult extends VikingBotSessionsState {
   refresh: () => Promise<void>;
   create: () => Promise<VikingBotSession | undefined>;
-  remove: (id: string) => Promise<boolean>;
+  remove?: (id: string) => Promise<boolean>;
   rename?: (id: string, title: string) => Promise<boolean>;
 }

@@ -5,7 +5,7 @@ import pytest
 
 from openviking.message import ToolPart
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.usage_reporter import MemoryUsageExtractor, UsageReporter
 
 
@@ -38,7 +38,7 @@ async def test_commit_reports_memory_usage_events_to_sink(
         sinks=[RecordingSink()],
     )
     service.sessions.set_usage_reporter(reporter)
-    session.add_message(
+    await session.add_message_async(
         "user",
         [
             ToolPart(

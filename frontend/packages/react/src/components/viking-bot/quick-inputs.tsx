@@ -1,4 +1,6 @@
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Fragment, useId, type ReactNode } from 'react';
+import { Tooltip } from '@arco-design/web-react';
+import { useViewActive } from '../../shared/view-activity.js';
 import type { VikingBotQuickInput } from './capabilities.js';
 
 export function QuickInputs({
@@ -10,14 +12,20 @@ export function QuickInputs({
   onSelect: (item: VikingBotQuickInput) => void;
   disabled?: boolean;
 }) {
+  const active = useViewActive();
+  const descriptionPrefix = useId();
   if (!items?.length) return null;
   return (
     <div className="ov-viking-bot__quick-inputs">
-      {items.map((item) => {
+      {items.map((item, index) => {
+        const description = item.description;
+        const descriptionId = description
+          ? `${descriptionPrefix}-${index}`
+          : undefined;
         const trigger = (
           <button
-            key={item.id}
             type="button"
+            aria-describedby={descriptionId}
             disabled={disabled}
             onClick={() => onSelect(item)}
           >
@@ -31,13 +39,24 @@ export function QuickInputs({
             </span>
           </button>
         );
-        return item.description ? (
-          <Tooltip key={item.id} content={item.description}>
-            {trigger}
-          </Tooltip>
-        ) : (
-          trigger
-        );
+        let shortcut: ReactNode = trigger;
+        if (description) {
+          shortcut = (
+            <>
+              <span id={descriptionId} hidden>
+                {description}
+              </span>
+              <Tooltip
+                trigger={['hover', 'focus']}
+                escToClose
+                content={!active ? null : description}
+              >
+                {trigger}
+              </Tooltip>
+            </>
+          );
+        }
+        return <Fragment key={item.id}>{shortcut}</Fragment>;
       })}
     </div>
   );

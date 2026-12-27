@@ -36,6 +36,7 @@ use crate::git::{
     },
 };
 
+mod account;
 mod commit;
 mod commit_index;
 mod delete;
@@ -391,6 +392,7 @@ fn actor_from_signature_ref(sig: &gix_actor::SignatureRef<'_>) -> crate::git::ty
 #[cfg(test)]
 mod tests {
     include!("../tests/common.rs");
+    include!("../tests/test_account.rs");
     include!("../tests/test_delete.rs");
     include!("../tests/test_overlay_reads.rs");
     include!("../tests/test_commit.rs");

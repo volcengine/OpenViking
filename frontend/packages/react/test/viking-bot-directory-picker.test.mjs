@@ -1,8 +1,8 @@
+import { mount, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount, settle } from './helpers/module-dom.mjs';
 
 const folder = (id, extra = {}) => ({
   kind: 'entry',
@@ -25,7 +25,7 @@ const click = (node) =>
     node.focus();
     node.click();
   });
-const modal = () => document.querySelector('.ov-context-picker [role=dialog]');
+const modal = () => document.querySelector('.ov-context-picker[role=dialog]');
 const confirm = () =>
   [...modal().querySelectorAll('button')].find(
     (node) => node.textContent === 'Use this directory',
@@ -43,7 +43,7 @@ const treeItem = (name) =>
 const request = {
   kind: 'choice',
   options: [{ value: 'recommended', label: 'Recommended' }],
-  allowCustomInput: { directoryPicker: { rows } },
+  customOption: { directoryPicker: { rows } },
 };
 const submit = (view) =>
   act(async () =>
@@ -65,7 +65,11 @@ test('directory selection is staged until confirmation; cancellation preserves t
   try {
     await click(view.container.querySelector('input[value=recommended]'));
     await click(trigger(view));
-    assert.equal(modal().getAttribute('aria-label'), 'Choose a save directory');
+    assert.equal(
+      document.getElementById(modal().getAttribute('aria-labelledby'))
+        ?.textContent,
+      'Choose a save directory',
+    );
     assert.ok(confirm().disabled);
     assert.equal(treeItem('readme') === undefined, true);
     await click(treeItem('locked'));
@@ -135,11 +139,11 @@ test('disabled interactions close the picker and cannot reopen it; host loading 
       render({
         request: {
           ...request,
-          allowCustomInput: {
+          customOption: {
             directoryPicker: {
               rows: [],
-              isReady: false,
-              loadingFallback: 'Loading directories',
+              treeLoading: true,
+              slots: { loadingFallback: 'Loading directories' },
             },
           },
         },
@@ -152,10 +156,10 @@ test('disabled interactions close the picker and cannot reopen it; host loading 
       render({
         request: {
           ...request,
-          allowCustomInput: {
+          customOption: {
             directoryPicker: {
               rows: [{ kind: 'error', id: 'error', depth: 0 }],
-              errorFallback: 'Directory load failed',
+              slots: { errorFallback: 'Directory load failed' },
             },
           },
         },

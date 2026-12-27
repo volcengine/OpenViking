@@ -75,7 +75,9 @@ class UserPrivacyConfigService:
     def _credential_revision_uri(self, ctx: RequestContext) -> str:
         return f"{self._user_root(ctx)}/settings/{_CREDENTIAL_REVISION_FILE}"
 
-    async def credential_revision(self, ctx: RequestContext) -> str:
+    async def credential_revision(
+        self, ctx: RequestContext, owner_lease_ref: Optional[dict[str, Any]] = None
+    ) -> str:
         """Return the caller's persisted Credential catalog revision.
 
         The revision is an opaque random token shared by every worker. A user
@@ -85,7 +87,9 @@ class UserPrivacyConfigService:
         revision = await self._read_credential_revision(ctx)
         if revision is not None:
             return revision
-        async with self._exact_lock(ctx, self._credential_revision_uri(ctx)) as lease:
+        async with self._exact_lock(
+            ctx, self._credential_revision_uri(ctx), owner_lease_ref=owner_lease_ref
+        ) as lease:
             # Another worker may have created it while this one waited.
             revision = await self._read_credential_revision(ctx)
             if revision is not None:
@@ -140,10 +144,9 @@ class UserPrivacyConfigService:
         try:
             # A Skill update may retain an empty directory solely for its
             # lock. Only persisted configuration makes the target readable.
-            await self._viking_fs.stat(
+            await self._viking_fs.stat_raw(
                 current_uri(self._user_space(ctx), category, target_key),
                 ctx=ctx,
-                skip_count=True,
             )
             return True
         except (NotFoundError, FileNotFoundError):
@@ -238,9 +241,13 @@ class UserPrivacyConfigService:
 
     @asynccontextmanager
     async def _exact_lock(
-        self, ctx: RequestContext, uri: str
+        self, ctx: RequestContext, uri: str, owner_lease_ref: Optional[dict[str, Any]] = None
     ) -> AsyncIterator[Optional[dict[str, Any]]]:
-        """Wait for a short exclusive lock on one file; concurrent writers would otherwise fail."""
+        """Wait for a short exclusive lock on one file; concurrent writers would otherwise fail.
+
+        A caller that already holds a lease covering ``uri`` passes it as ``owner_lease_ref``
+        so the lock is acquired reentrantly instead of waiting for that lease.
+        """
         uri_to_path = getattr(self._viking_fs, "_uri_to_path", None)
         agfs = getattr(self._viking_fs, "_async_agfs", None)
         acquire = getattr(agfs, "pathlock_acquire_exact", None)
@@ -248,7 +255,9 @@ class UserPrivacyConfigService:
         if not callable(uri_to_path) or not callable(acquire) or not callable(release):
             yield None
             return
-        lease = await acquire(uri_to_path(uri, ctx=ctx), timeout_secs=30.0)
+        lease = await acquire(
+            uri_to_path(uri, ctx=ctx), timeout_secs=30.0, owner_lease_ref=owner_lease_ref
+        )
         try:
             yield lease
         finally:
@@ -351,7 +360,9 @@ class UserPrivacyConfigService:
     async def list_versions(self, ctx: RequestContext, category: str, target_key: str) -> list[int]:
         try:
             entries = await self._viking_fs.ls(
-                history_dir_uri(self._user_space(ctx), category, target_key), ctx=ctx
+                history_dir_uri(self._user_space(ctx), category, target_key),
+                ctx=ctx,
+                node_limit=LS_ALL_NODES,
             )
         except (NotFoundError, FileNotFoundError):
             return []

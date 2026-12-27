@@ -28,7 +28,7 @@ async function setup(controlled = false, previewProps = {}) {
       editing,
     })),
     ...(controlled ? { activeLevelKey: 'L0' } : {}),
-    onLevelChange: (key) => requests.push(key),
+    onActiveLevelChange: (key) => requests.push(key),
     slots: {
       actions: (value) => {
         actions = value;
@@ -44,11 +44,11 @@ async function setup(controlled = false, previewProps = {}) {
   const editor = () => view.container.querySelector('.cm-content');
   assert.equal(editor()?.textContent, 'unsaved draft');
   const clickLevel = async (key) => {
-    const button = Array.from(view.container.querySelectorAll('button')).find(
-      (button) => button.textContent === key,
+    const level = [...view.container.querySelectorAll('[role="tab"]')].find(
+      (item) => item.textContent === key,
     );
-    assert.ok(button);
-    await act(async () => button.click());
+    assert.ok(level);
+    await act(async () => level.click());
   };
   return {
     view,
@@ -87,7 +87,9 @@ test('an uncontrolled level change cancels once and renders the requested level'
     assert.deepEqual(state.canceled, ['unsaved draft']);
     assert.deepEqual(state.requests, ['L1']);
     assert.equal(
-      state.view.container.querySelector('[aria-pressed="true"]').textContent,
+      state.view.container.querySelector(
+        '.ov-file-preview__levels [role="tab"][aria-selected="true"]',
+      ).textContent,
       'L1',
     );
   } finally {
@@ -149,7 +151,7 @@ test('a changed draft survives declining a level change and is discarded on conf
 test('declining unavailable tabs or levels after confirmation preserves the draft', async () => {
   const selections = [];
   const state = await setup(false, {
-    onActiveKeyChange: (key) => selections.push(key),
+    onActiveChange: (key) => selections.push(key),
   });
   const other = {
     kind: 'content',

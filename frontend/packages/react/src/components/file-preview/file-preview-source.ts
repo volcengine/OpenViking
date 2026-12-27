@@ -1,5 +1,5 @@
 import type { FilePreviewDirectoryTab, FilePreviewFileTab } from './types.js';
-import type { FileSource } from '@ark-design/ui/file-viewer';
+import type { FileSource } from '@openviking/agentic-ui/file-viewer';
 
 import type { FilePreviewSource } from './types.js';
 

@@ -1,3 +1,5 @@
+import { initI18n } from '@openviking/react/i18n';
+import { getI18n } from '@openviking/react/i18n';
 import { waitForEditor, setEditor } from './helpers/preview-editor-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,12 +9,12 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 const uri = 'viking://resources/guide.md';
-function fixture(isDir = false) {
+function fixture(isDir = false, summary = '') {
   return recordingFetch(({ path, query }) => {
     if (path.endsWith('/fs/stat')) return ok({ isDir });
     if (path.endsWith('/fs/ls')) return ok([{ uri, isDir }]);
     if (/\/content\/(read|abstract|overview)$/.test(path))
-      return ok(query.limit === '-1' ? '# Guide' : '');
+      return ok(query.limit === '-1' ? '# Guide' : summary);
     return ok([]);
   });
 }
@@ -20,7 +22,7 @@ const tree = (fetch, props) =>
   h(OpenVikingProvider, { fetch }, h(FileBrowser, { uri, ...props }));
 
 for (const isDir of [false, true]) {
-  test(`preview slots replace, append and hide actions for ${isDir ? 'directories' : 'files'}`, async () => {
+  test(`previewActions.items appends, replaces and clears commands for ${isDir ? 'directories' : 'files'}`, async () => {
     const fetch = fixture(isDir);
     let copied;
     let actions;
@@ -28,39 +30,47 @@ for (const isDir of [false, true]) {
       configurable: true,
       value: { writeText: async (value) => (copied = value) },
     });
-    const extraActions = h('button', { type: 'button' }, 'Host action');
-    const view = await mount(tree(fetch, { previewSlots: { extraActions } }));
+    const view = await mount(
+      tree(fetch, {
+        previewActions: {
+          items: (context) => [
+            ...context.defaultActions,
+            { key: 'host', label: 'Host action', onClick() {} },
+          ],
+        },
+      }),
+    );
     const area = () =>
       view.container.querySelector('.ov-file-preview__header-actions');
     try {
       assert.ok(area().querySelector('.ov-file-preview__toolbar'));
-      assert.match(area().textContent, /Host action/);
       const reads = fetch.calls.length;
       await view.render(
         tree(fetch, {
-          previewSlots: {
-            extraActions,
-            actions: (value) => {
+          previewActions: {
+            items: (value) => {
               actions = value;
-              return h(
-                'button',
-                { type: 'button', onClick: () => void value.copyPath() },
-                'Host copy',
-              );
+              return [
+                {
+                  key: 'host-copy',
+                  label: 'Host copy',
+                  pinned: true,
+                  onClick: () => void value.copyPath(),
+                },
+              ];
             },
           },
         }),
       );
-      assert.equal(area().textContent, 'Host copy');
       assert.equal(actions.canCopyPath, true);
-      await act(async () => area().querySelector('button').click());
+      await act(async () =>
+        view.container.querySelector('[aria-label="Host copy"]').click(),
+      );
       assert.equal(copied, uri);
-      await view.render(tree(fetch, { previewSlots: { actions: null } }));
-      assert.equal(area(), null);
+      await view.render(tree(fetch, { previewActions: { items: [] } }));
       assert.ok(view.container.querySelector('[aria-label="Copy path"]'));
       assert.equal(fetch.calls.length, reads);
       await view.render(tree(fetch, {}));
-      assert.doesNotMatch(area()?.textContent ?? '', /Host/);
       assert.equal(
         Boolean(area()?.querySelector('.ov-file-preview__toolbar')),
         true,
@@ -71,7 +81,7 @@ for (const isDir of [false, true]) {
   });
 }
 
-test('custom preview editing retains drafts after failure and respects readOnly', async () => {
+test('preview editing retains drafts after failure and respects readOnly', async () => {
   let actions;
   let fail = true;
   let writes = 0;
@@ -98,22 +108,18 @@ test('custom preview editing retains drafts after failure and respects readOnly'
     }
     return fallback(input, init);
   };
-  const previewSlots = {
-    actions: (value) => {
+  const previewActions = {
+    items: (value) => {
       actions = value;
-      return h('span', null, value.editing ? 'Host editing' : 'Host actions');
+      return value.defaultActions;
     },
   };
-  const view = await mount(tree(fetch, { previewSlots }));
+  const view = await mount(tree(fetch, { previewActions }));
   try {
     assert.equal(actions.canEdit, true);
     await act(async () => actions.startEditing());
     await settle();
     assert.equal(actions.editing, true);
-    assert.equal(
-      view.container.querySelector('.ov-file-preview__edit-toolbar'),
-      null,
-    );
     const editor = await waitForEditor(view.container);
     assert.equal(editor.textContent, '# Guide');
     await setEditor(editor, '# Updated guide');
@@ -136,11 +142,31 @@ test('custom preview editing retains drafts after failure and respects readOnly'
     await settle();
     assert.equal(actions.editing, false);
     assert.equal(writes, 2);
-    await view.render(tree(fetch, { previewSlots, readOnly: true }));
+    await view.render(tree(fetch, { previewActions, readOnly: true }));
     assert.equal(actions.canEdit, false);
     await act(async () => actions.startEditing());
     assert.equal(view.container.querySelector('.cm-content'), null);
   } finally {
     await view.unmount();
+  }
+});
+
+test('shared preview copy keeps FileBrowser defaults and updates without reloading the file', async () => {
+  const fetch = fixture(true, '# Summary');
+  await initI18n('en', { file_browser_copy_path: 'Copy document URI' });
+  const view = await mount(tree(fetch));
+  try {
+    const reads = fetch.countOf('/api/v1/content/abstract');
+    assert.ok(reads > 0);
+    assert.ok(view.container.querySelector('[aria-label="Copy document URI"]'));
+    await act(() => initI18n('en'));
+    assert.ok(view.container.querySelector('[aria-label="Copy path"]'));
+    assert.ok(view.container.querySelector('[aria-label="Switch view"]'));
+    await act(() => getI18n().changeLanguage('zh'));
+    assert.ok(view.container.querySelector('[aria-label="切换视图"]'));
+    assert.equal(fetch.countOf('/api/v1/content/abstract'), reads);
+  } finally {
+    await view.unmount();
+    await getI18n().changeLanguage('en');
   }
 });

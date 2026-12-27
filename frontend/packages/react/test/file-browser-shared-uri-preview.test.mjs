@@ -1,8 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
 import {
   deferred,
   mount,
@@ -10,6 +5,11 @@ import {
   recordingFetch,
   settle,
 } from './helpers/module-dom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const root = 'viking://resources';
 
@@ -35,8 +35,8 @@ test('keeps the shared URI visible while a sibling file resolves', async () => {
   const render = (uri) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
-      h(FileBrowser, { rootUri: root, uri, dashboardKinds: [] }),
+      { fetch, baseUrl: 'https://ov.test' },
+      h(FileBrowser, { rootUri: root, uri, slots: { dashboard: null } }),
     );
   const prototype = window.HTMLElement.prototype;
   const clientWidth = Object.getOwnPropertyDescriptor(prototype, 'clientWidth');

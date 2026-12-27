@@ -2,12 +2,14 @@ import { OV_PATHS } from '../../client/paths.js';
 import type { CommandSpec } from './command-specs.js';
 import type { Argument } from './command-parser.js';
 import { ConsoleCommandError } from './command-messages.js';
+import { normalizeCompileName } from './hitl/uris.js';
 
 const wikiSkill = 'viking://system/compile/example-skills/llm-wiki/SKILL.md';
 const compileName: Argument = {
   name: 'compile-name',
   valueKey: 'compile_name',
   placeholder: 'name',
+  normalize: normalizeCompileName,
   pattern:
     /^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|[A-Za-z0-9_〇\p{Unified_Ideograph}][A-Za-z0-9_〇\p{Unified_Ideograph}-]{0,31})$/u,
   required: true,

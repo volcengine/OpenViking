@@ -21,8 +21,10 @@ for (const [submitted, completed] of [
         }),
       {
         onOpenUri: (uri) => opened.push(uri),
-        taskService: {
-          getTask: () => new Promise((resolve) => (finish = resolve)),
+        tasks: {
+          service: {
+            getTask: () => new Promise((resolve) => (finish = resolve)),
+          },
         },
       },
     );

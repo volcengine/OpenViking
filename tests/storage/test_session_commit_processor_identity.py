@@ -17,11 +17,11 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from openviking.observability.context import get_root_observability_context
-from openviking.service.task_domain import WorkState
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.domain import WorkState
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.session.memory.utils.streaming_batcher import (
     StreamingBatcher,
     StreamingBatcherConfig,
@@ -31,6 +31,7 @@ from openviking.storage.queuefs.named_queue import NamedQueue
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
+from openviking.utils.model_aimd import offline_model_calls, raise_semantic_model_errors
 from tests.test_task_tracker import _FakeAgfs
 
 
@@ -43,6 +44,8 @@ class _FakeSession:
         return True
 
     async def resume_queued_commit(self, msg) -> bool:
+        assert offline_model_calls.get()
+        assert not raise_semantic_model_errors.get()
         root = get_root_observability_context()
         self._captured["account_id"] = root.account_id if root else None
         self._captured["user_id"] = root.user_id if root else None
@@ -53,7 +56,7 @@ class _MemoryVikingFS:
     def __init__(self) -> None:
         self.files: dict[str, str] = {}
 
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None):
         return {"path": uri}
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
@@ -90,6 +93,7 @@ async def test_process_binds_committing_identity_to_root_context(monkeypatch):
     session.resume_queued_commit = original_resume
     assert (await processor.on_dequeue(message)).outcome is ProcessOutcome.SUCCESS
     assert captured == {"account_id": "acme", "user_id": "alice"}
+    assert not offline_model_calls.get()
     assert get_root_observability_context() is None
 
 
@@ -108,8 +112,8 @@ async def test_deferred_commit_retries_original_and_allows_predecessor_to_run(
     captured = {}
     session = OrderedSession(captured, processed=False)
     processor = SessionCommitProcessor(SimpleNamespace(session=Mock(return_value=session)))
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     client = ragfs_python.RAGFSBindingClient()
     client.mount(
         "queuefs", "/queue", {"backend": backend, "db_path": str(tmp_path / "queue.sqlite")}

@@ -88,11 +88,11 @@ check-deps:
 	fi
 
 build: check-deps check-pip build-studio
-	@echo "Cleaning stale ragfs-python native artifacts from project .venv..."
+	@echo "Cleaning stale ragfs-python/ov_svr-python native artifacts from project .venv..."
 	@if [ -x .venv/bin/python ]; then \
-		.venv/bin/python -c 'import sysconfig; from pathlib import Path; roots = {Path(sysconfig.get_path("platlib")), Path(sysconfig.get_path("purelib"))}; removed = []; [removed.append(path) or path.unlink() for root in roots if root.exists() for path in root.rglob("*") if path.is_file() and path.name.startswith("ragfs_python") and path.suffix in {".so", ".pyd", ".dylib"}]; print("  [OK] removed stale ragfs artifacts from .venv" if removed else "  [OK] no stale ragfs artifacts found in .venv")'; \
+		.venv/bin/python -c 'import sysconfig; from pathlib import Path; roots = {Path(sysconfig.get_path("platlib")), Path(sysconfig.get_path("purelib"))}; removed = []; [removed.append(path) or path.unlink() for root in roots if root.exists() for path in root.rglob("*") if path.is_file() and path.name.startswith(("ragfs_python", "ov_svr_python")) and path.suffix in {".so", ".pyd", ".dylib"}]; print("  [OK] removed stale ragfs/ov_svr artifacts from .venv" if removed else "  [OK] no stale ragfs/ov_svr artifacts found in .venv")'; \
 	else \
-		echo "  [SKIP] project .venv not found; skip ragfs native cleanup"; \
+		echo "  [SKIP] project .venv not found; skip ragfs/ov_svr native cleanup"; \
 	fi
 	@echo "Starting build process via setup.py..."
 	$(PYTHON) $(SETUP_PY) build_ext --inplace
@@ -140,6 +140,43 @@ build: check-deps check-pip build-studio
 	else \
 		echo "  [SKIP] maturin not found, ragfs-python (Rust binding) will not be built."; \
 		echo "         Install maturin to enable: uv pip install maturin"; \
+	fi
+	@echo "Building ov_svr-python (Rust ov_svr bindings) into openviking/lib/..."
+	@set -e; \
+	MATURIN_CMD=""; \
+	if command -v maturin > /dev/null 2>&1; then \
+		MATURIN_CMD=maturin; \
+	elif command -v uv > /dev/null 2>&1 && uv pip --help > /dev/null 2>&1; then \
+		uv pip install maturin; \
+		MATURIN_CMD=maturin; \
+	fi; \
+	if [ -n "$$MATURIN_CMD" ]; then \
+		OVSVR_TMPDIR=$$(mktemp -d); \
+		OVSVR_EXTRACT=$$(mktemp); \
+		trap 'rm -f "$$OVSVR_EXTRACT"; rm -rf "$$OVSVR_TMPDIR"' 0; \
+		(cd crates/ov_svr-python && $$MATURIN_CMD build --release --out "$$OVSVR_TMPDIR" 2>&1); \
+		mkdir -p openviking/lib; \
+		rm -f openviking/lib/ov_svr_python*.so openviking/lib/ov_svr_python*.pyd openviking/lib/ov_svr_python*.dylib; \
+		echo "import zipfile, glob, os, sys" > "$$OVSVR_EXTRACT"; \
+		echo "whls = glob.glob(os.path.join('$$OVSVR_TMPDIR', 'ov_svr_python-*.whl'))" >> "$$OVSVR_EXTRACT"; \
+		echo "assert whls, 'maturin produced no wheel'" >> "$$OVSVR_EXTRACT"; \
+		echo "with zipfile.ZipFile(whls[0]) as zf:" >> "$$OVSVR_EXTRACT"; \
+		echo "    for name in zf.namelist():" >> "$$OVSVR_EXTRACT"; \
+		echo "        bn = os.path.basename(name)" >> "$$OVSVR_EXTRACT"; \
+		echo "        if bn.startswith('ov_svr_python.abi3.') and (bn.endswith('.so') or bn.endswith('.pyd')):" >> "$$OVSVR_EXTRACT"; \
+		echo "            dst = os.path.join('openviking', 'lib', bn)" >> "$$OVSVR_EXTRACT"; \
+		echo "            with zf.open(name) as src, open(dst, 'wb') as f: f.write(src.read())" >> "$$OVSVR_EXTRACT"; \
+		echo "            os.chmod(dst, 0o755)" >> "$$OVSVR_EXTRACT"; \
+		echo "            print(f'  [OK] ov_svr-python: extracted {bn} -> {dst}')" >> "$$OVSVR_EXTRACT"; \
+		echo "            sys.exit(0)" >> "$$OVSVR_EXTRACT"; \
+		echo "print('[Warning] No ov_svr_python abi3 .so/.pyd found in wheel')" >> "$$OVSVR_EXTRACT"; \
+		echo "sys.exit(1)" >> "$$OVSVR_EXTRACT"; \
+		$(PYTHON) "$$OVSVR_EXTRACT"; \
+		rm -f "$$OVSVR_EXTRACT"; \
+		rm -rf "$$OVSVR_TMPDIR"; \
+		trap - 0; \
+	else \
+		echo "  [SKIP] maturin not found, ov_svr-python (Rust binding) will not be built."; \
 	fi
 	@echo "Build completed successfully."
 

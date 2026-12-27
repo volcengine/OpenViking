@@ -1,6 +1,8 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import { Bubble } from '@ark-design/ui/bubble';
-import { ErrorCard } from '@ark-design/ui/error-card';
+import { Button, Tooltip } from '@arco-design/web-react';
+
+import { Bubble } from '@openviking/agentic-ui/bubble';
+import { ErrorCard } from '@openviking/agentic-ui/error-card';
+import { readErrorDiagnostics } from '../../shared/feedback/copy-error.js';
 
 import { MessageBody } from './ark-message-body.js';
 import { messageText } from './message-groups.js';
@@ -23,29 +25,54 @@ function MessageActions({
   const actions =
     message.actions ??
     (message.action ? [{ messageId: message.id, action: message.action }] : []);
-  if (actions.length === 0) return null;
+  if (!onMessageAction || actions.length === 0) return null;
   return (
     <div className="ov-viking-bot__message-actions">
-      {actions.map(({ messageId, action }) => (
-        <Button
-          size="small"
-          type="default"
-          key={`${messageId}:${action.key}`}
-          htmlType="button"
-          className={`ov-viking-bot__message-action${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
-          icon={action.icon}
-          loading={action.loading}
-          disabled={
-            Boolean(action.disabledReason) ||
-            action.status === 'pending' ||
-            action.status === 'success'
-          }
-          title={action.disabledReason}
-          onClick={() => onMessageAction?.(messageId, action.key)}
-        >
-          {action.label ?? action.key}
-        </Button>
-      ))}
+      {actions.map(({ messageId, action }) => {
+        const button = (
+          <Button
+            size="small"
+            type="default"
+            key={`${messageId}:${action.key}`}
+            htmlType="button"
+            className={`ov-viking-bot__message-action ov-inline-button${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
+            aria-label={
+              action.disabledReason
+                ? [
+                    typeof action.label === 'string'
+                      ? action.label
+                      : action.key,
+                    action.disabledReason,
+                  ].join(' · ')
+                : undefined
+            }
+            icon={action.icon}
+            loading={action.loading}
+            aria-disabled={action.disabledReason ? true : undefined}
+            disabled={
+              action.status === 'pending' || action.status === 'success'
+            }
+            onClick={() => {
+              if (!action.disabledReason && !action.loading)
+                onMessageAction(messageId, action.key);
+            }}
+          >
+            {action.label ?? action.key}
+          </Button>
+        );
+        return action.disabledReason ? (
+          <Tooltip
+            key={`${messageId}:${action.key}`}
+            content={action.disabledReason}
+          >
+            <span role="group" aria-label={action.disabledReason}>
+              {button}
+            </span>
+          </Tooltip>
+        ) : (
+          button
+        );
+      })}
     </div>
   );
 }
@@ -57,7 +84,7 @@ export function VikingBotMessageRow({
   onOpenUri,
   onCopy,
   onMessageAction,
-  renderMessage,
+  renderItem,
   showTime,
   debugText,
   debugSource,
@@ -66,21 +93,21 @@ export function VikingBotMessageRow({
   message: VikingBotMessage;
   labels: Labels;
   onOpenUri?: (uri: string) => void;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
   onMessageAction?: (messageId: string, actionKey: string) => void;
-  renderMessage?: (message: VikingBotMessage) => React.ReactNode;
+  renderItem?: (message: VikingBotMessage) => React.ReactNode;
   showTime?: boolean;
   debugText?: () => string;
   debugSource?: string;
   locale?: string;
 }) {
-  if (renderMessage) {
-    return (
-      <div className="ov-viking-bot__message">{renderMessage(message)}</div>
-    );
+  if (renderItem) {
+    return <div className="ov-viking-bot__message">{renderItem(message)}</div>;
   }
 
   if (message.role === 'system') {
+    const content = messageText(message);
+    const { requestId } = readErrorDiagnostics(message.clientError, content);
     return (
       <ErrorCard
         className={
@@ -88,7 +115,8 @@ export function VikingBotMessageRow({
             ? 'ov-viking-bot__notice ov-viking-bot__notice--error'
             : 'ov-viking-bot__notice'
         }
-        content={messageText(message)}
+        content={content}
+        requestId={requestId}
       />
     );
   }

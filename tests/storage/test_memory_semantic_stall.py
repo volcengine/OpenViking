@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
@@ -54,12 +54,12 @@ def _build_data(msg: SemanticMsg) -> dict:
 
 @pytest.mark.parametrize("context_type", ["resource", "memory", "skill"])
 async def test_retry_cancellation_keeps_skill_wait_isolated(monkeypatch, context_type):
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
     monkeypatch.setattr(
-        "openviking.service.task_tracker._instance", TaskTracker(PersistentTaskStore(_FakeAgfs()))
+        "openviking.service.task.tracker._instance", TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     )
     processor = _processor()
     processor._circuit_breakers["acc1"] = SimpleNamespace(

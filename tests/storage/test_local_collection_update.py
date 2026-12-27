@@ -66,6 +66,12 @@ def test_update_merges_each_record_and_preserves_omitted_fields(collection):
             "vector": [0.0, 1.0, 0.0, 0.0],
         },
     }
+    projected = collection.fetch_data(["first", "missing"], output_fields=["name"])
+    assert [(row.id, row.fields) for row in projected.items] == [("first", {"name": "updated"})]
+    assert projected.ids_not_exist == ["missing"]
+    empty_projected = collection.fetch_data(["first", "missing"], output_fields=[])
+    assert [(row.id, row.fields) for row in empty_projected.items] == [("first", {})]
+    assert empty_projected.ids_not_exist == ["missing"]
 
 
 @pytest.mark.parametrize(

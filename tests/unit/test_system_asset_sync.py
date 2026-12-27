@@ -11,7 +11,7 @@ from openviking.core.namespace_policy import (
     SYSTEM_MEMORY_CUSTOM_ROOT,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.viking_fs import VikingFS
 from openviking.system_assets import BUILTIN_SEMANTIC_TEMPLATES_DIR
 from openviking.system_assets.sync import SYSTEM_ASSET_MANIFEST_PATH, SystemAssetSynchronizer

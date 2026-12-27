@@ -1,30 +1,16 @@
-import {
-  withDirectoryEmptyLabel,
-  type ResolvedLabels,
-} from './file-browser-labels.js';
-import type {
-  FilePreviewActions,
-  FilePreviewHandle,
-} from '../../components/file-preview/index.js';
-import { useRef, type RefObject } from 'react';
+import { openPreviewUri } from './preview-open-uri.js';
+import { fileBrowserPreviewPresentation } from './file-browser-preview-presentation.js';
+import { withSystemPreviewSlots } from './system-preview-slots.js';
+import { getMissingResource } from './built-in-labels.js';
+import { withDirectoryEmptyLabel } from './file-browser-labels.js';
+import { useRef } from 'react';
 import { isOvClientError } from '../../client/errors.js';
-import { previewActionContext } from './file-browser-preview-action-source.js';
-import type { Locale } from '../../shared/locale.js';
-import type { OvRequestOptions } from '../../client/types.js';
 import { FileBrowserDetail } from './file-browser-detail.js';
 import { FileBrowserEmpty } from './file-browser-empty.js';
 import { renderPreviewFooter } from './file-browser-preview-footer.js';
 import { FileBrowserFailure } from './file-browser-failure.js';
-import type { useFileBrowserAcl } from './use-file-browser-acl.js';
 import { useFileBrowserPreviewActions } from './use-file-browser-preview-actions.js';
-import type { FileBrowserApi } from './file-browser-state-types.js';
-import { missingResource as missingResourceEn } from './locales/en-US.js';
-import { missingResource as missingResourceZh } from './locales/zh-CN.js';
-import type {
-  FileBrowserLabels,
-  FileBrowserPreviewActions,
-  FileBrowserPreviewSlots,
-} from './types.js';
+import type { FileBrowserPreviewPaneProps } from './file-browser-detail-types.js';
 
 const notFoundStatus = 404;
 
@@ -38,37 +24,66 @@ export function FileBrowserPreviewPaneContent({
   previewLabels,
   readOnly,
   previewActions,
+  canEditCompileSkill,
   previewSlots,
+  systemFileEditing: systemEditing,
+  onEditingStateChange,
   requestOptions,
   repairFile,
   takeDirectoryRepair,
-}: {
-  browser: FileBrowserApi;
-  previewRef: RefObject<FilePreviewHandle | null>;
-  permissions: ReturnType<typeof useFileBrowserAcl>;
-  rootUri: string;
-  locale: Locale;
-  text: ResolvedLabels;
-  previewLabels: FileBrowserLabels['preview'];
-  readOnly?: boolean;
-  previewActions?: FileBrowserPreviewActions;
-  previewSlots?: FileBrowserPreviewSlots;
-  requestOptions?: OvRequestOptions;
-  repairFile?: (uri: string) => void;
-  takeDirectoryRepair?: () => boolean;
-}) {
+}: FileBrowserPreviewPaneProps) {
   const ref = useRef<HTMLDivElement>(null);
   const canWrite = !readOnly && permissions.canEdit;
-  const { currentUri: uri, previewTabs, previewKey, previewError } = browser;
+  const {
+    currentUri: uri,
+    previewTabs: tabs,
+    previewKey,
+    previewError,
+  } = browser;
+  const systemDirectoryBody = previewSlots?.systemDirectoryBody;
+
+  const previewTabs = withSystemPreviewSlots(
+    tabs,
+    systemDirectoryBody,
+    systemEditing,
+  );
   const missingResource =
     isOvClientError(previewError) &&
     (previewError.statusCode === notFoundStatus ||
       previewError.code === 'NOT_FOUND');
-  const missingText =
-    locale === 'zh-CN' ? missingResourceZh : missingResourceEn;
+  const missingText = getMissingResource();
   const tab =
     previewTabs?.find(({ key }) => key === previewKey) ?? previewTabs?.[0];
-  const previewFooter = renderPreviewFooter(browser, tab, locale, text);
+
+  const { setPreviewKey } = browser.actions;
+  const onActiveChange = (key: string) => {
+    if (key === tab?.key) {
+      setPreviewKey(key);
+      return;
+    }
+    const { allowed: decision, current } = browser.confirmNavigation(
+      browser.currentUri ?? '',
+      'tab',
+    );
+    if (decision === true) {
+      if (current()) setPreviewKey(key);
+    } else if (decision)
+      void decision.then(
+        (allowed) => {
+          if (allowed && current()) setPreviewKey(key);
+        },
+        () => {
+          /* Keep the current tab. */
+        },
+      );
+  };
+  const previewFooter = renderPreviewFooter(
+    browser,
+    tab,
+    locale,
+    text,
+    previewSlots?.footerMeta,
+  );
   const controls = useFileBrowserPreviewActions({
     uri,
     rootUri,
@@ -79,8 +94,14 @@ export function FileBrowserPreviewPaneContent({
       void browser.actions.refresh().catch(() => undefined);
     },
     canWrite,
+    canEditCompileSkill,
+    renderCompileSourcePicker: previewSlots?.compileSourcePicker,
+    renderCompileConfiguration: previewSlots?.compileConfiguration,
+    allowSystemEdit:
+      tab?.kind === 'file' &&
+      Boolean(tab.editing) &&
+      systemEditing?.uri === tab.key,
     canManage: !readOnly && permissions.canDelete,
-    options: previewActions,
     locale,
     text,
     requestOptions,
@@ -92,34 +113,13 @@ export function FileBrowserPreviewPaneContent({
       void browser.actions.refresh().catch(() => undefined);
     },
   });
-  const getContext = (context: FilePreviewActions) =>
-    previewActionContext(
-      context,
-      controls.context,
-      controls.actionItems,
-      {
-        ...previewActions,
-        copyContent:
-          controls.policy.copyContent && previewActions?.copyContent !== false,
-      },
-      text,
-    );
-  const actionItems = previewSlots?.actionItems;
-  const commandSource = (context: FilePreviewActions) => {
-    const extended = getContext(context);
-    return typeof actionItems === 'function'
-      ? actionItems(extended)
-      : (actionItems ?? extended.defaultActions);
-  };
-  const customActions = previewSlots?.actions;
-  const slots = {
-    ...previewSlots,
-    breadcrumbPending: permissions.pending,
-    actions:
-      typeof customActions === 'function'
-        ? (context: FilePreviewActions) => customActions(getContext(context))
-        : customActions,
-  };
+  const { commandSource, slots, toolbar } = fileBrowserPreviewPresentation(
+    controls,
+    previewActions,
+    previewSlots,
+    permissions.pending,
+    text,
+  );
   return (
     <div ref={ref} className="ov-file-browser__preview-pane">
       {previewTabs?.length ? (
@@ -128,9 +128,7 @@ export function FileBrowserPreviewPaneContent({
           anchor={browser.previewAnchor}
           levelKey={browser.previewLevelKey}
           onAnchorConsumed={() => {
-            if (browser.currentUri) {
-              browser.consumeAnchor?.(browser.currentUri);
-            }
+            if (browser.currentUri) browser.consumeAnchor?.(browser.currentUri);
           }}
           tabs={previewTabs}
           activeKey={previewKey}
@@ -139,34 +137,21 @@ export function FileBrowserPreviewPaneContent({
           footer={previewFooter}
           titleExtra={permissions.titleExtra}
           readOnly={!canWrite || !controls.policy.edit}
-          toolbar={{
-            copyPath: previewActions?.copyPath,
-            viewSwitch:
-              controls.policy.viewSwitch &&
-              previewActions?.viewSwitch !== false,
-            edit: previewActions?.edit,
-          }}
+          toolbar={toolbar}
           actions={commandSource}
           previewSlots={slots}
-          canEditConflict={canWrite && previewActions?.edit !== false}
+          canEditConflict={canWrite}
           repairFile={repairFile}
           takeDirectoryRepair={takeDirectoryRepair}
-          onActiveKeyChange={browser.actions.setPreviewKey}
-          onOpenUri={async (target, options) => {
-            const decision = browser.confirmNavigation(target);
-            if (decision !== true && !(await decision)) {
-              return false;
-            }
-            // Forward the options: a cross-document fragment travels there, and dropping it
-            // opens the file without locating the anchor.
-            //
-            // 透传 options：跨文档片段在它里面，丢掉就只打开文件、不定位锚点。
-            return browser.actions.openResource(target, options);
-          }}
+          locateDirectoryRepair={previewActions?.locateDirectoryRepair}
+          onActiveChange={onActiveChange}
+          onEditingStateChange={onEditingStateChange}
+          onOpenUri={(target, options) =>
+            openPreviewUri(browser, target, options)
+          }
           onSave={() => {
-            if (browser.previewDashboard?.kind === 'wiki') {
+            if (browser.previewDashboard?.kind === 'wiki')
               browser.refreshWikiConflicts();
-            }
           }}
         />
       ) : uri && previewError ? (

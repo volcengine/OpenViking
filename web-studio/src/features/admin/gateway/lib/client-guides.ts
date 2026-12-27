@@ -194,7 +194,7 @@ const builders: Record<
         `model = ${JSON.stringify(model)}`,
         '',
         '[model_providers.openviking]',
-        'name = "OpenViking Gateway"',
+        'name = "OpenViking Context API"',
         `base_url = ${JSON.stringify(`${base}/v1`)}`,
         'wire_api = "responses"',
         `env_key = "${KEY_ENV}"`,
@@ -374,6 +374,7 @@ export const DOCS_PAGES = {
   requests: 'gateway/10-overview-and-requests',
   operations: 'guides/22-gateway-operations',
   troubleshooting: 'gateway/12-troubleshooting',
+  sealSecrets: 'gateway/14-seal-secrets',
 }
 
 type DocsPage = keyof typeof DOCS_PAGES
@@ -461,6 +462,9 @@ export const DOCS_SECTIONS = {
     page: 'troubleshooting',
     id: 'issues-on-degraded-requests',
   },
+  // Seal secrets
+  sealRequestLog: { page: 'sealSecrets', id: 'request-log' },
+  sealFailure: { page: 'sealSecrets', id: 'when-sealing-cannot-be-done' },
 } satisfies Record<string, { page: DocsPage; id: string }>
 
 export type DocsSection = keyof typeof DOCS_SECTIONS

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
@@ -20,7 +21,7 @@ test('host-created targets normalize valid URI values and preserve custom text',
       hitl: {
         cards: {
           compile_target: {
-            createRequest: () => ({ kind: 'text', initialValue: value }),
+            createRequest: () => ({ kind: 'text', defaultValue: value }),
           },
         },
       },
@@ -44,7 +45,7 @@ test('an explicit host target serializer owns the wire value', async () => {
     hitl: {
       cards: {
         compile_target: {
-          createRequest: () => ({ kind: 'text', initialValue: value }),
+          createRequest: () => ({ kind: 'text', defaultValue: value }),
           serialize: (answer) => ({ hostTarget: answer.value }),
         },
       },
@@ -62,6 +63,7 @@ test('an explicit host target serializer owns the wire value', async () => {
 });
 
 test('built-in targets reject Skill children and accept supported skills namespaces', async () => {
+  await initHitlI18n('en');
   for (const namespace of [
     'viking://agent/skills',
     'viking://user/alice/skills',
@@ -77,7 +79,7 @@ test('built-in targets reject Skill children and accept supported skills namespa
     );
     try {
       await view.start();
-      assert.equal(view.props.interaction.request.initialValue, undefined);
+      assert.equal(view.props.interaction.request.defaultValue, undefined);
       await openManualTarget(view);
       await input(
         view.container.querySelector('input[name=custom-answer]'),

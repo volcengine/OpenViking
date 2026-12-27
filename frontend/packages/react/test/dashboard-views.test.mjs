@@ -1,9 +1,14 @@
+import { mount } from './helpers/module-dom.mjs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { getI18n } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement as h } from 'react';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import { mount } from './helpers/module-dom.mjs';
+import { act, createElement as h } from 'react';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 
 test('dashboard views render supplied states without a Provider or requests', async () => {
   const original = globalThis.fetch;
@@ -42,7 +47,11 @@ test('dashboard views render supplied states without a Provider or requests', as
       null,
     );
     await view.render(
-      h(ExperienceDashboard, { uri: 'experience-view', kind: 'file' }),
+      h(ExperienceDashboard, {
+        uri: 'experience-view',
+        kind: 'file',
+        data: {},
+      }),
     );
     assert.match(view.container.textContent, /No distribution data/);
     assert.doesNotMatch(view.container.textContent, /Provider/);
@@ -57,18 +66,14 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
   const view = await mount(
     h(ExperienceDashboard, {
       uri: 'id',
-      kind: 'file',
-      tab: 'source',
-      data: { sources: [{ uri: 'source', name: 'source' }] },
-      labels: { sourceCount: undefined, latest: '' },
+      kind: 'directory',
+      data: { items: [] },
+      labels: { allExperiences: '', empty: 'No matches' },
     }),
   );
   try {
-    assert.match(view.container.textContent, /Generated from 1 trajectories/);
-    assert.equal(
-      view.container.querySelector('summary strong').textContent,
-      '',
-    );
+    assert.equal(view.container.querySelector('h2').textContent, '');
+    assert.match(view.container.textContent, /No matches/);
     await view.render(
       h(WikiDashboard, {
         kind: 'file',
@@ -89,6 +94,7 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
         .getAttribute('aria-label'),
       /Severity/,
     );
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(
       h(WikiDashboard, {
         kind: 'directory',

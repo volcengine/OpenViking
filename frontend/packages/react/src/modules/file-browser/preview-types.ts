@@ -2,24 +2,22 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
+import type { RenderCompileSourcePicker } from './preview-workflow-types.js';
+import type { FilePreviewAnnotationLocator } from '../../components/file-preview/file-preview-edit-context.js';
 import type {
   FilePreviewActions,
   FilePreviewHeaderSlots,
   FilePreviewActionItems,
 } from '../../components/file-preview/index.js';
 
-/** Optional visibility flags; true never grants an unsupported capability. */
+/** Optional visibility and command customization for native preview operations. */
 export interface FileBrowserPreviewActions {
-  copyPath?: boolean;
-  viewSwitch?: boolean;
-  edit?: boolean;
-  copyContent?: boolean;
-  download?: boolean;
-  history?: boolean;
-  importPack?: boolean;
-  exportPack?: boolean;
-  delete?: boolean;
-  configure?: boolean;
+  /** Replace the command list; a factory can reuse or reorder defaultActions. */
+  items?:
+    | FilePreviewActionItems
+    | ((context: FileBrowserPreviewActionContext) => FilePreviewActionItems);
+  /** Optional cursor offset computed from the latest body for directory repair. */
+  locateDirectoryRepair?: FilePreviewAnnotationLocator;
 }
 
 export interface FileBrowserPreviewActionContext extends FilePreviewActions {
@@ -31,17 +29,19 @@ export interface FileBrowserPreviewActionContext extends FilePreviewActions {
 }
 
 export interface FileBrowserPreviewSlots {
-  actions?:
-    ReactNode | ((context: FileBrowserPreviewActionContext) => ReactNode);
-  extraActions?: ReactNode;
+  /** Replace source editing for selected configurations. Return children for the default picker. */
+  compileSourcePicker?: RenderCompileSourcePicker;
+  /** Reuse a host's editor for the selected named compilation. Unhandled configurations use the default editor. */
+  compileConfiguration?: import('react').ComponentType<FileBrowserCompileConfigurationSlotProps>;
+  /** Replaces the read-only directory body under viking://system. */
+  systemDirectoryBody?: ReactNode;
+  /** Adds host metadata beside the built-in character count and update time. */
+  footerMeta?: import('react').ComponentType<FileBrowserFooterMetaSlotProps>;
   hiddenPathMenu?: FilePreviewHeaderSlots['hiddenPathMenu'];
-  /** Replace the command list; a factory can reuse or reorder defaultActions. */
-  actionItems?:
-    | FilePreviewActionItems
-    | ((context: FileBrowserPreviewActionContext) => FilePreviewActionItems);
 }
 
 export interface UseFsPreviewOptions {
+  onStaleDraft?: () => Error;
   client: OvClient | null;
   uri: string | null;
   /**
@@ -61,11 +61,12 @@ export interface UseFsPreviewOptions {
   resourceType?: 'directory' | 'file' | 'unknown';
   readDashboardHint?: ReadDashboardHint;
   listedUpdatedAt?: string;
+  listedExpiresAt?: string | null;
   activeLevelKey?: string;
   onActiveLevelChange?: (key: string) => void;
   /** 目录两级摘要的标题。Titles of the two summary levels. */
   labels?: DirectorySummaryLabels;
-  /** 字符数文案；独立 Hook 默认英文。Character count copy; standalone Hooks default to English. */
+  /** 字符数文案；默认跟随 i18next。Character count copy; defaults to the i18next language. */
   formatCharacterCount?: (count: number) => string;
   /**
    * 打开路径上的某一级祖先。面包屑与目录页签共用它。
@@ -83,4 +84,19 @@ export interface UseFsPreviewOptions {
   generation?: number;
   onWikiIndexingTask?: (taskId: string) => void;
   requestOptions?: OvRequestOptions;
+}
+
+export interface FileBrowserFooterMetaSlotProps {
+  kind: 'directory' | 'file';
+  uri: string;
+  expiresAt?: string | null;
+}
+
+export interface FileBrowserCompileConfigurationSlotProps {
+  compileName: string;
+  skillUri?: string;
+  canWrite: boolean;
+  children: ReactNode;
+  onEditingChange: (_editing: boolean) => void;
+  onBusyChange: (_busy: boolean) => void;
 }

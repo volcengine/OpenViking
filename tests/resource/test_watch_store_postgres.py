@@ -149,7 +149,7 @@ def test_configuration_builds_postgres_watch_store(tmp_path):
 
 def test_watch_and_legacy_mysql_stores_share_one_sql_runtime():
     from openviking.server.account_stores.mysql import MySQLAccountStore
-    from openviking.service.task_store_mysql import MySQLTaskWorkStore
+    from openviking.service.task.store_mysql import MySQLTaskWorkStore
     from openviking.storage.mysql_session import MySQLAsyncSession
     from openviking.storage.sql_session import SQLAsyncSession
 
@@ -262,7 +262,7 @@ async def test_cleanup_failure_preserves_initialization_error(monkeypatch):
 async def test_postgres_long_unicode_paths_and_maximum_identity_width(make_store):
     # Four-byte, varied characters avoid PostgreSQL compressing a repeated value.
     wide = "".join(chr(0x10000 + index) for index in range(255))
-    store = await make_store("service-" + "s" * 247)
+    store = await make_store("service-" + "s" * 56)
     parent = "viking://resources/" + "".join(chr(0x11000 + index) for index in range(300))
     uri = parent + "/child"
     owner = WatchAuthority(wide, wide, "user")

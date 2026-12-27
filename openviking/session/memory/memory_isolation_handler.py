@@ -373,7 +373,17 @@ class MemoryIsolationHandler:
         target_ids: List[str] = []
         skip_code: Optional[MemoryOperationSkipCode] = None
         has_ranges = operation.memory_fields.get("ranges") is not None
-        if not getattr(memory_type_schema, "peer_enabled", True):
+        if (
+            memory_type_schema.memory_type == "events"
+            and operation.memory_fields.get("no_conversation_source") is True
+        ):
+            # Historical self-profile facts must not inherit a date or peer from this window.
+            operation.memory_fields["ranges"] = ""
+            operation.memory_fields.pop("peer_id", None)
+            resolution = self._resolve_operation_target(_SELF_PEER_ID)
+            target_ids = resolution.target_ids
+            skip_code = resolution.skip_code
+        elif not getattr(memory_type_schema, "peer_enabled", True):
             operation.memory_fields.pop("peer_id", None)
             if self.allow_self:
                 target_ids = [_SELF_PEER_ID]

@@ -1,0 +1,54 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-sender-params-config-slider-config-slider--mobile-slider {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 16px;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.@{agentic-prefix}-sender-params-config-slider-config-slider--mobile-slider[aria-disabled='true']
+  .@{agentic-prefix}-sender-params-config-slider-config-slider--thumb-wrapper {
+  cursor: not-allowed;
+}
+.@{agentic-prefix}-sender-params-config-slider-config-slider--rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background-color: var(--color-border-2);
+  border-radius: @agentic-sender-params-config-slider-config-slider--rail-border-radius;
+  overflow: hidden;
+}
+.@{agentic-prefix}-sender-params-config-slider-config-slider--bar {
+  height: 100%;
+  width: var(--percent, 0%);
+  background-color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-params-config-slider-config-slider--thumb-wrapper {
+  position: absolute;
+  top: 50%;
+  left: var(--percent, 0%);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+.@{agentic-prefix}-sender-params-config-slider-config-slider--thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: @agentic-sender-params-config-slider-config-slider--thumb-border-radius;
+  border: @agentic-border-width solid var(--color-text-4);
+  background: var(--color-bg-1);
+  box-shadow:
+    @agentic-sender-shadow-geometry-1
+      color-mix(in srgb, var(--color-black) 10%, transparent),
+    @agentic-sender-shadow-geometry-2
+      color-mix(in srgb, var(--color-black) 15%, transparent);
+}

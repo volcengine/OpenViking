@@ -20,7 +20,7 @@ describe("OpenClaw plugin package and install contract", () => {
     expect(packageJson.scripts.build).toContain("tsc -p tsconfig.build.json");
   });
 
-  it("keeps source install manifest aligned with required source files", () => {
+  it("declares the plugin identity in the install manifest", () => {
     const installManifest = readJson("install-manifest.json");
 
     expect(installManifest.plugin).toMatchObject({
@@ -28,37 +28,6 @@ describe("OpenClaw plugin package and install contract", () => {
       kind: "context-engine",
       slot: "contextEngine",
     });
-    expect(installManifest.files.required).toEqual(expect.arrayContaining([
-      "index.ts",
-      "config.ts",
-      "context-engine.ts",
-      "auto-recall.ts",
-      "client.ts",
-      "process-manager.ts",
-      "memory-ranking.ts",
-      "token-estimator.ts",
-      "text-utils.ts",
-      "tool-call-id.ts",
-      "session-transcript-repair.ts",
-      "runtime-utils.ts",
-      "recall-trace.ts",
-      "query-config.ts",
-      "adapters/",
-      "registries/",
-      "routing/",
-      "shared/",
-      "plugin/",
-      "services/",
-      "commands/setup.ts",
-      "config/feature-gates.json",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "package.json",
-      "openclaw.plugin.json",
-    ]));
-    for (const file of installManifest.files.required) {
-      expect(existsSync(join(rootDir, file)), `${file} should exist`).toBe(true);
-    }
   });
 
   it("ships npm package files needed by source and compiled installs", () => {
@@ -67,11 +36,10 @@ describe("OpenClaw plugin package and install contract", () => {
     expect(packageJson.files).toEqual(expect.arrayContaining([
       "dist/",
       "*.ts",
-      "adapters/",
+      "*.mjs",
+      "*.d.mts",
+      "tsconfig*.json",
       "commands/setup.ts",
-      "config/feature-gates.json",
-      "registries/",
-      "routing/",
       "shared/",
       "plugin/",
       "services/",
@@ -115,40 +83,25 @@ describe("OpenClaw plugin package and install contract", () => {
 
   it("ships and registers the canonical Experience skill", () => {
     const pluginManifest = readJson("openclaw.plugin.json");
-    const installManifest = readJson("install-manifest.json");
     const packagedSkillPath = join(rootDir, "skills/ov-experience-memory/SKILL.md");
     const canonicalSkillPath = join(repoRoot, "examples/skills/ov-experience-memory/SKILL.md");
 
     expect(pluginManifest.skills).toContain("./skills/ov-experience-memory");
-    expect(installManifest.files.optional).toContain("skills/ov-experience-memory/SKILL.md");
     expect(existsSync(packagedSkillPath)).toBe(true);
     expect(readFileSync(packagedSkillPath, "utf8")).toBe(
       readFileSync(canonicalSkillPath, "utf8"),
     );
   });
 
-  it("keeps runtime dependencies and overrides available for installed plugin loading", () => {
+  it("removes native tool dependencies and keeps release tooling in development dependencies", () => {
     const packageJson = readJson("package.json");
 
-    expect(packageJson.dependencies["@sinclair/typebox"]).toBeDefined();
-    expect(packageJson.dependencies.fflate).toBeDefined();
+    expect(packageJson.dependencies ?? {}).not.toHaveProperty("@sinclair/typebox");
+    expect(packageJson.dependencies ?? {}).not.toHaveProperty("fflate");
+    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.8.1");
+    expect(packageJson.peerDependenciesMeta.openclaw.optional).toBe(true);
     expect(packageJson.overrides?.axios).toMatch(/^\^1\./);
     expect(packageJson.devDependencies.typescript).toBeDefined();
     expect(packageJson.devDependencies.vitest).toBeDefined();
-  });
-
-  it("keeps setup helper fallback metadata compatible with the current plugin manifest", () => {
-    const installHelper = readFileSync(join(rootDir, "setup-helper/install.js"), "utf8");
-    const installManifest = readJson("install-manifest.json");
-
-    expect(installHelper).toContain("FALLBACK_CURRENT");
-    expect(installHelper).toContain(`id: "${installManifest.plugin.id}"`);
-    expect(installHelper).toContain(`kind: "${installManifest.plugin.kind}"`);
-    expect(installHelper).toContain(`slot: "${installManifest.plugin.slot}"`);
-    expect(installHelper).toContain("OPENVIKING_PEER_ROLE");
-    expect(installHelper).toContain("OPENVIKING_PEER_PREFIX");
-    expect(installHelper).toContain('if (role === "person") return "sender"');
-    expect(installHelper).toContain('return role === "person" ? null : normalizePeerRole(role);');
-    expect(installHelper).not.toContain("OPENVIKING_AGENT_PREFIX");
   });
 });

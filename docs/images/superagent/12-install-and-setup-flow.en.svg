@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Installation Pipeline, Local Layout, and Four-Step Setup Wizard</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Dual-source download with SHA-256 verification, bundled Node / npm / PM2 / lark-cli, and four-step ovsa setup</text>
+<rect x="40" y="102" width="1400" height="212" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="132" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">Phase 1 · Install &amp; Local Directory Layout (Node, npm, PM2 &amp; lark-cli Bundled)</text>
+<rect x="68" y="152" width="260" height="138" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="198.0" y="195.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Dual-Source Fetch</text>
+<text x="198.0" y="216.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Beijing TOS + GitHub Releases</text>
+<text x="198.0" y="235.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Queries both, uses faster reply</text>
+<text x="198.0" y="253.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Verifies SHA-256 checksum</text>
+<circle cx="70" cy="154" r="12" fill="#3370FF"/>
+<text x="70" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<polyline points="328,221 372,221" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="372.0,221.0 363.0,225.7 363.0,216.3" fill="#3370FF"/>
+<rect x="374" y="152" width="460" height="138" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="604.0" y="196.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">~/.ov-superagent/ On-Disk Layout</text>
+<text x="604.0" y="217.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">releases/&lt;ver&gt;/  versioned bundle (Node/Pi/lark-cli)</text>
+<text x="604.0" y="235.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">current -&gt; ...   active release | rollback -&gt; previous</text>
+<text x="604.0" y="253.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">bin/ovsa · config.json · pm2/ (isolated from user PM2)</text>
+<circle cx="376" cy="154" r="12" fill="#0A7C93"/>
+<text x="376" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<polyline points="834,221 878,221" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="878.0,221.0 869.0,225.7 869.0,216.3" fill="#0A7C93"/>
+<rect x="880" y="152" width="532" height="138" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1146.0" y="195.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Dedicated Agent Workspace (Your Choice)</text>
+<text x="1146.0" y="216.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Separate from ~/.ov-superagent/; holds repos &amp; task dirs</text>
+<text x="1146.0" y="235.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Code, credentials, and CLI logins stay on this machine</text>
+<text x="1146.0" y="253.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Supports macOS / Linux / WSL2 &amp; Windows 10/11 (preview)</text>
+<circle cx="882" cy="154" r="12" fill="#1D9358"/>
+<text x="882" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<rect x="40" y="340" width="1400" height="294" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="68" y="370" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">Phase 2 · Four-Step ovsa setup Wizard (Creates First Instance: primary)</text>
+<text x="68" y="393" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Press Left or Esc at any step to go back without losing earlier answers</text>
+<rect x="68" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="221.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">1. Connect OpenViking</text>
+<text x="221.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Detects local config</text>
+<text x="221.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">or local/remote URL &amp; key</text>
+<text x="221.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Validates &amp; creates OV user</text>
+<polyline points="374,483 408,483" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,483.0 399.0,487.7 399.0,478.3" fill="#0A7C93"/>
+<rect x="410" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="563.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">2. Configure Agent</text>
+<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Set name &amp; workspace</text>
+<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Pick signed-in runtime</text>
+<text x="563.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">or use bundled Pi</text>
+<polyline points="716,483 750,483" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,483.0 741.0,487.7 741.0,478.3" fill="#7F3BF5"/>
+<rect x="752" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="905.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. Connect Channels</text>
+<text x="905.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu / Slack / WeChat etc.</text>
+<text x="905.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Choose primary channel</text>
+<text x="905.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Confirm privacy scope</text>
+<polyline points="1058,483 1092,483" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,483.0 1083.0,487.7 1083.0,478.3" fill="#3370FF"/>
+<rect x="1094" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1247.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">4. Verify Delivery</text>
+<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Starts primary instance</text>
+<text x="1247.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Bot greets; reply confirms</text>
+<text x="1247.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Local console on :3737</text>
+<rect x="68" y="568" width="1344" height="46" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="740" y="596" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">Verification check: send a real task in DM (e.g. inspect a repo and run tests) and confirm both the reply and workspace result; check ovsa status / ovsa logs primary.</text>
+</svg>

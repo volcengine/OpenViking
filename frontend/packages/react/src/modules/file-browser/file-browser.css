@@ -24,7 +24,7 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font: inherit;
 }
 
@@ -53,36 +53,40 @@
   flex: 1;
 }
 
-/* Only the line participates in layout; the hit area overlaps each pane's inset. */
 .ov-file-browser__resizer {
   position: relative;
-  z-index: 1;
-  width: var(--ov-ui-resizable-handle-line);
-}
-
-.ov-file-browser__resizer .ov-resizable-handle__line {
-  flex: none;
-}
-
-.ov-file-browser__resizer::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline: calc(
-    (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
-  );
-  content: '';
+  display: block;
+  width: 8px;
+  height: 100%;
+  outline-offset: -2px;
 }
 
 .ov-file-browser__resizer[aria-orientation='horizontal'] {
-  width: auto;
-  height: var(--ov-ui-resizable-handle-line);
+  width: 100%;
+  height: 12px;
 }
 
-.ov-file-browser__resizer[aria-orientation='horizontal']::before {
-  inset-inline: 0;
-  inset-block: calc(
-    (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
-  );
+.ov-file-browser__resizer::after {
+  position: absolute;
+  inset: 0;
+  border-right: var(--ov-ui-resizable-handle-line, 1px) solid
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+  content: '';
+  pointer-events: none;
+}
+
+.ov-file-browser__resizer[aria-orientation='horizontal']::after {
+  border-right: 0;
+  border-bottom: var(--ov-ui-resizable-handle-line, 1px) solid
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+}
+
+.ov-file-browser__resizer:is(:hover, :active, :focus-visible)::after {
+  border-color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-file-browser__resizer:focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 /* 搜索行：搜索框形态的入口 + 内嵌高级筛选 + 独立刷新，对齐设计稿的三段式。 */
@@ -101,17 +105,13 @@
   align-items: center;
   height: 32px;
   box-sizing: border-box;
-  border: 0.5px solid
-    var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2));
+  border: 0.5px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   border-radius: 6px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default, #fff));
 }
 
 .ov-file-browser__search-entry:hover {
-  border-color: var(
-    --ov-ui-color-primary,
-    var(--ov-ui-primary-default, #5252ff)
-  );
+  border-color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 .ov-file-browser__search-trigger {
@@ -125,7 +125,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default, #6e718c));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font: inherit;
   font-size: 13px;
   text-align: left;
@@ -142,10 +142,9 @@
 .ov-file-browser__search-kbd {
   flex: none;
   padding: 0 4px;
-  border: 0.5px solid
-    var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2));
+  border: 0.5px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   border-radius: 3px;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default, #6e718c));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font-family: inherit;
   font-size: 11px;
   line-height: 16px;
@@ -163,14 +162,14 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default, #6e718c));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   cursor: pointer;
 }
 
 .ov-file-browser__advanced-trigger:hover,
 .ov-file-browser__advanced-trigger[aria-expanded='true'] {
-  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default, #f7f8fd));
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 
 .ov-file-browser__refresh {
@@ -195,8 +194,8 @@
 }
 
 .ov-file-browser__refresh:hover:not(:disabled) {
-  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default, #f7f8fd));
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 
 .ov-file-browser__refresh:disabled {
@@ -232,6 +231,15 @@
 .ov-file-browser__tree-scroll > .ov-file-tree {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.ov-file-browser__tree-footer {
+  flex: none;
+  min-width: 0;
+}
+
+.ov-file-browser__tree-footer:empty {
+  display: none;
 }
 
 /* ── 右栏：详情 ─────────────────────────────────────────────────── */
@@ -312,7 +320,7 @@ html.dark .ov-file-browser__empty-art {
 }
 
 .ov-file-browser--stacked
-  > .ov-file-browser__tree:not(:has(+ .ov-file-browser__resizer)) {
+  > .ov-file-browser__tree:not(:has(.ov-file-browser__resizer)) {
   border-block-end: 1px solid
     var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
@@ -380,7 +388,7 @@ html.dark .ov-file-browser__empty-art {
 }
 
 .ov-file-browser__crumb-button:hover {
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default, #5252ff));
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 /* ── 内容区的摘要页签：下划线样式 ─────────────────────────────────── */
@@ -401,7 +409,7 @@ html.dark .ov-file-browser__empty-art {
   gap: 32px;
   padding: 0 16px;
   border-bottom: 1px solid
-    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default, #f0f2fa));
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
 }
 
 .ov-file-browser__summary-tab {
@@ -411,7 +419,7 @@ html.dark .ov-file-browser__empty-art {
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default, #3f3f51));
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
   font: inherit;
   font-size: 13px;
   line-height: 22px;
@@ -421,15 +429,12 @@ html.dark .ov-file-browser__empty-art {
 }
 
 .ov-file-browser__summary-tab:hover {
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 
 .ov-file-browser__summary-tab[data-active] {
-  border-bottom-color: var(
-    --ov-ui-color-text-1,
-    var(--ov-ui-text-1-default, #0b0b0f)
-  );
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  border-bottom-color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-weight: 500;
 }
 
@@ -455,10 +460,7 @@ html.dark .ov-file-browser__empty-art {
 
 .ov-file-browser__failure-title {
   margin: 0;
-  color: var(
-    --ov-ui-color-status-error,
-    var(--ov-ui-status-error-default, #c43838)
-  );
+  color: var(--ov-ui-color-status-error, var(--ov-ui-status-error-default));
   font-size: 13px;
   line-height: 22px;
 }
@@ -507,7 +509,7 @@ html.dark .ov-file-browser__empty-art {
   cursor: pointer;
 }
 .ov-file-browser__dashboard--wiki {
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  color: var(--ov-ui-color-dashboard-success, #0aa6a6);
 }
 .ov-file-browser__dashboard--pending {
   color: var(
@@ -544,8 +546,10 @@ html.dark .ov-file-browser__empty-art {
   transform: scale(0.92);
 }
 
-.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled),
-.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled)
+.ov-file-preview__menu
+  .ov-file-browser__preview-action--danger:not(.arco-dropdown-menu-disabled),
+.ov-file-preview__menu
+  .ov-file-browser__preview-action--danger:not(.arco-dropdown-menu-disabled)
   .ov-file-preview__action-icon {
   color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
 }
@@ -562,8 +566,18 @@ html.dark .ov-file-browser__empty-art {
   line-height: 20px;
 }
 
-.ov-file-browser__preview-model {
-  margin-inline-start: auto;
-  text-align: end;
-  line-height: 20px;
+.ov-file-browser__preview-extra-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-file-browser__preview-extra-meta:empty,
+.ov-file-browser__preview-extra-meta:first-child:empty
+  + .ov-file-browser__preview-ai-separator {
+  display: none;
+}
+
+.ov-file-browser__preview-extra-meta:not(:first-child, :empty)::before {
+  content: '·' / '';
 }

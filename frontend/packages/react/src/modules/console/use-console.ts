@@ -10,7 +10,10 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createOvClient } from '../../client/client.js';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
 import { consoleCommands } from './command-catalog.js';
-import { ConsoleCommandError } from './command-messages.js';
+import {
+  ConsoleCommandError,
+  formatConsoleMessage,
+} from './command-messages.js';
 import { createConsoleController } from './controller.js';
 import { useConversationDraft } from './use-conversation-draft.js';
 import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
@@ -18,26 +21,23 @@ import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
 /** Internal command execution and draft orchestration. */
 export function useConsole(
   {
-    mode: controlledMode,
+    mode: requested,
     modes = ['conversation', 'command'],
     defaultMode = 'conversation',
-    locale: localeProp,
     scopeKey,
-    commandHistoryKey,
     onModeChange,
-    requestOptions = {},
-    taskService,
+    tasks,
     commandOptions,
   }: ConsoleOptions = {},
   conversationIdentity?: object,
   conversationScopeKey?: string,
 ): ConsoleResult {
   const event = useTrack();
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
+  const commandHistoryKey = commandOptions?.historyKey;
   const tracking = useTaskTracking({
-    requestOptions,
     scopeKey,
-    taskService,
+    taskService: tasks?.service,
     origin: 'command',
   });
   const analytics = useCommandAnalytics(tracking.tasks, tracking.source.key);
@@ -45,26 +45,13 @@ export function useConsole(
   const inheritedSignal = useOvSignal();
   const [fallback] = useState(() => createOvClient());
   const client = inherited ?? fallback;
-  const {
-    baseURL,
-    apiKey,
-    accountId,
-    userId,
-    resourceId,
-    signal = inheritedSignal,
-  } = requestOptions;
   const controller = useMemo(() => {
     // scopeKey explicitly invalidates dynamic identity functions without storing credentials.
     void scopeKey;
     return createConsoleController(
       client,
       {
-        baseURL,
-        apiKey,
-        accountId,
-        userId,
-        resourceId,
-        signal,
+        signal: inheritedSignal,
       },
       tracking.track,
       analytics,
@@ -72,12 +59,7 @@ export function useConsole(
     );
   }, [
     client,
-    baseURL,
-    apiKey,
-    accountId,
-    userId,
-    resourceId,
-    signal,
+    inheritedSignal,
     scopeKey,
     commandHistoryKey,
     tracking.track,
@@ -101,7 +83,11 @@ export function useConsole(
     conversationIdentity,
     conversationScopeKey,
   );
-  const [internalMode, setInternalMode] = useState<ConsoleMode>(defaultMode);
+  // A JavaScript caller may pass a mode without a writer. Treat it as an initial choice.
+  const controlledMode = onModeChange ? requested : undefined;
+  const [internalMode, setInternalMode] = useState<ConsoleMode>(
+    requested ?? defaultMode,
+  );
   const requestedMode = controlledMode ?? internalMode;
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0];
   const records = useMemo(
@@ -113,18 +99,25 @@ export function useConsole(
       ),
     [state.records, tracking.tasks, locale, commandOptions],
   );
-  // Format library errors at read time; server errors keep their original identity.
+  // Only replace a generated error when its translated text changes.
+  const commandError = state.error;
+  const localizedMessage =
+    commandError instanceof ConsoleCommandError
+      ? formatConsoleMessage(commandError, locale)
+      : undefined;
   const error = useMemo(
     () =>
-      state.error instanceof ConsoleCommandError
+      commandError instanceof ConsoleCommandError &&
+      localizedMessage !== commandError.message
         ? new ConsoleCommandError(
-            state.error.code,
-            state.error.value,
-            state.error.usage,
+            commandError.code,
+            commandError.value,
+            commandError.usage,
             locale,
+            localizedMessage,
           )
-        : state.error,
-    [state.error, locale],
+        : commandError,
+    [commandError, locale, localizedMessage],
   );
   tagData(
     bindingOf(client),
@@ -153,6 +146,6 @@ export function useConsole(
       controller.execute(command, locale, commandOptions),
     retry: () => controller.retry(locale, commandOptions),
     cancel: controller.cancel,
-    clear: controller.clear,
+    clear: () => controller.clear(),
   };
 }

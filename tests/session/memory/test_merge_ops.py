@@ -381,6 +381,7 @@ class TestApplyStrPatch:
         ("original", "search", "expected"),
         [
             ("hello world", "hello world", "updated"),
+            ("title\n\nbody", "title\n", "updated\nbody"),
             ("hello world", "hello worle", "updated"),
             ("hello world\nhello world", "hello worle", "hello world\nupdated"),
             ("标题：‘天气’晴朗🌞", "标题：'天气'晴朗🌞", "updated"),
@@ -401,6 +402,13 @@ class TestApplyStrPatch:
             ("line 1\nline 2", "line 1", "line 2"),
             ("line 1", "line 1", ""),
             ("line 1\r\nline 2\r\nline 3", "line 2", "line 1\r\nline 3"),
+            ("first\nsecond", "first\n", "second"),
+            ("first\nsecond", "\nsecond", "first"),
+            ("first\n\nsecond", "first\n", "\nsecond"),
+            ("first\nsecond\n", "second\n", "first\n"),
+            ("A\nB\nA", "\nA", "A\nB"),
+            ("keep\r\nlast\r\n", "last\r\n", "keep\r\n"),
+            ("keep\r\n  a \r\nb\r\nend", "\r\n  a \r\nb\r\n", "keep\r\nend"),
         ],
     )
     def test_delete_complete_lines(self, original, delete, expected):
@@ -408,17 +416,46 @@ class TestApplyStrPatch:
 
         assert apply_str_patch(original, patch) == expected
 
+    def test_delete_rejects_only_line_endings(self):
+        with pytest.raises(PatchParseError, match="more than line endings"):
+            apply_str_patch("\n", StrPatch(blocks=[DeleteBlock(delete="\n")]))
+
     def test_delete_rejects_partial_line(self):
         patch = StrPatch(blocks=[DeleteBlock(delete="world")])
 
         with pytest.raises(PatchParseError, match="complete lines"):
             apply_str_patch("hello world", patch)
 
-    def test_duplicate_delete_is_rejected(self):
-        patch = StrPatch(blocks=[DeleteBlock(delete="duplicate")])
+    def test_delete_does_not_strip_newlines_before_fuzzy_matching(self):
+        patch = StrPatch(blocks=[DeleteBlock(delete="B\n")])
+
+        with pytest.raises(PatchParseError, match="search content not found"):
+            apply_str_patch("A\nB", patch)
+
+    def test_wrapped_delete_allows_exact_batch(self):
+        patch = StrPatch(
+            blocks=[
+                DeleteBlock(delete="first\n"),
+                SearchReplaceBlock(search="last", replace="done"),
+            ]
+        )
+
+        assert apply_str_patch("first\nkeep\nlast", patch) == "keep\ndone"
+
+    @pytest.mark.parametrize("delete_first", [True, False])
+    def test_wrapped_delete_at_eof_allows_batch_fuzzy_fallback(self, delete_first):
+        delete = DeleteBlock(delete="delete this sentence\n")
+        edit = SearchReplaceBlock(search="hello worle", replace="done")
+        patch = StrPatch(blocks=[delete, edit] if delete_first else [edit, delete])
+
+        assert apply_str_patch("hello world\nB\ndelete this sentence\n", patch) == "done\nB"
+
+    @pytest.mark.parametrize("delete", ["duplicate", "duplicate\n"])
+    def test_duplicate_delete_is_rejected(self, delete):
+        patch = StrPatch(blocks=[DeleteBlock(delete=delete)])
 
         with pytest.raises(PatchParseError, match="matched 2 locations"):
-            apply_str_patch("duplicate\nduplicate", patch)
+            apply_str_patch("duplicate\nduplicate\n", patch)
 
     def test_duplicate_search_is_rejected(self):
         """Ambiguous SEARCH content must fail instead of replacing globally."""

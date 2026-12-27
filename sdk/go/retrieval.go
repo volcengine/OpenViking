@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -156,11 +156,13 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 }
 
 // Grep searches file content by pattern.
+// Matches include size in complete plaintext bytes, or nil when unknown.
 func (c *Client) Grep(ctx context.Context, uri, pattern string, opts *GrepOptions) (map[string]any, error) {
 	return c.grep(ctx, NormalizeURI(uri), pattern, opts)
 }
 
 // GrepMulti searches file content across multiple roots in a single request.
+// Matches include size in complete plaintext bytes, or nil when unknown.
 func (c *Client) GrepMulti(ctx context.Context, uris []string, pattern string, opts *GrepOptions) (map[string]any, error) {
 	return c.grep(ctx, normalizeTarget(uris), pattern, opts)
 }

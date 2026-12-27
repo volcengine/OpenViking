@@ -1,6 +1,6 @@
--- Provision both tables before selecting storage.compile_store.provider=mysql.
+-- Provision these tables before selecting storage.compile_store.provider=mysql.
 -- MySQL 5.7.44: use InnoDB DYNAMIC and large prefixes (16 KiB pages).
--- For storage.compile_store.params.table, replace the ov_compile prefix on both tables.
+-- For storage.compile_store.params.table, replace the ov_compile prefix on these tables.
 -- The prefix must be an ASCII SQL identifier of at most 51 characters.
 CREATE TABLE `ov_compile_configs` (
     config_id BIGINT NOT NULL AUTO_INCREMENT,
@@ -43,10 +43,20 @@ CREATE TABLE `ov_compile_runs` (
     start_snapshot VARCHAR(255) NULL,
     finish_snapshot VARCHAR(255) NULL,
     skill_snapshot_id VARCHAR(255) NULL,
+    noop_reason VARCHAR(32) NULL,
     params JSON NOT NULL,
     result JSON NULL,
     error TEXT NULL,
     PRIMARY KEY (config_id, task_id),
     KEY ix_compile_runs_history (config_id, created_at, task_id),
     KEY ix_compile_runs_expiry (finished_at, config_id, task_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;
+
+CREATE TABLE `ov_compile_snapshot_gc` (
+    service_name VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    account_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    user_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    payload JSON NOT NULL,
+    updated_at DOUBLE NOT NULL,
+    PRIMARY KEY (service_name, account_id, user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;

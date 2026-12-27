@@ -1,40 +1,11 @@
-import { after } from 'node:test';
-import { JSDOM } from 'jsdom';
+import './browser-env.mjs';
 import { act, createElement, StrictMode, useState } from 'react';
-import { CommandConsole } from '@openviking/react/components/command-console';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-  pretendToBeVisual: true,
-});
-for (const name of [
-  'window',
-  'document',
-  'Node',
-  'Element',
-  'HTMLElement',
-  'MutationObserver',
-])
-  globalThis[name] = name === 'window' ? dom.window : dom.window[name];
-Object.defineProperty(globalThis, 'navigator', {
-  configurable: true,
-  value: dom.window.navigator,
-});
+const dom = { window };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// jsdom 没有 ResizeObserver，而快捷命令的截断测量依赖它；替身只记录目标、
-// 从不回调，测试断言的是渲染结果而非尺寸变化。需要模拟尺寸的用例自行覆盖。
-//
-// jsdom has no ResizeObserver and the quick-command truncation measurement needs
-// one; the stub records its target and never calls back, since these tests assert
-// on rendered output rather than size changes. Cases that need sizes override it.
-if (typeof globalThis.ResizeObserver === 'undefined') {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
 const { createRoot } = await import('react-dom/client');
-after(() => dom.window.close());
+const { CommandConsole } =
+  await import('@openviking/react/components/command-console');
 
 export const commands = [
   {
@@ -71,7 +42,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
     const [value, setValue] = useState(input.value);
     return createElement(
       CommandConsole,
-      controlled ? { ...input, value, onValueChange: setValue } : input,
+      controlled ? { ...input, value, onChange: setValue } : input,
     );
   }
   // StrictMode 会重放 effect 的 setup→cleanup→setup，但不重新调用 DOM
@@ -85,7 +56,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
   };
   const render = async (next = {}) => {
     current = { ...current, ...next };
-    await act(() => root.render(tree(current)));
+    await act(async () => root.render(tree(current)));
   };
   await render();
   return {
@@ -94,7 +65,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
     render,
     input: container.querySelector('textarea'),
     async dispose() {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
       (hosts[0] ?? container).remove();
     },
   };
@@ -106,11 +77,11 @@ export async function key(input, key, init = {}) {
     cancelable: true,
     ...init,
   });
-  await act(() => input.dispatchEvent(event));
+  await act(async () => input.dispatchEvent(event));
   return event;
 }
 export async function type(input, value) {
-  await act(() => {
+  await act(async () => {
     Object.getOwnPropertyDescriptor(
       dom.window.HTMLTextAreaElement.prototype,
       'value',
@@ -119,7 +90,7 @@ export async function type(input, value) {
   });
 }
 export async function click(button) {
-  await act(() => {
+  await act(async () => {
     button.focus();
     button.click();
   });

@@ -163,7 +163,7 @@ def remember_request_task(task):
 
     if not is_reporting_enabled():
         return
-    from openviking.service.task_work_index import get_task_context
+    from openviking.service.task.work_index import get_task_context
 
     context = get_observability_context()
     if context.root is None or get_task_context() is not None:
@@ -290,7 +290,7 @@ def emit_file_change(
             data["first_contributor_user_id"] = data.get("user_id")
         if task is not None:
             data.update(task_id=task.task_id, task_type=task.task_type)
-        from openviking.service.task_work_index import get_task_context
+        from openviking.service.task.work_index import get_task_context
 
         pending = _deferred_file_changes.get()
 
