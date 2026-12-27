@@ -52,6 +52,12 @@ results, err := requestClient.Find(ctx, "部署文档", nil)
 client。只需在基础 client 上调用 `CloseIdleConnections`。
 字段为空串或纯空白时，不设置请求级覆盖，保留基础 client 原有配置（包括 `ExtraHeaders`）。
 
+## Item 检索
+
+在 [Item 检索](../../docs/zh/reference/api/retrieval.md#item-search-preview) 结果中，
+`Find` 和 `Search` 通过 `MatchedContext.ItemUUID` 返回稳定标识，通过 `ItemAttrs` 返回属性。
+当 URI 发生变化时，仍可用该标识追踪同一个 Item。服务端未返回额外信息时，`ItemExtraInfo` 为 `nil`。
+
 ## 图片检索示例
 
 `FindOptions.Image` 和 `SearchOptions.Image` 支持本地路径、`viking://`、`http(s)://` 或 `data:image` URI；本地图片会在 SDK 内转成 base64 data URI，HTTP 请求体仍发送服务端字段 `image_url`。

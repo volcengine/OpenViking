@@ -81,6 +81,13 @@ client. Call `CloseIdleConnections` on the base client only.
 Empty or whitespace-only fields add no request-level override and retain the
 base client's configured values (including any `ExtraHeaders`).
 
+## Item Search
+
+For [Item Search](../../docs/en/reference/api/retrieval.md#item-search-preview)
+results, `Find` and `Search` expose the stable ID in `MatchedContext.ItemUUID`
+and the attributes in `ItemAttrs`. Use the ID to track an Item when its URI
+changes. `ItemExtraInfo` is nil when the server omits it.
+
 ## Common Operations
 
 Imports return a `task_id` by default. Query `client.GetTask(ctx, taskID)` to check progress.

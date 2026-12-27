@@ -139,6 +139,56 @@ func TestFindSendsHeadersQueryAndBody(t *testing.T) {
 	if got := result.Resources[0].Tags; len(got) != 2 || got[0] != "topic=docs" || got[1] != "kind=api" {
 		t.Fatalf("result tags = %#v", got)
 	}
+	if hit := result.Resources[0]; hit.ItemUUID != "" || hit.ItemAttrs != nil || hit.ItemExtraInfo != nil {
+		t.Fatalf("unexpected Item metadata on ordinary hit: %#v", hit)
+	}
+}
+
+func TestFindAndSearchPreserveItemMetadata(t *testing.T) {
+	extraInfo := map[string]any{"source": map[string]any{"name": "catalog"}}
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if readJSONBody(t, r)["search_as_item"] != true {
+			t.Error("expected an Item search")
+		}
+		writeOK(t, w, map[string]any{
+			"resources": []map[string]any{
+				{
+					"uri": "viking://resources/videos/harbor", "item_uuid": "harbor-01",
+					"item_attrs": map[string]string{"city": "Oslo"}, "item_extra_info": extraInfo,
+				},
+				{"uri": "viking://resources/videos/park", "item_uuid": "park-02", "item_attrs": map[string]string{}},
+			},
+		})
+	}))
+	defer closeServer()
+
+	ctx := context.Background()
+	extra := map[string]any{"search_as_item": true}
+	found, err := client.Find(ctx, "videos", &FindOptions{
+		Extra: extra, ReadContent: Bool(false), IncludeProvenance: Bool(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	searched, err := client.Search(ctx, "videos", &SearchOptions{
+		Extra: extra, ReadContent: Bool(false), IncludeProvenance: Bool(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, result := range map[string]*FindResult{"Find": found, "Search": searched} {
+		if len(result.Resources) != 2 {
+			t.Fatalf("%s returned %d resources", method, len(result.Resources))
+		}
+		harbor, park := result.Resources[0], result.Resources[1]
+		if harbor.ItemUUID != "harbor-01" || harbor.ItemAttrs["city"] != "Oslo" ||
+			!reflect.DeepEqual(harbor.ItemExtraInfo, extraInfo) {
+			t.Errorf("%s lost Item metadata: %#v", method, harbor)
+		}
+		if park.ItemUUID != "park-02" || park.ItemAttrs == nil || len(park.ItemAttrs) != 0 || park.ItemExtraInfo != nil {
+			t.Errorf("%s returned unexpected Item metadata: %#v", method, park)
+		}
+	}
 }
 
 func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
