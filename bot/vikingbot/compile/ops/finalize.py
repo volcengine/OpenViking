@@ -117,6 +117,13 @@ def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | N
             continue
         if key in known_by_key:
             return known_by_key[key]
+    basename = posixpath.basename(stripped).casefold()
+    if basename:
+        matches = [
+            page for page in known_by_key.values() if posixpath.basename(page).casefold() == basename
+        ]
+        if len(matches) == 1:
+            return matches[0]
     return None
 
 

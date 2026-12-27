@@ -1,12 +1,46 @@
 """Regenerate whole-Wiki reports from the prepared and existing page inventory."""
 
+import re
 from dataclasses import replace
 
 from openviking.core.namespace import relative_uri_path
+from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.utils.path_safety import safe_join_viking_uri
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.pipeline_io import read_existing
-from vikingbot.compile.renderer import output_path_key
+from vikingbot.compile.renderer import declared_frontmatter, output_path_key
+
+_OPEN_QUESTIONS_SECTION = re.compile(
+    r"(?mi)^##[ \t]+(?:open[ \t]+questions|gaps|limitations|unresolved)[^\r\n]*\r?\n(.*?)(?=\r?\n##[ \t]+|\r?\n<!--|\Z)",
+    re.DOTALL,
+)
+
+
+def _page_metadata(path: str, raw: bytes) -> dict:
+    """Extract compact page metadata (title, type, description, open questions, conflicts)."""
+    meta: dict = {}
+    fm = declared_frontmatter(path, raw) or {}
+    for key in ("type", "title", "description"):
+        val = fm.get(key)
+        if isinstance(val, str) and val.strip():
+            meta[key] = " ".join(val.split())[:300]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return meta
+    match = _OPEN_QUESTIONS_SECTION.search(text)
+    if match:
+        excerpt = " ".join(match.group(1).split())[:500]
+        if excerpt:
+            meta["open_questions"] = excerpt
+    try:
+        conflicts = conflict_tags_from_content(text)
+    except Exception:
+        conflicts = []
+    unfixed = [c for c in conflicts if isinstance(c, dict) and c.get("state") == "unfixed"]
+    if unfixed:
+        meta["unfixed_conflicts"] = len(unfixed)
+    return meta
 
 
 async def run(runtime, documents):
@@ -31,16 +65,21 @@ async def run(runtime, documents):
     except Exception as exc:
         runtime.failures.append(f"Could not read current Wiki summary revisions: {str(exc)[:400]}")
         return documents
-    inventory = [
-        {
+    inventory = []
+    for doc in documents:
+        entry = {
             "path": doc.path,
             "sources": sorted(
                 {runtime.evidence[ref]["uri"] for ref in doc.source_refs if ref in runtime.evidence}
             ),
             **({"summary": doc.worker_summary} if doc.worker_summary else {}),
         }
-        for doc in documents
-    ]
+        try:
+            raw = await runtime.files.sandbox.read_file_bytes(doc.workspace_path)
+            entry.update(_page_metadata(doc.path, raw))
+        except Exception:
+            pass
+        inventory.append(entry)
     inventory.extend(
         {"path": relative_uri_path(runtime.target, uri), "unchanged": True, "sources": []}
         for key, uri in existing.items()

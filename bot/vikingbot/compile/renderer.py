@@ -21,6 +21,9 @@ _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)",
 _CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
 _CONFLICT_BLOCK_PARTS = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
 _CITATION_TOKEN = re.compile(r"\[\[s\d+\]\]|\[\d+\]\(viking://[^)\r\n]+\)")
+_MD_LINK_TARGET = re.compile(r"\]\([^)\r\n]+\)")
+_HTML_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*\b[^>]*>")
+_CODE_FENCE = re.compile(r"\A```[a-zA-Z0-9_-]*[ \t]*\r?\n(.*?)\r?\n```[ \t]*\Z", re.DOTALL)
 _SOURCES_SECTION = re.compile(r"\r?\n##[ \t]+Sources[ \t]*(?:\r?\n.*|\Z)", re.DOTALL)
 _ANCHOR_MARKS = frozenset("*_`~")
 _PUNCTUATION_BEFORE_SPACE = frozenset(".,;:!?，。；：！？）)]")
@@ -115,12 +118,40 @@ def validate_declared_okf_markdown(path: str, content: bytes) -> str | None:
 
 
 def normalize_conflict_blocks(content: str) -> str:
-    """Return the page with every empty conflict list written as an empty CONFLICTS_CONTENT comment.
+    """Normalize CONFLICTS_CONTENT comments to comma-separated JSON objects (or empty).
 
-    Storage accepts only comma-separated JSON objects inside the comment, so a page that
-    states "no records" as ``[]`` or ``{}`` is rewritten to the empty form.
+    Storage accepts only comma-separated JSON objects inside the comment. Empty payloads
+    (``[]`` or ``{}``), fenced JSON blocks, and outer JSON arrays (``[{...}, ...]``) are
+    rewritten deterministically to the accepted storage format.
     """
-    return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+    content = _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+
+    def _rewrite(match: re.Match[str]) -> str:
+        payload = match.group(2)
+        stripped = payload.strip()
+        if not stripped:
+            return match.group(0)
+        fenced = _CODE_FENCE.match(stripped)
+        if fenced:
+            stripped = fenced.group(1).strip()
+        if not stripped or stripped in {"[]", "{}"}:
+            return "<!-- CONFLICTS_CONTENT\n-->"
+        if stripped.startswith("["):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                return match.group(0)
+            if isinstance(parsed, list):
+                if not parsed:
+                    return "<!-- CONFLICTS_CONTENT\n-->"
+                if all(isinstance(item, dict) for item in parsed):
+                    body = ",\n".join(json.dumps(item, ensure_ascii=False) for item in parsed)
+                    return f"{match.group(1)}\n{body}\n{match.group(3)}"
+        elif fenced:
+            return f"{match.group(1)}\n{stripped}\n{match.group(3)}"
+        return match.group(0)
+
+    return _CONFLICT_BLOCK_PARTS.sub(_rewrite, content)
 
 
 def _content_body(body: str) -> str:
@@ -132,17 +163,35 @@ def _content_body(body: str) -> str:
 def _normalize_anchor(text: str) -> tuple[str, list[int]]:
     """Return comparable text and the source index of each kept character.
 
-    Citations and Markdown emphasis differ between a model's sentence and the body that
-    carries it; whitespace and punctuation spacing are normalized for comparison only.
+    Citations, Markdown emphasis/links, and inline HTML tags differ between a model's sentence
+    and the body that carries it; whitespace and punctuation spacing are normalized for
+    comparison only.
     """
-    skipped = [(match.start(), match.end()) for match in _CITATION_TOKEN.finditer(text)]
+    raw_skips = [(match.start(), match.end()) for match in _CITATION_TOKEN.finditer(text)]
+    for match in _HTML_TAG.finditer(text):
+        raw_skips.append((match.start(), match.end()))
+    for match in _MD_LINK_TARGET.finditer(text):
+        # Skip the closing "](" + target + ")" and its matching opening "[" so "[label](url)"
+        # compares identically to "label" while preserving exact character positions.
+        open_bracket = text.rfind("[", 0, match.start())
+        if open_bracket >= 0 and "\n" not in text[open_bracket : match.start()]:
+            raw_skips.append((open_bracket, open_bracket + 1))
+            raw_skips.append((match.start(), match.end()))
+    raw_skips.sort()
+    skipped: list[tuple[int, int]] = []
+    for start, end in raw_skips:
+        if skipped and start <= skipped[-1][1]:
+            skipped[-1] = (skipped[-1][0], max(skipped[-1][1], end))
+        else:
+            skipped.append((start, end))
     chars: list[str] = []
     positions: list[int] = []
     index = cursor = 0
     while index < len(text):
-        if cursor < len(skipped) and index == skipped[cursor][0]:
-            index = skipped[cursor][1]
+        while cursor < len(skipped) and skipped[cursor][1] <= index:
             cursor += 1
+        if cursor < len(skipped) and skipped[cursor][0] <= index < skipped[cursor][1]:
+            index = skipped[cursor][1]
             continue
         ch = text[index]
         if ch in _ANCHOR_MARKS:

@@ -1358,8 +1358,26 @@ def test_empty_conflict_list_is_stored_as_an_empty_comment():
     stored = normalize_conflict_blocks("# Topic\n\n<!-- CONFLICTS_CONTENT\n[]\n-->\n")
     assert "<!-- CONFLICTS_CONTENT\n-->" in stored and "[]" not in stored
     assert validate_resource_markdown(uri, stored.encode()) is None
+    array_wrapped = (
+        "# Topic\n\nClaim A vs B.\n\n<!-- CONFLICTS_CONTENT\n"
+        '[{"state":"unfixed","match_text":"Claim A vs B.","problem_description":"d","reason":"r","severity":"low","conflict_type":"fact"}]\n-->\n'
+    )
+    unwrapped = normalize_conflict_blocks(array_wrapped)
+    assert "[{" not in unwrapped
+    assert validate_resource_markdown(uri, unwrapped.encode()) is None
+    fenced = (
+        "# Topic\n\nClaim A vs B.\n\n<!-- CONFLICTS_CONTENT\n```json\n"
+        '[{"state":"unfixed","match_text":"Claim A vs B.","problem_description":"d","reason":"r","severity":"low","conflict_type":"fact"}]\n'
+        "```\n-->\n"
+    )
+    assert validate_resource_markdown(uri, normalize_conflict_blocks(fenced).encode()) is None
     bad = '# T\n\n- **规则**：保留 7 天 [[s1]]。\n\n<!-- CONFLICTS_CONTENT\n{"state":"unfixed","match_text":"规则：保留 7 天。"}\n-->\n'
     assert validate_resource_markdown(uri, repair_conflict_anchors(bad).encode()) is None
+    linked = (
+        "# T\n\nThe [Xpert MTB/RIF](../entity/xpert.md) assay H<sub>2</sub>O sensitivity differs [[s1]].\n\n"
+        '<!-- CONFLICTS_CONTENT\n{"state":"unfixed","match_text":"The Xpert MTB/RIF assay H2O sensitivity differs."}\n-->\n'
+    )
+    assert validate_resource_markdown(uri, repair_conflict_anchors(linked).encode()) is None
 
 
 @pytest.fixture
