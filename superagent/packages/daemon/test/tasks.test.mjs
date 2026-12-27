@@ -330,7 +330,7 @@ describe('TaskManager', () => {
       [{ task: 't1', round: 2, from: 'done', workdir: 'kept', session: 'kept' }]);
     assert.deepEqual(activities.filter(entry => entry.kind === 'task.turn_started').map(entry => entry.metadata.round), [1, 2]);
     const brief = executor.turns[1].prompt;
-    assert.match(brief, /^\[task t1\] Round 2: a new request on this task, from Bob\. Your result for the previous round went to the requester; this is more work on the same task\.\n/);
+    assert.match(brief, /^\[task t1\] Round 2: a new request on this task, from Bob\. This is more work on the same task\. Do not assume the requester saw the previous report\.\n/);
     assert.match(brief, /\[chat=oc_a message_id=om_\d+ event=e\d+\] @TestBot @Alice 函数改名叫 toSlug\n[\s\S]*Request context: source=lark chat_type=group[\s\S]*Before you start, check the state of your directory/);
     assert.equal(executor.turns[1].task.native_session, tasks.get('t1').session_id, 'the session carries on');
     assert.ok(tasks.liveScopes().has(again.scope_key), 'OnIt stays where the round was asked');
@@ -343,6 +343,10 @@ describe('TaskManager', () => {
     assert.match(report.item.text, /^\[task report\] task=t1 round=2 state=done title="slugify PR" requester=Bob\n/);
     assert.match(report.item.text, new RegExp(`\\norigin: chat=oc_a thread=omt_2 source=lark chat_type=group message_id=${again.message_id} event=${again.event_id}\\n`));
     assert.equal(report.meta.threadId, 'omt_2');
+    const last = activities.findLast(a => a.kind === 'task.reported');
+    assert.equal(last.inboundSeq, again.seq);
+    assert.equal(last.metadata.round, 2);
+    assert.equal(last.metadata.reportId, tasks.db.prepare('SELECT id FROM task_reports WHERE round = 2').get().id);
     assert.equal(report.item.scopeKey, again.scope_key);
     assert.equal(tasks.settleReports({ seqs: [first.seq], by: 'reply_message' }), 0, 'an answer on round 1 does not answer round 2');
     assert.equal(tasks.settleReports({ seqs: [again.seq], by: 'reply_message' }), 1);
@@ -376,7 +380,7 @@ describe('TaskManager', () => {
     assert.deepEqual(activities.filter((entry) => entry.kind === 'task.reopened').map((entry) => entry.metadata),
       [{ task: 't1', round: 2, from: 'blocked', workdir: 'kept', session: 'kept' }]);
     assert.match(executor.turns[1].prompt, new RegExp([
-      '^\\[task t1\\] Round 2: a new request on this task, from Alice\\. Your previous round ended blocked, and the requester was told why; this request takes the same work up again\\.',
+      '^\\[task t1\\] Round 2: a new request on this task, from Alice\\. Your previous round ended blocked\\. This request takes the same work up again\\.',
       '\\[chat=oc_a message_id=om_\\d+ event=e\\d+\\] 权限开好了，再推一下',
       'Why the previous round ended:',
       '\\| 没有仓库写权限，修复在本地分支 fix/slugify 上推不上去',
