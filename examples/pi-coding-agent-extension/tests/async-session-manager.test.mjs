@@ -167,3 +167,105 @@ test("TakeoverCore keeps legacy sync getBranch() compatible and handles rejected
   assert.equal(ok, false);
   assert.equal(errMgr.state.coveredUserTurns, 0);
 });
+
+test("TakeoverCore retains pendingArchive on transient read failure during resumePending and recovers", async () => {
+  const branch = makeBranch(4);
+  let overviewReady = false;
+  const mgr = new TakeoverCore({
+    config: {
+      takeoverEnabled: true,
+      takeoverTokenThreshold: 10,
+      takeoverKeepRecentTurns: 2,
+      takeoverOverviewPollMax: 1,
+      takeoverOverviewPollMs: 0,
+    },
+    io: makeIo({
+      readArchiveOverview: async () => (overviewReady ? "Ready summary." : ""),
+      archiveState: async () => "processing",
+    }),
+  });
+
+  assert.equal(await mgr.commitAndAdvance(async () => branch), false);
+  assert.ok(mgr.state.pendingArchive);
+
+  // Case 1: async getter rejects during resumePending pre-check
+  overviewReady = true;
+  assert.equal(
+    await mgr.resumePending(async () => {
+      throw new Error("transient read error");
+    }),
+    false,
+  );
+  assert.ok(mgr.state.pendingArchive, "pendingArchive must be retained after transient read failure");
+
+  // Subsequent successful read advances the retained archive
+  assert.equal(await mgr.resumePending(async () => branch), true);
+  assert.equal(mgr.state.coveredUserTurns, 2);
+  assert.equal(mgr.state.pendingArchive, null);
+});
+
+test("TakeoverCore retains pendingArchive on transient read failure after overview becomes ready", async () => {
+  const branch = makeBranch(4);
+  let overviewReady = false;
+  const mgr = new TakeoverCore({
+    config: {
+      takeoverEnabled: true,
+      takeoverTokenThreshold: 10,
+      takeoverKeepRecentTurns: 2,
+      takeoverOverviewPollMax: 1,
+      takeoverOverviewPollMs: 0,
+    },
+    io: makeIo({
+      readArchiveOverview: async () => (overviewReady ? "Ready summary." : ""),
+      archiveState: async () => "processing",
+    }),
+  });
+
+  assert.equal(await mgr.commitAndAdvance(async () => branch), false);
+  assert.ok(mgr.state.pendingArchive);
+
+  // Case 2: first read in resumePending succeeds, second read inside advanceTo rejects
+  overviewReady = true;
+  let calls = 0;
+  assert.equal(
+    await mgr.resumePending(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("transient post-overview read error");
+      return branch;
+    }),
+    false,
+  );
+  assert.ok(mgr.state.pendingArchive, "pendingArchive must survive post-overview read failure");
+
+  assert.equal(await mgr.resumePending(async () => branch), true);
+  assert.equal(mgr.state.coveredUserTurns, 2);
+});
+
+test("TakeoverCore retains accepted archive on transient read failure during immediate commit recheck", async () => {
+  const branch = makeBranch(4);
+  const mgr = new TakeoverCore({
+    config: {
+      takeoverEnabled: true,
+      takeoverTokenThreshold: 10,
+      takeoverKeepRecentTurns: 2,
+    },
+    io: makeIo(),
+  });
+
+  // Case 3: initial snapshot succeeds, commit succeeds + overview ready immediately,
+  // but immediate advanceTo recheck rejects
+  let calls = 0;
+  assert.equal(
+    await mgr.commitAndAdvance(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("transient immediate recheck error");
+      return branch;
+    }),
+    false,
+  );
+  assert.ok(mgr.state.pendingArchive, "accepted archive must be persisted as pending on transient immediate recheck error");
+
+  assert.equal(await mgr.resumePending(async () => branch), true);
+  assert.equal(mgr.state.coveredUserTurns, 2);
+  assert.equal(mgr.state.pendingArchive, null);
+});
