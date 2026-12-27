@@ -303,6 +303,7 @@ export class ConnectorProcess {
     this.profile = checked?.profile || this.profile;
     this.owner = ownerIdentity(checked?.owner) ?? this.owner;
     this.self = selfIdentity(checked?.self) ?? this.self;
+    this.nickname = typeof checked?.nickname === 'string' ? checked.nickname.trim().slice(0, 120) : '';
     return {
       profile: this.profile,
       version: checked?.version || this.manifest.version,
@@ -586,6 +587,7 @@ export class ConnectorManager {
         version: connector.manifest?.version ?? null,
         // Which bot account this Connector runs as, so the console can tell them apart.
         account: connector.self?.id ?? null,
+        ...(connector.nickname ? { nickname: connector.nickname } : {}),
         ...(state === 'restarting' ? {
           failures: connector.failures,
           error: connector.lastError,

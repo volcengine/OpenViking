@@ -78,7 +78,9 @@ it('reports the bot itself from bot info, and runs on without it', async () => {
     data: { activate_status: 2, app_name: 'TestBot', avatar_url: 'https://example.invalid/a.png', ip_white_list: [], open_id: 'ou_self12345678' },
     _notice: { update: { command: 'lark-cli update', current: '1.0.94', latest: '1.0.98' } },
   }) };
-  assert.deepEqual((await preflight(real)).self, { id: 'ou_self12345678' });
+  const checked = await preflight(real);
+  assert.deepEqual(checked.self, { id: 'ou_self12345678' });
+  assert.equal(checked.nickname, 'TestBot');
   for (const broken of [
     { code: 1, stdout: '', stderr: 'permission denied' },
     { code: 0, stdout: 'not json', stderr: '' },

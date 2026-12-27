@@ -48,6 +48,7 @@ export function listInstances(env = process.env) {
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
     emailAccounts: agent.emailAccounts ?? [],
+    channelNames: agent.channelNames,
     privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',

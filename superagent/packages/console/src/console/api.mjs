@@ -12,7 +12,7 @@
 // instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
-import { createChannelFlows, FlowError } from './channel-flow.mjs';
+import { channelRevision, createChannelFlows, FlowError } from './channel-flow.mjs';
 import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
 import { qualityReader } from './quality.mjs';
@@ -116,7 +116,9 @@ const ROUTES = [
       || !['before', 'after'].includes(phase)) throw new ApiError(400, 'invalid_query');
     return found(readReviewCase(agent, { seq, task, round, offset, phase }), 'review_case_not_found');
   }],
-  ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
+  ['channels', async ({ agent, fetchImpl, writable }) => ({
+    ...await readChannels(agent, { fetchImpl }), writable, revision: channelRevision(agent),
+  })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.
   ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => {
@@ -168,7 +170,7 @@ const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
-const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
+const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows|name)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
 const NEW_INSTANCE = /^\/api\/setup\/new-instance\/(preflight|check-ov|check-dsh|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?$/;
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
@@ -260,6 +262,7 @@ export function createConsoleApi({
         return channelFlows.readCatalog(agent, { writable });
       }
       if (!writable) throw new ApiError(403, 'api_key_required');
+      if (section === 'name' && !flowId && method === 'POST') return channelFlows.renameChannel(agent, body);
       if (!section && method === 'POST') return channelFlows.addSyncChannel(agent, body);
       if (section === 'flows') {
         if (!flowId && method === 'POST') return channelFlows.startAddChannelFlow(agent, body);

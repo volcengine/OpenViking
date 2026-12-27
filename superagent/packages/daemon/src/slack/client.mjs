@@ -68,7 +68,7 @@ export class SlackClient {
       if (identity.teamId !== this.account.teamId || identity.appId !== this.account.appId
         || identity.botUserId !== this.account.botUserId) throw new Error('Slack bot identity changed; authorize again');
       this.state.prune(Date.now() - this.config.retentionMs);
-      return { version: SLACK_VERSION, self: { id: this.account.botUserId },
+      return { version: SLACK_VERSION, nickname: identity.botName, self: { id: this.account.botUserId },
         owner: { id: this.account.ownerId, target: { chat_id: this.account.ownerChannel } } };
     } catch (error) {
       this.state.release();

@@ -37,11 +37,12 @@ function rowSeqs(row, detail) {
 export function readConversation(agent, { before = null, limit = 30 } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
-    const hasListen = reader.all('PRAGMA table_info(connector_events)').some(({ name }) => name === 'listen');
+    const columns = new Set(reader.all('PRAGMA table_info(connector_events)').map(({ name }) => name));
     const messages = reader.all(`
       SELECT a.id, a.inbound_seq, a.occurred_at_ms, a.source_type, a.source_name, a.summary,
              a.source_ref, e.chat_id, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json,
-             ${hasListen ? 'e.listen' : 'NULL'} AS listen
+             ${columns.has('connector_instance') ? 'e.connector_instance' : 'NULL'} AS connector,
+             ${columns.has('listen') ? 'e.listen' : 'NULL'} AS listen
       FROM activities a LEFT JOIN connector_events e ON e.seq = a.inbound_seq
       WHERE a.kind = 'message.received' ${before ? 'AND a.id < ?' : ''}
       ORDER BY a.id DESC LIMIT ?`, ...(before ? [before, limit + 1] : [limit + 1]));
@@ -167,6 +168,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
         chat: message.source_ref ?? message.source_type ?? '',
         chatId: message.chat_id ?? null,
         source: message.source ?? null,
+        ...(message.connector && { connector: message.connector }),
         sourceType: message.source_type ?? null,
         sourceName: message.source_name ?? null,
         sender: senders.get(message.message_id) ?? (message.sender_type === 'app' ? 'Bot' : null),
