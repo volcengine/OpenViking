@@ -11,7 +11,7 @@ import { artifactHint } from '../src/file-kit/artifact-command.mjs';
 
 function fixture(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa file test '));
-  t.after(() => fs.rmSync(cwd, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 }));
+  t.after(() => fs.promises.rm(cwd, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 }));
   const cli = fileURLToPath(new URL('../src/file-kit/artifacts.mjs', import.meta.url));
   const file = name => path.join(cwd, name);
   const put = (name, bytes) => fs.writeFileSync(file(name), bytes);
