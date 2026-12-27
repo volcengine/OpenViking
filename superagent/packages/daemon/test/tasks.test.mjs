@@ -48,8 +48,8 @@ function setup(t, options = {}) {
   // The joins TaskManager reads for message links.
   db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, tenant_key TEXT, kind TEXT);
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY, inbound_seq INTEGER, chat_id TEXT, thread_id TEXT,
-      kind TEXT, status TEXT, text TEXT, detail_json TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
+      kind TEXT, status TEXT, text TEXT, detail_json TEXT, dedupe_key TEXT);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, connector TEXT DEFAULT 'lark', status TEXT DEFAULT 'SENT');`);
   const executor = fakeExecutor();
   const relayed = [];
   const activities = [];

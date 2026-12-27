@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { conversationKeyFor } from './event.mjs';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, externalTag, groupExternal, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
@@ -508,14 +509,16 @@ export class TaskManager {
   // reaches past the working set. A thread opened on a chat message: the root
   // arrived without a thread id, so a round it asked records only the
   // message; a reply there that names the root joins the round to the thread.
-  threadTasks(chatId, threadId, threadRootId = null) {
+  threadTasks(chatId, threadId, threadRootId = null, scopes = null) {
     if (!chatId || !threadId) return [];
     if (threadRootId) {
-      this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?')
-        .run(threadId, chatId, threadRootId);
+      this.db.prepare(`UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL
+        AND origin_message = ? AND (? IS NULL OR origin_scope = ?)`).run(threadId, chatId, threadRootId, scopes?.root ?? null, scopes?.root ?? null);
     }
     return this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
-      GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
+        AND (? IS NULL OR origin_scope IN (?, ?))
+      GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, scopes?.root ?? null,
+      scopes?.root ?? null, scopes?.thread ?? null, THREAD_TASKS).map((row) => row.task_id);
   }
 
   // One round of a task (its current one by default): where it was asked and
@@ -695,24 +698,40 @@ export class TaskManager {
     return this.list({ query, requester });
   }
 
-  // Message ids that belong to a task: its routed inputs and what the router
-  // sent for it: outbox rows attributed to the origin of one of its rounds, and
-  // the message that relayed one of its reports (the delivery that settled it,
-  // whatever input the router decided it on).
-  // The task a message belongs to: one it was input to, or one whose request
-  // or report the agent sent as it. `ownOnly` asks only about the agent's own
-  // messages: a thread's root is every reply's parent, so a person's request
-  // that opened a thread says nothing about whom a later reply there is for.
-  taskForMessage(messageId, { ownOnly = false } = {}) {
-    if (!messageId) return null;
-    const viaInput = ownOnly ? null : this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-      WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`).get(messageId);
-    if (viaInput) return viaInput.task_id;
-    const viaOrigin = this.db.prepare(`SELECT r.task_id AS id FROM task_rounds r JOIN outbox o ON o.inbound_seq = r.origin_seq
-      WHERE o.remote_message_id = ? ORDER BY r.opened_at_ms DESC LIMIT 1`).get(messageId)?.id;
-    if (viaOrigin) return viaOrigin;
-    return this.db.prepare(`SELECT r.task_id AS id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
-      JOIN outbox o ON o.id = d.outbox_id WHERE o.remote_message_id = ? ORDER BY d.settled_at_ms DESC LIMIT 1`).get(messageId)?.id ?? null;
+  // An outbox receipt is stronger than a shared inbound sequence. Preserve
+  // all explicitly combined reports. A generic acknowledgement on a shared
+  // origin gives no evidence about which item the person meant.
+  tasksForMessage(event) {
+    const { parentId, connectorInstance: instance = null } = event;
+    if (!parentId) return [];
+    const sent = this.db.prepare(`SELECT id, inbound_seq FROM outbox WHERE remote_message_id = ?
+      AND status = 'SENT' AND (? IS NULL OR connector = ?)`).all(parentId, instance, instance);
+    if (sent.length) {
+      // Older stores have only the final receipt.
+      const partsTable = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'task_report_parts'").get();
+      const bound = this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt
+        ${partsTable ? 'UNION SELECT report_id FROM task_report_parts WHERE outbox_id = :receipt' : ''})`);
+      const reports = sent.flatMap(row => bound.all({ receipt: row.id }));
+      if (reports.length) return reports.map(r => r.task_id);
+      // An interim can identify the result before a final binding exists.
+      // Older or damaged journal entries provide no evidence.
+      const interim = this.db.prepare(`SELECT DISTINCT r.task_id FROM cognition_journal j
+        JOIN json_each(CASE WHEN json_valid(j.detail_json) THEN
+          CASE WHEN json_type(j.detail_json, '$.reportIds') = 'array'
+            THEN json_extract(j.detail_json, '$.reportIds') END END) ids
+        JOIN task_reports r ON r.id = ids.value
+        WHERE j.dedupe_key = ? AND j.status = 'COMMITTED' AND ids.type = 'integer'`);
+      const parts = sent.flatMap(row => interim.all(`outbox:${row.id}`));
+      if (parts.length) return parts.map(r => r.task_id);
+      const origins = this.db.prepare('SELECT task_id FROM task_rounds WHERE origin_seq = ?');
+      const items = new Set(sent.flatMap(row => origins.all(row.inbound_seq).map(r => r.task_id)));
+      return items.size === 1 ? [...items] : [];
+    }
+    if (parentId === event.threadRootId) return [];
+    return this.db.prepare(`SELECT DISTINCT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
+      WHERE e.message_id = ? AND i.handed_back_at_ms IS NULL AND (? IS NULL OR e.connector_instance = ?)`)
+      .all(parentId, instance, instance).map(row => row.task_id);
   }
 
   // Tasks an incoming line may belong to, with why. Exact signals first; word
@@ -727,15 +746,19 @@ export class TaskManager {
     };
     // In a thread every reply's parent is the root: only a root the agent
     // sent itself makes the reply one to its task's message.
-    const replyTask = this.taskForMessage(event.parentId, {
-      ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
-    });
+    const replyTasks = new Set(this.tasksForMessage(event));
     const query = bigrams(event.content);
     // The working set, and past it the tasks an exact signal names: the one
     // this line replies to and those asked in its thread, however long ago.
     const pool = this.workingSet();
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId, event.threadRootId)]) {
+    const chat = { id: event.chatId, tenant_id: event.tenantKey };
+    const scopes = event.connectorInstance && event.chatId ? {
+      root: conversationKeyFor(event.connectorInstance, chat),
+      thread: conversationKeyFor(event.connectorInstance, { ...chat, thread_id: event.threadId }),
+    } : null;
+    const threaded = this.threadTasks(event.chatId, event.threadId, event.threadRootId, scopes);
+    for (const id of [...replyTasks, ...threaded]) {
       if (!id || known.has(id)) continue;
       const task = this.get(id);
       if (task) { pool.push(task); known.add(id); }
@@ -745,10 +768,12 @@ export class TaskManager {
       const rounds = this.rounds(task.id);
       const asked = rounds.length ? rounds : [this.roundOf(task, 1)];
       const current = asked.find((round) => round.round === task.round) ?? asked.at(-1);
-      const sameChat = asked.some((round) => round.origin_chat && round.origin_chat === event.chatId);
-      if (!owner && !sameChat && replyTask !== task.id) continue;
-      if (replyTask === task.id) add(task, 'replies to its message', 5);
-      if (event.threadId && asked.some((round) => round.origin_chat === event.chatId && round.origin_thread === event.threadId)) {
+      const sameChat = asked.filter(round => round.origin_chat && round.origin_chat === event.chatId
+        && (!scopes || round.origin_scope === scopes.root || round.origin_scope === conversationKeyFor(event.connectorInstance,
+          { ...chat, thread_id: round.origin_thread })));
+      if (!owner && !sameChat.length) continue;
+      if (replyTasks.has(task.id)) add(task, 'replies to its message', 5);
+      if (event.threadId && sameChat.some(round => round.origin_thread === event.threadId)) {
         add(task, 'same thread', 4);
       }
       if (task.status === 'waiting' && current.requester_id === event.senderId && current.origin_scope === event.scopeKey) {
