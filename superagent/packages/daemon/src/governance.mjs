@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { runtimeCatalog } from './judge-runtimes.mjs';
+import { sameGroup } from './governance-policy.mjs';
+import { knownGroupExternal } from './runtime-input.mjs';
 import { JudgeSettings } from './judge-settings.mjs';
 import { InstanceLock } from './lock.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
@@ -98,10 +100,59 @@ function checkPersona(v) {
   return text;
 }
 
+const groupId = id => typeof id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(id);
+const validScope = g => typeof g?.connectorInstance === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(g.connectorInstance)
+  && line(g.tenantKey, 1024) && g.tenantKey === g.tenantKey.trim() && g.tenantKey !== '-'
+  && !/[\x00-\x1f\x7f]/.test(g.tenantKey) && groupId(g.chatId);
+
 function checkAccess(access, whitelist) {
-  valid(['delegate', 'observe_only'].includes(access) && Array.isArray(whitelist)
-    && whitelist.every(id => typeof id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(id))
-    && new Set(whitelist).size === whitelist.length);
+  valid(['delegate', 'observe_only'].includes(access) && Array.isArray(whitelist));
+  const seen = new Set();
+  for (const g of whitelist) {
+    valid(groupId(g) || (validScope(g) && Object.keys(g).length === 3));
+    const key = typeof g === 'string' ? g : JSON.stringify([g.connectorInstance, g.tenantKey, g.chatId]);
+    valid(!seen.has(key));
+    seen.add(key);
+  }
+}
+
+// The directory supplies names and IDs, never the authority for a tenant.
+// Only connector events provide the instance and tenant of each joined group.
+function groupScopes(db, chatId) {
+  if (!db) return [];
+  return db.prepare(`SELECT DISTINCT connector_instance, tenant_key FROM connector_events
+    WHERE chat_id = ? AND source = 'lark' AND chat_type = 'group' AND kind = 'message.created'`)
+    .all(chatId).map(row => ({ connectorInstance: row.connector_instance, tenantKey: row.tenant_key, chatId }));
+}
+
+// Resolve old IDs once per instance, before taking traffic. Remember unresolved
+// IDs too, so neither a later event nor pruning can silently change the grant.
+// The next explicit permissions save writes the resolved triples to the file.
+function bindLegacy(store, state) {
+  const ids = state.whitelist.filter(groupId);
+  if (!store?.db) return;
+  const key = 'governance_legacy_groups';
+  const prior = store.getSetting(key);
+  if (!ids.length) {
+    if (prior && prior !== '[]') store.setSetting(key, '[]');
+    return;
+  }
+  const saved = parseUniqueJson(prior ?? '[]');
+  checkAccess(state.internalAccess, saved);
+  const byId = new Map(saved.map(g => [g.chatId ?? g, g]));
+  valid(byId.size === saved.length);
+  const bindings = ids.map(id => {
+    if (byId.has(id)) return byId.get(id);
+    const scopes = groupScopes(store.db, id);
+    const [group] = scopes;
+    return scopes.length === 1 && validScope(group)
+      && knownGroupExternal(store.db, group.connectorInstance, group.tenantKey, id) === false ? group : id;
+  });
+  let i = 0;
+  state.whitelist = state.whitelist.map(g => groupId(g) ? bindings[i++] : g);
+  checkAccess(state.internalAccess, state.whitelist);
+  const value = JSON.stringify(bindings);
+  if (value !== prior) store.setSetting(key, value);
 }
 
 function checkLimits(v) {
@@ -267,6 +318,7 @@ export class Governance {
 
   apply(state, startup = false) {
     const { actions, harness, tasks, workerSettings } = this.host;
+    bindLegacy(this.host.store, state);
     const settings = state.settings;
     const legacy = state.legacyText ? settings : null;
     const limits = legacy ? { workerSlots: legacy.workerSlots, reservedSlots: legacy.reservedSlots,
@@ -423,6 +475,15 @@ export class Governance {
       if (body.action === 'permissions') {
         checkAccess(body.internalAccess, body.whitelist);
         valid(typeof body.permissionsEnabled === 'boolean');
+        for (const g of body.whitelist) {
+          if (typeof g === 'string') valid(state.whitelist.includes(g));
+          else if (!state.whitelist.some(item => sameGroup(item, g))) {
+            const db = this.host.store?.db;
+            valid(groupScopes(db, g.chatId).some(item => sameGroup(item, g))
+              && knownGroupExternal(db, g.connectorInstance, g.tenantKey, g.chatId) === false);
+          }
+        }
+        valid(bytes(json(body.whitelist)) <= 256 * 1024);
         saved.permissionsEnabled = body.permissionsEnabled;
         if (state.legacyText) {
           saved.chatPolicies = chatPolicies(body.internalAccess);
@@ -536,6 +597,15 @@ export class Governance {
   }
 
   handle(body) {
+    if (body?.action === 'group_scopes') {
+      const ids = body.chatIds;
+      if (!Array.isArray(ids) || ids.length > 300 || !ids.every(groupId)) return { status: 400, body: { error: 'invalid_governance' } };
+      const db = this.host.store?.db;
+      const groups = [...new Set(ids)].flatMap(id => groupScopes(db, id).filter(validScope).map(g => ({
+        ...g, external: knownGroupExternal(db, g.connectorInstance, g.tenantKey, g.chatId) ?? null,
+      })));
+      return { status: 200, body: { groups } };
+    }
     if (body?.action === 'judge_catalog') return runtimeCatalog(this.host, body.runtime);
     if (body === undefined) return this.readView();
     if (this.writing) return { status: 409, body: { error: 'busy' } };

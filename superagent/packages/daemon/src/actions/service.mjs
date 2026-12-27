@@ -29,7 +29,7 @@ import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isComp
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
-import { canDelegate, groupAccess, guardDelivery, larkGroup, redactExternal, resolveAudience } from '../governance-policy.mjs';
+import { canDelegate, groupAccess, guardDelivery, larkGroup, redactExternal, resolveAudience, sameGroup } from '../governance-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
@@ -525,7 +525,7 @@ export class ActionService {
         throw blocked('group_delegation_denied', 'This source cannot delegate work. No task was created or changed.');
       }
       const group = events.find(larkGroup);
-      if (group && events.some(e => e.chatId !== group.chatId || e.connectorInstance !== group.connectorInstance || e.tenantKey !== group.tenantKey)) {
+      if (group && events.some(e => !larkGroup(e) || !sameGroup(group, e))) {
         throw blocked('other_chat', 'Group work must stay in its original chat.');
       }
     }
@@ -608,7 +608,7 @@ export class ActionService {
         if (!event || !canDelegate(this.config.governance, event, this.isOwnerEvent(event))) {
           throw blocked('group_delegation_denied', 'Delegation permission changed.');
         }
-        if (parent && larkGroup(event) && (parent.origin_chat !== event.chatId || parent.origin_instance !== event.connectorInstance)) {
+        if (parent && larkGroup(event) && !this.sameTaskGroup(parent, event)) {
           throw blocked('other_chat', 'Group work cannot follow another conversation.');
         }
       }
@@ -632,14 +632,18 @@ export class ActionService {
     };
   }
 
+  sameTaskGroup(task, event) {
+    const origin = task.origin_seq == null ? null : this.store.inboundBySeq(task.origin_seq);
+    return larkGroup(origin) && sameGroup(origin, event);
+  }
+
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
     if (this.config.governance && target && rows.some(row => {
       const event = this.store.inboundBySeq(row.seq);
-      return larkGroup(event) && (target.origin_chat !== event.chatId || target.origin_instance !== undefined
-        && target.origin_instance !== event.connectorInstance);
+      return larkGroup(event) && !this.sameTaskGroup(target, event);
     })) throw blocked('other_chat', 'Group work cannot change another conversation.');
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
@@ -1786,10 +1790,16 @@ export class ActionService {
       if (chatId && this.manifest(connector)?.name === 'lark') {
         // A reply may target a different message. Never borrow a private
         // decision's audience or rely on a group ID supplied by the model.
+        const message = input.message_id && this.store.eventByMessageId(input.message_id, connector);
         const sameChat = event?.connectorInstance === connector && event.chatId === chatId;
-        const last = this.store.db.prepare(`SELECT seq FROM connector_events
+        const tenant = message ? message.tenant_key : sameChat ? event.tenantKey : undefined;
+        // An ID alone cannot choose between two tenants. A reply's own target
+        // takes precedence over the decision, even for identical chat IDs.
+        const rows = this.store.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events
           WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL AND (? OR tenant_key IS ?)
-          ORDER BY seq DESC LIMIT 1`).get(connector, chatId, sameChat ? 0 : 1, event?.tenantKey ?? null);
+          GROUP BY tenant_key LIMIT 2`).all(connector, chatId, tenant === undefined ? 1 : 0, tenant ?? null);
+        if (rows.length > 1) throw blocked('unverified_target', 'Ambiguous destination. No delivery.');
+        const [last] = rows;
         target = last ? resolveAudience(this.store.db, this.store.inboundBySeq(last.seq)) : null;
         if (!target && caller.authority) throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
       }

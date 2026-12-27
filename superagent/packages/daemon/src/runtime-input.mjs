@@ -296,7 +296,7 @@ export function groupExternal(db, seq) {
 export function knownGroupExternal(db, connector, tenant, chat) {
   const row = db.prepare(`SELECT json_extract(event_json, '$.conversation.external') AS external
     FROM connector_events
-    WHERE connector_instance = ? AND tenant_key IS ? AND chat_id = ? AND kind = 'message.created'
+    WHERE connector_instance = ? AND tenant_key IS ? AND chat_id = ? AND chat_type = 'group' AND kind = 'message.created'
       AND json_type(event_json, '$.conversation.external') IN ('true', 'false')
     ORDER BY seq DESC LIMIT 1`).get(connector, tenant ?? null, chat);
   return row && Boolean(row.external);

@@ -23,9 +23,10 @@ import { fakeConnectors } from './action-fixture.mjs';
 
 const logger = { debug() {}, warn() {}, info() {}, error() {}, child() { return this; } };
 const group = 'oc_internal0123456';
+const scope = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: group };
 const saved = { displayName: '测试助理', role: '核对信息', styleTags: ['简洁'], standingRules: ['按授权执行', '复核后交付'],
   proactivity: 'mention_only', preferReactionAck: true, hideIntermediateToolNoise: true, workerSlots: 3, reservedSlots: 1,
-  routerToolLimit: 6, internalAccess: 'delegate', whitelist: [group], mode: 'form' };
+  routerToolLimit: 6, internalAccess: 'delegate', whitelist: [scope], mode: 'form' };
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-test-'));
@@ -190,7 +191,8 @@ test('a custom local file keeps exact Markdown through quota and behavior change
 });
 
 test('explicit access survives unrelated saves, disable and restart without losing the allowlist', async t => {
-  const { host, ctl, save, persona } = fixture(t);
+  const { host, ctl, save, persona, inbound } = fixture(t);
+  inbound('known');
   save();
   const groupText = fs.readFileSync(ctl.files.groups, 'utf8');
   const policy = fs.readFileSync(ctl.files.policy, 'utf8');
@@ -204,13 +206,75 @@ test('explicit access survives unrelated saves, disable and restart without losi
   const restarted = new Governance(host);
   restarted.prime();
   assert.equal(host.config.governance, null);
-  assert.deepEqual(restarted.view().whitelist, [group]);
+  assert.deepEqual(restarted.view().whitelist, [scope]);
   assert.equal(restarted.view().internalAccess, 'delegate');
   assert.equal(ctl.handle({ ...saved, expected: ctl.view().revision }).status, 400);
 });
 
+test('legacy IDs bind only once to unique local history, ambiguous and unknown IDs await explicit selection', t => {
+  const { host, ctl, inbound, save } = fixture(t);
+  const old = [group, 'oc_conflict', 'oc_unseen', 'oc_missing'];
+  inbound('known');
+  inbound('first', { chatId: old[1] });
+  inbound('second', { chatId: old[1], tenantKey: 'second' });
+  inbound('missing', { chatId: old[3], tenantKey: '-' });
+  fs.writeFileSync(ctl.files.groups, JSON.stringify(old));
+  fs.writeFileSync(ctl.files.policy, JSON.stringify({ version: 2, internalAccess: 'delegate', permissionsEnabled: true }));
+  ctl.prime();
+  const expected = [scope, ...old.slice(1)];
+  assert.deepEqual(ctl.view().whitelist, expected);
+  const policy = host.config.governance;
+  assert.equal(groupAccess(policy, inbound('same')), 'delegate');
+  for (const row of [inbound('other', { tenantKey: 'second' }), inbound('unknown', { chatId: old[2] }),
+    inbound('ambiguous', { chatId: old[1] }), inbound('no-tenant', { tenantKey: '-' })]) {
+    assert.equal(groupAccess(policy, row), 'observe_only');
+  }
+  save({ action: 'behavior' });
+  assert.equal(fs.readFileSync(ctl.files.groups, 'utf8'), JSON.stringify(old));
+  const restarted = new Governance(host);
+  restarted.prime();
+  assert.deepEqual(restarted.view().whitelist, expected);
+  const selected = { ...scope, chatId: old[1], tenantKey: 'second' };
+  const next = [scope, selected, ...old.slice(2)];
+  save({ whitelist: next });
+  assert.deepEqual(JSON.parse(fs.readFileSync(ctl.files.groups)), next);
+  assert.equal(groupAccess(host.config.governance, inbound('new', selected)), 'delegate');
+  assert.equal(groupAccess(host.config.governance, inbound('not-selected', { chatId: old[1] })), 'observe_only');
+});
+
+test('new grants require an exact known internal group, with no ambiguous or malformed fallback', t => {
+  const { ctl, inbound, save } = fixture(t);
+  inbound('known');
+  inbound('other', { tenantKey: 'second', external: true });
+  inbound('no-proof', { tenantKey: 'third', external: undefined });
+  const { groups } = ctl.handle({ action: 'group_scopes', chatIds: [group] }).body;
+  assert.deepEqual(groups.map(g => [g.tenantKey, g.external]).sort(), [['second', true], ['tenant', false], ['third', null]]);
+  for (const whitelist of [[group], [scope, { ...scope }], [{ ...scope, tenantKey: '-' }], [{ ...scope, tenantKey: 'unseen' }],
+    [{ ...scope, tenantKey: 'second' }], [{ ...scope, tenantKey: 'third' }], [{ ...scope, extra: true }]]) {
+    assert.throws(() => save({ whitelist }), /invalid_governance/);
+  }
+  save();
+  const previous = fs.readFileSync(ctl.files.groups, 'utf8');
+  fs.writeFileSync(ctl.files.groups, JSON.stringify([{ ...scope, tenantKey: null }]));
+  ctl.observe();
+  assert.equal(ctl.view().status, 'invalid');
+  fs.writeFileSync(ctl.files.groups, previous);
+  ctl.observe(true);
+  assert.equal(ctl.view().status, 'applied');
+});
+
+test('replies cannot use a decision from another tenant with the same chat ID', async t => {
+  const { host, inbound, save, call } = fixture(t);
+  const a = inbound('a');
+  const b = inbound('b', { tenantKey: 'second' });
+  save({ whitelist: [scope, { ...scope, tenantKey: 'second' }] });
+  await assert.rejects(call('reply_message', { decision_id: b.eventId, message_id: a.messageId, markdown: 'test' }), /group policy/);
+  assert.equal(host.connectors.calls.length, 0);
+});
+
 test('startup rejects corrupt or incomplete policy and a hot reload fails closed until repaired', t => {
-  const { ctl, host, save } = fixture(t);
+  const { ctl, host, save, inbound } = fixture(t);
+  inbound('known');
   save();
   const valid = fs.readFileSync(ctl.files.policy, 'utf8');
   for (const broken of ['{', '{}', '{"version":2}', '{"version":2,"permissionsEnabled":"false"}']) {
@@ -288,12 +352,20 @@ test('real task scheduler accepts only whitelisted internal group triggers and o
   const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
   const tasks = new TaskManager({ db: store.db, config, executor, inbox, lineFor: row => 'line ' + row.seq });
   actions.attachTasks(tasks, { runtime: () => 'codex', supports: () => true });
+  inbound('known');
   save();
   const send = row => call('task', { action: 'create', trigger_ids: [row.eventId], title: '复核数据', note: '合成数据' });
   inbound('confirmed');
   assert.equal((await send(inbound('a', { external: undefined }))).data.task_id, 't1');
   const denied = row => assert.rejects(send(row), /cannot delegate/);
   await denied(inbound('b', { chatId: 'oc_other0123456' }));
+  const other = inbound('second', { tenantKey: 'second' });
+  await denied(other);
+  await denied(inbound('connector', { connectorInstance: 'other' }));
+  save({ whitelist: [scope, { ...scope, tenantKey: 'second' }] });
+  await assert.rejects(call('task', { action: 'create', follows: 't1', trigger_ids: [other.eventId], title: '另一租户' }), /another conversation/);
+  await assert.rejects(call('task', { action: 'route', task_id: 't1', role: 'context', trigger_ids: [other.eventId] }), /another conversation/);
+  save();
   const beforeChange = inbound('before-change');
   await denied(inbound('c', { external: true }));
   await denied(beforeChange);
@@ -306,6 +378,7 @@ test('real task scheduler accepts only whitelisted internal group triggers and o
 
 test('an explicit observation for another tenant cannot remove protection from the reply', async t => {
   const { host, save, inbound, call } = fixture(t);
+  inbound('known');
   save();
   inbound('first', { external: true });
   const row = inbound('reply', { external: undefined });
@@ -316,6 +389,7 @@ test('an explicit observation for another tenant cannot remove protection from t
 
 test('outbound Lark guard protects the actual connector, blocks cross-chat and interim output, redacts before sending', async t => {
   const { host, save, inbound, call } = fixture(t);
+  inbound('known');
   save();
   inbound('external', { external: true });
   save({ action: 'behavior' });

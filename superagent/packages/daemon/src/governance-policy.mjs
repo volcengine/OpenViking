@@ -20,11 +20,17 @@ export function larkGroup(event) {
   return event?.source === 'lark' && event.chatType === 'group';
 }
 
+// Missing tenant metadata (including Lark's "-" placeholder) never grants access.
+export function sameGroup(a, b) {
+  return Boolean(a?.tenantKey && a.tenantKey !== '-' && a.connectorInstance && a.chatId
+    && a.connectorInstance === b?.connectorInstance && a.tenantKey === b.tenantKey && a.chatId === b.chatId);
+}
+
 export function groupAccess(policy, event) {
   if (!policy || !larkGroup(event)) return null;
   if (policy.invalid) return 'observe_only';
   if (event.external === true) return 'external_redacted';
-  if (event.external !== false || !policy.whitelist.includes(event.chatId)) return 'observe_only';
+  if (event.external !== false || !policy.whitelist.some(group => sameGroup(group, event))) return 'observe_only';
   return policy.internalAccess;
 }
 
@@ -54,6 +60,7 @@ export function guardDelivery(policy, { event, target, connector, chatId, action
   const sourceGroup = larkGroup(event);
   if (sourceGroup && !toOwner && (event.connectorInstance !== connector || event.chatId !== chatId)) return 'other_chat';
   if (sourceGroup && toOwner && !owner) return 'other_chat';
+  if (sourceGroup && !toOwner && (!larkGroup(target) || !sameGroup(event, target))) return 'other_chat';
   if (!larkGroup(target)) return null;
   const access = groupAccess(policy, target);
   if (access === 'observe_only') return 'observe_only';

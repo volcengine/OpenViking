@@ -54,6 +54,8 @@ Click **Configure judge** to follow the Router, choose an available Codex, Copil
 
 The additional Feishu rules are off by default for new instances. To restrict delegation, turn on **Enable Feishu group access rules**, choose the groups and access level and click **Save access**. Only confirmed internal groups on the allowlist can delegate when **Allow task delegation** is selected. Other internal groups and groups with unknown membership are listen-only. External groups cannot delegate. Turning the rules off retains the allowlist.
 
+Each entry matches a connector instance, tenant and group ID. Select groups separately even if their names or IDs match. An old ID keeps its grant if local message history identifies a single confirmed internal group. Other old entries remain pending and cannot delegate. Once a group message confirms the group is internal, refresh the picker, select the group under the correct connector and tenant, then click **Save access**.
+
 Existing valid policies stay active. If a saved policy is corrupt or a required companion file is missing, the daemon refuses to start. If the daemon detects invalid settings during a reload, it suspends Feishu group processing until the configuration is repaired.
 
 You can also configure an API under **Other settings → Judge backend** in `ovsa setup` or in `agents[].listenJudge` in `config.json`. This example uses Volcengine Ark System One.

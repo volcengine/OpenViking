@@ -216,21 +216,36 @@ function personaFields(data, changed, modal) {
   };
 }
 
-// Only the bot's current group directory is a source for new selections.
-// Keep saved IDs even when a group disappears, the directory is partial, or the call fails.
-export function groupChoices(items, selected) {
+// Keep selected scopes even when the bot directory is partial or unavailable.
+// A legacy ID is a pending selection, never a wildcard for matching scopes.
+const groupKey = g => typeof g === 'string' ? g : JSON.stringify([g.connectorInstance, g.tenantKey, g.chatId]);
+const directoryGroup = item => typeof item?.id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(item.id)
+  && (!item.type || item.type === 'group') && (!item.source || item.source === 'lark');
+
+export function groupChoices(items, selected, scopes = []) {
+  const directory = new Map();
+  for (const item of items) if (directoryGroup(item) && !directory.has(item.id)) directory.set(item.id, item);
   const rows = new Map();
-  const names = new Set();
-  const duplicate = new Set();
-  for (const item of items) {
-    if (!item || typeof item.id !== 'string' || !/^oc_[a-zA-Z0-9_-]{3,125}$/.test(item.id) || rows.has(item.id)
-      || (item.type && item.type !== 'group') || (item.source && item.source !== 'lark')) continue;
+  for (const [id, item] of directory) {
     const name = String(item.name ?? '').trim();
+    const matches = scopes.filter(g => g.chatId === id);
+    if (!matches.length) rows.set(id, { id, name, group: id, external: item.external === true, unknown: true });
+    for (const { connectorInstance, tenantKey, external } of matches) {
+      const group = { connectorInstance, tenantKey, chatId: id };
+      rows.set(groupKey(group), { id, name, group, external: external === true || item.external === true, unknown: external == null });
+    }
+  }
+  for (const group of selected) {
+    const key = groupKey(group);
+    const id = group.chatId ?? group;
+    if (!rows.has(key)) rows.set(key, { id, group, missing: true, name: directory.get(id)?.name ?? '' });
+    if (typeof group === 'string') rows.get(key).pending = true;
+  }
+  const names = new Set(), duplicate = new Set();
+  for (const { name } of rows.values()) {
     if (names.has(name)) duplicate.add(name);
     names.add(name);
-    rows.set(item.id, { id: item.id, name, external: item.external === true });
   }
-  for (const id of selected) if (!rows.has(id)) rows.set(id, { id, missing: true, name: '' });
   return [...rows.values()].map(row => ({ ...row, disambiguate: !row.name || duplicate.has(row.name) }));
 }
 
@@ -238,13 +253,16 @@ function groupPicker(data, client, changed, modal) {
   if (!Array.isArray(data.whitelist)) {
     return { control: hint(t("飞书内部白名单（{0} 个群）", data.whitelistCount ?? '—')), values: () => ({}) };
   }
-  let ids = data.whitelist.slice();
+  let groups = data.whitelist.slice();
   const label = h('span');
-  const setCount = () => { label.textContent = t("选择白名单群（{0}）", ids.length); };
+  const setCount = () => {
+    const pending = groups.filter(g => typeof g === 'string').length;
+    label.textContent = pending ? t("选择白名单群（{0} 个待确认）", pending) : t("选择白名单群（{0}）", groups.length);
+  };
   setCount();
   const control = button([icon('group'), label], open, { class: 'btn small gov-pick', 'aria-haspopup': 'dialog' });
   function open() {
-    const chosen = new Set(ids);
+    const chosen = new Map(groups.map(g => [groupKey(g), g]));
     const search = input('', { type: 'search', autofocus: true, placeholder: t("搜索群名"), 'aria-label': t("搜索群名"), oninput: draw });
     const refresh = button([icon('reload'), t("刷新")], load);
     const picked = input('', { type: 'checkbox', onchange: draw });
@@ -253,19 +271,19 @@ function groupPicker(data, client, changed, modal) {
     const list = h('div', { class: 'gov-group-list' });
     const apply = button(t("确定"), () => {
       if (isDifferent()) {
-        ids = [...ids.filter(id => chosen.has(id)), ...[...chosen].filter(id => !ids.includes(id))];
+        groups = [...chosen.values()];
         setCount();
         changed();
       }
       dialog.close();
     }, { class: 'btn primary' });
-    const isDifferent = () => chosen.size !== ids.length || ids.some(id => !chosen.has(id));
+    const isDifferent = () => chosen.size !== groups.length || groups.some(g => !chosen.has(groupKey(g)));
     const dialog = editorDialog(t("飞书内部白名单"), h('div', { class: 'gov-directory' },
-      hint(t("从机器人已加入的群中选择。只有飞书确认的内部群可以委派任务。")),
+      hint(t("按连接器、租户和群 ID 授权。待确认的旧条目仅旁听，勾选对应内部群后会替换旧条目。")),
       h('div', { class: 'gov-search' }, search, refresh),
       h('label', { class: 'gov-only' }, picked, t("只看已选")), note, list,
     ), count, apply);
-    let items = [];
+    let items = [], scopes = [];
     let state = 'loading';
     let partial = false;
     function updateCount() {
@@ -274,10 +292,10 @@ function groupPicker(data, client, changed, modal) {
     }
     function draw() {
       updateCount();
-      const rows = groupChoices(items, new Set([...ids, ...chosen]));
+      const rows = groupChoices(items, [...groups, ...chosen.values()], scopes);
       const query = search.value.trim().toLocaleLowerCase();
-      const visible = rows.filter(row => (!picked.checked || chosen.has(row.id)) &&
-        (!query || row.name.toLocaleLowerCase().includes(query) || row.id.toLowerCase().includes(query)));
+      const visible = rows.filter(row => (!picked.checked || chosen.has(groupKey(row.group))) &&
+        (!query || row.name.toLocaleLowerCase().includes(query) || groupKey(row.group).toLowerCase().includes(query)));
       const tips = {
         loading: t("正在读取飞书群聊…"),
         failed: t("群列表读取失败，已选群仍保留。请重试。"),
@@ -290,30 +308,43 @@ function groupPicker(data, client, changed, modal) {
         : !visible.length ? t("没有符合条件的群聊。") : '';
       list.replaceChildren();
       for (const row of visible) {
-        const check = input('', { type: 'checkbox', checked: chosen.has(row.id),
-          disabled: (row.external || row.missing) && !chosen.has(row.id) });
+        const key = groupKey(row.group);
+        const unavailable = row.external || row.unknown || row.missing;
+        const check = input('', { type: 'checkbox', checked: chosen.has(key), disabled: unavailable && !chosen.has(key) });
         check.addEventListener('change', () => {
-          if (check.checked) chosen.add(row.id); else chosen.delete(row.id);
-          if (picked.checked || row.external || row.missing) draw();
-          else updateCount();
+          if (check.checked) {
+            chosen.delete(row.id);
+            chosen.set(key, row.group);
+          } else chosen.delete(key);
+          draw();
         });
         const title = row.name || (row.missing ? t("未在当前群列表中找到") : t("未命名群聊"));
+        const detail = row.pending ? t("旧条目待确认，仅旁听") : row.external ? t("外部群不可委派")
+          : row.unknown ? t("尚未确认内部群，请在收到群消息后刷新") : row.missing ? t("未在当前群列表中找到") : '';
         list.append(h('label', { class: 'gov-group-row' }, check,
-          h('span', {}, title, row.external && h('small', {}, t("外部群不可委派"))),
+          h('span', {}, title, row.group.tenantKey && h('small', {}, t("连接器 {0} · 租户 {1}", row.group.connectorInstance, row.group.tenantKey)),
+            detail && h('small', {}, detail)),
           row.disambiguate && h('small', { class: 'num', title: row.id }, '…' + row.id.slice(-8))));
       }
     }
     async function load() {
       refresh.disabled = true;
       state = 'loading';
+      items = [];
+      scopes = [];
       draw();
       try {
         const { chats } = await client.lark();
         if (!dialog.open) return;
         if (!Array.isArray(chats?.items)) throw new Error('unavailable');
         state = chats.state;
-        items = state === 'ok' ? chats.items : [];
+        items = state === 'ok' ? chats.items.filter(directoryGroup) : [];
         partial = Boolean(chats.hasMore);
+        if (items.length) {
+          const result = await client.saveGovernance({ action: 'group_scopes', chatIds: items.map(item => item.id) });
+          if (!Array.isArray(result.groups)) throw new Error('unavailable');
+          scopes = result.groups;
+        }
       } catch {
         state = 'failed';
         items = [];
@@ -323,7 +354,7 @@ function groupPicker(data, client, changed, modal) {
     modal(dialog, isDifferent);
     void load();
   }
-  return { control, values: () => ({ whitelist: ids.slice() }) };
+  return { control, values: () => ({ whitelist: groups.slice() }) };
 }
 
 function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon, runtimeLabel }) {

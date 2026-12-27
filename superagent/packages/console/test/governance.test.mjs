@@ -120,6 +120,19 @@ test('only joined Feishu groups are candidates and unavailable saved IDs survive
   assert.deepEqual(groupChoices([], []), []);
 });
 
+test('the picker distinguishes identical IDs and names by connector and tenant, retaining pending and missing entries', () => {
+  const group = { connectorInstance: 'lark', tenantKey: 'a', chatId: 'oc_team' };
+  const other = { ...group, tenantKey: 'b' };
+  const missing = { ...group, connectorInstance: 'other' };
+  const rows = groupChoices([{ id: group.chatId, name: 'Operations' }], [group.chatId, missing], [
+    { ...group, external: false }, { ...other, external: true },
+  ]);
+  assert.deepEqual(rows.map(row => row.group), [group, other, group.chatId, missing]);
+  assert.equal(rows[0].external, false);
+  assert.ok(rows[1].external && rows[2].pending && rows[3].missing);
+  assert.ok(groupChoices([{ id: group.chatId }], [])[0].unknown);
+});
+
 test('continuous rule list is contained within the persona pane and does not paginate or clamp text', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
   const [ui, styles] = await Promise.all([read('governance.js'), read('console.css')]);

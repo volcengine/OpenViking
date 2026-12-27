@@ -60,7 +60,7 @@ it('uses the latest confirmed group audience when an inbound has no tag, preserv
 it('resolves a missing Lark audience before filtering without crossing connectors, tenants or chats', async t => {
   const { harness, store } = setup(t);
   const chatId = 'oc_team';
-  harness.config = { ...config, governance: { whitelist: [chatId], internalAccess: 'delegate' } };
+  harness.config = { ...config, governance: { whitelist: [{ chatId, connectorInstance: 'lark', tenantKey: 'tenant' }], internalAccess: 'delegate' } };
   const accepted = [];
   harness.eventHandler = event => () => accepted.push([event.messageId, event.external]);
   const post = (messageId, fields) => harness.handleConnectorEvent(chatEvent({ chatId, chatType: 'group', messageId, ...fields }).envelope);
@@ -68,6 +68,8 @@ it('resolves a missing Lark audience before filtering without crossing connector
   post('confirmed', { external: false });
   post('other-tenant', { tenantKey: 'second' });
   post('other-connector', { connectorInstance: 'other' });
+  post('other-tenant-internal', { tenantKey: 'second', external: false });
+  post('other-connector-internal', { connectorInstance: 'other', external: false });
   post('other-group', { chatId: 'oc_other' });
   post('thread', { threadId: 'thread-a' });
   post('changed', { external: true });
@@ -76,7 +78,7 @@ it('resolves a missing Lark audience before filtering without crossing connector
   assert.deepEqual(accepted, [['confirmed', false], ['thread', false], ['changed', true], ['unmarked', true]]);
   const row = store.db.prepare('SELECT seq FROM connector_events WHERE message_id = ?').get('thread');
   assert.equal(store.inboundBySeq(row.seq).external, undefined);
-  assert.equal(store.db.prepare("SELECT count(*) AS n FROM connector_events WHERE filter_reason = 'governance_observe_only'").get().n, 4);
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM connector_events WHERE filter_reason = 'governance_observe_only'").get().n, 6);
 });
 
 it('consumes a canonical non-chat event without provider raw, chat, message, actor or reply target', async (t) => {
