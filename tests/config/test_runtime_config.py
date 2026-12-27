@@ -1271,6 +1271,41 @@ def test_file_source_reads_and_writes_plaintext_json():
     asyncio.run(run())
 
 
+def test_file_source_expands_environment_references(monkeypatch):
+    async def run():
+        import json
+
+        monkeypatch.setenv("OPENVIKING_VLM_API_KEY", "secret-from-env")
+        agfs = _FakeAGFS()
+        account_path = "/local/ov-a/_system/setting.json"
+        agfs.files[account_path] = json.dumps(
+            {"vlm": {"credentials": [{"api_key": "${OPENVIKING_VLM_API_KEY}"}]}}
+        ).encode("utf-8")
+
+        source = FileConfigSource(agfs)
+        assert await source.load(ConfigScope.account("ov-a")) == {
+            "vlm": {"credentials": [{"api_key": "secret-from-env"}]}
+        }
+
+    asyncio.run(run())
+
+
+def test_file_source_reports_unset_environment_reference(monkeypatch):
+    async def run():
+        monkeypatch.delenv("OPENVIKING_MISSING_API_KEY", raising=False)
+        agfs = _FakeAGFS()
+        agfs.files["/local/ov-a/_system/setting.json"] = (
+            b'{"vlm":{"credentials":[{"api_key":"${OPENVIKING_MISSING_API_KEY}"}]}}'
+        )
+        agfs.files["/local/ov-a/_system/setting.backup.json"] = b'{"vlm":{}}'
+
+        source = FileConfigSource(agfs)
+        with pytest.raises(ValueError, match="OPENVIKING_MISSING_API_KEY"):
+            await source.load(ConfigScope.account("ov-a"))
+
+    asyncio.run(run())
+
+
 def test_file_source_cluster_scope_path_and_load():
     async def run():
         agfs = _FakeAGFS()

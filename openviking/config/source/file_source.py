@@ -30,6 +30,10 @@ from openviking.config.source.base import Mutate
 from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking_cli.utils.config.config_loader import (
+    UnsetEnvironmentReferenceError,
+    expand_config_environment,
+)
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -66,7 +70,7 @@ class FileConfigSource:
     # -- codec ----------------------------------------------------------------
 
     def _decode(self, raw: bytes) -> dict:
-        payload = json.loads(raw.decode("utf-8"))
+        payload = json.loads(expand_config_environment(raw.decode("utf-8")))
         if not isinstance(payload, dict):
             raise ValueError("config override must be a JSON object")
         return payload
@@ -95,6 +99,8 @@ class FileConfigSource:
                 continue
             try:
                 override = self._decode(raw)
+            except UnsetEnvironmentReferenceError:
+                raise
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 decode_error = decode_error or exc
                 continue
