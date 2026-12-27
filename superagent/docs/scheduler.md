@@ -615,6 +615,14 @@ are needed in the request.
   A profile disabled at startup for a missing file stops its tasks the same
   way until the file is restored.
 
+### Measuring delivery
+
+The quality view separates first replies from confirmed result deliveries.
+It measures per-round assignment, queue, execution, relay and transport times
+where timestamps exist. Request-level completion requires confirmed results
+for every observed, non-returned item in the window. The original slow-reply
+threshold includes interim replies and is unchanged.
+
 ### Slots
 
 `OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up

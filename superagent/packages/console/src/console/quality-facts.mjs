@@ -14,6 +14,26 @@ export function fields(reader,table) {
   return schema.get(table);
 }
 
+// Queries alias the report as p and its final outbox row as o. A SENT
+// final attempt proves a whole result only with every numbered receipt.
+// Keep pre-parts databases readable without referencing a missing table.
+export function reportStatusSql(parts) {
+  if (!parts.has('report_id')) return 'o.status';
+  const canVerify = ['part','total','outbox_id'].every(field => parts.has(field));
+  const destination = parts.has('destination')
+    ? 'OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1' : '';
+  const incomplete = canVerify ? `LEFT JOIN outbox receipt ON receipt.id=x.outbox_id
+    WHERE x.report_id=p.id GROUP BY x.report_id
+    HAVING COUNT(*)<2 OR MIN(x.part)<>1 OR MAX(x.part)<>COUNT(*) OR COUNT(DISTINCT x.part)<>COUNT(*)
+      OR SUM(CASE WHEN x.part=CAST(x.part AS INTEGER) THEN 1 ELSE 0 END)<>COUNT(*)
+      OR COUNT(x.total)<>COUNT(*) OR MIN(x.total)<>COUNT(*) OR MAX(x.total)<>COUNT(*)
+      OR COUNT(DISTINCT x.outbox_id)<>COUNT(*) ${destination}
+      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' THEN 1 ELSE 0 END)
+      OR MAX(CASE WHEN x.part=x.total THEN x.outbox_id END) IS NOT o.id` : 'WHERE x.report_id=p.id';
+  return `CASE WHEN o.status='SENT' AND EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})
+    THEN NULL ELSE o.status END`;
+}
+
 export function taskFacts(reader) {
   const has = (table,...keys) => keys.every(k=>fields(reader,table).has(k));
   const assigned = has('task_inputs','id','seq','role','task_id','created_at_ms');
@@ -40,7 +60,9 @@ export function sourceFacts(reader,start,end) {
   const tasks = new Map();
   const {assigned,handback,reports} = taskFacts(reader);
   if (assigned) {
+    const keyed = ['id','origin_seq','work_key'].every(k => columns('tasks').has(k));
     for (const row of db.prepare(`SELECT seq,task_id AS task,created_at_ms AS assigned,
+        ${keyed ? '(SELECT work_key FROM tasks t WHERE t.id=task_inputs.task_id AND t.origin_seq=task_inputs.seq)' : 'NULL'} AS workKey,
         ${handback ? 'handed_back_at_ms' : 'NULL'} AS returned FROM task_inputs
         WHERE role='owner' AND created_at_ms>=? AND created_at_ms<? ORDER BY created_at_ms,id`).iterate(start,end)) {
       if (!messages.has(row.seq)) continue;
@@ -67,7 +89,7 @@ export function sourceFacts(reader,start,end) {
   const activities = db.prepare(`SELECT id,kind,inbound_seq AS seq,status,occurred_at_ms AS at,detail_json,
       ${columns('activities').has('summary') ? "CASE WHEN status='failed' THEN substr(summary,1,1024) END" : 'NULL'} AS summary
       FROM activities WHERE occurred_at_ms>=? AND occurred_at_ms<? AND +kind IN
-      ('agent.decision_missing','delivery.blocked','delivery.silent','agent.turn_completed','task.turn_completed',
+      ('agent.decision_missing','delivery.blocked','delivery.silent','agent.turn_completed','task.turn_completed','task.turn_started',
        'task.runtime_switched','task.asked_refused','agent.loop_stopped','agent.fallback','agent.context_compacted',
        'agent.tool_called','agent.tool_completed','message.received','agent.turn_started','agent.steered')
       ORDER BY occurred_at_ms,id`).iterate(start,end);

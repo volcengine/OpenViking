@@ -5873,6 +5873,11 @@ html, body {
 .qa-scroll { overflow:auto; }
 .qa-scroll table { width:100%; text-align:right; white-space:nowrap; }
 .qa-scroll :is(td,th) { padding:8px 14px; }
+.qa-latency :is(td,th) { text-align:right; }
+.qa-latency :is(td,th):first-child { text-align:left; white-space:normal; }
+@container (max-width:560px) {
+  .qa-latency :is(td,th) { padding:8px 6px; }
+}
 @container (max-width:780px) {
   .qa-tree { grid-template-columns:1fr; padding:12px; }
   .qa-root { display:grid; grid-template-columns:1fr 38px 1fr; align-items:center; margin-bottom:4px; }

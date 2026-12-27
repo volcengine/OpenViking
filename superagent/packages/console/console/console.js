@@ -1997,8 +1997,11 @@ const TIMELINE_TEXT = localized(() => ({
   'task.runtime_switched': t("切换 Worker Runtime"),
   // Older Console servers called every settled report "delivered".
   'task.delivered': t("Router 已处理报告"),
-  'task.report_settled': t("Router 已处理报告"),
+  'task.report_settled': t("Router 已处理报告，送达待核"),
+  'task.report_partial': t("报告已部分发送"),
+  'task.session_rebuilt': t("Worker 规则变更，重建会话"),
   'task.report_silent': t("Router 决定不转发报告"),
+  'task.report_superseded': t("新报告已取代待确认的问题"),
   'task.report_handed_back': t("本轮输入已全部退回"),
   'task.report_sent': t("报告已发送"),
   'task.report_failed': t("报告发送失败"),

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut } from './quality-facts.mjs';
+import { deliveriesFor, isSearch, promptSignals, reportStatusSql, sameDestination, scopeOf, timedOut } from './quality-facts.mjs';
 import { toolName, toolOperation } from '../../console/tool-operation.js';
 import { createHash } from 'node:crypto';
 import { parseJson } from './instance.mjs';
@@ -196,12 +196,17 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
     JOIN task_report_deliveries rd ON rd.report_id=p.id
     JOIN outbox o ON o.id=rd.outbox_id
     WHERE i.seq=? AND i.task_id=? AND i.role='owner' AND tr.outcome='done'
-    AND p.state='done' AND o.status='SENT' AND o.action IN ('message.send','message.reply')
+    AND p.state='done' AND ${reportStatusSql(columns('task_report_parts'))}='SENT' AND o.action IN ('message.send','message.reply')
     ${deliveries.has('settled_by') ? "AND rd.settled_by IS NOT 'notify_owner'" : ''}
     AND i.created_at_ms<=p.created_at_ms AND p.created_at_ms<=o.sent_at_ms
     AND o.sent_at_ms<? ORDER BY o.sent_at_ms,o.id LIMIT 1`);
   for (const [seq,rows] of tasks) {
     const ids = [...new Set(rows.map(r=>r.task))];
+    // Treat only a complete, distinct plan on this exact request as
+    // intentional fan-out. Keep hand-backs and mixed legacy claims visible.
+    const planned = rows.length === ids.length && rows.every(r => r.workKey && r.returned == null)
+      && new Set(rows.map(r => r.workKey)).size === ids.length;
+    if (planned) continue;
     if (ids.length > 1) {
       flag(seq,'multi',ids);
       if (delivered) for (const task of ids) {
@@ -231,7 +236,11 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
       if (count >= 2) flag(seq,'repeatReturn',{ task:r.task, count });
     }
   }
-  if (['report_id','ready','settled_by','settled_at_ms','outbox_id'].every(c => deliveries.has(c))
+  // Current daemons insert a delivery only for a selected report. Older
+  // databases also held candidates, gated by an explicit ready flag.
+  const legacyReady = deliveries.has('ready');
+  if ((legacyReady || (deliveries.has('inbox_id') && deliveries.has('created_at_ms')))
+    && ['report_id','settled_by','settled_at_ms','outbox_id'].every(c => deliveries.has(c))
     && ['origin_seq','outcome','task_id','round'].every(c => columns('task_rounds').has(c))
     && ['id','task_id','round','state','created_at_ms'].every(c => columns('task_reports').has(c))) {
     // Late sends replace "unrelayed". Check the final report row, not a
@@ -239,8 +248,8 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
     for (const r of db.prepare('SELECT tr.origin_seq AS seq,p.task_id AS task,p.id AS report,d.settled_by AS reason '
       + 'FROM task_reports p JOIN task_rounds tr USING(task_id,round) JOIN task_report_deliveries d ON d.report_id=p.id '
       + "WHERE p.state='done' AND tr.outcome='done' AND p.created_at_ms>=? AND p.created_at_ms<? AND d.outbox_id IS NULL "
-      + "AND ((d.settled_by='unrelayed' AND d.settled_at_ms<?) OR (d.ready=1 AND d.settled_at_ms IS NULL "
-      + 'AND d.settled_by IS NULL AND p.created_at_ms<=?))').iterate(start,end,end,end-15*minute)) {
+      + "AND ((d.settled_by='unrelayed' AND d.settled_at_ms<?) OR (d.settled_at_ms IS NULL AND d.settled_by IS NULL AND "
+      + (legacyReady ? 'd.ready=1 AND p.created_at_ms' : 'd.created_at_ms') + '<=?))').iterate(start,end,end,end-15*minute)) {
       flag(r.seq,'unrelayed',{ task:r.task,report:r.report,expired:r.reason === 'unrelayed' });
     }
   } else unavailable.push('unrelayed');
@@ -250,13 +259,15 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
     return;
   }
   const titles = new Map();
-  for (const r of db.prepare('SELECT id,title,origin_scope,origin_seq,created_at_ms AS at FROM tasks '
+  for (const r of db.prepare('SELECT id,title,origin_scope,origin_seq,created_at_ms AS at,'
+    + (fields.has('work_key') ? 'work_key' : 'NULL AS work_key') + ' FROM tasks '
     + 'WHERE parent_id IS NULL AND origin_scope IS NOT NULL AND created_at_ms>=? AND created_at_ms<? ORDER BY created_at_ms,id').iterate(start,end)) {
     const title = r.title?.trim().replace(/\s+/g,' ').toLowerCase();
     if (!title || title.length < 6 || !r.origin_scope) continue;
     const key = JSON.stringify([r.origin_scope,title]);
     const prior = titles.get(key);
-    if (prior && r.at - prior.at <= 10*minute) flag(r.origin_seq,'sameTitle',{ first:prior.id, next:r.id });
+    const siblings = prior?.work_key && r.work_key && prior.work_key !== r.work_key && prior.origin_seq === r.origin_seq;
+    if (prior && !siblings && r.at - prior.at <= 10*minute) flag(r.origin_seq,'sameTitle',{ first:prior.id, next:r.id });
     titles.set(key,r);
   }
 }

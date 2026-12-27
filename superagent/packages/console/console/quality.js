@@ -101,6 +101,25 @@ function tokenCoverage(c) {
   return [scopes.join(' / '), number(c.lastCall+c.turn)+'/'+number(c.eligible)].filter(Boolean).join(' · ');
 }
 
+function latencyTable(h, latency, duration) {
+  if (!latency?.requests) return null;
+  const labels = {
+    dispatch:t("收到至建单"), queue:t("建单至首次执行"), execution:t("首次执行至报告"),
+    relay:t("报告生成至入队"), transport:t("入队至渠道确认"),
+    firstReply:t("首次正文回复"), firstResult:t("首份报告送达"), complete:t("全部分项送达"),
+  };
+  return h('div', { class:'qa-scroll qa-latency' },
+    h('table', {},
+      h('thead', {}, h('tr', {}, [t("任务耗时阶段"),t("有效样本"),'P50','P95'].map(v => h('th',{},v)))),
+      h('tbody', {}, Object.entries(labels).map(([key,label]) => {
+        const s = latency[key];
+        return h('tr', {}, h('td',{},label), h('td',{},s.count),
+          ...[s.p50,s.p95].map(n => h('td',{},n == null ? '—' : duration(n) || '0s')));
+      }))),
+    h('div', { class:'panel-foot' },
+      t("已关联 {0} 条请求。前五项按任务轮次统计，后三项按请求统计。首回可含临时确认，未确认的结果不计入送达耗时。",latency.requests)));
+}
+
 function performancePanel(h, data, duration) {
   const count = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : number(n);
   const search = data.search;
@@ -123,6 +142,7 @@ function performancePanel(h, data, duration) {
     h('div', { class:'qa-trend' }, [...series].map(([key,n]) =>
       h('div', { title:key+' · '+t("{0} 条消息",n) }, h('b',{},n),
         h('i',{style:'height:'+ (2+50*n/top)+'px'}),key.slice(5).replace('-','/')))),
+    latencyTable(h,data.latency,duration),
     h('div', { class:'qa-scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, [t("角色"), t("结束轮次"),t("失败轮次"),'P50','P95',t("输入 Token"),t("缓存 Token"),t("输出 Token"),t("Token 规则覆盖轮次")].map((v) => h('th',{},v)))),
       h('tbody', {}, data.turns.map((s) => h('tr', {},

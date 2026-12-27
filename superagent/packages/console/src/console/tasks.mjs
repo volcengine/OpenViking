@@ -4,6 +4,7 @@
 // Tasks: what the worker scheduler keeps about each one, and the worker
 // session its runtime still holds.
 
+import { fields, reportStatusSql } from './quality-facts.mjs';
 import { transcriptPage } from './transcript-page.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
@@ -49,7 +50,8 @@ export function readTasks(agent, { limit = 60 } = {}) {
         tasks: [],
       };
     }
-    const hasRounds = reader.has('task_rounds');
+    const rounds = fields(reader, 'task_rounds');
+    const hasRounds = rounds.has('task_id') && rounds.has('opened_at_ms');
     const rows = reader.all(`
       SELECT t.*${hasRounds ? ', (SELECT MAX(opened_at_ms) FROM task_rounds tr WHERE tr.task_id = t.id) AS round_opened_at_ms' : ''}
       FROM (
@@ -79,16 +81,28 @@ export function readTask(agent, taskId) {
     if (!reader.has('tasks')) return null;
     const task = reader.get('SELECT * FROM tasks WHERE id = ?', taskId);
     if (!task) return null;
-    const rounds = reader.all('SELECT round, requester_name, opened_at_ms, ended_at_ms, outcome FROM task_rounds WHERE task_id = ? ORDER BY round', taskId);
+    const roundFields = fields(reader, 'task_rounds');
+    const rounds = roundFields.has('task_id') && roundFields.has('round')
+      ? reader.all('SELECT * FROM task_rounds WHERE task_id = ? ORDER BY round', taskId) : [];
     const inputs = reader.all('SELECT * FROM task_inputs WHERE task_id = ? ORDER BY id', taskId);
-    const hasOutboxId = reader.all('PRAGMA table_info(task_report_deliveries)').some(({ name }) => name === 'outbox_id');
-    const hasUpdatedAt = hasOutboxId && reader.all('PRAGMA table_info(outbox)').some(({ name }) => name === 'updated_at_ms');
-    const reports = reader.all(`SELECT r.*, d.settled_at_ms, d.settled_by,
+    const outbox = fields(reader, 'outbox');
+    // Older databases can contain reports without a delivery ledger or
+    // with only some of its fields. Keep the report, never infer a send.
+    const delivery = fields(reader, 'task_report_deliveries');
+    const hasLedger = delivery.has('report_id');
+    const hasOutboxId = hasLedger && delivery.has('outbox_id')
+      && ['id', 'status', 'sent_at_ms'].every(field => outbox.has(field));
+    const hasUpdatedAt = hasOutboxId && outbox.has('updated_at_ms');
+    const partFields = fields(reader, 'task_report_parts');
+    const reports = reader.all(`SELECT p.*,
+        ${hasLedger && delivery.has('settled_at_ms') ? 'd.settled_at_ms' : 'NULL AS settled_at_ms'},
+        ${hasLedger && delivery.has('settled_by') ? 'd.settled_by' : 'NULL AS settled_by'},
         ${hasUpdatedAt ? 'o.updated_at_ms' : 'NULL'} AS outbox_updated_at_ms,
-        ${hasOutboxId ? 'o.status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
-      FROM task_reports r LEFT JOIN task_report_deliveries d ON d.report_id = r.id
+        ${hasOutboxId ? reportStatusSql(partFields) + ' AS status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
+      FROM task_reports p
+      ${hasLedger ? 'LEFT JOIN task_report_deliveries d ON d.report_id = p.id' : ''}
       ${hasOutboxId ? 'LEFT JOIN outbox o ON o.id = d.outbox_id' : ''}
-      WHERE r.task_id = ? ORDER BY r.id`, taskId);
+      WHERE p.task_id = ? ORDER BY p.id`, taskId);
     const timeline = reader.all(`
       SELECT kind, summary, occurred_at_ms FROM activities
       WHERE kind IN (${marks(TIMELINE_KINDS)}) AND (detail_json LIKE ? OR summary LIKE ?) ORDER BY id`,
@@ -97,9 +111,21 @@ export function readTask(agent, taskId) {
       detail: row.kind === 'task.reported' ? row.summary.replace(`${taskId} `, '') : '',
       at: row.occurred_at_ms,
     }));
+    if (hasUpdatedAt && ['report_id','part','total','outbox_id'].every(field => partFields.has(field))) {
+      const parts = reader.all(`SELECT p.part,p.total,o.status,o.sent_at_ms,o.updated_at_ms
+        FROM task_reports r JOIN task_report_parts p ON r.id=p.report_id
+        JOIN outbox o ON o.id=p.outbox_id WHERE r.task_id=? AND p.part<p.total ORDER BY p.outbox_id`, taskId);
+      for (const part of parts) {
+        const kind = { SENT: 'task.report_partial', UNCERTAIN: 'task.report_uncertain',
+          FAILED: 'task.report_failed', PENDING: 'task.report_queued' }[part.status];
+        const at = part.sent_at_ms ?? part.updated_at_ms;
+        if (kind && at != null) timeline.push({ kind, detail: `${part.part}/${part.total}`, at });
+      }
+    }
     for (const report of reports) {
-      if (!report.settled_at_ms || report.state === 'progress') continue;
-      const kind = { stay_silent: 'task.report_silent', handed_back: 'task.report_handed_back', unrelayed: 'task.unrelayed' }[report.settled_by];
+      if (report.settled_at_ms == null || report.state === 'progress') continue;
+      const kind = { stay_silent: 'task.report_silent', superseded: 'task.report_superseded',
+        handed_back: 'task.report_handed_back', unrelayed: 'task.unrelayed' }[report.settled_by];
       const receipt = { SENT: 'task.report_sent', UNCERTAIN: 'task.report_uncertain', FAILED: 'task.report_failed' }[report.status];
       const queued = report.status === 'PENDING' || receipt != null;
       timeline.push({ kind: kind ?? (queued ? 'task.report_queued' : 'task.report_settled'), detail: '', at: report.settled_at_ms });
@@ -142,7 +168,7 @@ export function readTask(agent, taskId) {
 }
 
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
-  'task.ended', 'task.runtime_switched'];
+  'task.ended', 'task.runtime_switched', 'task.session_rebuilt'];
 
 // Resumable checkpoint first, then the last/live session reported by a turn,
 // then the preassigned session_id for runtimes that take `--session-id` from

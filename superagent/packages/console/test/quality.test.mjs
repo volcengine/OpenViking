@@ -11,12 +11,16 @@ import { qualityView } from '../console/quality.js';
 import { matchesRule, ruleCounts, ruleTree } from '../console/quality-rules.js';
 import { calendarRange, historyHref, historyRange, legacyQualityHref, pageRange, qualityHref, switchRange } from '../console/quality-range.js';
 import { addressedTo } from '../src/console/quality-facts.mjs';
+import { TaskManager } from '../../daemon/src/tasks.mjs';
 import { qualityReader } from '../src/console/quality.mjs';
 
 function fixture(t) {
   const dataDir = mkdtempSync(join(tmpdir(),'quality-'));
-  t.after(() => rmSync(dataDir, { recursive:true, force:true }));
   const db = new DatabaseSync(join(dataDir,'superagent.sqlite3'));
+  t.after(() => {
+    if (db.isOpen) db.close();
+    rmSync(dataDir, { recursive:true, force:true });
+  });
   db.exec(`
     CREATE TABLE connector_events(seq INTEGER PRIMARY KEY, kind TEXT, event_id, connector_instance, chat_type, sender_type,
       thread_id, received_at_ms, chat_id, create_time_ms, content, mentions_json, message_type);
@@ -785,4 +789,158 @@ test('withdrawn replies retain the recorded outcome and require provider evidenc
   const hits = await check(db,agent);
   assert.deepEqual(hits('withdrawnReply'),[2,1]);
   assert.deepEqual(hits('uncertain'),[1]);
+});
+
+test('unfinished reports are detected on the daemon schema without the optional legacy ready flag', async t => {
+  const { db, agent } = fixture(t);
+  new TaskManager({ db, config: {}, inbox: { db }, executor: {} });
+  const columns = db.prepare('PRAGMA table_info(task_report_deliveries)').all().map(row => row.name);
+  assert.ok(!columns.includes('ready'));
+  for (const seq of [1,2,3,4]) {
+    db.prepare("INSERT INTO task_rounds(task_id, round, origin_seq, opened_at_ms, ended_at_ms, outcome) VALUES (?,1,?,100,120,'done')").run('t'+seq,seq);
+    db.prepare("INSERT INTO task_reports(id,task_id,round,state,structured,created_at_ms) VALUES (?,?,1,'done',1,120)").run(seq,'t'+seq);
+  }
+  db.exec(`INSERT INTO task_report_deliveries(report_id,inbox_id,created_at_ms,settled_at_ms,settled_by) VALUES
+    (1,1,120,200,'unrelayed'), (2,2,120,200,'stay_silent'), (3,3,120,NULL,NULL), (4,NULL,120,NULL,NULL)`);
+  db.close();
+  const data = await qualityReader({start:0,end:1_000_000})(agent, 1);
+  assert.ok(!data.unavailable.includes('unrelayed'));
+  assert.deepEqual(data.rows.filter(r => r.flags.unrelayed).map(r => r.seq), [4,3,1]);
+});
+
+test('only explicitly independent assignments are exempt from duplicate routing signals', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_inputs(id,seq,task_id,role,created_at_ms,handed_back_at_ms);
+    CREATE TABLE tasks(id,origin_seq,work_key);
+    INSERT INTO tasks VALUES ('a',1,'schedule'),('b',1,'cost'),('c',1,'risks'),
+      ('x',2,'first'),('y',2,NULL),('z',2,'third');
+    INSERT INTO task_inputs SELECT rowid,origin_seq,id,'owner',100+rowid,NULL FROM tasks;`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  for (const rule of ['multi','handoffs']) {
+    assert.deepEqual(data.rows.filter(r => r.flags[rule]).map(r => r.seq), [2]);
+  }
+});
+
+test('separates first reply, confirmed report and completion of every item without inferring missing stages', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id);
+    ALTER TABLE outbox ADD COLUMN created_at_ms;
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,1,130,450,'done'),('c',1,2,160,500,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',440),(3,'c',1,'done',490);
+    INSERT INTO task_report_deliveries VALUES (1,2,'reply_message'),(2,3,'reply_message'),(3,NULL,NULL);
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',130,120),
+      (2,1,'message.reply','SENT',610,510),(3,1,'message.reply','SENT',810,710),
+      (4,2,'message.reply','UNCERTAIN',NULL,550);
+    ALTER TABLE connector_events ADD COLUMN conv_key DEFAULT 'room';
+    ALTER TABLE outbox ADD COLUMN caller DEFAULT 'agent';
+    ALTER TABLE outbox ADD COLUMN conv_key DEFAULT 'room';
+    INSERT INTO task_report_parts VALUES (3,1,2,4);
+    INSERT INTO activities VALUES (9,'task.turn_started',NULL,NULL,210,'{"task":"a","round":1}');`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.deepEqual(data.latency.queue,{ count:1,p50:100,p95:100 });
+  assert.deepEqual(data.latency.execution,{ count:1,p50:200,p95:200 });
+  assert.deepEqual(data.latency.firstReply,{ count:1,p50:120,p95:120 });
+  assert.deepEqual(data.latency.firstResult,{ count:1,p50:600,p95:600 });
+  assert.deepEqual(data.latency.complete,{ count:1,p50:800,p95:800 });
+  assert.equal(data.latency.requests,2);
+  assert.equal(data.latency.transport.p95,100);
+  assert.ok(data.rows.find(row => row.seq === 2).flags.reportUncertain);
+});
+
+test('a later receipt does not complete a round with another outstanding report', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',250),(2,'a',1,'done',410);
+    INSERT INTO task_report_deliveries VALUES (1,NULL,NULL),(2,2,'reply_message');
+    INSERT INTO outbox VALUES (2,1,'message.reply','SENT',610);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.equal(data.latency.firstResult.count,1);
+  assert.deepEqual(data.latency.complete,{count:0,p50:null,p95:null});
+  const cells = [];
+  function h(tag, attrs, ...children) {
+    if (tag === 'td') cells.push(children[0]);
+    return { tag, ...attrs, setAttribute() {}, addEventListener() {}, append() {}, replaceChildren() {} };
+  }
+  qualityView({ h, data, pageHead:() => null, reviewSelectionHref:() => '#', time:String,
+    duration:ms => ms+' ms', query:new URLSearchParams(), range:1 });
+  assert.ok(cells.includes('600 ms'));
+  assert.ok(cells.includes('—'));
+});
+
+test('the last part alone cannot confirm a result when an earlier receipt is missing', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,120,420,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',410);
+    INSERT INTO task_report_deliveries VALUES (1,2,'reply_message'),(2,4,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,2,1),(1,2,2,2),(2,1,2,3),(2,2,2,4);
+    INSERT INTO outbox VALUES (2,1,'message.reply','SENT',610),(3,2,'message.reply','SENT',550),(4,2,'message.reply','SENT',700);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.deepEqual(data.latency.complete,{count:1,p50:680,p95:680});
+  assert.equal(data.latency.firstResult.count,1);
+});
+
+test('late delivery of an earlier result controls completion even when the newer result was sent first', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',250),(2,'a',1,'done',410);
+    INSERT INTO task_report_deliveries VALUES (1,1,'reply_message'),(2,2,'reply_message');
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',1900010),(2,1,'message.reply','SENT',610);`);
+  db.close();
+  const data = await qualityReader({start:0,end:2000000})(agent,1);
+  assert.equal(data.latency.firstResult.p50,600);
+  assert.equal(data.latency.complete.p50,1900000);
+  assert.ok(data.rows.find(row => row.seq === 1)?.flags.finalSlow);
+});
+
+test('one outbox receipt or inconsistent destinations cannot prove a multipart delivery', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id,destination);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,130,430,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',420);
+    INSERT INTO task_report_deliveries VALUES (1,1,'reply_message'),(2,3,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,2,1,'A'),(1,2,2,1,'A'),(2,1,2,2,'B'),(2,2,2,3,'C');
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',610),(2,2,'message.reply','SENT',630),
+      (3,2,'message.reply','SENT',680);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.equal(data.latency.complete.count,0);
+  assert.equal(data.latency.firstResult.count,0);
+});
+
+test('a lone numbered receipt and a gap filled with a fractional part are not complete results', async t => {
+  const { agent, db } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id,destination);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,130,430,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',420);
+    INSERT INTO task_report_deliveries VALUES (1,1,'reply_message'),(2,4,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,1,1,'A'),(2,1,3,2,'B'),(2,1.5,3,3,'B'),(2,3,3,4,'B');
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',610),(2,2,'message.reply','SENT',630),
+      (3,2,'message.reply','SENT',680),(4,2,'message.reply','SENT',700);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.equal(data.latency.complete.count,0);
+  assert.equal(data.latency.firstResult.count,0);
 });
