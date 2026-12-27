@@ -436,15 +436,75 @@ test.describe('worker heartbeat lease', () => {
     await settle();
   });
 
-  test('zero timeout disables the sweep and its timers', async (t) => {
+  test('zero timeout disables lease expiry but keeps sweeping and its cleanup timer', async (t) => {
     const { db, tasks, now } = setup(t, { timeout: 0, slots: 0, reservedSlots: 0 });
     const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
     db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ? WHERE id = ?").run(now() - 20_000, task.id);
     assert.deepEqual(await tasks.sweepStaleWorkers(), []);
     assert.equal(tasks.get(task.id).status, 'running');
     tasks.startSweeps({ delayMs: 10, everyMs: 20 });
-    assert.equal(tasks.heartbeatTimers, null);
+    assert.equal(tasks.heartbeatTimers.length, 2);
     assert.ok(tasks.sweepTimers);
+    tasks.shutdown();
+    assert.equal(tasks.heartbeatTimers, null);
+  });
+
+  test('zero timeout still retries and finishes pending orphan cleanup', { skip: process.platform !== 'linux' }, async (t) => {
+    const { worker, child } = await detachedWorker(t);
+    const identity = processIdentity(worker.pid);
+    const { db, tasks, now } = setup(t, { timeout: 0, slots: 0, reservedSlots: 0 });
+    const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
+    db.prepare(`UPDATE tasks SET status = 'blocked', heartbeat_at_ms = ?, worker_cleanup_pending = 1,
+      worker_pid = ?, worker_start = ? WHERE id = ?`).run(now() - 20_000, worker.pid, identity, task.id);
+    // Its group is still alive: cleanup is retried without expiring the task,
+    // and must not produce a worker-lost failure report.
+    assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+    assert.equal(executing(worker.pid), false);
+    assert.equal(executing(child), false);
+    const settled = tasks.get(task.id);
+    assert.equal(settled.worker_cleanup_pending, 0);
+    assert.equal(settled.worker_pid, null);
+    assert.equal(settled.status, 'blocked');
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM task_reports WHERE task_id = ?').get(task.id).n, 0);
+  });
+
+  test('stops surviving children when the recorded worker leader has already exited', { skip: process.platform !== 'linux' }, async (t) => {
+    const { worker, child } = await detachedWorker(t, { stubbornChild: true });
+    const identity = processIdentity(worker.pid);
+    // Kill only the group leader; the TERM-resistant child keeps the session alive.
+    process.kill(worker.pid, 'SIGKILL');
+    await once(worker, 'exit');
+    assert.equal(executing(child), true);
+
+    const { db, tasks, now, relayed } = setup(t, { slots: 0, reservedSlots: 0 });
+    const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
+    db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
+      .run(now() - 20_000, worker.pid, identity, task.id);
+
+    const started = performance.now();
+    assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
+    assert.ok(performance.now() - started >= 4_000, 'stubborn child was escalated to SIGKILL');
+    assert.equal(executing(child), false);
+    assert.equal(tasks.get(task.id).status, 'failed');
+    assert.match(relayed[0].item.text, /surviving process was stopped/);
+  });
+
+  test('restore requeues a task once its leaderless surviving group is gone', { skip: process.platform !== 'linux' }, async (t) => {
+    const { worker, child } = await detachedWorker(t);
+    const identity = processIdentity(worker.pid);
+    process.kill(worker.pid, 'SIGKILL');
+    await once(worker, 'exit');
+    assert.equal(executing(child), true);
+
+    const { db, tasks, executor, now } = setup(t, { slots: 0, reservedSlots: 0 });
+    const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
+    db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
+      .run(now() - 20_000, worker.pid, identity, task.id);
+    tasks.slots = 1;
+    await tasks.restore();
+    assert.equal(executing(child), false);
+    assert.equal(tasks.get(task.id).worker_cleanup_pending, 0);
+    assert.deepEqual(executor.turns.map(({ task: item }) => item.id), [task.id]);
   });
 
   test('startSweeps installs heartbeat timers and shutdown clears them', (t) => {

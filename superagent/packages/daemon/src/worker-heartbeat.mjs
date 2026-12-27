@@ -9,7 +9,8 @@ import { hostPlatformId } from './platform/index.mjs';
 // whose process disappears with the daemon, or whose host dies, leaves a
 // `running` task behind with no live owner. After this budget the TaskManager
 // stops any surviving process that still matches the recorded identity and
-// converges the task to a truthful failed result. 0 turns the mechanism off.
+// converges the task to a truthful failed result. 0 turns off periodic lease
+// expiry only; cleanup retries for already pending orphans still run.
 export const WORKER_HEARTBEAT_TIMEOUT_MS = 120_000;
 export const WORKER_STARTUP_GRACE_MS = 15 * 60_000;
 export const WORKER_GROUP_STOP_MS = 10_000;
@@ -99,10 +100,14 @@ export async function stopWorkerGroup(pid, identity, { abort } = {}) {
     throw new Error(`Worker ${pid} is not a detached process group leader`);
   }
   if (!groupExists(pid)) return false;
-  if (!leader) {
-    throw new Error(`Cannot verify worker process group ${pid}`);
+  // The leader may already have exited while children in its detached session
+  // survive. A process-group id cannot be reused while any member of that
+  // session is still alive, so the surviving members themselves anchor it.
+  let previous = leader ? new Map([[pid, leader]]) : groupMembers(pid);
+  if (!previous.size) {
+    if (!groupExists(pid)) return false;
+    throw new Error(`Cannot inspect worker process group ${pid}`);
   }
-  let previous = new Map([[pid, leader]]);
   const inspect = () => {
     if (!groupExists(pid)) return false;
     const members = groupMembers(pid);

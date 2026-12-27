@@ -421,7 +421,8 @@ no extra grace at the first sweep. Slow configuration, session creation or
 authentication does not expire the execution lease before spawn.
 `OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 120000 (two minutes),
 with 30-second heartbeats and 60-second sweeps. Set it to `0` to disable
-periodic expiry checks. A live local worker survives delayed heartbeat timers.
+periodic lease expiry checks (cleanup retries still run). A live local worker
+survives delayed heartbeat timers.
 
 An expired worker settles through the normal report delivery path, preserving
 a final report already filed by that turn. Late completion of the same turn
@@ -448,8 +449,8 @@ tasks to `queued` before requesting a new turn.
 
 Existing rows without a recorded process identity and platforms without a
 supported identity probe retain the former recovery behavior. Setting the
-heartbeat timeout to `0` disables the periodic sweeps (including their cleanup
-retries). Restart cleanup still runs.
+heartbeat timeout to `0` disables periodic lease expiry only; sweeps still
+retry pending orphan cleanup every minute, and restart cleanup still runs.
 
 
 ### Runtime, model and effort

@@ -506,7 +506,8 @@ export function getConfig() {
     taskDormantDays: intEnv('OV_SUPERAGENT_TASK_DORMANT_DAYS', 5, { min: 0, max: 3_650 }),
     // Worker heartbeat lease (tasks.mjs, worker-executor.mjs): a running
     // worker's lease expires when its heartbeat is older than this budget.
-    // 0 disables periodic expiry checks; the default is two minutes.
+    // 0 disables periodic lease expiry checks (cleanup retries still run);
+    // the default is two minutes.
     workerHeartbeatTimeoutMs: intEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', WORKER_HEARTBEAT_TIMEOUT_MS, { min: 0, max: 86_400_000 }),
     workerStartupGraceMs: intEnv('OV_SUPERAGENT_WORKER_STARTUP_GRACE_MS', WORKER_STARTUP_GRACE_MS, { min: 0, max: 86_400_000 }),
     // agents[].larkMessageAccess: `bot` keeps every Lark read (history and

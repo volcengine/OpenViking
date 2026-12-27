@@ -1694,13 +1694,15 @@ export class TaskManager {
   // same durable delivery path as any other final report. Inputs its worker had
   // claimed but never saw are handed back, like a stopped task's.
   async sweepStaleWorkers() {
-    const timeout = workerHeartbeatTimeoutMs(this.config);
-    if (!timeout || this.stopped || this.restoring) return [];
+    if (this.stopped || this.restoring) return [];
     if (this.sweepingWorkers) return this.sweepingWorkers;
     this.sweepingWorkers = (async () => {
+      // A zero timeout turns off lease expiry only: cleanup of groups that
+      // are still pending (and cancelled slots still awaiting it) keeps retrying.
+      const timeout = workerHeartbeatTimeoutMs(this.config);
       const cutoff = this.now() - timeout;
-      const rows = this.db.prepare(`SELECT * FROM tasks WHERE status = 'running'
-        AND (heartbeat_at_ms IS NULL OR heartbeat_at_ms < ?) ORDER BY id`).all(cutoff);
+      const rows = timeout ? this.db.prepare(`SELECT * FROM tasks WHERE status = 'running'
+        AND (heartbeat_at_ms IS NULL OR heartbeat_at_ms < ?) ORDER BY id`).all(cutoff) : [];
       const candidates = new Set(rows.map((row) => row.id));
       const held = this.db.prepare('SELECT * FROM tasks WHERE worker_cleanup_pending = 1').all();
       for (const [id, slot] of this.running) if (slot.cancelled) candidates.add(id);
@@ -1711,6 +1713,7 @@ export class TaskManager {
         const task = this.get(id);
         const slot = this.running.get(id);
         if (!task || (task.status !== 'running' && !slot?.cancelled)) continue;
+        if (!timeout && !slot?.cancelled) continue;
         const heartbeatAt = Number(task.heartbeat_at_ms ?? slot?.startedAt ?? task.updated_at_ms ?? task.created_at_ms);
         const preparing = slot?.handle?.starting?.();
         const startupGrace = this.config.workerStartupGraceMs ?? WORKER_STARTUP_GRACE_MS;
@@ -2336,8 +2339,9 @@ export class TaskManager {
     };
     this.sweepTimers = [setTimeout(run, delayMs), setInterval(run, everyMs)];
     for (const timer of this.sweepTimers) timer.unref?.();
-    const beatEvery = workerHeartbeatSweepMs(this.config);
-    if (!beatEvery) return;
+    // With lease expiry disabled (workerHeartbeatTimeoutMs = 0) still run the
+    // timer at a minute's cadence so pending orphan cleanups are retried.
+    const beatEvery = workerHeartbeatSweepMs(this.config) || 60_000;
     const beat = () => {
       this.sweepStaleWorkers().catch((error) => this.logger?.warn('worker_heartbeat_sweep_failed', { error: safeError(error) }));
     };

@@ -343,7 +343,7 @@ test('restart recovers parts from the journal only for this report and conversat
   const tasks = new TaskManager({ config, db: store.db, inbox, executor: s.tasks.executor });
   try {
     inbox.restore();
-    tasks.restore();
+    await tasks.restore();
     const retry = inbox.entries.find((item) => item.meta.kind === 'task.report');
     assert.match(retry.item.text, /Already sent:\n\| First part/);
     assert.doesNotMatch(retry.item.text, /Unrelated/);
