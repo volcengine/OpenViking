@@ -76,3 +76,71 @@ async def test_legacy_clients_preserve_server_error_details(
     assert type(raised.value) is exception
     assert raised.value.code == code
     assert {key: raised.value.details[key] for key in details} == details
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize(
+    ("code", "status", "details", "message", "exception", "expected"),
+    [
+        (
+            "UNAVAILABLE",
+            503,
+            {"service": "storage backend", "reason": "lock contention"},
+            "request failed",
+            exceptions.UnavailableError,
+            "Storage backend unavailable: lock contention",
+        ),
+        (
+            "UNAVAILABLE",
+            503,
+            None,
+            "upstream timed out",
+            exceptions.UnavailableError,
+            "Service unavailable: upstream timed out",
+        ),
+        (
+            "NOT_FOUND",
+            404,
+            {
+                "resource": "viking://resources/demo",
+                "type": "resource",
+                "reason": "not indexed yet",
+            },
+            "request failed",
+            exceptions.NotFoundError,
+            "Resource not found: viking://resources/demo. not indexed yet",
+        ),
+    ],
+)
+async def test_legacy_clients_match_sdk_error_messages(
+    sdk_transport, client_type, code, status, details, message, exception, expected
+):
+    error = {"code": code, "message": message}
+    if details is not None:
+        error["details"] = details
+    sdk_transport(
+        lambda request: httpx.Response(
+            status,
+            json={"status": "error", "error": error},
+        )
+    )
+    client = client_type(url="http://localhost:1933")
+    if client_type is AsyncHTTPClient:
+        await client.initialize()
+        try:
+            with pytest.raises(exception) as raised:
+                await client.stat("viking://resources/demo")
+        finally:
+            await client.close()
+    else:
+        client.initialize()
+        try:
+            with pytest.raises(exception) as raised:
+                client.stat("viking://resources/demo")
+        finally:
+            client.close()
+
+    assert type(raised.value) is exception
+    assert raised.value.code == code
+    assert str(raised.value) == expected
