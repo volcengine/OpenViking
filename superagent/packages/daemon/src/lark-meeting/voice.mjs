@@ -17,6 +17,8 @@ const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
 const BARGE_CHARS = 4; // "嗯" and "对" are listening noises
 const CHARS_PER_SECOND = 5; // until the word times are there
+const FILL_WITHIN_MS = 15_000; // later than this, nobody is waiting for the reply
+const FILL_CHARS = 5; // a reply shorter than this goes without a filler
 const HEARD_MS = 3_000; // cut off sooner than this, a reply counts as not said at all
 const STOP = /^(停|别说了|不用说了|打住|等一下|等等|好了|stop)/i;
 
@@ -110,9 +112,9 @@ async function* frames(pieces) {
 export class MeetingVoice {
   // play(pcm) and clear() reach the meeting; onText(text) gets each message
   // people said, onVoice() the first sound of one.
-  constructor({ speech, play, clear, onText, onVoice = () => {}, logger,
+  constructor({ speech, play, clear, onText, onVoice = () => {}, logger, fillers = null,
     recognizer = (options) => new Recognizer(options), synthesizer = synthesize }) {
-    Object.assign(this, { speech, play, clear, onText, onVoice, logger, synthesizer });
+    Object.assign(this, { speech, play, clear, onText, onVoice, logger, synthesizer, fillers });
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
     this.odd = Buffer.alloc(0);
     this.lines = [];
@@ -230,6 +232,12 @@ export class MeetingVoice {
     return !turn.expired;
   }
 
+  // Something to say while the reply is synthesized, for those waiting for it.
+  filler(text, speaker) {
+    if (!this.fillers || bare(text).length < FILL_CHARS || Date.now() - this.lastVoice > FILL_WITHIN_MS) return null;
+    return this.fillers.pick(speaker);
+  }
+
   async speak(text, turn, started, speaker) {
     const sentences = splitSentences(speakable(text));
     if (!sentences.length) throw notSent('there is nothing to read out in it');
@@ -247,39 +255,54 @@ export class MeetingVoice {
       return clips[index];
     };
     let due = 0;
+    // Real time only: the meeting refuses a burst to catch up.
+    const send = async (frame) => {
+      const now = Date.now();
+      if (now - due > LATE_MS) due = now;
+      else if (due > now) await sleep(due - now);
+      if (signal.aborted) return false;
+      this.play(frame);
+      due += FRAME_MS;
+      return true;
+    };
+    let begun = false;
     try {
+      clip(0);
+      const filler = this.filler(text, speaker);
+      if (filler) {
+        // Not counted in `total`: when they are cut off here, the reply was not said.
+        this.said = [filler.text];
+        this.speaking.audible = true;
+        for await (const frame of frames([filler.pcm])) if (!await send(frame)) return started();
+      }
       for (let index = 0; index < sentences.length; index += 1) {
         const pieces = clip(index);
         clip(index + 1);
         let fresh = true;
         for await (const frame of frames(pieces)) {
-          if (!this.speaking.audible) {
+          if (!begun) {
             // Somebody may have started to talk while this was synthesized.
             if (!await this.gap(turn)) return;
-            this.said = [];
+            if (signal.aborted) return started();
+            begun = true;
+            if (!filler) this.said = [];
             this.speaking.audible = true;
             started();
           }
-          // Real time only: the meeting refuses a burst to catch up.
-          const now = Date.now();
-          if (now - due > LATE_MS) due = now;
-          else if (due > now) await sleep(due - now);
-          if (signal.aborted) return;
           if (fresh) {
             this.said.push(sentences[index]);
             Object.assign(this.speaking, { index, frames: 0 });
           }
           fresh = false;
-          this.play(frame);
+          if (!await send(frame)) return;
           this.speaking.frames += 1;
           this.speaking.total += 1;
-          due += FRAME_MS;
         }
       }
-      if (!this.speaking.audible) throw notSent('speech synthesis returned no audio');
+      if (!begun) throw notSent('speech synthesis returned no audio');
     } catch (error) {
-      if (signal.aborted && this.speaking.audible) return;
-      if (this.speaking.audible) this.markCut();
+      if (signal.aborted && this.speaking.audible) return started();
+      if (begun) this.markCut();
       throw error;
     } finally {
       control.abort();

@@ -15,6 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { eventMessage } from '../connectors/protocol.mjs';
 import { safeError } from '../logger.mjs';
 import { LarkClient } from '../lark.mjs';
+import { Fillers } from './fillers.mjs';
 import { MeetingAudio } from './realtime.mjs';
 import { MeetingVoice, notSent } from './voice.mjs';
 
@@ -64,6 +65,7 @@ class Call {
     this.stopping = new AbortController();
     this.voice = client.createVoice({
       speech: client.speech,
+      fillers: client.fillers,
       logger: client.logger,
       play: (pcm) => this.audio?.play(pcm),
       clear: () => this.audio?.clear(),
@@ -155,12 +157,14 @@ class Call {
 
 export class LarkMeetingClient {
   constructor(config, registry, logger, { lark = new LarkClient(config, registry, logger),
-    createVoice = (options) => new MeetingVoice(options), createAudio = (options) => new MeetingAudio(options) } = {}) {
+    createVoice = (options) => new MeetingVoice(options), createAudio = (options) => new MeetingAudio(options),
+    createFillers = (options) => new Fillers(options) } = {}) {
     Object.assign(this, { config, logger, lark, createVoice, createAudio });
     const { apiKey, speaker, aliases = [], hotwords = [] } = config.meetingVoice ?? {};
     const name = config.agentName ? [config.agentName] : [];
     this.names = [...name, ...aliases].map((item) => item.toLowerCase());
     this.speech = { apiKey, speaker, hotwords: [...name, ...hotwords] };
+    this.fillers = createFillers({ speech: this.speech, logger });
     this.calls = new Map();
     this.onLine = null;
   }
@@ -178,6 +182,8 @@ export class LarkMeetingClient {
 
   startSubscription(onLine) {
     this.onLine = onLine;
+    // Ready before the first meeting, in the voice this start is configured with.
+    void this.fillers.load(this.speech.speaker);
     this.polling ??= this.poll();
   }
 

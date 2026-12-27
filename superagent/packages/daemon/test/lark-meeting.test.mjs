@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
+import { Fillers, trimSilence } from '../src/lark-meeting/fillers.mjs';
 import { LarkMeetingClient, Room, spokenLength } from '../src/lark-meeting/client.mjs';
 import { decode, encode, MeetingAudio } from '../src/lark-meeting/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/lark-meeting/speech.mjs';
@@ -14,16 +15,18 @@ import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2, timed } = {}) {
+function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
-    speech: { speaker: 'default' }, logger,
-    play: () => { log.frames += 1; }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
+    speech: { speaker: 'default' }, logger, fillers,
+    play: (pcm) => { log.frames += 1; (log.pcm ??= []).push(pcm[0]); }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
     async* synthesizer(text, { speaker, onWords }) {
       log.said.push(text);
       log.speakers.push(speaker);
+      if (slow) await sleep(slow);
+      if (fails) throw new Error('no voice');
       yield Buffer.alloc(seconds * 48_000);
       if (timed) onWords(timed(text));
     },
@@ -110,6 +113,65 @@ test('a sentence splits at a time by its words as read out', () => {
   assert.deepEqual(splitAt('', timed, 1.6), ['用 OpenViking 零点', '五 吧. 明天发版']);
   assert.deepEqual(splitAt('', timed, 2.5), ['用 OpenViking 零点五 吧. 明天', '发版']);
   assert.deepEqual(splitAt('还没有时间戳的时候', [], 0.5), ['还没', '有时间戳的时候']);
+});
+
+// 0.4 s of ones; the replies are zeros.
+const FILLER = { pick: () => ({ text: '嗯，我看看啊。', pcm: Buffer.alloc(19_200, 1) }) };
+
+test('a filler is said while the reply is synthesized, and the reply follows it', async (t) => {
+  const { it, log, hear } = voice(t, { fillers: FILLER, slow: 300 });
+  hear('final', '现在几点了');
+  await sleep(550);
+  const said = it.say('现在下午一点半', 2_000);
+  await sleep(120);
+  assert.ok(log.frames >= 2, 'heard before synthesis answers');
+  await said;
+  await sleep(250);
+  assert.deepEqual(log.pcm, [...Array(10).fill(1), ...Array(5).fill(0)]);
+  hear('final', '嗯我看看啊');
+  await sleep(700);
+  assert.deepEqual(log.sent, ['现在几点了'], 'its echo is not a message');
+});
+
+test('no filler when nobody waits for the reply, or for one of a few words', async (t) => {
+  const { it, log, hear } = voice(t, { fillers: FILLER });
+  await it.say('刚才那件事办好了', 2_000);
+  hear('final', '你在吗');
+  await it.say('在', 2_000);
+  assert.ok(!log.pcm.includes(1));
+});
+
+test('cut off during the filler, the reply counts as not said; without a reply it is an error', async (t) => {
+  const { it, log, hear } = voice(t, { fillers: FILLER, slow: 1_000 });
+  hear('final', '现在几点了');
+  await sleep(550);
+  const said = it.say('现在下午一点半', 3_000);
+  await sleep(150);
+  hear('final', '算了先说别的');
+  await said;
+  await sleep(700);
+  assert.match(log.sent.at(-1), /^算了先说别的\n（.*当作完全没说：“现在下午一点半”）$/);
+  assert.equal(log.clears, 1);
+  const broken = voice(t, { fillers: FILLER, fails: true });
+  broken.hear('final', '现在几点了');
+  await assert.rejects(broken.it.say('现在下午一点半', 3_000), { code: 'not_sent', message: /no voice/ });
+});
+
+test('fillers are made once per voice, and not repeated in a row', async () => {
+  const made = [];
+  const fillers = new Fillers({ speech: {}, logger, texts: ['嗯', '啊'], async* synthesizer(text, { speaker }) {
+    made.push(speaker + text);
+    yield Buffer.concat([Buffer.alloc(48_000), Buffer.alloc(4_800, 0x20), Buffer.alloc(48_000)]);
+  } });
+  await fillers.load('a');
+  await fillers.load('a');
+  assert.equal(fillers.pick('b'), null, 'another voice has none yet');
+  await sleep(10);
+  assert.deepEqual(made, ['a嗯', 'a啊', 'b嗯', 'b啊']);
+  const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
+  assert.ok(picks.every((text, index) => text !== picks[index - 1]));
+  assert.equal(fillers.pick('a').pcm.length, 960 + 4_800 + 5_760);
+  assert.equal(trimSilence(Buffer.alloc(100)).length, 0);
 });
 
 test('its own voice from a loudspeaker is not a message', async (t) => {
@@ -237,10 +299,11 @@ async function meeting(t) {
       return { data: { url: 'wss://meeting' } };
     },
   };
-  const client = new LarkMeetingClient({ agentName: 'Fern', meetingVoice: { apiKey: 'k', aliases: ['Burn'] } }, null, logger, {
+  const client = new LarkMeetingClient({ agentName: 'Fern', meetingVoice: { apiKey: 'k', speaker: 'v', aliases: ['Burn'] } }, null, logger, {
     lark,
     createVoice: (options) => { Object.assign(world, options); return { hear() {}, setSpeakable() {}, close() {}, say: async (text) => world.said.push(text) }; },
     createAudio: () => { const end = Promise.withResolvers(); return { connect: async () => {}, closed: end.promise, close: () => end.resolve({ reason: 'closed' }) }; },
+    createFillers: ({ speech }) => ({ load: async (speaker) => { world.prepared = [speech.apiKey, speaker]; } }),
   });
   world.client = client;
   world.hear = async (text) => { world.onVoice(); await sleep(10); world.onText(text); return world.events.at(-1); };
@@ -281,6 +344,7 @@ test('a message does not wait for the headcount; the last one says whose it is',
 
 test('a message to the meeting is spoken without a headcount, unless it is long or late', async (t) => {
   const world = await meeting(t);
+  assert.deepEqual(world.prepared, ['k', 'v'], 'the fillers of the configured voice are made at the start');
   assert.match((await world.send('m1:owner')).message_id, /^m1:owner:said:/);
   await assert.rejects(world.send('m1:owner', '这是一句很长的话。'.repeat(20)), { code: 'not_sent', message: /too long/ });
   world.people = [OWNER, GUEST];
