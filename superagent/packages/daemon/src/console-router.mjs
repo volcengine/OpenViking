@@ -8,6 +8,7 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
+import { refreshRuntimePath } from './platform/runtime-path.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
@@ -82,6 +83,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
     }
     if (request.method === 'GET') {
+      await refreshRuntimePath();
       return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
