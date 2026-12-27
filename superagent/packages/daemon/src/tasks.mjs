@@ -1447,8 +1447,8 @@ export class TaskManager {
       const unfinished = ['blocked', 'failed'].includes(round.reopened_from);
       return [
         `[task ${task.id}] Round ${task.round}: a new request on this task, from ${round.requester_name ?? 'the requester'}. ${unfinished
-          ? `Your previous round ended ${round.reopened_from}, and the requester was told why; this request takes the same work up again.`
-          : 'Your result for the previous round went to the requester; this is more work on the same task.'}`,
+          ? `Your previous round ended ${round.reopened_from}. This request takes the same work up again.`
+          : 'This is more work on the same task. Do not assume the requester saw the previous report.'}`,
         ...owner.map((row) => row.text),
         ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
         ...(unfinished && task.summary ? ['Why the previous round ended:', quoted(clip(task.summary, SUMMARY_CHARS))] : []),
@@ -1836,8 +1836,11 @@ export class TaskManager {
       JOIN cognition_journal j ON j.chat_id = t.origin_chat AND j.thread_id IS t.origin_thread
       WHERE r.id = ? AND j.kind = 'outbound' AND j.status IN ('COMMITTED', 'PENDING', 'UNCERTAIN')
         AND j.seq > COALESCE((SELECT MIN(seq) FROM cognition_journal WHERE inbound_seq = t.origin_seq), 0)
-        AND json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
-        AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value = r.id)
+        AND CASE WHEN json_valid(j.detail_json) THEN
+          json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
+          AND json_type(j.detail_json, '$.reportIds') = 'array'
+          AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE type = 'integer' AND value = r.id)
+        END
       ORDER BY j.seq`).all(reportId);
   }
 
@@ -1902,8 +1905,8 @@ export class TaskManager {
     });
     if (entry) {
       this.inbox.publish(entry);
-      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: task.origin_seq,
-        metadata: { task: task.id, state: report.state, structured: Boolean(report.structured) } });
+      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: origin.origin_seq,
+        metadata: { task: task.id, round: report.round ?? 1, reportId: report.id, state: report.state, structured: Boolean(report.structured) } });
     }
   }
 

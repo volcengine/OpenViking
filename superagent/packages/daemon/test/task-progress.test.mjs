@@ -313,6 +313,38 @@ test('an interim retry stays idempotent after the report is marked unrelayed', a
   assert.equal(s.replies().length, 1);
 });
 
+test('a reopened worker never assumes delivery of a pending, private or unconfirmed result', async t => {
+  const s = setup(t);
+  const id = await s.start({ title: 'Prior work' });
+  await s.report({ state: 'done', draft: 'Working copy' });
+  s.turns[0].finish({ text: '', nativeSession: 'test-session' });
+  await settle();
+  const next = s.store.ingest(chatEvent({ eventId:'evt-more', chatId:GROUP, chatType:'group',
+    threadId:s.accepted.threadId, messageId:'om_more_work', content:'Continue' })).inbound;
+  await s.call('task', { action:'route', task_id:id, role:'owner', trigger_ids:[next.eventId] });
+  assert.doesNotMatch(s.turns.at(-1).prompt, /went to the requester|requester was told why/);
+});
+
+test('malformed historical journal entries cannot block or fabricate a report reminder', async t => {
+  const s = setup(t);
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Deliver' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, task_ids: [id], markdown: 'Part one', interim: true });
+  const db = s.store.db;
+  const report = db.prepare('SELECT * FROM task_reports WHERE task_id = ?').get(id);
+  const reminder = () => s.tasks.reportText(s.tasks.get(id), report, { again: true });
+  assert.match(reminder(), /Already sent:/);
+  for (const value of ['{', JSON.stringify({ connectorInstance: 'lark', reportIds: report.id }),
+    JSON.stringify({ connectorInstance: 'lark', reportIds: [String(report.id)] })]) {
+    db.prepare("UPDATE cognition_journal SET detail_json = ? WHERE kind = 'outbound'").run(value);
+    assert.doesNotMatch(reminder(), /Already sent:/);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  }
+});
+
 test('restart recovers parts from the journal only for this report and conversation', async (t) => {
   const s = setup(t, { enabled: false, eventFields: { threadId: null } });
   const id = await s.start();
