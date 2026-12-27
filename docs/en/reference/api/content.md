@@ -187,6 +187,8 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 | `content` | Body | string | Yes | — | UTF-8 text content |
 | `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` aliases `"replace"` |
 | `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock |
+| `expected_sha256` | Body | string | No | `null` | Lowercase 64-hex SHA-256 of the existing bytes, verified under the write lock; combinable with `expected_timestamp_version` |
+| `if_absent` | Body | boolean | No | `false` | Create only if absent; incompatible with `expected_sha256`, `expected_timestamp_version`, and `append` |
 | `wait` | Body | boolean | No | `false` | Wait for file summary/vector refresh (eligible parent refresh still runs asynchronously) |
 | `defer_processing` | Body | boolean | No | `false` | Overrides `wait`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
 | `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (removed `regenerate_semantics`/`revectorize` flags are rejected) |
@@ -200,6 +202,7 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 
 **Contract rules**:
 - **CAS (`expected_timestamp_version`)**: Mismatch or missing file returns `409 CONFLICT` with `details: {"conflict_type": "timestamp_version_mismatch", "expected_timestamp_version": ..., "actual_timestamp_version": ...}` (`null` when missing/unavailable) before writing content, snapshots, or tasks. Strings, booleans, floats, and negatives are rejected; directory targets fail with `400 INVALID_ARGUMENT` before CAS.
+- **Conditional writes (`expected_sha256`, `if_absent`)**: Changed content, a missing file, or an existing `if_absent` target returns `409 CONFLICT` before anything is written. `mode: "create"` does not check existence; use `if_absent` to create only when missing.
 - **Targets & extensions**: Missing parent directories auto-create. New files require a text extension (`.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`). Installed Skills (including `resources/` and `memories/`) must use [Skills API](skills.md). Existing `.abstract.md`/`.overview.md` bodies can be edited (body-only preserves OKF metadata; full OKF must match stored metadata; rebuilds directory L0/L1 vectors only), never created via public API.
 - **Tasks & deferral**: Only `wait=false` with `defer_processing=false` creates a persistent task returning `task_id` (poll `GET /api/v1/tasks/{task_id}`). `defer_processing=true` rejects effective `tags`/`acl` updates and `resolve_conflicts=true`. File-only namespaces (`viking://system/`) report `"skipped"` and do not support `reindex()`. If indexing fails after content commit, saved content remains readable.
 

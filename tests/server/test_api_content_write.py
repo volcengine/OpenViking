@@ -3,6 +3,7 @@
 
 """Tests for content write endpoint."""
 
+import hashlib
 import json
 
 import pytest
@@ -39,6 +40,78 @@ async def test_write_timestamp_cas_from_read(client, service):
     )
     assert matched.status_code == 200
     assert await service.viking_fs.read_file(uri, ctx=ctx) == "new"
+
+
+@pytest.mark.parametrize("defer_processing", [False, True])
+async def test_write_if_absent_creates_once(client, service, defer_processing):
+    from openviking.server.identity import RequestContext, Role
+
+    uri = "viking://resources/if-absent/new/state.json"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    operation = {"uri": uri, "if_absent": True, "defer_processing": defer_processing}
+    # Missing parent directories are created, as for any other write.
+    created = await client.post("/api/v1/content/write", json={**operation, "content": "first"})
+    assert created.status_code == 200, created.text
+    for mode in ("replace", "create"):
+        refused = await client.post(
+            "/api/v1/content/write", json={**operation, "content": "second", "mode": mode}
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "CONFLICT"
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "first"
+
+
+async def test_write_sha256_precondition(client, service):
+    from openviking.server.identity import RequestContext, Role
+
+    uri = "viking://resources/sha-cas/a.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    operation = {
+        "uri": uri,
+        "content": "new",
+        "expected_sha256": hashlib.sha256(b"old").hexdigest(),
+        "defer_processing": True,
+    }
+    missing = await client.post("/api/v1/content/write", json=operation)
+    assert missing.status_code == 409, missing.text
+    assert not await service.viking_fs.exists(uri, ctx=ctx)
+
+    await service.viking_fs.write_file(uri, "old", ctx=ctx)
+    matched = await client.post("/api/v1/content/write", json=operation)
+    assert matched.status_code == 200, matched.text
+    stale = await client.post("/api/v1/content/write", json={**operation, "content": "stale"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "CONFLICT"
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "new"
+
+
+@pytest.mark.parametrize(
+    "conditions",
+    [
+        {"if_absent": True, "expected_sha256": "0" * 64},
+        {"if_absent": True, "expected_timestamp_version": 0},
+        {"if_absent": True, "mode": "append"},
+        {"expected_sha256": "A" * 64},
+        {"expected_sha256": "a" * 63},
+    ],
+)
+async def test_write_rejects_invalid_conditions(client, conditions):
+    response = await client.post(
+        "/api/v1/content/write",
+        json={"uri": "viking://resources/conditions/a.md", "content": "new", **conditions},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+
+async def test_write_reports_exclusive_conditions_by_name(client):
+    # Clients probe with both conditions to learn whether a server knows them.
+    response = await client.post(
+        "/api/v1/content/write",
+        json={"uri": "", "content": "", "if_absent": True, "expected_sha256": "0" * 64},
+    )
+    assert response.status_code == 400
+    message = response.json()["error"]["message"]
+    assert "if_absent cannot be combined with expected_sha256" in message
 
 
 async def _first_file_uri(client, root_uri: str) -> str:

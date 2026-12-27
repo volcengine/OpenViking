@@ -199,6 +199,35 @@ async def test_single_timestamp_conflict_releases_lock_without_side_effects(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://system/memory/memory_templates/custom/demo/a.md",
+        "viking://resources/wiki/a.md",
+        "viking://resources/wiki/.overview.md",
+        "viking://user/default/memories/preferences/a.md",
+    ],
+)
+@pytest.mark.parametrize(
+    "conditions",
+    [{"if_absent": True}, {"expected_sha256": hashlib.sha256(b"stale").hexdigest()}],
+)
+async def test_single_content_conflict_releases_lock_without_side_effects(
+    timestamp_write, uri, conditions, _coordinator_queue_for_unit_tests
+):
+    vfs, service, ctx = timestamp_write(uri)
+    with pytest.raises(ConflictError):
+        await service.write(uri, "new", ctx, use_snapshot=True, **conditions)
+    assert vfs.writes == []
+    assert vfs.files == {uri: "old"}
+    assert vfs._async_agfs.releases == 1
+    assert not vfs._async_agfs.held
+    vfs.commit.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("skip_conflicts", [False, True])
 async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, skip_conflicts):
     root = "viking://resources/wiki"

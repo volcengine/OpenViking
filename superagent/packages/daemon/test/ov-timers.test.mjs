@@ -19,7 +19,8 @@ const input = {
 
 const stateUri = 'viking://user/alice/resources/superagent/primary/timers-state.json';
 const readRoute = '/api/v1/content/read';
-const writeRoute = '/api/v1/content/batch-write';
+const writeRoute = '/api/v1/content/write';
+const batchRoute = '/api/v1/content/batch-write';
 const logger = { info() {}, warn() {}, debug() {}, error() {} };
 
 async function setup(context, options) {
@@ -287,9 +288,8 @@ describe('OV timer storage', () => {
         assert.equal(route, `POST ${writeRoute}`);
         assert.equal(body.wait, false);
         assert.equal(body.defer_processing, true);
-        const [write] = body.operations;
-        if (operation === 'create') assert.equal(write.if_absent, true);
-        else assert.match(write.expected_sha256, /^[a-f0-9]{64}$/);
+        if (operation === 'create') assert.equal(body.if_absent, true);
+        else assert.match(body.expected_sha256, /^[a-f0-9]{64}$/);
       }
       const restored = await new OVTimerRepository(client, 'primary').load();
       assert.equal(Boolean(restored.get(input.timerId)), operation === 'create');
@@ -340,7 +340,7 @@ describe('OV timer storage', () => {
     const json = client.json.bind(client);
     client.json = async (route, body) => {
       const result = await json(route, body);
-      if (route.endsWith('/batch-write')) throw new Error('Write response lost');
+      if (route === writeRoute) throw new Error('Write response lost');
       return result;
     };
     assert.equal((await repository.create(input)).timerId, input.timerId);
@@ -353,13 +353,13 @@ describe('OV timer storage', () => {
     const { client, repository } = await setup(context);
     const json = client.json.bind(client);
     let writes = 0;
-    const isWrite = (route) => route.endsWith('/batch-write');
+    const isWrite = (route) => route === writeRoute;
     client.json = async (route, body) => {
       if (isWrite(route) && ++writes === 1) throw new Error('Connection lost before writing');
       return json(route, body);
     };
     assert.equal((await repository.create(input)).timerId, input.timerId);
-    assert.equal(writes, 3); // lost, refused for its missing directory, stored
+    assert.equal(writes, 2); // lost, stored
     writes = 0;
     client.json = async (route, body) => {
       if (isWrite(route)) { writes += 1; throw new Error('Persistent outage'); }
@@ -545,7 +545,7 @@ describe('OV timer storage', () => {
     assert.equal(fresh.listActive().length, 0);
     const before = state.requests.length;
     await fresh.create({ ...input, timerId: 'tm_second', createdFromEventId: 'evt-second' });
-    assert.equal(state.requests[before].body.operations[0].if_absent, true);
+    assert.equal(state.requests[before].body.if_absent, true);
     assert.deepEqual(JSON.parse(state.files.get(stateUri)).timers.map(({ timerId }) => timerId), ['tm_test', 'tm_second']);
   });
 
@@ -568,7 +568,7 @@ describe('OV timer storage', () => {
     const { timerId: _id, ...newTimer } = { ...input, createdFromEventId: 'evt-new' };
     const created = await repository.create(newTimer);
     assert.deepEqual(sent.slice(0, 3), [sent[0], sent[0], sent[0]]);
-    assert.notEqual(sent.at(-1).operations[0].expected_sha256, sent[0].operations[0].expected_sha256);
+    assert.notEqual(sent.at(-1).expected_sha256, sent[0].expected_sha256);
     assert.deepEqual(JSON.parse(state.files.get(stateUri)).timers.map(({ timerId }) => timerId),
       ['tm_test', 'tm_other', created.timerId]);
   });
@@ -587,14 +587,49 @@ describe('OV timer storage', () => {
     assert.equal(JSON.parse(state.files.get(stateUri)).timers[0].timerId, input.timerId);
   });
 
+  it('never calls batch-write when content/write takes the conditions', async (context) => {
+    const { client, repository, state } = await setup(context);
+    await repository.create(input);
+    assert.equal(await repository.supportsConditions(), true);
+    assert.equal(await repository.cancel(input.timerId), true);
+    assert.equal((await new OVTimerRepository(client, 'primary').load()).listActive().length, 0);
+    const writes = state.requests.filter(({ route }) => route.startsWith('POST '));
+    assert.deepEqual(new Set(writes.map(({ route }) => route)), new Set([`POST ${writeRoute}`]));
+  });
+
+  it('writes through batch-write on an OV whose content/write lacks the conditions', async (context) => {
+    const { client, repository, state } = await setup(context);
+    state.batchOnlyConditions = true;
+    await repository.create(input);
+    const before = state.requests.length;
+    assert.equal(await repository.cancel(input.timerId), true);
+    assert.deepEqual(state.requests.slice(before).map(({ route }) => route), [`POST ${batchRoute}`]);
+    assert.match(state.requests.at(-1).body.operations[0].expected_sha256, /^[a-f0-9]{64}$/);
+    assert.equal((await new OVTimerRepository(client, 'primary').load()).listActive().length, 0);
+  });
+
+  it('resumes through content/write once an OV that blocks batch-write is upgraded', async (context) => {
+    const { client, repository, state } = await setup(context);
+    await repository.create(input);
+    const saved = state.files.get(stateUri);
+    state.batchOnlyConditions = true;
+    const fetch = client.fetch;
+    context.mock.method(client, 'fetch', (url, init) => url.endsWith(batchRoute)
+      ? new Response('{"code":"ApiBlocked"}', { status: 403 }) : fetch(url, init));
+    await assert.rejects(repository.cancel(input.timerId), /HTTP 403/);
+    assert.equal(state.files.get(stateUri), saved);
+    state.batchOnlyConditions = false;
+    assert.equal(await repository.cancel(input.timerId), true);
+  });
+
   it('refuses an older OV without retrying a blind write and recovers after upgrade', async (context) => {
     const { client, repository, state } = await setup(context, { sleep: async () => assert.fail('No retry on missing capability') });
     await repository.create(input);
     const saved = state.files.get(stateUri);
     const json = client.json.bind(client);
-    let error = new OVUnavailableError('body.operations.0.expected_sha256: Extra inputs are not permitted', 400);
+    let error = new OVUnavailableError('body.expected_sha256: Extra inputs are not permitted', 400);
     context.mock.method(client, 'json', async (route, body) => {
-      if (route === writeRoute && error) throw error;
+      if ([writeRoute, batchRoute].includes(route) && error) throw error;
       return json(route, body);
     });
     await assert.rejects(repository.cancel(input.timerId), /0\.5\.4 or later/);
@@ -610,9 +645,10 @@ describe('OV timer storage', () => {
 
   it('recognizes missing batch-write routes without trying to create a directory', async (context) => {
     const { client, repository, state } = await setup(context);
+    state.batchOnlyConditions = true;
     const fetch = client.fetch;
     let missing;
-    context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute) && missing
+    context.mock.method(client, 'fetch', (url, init) => url.endsWith(batchRoute) && missing
       ? Response.json(missing, { status: 404 }) : fetch(url, init));
     for (const response of [
       { status: 'error', error: { code: 'NOT_FOUND', message: 'Not Found' } },
@@ -633,8 +669,9 @@ describe('OV timer storage', () => {
 
   it('does not mistake an unstructured batch-write 404 for a missing directory', async (context) => {
     const { client, repository, state } = await setup(context);
+    state.batchOnlyConditions = true;
     const fetch = client.fetch;
-    context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute)
+    context.mock.method(client, 'fetch', (url, init) => url.endsWith(batchRoute)
       ? new Response('<html>404</html>', { status: 404 }) : fetch(url, init));
     assert.equal(await repository.supportsConditions(), null);
     await assert.rejects(repository.create(input), /HTTP 404/);

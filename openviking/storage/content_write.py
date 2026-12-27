@@ -323,6 +323,8 @@ class ContentWriteCoordinator:
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         write = partial(
             self._write,
@@ -338,6 +340,8 @@ class ContentWriteCoordinator:
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
             expected_timestamp_version=expected_timestamp_version,
+            expected_sha256=expected_sha256,
+            if_absent=if_absent,
         )
         if wait or defer_processing:
             return await write()
@@ -550,11 +554,19 @@ class ContentWriteCoordinator:
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
     ) -> Dict[str, Any]:
         self._validate_mode(mode)
         expected_timestamp_version = self._normalize_timestamp_version(expected_timestamp_version)
+        self._validate_write_conditions(
+            mode=mode,
+            expected_timestamp_version=expected_timestamp_version,
+            expected_sha256=expected_sha256,
+            if_absent=if_absent,
+        )
         processing_mode = normalize_processing_mode(processing_mode)
         normalized_uri = normalize_storage_target_uri(
             self._validate_uri_path(uri, field_name="uri")
@@ -609,6 +621,8 @@ class ContentWriteCoordinator:
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
 
         if context_type == "skill":
@@ -638,6 +652,8 @@ class ContentWriteCoordinator:
                 root_task_factory=root_task_factory,
                 defer_processing=True,
                 expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
 
         if context_type == "memory" and not is_abstract_overview_uri(normalized_uri):
@@ -654,6 +670,8 @@ class ContentWriteCoordinator:
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
 
         return await self._write_direct_with_refresh(
@@ -672,6 +690,8 @@ class ContentWriteCoordinator:
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
             expected_timestamp_version=expected_timestamp_version,
+            expected_sha256=expected_sha256,
+            if_absent=if_absent,
         )
 
     async def batch_write(
@@ -849,15 +869,14 @@ class ContentWriteCoordinator:
                         raise InvalidArgumentError(
                             f"cannot create generated abstract overview directly: {uri}"
                         )
-                    if operation["if_absent"] and exists:
-                        raise ConflictError(f"Target already exists: {uri}")
-                    expected = operation.get("expected_sha256")
-                    if expected is not None:
-                        if not exists:
-                            raise ConflictError(f"Expected content no longer exists: {uri}")
-                        current = await self._viking_fs.read_file_bytes(uri, ctx=authorized_ctx)
-                        if hashlib.sha256(current).hexdigest() != expected:
-                            raise ConflictError(f"Content revision changed: {uri}")
+                    current = await self._check_content_conditions(
+                        uri,
+                        exists=exists,
+                        expected_sha256=operation.get("expected_sha256"),
+                        if_absent=operation["if_absent"],
+                        ctx=authorized_ctx,
+                    )
+                    if current is not None:
                         desired = operation["content"]
                         if isinstance(desired, str):
                             desired = desired.encode("utf-8")
@@ -1245,28 +1264,14 @@ class ContentWriteCoordinator:
             expected_timestamp_version = self._normalize_timestamp_version(
                 raw.get("expected_timestamp_version")
             )
-            if expected is not None and (
-                not isinstance(expected, str)
-                or len(expected) != 64
-                or any(c not in "0123456789abcdef" for c in expected)
-            ):
-                raise InvalidArgumentError("expected_sha256 must be a lowercase SHA-256 digest")
             self._validate_batch_mode(mode)
             if_absent = raw.get("if_absent", False)
-            if not isinstance(if_absent, bool):
-                raise InvalidArgumentError(f"batch-write if_absent must be a boolean: {uri}")
-            if if_absent and expected is not None:
-                raise InvalidArgumentError(
-                    f"batch-write if_absent cannot be combined with expected_sha256: {uri}"
-                )
-            if if_absent and expected_timestamp_version is not None:
-                raise InvalidArgumentError(
-                    f"batch-write if_absent cannot be combined with expected_timestamp_version: {uri}"
-                )
-            if if_absent and mode == "append":
-                raise InvalidArgumentError(
-                    f"batch-write if_absent cannot be combined with append mode: {uri}"
-                )
+            self._validate_write_conditions(
+                mode=mode,
+                expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected,
+                if_absent=if_absent,
+            )
             if has_content_base64 and mode == "append":
                 raise InvalidArgumentError(
                     f"batch-write append does not support binary content: {uri}"
@@ -2122,6 +2127,8 @@ class ContentWriteCoordinator:
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
         # re-embedded in place (no LLM regeneration and no RNFV plan). Keep that
@@ -2140,6 +2147,8 @@ class ContentWriteCoordinator:
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
 
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -2156,7 +2165,11 @@ class ContentWriteCoordinator:
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+                uri,
+                ctx=ctx,
+                expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
@@ -2389,6 +2402,8 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         """Re-embed a manually edited L0/L1 sidecar body without LLM regeneration."""
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -2410,7 +2425,11 @@ class ContentWriteCoordinator:
             # Preserve the public invariant that generated sidecars cannot be
             # materialized, while keeping the state check inside the exact lock.
             await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+                uri,
+                ctx=ctx,
+                expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
             previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             await self._commit_content(
@@ -2578,6 +2597,8 @@ class ContentWriteCoordinator:
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2596,7 +2617,11 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+                uri,
+                ctx=ctx,
+                expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
             final_bytes = await self._commit_content(
                 [uri],
@@ -2699,24 +2724,84 @@ class ContentWriteCoordinator:
                 },
             )
 
+    @staticmethod
+    def _validate_write_conditions(
+        *,
+        mode: str,
+        expected_timestamp_version: int | None,
+        expected_sha256: Any,
+        if_absent: Any,
+    ) -> None:
+        if expected_sha256 is not None and (
+            not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in expected_sha256)
+        ):
+            raise InvalidArgumentError("expected_sha256 must be a lowercase SHA-256 digest")
+        if not isinstance(if_absent, bool):
+            raise InvalidArgumentError("if_absent must be a boolean")
+        if not if_absent:
+            return
+        if expected_sha256 is not None:
+            raise InvalidArgumentError("if_absent cannot be combined with expected_sha256")
+        if expected_timestamp_version is not None:
+            raise InvalidArgumentError(
+                "if_absent cannot be combined with expected_timestamp_version"
+            )
+        if mode == "append":
+            raise InvalidArgumentError("if_absent cannot be combined with append mode")
+
+    async def _check_content_conditions(
+        self,
+        uri: str,
+        *,
+        exists: bool,
+        expected_sha256: str | None,
+        if_absent: bool,
+        ctx: RequestContext,
+    ) -> bytes | None:
+        """Check a locked target; return its bytes when they were read for the digest."""
+        if if_absent and exists:
+            raise ConflictError(f"Target already exists: {uri}")
+        if expected_sha256 is None:
+            return None
+        if not exists:
+            raise ConflictError(f"Expected content no longer exists: {uri}")
+        current = await self._viking_fs.read_file_bytes(uri, ctx=ctx)
+        if hashlib.sha256(current).hexdigest() != expected_sha256:
+            raise ConflictError(f"Content revision changed: {uri}")
+        return current
+
     async def _classify_locked_write_target(
         self,
         uri: str,
         *,
         ctx: RequestContext,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> _LockedWriteTarget:
-        """Classify a target under its write lease and reject directories or invalid new files."""
+        """Classify a target under its write lease and check the caller's write conditions."""
         stat = await self._safe_stat(
             uri,
             ctx=ctx,
             allow_not_found=True,
-            refresh=expected_timestamp_version is not None,
+            # A condition must see storage itself, not a cached stat.
+            refresh=(
+                expected_timestamp_version is not None or expected_sha256 is not None or if_absent
+            ),
         )
         preexisting = not stat.get("not_found")
         if preexisting and stat.get("isDir"):
             raise InvalidArgumentError(f"write only supports existing files, got directory: {uri}")
         self._check_timestamp_version(uri, expected_timestamp_version, stat)
+        await self._check_content_conditions(
+            uri,
+            exists=preexisting,
+            expected_sha256=expected_sha256,
+            if_absent=if_absent,
+            ctx=ctx,
+        )
         if preexisting:
             return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
         if is_abstract_overview_uri(uri):
@@ -2911,6 +2996,8 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2929,7 +3016,11 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+                uri,
+                ctx=ctx,
+                expected_timestamp_version=expected_timestamp_version,
+                expected_sha256=expected_sha256,
+                if_absent=if_absent,
             )
             is_new_file = target_state.is_new_file
             write_kwargs = {
