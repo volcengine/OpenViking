@@ -31,7 +31,13 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view'
-import { useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 const languageLoaders: Partial<Record<string, () => Promise<LanguageSupport>>> =
@@ -97,6 +103,10 @@ function detectLanguage(filename: string): string | null {
 
 export interface CodeEditorHandle {
   getContent: () => string
+}
+
+function lineBreakOf(content: string) {
+  return content.match(/\r\n?|\n/)?.[0] ?? '\n'
 }
 
 function accessExtensions(readOnly: boolean) {
@@ -165,16 +175,25 @@ export const CodeEditor = function CodeEditor({
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   const contentRef = useRef(initialContent)
+  const lineBreakRef = useRef('\n')
   const readOnlyRef = useRef(readOnly)
   const syncingRef = useRef(false)
   const accessRef = useRef(new Compartment())
+  const historyRef = useRef(new Compartment())
   onChangeRef.current = onChange
   contentRef.current = initialContent
   readOnlyRef.current = readOnly
 
-  useImperativeHandle(ref, () => ({
-    getContent: () => viewRef.current?.state.doc.toString() ?? initialContent,
-  }))
+  const getContent = useCallback(
+    () =>
+      viewRef.current?.state.doc.sliceString(
+        0,
+        undefined,
+        lineBreakRef.current,
+      ) ?? contentRef.current,
+    [],
+  )
+  useImperativeHandle(ref, () => ({ getContent }))
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -186,10 +205,10 @@ export const CodeEditor = function CodeEditor({
         lineNumbers(),
         drawSelection(),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-        history(),
+        historyRef.current.of(history()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !syncingRef.current)
-            onChangeRef.current?.(update.state.doc.toString())
+            onChangeRef.current?.(getContent())
         }),
         EditorView.theme({
           '&': {
@@ -275,6 +294,7 @@ export const CodeEditor = function CodeEditor({
         ),
         accessRef.current.of(accessExtensions(readOnlyRef.current)),
       )
+      lineBreakRef.current = lineBreakOf(contentRef.current)
       const state = EditorState.create({
         doc: contentRef.current,
         extensions,
@@ -301,6 +321,7 @@ export const CodeEditor = function CodeEditor({
     appearance,
     autoFocus,
     filename,
+    getContent,
     isDark,
     lineWrapping,
     language,
@@ -360,7 +381,8 @@ export const CodeEditor = function CodeEditor({
 
   useEffect(() => {
     const view = viewRef.current
-    if (!view || view.state.doc.toString() === initialContent) return
+    if (!view || getContent() === initialContent) return
+    lineBreakRef.current = lineBreakOf(initialContent)
     syncingRef.current = true
     try {
       view.dispatch({
@@ -369,11 +391,13 @@ export const CodeEditor = function CodeEditor({
           to: view.state.doc.length,
           insert: initialContent,
         },
+        effects: historyRef.current.reconfigure([]),
       })
+      view.dispatch({ effects: historyRef.current.reconfigure(history()) })
     } finally {
       syncingRef.current = false
     }
-  }, [initialContent])
+  }, [initialContent, getContent])
 
   useEffect(() => {
     viewRef.current?.dispatch({

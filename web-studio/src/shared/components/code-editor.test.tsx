@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import i18n from '#/i18n'
 import { CodeEditor } from '#/shared/components/code-editor'
-import { undoDepth } from '@codemirror/commands'
+import type { CodeEditorHandle } from '#/shared/components/code-editor'
+import { undo, undoDepth } from '@codemirror/commands'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView } from '@codemirror/view'
 import {
@@ -12,8 +13,9 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
+import { createRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 // jsdom has no layout engine; CodeMirror still schedules range measurements.
 beforeEach(() => {
@@ -42,6 +44,52 @@ function LocalizedEditor() {
 afterEach(async () => {
   cleanup()
   await i18n.changeLanguage('en')
+})
+
+it('preserves CRLF across edits and undo, then adopts an external draft’s line endings', () => {
+  const ref = createRef<CodeEditorHandle>()
+  const onChange = vi.fn()
+  const editor = (content: string) => (
+    <CodeEditor
+      ref={ref}
+      initialContent={content}
+      filename="sample.txt"
+      enableLanguageSupport={false}
+      onChange={onChange}
+    />
+  )
+  const original = 'one\r\ntwo\r\n'
+  const { container, rerender } = render(editor(original))
+  const view = EditorView.findFromDOM(
+    container.querySelector<HTMLElement>('.cm-editor')!,
+  )!
+  act(() => {
+    view.dispatch({ changes: { from: 3, insert: '\nextra' } })
+  })
+  const draft = 'one\r\nextra\r\ntwo\r\n'
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(draft)
+  expect(ref.current?.getContent()).toBe(draft)
+  expect(view.state.doc.lines).toBe(4)
+  rerender(editor(draft))
+  act(() => {
+    undo(view)
+  })
+  expect(onChange).toHaveBeenLastCalledWith(original)
+  expect(ref.current?.getContent()).toBe(original)
+
+  rerender(editor('one\ntwo\n'))
+  expect(ref.current?.getContent()).toBe('one\ntwo\n')
+  expect(onChange).toHaveBeenCalledTimes(2)
+
+  act(() => {
+    view.dispatch({ changes: { from: 0, to: 1 } })
+  })
+  expect(onChange).toHaveBeenLastCalledWith('ne\ntwo\n')
+  rerender(editor('new\r\nfile\r\n'))
+  act(() => {
+    undo(view)
+  })
+  expect(ref.current?.getContent()).toBe('new\r\nfile\r\n')
 })
 
 it('switches the search panel language without losing editor content, selection or undo history', async () => {
