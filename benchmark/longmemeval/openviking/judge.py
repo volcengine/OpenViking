@@ -68,7 +68,7 @@ async def grade_answer(
     question_date: str = "",
     temperature: float | None = None,
     strict_prompt: bool = False,
-) -> tuple[bool, str]:
+) -> tuple[bool | None, str]:
     prompt_builder = get_strict_judge_prompt if strict_prompt else get_judge_prompt
     accuracy_prompt = prompt_builder(
         question_type=question_type,
@@ -93,9 +93,9 @@ async def grade_answer(
         verdict = parse_judge_verdict(content)
         if verdict is not None:
             return verdict, content
-        return False, f"[PARSE ERROR] Invalid response: {content}"
+        return None, f"[PARSE ERROR] Invalid response: {content}"
     except Exception as e:
-        return False, f"[API ERROR] {str(e)}"
+        return None, f"[API ERROR] {str(e)}"
 
 
 def load_answers(input_path: str) -> tuple[list[dict], list[str]]:
@@ -236,12 +236,19 @@ async def main():
                 temperature=args.temperature,
                 strict_prompt=args.strict_prompt,
             )
-            row["result"] = "CORRECT" if is_correct else "WRONG"
+            row["result"] = "" if is_correct is None else ("CORRECT" if is_correct else "WRONG")
             row["reasoning"] = reasoning
             await save_results()
-            print(f"Saved result for {idx + 1}/{total}: {row['result']}")
+            print(f"Saved result for {idx + 1}/{total}: {row['result'] or 'ungraded'}")
 
     await asyncio.gather(*(process_row(idx) for idx in ungraded))
+    remaining = sum(not rows[idx]["result"] for idx in ungraded)
+    if remaining:
+        print(
+            f"Judge returned no verdict for {remaining} row(s); rerun to retry them.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

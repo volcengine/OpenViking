@@ -1,9 +1,10 @@
 """A failed judge call is not a negative verdict on the candidate answer."""
+
 import asyncio
 import csv
 import importlib
-from types import SimpleNamespace
 import sys
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -24,10 +25,14 @@ def test_rerun_only_rows_without_a_verdict(tmp_path, monkeypatch, suite):
 
     correct = completion('{"label": "CORRECT", "is_correct": "CORRECT"}')
     wrong = completion('{"label": "WRONG", "is_correct": "WRONG"}')
-    create = AsyncMock(side_effect=[correct, wrong, RuntimeError("unavailable"), completion("undecided")])
+    create = AsyncMock(
+        side_effect=[correct, wrong, RuntimeError("unavailable"), completion("undecided")]
+    )
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     monkeypatch.setattr(judge, "create_llm_client", lambda *args, **kwargs: client)
-    monkeypatch.setattr(sys, "argv", ["judge", "--input", str(answers), "--token", "unused", "--parallel", "1"])
+    monkeypatch.setattr(
+        sys, "argv", ["judge", "--input", str(answers), "--token", "unused", "--parallel", "1"]
+    )
 
     with pytest.raises(SystemExit) as incomplete:
         asyncio.run(judge.main())
