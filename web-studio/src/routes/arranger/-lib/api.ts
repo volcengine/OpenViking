@@ -679,27 +679,22 @@ export async function mutateOrdinaryResource(options: {
       }
     }
 
-    // Classify the complete subtree before deleting anything.
-    const files: Array<{ uri: string; live: boolean }> = []
+    // Collect the complete subtree before deleting anything.
+    const files: string[] = []
     const directories: string[] = []
     for (const entry of entries.values()) {
       if (entry.isDir) {
         directories.push(entry.uri)
         continue
       }
-      const liveDocument = entry.uri.toLowerCase().endsWith('.md')
-        ? isLiveContextDocument((await readTextDocument(entry.uri)).content)
-        : false
-      files.push({
-        uri: entry.uri,
-        live: liveDocument || options.liveIndex.mounts.has(entry.uri),
-      })
+      files.push(entry.uri)
     }
-    for (const file of files) {
-      if (file.live) {
-        await unmountLiveContext(file.uri, true)
+    for (const uri of files) {
+      // A live document without a mount record must be deleted as a file.
+      if (options.liveIndex.mounts.has(uri)) {
+        await unmountLiveContext(uri, true)
       } else {
-        await removeResource(file.uri, false, true)
+        await removeResource(uri, false, true)
       }
     }
     // Remove generated sidecars together with the directory after its files.

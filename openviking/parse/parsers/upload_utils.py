@@ -23,7 +23,10 @@ from openviking.parse.parsers.constants import (
 )
 from openviking.parse.parsers.text_encoding import normalize_text_bytes
 from openviking.utils.content_hash import content_md5
-from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    sanitize_relative_viking_path,
+)
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -221,7 +224,7 @@ async def upload_directory(
             # to a local/agfs location.
             target = f"{base}/{rel_path_str}" if base else rel_path_str
             try:
-                target = sanitize_relative_viking_path(target)
+                target = normalize_storage_path_segments(sanitize_relative_viking_path(target))
             except ValueError as exc:
                 logger.debug(
                     "Unsafe artifact path rejected path=%s error_type=%s",

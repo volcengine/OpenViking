@@ -4,7 +4,7 @@ import { createRecallCompressor } from "./compressor.mjs";
 import { MCP_SERVER_NAME } from "./config.mjs";
 import { decode, OPENVIKING_PLUGIN_KIND, OPENVIKING_PLUGIN_SOURCE } from "./decode.mjs";
 import { deriveDshSessionId } from "./session-id.mjs";
-import { addSkillExample, isSkillUri } from "./shared/uri-guard.mjs";
+import { addSkillExample, evaluateUriNotice, isSkillUri } from "./shared/uri-guard.mjs";
 
 /** Model-facing name of a bridged OpenViking MCP tool. */
 const mcp = rawName => `mcp__${MCP_SERVER_NAME}__${rawName}`;
@@ -93,7 +93,8 @@ const dsh = {
   emit(event, output, payload = {}) {
     if (output.deny) return { kind: "deny", reason: output.deny };
     if (output.notice) {
-      const uri = JSON.stringify(payload.tool?.arguments ?? "").match(/viking:\/\/[^\s"'`]*/)?.[0] || "a viking:// URI";
+      // The URI the notice itself names: the first one the command does not pass to ov.
+      const uri = evaluateUriNotice(payload.tool?.name, payload.tool?.arguments, { hints: GUARDED_TOOLS })?.uri || "a viking:// URI";
       return pluginMessage(output.notice, {
         form: "notice",
         summary: boundContextSummary(`OpenViking URI guard: shell command contains ${uri}`),

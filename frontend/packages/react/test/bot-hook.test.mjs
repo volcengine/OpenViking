@@ -130,3 +130,46 @@ test('client failure notices follow the shared language without restarting reque
     await act(() => root.unmount());
   }
 });
+
+test('historical client failure notices follow language changes even after a later send succeeds', async () => {
+  await initI18n('zh');
+  let chat;
+  let streams = 0;
+  const service = {
+    createSession: async () => ({ id: 's1', title: 'Session' }),
+    loadMessages: async () => [],
+    async *stream() {
+      streams++;
+      if (streams === 1) {
+        yield { type: 'text', text: 'partial reply', delta: true };
+        return;
+      }
+      yield { type: 'complete', text: 'recovered answer' };
+    },
+  };
+  function Host() {
+    chat = useVikingBotChat({ service });
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(() => root.render(createElement(Host)));
+    await act(() => chat.send('first question'));
+    const errorNotice = chat.messages.find((message) => message.clientError);
+    assert.ok(errorNotice);
+    assert.match(errorNotice.parts[0].text, /完成前断开/);
+
+    await act(() => chat.send('second question'));
+    assert.equal(chat.error, undefined);
+    assert.equal(chat.messages.at(-1).parts[0].text, 'recovered answer');
+
+    await act(() => getI18n().changeLanguage('en'));
+    const updatedNotice = chat.messages.find(
+      (message) => message.id === errorNotice.id,
+    );
+    assert.ok(updatedNotice);
+    assert.match(updatedNotice.parts[0].text, /terminal event/);
+  } finally {
+    await act(() => root.unmount());
+  }
+});

@@ -1,5 +1,6 @@
 import { Button } from '@arco-design/web-react';
 import { resolveConsoleLocale } from './labels.js';
+import { TaskNoticeResult } from './task-notice-result.js';
 
 export function memoryCompletionNotice(
   key: string,
@@ -13,7 +14,11 @@ export function memoryCompletionNotice(
     id: key,
     className: 'ov-console__task-completion',
     title: target ? memoryCommit.saved : memoryCommit.success,
-    content: target ?? memoryCommit.completed,
+    content: target ? (
+      <TaskNoticeResult uri={target} />
+    ) : (
+      memoryCommit.completed
+    ),
     duration: 5000,
     onDismiss: dismiss,
     btn: target ? (

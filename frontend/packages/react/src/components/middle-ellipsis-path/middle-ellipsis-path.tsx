@@ -1,36 +1,80 @@
+import { Tooltip } from '@arco-design/web-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { useViewActive } from '../../shared/view-activity.js';
-import { splitDisplayPath } from './split-display-path.js';
-export {
-  type DisplayPathParts,
+import {
+  measureAvailableWidth,
   splitDisplayPath,
-} from './split-display-path.js';
+  type DisplayPathParts,
+} from './path-layout.js';
+
+export { splitDisplayPath, type DisplayPathParts };
 
 const ELLIPSIS = '…';
 
+export type MiddleEllipsisPathTooltipPosition =
+  | 'top'
+  | 'tl'
+  | 'tr'
+  | 'bottom'
+  | 'bl'
+  | 'br'
+  | 'left'
+  | 'lt'
+  | 'lb'
+  | 'right'
+  | 'rt'
+  | 'rb';
+
+export interface MiddleEllipsisPathTooltipOptions {
+  /** 折叠后的提示内容，默认显示完整路径。Full tooltip text override. */
+  content?: string;
+  /** 提示位置，默认在上方。Tooltip placement, top by default. */
+  position?: MiddleEllipsisPathTooltipPosition;
+}
+
+export interface MiddleEllipsisPathProps {
+  /** 传入完整路径，折叠只影响展示。Full path, shortened only for display. */
+  text: string;
+  /** 折叠后是否支持键盘 Tab 聚焦查看完整路径，默认 false。Controls keyboard focus when truncated; defaults to false. */
+  focusable?: boolean;
+  /** 折叠后的气泡提示配置；传 `false` 关闭内置气泡。Tooltip options; pass `false` to disable. */
+  tooltip?: boolean | MiddleEllipsisPathTooltipOptions;
+  /** 附加样式类。Additional CSS class. */
+  className?: string;
+}
+
 /**
- * Show a path by dropping whole levels once the available width runs out. The
- * protocol and last level stay visible. With collapseFromEnd, levels are
- * removed starting before the last level, with the root removed only if needed.
+ * 在宽度受限的容器内折叠路径。复制和导航继续使用完整 URI。
+ * Only the displayed path is shortened.
+ *
+ * Show a path by dropping whole levels starting before the last segment once
+ * the available width runs out, keeping the prefix and leaf visible and
+ * dropping the root only if needed.
  *
  * A hint is only attached while something is hidden, because a fully visible
  * path needs none. The native title attribute waits about a second, so a hover
  * surface opens immediately and renders into the body where no ancestor clips it.
+ *
+ * @example
+ * ```tsx
+ * import { MiddleEllipsisPath } from '@openviking/react/components/middle-ellipsis-path'
+ * import '@openviking/react/components/middle-ellipsis-path/style.css'
+ *
+ * function Demo() {
+ *   return <div style={{ width: 180 }}><MiddleEllipsisPath text="viking://resources/notes/2026/demo.md" /></div>
+ * }
+ * ```
  */
 export function MiddleEllipsisPath({
-  value,
+  text: value,
+  focusable = false,
+  tooltip,
   className,
-  tooltipContent,
-  collapseFromEnd = false,
-  isTooltipEnabled = true,
-}: {
-  value: string;
-  className?: string;
-  tooltipContent?: string;
-  collapseFromEnd?: boolean;
-  isTooltipEnabled?: boolean;
-}) {
+}: MiddleEllipsisPathProps) {
+  const tooltipConfig = typeof tooltip === 'object' ? tooltip : undefined;
+  const tooltipDisabled = tooltip === false;
+  const tooltipContent = tooltipConfig?.content;
+  const tooltipPosition = tooltipConfig?.position ?? 'top';
   const active = useViewActive();
   const containerRef = useRef<HTMLSpanElement | null>(null);
   const measureRef = useRef<HTMLSpanElement | null>(null);
@@ -53,48 +97,10 @@ export function MiddleEllipsisPath({
       return undefined;
     }
 
-    // A collapsed path narrows itself, so measuring its own width would keep it
-    // collapsed forever. The surrounding row owns the real available width, and
-    // the icon, gaps and remove button inside the tag take their share of it.
-    const availableWidth = () => {
-      const row = container.closest<HTMLElement>('[data-reference-row]');
-      if (!row) {
-        return container.parentElement?.clientWidth ?? container.clientWidth;
-      }
-
-      let occupied = 0;
-      for (const sibling of Array.from(row.children)) {
-        if (sibling.contains(container)) {
-          continue;
-        }
-        occupied += sibling.getBoundingClientRect().width;
-        occupied +=
-          Number.parseFloat(window.getComputedStyle(row).columnGap) || 0;
-      }
-      const tag = container.closest<HTMLElement>(
-        '.ov-viking-bot__reference-tag',
-      );
-      if (tag) {
-        const tagStyle = window.getComputedStyle(tag);
-        occupied +=
-          (Number.parseFloat(tagStyle.paddingLeft) || 0) +
-          (Number.parseFloat(tagStyle.paddingRight) || 0);
-        for (const sibling of Array.from(tag.children)) {
-          if (sibling.contains(container)) {
-            continue;
-          }
-          occupied += sibling.getBoundingClientRect().width;
-          occupied += Number.parseFloat(tagStyle.columnGap) || 0;
-        }
-      }
-
-      return Math.max(0, row.clientWidth - occupied);
-    };
-
     const update = () => {
       // Levels are re-derived here so the effect depends on the path text alone.
       const { segments: parts } = splitDisplayPath(text);
-      const available = availableWidth();
+      const available = measureAvailableWidth(container);
       const widthOf = (name: string) =>
         measure
           .querySelector<HTMLElement>(`[data-measure="${name}"]`)
@@ -106,12 +112,12 @@ export function MiddleEllipsisPath({
         protocolWidth + levelWidths.reduce((sum, item) => sum + item, 0);
 
       const lastIndex = parts.length - 1;
-      const maxHidden = Math.max(0, lastIndex - (collapseFromEnd ? 0 : 1));
+      const maxHidden = Math.max(0, lastIndex);
       let count = 0;
       let current = total;
       while (current > available + 1 && count < maxHidden) {
         count += 1;
-        const index = collapseFromEnd ? lastIndex - count : count;
+        const index = lastIndex - count;
         current -= levelWidths[index] ?? 0;
         if (count === 1) {
           current += ellipsisWidth;
@@ -119,9 +125,7 @@ export function MiddleEllipsisPath({
       }
       setHiddenCount(count);
       const full = container.querySelector('.ov-middle-ellipsis-path__full');
-      setTextClipped(
-        collapseFromEnd && !!full && full.scrollWidth > full.clientWidth,
-      );
+      setTextClipped(!!full && full.scrollWidth > full.clientWidth + 1);
     };
 
     update();
@@ -146,24 +150,24 @@ export function MiddleEllipsisPath({
       window.removeEventListener('scroll', listen, true);
       resizeObserver?.disconnect();
     };
-  }, [collapseFromEnd, isCollapsed, text]);
+  }, [isCollapsed, text]);
 
-  const tailStart = collapseFromEnd ? segments.length - 1 : 1 + hiddenCount;
+  const tailStart = segments.length - 1;
   const prefix = segments.slice(0, Math.max(0, tailStart - hiddenCount));
   const tail = segments.slice(tailStart);
   const tailText = `${tail.join('/')}${
     hasTrailingSlash && tail.length ? '/' : ''
   }`;
   const rootText = `${protocol}${prefix.map((segment) => `${segment}/`).join('')}`;
+  const focusableTabIndex =
+    !tooltipDisabled && focusable && truncated ? 0 : undefined;
 
   const path = (
     <span
       ref={containerRef}
       data-truncated={truncated || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard users to reveal the full truncated path.
-      tabIndex={
-        isTooltipEnabled && collapseFromEnd && truncated ? 0 : undefined
-      }
+      tabIndex={focusableTabIndex}
       className={['ov-middle-ellipsis-path', className]
         .filter(Boolean)
         .join(' ')}
@@ -207,11 +211,13 @@ export function MiddleEllipsisPath({
     </span>
   );
 
-  return isTooltipEnabled ? (
+  return !tooltipDisabled ? (
     <Tooltip
-      delay={0}
+      trigger={focusable && truncated ? ['hover', 'focus'] : 'hover'}
+      escToClose
+      triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 0 }}
       content={!active || !truncated ? null : (tooltipContent ?? text)}
-      placement="top"
+      position={tooltipPosition}
       disabled={!active || !truncated}
     >
       {path}

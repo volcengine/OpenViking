@@ -5,6 +5,37 @@
 Changes in stable releases of `@openviking/react`.
 
 <details className="ov-release-notes__group" name="ov-release-minors" open>
+<summary>0.5.x</summary>
+
+### 0.5.0
+
+**Minor Changes**
+
+- Bundle built-in Agentic UI components for FilePreview and VikingBot and remove the optional `@ark-design/ui` peer dependency. Replace Arco Design Notification usage with the shared stacked notification component, defer VikingBot citation popover portals until the trigger mounts for SSR safety, keep session ID copying available in read-only session history, and scope command suggestion Escape handling to the console trigger and panel.
+
+- Include PDFium and Noto font licenses in the npm package and restore missing viewer assets during incremental builds. Host errors now appear in the default task stack, and updating the request error callback preserves the SDK client.
+
+- Use single braces for translation variables, such as `{name}`, including in translations supplied through `initI18n` or `addResourceBundle`. The collapsed notification now shows the actual count.
+
+**Patch Changes**
+
+- Show the original user query when rendering and copying Console messages while retaining the complete model prompt and displaying resource references separately. Restore the source selector's bottom border, spacing and primary text color, retain native activation checkbox styling, and close the file preview menu when clicking outside.
+
+- Load the terminal when first selected and preserve its draft and history when switching modes.
+
+- Keep File Browser dashboard indicators aligned at the visible right edge while long names scroll horizontally. Fade names where they pass under the pinned indicators.
+
+- Allow FileBrowser hosts to render metadata beside the preview footer's existing details, using the selected resource's server-reported expiry when available.
+
+- Let file tree directory descriptions use the available width when trailing controls are pinned to the viewport edge.
+
+- Clarify the file search mode and agent setup labels, and make the English search hints and copy button easier to scan.
+
+- Expose a standalone stylesheet for stacked notifications.
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
 <summary>0.4.x</summary>
 
 ### 0.4.0

@@ -9,7 +9,7 @@ import {
   ts,
 } from '@rslint/core';
 
-import propsOrder from './rslint-plugins/props-order.mjs';
+import propsContracts from './rslint-plugins/props-contracts.mjs';
 
 export default defineConfig([
   globalIgnores([
@@ -17,6 +17,7 @@ export default defineConfig([
     '**/doc_build/**',
     '**/.rspress/**',
     '**/.rspress-cache/**',
+    'packages/agentic-ui/**',
   ]),
   js.configs.recommended,
   ...ts.configs.recommendedTypeChecked,
@@ -57,11 +58,30 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    // 公开 Props 按约定放在各目录的 types.ts；内部子组件的 Props 定义在
-    // 各自的 .tsx 里，不属于公开接口。
-    files: ['packages/react/src/**/types.ts'],
-    plugins: { 'ov-ui': propsOrder },
-    rules: { 'ov-ui/props-order': 'error' },
+    files: ['**/*.cjs'],
+    languageOptions: { globals: globals.node },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: [
+      'packages/react/src/{components,modules}/**/types.ts',
+      'packages/react/src/{client/provider,theme/theme-provider,icons/index,icons/viking-bot-icons}.tsx',
+      'packages/react/src/shared/{error-content/types.ts,primitives/notification/stacked-notification.tsx}',
+      'packages/react/src/components/{scope-selector/scope-option-list,middle-ellipsis-path/middle-ellipsis-path,viking-bot/session-actions}.tsx',
+      'packages/react/src/components/file-preview/viewer-types.ts',
+      'packages/react/src/components/viking-bot/capabilities.ts',
+      'packages/react/src/modules/{file-browser/acl/acl-modal,console/activation-card/*,console/task-notice-center,console/console-skeleton}.tsx',
+      'packages/react/src/modules/file-browser/preview-types.ts',
+    ],
+    ignores: ['packages/react/src/components/file-browser-action-bar/**'],
+    plugins: { 'ov-ui': propsContracts },
+    rules: {
+      'ov-ui/props-order': 'error',
+      'ov-ui/props-boolean': 'error',
+      'ov-ui/props-controlled': 'error',
+      'ov-ui/props-slots': 'error',
+      'ov-ui/props-naming': 'error',
+    },
   },
   reactPlugin.configs.recommended,
   reactHooksPlugin.configs.recommended,
@@ -73,6 +93,34 @@ export default defineConfig([
       // TypeScript props and the automatic JSX runtime replace these checks.
       'react/prop-types': 'off',
       'react/react-in-jsx-scope': 'off',
+    },
+  },
+  {
+    files: ['packages/react/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@arco-design/web-react',
+              importNames: ['Notification'],
+              message:
+                '严禁使用 Arco Notification，请统一使用自研共享堆叠通知组件（StackedNotification / primitives/notification）。',
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                '@arco-design/web-react/*/Notification*',
+                '@arco-design/web-react/Notification*',
+              ],
+              message:
+                '严禁使用 Arco Notification，请统一使用自研共享堆叠通知组件。',
+            },
+          ],
+        },
+      ],
     },
   },
 ]);

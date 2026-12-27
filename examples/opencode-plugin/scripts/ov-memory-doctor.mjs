@@ -28,6 +28,7 @@ import {
   fmtBytes,
   homeShort,
   inspectConfigFiles,
+  installHint,
   reportCredentials,
   reportPeer,
   reportTimeouts,
@@ -42,7 +43,8 @@ const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 const REQUIRED_PLUGIN_FILES = ["index.mjs", "package.json", "servers/mcp-proxy.mjs", "lib/shared/plugin-config.mjs"]
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"]
 const NPM_PACKAGE = "@openviking/opencode-plugin"
-const INSTALL_FIX = "curl -fsSL https://openviking.ai/install | bash -s -- --harness opencode"
+// install.ps1 on Windows, install.sh elsewhere.
+const INSTALL_FIX = installHint("opencode")
 
 // The installer writes these paths under $HOME regardless of XDG_CONFIG_HOME.
 const opencodeDir = () => join(homedir(), ".config", "opencode")

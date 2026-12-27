@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">群聊消息的两步处理：先决定要不要叫醒，再决定要不要回</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">叫醒档位（listen.json）只管省 token 过滤，不决定发言；无论是否叫醒，每条群消息都会同步存进 OpenViking</text>
+<rect x="40" y="108" width="660" height="476" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="370" y="140" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="middle">第一步：这条群消息要不要叫醒模型？（按群配置）</text>
+<rect x="68" y="162" width="604" height="92" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="370.0" y="200.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">立即叫醒（所有档位生效）</text>
+<text x="370.0" y="221.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">@ 它 · 回复或引用它的消息（含点卡片按钮、加表情）· 叫它的名字或别名</text>
+<rect x="68" y="272" width="604" height="120" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="370.0" y="306.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">等群里安静 3 秒再整批叫醒（最长等 45 秒）</text>
+<text x="370.0" y="327.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• 30 分钟内刚回答过的人又发言  |  8 小时内参与过的话题有新消息</text>
+<text x="370.0" y="345.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">  （若这条消息 @ 或回复了别人，则不触发）</text>
+<text x="370.0" y="363.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• 命中关键词（同群 10 分钟最多一次） · 有人 @ 主人 · all 档全部消息</text>
+<rect x="68" y="410" width="292" height="148" rx="10" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="214.0" y="458.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">smart 档：小模型先看一眼</text>
+<text x="214.0" y="479.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">批里最多 50 条 + 前 10 条</text>
+<text x="214.0" y="497.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">结合职责、任务与群 focus</text>
+<text x="214.0" y="515.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">相关才唤醒，10 秒超时降级</text>
+<rect x="380" y="410" width="292" height="148" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="526.0" y="458.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">不叫醒：只记作上下文</text>
+<text x="526.0" y="479.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">不耗主模型 token，不需决定</text>
+<text x="526.0" y="497.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">照常写入 OpenViking 长期记忆</text>
+<text x="526.0" y="515.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">下次叫醒时带上最近 20 条</text>
+<polyline points="700,320 776,320" fill="none" stroke="#7F3BF5" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="776.0,320.0 767.0,324.7 767.0,315.3" fill="#7F3BF5"/>
+<text x="738" y="306" font-size="12.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">唤醒</text>
+<rect x="778" y="108" width="662" height="476" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="1109" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">第二步：醒来后怎么决定回不回？（逐条表态）</text>
+<rect x="806" y="162" width="606" height="114" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="1109.0" y="193.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">先判断这句话是对谁说的</text>
+<text x="1109.0" y="214.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">对它说的 → 正常处理   |   对别人说的 → 即使会答也不插话</text>
+<text x="1109.0" y="232.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">对全群说的 → 按 SOUL.md 决定   |   看不懂 → 沉默不追问</text>
+<text x="1109.0" y="250.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">唯一插话例外：已亲自核实的事实性错误</text>
+<polyline points="1109,276 1109,306" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1109.0,306.0 1104.3,297.0 1113.7,297.0" fill="#7F3BF5"/>
+<rect x="806" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="903.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">直接回复</text>
+<text x="903.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">简单问题当场答</text>
+<text x="903.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">发前再查一次新鲜度</text>
+<rect x="1012" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="1109.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">派后台任务</text>
+<text x="1109.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">查日志 / 写代码</text>
+<text x="1109.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">默认 3 个 Worker 并行</text>
+<rect x="1218" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1315.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">明确不回</text>
+<text x="1315.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">谢谢 / 闲聊 / 有人答了</text>
+<text x="1315.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">漏判在轮末自动提醒</text>
+<rect x="806" y="444" width="606" height="114" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1109.0" y="484.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">两道保护机制防止刷屏和回过时消息</text>
+<text x="1109.0" y="505.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• 发送前再看一眼（Freshness Fence）：群里刚出现新消息就拦下重想</text>
+<text x="1109.0" y="523.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• Bot 互答熔断：同一群连续回其他 bot 满 20 次且中间没人说话就停止并通知主人</text>
+</svg>

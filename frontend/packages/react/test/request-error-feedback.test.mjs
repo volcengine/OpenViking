@@ -10,11 +10,10 @@ const load = (name) =>
   import(pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, `${name}.js`)));
 const { OpenVikingProvider, useOvClient } = await load('provider');
 const { ErrorNotification } = await load('error-feedback');
-const { ScopedModal: Modal } = await load('modal');
 const spec = { method: 'POST', path: '/example' };
 let rejected;
 let clientIdentity;
-function Requester({ local = false, signal, inModal = false }) {
+function Requester({ local = false, signal }) {
   const client = useOvClient(local ? 'local' : 'default');
   clientIdentity = client;
   const [error, setError] = useState();
@@ -36,18 +35,7 @@ function Requester({ local = false, signal, inModal = false }) {
     'section',
     null,
     h('p', null, 'Normal content'),
-    inModal
-      ? h(
-          Modal,
-          {
-            open: true,
-            title: 'Edit',
-            triggerRef: { current: null },
-            onClose() {},
-          },
-          content,
-        )
-      : content,
+    content,
     error &&
       h(
         ErrorNotification,
@@ -95,17 +83,22 @@ test('Provider feedback needs no per-call presentation and does not duplicate ex
     await click();
     assert.equal(rejected.message, 'Backend reason');
     assert.equal(
-      document.querySelectorAll('.arco-notification-error').length,
+      document.querySelectorAll('.ov-notification--error').length,
       1,
     );
     assert.match(notificationError().textContent, /请求失败/);
-    assert.equal(
-      notificationError().querySelector('.arco-notification-content')
+    assert.match(
+      notificationError().querySelector('.ov-notification__content')
         .textContent,
-      'Backend reason',
+      /Backend reason/,
     );
     assert.equal(
-      notificationError().querySelector('.arco-notification-btn-wrapper button')
+      notificationError().querySelector('.ov-error-notification__meta')
+        ?.textContent,
+      'Request ID: request-copy-42',
+    );
+    assert.equal(
+      notificationError().querySelector('.ov-notification__actions button')
         ?.textContent,
       '复制错误信息',
     );
@@ -126,9 +119,7 @@ test('Provider feedback needs no per-call presentation and does not duplicate ex
     assert.equal(clientIdentity, before);
     assert.match(notificationError().textContent, /Request failed/);
     await act(async () =>
-      notificationError()
-        .querySelector('.arco-notification-close-btn button')
-        .click(),
+      notificationError().querySelector('.ov-notification__close').click(),
     );
     await act(() => getI18n().changeLanguage('zh'));
     assert.equal(Boolean(notificationError()), false);
@@ -160,19 +151,50 @@ test('a local error owner keeps its presentation and cancellation stays silent',
   }
 });
 
-test('an outer request handler contributes feedback to the open Modal focus scope', async () => {
-  const view = await mount(tree({}, h(Requester, { inModal: true })));
-  try {
-    await click();
-    const error = notificationError();
-    assert.ok(error);
-    assert.match(error.textContent, /Backend reason/);
-    assert.ok(error.closest('.arco-modal'));
-    assert.equal(
-      document.querySelectorAll('.arco-notification-error').length,
-      1,
+test('collapsed request notices show how many other errors are hidden', async () => {
+  for (const [language, one, three] of [
+    ['zh', '还有 1 条通知', '还有 3 条通知'],
+    ['en', '1 more notification', '3 more notifications'],
+  ]) {
+    await initI18n(language);
+    let requestNumber = 0;
+    const view = await mount(
+      tree({
+        fetch: async () =>
+          Response.json(
+            {
+              status: 'error',
+              error: { message: `Request ${++requestNumber} failed` },
+            },
+            { status: 503 },
+          ),
+      }),
     );
-  } finally {
-    await view.unmount();
+    try {
+      const hiddenLabel = () =>
+        document.querySelector('button.ov-workbench-task-notice-stack__more')
+          ?.textContent;
+      await click();
+      await click();
+      assert.equal(hiddenLabel(), one);
+      await click();
+      await click();
+      assert.equal(hiddenLabel(), three);
+      if (language === 'en') {
+        await act(() => {
+          getI18n().addResourceBundle(
+            'en',
+            'openviking-ui',
+            { feedback_more_notices: '{count} more notification(s)' },
+            true,
+            true,
+          );
+        });
+        assert.equal(hiddenLabel(), three);
+      }
+    } finally {
+      await view.unmount();
+    }
   }
+  await initI18n('zh');
 });

@@ -329,7 +329,6 @@ def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
         host="127.0.0.1",
         port=1933,
         with_bot=True,
-        ttl_adapter={"enabled": True},
     )
     steps = []
     monkeypatch.setattr(sys, "argv", ["openviking-server", "--with-bot", "--bot-port", "19000"])
@@ -343,7 +342,7 @@ def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
         classmethod(
             lambda cls, **kw: SimpleNamespace(
                 uses_redis_expiry=lambda: False,
-                uses_expiry=lambda: False,
+                uses_expiry=lambda: True,
                 expiry=ExpiryConfig(),
             )
         ),

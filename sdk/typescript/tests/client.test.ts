@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,44 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      method: "remove",
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-1",
+        queue_status: "queued",
+      },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.remove("resources/docs", { recursive: true, wait: false }),
+    },
+    {
+      method: "mkdir",
+      expected: { uri: "viking://resources/docs" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.mkdir("resources/docs"),
+    },
+    {
+      method: "move",
+      expected: { from: "viking://resources/a", to: "viking://resources/b" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.move("resources/a", "resources/b"),
+    },
+    {
+      method: "deleteSession",
+      expected: { session_id: "session-1" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.deleteSession("session-1"),
+    },
+  ])("$method returns the server result", async ({ expected, call }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const result: JsonObject = await call(client);
+    expect(result).toEqual(expected);
+  });
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -362,6 +401,7 @@ describe("OpenVikingClient", () => {
     await client.write("resources/demo.md", "", {
       resolveConflicts: true,
       useSnapshot: true,
+      expectedTimestampVersion: 0,
     });
 
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
@@ -369,6 +409,7 @@ describe("OpenVikingClient", () => {
       content: "",
       resolve_conflicts: true,
       use_snapshot: true,
+      expected_timestamp_version: 0,
     });
   });
 
@@ -396,6 +437,7 @@ describe("OpenVikingClient", () => {
           content: "hello",
           mode: "upsert",
           expectedSha256: "a".repeat(64),
+          expectedTimestampVersion: 0,
           tags: ["team=search"],
           tagMode: "append",
           acl: {
@@ -426,6 +468,7 @@ describe("OpenVikingClient", () => {
         content: "hello",
         mode: "upsert",
         expected_sha256: "a".repeat(64),
+        expected_timestamp_version: 0,
         tags: ["team=search"],
         tag_mode: "append",
         acl: {
@@ -905,6 +948,11 @@ describe("OpenVikingClient", () => {
       expect(JSON.parse(String(init?.body))).toEqual({
         uri: "viking://resources/docs",
         include_vectors: true,
+      });
+      fetcher.mockResolvedValueOnce(new Response("backup"));
+      await client.backupOVPack(output);
+      expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+        include_vectors: false,
       });
 
       // Multi-part bundle export + auto-detected bundle import.

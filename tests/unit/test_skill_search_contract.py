@@ -56,10 +56,15 @@ async def test_find_skills_applies_one_limit_across_same_named_skills_in_both_sp
     agent_hit = _grouped_hit(f"{agent_root}/data.service", 0.94)
 
     async def find(**kwargs):
-        if kwargs["target_uri"] == user_root:
-            return {"skills": [user_hit, _grouped_hit(f"{user_root}/other", 0.71)]}
-        assert kwargs["target_uri"] == agent_root
-        return {"skills": [agent_hit, _grouped_hit(f"{agent_root}/another", 0.74)]}
+        assert kwargs["target_uri"] == [user_root, agent_root]
+        return {
+            "skills": [
+                agent_hit,
+                user_hit,
+                _grouped_hit(f"{agent_root}/another", 0.74),
+                _grouped_hit(f"{user_root}/other", 0.71),
+            ]
+        }
 
     fake_search.find.side_effect = find
 
@@ -68,6 +73,8 @@ async def test_find_skills_applies_one_limit_across_same_named_skills_in_both_sp
         _ctx=request_context,
     )
 
+    assert fake_search.find.await_count == 1
+    assert fake_search.abstract.await_count == 2
     result = response["result"]
     assert result["total"] == 2
     assert [hit["name"] for hit in result["skills"]] == ["data.service", "data.service"]

@@ -39,7 +39,7 @@ const trigger = (view) =>
 const uri = 'viking://resources/wiki';
 const target = (operations = {}) => ({
   kind: 'target',
-  initialUri: uri,
+  defaultUri: uri,
   directoryPicker: {
     rows: [
       {
@@ -65,7 +65,7 @@ test('empty target selection uses Toast without submitting or showing a backend 
   const view = await mount(
     h(VikingBotInteraction, {
       locale: 'zh-CN',
-      request: { ...target(), initialUri: '' },
+      request: { ...target(), defaultUri: '' },
       onSubmit: () => {
         submissions++;
       },

@@ -31,7 +31,7 @@ test('an equivalent listing handoff never reveals cached denied children', async
     ({ rows } = useDirectoryRows({
       rootUri: root,
       dirs,
-      hideDeniedEntries: true,
+      filterDeniedEntries: true,
       expanded: new Set([alias]),
       collapsed: new Set(),
       pendingEdits: [],

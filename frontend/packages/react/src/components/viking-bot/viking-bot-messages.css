@@ -53,6 +53,13 @@
   gap: 8px;
   overflow: visible;
 }
+.ov-viking-bot__user-message-attachments > .ov-viking-bot__reference-tag {
+  font-family: Roboto, 'PingFang SC', sans-serif;
+}
+.ov-viking-bot__user-message-attachments
+  > .ov-viking-bot__reference-tag[href]:is(:hover, :focus, :active, :visited) {
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
 .ov-viking-bot__user-bubble .ark-agentic-bubble__content {
   inline-size: max-content;
   max-inline-size: 100%;
@@ -177,7 +184,7 @@
   cursor: default;
 }
 .ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success
-  .arco-btn-icon {
+  svg {
   color: var(--ov-ui-color-status-success, var(--ov-ui-status-success-default));
 }
 .ov-viking-bot__message-action--pill.arco-btn-loading {

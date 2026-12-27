@@ -87,7 +87,7 @@ async function previewOf(uri, body) {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri }),
     ),
   );

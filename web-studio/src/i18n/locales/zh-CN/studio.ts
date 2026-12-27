@@ -4,6 +4,8 @@ const studio = {
       '当前环境无法保存连接改动，刷新或关闭页面后，本次改动将丢失。已有本地记录会保留。',
     startError:
       '无法读取本地加密凭据。请使用 HTTPS 或 localhost，并允许此站点使用浏览器存储后刷新。已有凭据未被清除。',
+    conflictError:
+      '其他标签页已更新连接配置，本页修改尚未保存。请先确认最新配置，再重新打开本页。',
     saveError:
       '凭据尚未保存到本机，请勿关闭或刷新页面。请检查浏览器存储权限后重试保存。',
   },
@@ -45,8 +47,6 @@ const studio = {
     details: '技术详情',
 
     botHealth: 'Bot 健康检查失败（{{status}}）',
-    botSteer: '追加 Bot 输入失败（{{status}}）',
-    botInterrupt: '中断 Bot 失败（{{status}}）',
     expectedEventStream: '响应格式应为 {{contentType}}',
     sseFailed: 'SSE 请求失败（{{status}}）：{{detail}}',
     imageLoadFailed: '图片加载失败',
@@ -67,6 +67,7 @@ const studio = {
     modelResponseUnavailable: '未能获取模型配置响应',
     invalidTaskResponse: '任务响应无效',
     invalidDirectoryResponse: '目录列表响应无效',
+    invalidExperienceResponse: '经验分析响应无效',
     emptyBlob: '文件内容为空',
     invalidSvg: 'Mermaid 返回了无效的 SVG 内容。',
     invalidConfigObject: 'ov.conf 必须包含 JSON 对象',
@@ -200,9 +201,9 @@ const studio = {
         '此服务使用 trusted 认证。请在连接设置中配置服务的 Root API Key，之后可通过 Account 和 User ID 切换访问身份，无需 User API Key。',
     },
     gatewayAuthMode: {
-      title: 'Gateway 需要 API Key 认证模式',
+      title: '上下文 API 需要 API Key 认证模式',
       description:
-        '请使用已验证的管理凭证连接采用 API Key 模式的开源服务。Gateway 用户绑定暂不支持 trusted 模式。',
+        '请使用已验证的管理凭证连接采用 API Key 模式的开源服务。上下文 API 用户绑定暂不支持 trusted 模式。',
     },
     checking: {
       title: '正在验证可用性',

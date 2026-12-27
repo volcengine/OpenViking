@@ -31,6 +31,18 @@ def clean_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "USER_CONFIG", tmp_path / "home" / "gateway.conf")
 
 
+def test_host_routing_requires_a_trusted_host_and_disabled_management_api():
+    assert not GatewayConfig().host_routing
+    assert GatewayConfig(
+        host_routing=True, trusted_host_headers=True, management_api=False
+    ).host_routing
+    for trusted, management in ((False, False), (True, True), (False, True)):
+        with pytest.raises(ValidationError, match="host_routing requires"):
+            GatewayConfig(
+                host_routing=True, trusted_host_headers=trusted, management_api=management
+            )
+
+
 def test_removed_fields_are_ignored_with_one_warning(caplog):
     caplog.set_level("INFO", logger="openviking_gateway.config")
     legacy = {

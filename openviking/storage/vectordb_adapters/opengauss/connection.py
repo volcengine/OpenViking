@@ -7,6 +7,8 @@ from __future__ import annotations
 import math
 import threading
 import time
+from contextlib import contextmanager
+from functools import wraps
 
 from openviking_cli.utils import get_logger
 
@@ -133,6 +135,10 @@ class _PooledConnectionProxy:
             raise
         return _PooledCursor(self, connection, cursor)
 
+    @property
+    def has_active_transaction(self) -> bool:
+        return getattr(self._local, "connection", None) is not None
+
     def commit(self) -> None:
         connection = self._checkout()
         try:
@@ -192,6 +198,78 @@ class _PooledConnectionProxy:
                 self._condition.notify_all()
 
 
+class _ReadWriteConnectionProxy:
+    """Route reads to a reserved pool, keeping nested transactions on one connection."""
+
+    def __init__(self, read: _PooledConnectionProxy, write: _PooledConnectionProxy):
+        self._read = read
+        self._write = write
+        self._local = threading.local()
+
+    @contextmanager
+    def read_operation(self):
+        previous = getattr(self._local, "read", False)
+        self._local.read = True
+        try:
+            yield
+        finally:
+            self._local.read = previous
+
+    def _current(self):
+        # An outer cursor owns the transaction, even across nested role scopes.
+        if self._write.has_active_transaction:
+            return self._write
+        if self._read.has_active_transaction:
+            return self._read
+        return self._read if getattr(self._local, "read", False) else self._write
+
+    def cursor(self, *args, **kwargs):
+        return self._current().cursor(*args, **kwargs)
+
+    def commit(self) -> None:
+        self._current().commit()
+
+    def rollback(self) -> None:
+        self._current().rollback()
+
+    def close(self) -> None:
+        try:
+            self._read.close()
+        finally:
+            self._write.close()
+
+
+def read_operation(method):
+    """Mark collection reads without changing shared-pool or ordinary connections."""
+
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        conn = getattr(self, "_conn", None)
+        if getattr(type(conn), "read_operation", None) is not None:
+            with conn.read_operation():
+                return method(self, *args, **kwargs)
+        return method(self, *args, **kwargs)
+
+    return wrapped
+
+
+def autocommit_read_operation(method):
+    """Mark a read that can use an async autocommit read pool when available."""
+
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        conn = getattr(self, "_conn", None)
+        if getattr(type(conn), "autocommit_read_operation", None) is not None:
+            with conn.autocommit_read_operation():
+                return method(self, *args, **kwargs)
+        if getattr(type(conn), "read_operation", None) is not None:
+            with conn.read_operation():
+                return method(self, *args, **kwargs)
+        return method(self, *args, **kwargs)
+
+    return wrapped
+
+
 def _create_connection_pool(
     *,
     host: str,
@@ -203,7 +281,7 @@ def _create_connection_pool(
     max_size: int,
 ):
     psycopg2 = _import_psycopg2()
-    return psycopg2.pool.ThreadedConnectionPool(
+    pool = psycopg2.pool.ThreadedConnectionPool(
         minconn=min_size,
         maxconn=max_size,
         host=host,
@@ -214,6 +292,9 @@ def _create_connection_pool(
         options="-c client_encoding=UTF8 -c search_path=public",
         connect_timeout=10,
     )
+    # Retain connections grown beyond a configured lower startup minimum.
+    pool.minconn = pool.maxconn
+    return pool
 
 
 def _import_psycopg2():

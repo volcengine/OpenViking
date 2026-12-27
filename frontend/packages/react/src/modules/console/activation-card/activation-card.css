@@ -244,25 +244,22 @@
 }
 
 .ov-console-activation__actions .arco-checkbox {
-  position: relative;
   display: flex;
   align-items: flex-start;
-  inline-size: calc(100% - 20px);
-  padding-inline-start: 0;
+  inline-size: calc(100% + 4px);
+  margin-inline-start: -24px;
   text-align: left;
+  line-height: 22px;
 }
 
 .ov-console-activation__actions .arco-checkbox-icon-hover {
-  position: absolute;
-  inset-inline-start: max(-24px, calc((100% - 100cqw) / 2));
-  top: 3px;
+  margin-block-start: 3px;
   flex: none;
 }
 
 .ov-console-activation__actions .arco-checkbox-text {
   flex: 1;
   min-inline-size: 0;
-  margin-inline-start: 0;
   color: var(--ov-ui-console-muted);
   font-size: 13px;
   line-height: 22px;

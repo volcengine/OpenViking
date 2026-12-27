@@ -1,0 +1,1088 @@
+{
+  "schema_version": 1,
+  "providers": [
+    {
+      "id": "volcengine-ark",
+      "family": "volcengine",
+      "region": "cn",
+      "name": {
+        "en": "Volcano Engine Ark",
+        "zh": "火山方舟"
+      },
+      "website": "https://www.volcengine.com/product/ark",
+      "docs_url": "https://ark.volcengine.com/region:cn-beijing/docs/product-overview",
+      "api_key_url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
+      "icon": "volcengine.svg",
+      "vendor": "ark",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+            },
+            "responses": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/v3/responses",
+              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+            },
+            "anthropic": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/compatible",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/compatible/v1/messages",
+              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Coding Plan",
+            "zh": "Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-get-started",
+          "protocols": {
+            "chat": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions",
+              "models_url": null
+            },
+            "responses": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v3/responses",
+              "models_url": null
+            },
+            "anthropic": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/coding",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v1/messages",
+              "models_url": null
+            }
+          }
+        },
+        {
+          "id": "agent",
+          "name": {
+            "en": "Agent Plan",
+            "zh": "Agent Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-get-started",
+          "api_key_url": "https://ark.volcengine.com/region:cn-beijing/subscription/agent-plan",
+          "protocols": {
+            "chat": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions",
+              "models_url": null
+            },
+            "responses": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/plan/v3/responses",
+              "models_url": null
+            },
+            "anthropic": {
+              "base_url": "https://ark.cn-beijing.volces.com/api/plan",
+              "endpoint": "https://ark.cn-beijing.volces.com/api/plan/v1/messages",
+              "models_url": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "family": "deepseek",
+      "region": "cn",
+      "name": {
+        "en": "DeepSeek",
+        "zh": "DeepSeek"
+      },
+      "website": "https://www.deepseek.com",
+      "docs_url": "https://api-docs.deepseek.com/",
+      "api_key_url": "https://platform.deepseek.com/api_keys",
+      "icon": "deepseek.svg",
+      "vendor": "deepseek",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.deepseek.com",
+              "endpoint": "https://api.deepseek.com/chat/completions",
+              "models_url": "https://api.deepseek.com/models"
+            },
+            "responses": {
+              "base_url": "https://api.deepseek.com",
+              "endpoint": "https://api.deepseek.com/responses",
+              "models_url": "https://api.deepseek.com/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.deepseek.com/anthropic",
+              "endpoint": "https://api.deepseek.com/anthropic/v1/messages",
+              "models_url": "https://api.deepseek.com/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "moonshot-cn",
+      "family": "moonshot",
+      "region": "cn",
+      "name": {
+        "en": "Kimi API Platform",
+        "zh": "Kimi 开放平台"
+      },
+      "website": "https://platform.kimi.com",
+      "docs_url": "https://platform.kimi.com/docs/api/overview",
+      "api_key_url": "https://platform.kimi.com/console/api-keys",
+      "icon": "moonshot.svg",
+      "icon_dark": "moonshot-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.moonshot.cn/v1",
+              "endpoint": "https://api.moonshot.cn/v1/chat/completions",
+              "models_url": "https://api.moonshot.cn/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.moonshot.cn/v1",
+              "endpoint": "https://api.moonshot.cn/v1/responses",
+              "models_url": "https://api.moonshot.cn/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.moonshot.cn/anthropic",
+              "endpoint": "https://api.moonshot.cn/anthropic/v1/messages",
+              "models_url": "https://api.moonshot.cn/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Kimi Code",
+            "zh": "Kimi Code"
+          },
+          "coding_plan": true,
+          "docs_url": "https://www.kimi.com/code/docs/",
+          "api_key_url": "https://www.kimi.com/code/console",
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.kimi.com/coding/v1",
+              "endpoint": "https://api.kimi.com/coding/v1/chat/completions",
+              "models_url": "https://api.kimi.com/coding/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.kimi.com/coding/v1",
+              "endpoint": "https://api.kimi.com/coding/v1/responses",
+              "models_url": "https://api.kimi.com/coding/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.kimi.com/coding",
+              "endpoint": "https://api.kimi.com/coding/v1/messages",
+              "models_url": "https://api.kimi.com/coding/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "zhipu",
+      "family": "zhipu",
+      "region": "cn",
+      "name": {
+        "en": "Zhipu BigModel",
+        "zh": "智谱开放平台"
+      },
+      "website": "https://bigmodel.cn",
+      "docs_url": "https://docs.bigmodel.cn/cn/guide/start/quick-start",
+      "api_key_url": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+      "icon": "zhipu.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://open.bigmodel.cn/api/paas/v4",
+              "endpoint": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            },
+            "responses": {
+              "base_url": "https://open.bigmodel.cn/api/v1",
+              "endpoint": "https://open.bigmodel.cn/api/v1/responses",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://open.bigmodel.cn/api/anthropic",
+              "endpoint": "https://open.bigmodel.cn/api/anthropic/v1/messages",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "GLM Coding Plan",
+            "zh": "GLM Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://docs.bigmodel.cn/cn/coding-plan/overview",
+          "api_key_url": "https://bigmodel.cn/coding-plan/personal/overview",
+          "protocols": {
+            "chat": {
+              "base_url": "https://open.bigmodel.cn/api/coding/paas/v4",
+              "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            },
+            "responses": {
+              "base_url": "https://open.bigmodel.cn/api/v1",
+              "endpoint": "https://open.bigmodel.cn/api/v1/responses",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://open.bigmodel.cn/api/anthropic",
+              "endpoint": "https://open.bigmodel.cn/api/anthropic/v1/messages",
+              "models_url": "https://open.bigmodel.cn/api/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "minimax-cn",
+      "family": "minimax",
+      "region": "cn",
+      "name": {
+        "en": "MiniMax",
+        "zh": "MiniMax 开放平台"
+      },
+      "website": "https://platform.minimax.cn",
+      "docs_url": "https://platform.minimax.cn/docs/api-reference/api-overview",
+      "api_key_url": "https://platform.minimax.cn/console/keys",
+      "icon": "minimax.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.minimax.cn/v1",
+              "endpoint": "https://api.minimax.cn/v1/chat/completions",
+              "models_url": "https://api.minimax.cn/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.minimax.cn/v1",
+              "endpoint": "https://api.minimax.cn/v1/responses",
+              "models_url": "https://api.minimax.cn/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.minimax.cn/anthropic",
+              "endpoint": "https://api.minimax.cn/anthropic/v1/messages",
+              "models_url": "https://api.minimax.cn/anthropic/v1/models"
+            }
+          }
+        },
+        {
+          "id": "token",
+          "name": {
+            "en": "M Plan",
+            "zh": "M Plan"
+          },
+          "coding_plan": false,
+          "docs_url": "https://platform.minimax.cn/docs/m-plan/intro",
+          "api_key_url": "https://platform.minimax.cn/console/plan",
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.minimax.cn/v1",
+              "endpoint": "https://api.minimax.cn/v1/chat/completions",
+              "models_url": "https://api.minimax.cn/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.minimax.cn/v1",
+              "endpoint": "https://api.minimax.cn/v1/responses",
+              "models_url": "https://api.minimax.cn/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.minimax.cn/anthropic",
+              "endpoint": "https://api.minimax.cn/anthropic/v1/messages",
+              "models_url": "https://api.minimax.cn/anthropic/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "alibaba-bailian",
+      "family": "alibaba",
+      "region": "cn",
+      "name": {
+        "en": "Alibaba Cloud Bailian",
+        "zh": "阿里云百炼"
+      },
+      "website": "https://www.aliyun.com/product/bailian",
+      "docs_url": "https://help.aliyun.com/zh/model-studio/what-is-model-studio",
+      "api_key_url": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",
+      "icon": "alibaba.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "docs_url": "https://help.aliyun.com/zh/model-studio/base-url",
+          "protocols": {
+            "chat": {
+              "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+              "models_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "responses": {
+              "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/responses",
+              "models_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://dashscope.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://dashscope.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Coding Plan",
+            "zh": "Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://help.aliyun.com/zh/model-studio/coding-plan",
+          "api_key_url": "https://bailian.console.aliyun.com/cn-beijing/subscription/coding-plan",
+          "protocols": {
+            "chat": {
+              "base_url": "https://coding.dashscope.aliyuncs.com/v1",
+              "endpoint": "https://coding.dashscope.aliyuncs.com/v1/chat/completions",
+              "models_url": "https://coding.dashscope.aliyuncs.com/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://coding.dashscope.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://coding.dashscope.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": "https://coding.dashscope.aliyuncs.com/v1/models"
+            }
+          }
+        },
+        {
+          "id": "token",
+          "name": {
+            "en": "Token Plan",
+            "zh": "Token Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://help.aliyun.com/zh/model-studio/token-plan-overview",
+          "api_key_url": "https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal",
+          "protocols": {
+            "chat": {
+              "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+              "models_url": null
+            },
+            "responses": {
+              "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/responses",
+              "models_url": null
+            },
+            "anthropic": {
+              "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "siliconflow-cn",
+      "family": "siliconflow",
+      "region": "cn",
+      "name": {
+        "en": "SiliconFlow",
+        "zh": "硅基流动"
+      },
+      "website": "https://www.siliconflow.cn",
+      "docs_url": "https://docs.siliconflow.cn/docs/userguide/quickstart",
+      "api_key_url": "https://cloud.siliconflow.cn/account/ak",
+      "icon": "siliconflow.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.siliconflow.cn/v1",
+              "endpoint": "https://api.siliconflow.cn/v1/chat/completions",
+              "models_url": "https://api.siliconflow.cn/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.siliconflow.cn",
+              "endpoint": "https://api.siliconflow.cn/v1/messages",
+              "models_url": "https://api.siliconflow.cn/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "xiaomi-mimo",
+      "family": "xiaomi-mimo",
+      "region": "cn",
+      "name": {
+        "en": "Xiaomi MiMo",
+        "zh": "Xiaomi MiMo"
+      },
+      "website": "https://mimo.mi.com",
+      "docs_url": "https://mimo.mi.com/docs",
+      "api_key_url": "https://mimo.mi.com/platform/console/api-keys",
+      "icon": "xiaomi-mimo.svg",
+      "icon_dark": "xiaomi-mimo-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.xiaomimimo.com/v1",
+              "endpoint": "https://api.xiaomimimo.com/v1/chat/completions",
+              "models_url": "https://api.xiaomimimo.com/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.xiaomimimo.com/v1",
+              "endpoint": "https://api.xiaomimimo.com/v1/responses",
+              "models_url": "https://api.xiaomimimo.com/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.xiaomimimo.com/anthropic",
+              "endpoint": "https://api.xiaomimimo.com/anthropic/v1/messages",
+              "models_url": "https://api.xiaomimimo.com/v1/models"
+            }
+          }
+        },
+        {
+          "id": "token",
+          "name": {
+            "en": "Token Plan",
+            "zh": "Token Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://mimo.mi.com/docs/zh-CN/tokenplan/Token%20Plan/quick-access",
+          "api_key_url": "https://mimo.mi.com/platform/console/plan-manage",
+          "protocols": {
+            "chat": {
+              "base_url": "https://token-plan-cn.xiaomimimo.com/v1",
+              "endpoint": "https://token-plan-cn.xiaomimimo.com/v1/chat/completions",
+              "models_url": "https://token-plan-cn.xiaomimimo.com/v1/models"
+            },
+            "responses": {
+              "base_url": "https://token-plan-cn.xiaomimimo.com/v1",
+              "endpoint": "https://token-plan-cn.xiaomimimo.com/v1/responses",
+              "models_url": "https://token-plan-cn.xiaomimimo.com/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://token-plan-cn.xiaomimimo.com/anthropic",
+              "endpoint": "https://token-plan-cn.xiaomimimo.com/anthropic/v1/messages",
+              "models_url": "https://token-plan-cn.xiaomimimo.com/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "byteplus-modelark",
+      "family": "volcengine",
+      "region": "intl",
+      "name": {
+        "en": "BytePlus ModelArk",
+        "zh": "BytePlus ModelArk"
+      },
+      "website": "https://www.byteplus.com/en/product/modelark",
+      "docs_url": "https://ai.byteplus.com/ark/region:ap-southeast-1/docs/product-overview",
+      "api_key_url": "https://ai.byteplus.com/ark/region:ap-southeast-1/apiKey",
+      "icon": "byteplus.svg",
+      "vendor": "byteplus",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/v3/chat/completions",
+              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+            },
+            "responses": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/v3/responses",
+              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+            },
+            "anthropic": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/compatible",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/compatible/v1/messages",
+              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Coding Plan",
+            "zh": "Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://ai.byteplus.com/ark/region:ap-southeast-1/docs/coding-plan-personal-get-started",
+          "protocols": {
+            "chat": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v3/chat/completions",
+              "models_url": null
+            },
+            "responses": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v3/responses",
+              "models_url": null
+            },
+            "anthropic": {
+              "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding",
+              "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v1/messages",
+              "models_url": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "openai",
+      "family": "openai",
+      "region": "intl",
+      "name": {
+        "en": "OpenAI",
+        "zh": "OpenAI"
+      },
+      "website": "https://openai.com/api/",
+      "docs_url": "https://developers.openai.com/api/docs",
+      "api_key_url": "https://platform.openai.com/settings/organization/api-keys",
+      "icon": "openai.svg",
+      "icon_dark": "openai-dark.svg",
+      "vendor": "openai",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.openai.com/v1",
+              "endpoint": "https://api.openai.com/v1/chat/completions",
+              "models_url": "https://api.openai.com/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.openai.com/v1",
+              "endpoint": "https://api.openai.com/v1/responses",
+              "models_url": "https://api.openai.com/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "family": "anthropic",
+      "region": "intl",
+      "name": {
+        "en": "Anthropic",
+        "zh": "Anthropic"
+      },
+      "website": "https://claude.com/platform/api",
+      "docs_url": "https://platform.claude.com/docs/en/home",
+      "api_key_url": "https://platform.claude.com/keys/api-keys",
+      "icon": "anthropic.svg",
+      "icon_dark": "anthropic-dark.svg",
+      "vendor": "anthropic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "anthropic": {
+              "base_url": "https://api.anthropic.com",
+              "endpoint": "https://api.anthropic.com/v1/messages",
+              "models_url": "https://api.anthropic.com/v1/models"
+            },
+            "chat": {
+              "base_url": "https://api.anthropic.com/v1",
+              "endpoint": "https://api.anthropic.com/v1/chat/completions",
+              "models_url": "https://api.anthropic.com/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "google-gemini",
+      "family": "google",
+      "region": "intl",
+      "name": {
+        "en": "Google Gemini",
+        "zh": "Google Gemini"
+      },
+      "website": "https://aistudio.google.com",
+      "docs_url": "https://aistudio.google.com/docs/openai",
+      "api_key_url": "https://aistudio.google.com/api-keys",
+      "icon": "gemini.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+              "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+              "models_url": "https://generativelanguage.googleapis.com/v1beta/openai/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "family": "xai",
+      "region": "intl",
+      "name": {
+        "en": "xAI (Grok)",
+        "zh": "xAI (Grok)"
+      },
+      "website": "https://x.ai/api",
+      "docs_url": "https://docs.grok.com/overview",
+      "api_key_url": "https://console.x.ai/team/default/api-keys",
+      "icon": "xai.svg",
+      "icon_dark": "xai-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.grok.com/v1",
+              "endpoint": "https://api.grok.com/v1/chat/completions",
+              "models_url": "https://api.grok.com/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.grok.com/v1",
+              "endpoint": "https://api.grok.com/v1/responses",
+              "models_url": "https://api.grok.com/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "openrouter",
+      "family": "openrouter",
+      "region": "intl",
+      "name": {
+        "en": "OpenRouter",
+        "zh": "OpenRouter"
+      },
+      "website": "https://openrouter.ai",
+      "docs_url": "https://openrouter.ai/docs/quickstart",
+      "api_key_url": "https://openrouter.ai/keys",
+      "icon": "openrouter.svg",
+      "icon_dark": "openrouter-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://openrouter.ai/api/v1",
+              "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+              "models_url": "https://openrouter.ai/api/v1/models"
+            },
+            "responses": {
+              "base_url": "https://openrouter.ai/api/v1",
+              "endpoint": "https://openrouter.ai/api/v1/responses",
+              "models_url": "https://openrouter.ai/api/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://openrouter.ai/api",
+              "endpoint": "https://openrouter.ai/api/v1/messages",
+              "models_url": "https://openrouter.ai/api/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "moonshot",
+      "family": "moonshot",
+      "region": "intl",
+      "name": {
+        "en": "Kimi API Platform (International)",
+        "zh": "Kimi 开放平台（国际站）"
+      },
+      "website": "https://platform.kimi.ai",
+      "docs_url": "https://platform.kimi.ai/docs/api/overview",
+      "api_key_url": "https://platform.kimi.ai/console/api-keys",
+      "icon": "moonshot.svg",
+      "icon_dark": "moonshot-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.moonshot.ai/v1",
+              "endpoint": "https://api.moonshot.ai/v1/chat/completions",
+              "models_url": "https://api.moonshot.ai/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.moonshot.ai/v1",
+              "endpoint": "https://api.moonshot.ai/v1/responses",
+              "models_url": "https://api.moonshot.ai/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.moonshot.ai/anthropic",
+              "endpoint": "https://api.moonshot.ai/anthropic/v1/messages",
+              "models_url": "https://api.moonshot.ai/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Kimi Code",
+            "zh": "Kimi Code"
+          },
+          "coding_plan": true,
+          "docs_url": "https://www.kimi.com/code/docs/en/",
+          "api_key_url": "https://www.kimi.ai/code/console",
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.kimi.ai/coding/v1",
+              "endpoint": "https://api.kimi.ai/coding/v1/chat/completions",
+              "models_url": "https://api.kimi.ai/coding/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.kimi.ai/coding/v1",
+              "endpoint": "https://api.kimi.ai/coding/v1/responses",
+              "models_url": "https://api.kimi.ai/coding/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.kimi.ai/coding",
+              "endpoint": "https://api.kimi.ai/coding/v1/messages",
+              "models_url": "https://api.kimi.ai/coding/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "zai",
+      "family": "zhipu",
+      "region": "intl",
+      "name": {
+        "en": "Z.ai",
+        "zh": "Z.ai"
+      },
+      "website": "https://z.ai/model-api",
+      "docs_url": "https://docs.z.ai/guides/overview/quick-start",
+      "api_key_url": "https://z.ai/manage-apikey/apikey-list",
+      "icon": "zai.svg",
+      "icon_dark": "zai-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.z.ai/api/paas/v4",
+              "endpoint": "https://api.z.ai/api/paas/v4/chat/completions",
+              "models_url": "https://api.z.ai/api/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.z.ai/api/v1",
+              "endpoint": "https://api.z.ai/api/v1/responses",
+              "models_url": "https://api.z.ai/api/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.z.ai/api/anthropic",
+              "endpoint": "https://api.z.ai/api/anthropic/v1/messages",
+              "models_url": "https://api.z.ai/api/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "GLM Coding Plan",
+            "zh": "GLM Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://docs.z.ai/devpack/overview",
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.z.ai/api/coding/paas/v4",
+              "endpoint": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+              "models_url": "https://api.z.ai/api/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.z.ai/api/v1",
+              "endpoint": "https://api.z.ai/api/v1/responses",
+              "models_url": "https://api.z.ai/api/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.z.ai/api/anthropic",
+              "endpoint": "https://api.z.ai/api/anthropic/v1/messages",
+              "models_url": "https://api.z.ai/api/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "minimax",
+      "family": "minimax",
+      "region": "intl",
+      "name": {
+        "en": "MiniMax (International)",
+        "zh": "MiniMax 开放平台（国际站）"
+      },
+      "website": "https://platform.minimax.io",
+      "docs_url": "https://platform.minimax.io/docs/api-reference/api-overview",
+      "api_key_url": "https://platform.minimax.io/console/keys",
+      "icon": "minimax.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.minimax.io/v1",
+              "endpoint": "https://api.minimax.io/v1/chat/completions",
+              "models_url": "https://api.minimax.io/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.minimax.io/v1",
+              "endpoint": "https://api.minimax.io/v1/responses",
+              "models_url": "https://api.minimax.io/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.minimax.io/anthropic",
+              "endpoint": "https://api.minimax.io/anthropic/v1/messages",
+              "models_url": "https://api.minimax.io/anthropic/v1/models"
+            }
+          }
+        },
+        {
+          "id": "token",
+          "name": {
+            "en": "M Plan",
+            "zh": "M Plan"
+          },
+          "coding_plan": false,
+          "docs_url": "https://platform.minimax.io/docs/m-plan/intro",
+          "api_key_url": "https://platform.minimax.io/console/plan",
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.minimax.io/v1",
+              "endpoint": "https://api.minimax.io/v1/chat/completions",
+              "models_url": "https://api.minimax.io/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.minimax.io/v1",
+              "endpoint": "https://api.minimax.io/v1/responses",
+              "models_url": "https://api.minimax.io/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.minimax.io/anthropic",
+              "endpoint": "https://api.minimax.io/anthropic/v1/messages",
+              "models_url": "https://api.minimax.io/anthropic/v1/models"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "alibaba-model-studio",
+      "family": "alibaba",
+      "region": "intl",
+      "name": {
+        "en": "Alibaba Cloud Model Studio",
+        "zh": "阿里云百炼（国际站）"
+      },
+      "website": "https://www.alibabacloud.com/en/product/modelstudio",
+      "docs_url": "https://www.alibabacloud.com/help/en/model-studio/what-is-model-studio",
+      "api_key_url": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/model/settings/api-key",
+      "icon": "alibaba.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "docs_url": "https://www.alibabacloud.com/help/en/model-studio/base-url",
+          "protocols": {
+            "chat": {
+              "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+              "models_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "responses": {
+              "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
+              "models_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://dashscope-intl.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            }
+          }
+        },
+        {
+          "id": "coding",
+          "name": {
+            "en": "Coding Plan",
+            "zh": "Coding Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+          "api_key_url": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/coding-plan",
+          "protocols": {
+            "chat": {
+              "base_url": "https://coding-intl.dashscope.aliyuncs.com/v1",
+              "endpoint": "https://coding-intl.dashscope.aliyuncs.com/v1/chat/completions",
+              "models_url": "https://coding-intl.dashscope.aliyuncs.com/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": "https://coding-intl.dashscope.aliyuncs.com/v1/models"
+            }
+          }
+        },
+        {
+          "id": "token",
+          "name": {
+            "en": "Token Plan",
+            "zh": "Token Plan"
+          },
+          "coding_plan": true,
+          "docs_url": "https://www.alibabacloud.com/help/en/model-studio/token-plan-overview",
+          "api_key_url": "https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/token-plan/personal",
+          "protocols": {
+            "chat": {
+              "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+              "models_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "responses": {
+              "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+              "endpoint": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/responses",
+              "models_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
+              "endpoint": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1/messages",
+              "models_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

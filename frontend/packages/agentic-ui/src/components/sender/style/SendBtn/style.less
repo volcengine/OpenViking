@@ -1,0 +1,39 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-sender-send-btn--submit-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: @agentic-sender-send-btn--submit-button-border-radius;
+  background-color: rgb(var(--primary-6));
+  color: var(--color-white);
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.1s ease;
+}
+.@{agentic-prefix}-sender-send-btn--submit-button:hover {
+  background-color: rgb(var(--primary-5));
+}
+.@{agentic-prefix}-sender-send-btn--submit-button:active {
+  background-color: rgb(var(--primary-7));
+}
+.@{agentic-prefix}-sender-send-btn--circle {
+  border-radius: 50%;
+}
+.@{agentic-prefix}-sender-send-btn--disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.@{agentic-prefix}-sender-send-btn--disabled:hover,
+.@{agentic-prefix}-sender-send-btn--disabled:active {
+  background-color: rgb(var(--primary-6));
+}

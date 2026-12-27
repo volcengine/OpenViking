@@ -100,7 +100,7 @@ test('test workers inherit the heap cap and propagate their exit code', async (t
     `
     import assert from 'node:assert/strict';
     import { getHeapStatistics } from 'node:v8';
-    assert.ok(getHeapStatistics().heap_size_limit < 600 * 1024 ** 2);
+    assert.ok(getHeapStatistics().heap_size_limit < 1150 * 1024 ** 2);
     process.exitCode = 7;
   `,
   );

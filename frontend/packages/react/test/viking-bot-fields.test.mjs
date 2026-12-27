@@ -34,22 +34,24 @@ test('separate schedule validators and custom controls retain errors on unchange
     h(VikingBotInteraction, {
       request: {
         kind: 'schedule',
-        initialValue: { mode: 'weekly', weekday: 3, time: '12:00' },
+        defaultValue: { mode: 'weekly', weekday: 3, time: '12:00' },
       },
       fields: {
         time: {
           label: 'Run time',
-          render,
+          slots: { control: render },
           validate: async (time) =>
             time === '12:00' ? 'Time unavailable' : undefined,
         },
         weekday: {
           label: 'Day',
-          render: (ctx) =>
-            render({
-              ...ctx,
-              onChange: (value) => ctx.onChange(Number(value)),
-            }),
+          slots: {
+            control: (ctx) =>
+              render({
+                ...ctx,
+                onChange: (value) => ctx.onChange(Number(value)),
+              }),
+          },
           validate: (day) => (day === 3 ? 'Day unavailable' : undefined),
         },
       },
@@ -85,7 +87,7 @@ test('async validation prevents duplicate sends and ignores results after reques
   let signal;
   const props = {
     requestKey: 'a',
-    request: { kind: 'text', initialValue: 'A' },
+    request: { kind: 'text', defaultValue: 'A' },
     fields: {
       value: {
         validate: (_, __, context) => {
@@ -108,7 +110,7 @@ test('async validation prevents duplicate sends and ignores results after reques
       h(VikingBotInteraction, {
         ...props,
         requestKey: 'b',
-        request: { kind: 'text', initialValue: 'B' },
+        request: { kind: 'text', defaultValue: 'B' },
       }),
     );
     await act(async () => gate.resolve(undefined));
@@ -127,12 +129,12 @@ test('target field renderers validate and submit without mounting the default pi
     h(VikingBotInteraction, {
       request: {
         kind: 'target',
-        initialUri: 'viking://resources/a',
+        defaultUri: 'viking://resources/a',
         directoryPicker: { rows: [] },
       },
       fields: {
         value: {
-          render,
+          slots: { control: render },
           validate: (uri) => (uri.endsWith('/a') ? 'Read only' : undefined),
         },
       },
@@ -161,7 +163,7 @@ test('frequency errors identify the radio group and hidden fields skip validatio
     h(VikingBotInteraction, {
       request: {
         kind: 'schedule',
-        initialValue: { mode: 'daily', time: '12:00' },
+        defaultValue: { mode: 'daily', time: '12:00' },
       },
       fields: {
         mode: {

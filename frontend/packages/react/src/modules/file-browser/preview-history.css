@@ -183,7 +183,7 @@
   letter-spacing: 0.03px;
 }
 
-.arco-select-option-content .ov-file-history__version-badge,
+.arco-select-option .ov-file-history__version-badge,
 .arco-select-view-value .ov-file-history__version-badge {
   margin-inline-start: 6px;
 }
@@ -772,6 +772,16 @@
 .ov-file-history__file-navigation .arco-select {
   inline-size: 100%;
   min-inline-size: 0;
+}
+.ov-file-history__file-navigation .arco-select-view-value {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+}
+.ov-file-history__file-navigation
+  .arco-select-view-value
+  > .ov-middle-ellipsis-path {
+  inline-size: 100%;
 }
 .ov-file-history__directory-comparison .ov-file-history__comparison-control {
   display: flex;

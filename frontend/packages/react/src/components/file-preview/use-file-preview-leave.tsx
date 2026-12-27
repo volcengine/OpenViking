@@ -12,9 +12,10 @@ export function useFilePreviewLeave(
   text: Required<FilePreviewLabels>,
 ) {
   const [pendingKey, setPendingKey] = useState<string>();
-  const pending = useRef<{ key: string; resolve: (leave: boolean) => void }>(
-    undefined,
-  );
+  const pending = useRef<{
+    key: string;
+    resolve: (leave: boolean) => void;
+  }>(undefined);
   const triggerRef = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   // An external selection change or unmount invalidates the pending navigation.
@@ -34,9 +35,16 @@ export function useFilePreviewLeave(
     setPendingKey(undefined);
   };
   const confirm = (): boolean | Promise<boolean> => {
-    if (busy || pending.current) return false;
-    if (!dirty) return true;
-    return new Promise((resolve) => {
+    if (busy) return false;
+    // Keep a single dialog, but only its latest caller can consume the answer.
+    // Otherwise accepting once can switch two tabs or resume an obsolete save.
+    pending.current?.resolve(false);
+    pending.current = undefined;
+    if (!dirty) {
+      setPendingKey(undefined);
+      return true;
+    }
+    return new Promise<boolean>((resolve) => {
       pending.current = { key: identity, resolve };
       setPendingKey(identity);
     });

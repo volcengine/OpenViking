@@ -88,16 +88,21 @@ class AddResourceOptions(_ExtraOptions, total=False):
     tag_mode: Literal["replace", "append", "clear"]
 
 
-class AddSkillOptions(_ExtraOptions, total=False):
+class _SkillOptions(_ExtraOptions, total=False):
     telemetry: Any
     target_uri: str
 
 
-class UpdateSkillOptions(AddSkillOptions, total=False):
+class AddSkillOptions(_SkillOptions, total=False):
+    as_item: bool
+
+
+class UpdateSkillOptions(_SkillOptions, total=False):
     source_metadata: Dict[str, Any]
 
 
 class WriteOptions(_ExtraOptions, total=False):
+    expected_timestamp_version: Optional[int]
     use_snapshot: bool
     acl: Dict[str, Any]
     telemetry: Any
@@ -113,6 +118,7 @@ class _BatchWriteOperationOptional(TypedDict, total=False):
     content_base64: str
     mode: Literal["replace", "append", "create", "upsert"]
     expected_sha256: str
+    expected_timestamp_version: Optional[int]
     if_absent: bool
     resolve_conflicts: bool
     tags: List[str]

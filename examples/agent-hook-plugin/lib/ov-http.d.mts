@@ -10,6 +10,7 @@ export interface OvHttpConfig {
 }
 
 export interface OvHttpRequestOptions {
+  signal?: AbortSignal;
   timeoutMs?: number;
   actorPeerId?: string;
 }
@@ -35,6 +36,7 @@ export function createOvHttp(
   cfg?: OvHttpConfig,
   options?: {
     defaultTimeoutMs?: number;
+    minTimeoutMs?: number;
     resolveActorPeerId?: () => string;
     identityHeaders?: boolean;
     extraHeaders?: Record<string, string>;

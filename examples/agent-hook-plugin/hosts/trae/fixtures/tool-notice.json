@@ -4,7 +4,7 @@
     "payload": {
       "tool_name": "RunCommand",
       "tool_input": {
-        "command": "ov read viking://resources/project/file.md"
+        "command": "cat viking://resources/project/file.md"
       }
     }
   },

@@ -10,9 +10,10 @@ import {
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 
 export function validateUserKeySearch(search: Record<string, unknown>): {
-  returnTo?: '/home'
+  returnTo?: '/home' | '/filesystem'
 } {
-  return search.returnTo === '/home' ? { returnTo: '/home' } : {}
+  const { returnTo } = search
+  return returnTo === '/home' || returnTo === '/filesystem' ? { returnTo } : {}
 }
 
 export class UserKeyError extends Error {

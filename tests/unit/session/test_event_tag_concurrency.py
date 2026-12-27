@@ -14,7 +14,7 @@ from openviking.scheduling.expiry import (
     ExpiryScheduler,
     ItemIdentity,
 )
-from openviking.service.session_expiry import SessionExpiryAdapter
+from openviking.service.session.expiry import SessionExpiryAdapter
 from openviking.session.session import Session, SessionMeta
 from openviking.storage.viking_fs import VikingFS
 
@@ -29,7 +29,7 @@ class _PathLock:
         self.acquired += 1
         return "lease-1"
 
-    async def pathlock_acquire_exact_batch(self, paths, timeout_secs, owner_lease_ref):
+    async def pathlock_acquire_exact_batch(self, paths, timeout_secs, owner_lease_ref=None):
         self.acquired += 1
         return "file-lease"
 
@@ -62,7 +62,7 @@ class _MetaVikingFS:
             raise FileNotFoundError(uri)
         return self.files[uri]
 
-    async def write_file(self, uri, content, ctx=None, lease_ref=None):
+    async def write_file(self, uri, content, ctx=None, lease_ref=None, *, auto_pathlock=True):
         del ctx
         self.files[uri] = content
         self.writes.append((uri, content, lease_ref))

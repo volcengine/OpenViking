@@ -33,7 +33,7 @@ test('nested providers inherit, override and explicitly clear request settings',
     h(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test/gateway',
+        baseUrl: 'https://ov.test/gateway',
         apiKey: 'parent-key',
         accountId: 'acct-1',
         credentials: 'omit',
@@ -46,12 +46,12 @@ test('nested providers inherit, override and explicitly clear request settings',
       ),
       h(
         OpenVikingProvider,
-        { apiKey: '', baseURL: '', credentials: 'include' },
+        { apiKey: '', baseUrl: '', credentials: 'include' },
         h(Probe, { name: 'cleared' }),
       ),
       h(
         OpenVikingProvider,
-        { baseURL: 'https://other.test', fetch: transport('child') },
+        { baseUrl: 'https://other.test', fetch: transport('child') },
         h(Probe, { name: 'replaced' }),
       ),
     ),

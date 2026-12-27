@@ -119,8 +119,8 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     return requests(input, init);
   };
   let previewContext;
-  const previewSlots = {
-    actionItems: (context) => {
+  const previewActions = {
+    items: (context) => {
       previewContext = context;
       return context.defaultActions;
     },
@@ -129,7 +129,7 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     createElement(
       OpenVikingProvider,
       { fetch },
-      createElement(FileBrowser, { rootUri, uri, readOnly, previewSlots }),
+      createElement(FileBrowser, { rootUri, uri, readOnly, previewActions }),
     );
   const view = await mount(render(false));
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');

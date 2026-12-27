@@ -6,7 +6,6 @@ import {
   ErrorNotification,
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
-import type { Locale } from '../../shared/locale.js';
 import { useEffect, useState, type ComponentType } from 'react';
 
 import type { FilePreviewLabels, FilePreviewSource } from './types.js';
@@ -15,14 +14,13 @@ import type { FilePreviewCodeEditorProps } from './file-preview-code-editor.js';
 export interface FilePreviewEditorProps {
   draft: string;
   annotations?: FilePreviewCodeEditorProps['annotations'];
-  initialAnnotation?: string;
+  initialAnnotation?: FilePreviewCodeEditorProps['initialAnnotation'];
   readOnlySuffix?: string;
   source: FilePreviewSource;
   text: Required<FilePreviewLabels>;
   loading: boolean;
   failed: boolean;
   saveFailure?: { reason: unknown };
-  locale?: Locale;
   saving: boolean;
   onChange: (value: string) => void;
   onCancel: () => void;
@@ -50,7 +48,6 @@ export function FilePreviewEditor({
   loading,
   failed,
   saveFailure,
-  locale,
   saving,
   onChange,
   onCancel,
@@ -164,7 +161,6 @@ export function FilePreviewEditor({
             title={text.editorLoadFailed}
             identity={editorFailure}
             error={editorFailure.reason}
-            locale={locale}
           >
             {errorMessage(editorFailure.reason)}
           </ErrorNotification>
@@ -184,7 +180,6 @@ export function FilePreviewEditor({
           title={text.saveFailed}
           identity={saveFailure}
           error={saveFailure.reason}
-          locale={locale}
         >
           {errorMessage(saveFailure.reason)}
         </ErrorNotification>

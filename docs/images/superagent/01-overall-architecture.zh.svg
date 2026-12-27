@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="860" viewBox="0 0 1480 860" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="858.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking SuperAgent 整体架构</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">OpenViking 托管长期记忆，Core 负责事件入账、门控与出口校验，Router 处理对话，Worker 在后台并行执行</text>
+<rect x="40" y="100" width="260" height="470" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="170" y="130" font-size="16" font-weight="700" fill="#3370FF" text-anchor="middle">① 多渠道 Connector 子进程</text>
+<text x="170" y="152" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">NDJSON 协议 · 进程隔离</text>
+<rect x="60" y="174" width="220" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="170.0" y="205.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">IM 群聊与私聊</text>
+<text x="170.0" y="226.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">飞书 / Slack / 微信 / QQ / 钉钉 / TG</text>
+<rect x="60" y="268" width="220" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="170.0" y="299.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">文档评论与卡片</text>
+<text x="170.0" y="320.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">飞书文档选区评论 · 交互卡片</text>
+<rect x="60" y="362" width="220" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="170.0" y="393.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">邮件与会议纪要</text>
+<text x="170.0" y="414.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">IMAP 邮件 · 飞书智能纪要与逐字稿</text>
+<rect x="60" y="456" width="220" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="170.0" y="487.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">定时器触发器</text>
+<text x="170.0" y="508.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">once / daily / weekly / interval</text>
+<rect x="344" y="100" width="692" height="470" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="690" y="130" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">② SuperAgent Core（本机守护进程 · 统一调度与出口）</text>
+<rect x="366" y="152" width="200" height="88" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="466.0" y="179.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">入站账本 &amp; 去重</text>
+<text x="466.0" y="200.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">connector_events (seq)</text>
+<text x="466.0" y="219.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">cognition_journal</text>
+<circle cx="368" cy="154" r="12" fill="#7F3BF5"/>
+<text x="368" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">A</text>
+<rect x="590" y="152" width="204" height="88" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="692.0" y="179.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">消息门控 Listen Gate</text>
+<text x="692.0" y="200.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">mention / smart / all</text>
+<text x="692.0" y="219.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">安静窗口释放 · 零 token 旁听</text>
+<circle cx="592" cy="154" r="12" fill="#D97706"/>
+<text x="592" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">B</text>
+<rect x="818" y="152" width="196" height="88" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="916.0" y="179.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">收件箱 Inbox</text>
+<text x="916.0" y="200.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">inbox_pending 持久化</text>
+<text x="916.0" y="219.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">3s 汇总提示 · 不打断当前轮</text>
+<circle cx="820" cy="154" r="12" fill="#7F3BF5"/>
+<text x="820" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">C</text>
+<rect x="366" y="274" width="340" height="132" rx="12" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="2.2"/>
+<text x="536" y="304" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">全局 Router 会话（唯一对外发言）</text>
+<text x="536" y="328" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• 五层 Prompt + 可编辑 SOUL.md</text>
+<text x="536" y="350" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• 逐条决策：回复 / 派任务 / stay_silent</text>
+<text x="536" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• 本地工具预算 ≤ 6 次，重活派给 Worker</text>
+<rect x="734" y="274" width="280" height="132" rx="12" fill="#FFFFFF" stroke="#E53935" stroke-width="2.0"/>
+<text x="874" y="304" font-size="15.5" font-weight="700" fill="#E53935" text-anchor="middle">ActionService 唯一出口</text>
+<text x="874" y="328" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Freshness Fence（双次校验）</text>
+<text x="874" y="350" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• 权限校验（owner-only 代码闸门）</text>
+<text x="874" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• outbox 占位防重发 · decisions 记账</text>
+<rect x="366" y="438" width="648" height="110" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="690" y="464" font-size="14.5" font-weight="700" fill="#4E5969" text-anchor="middle">SQLite 本地状态库（记“本地发生了什么”）</text>
+<rect x="382" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="441" y="502" font-size="10.5" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">connector_events</text>
+<text x="441" y="522" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">入站序号与门控</text>
+<rect x="508" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="567" y="502" font-size="10.5" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">decisions</text>
+<text x="567" y="522" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">逐条结算与 covers</text>
+<rect x="634" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="693" y="502" font-size="10.5" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">outbox</text>
+<text x="693" y="522" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">发件幂等与状态</text>
+<rect x="760" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="819" y="502" font-size="10.5" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">tasks / rounds</text>
+<text x="819" y="522" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">任务账本与目录</text>
+<rect x="886" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="945" y="502" font-size="10.5" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">cognition_journal</text>
+<text x="945" y="522" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">跨 runtime 流水账</text>
+<rect x="1078" y="100" width="362" height="470" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.5"/>
+<text x="1259" y="130" font-size="16" font-weight="700" fill="#1D9358" text-anchor="middle">③ 后台 Worker 池（并行执行）</text>
+<text x="1259" y="152" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">默认 3 常规槽 + 1 追问预留槽 · 异构 Runtime</text>
+<rect x="1098" y="174" width="322" height="76" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1259.0" y="195.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Worker #1 · tasks/t12</text>
+<text x="1259.0" y="216.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Claude Code · 改代码 / 跑测试</text>
+<text x="1259.0" y="234.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">只读工具 + task_report</text>
+<rect x="1098" y="268" width="322" height="76" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1259.0" y="289.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Worker #2 · tasks/t15</text>
+<text x="1259.0" y="310.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Codex · 排查日志 / 提分析</text>
+<text x="1259.0" y="328.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">钩子实时拉取 task_check</text>
+<rect x="1098" y="362" width="322" height="76" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1259.0" y="383.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Worker #3 · tasks/t18</text>
+<text x="1259.0" y="404.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Pi / TRAE / agy · 写文档</text>
+<text x="1259.0" y="422.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">不加载 SOUL · 禁止直接外发</text>
+<rect x="1098" y="456" width="322" height="76" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<text x="1259.0" y="477.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">预留槽 · Follow-up Slot</text>
+<text x="1259.0" y="498.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">已有任务追问 / 新一轮 Round</text>
+<text x="1259.0" y="516.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">避免被新任务排队阻塞</text>
+<rect x="40" y="610" width="1400" height="210" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="740" y="642" font-size="16.5" font-weight="700" fill="#0A7C93" text-anchor="middle">④ OpenViking 上下文数据库（记“记得什么” · 实例独享用户空间）</text>
+<rect x="64" y="664" width="322" height="108" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="225.0" y="701.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">会话原文与归档</text>
+<text x="225.0" y="722.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">24k 触发 commit · 保留 24k 原文</text>
+<text x="225.0" y="741.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">换 runtime 拉回 48k 原文</text>
+<rect x="406" y="664" width="322" height="108" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="567.0" y="701.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">自动抽取长期记忆</text>
+<text x="567.0" y="722.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Profile / Entities / Events</text>
+<text x="567.0" y="741.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">不写偏好、不改 Soul</text>
+<rect x="748" y="664" width="322" height="108" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="909.0" y="701.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">按人隔离的偏好目录</text>
+<text x="909.0" y="722.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">preferences/owner/</text>
+<text x="909.0" y="741.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">preferences/&lt;name&gt;~&lt;hash&gt;/</text>
+<rect x="1090" y="664" width="322" height="108" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="1251.0" y="701.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">资料原文与定时状态</text>
+<text x="1251.0" y="722.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">邮件 / 会议纪要全文入库</text>
+<text x="1251.0" y="741.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">SOUL.md · timers-state.json</text>
+<text x="740" y="800" font-size="13.5" font-weight="600" fill="#0A7C93" text-anchor="middle">所有消息（包括未唤醒主模型的 held 行）均先写 SQLite 并异步同步至 OpenViking；对外发言统一经由 Router 和 ActionService。</text>
+<polyline points="300,196 364,196" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="364.0,196.0 355.0,200.7 355.0,191.3" fill="#3370FF"/>
+<polyline points="566,196 588,196" fill="none" stroke="#7F3BF5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="588.0,196.0 579.0,200.7 579.0,191.3" fill="#7F3BF5"/>
+<polyline points="794,196 816,196" fill="none" stroke="#D97706" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="816.0,196.0 807.0,200.7 807.0,191.3" fill="#D97706"/>
+<polyline points="916,240 916,256 536,256 536,272" fill="none" stroke="#7F3BF5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="536.0,272.0 531.3,263.0 540.7,263.0" fill="#7F3BF5"/>
+<polyline points="706,340 732,340" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="732.0,340.0 723.0,344.7 723.0,335.3" fill="#E53935"/>
+<polyline points="874,406 874,424 322,424 322,340 302,340" fill="none" stroke="#E53935" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+<polygon points="302.0,340.0 311.0,335.3 311.0,344.7" fill="#E53935"/>
+<text x="366" y="417" font-size="12" font-weight="600" fill="#E53935" text-anchor="start">经 Connector 发往 IM</text>
+<polyline points="1014,315 1076,315" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1076.0,315.0 1067.0,319.7 1067.0,310.3" fill="#1D9358"/>
+<text x="1045" y="303" font-size="11.5" font-weight="700" fill="#1D9358" text-anchor="middle">派发</text>
+<polyline points="1078,365 1016,365" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="1016.0,365.0 1025.0,360.3 1025.0,369.7" fill="#7F3BF5"/>
+<text x="1047" y="382" font-size="11.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">report</text>
+<polyline points="560,570 560,608" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="560.0,608.0 555.3,599.0 564.7,599.0" fill="#0A7C93"/>
+<text x="548" y="594" font-size="12" font-weight="400" fill="#0A7C93" text-anchor="end">异步同步 journal / 归档</text>
+<polyline points="840,610 840,572" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="840.0,572.0 844.7,581.0 835.3,581.0" fill="#0A7C93"/>
+<text x="852" y="594" font-size="12" font-weight="400" fill="#0A7C93" text-anchor="start">按人召回偏好 / 48k 上下文</text>
+<polyline points="1259,610 1259,572" fill="none" stroke="#0A7C93" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3"/>
+<polygon points="1259.0,572.0 1263.7,581.0 1254.3,581.0" fill="#0A7C93"/>
+<text x="1272" y="594" font-size="12" font-weight="400" fill="#0A7C93" text-anchor="start">Worker 只读检索</text>
+</svg>

@@ -5,6 +5,37 @@
 `@openviking/react` 稳定版本的变更记录。
 
 <details className="ov-release-notes__group" name="ov-release-minors" open>
+<summary>0.5.x</summary>
+
+### 0.5.0
+
+**功能更新**
+
+- 内置 FilePreview 与 VikingBot 所需的 Agentic UI 组件并移除可选的 `@ark-design/ui` peer 依赖。将 Arco Design 通知统一替换为共享堆叠通知组件，延迟到触发节点挂载后再创建 VikingBot 引用选择器弹层以兼容 SSR，保留只读会话历史的复制会话 ID 入口，并将命令建议的 Escape 拦截收敛到输入区与面板内。
+
+- npm 包随附 PDFium 和 Noto 字体许可证，增量构建会补齐缺失的预览资源。默认任务通知栈可显示宿主错误，更新请求错误回调时会复用 SDK 客户端。
+
+- 组件库词条统一使用 `{name}` 这样的单花括号插值，通过 `initI18n` 或 `addResourceBundle` 提供的词条也使用相同写法。通知折叠时会显示实际条数。
+
+**修复与改进**
+
+- Console 消息展示与复制只显示用户原始问题，保留完整模型提示词，引用资源单独展示。恢复源目录选择框的下描边、间距和一号文字色，启用区域沿用原生复选框样式，文件预览菜单支持点击外部收起。
+
+- 首次切换到终端时加载命令界面，切换面板后保留命令草稿和历史记录。
+
+- 文件浏览器的看板图标固定在目录树可视区右侧，长名称仍可横向滚动。名称延伸到固定区下方时在交界处渐隐。
+
+- FileBrowser 支持在预览页脚的现有信息旁展示宿主内容，并提供服务端返回的当前资源到期时间。
+
+- 行尾控件固定在可视区边缘时，文件树的目录说明可利用可用宽度显示。
+
+- 明确文件搜索模式与 Agent 接入标题，调整英文搜索提示与复制按钮文案。
+
+- 为堆叠通知提供独立样式入口。
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
 <summary>0.4.x</summary>
 
 ### 0.4.0

@@ -1,8 +1,11 @@
+import { useResourceLeave } from './use-resource-leave.js';
+import { useMissingFile } from './use-missing-file.js';
+import { useOvClient } from '../../client/provider.js';
+import { scopeKeyOf } from '../../shared/request/fs-scope.js';
+import type { Ref } from 'react';
 import { useExposureRef } from '../../shared/analytics/use-exposure.js';
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useCallback, useEffect, useRef } from 'react';
+import { useLocale } from '../../shared/locale-context.js';
 
-import type { FilePreviewHandle } from '../../components/file-preview/index.js';
 import { FileBrowserPreviewPane } from './file-browser-preview-pane.js';
 import { FileBrowserTreePane } from './file-browser-tree-pane.js';
 import { FileBrowserTreePanel } from './file-browser-tree-panel.js';
@@ -21,6 +24,8 @@ import type {
   FileBrowserProps,
 } from './types.js';
 
+const NO_BOARDS: readonly never[] = [];
+
 /**
  * 文件浏览模块的组合视图：左侧目录树（操作栏、搜索行、树），
  * 右侧详情区（面包屑、标题行、正文、底部元信息）。两栏之间有一条可拖拽的
@@ -33,95 +38,88 @@ import type {
  * tree; loading and coordination live in {@link useFileBrowser}, and this only
  * assembles the view.
  */
-export const FileBrowserContent: FileBrowserComponent = forwardRef<
-  FileBrowserHandle,
-  FileBrowserProps
->(function FileBrowser(props, ref) {
+export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
+  ref = null,
+  ...props
+}: FileBrowserProps & { ref?: Ref<FileBrowserHandle> }) {
   const {
     uri,
     rootUri = 'viking://',
-    locale: localeProp,
-    readOnly,
+    readOnly: restriction,
     previewActions,
-    onEditingStateChange,
-    onPreviewError,
-    treeFooter,
-    previewSlots,
-    labels,
-    requestOptions,
+    editing,
+    slots: previewSlots,
   } = props;
+  const initial = props.defaultExpansion;
+  const snapshot = typeof initial === 'object' ? initial : undefined;
+  const access =
+    typeof props.acl === 'object' && props.acl.enabled === false
+      ? false
+      : props.acl;
+  const readOnly =
+    typeof restriction === 'function'
+      ? restriction({ kind: 'resource' })
+      : restriction;
   const rest = fileBrowserDomProps(props);
-  const locale = useLocale(localeProp);
-  const { currentUri, isControlled, reportedUri, changeUri } =
-    useFileBrowserUri(uri, props.defaultUri, props.onUriChange);
+  const locale = useLocale();
+  const { currentUri, isControlled, reportedUri, changeUri, reselect } =
+    useFileBrowserUri(uri, props.defaultUri, props.onNavigate);
   const {
     ref: layoutRef,
     stacked,
     divider,
     layoutStyle,
   } = useFileBrowserLayout(locale);
-  const text = resolveLabels(labels, locale, stacked);
+  const text = resolveLabels(undefined, locale, stacked);
 
-  const { summaryLabels, previewLabels } = resolvePaneLabels(labels, locale);
-  const previewRef = useRef<FilePreviewHandle>(null);
-  const hostLeave = useRef(props.confirmResourceLeave);
-  hostLeave.current = props.confirmResourceLeave;
-  const confirmLeave = useCallback(() => {
-    const native = previewRef.current?.confirmLeave() ?? true;
-    const host = () => hostLeave.current?.() ?? true;
-    return typeof native === 'boolean'
-      ? native && host()
-      : native.then((allowed) => allowed && host());
-  }, []);
+  const { summaryLabels, previewLabels } = resolvePaneLabels(undefined, locale);
+  const { previewRef, confirmLeave } = useResourceLeave(editing?.confirmLeave);
   const browser = useFileBrowser({
     confirmLeave,
     rootUri,
-    acl: props.acl,
+    acl: access,
     readOnly,
-    aclLabels: labels?.acl,
-    hideDeniedEntries: props.hideDeniedEntries,
-    locale,
-    dashboardKinds: props.dashboardKinds,
+    filterDeniedEntries:
+      props.acl === true ||
+      (typeof props.acl === 'object' && props.acl.deniedEntries !== 'show'),
+    dashboardKinds: props.slots?.dashboard === null ? NO_BOARDS : undefined,
     experienceDataSource: props.experienceDataSource,
-    experienceDashboardSlots: props.experienceDashboardSlots,
-    renderDashboard: props.renderDashboard,
-    dashboardLabels: labels?.dashboard,
+    renderDashboard: props.slots?.dashboard ?? undefined,
     controlled: isControlled,
     summaryLabels,
     formatCharacterCount: text.formatCharacterCount,
     accessLabels: text,
-    defaultExpandedUri: props.defaultExpandedUri,
-    defaultExpandedUris: props.defaultExpandedUris,
-    defaultExpansionSnapshot: props.defaultExpansionSnapshot,
-    onExpandedUrisChange: props.onExpandedUrisChange,
+    defaultExpandedPathUri: typeof initial === 'string' ? initial : undefined,
+    defaultExpansionSnapshot: snapshot,
     onExpansionSnapshotChange: props.onExpansionSnapshotChange,
     currentUri,
-    requestOptions,
     onUriChange: changeUri,
-    onSelect: props.onSelect,
+    onSelect: reselect,
   });
-  const { currentUri: previewUri, previewError } = browser;
-  useEffect(() => {
-    if (previewUri && previewError) {
-      onPreviewError?.(previewUri, previewError);
-    }
-  }, [onPreviewError, previewUri, previewError]);
+  const { currentUri: previewUri, previewError, refreshGeneration } = browser;
+  const scope = scopeKeyOf(useOvClient('local'), undefined, rootUri);
+  useMissingFile(
+    scope,
+    previewUri,
+    previewError,
+    refreshGeneration,
+    isControlled && browser.fileReadFailed ? props.onNavigate : undefined,
+  );
   const { permissions } = browser;
   const pack = usePackImportPicker(layoutRef, text, locale, permissions);
   const navigation = useFileBrowserHandle(
     browser,
     ref,
+    previewRef,
     rootUri,
     uri,
     reportedUri,
     pack.choosePackFile,
     confirmLeave,
-    props.revealInitialUri
-      ? 'reveal'
-      : props.defaultExpansionSnapshot !== undefined ||
-          props.defaultExpandedUris !== undefined
-        ? 'preserve'
-        : undefined,
+    snapshot &&
+      (snapshot.selectedUri === undefined || snapshot.selectedUri === uri)
+      ? 'preserve'
+      : 'reveal',
   );
 
   const search = useFileBrowserSearchDialog(layoutRef);
@@ -134,23 +132,17 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
       rootUri={rootUri}
       entries={{
         agentConnect: props.agentConnect,
-        agentConnectOpen: props.agentConnectOpen,
-        onAgentConnectOpenChange: props.onAgentConnectOpenChange,
-        onConnectAgent: props.onConnectAgent,
-        onConnectAgentIntent: props.onConnectAgentIntent,
+        connectAgent: props.slots?.connectAgent,
+        importDisabled: readOnly,
         onImportResources: props.onImportResources,
-        renderImportResources: props.renderImportResources,
-        labels: labels?.actionBar,
+        importResources: props.slots?.importResources,
       }}
       onSearch={search.show}
       onAdvancedSearch={search.showAdvanced}
       advancedOpen={search.advanced && search.open}
       browser={browser}
       treeLabels={text.tree}
-      getTreeRowAttributes={props.getTreeRowAttributes}
-      footer={treeFooter ?? props.slots?.treeFooter}
-      locale={locale}
-      dashboardLabels={labels?.dashboard}
+      footer={props.slots?.treeFooter}
       searchPlaceholder={text.searchPlaceholder}
       advancedLabel={text.searchAdvancedLabel}
       refreshLabel={text.refresh}
@@ -159,7 +151,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
   );
   const exposure = useExposureRef('file_browser_show', layoutRef);
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <div
         {...rest}
         ref={exposure}
@@ -185,25 +177,30 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
           previewLabels={previewLabels}
           readOnly={readOnly}
           previewActions={previewActions}
-          canEditCompileSkill={props.canEditCompileSkill}
+          canEditCompileSkill={
+            typeof restriction === 'function'
+              ? (skillUri, compileName) =>
+                  !restriction({ kind: 'compileSkill', skillUri, compileName })
+              : undefined
+          }
           previewSlots={previewSlots}
-          onEditingStateChange={onEditingStateChange}
-          requestOptions={requestOptions}
+          systemFileEditing={editing?.systemFile}
+          onEditingStateChange={editing?.onStateChange}
         />
       </div>
       {permissions.drawer}
       {pack.dialog}
       <FileBrowserSearch
         key={search.session}
+        activeUri={previewUri}
+        scope={scope}
+        identifyUri={browser.identifyUri}
         {...search.dialog}
         locale={locale}
         rootUri={rootUri}
         text={text}
-        requestOptions={requestOptions}
-        onOpenResource={(target) => {
-          void navigation.openResource(target).catch(() => undefined);
-        }}
+        onOpenResource={navigation.openSearchResult}
       />
-    </LocaleProvider>
+    </>
   );
-});
+};

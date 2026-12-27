@@ -78,7 +78,7 @@ test('userId alone scopes same-origin output validation without a Provider', asy
     // A single destination card goes straight to confirmation, so a failed check
     // surfaces as a notification rather than an inline form error.
     assert.match(
-      document.querySelector('.arco-notification-error').textContent,
+      document.querySelector('.ov-notification--error').textContent,
       /already exists as a file/,
     );
     assert.equal(fetch.calls.length, 1);
@@ -111,7 +111,7 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
       ' viking://resources/docs/manual/ \r\n\r\nviking://resources/docs/manual',
     );
     await submit(view);
-    assert.equal(view.props.interaction.request.initialValue, undefined);
+    assert.equal(view.props.interaction.request.defaultValue, undefined);
     const blocked = view.container.querySelector(
       'input[value="viking://resources/docs/manual/wiki"]',
     );
@@ -152,7 +152,7 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
     );
     try {
       await view.start();
-      assert.equal(view.props.interaction.request.initialValue, undefined);
+      assert.equal(view.props.interaction.request.defaultValue, undefined);
       assert.equal(
         view.container.querySelector('button[type=submit]').disabled,
         true,

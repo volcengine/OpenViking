@@ -1,7 +1,9 @@
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   parseCompileUri,
   parseSourceUris,
 } from './uris.js';
@@ -84,8 +86,8 @@ export function outputDirectories(
   const answer = name && answers[name.id];
   const stem =
     answer?.kind === 'text'
-      ? answer.value.trim()
-      : (previous.name?.trim() ?? '');
+      ? normalizeCompileName(answer.value)
+      : normalizeCompileName(previous.name ?? '');
   const suffix = outputSuffix(output);
   const path =
     suffix && stem && stem !== '.' && stem !== '..' && !/[\\/]/.test(stem)
@@ -94,12 +96,12 @@ export function outputDirectories(
   const personal = userId
     ? `viking://user/${userId}/resources`
     : 'viking://~/resources';
-  const suggested = parseCompileUri(card.request.initialValue ?? '');
+  const suggested = parseCompileUri(card.request.defaultValue ?? '');
   const type = group.cards.find(
     ({ cardType }) => cardType === 'compile_output_type',
   );
   const suggestedType =
-    type?.request.kind === 'choice' ? type.request.initialValue : undefined;
+    type?.request.kind === 'choice' ? type.request.defaultValue : undefined;
   const chosenType = type && answers[type.id];
   const chosenSuffix =
     chosenType?.kind === 'choice' ? outputSuffix(chosenType.value) : '';

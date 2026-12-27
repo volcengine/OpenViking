@@ -3,6 +3,7 @@ import { startOperation, errorKind } from '../../shared/analytics/reporter.js';
 import { useRef, useState } from 'react';
 import { useFilePreviewEditSession } from './use-file-preview-edit-session.js';
 import { useFilePreviewVersionNote } from './use-file-preview-version-note.js';
+import type { FilePreviewAnnotationTarget } from './file-preview-edit-context.js';
 
 import type {
   FilePreviewEditorDocument,
@@ -43,7 +44,7 @@ export function useFilePreviewEditing(activeTabKey: string) {
   const original = useRef('');
   const [editorDetails, setEditorDetails] = useState<
     Pick<FilePreviewEditorDocument, 'annotations' | 'readOnlySuffix'> & {
-      initialAnnotation?: string;
+      initialAnnotation?: FilePreviewAnnotationTarget;
     }
   >();
   const requestId = useRef(0);
@@ -84,7 +85,10 @@ export function useFilePreviewEditing(activeTabKey: string) {
       analytics.current?.emit('file_preview_edit_cancel', () => ({}));
   }
 
-  async function start(tab: FilePreviewFileTab, initialAnnotation?: string) {
+  async function start(
+    tab: FilePreviewFileTab,
+    initialAnnotation?: FilePreviewAnnotationTarget,
+  ) {
     if (loading.current || pendingSave.current) return;
     const id = ++requestId.current;
     session.start(tab.editing);

@@ -28,8 +28,13 @@ class VikingStoreWrapper:
         return len(self.enc.encode(str(text)))
 
     def ingest(
-        self, samples: List[StandardDoc], max_workers=10, monitor=None, ingest_mode="per_file"
+        self, samples: List[StandardDoc], max_workers=10, monitor=None, ingest_mode="per_file", batch_options=None
     ) -> dict:
+        if ingest_mode == "batched_directory":
+            from .batch_ingest import ingest_batches
+
+            return ingest_batches(self.client, samples, max_workers, **(batch_options or {}))
+
         start_time = time.time()
         total_input_tokens = 0
         total_output_tokens = 0

@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
-from openviking.service.task_domain import TaskRecord
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.domain import TaskRecord
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking_cli.utils.config.storage_config import StorageConfig, TaskStoreConfig
 
 
@@ -52,7 +52,7 @@ def test_default_backend_uses_task_directories(tmp_path, task_path, has_record):
     config = StorageConfig(workspace=str(tmp_path))
     agfs = LocalListing(root)
     tracker = config.build_task_tracker(agfs)
-    expected = PersistentTaskStore if task_path else SQLiteTaskWorkStore
+    expected = FileTaskWorkStore if task_path else SQLiteTaskWorkStore
     assert isinstance(tracker._store, expected)
     assert config.task_store.provider == "file"
     assert "provider" not in config.task_store.model_fields_set
@@ -63,7 +63,8 @@ def test_default_backend_uses_task_directories(tmp_path, task_path, has_record):
 
 @pytest.mark.parametrize("provider", ["file", "sqlite", "mysql", "postgres"])
 def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
-    from openviking.service import task_store_mysql, task_store_postgres
+    from openviking.service.task import store_mysql as task_store_mysql
+    from openviking.service.task import store_postgres as task_store_postgres
 
     def unexpected_detection(*args):
         pytest.fail("Explicit provider must not probe File task storage")
@@ -72,7 +73,7 @@ def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
         def __init__(self, **kwargs):
             self.params = kwargs["params"]
 
-    monkeypatch.setattr(PersistentTaskStore, "has_task_store", unexpected_detection)
+    monkeypatch.setattr(FileTaskWorkStore, "has_task_store", unexpected_detection)
     monkeypatch.setattr(task_store_mysql, "MySQLTaskWorkStore", FakeSQLStore)
     monkeypatch.setattr(task_store_postgres, "PostgresTaskWorkStore", FakeSQLStore)
     config = StorageConfig(
@@ -82,7 +83,7 @@ def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
     assert config.task_store.model_fields_set == {"provider"}
     store = config.build_task_tracker(None)._store
     expected = {
-        "file": PersistentTaskStore,
+        "file": FileTaskWorkStore,
         "sqlite": SQLiteTaskWorkStore,
         "mysql": FakeSQLStore,
         "postgres": FakeSQLStore,
@@ -114,7 +115,7 @@ def test_detection_failure_does_not_select_sqlite(tmp_path, error, operation):
 def test_system_task_directory_short_circuits_before_listing_accounts(tmp_path):
     (tmp_path / "_system/tasks").mkdir(parents=True)
     agfs = LocalListing(tmp_path)
-    assert PersistentTaskStore.has_task_store(agfs)
+    assert FileTaskWorkStore.has_task_store(agfs)
     assert agfs.calls == [("stat", "/local/_system/tasks", {"account_id": "_system"})]
 
 
@@ -123,7 +124,7 @@ def test_account_probe_stops_at_first_task_root(tmp_path):
     (tmp_path / "acme/_system/tasks").mkdir(parents=True)
     (tmp_path / "later/_system/tasks").mkdir(parents=True)
     agfs = LocalListing(tmp_path)
-    assert PersistentTaskStore.has_task_store(agfs)
+    assert FileTaskWorkStore.has_task_store(agfs)
     assert agfs.calls == [
         ("stat", "/local/_system/tasks", {"account_id": "_system"}),
         ("ls", "/local", {"account_id": "_system"}),
@@ -137,7 +138,7 @@ def test_task_root_must_be_directory(tmp_path):
     (tmp_path / "acme/_system").mkdir(parents=True)
     (tmp_path / "acme/_system/tasks").write_text("not a directory")
     (tmp_path / "unrelated-file").write_text("not an account")
-    assert not PersistentTaskStore.has_task_store(LocalListing(tmp_path))
+    assert not FileTaskWorkStore.has_task_store(LocalListing(tmp_path))
 
 
 def test_native_not_found_is_treated_as_no_file_store():
@@ -148,7 +149,7 @@ def test_native_not_found_is_treated_as_no_file_store():
         def ls(self, path, ctx=None):
             raise AGFSNotFoundError("missing storage root")
 
-    assert not PersistentTaskStore.has_task_store(MissingStorage())
+    assert not FileTaskWorkStore.has_task_store(MissingStorage())
 
 
 def test_missing_root_and_normalization(tmp_path):

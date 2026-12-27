@@ -60,7 +60,7 @@ test('explicit disabled state keeps unavailable copy, including when busy', asyn
   t.after(() => initI18n('en'));
   for (const busy of [false, true]) {
     await initI18n('zh');
-    const view = await mount({ disabled: true, busy, locale: 'zh-CN' });
+    const view = await mount({ inputDisabled: true, busy, locale: 'zh-CN' });
     const message = () =>
       view.container.querySelector('.ov-command-console__unavailable')
         ?.textContent;

@@ -15,12 +15,12 @@ export function nextCard(
     pendingCard?.cardType === 'compile_name' &&
     !pendingCard.options?.createRequest &&
     pendingCard.request.kind === 'text' &&
-    !pendingCard.request.initialValue
+    !pendingCard.request.defaultValue
     ? {
         ...pendingCard,
         request: {
           ...pendingCard.request,
-          initialValue: hitlLabels().wikiTaskName,
+          defaultValue: hitlLabels().wikiTaskName,
         },
       }
     : pendingCard;

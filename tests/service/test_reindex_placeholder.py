@@ -8,7 +8,7 @@ import pytest
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
 from openviking.server.identity import RequestContext, Role
-from openviking.service.reindex_executor import ReindexExecutor
+from openviking.service.search.reindex import ReindexExecutor
 
 
 @pytest.mark.asyncio
@@ -29,7 +29,7 @@ from openviking.service.reindex_executor import ReindexExecutor
 async def test_reindex_directory_marker_removes_placeholder_and_preserves_authored_content(
     service, monkeypatch, level, marker, uri
 ):
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     fs = service.viking_fs
     db = service.vikingdb_manager
     ctx = RequestContext(user=service.user, role=Role.ROOT)

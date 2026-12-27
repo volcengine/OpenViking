@@ -1,6 +1,4 @@
-import { DropdownItem } from '../../shared/primitives/dropdown/index.js';
 import { SessionHistoryMenu } from './session-history-menu.js';
-import { SelectOption } from '../../shared/primitives/select/index.js';
 import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
@@ -14,7 +12,6 @@ export function renderSessionHistoryRows({
   sessions,
   labels,
   locale,
-  managed,
   onCopy,
   onSelect,
   onAction,
@@ -22,7 +19,6 @@ export function renderSessionHistoryRows({
   sessions: VikingBotSessions;
   labels: Required<VikingBotLabels>;
   locale: Locale;
-  managed: boolean;
   onCopy?: (text: string) => void | Promise<void>;
   onSelect: (id: string) => void;
   onAction: (action: SessionHistoryAction) => void;
@@ -50,9 +46,9 @@ export function renderSessionHistoryRows({
   };
   return (
     <ul role="none">
-      {sessions.items.map((session) => {
+      {sessions.items?.map((session) => {
         const date = new Date(session.updatedAt ?? '');
-        const current = sessions.currentId === session.id || undefined;
+        const current = sessions.activeKey === session.id || undefined;
         const content = (
           <>
             <span title={session.title}>{session.title}</span>
@@ -63,37 +59,23 @@ export function renderSessionHistoryRows({
         );
         return (
           <li key={session.id} role="none">
-            {managed ? (
-              <>
-                <DropdownItem
-                  className="ov-viking-bot__history-option"
-                  aria-current={current}
-                  onClick={() => onSelect(session.id)}
-                >
-                  {content}
-                </DropdownItem>
-                <SessionHistoryMenu
-                  session={session}
-                  sessions={sessions}
-                  labels={labels}
-                  locale={locale}
-                  onCopy={onCopy}
-                  onAction={onAction}
-                />
-              </>
-            ) : (
-              <SelectOption
-                className="ov-viking-bot__history-option"
-                value={session.id}
-                label={session.title}
-                onClick={() => {
-                  if (current) onSelect(session.id);
-                }}
-                aria-current={current}
-              >
-                {content}
-              </SelectOption>
-            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="ov-viking-bot__history-option"
+              aria-current={current}
+              onClick={() => onSelect(session.id)}
+            >
+              {content}
+            </button>
+            <SessionHistoryMenu
+              session={session}
+              sessions={sessions}
+              labels={labels}
+              locale={locale}
+              onCopy={onCopy}
+              onAction={onAction}
+            />
           </li>
         );
       })}

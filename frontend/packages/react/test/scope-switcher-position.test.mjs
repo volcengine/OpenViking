@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
-import {
-  ScopeSelector,
-  ScopeSwitcher,
-} from '@openviking/react/components/scope-switcher';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { mount } from './helpers/module-dom.mjs';
 
 test('wrapped scope panels stay inside desktop viewport edges and preserve the mobile sheet', async (t) => {
@@ -22,7 +19,12 @@ test('wrapped scope panels stay inside desktop viewport edges and preserve the m
         parseFloat(
           this.style.getPropertyValue('--ov-ui-scope-switcher-panel-shift'),
         ) || 0;
-      return new window.DOMRect(left + shift, 180, width, 120);
+      return new window.DOMRect(
+        left + shift,
+        180,
+        Math.min(width, parseFloat(this.style.maxWidth) || width),
+        120,
+      );
     },
   );
   const observed = new Map();
@@ -41,24 +43,21 @@ test('wrapped scope panels stay inside desktop viewport edges and preserve the m
   css.textContent = '.ov-scope-switcher__panel { position: absolute; }';
   document.head.append(css);
   const view = await mount(
-    h(
-      ScopeSwitcher,
-      null,
-      h(ScopeSelector, {
-        kind: 'fixed',
-        identity: { key: 'library' },
-        trigger: { label: 'Research library title' },
-      }),
-      h(ScopeSelector, {
-        kind: 'selectable',
-        identity: { key: 'user', ariaLabel: 'Switch user' },
-        data: {
-          selectedId: 'alice',
-          options: [{ id: 'alice', label: 'Alice' }],
+    h(ScopeCascade, {
+      levels: [
+        {
+          trigger: { label: 'Research library title' },
         },
-        state: { visible: true },
-      }),
-    ),
+        {
+          'aria-label': 'Switch user',
+          onSelectionChange() {},
+          selectedKey: 'alice',
+          options: [{ id: 'alice', label: 'Alice' }],
+          open: true,
+          onOpenChange() {},
+        },
+      ],
+    }),
   );
   try {
     const panel = view.container.querySelector('[role="dialog"]');
@@ -91,6 +90,34 @@ test('wrapped scope panels stay inside desktop viewport edges and preserve the m
       100,
       'scrolling back releases the correction',
     );
+    let available = 500;
+    const container = view.container;
+    container.style.overflowX = 'auto';
+    t.mock.method(
+      container,
+      'getBoundingClientRect',
+      () => new window.DOMRect(240, 0, available, 480),
+    );
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(
+      panel.getBoundingClientRect().left,
+      248,
+      'a scrolling parent clips the panel before the viewport edge',
+    );
+    left = 620;
+    window.dispatchEvent(new window.Event('scroll'));
+    assert.equal(
+      panel.getBoundingClientRect().right,
+      732,
+      'the panel also stays inside the right scroll boundary',
+    );
+    available = 240;
+    observed.get(container)();
+    assert.equal(panel.getBoundingClientRect().left, 240);
+    assert.equal(panel.getBoundingClientRect().right, 480);
+    available = 500;
+    observed.get(container)();
+    assert.equal(panel.getBoundingClientRect().width, width);
     panel.style.position = 'fixed';
     window.dispatchEvent(new window.Event('resize'));
     assert.equal(

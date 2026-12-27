@@ -29,9 +29,10 @@ from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
 from openviking.server.config import AccountStoreConfig
-from openviking.server.identity import Role
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage import sql_runtime
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
@@ -39,6 +40,7 @@ from openviking_cli.exceptions import (
     NotFoundError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 def test_postgres_configuration_and_mysql_dialect_compatibility():
@@ -47,7 +49,7 @@ def test_postgres_configuration_and_mysql_dialect_compatibility():
         build_api_key_manager("root", None, account_store_provider="postgres")
     store = PostgresAccountStore(service_name="test", params={"user": "ov", "database": "ov"})
     assert store._url.drivername == "postgresql+psycopg"
-    assert store._engine_options["pool_size"] == 10
+    assert store._engine_options["pool_size"] == 32
     for table in Base.metadata.sorted_tables:
         pg_ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))
         mysql_ddl = str(CreateTable(table).compile(dialect=mysql.dialect()))
@@ -235,11 +237,9 @@ async def test_pg_low_privilege_startup_reload_and_concurrent_default(pg_manager
 @pytest.mark.parametrize("mode", ["hash", "encrypted"])
 async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database, mode):
     params, admin, _, _ = pg_database
-    params = {
-        **params,
-        "credential_storage": mode,
-        "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
-    }
+    params = {**params, "credential_storage": mode}
+    if mode == "encrypted":
+        params["credential_encryption_key"] = base64.b64encode(b"x" * 32).decode()
     service = "test-" + uuid4().hex
 
     def manager(name):
@@ -319,6 +319,8 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             "SELECT material FROM ov_accounts_credentials WHERE service_name=%s", (service,)
         ).fetchall()
         assert len(materials) == 2
+        prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
+        assert all(material.startswith(prefix) for (material,) in materials)
         assert all(
             user_key not in material and admin_key not in material for (material,) in materials
         )
@@ -375,6 +377,14 @@ async def test_pg_last_admin_and_deletion_fences_cas_and_cascades(pg_manager, pg
     user_key = await pg_manager.register_user("acme", "alice")
     with pytest.raises(FailedPreconditionError, match="last"):
         await pg_manager.set_role("acme", "admin", "user")
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    original = await capture_account_snapshot(pg_manager, ctx)
+    snapshot = await capture_account_snapshot(pg_manager, ctx)
+    for user in snapshot["users"]:
+        user["role"] = "user" if user["role"] == "admin" else "admin"
+    await AccountRestore(pg_manager, ctx, snapshot).restore()
+    await AccountRestore(pg_manager, ctx, original).restore()
+    assert pg_manager._store._engine.pool.checkedout() == 0
     owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
     with pytest.raises(FailedPreconditionError, match="last"):
         await pg_manager.begin_deletion("acme", "admin", task_id="admin-task", **owner)

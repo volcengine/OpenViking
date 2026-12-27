@@ -231,6 +231,8 @@ def manifest_content_sha256(file_entries_by_path: dict[str, dict[str, Any]]) -> 
                 "sha256": normalize_sha256(entry.get("sha256"), field="sha256", path=rel_path),
             }
         )
+        if "live_context_mount" in entry:
+            content_entries[-1]["live_context_mount"] = entry["live_context_mount"]
 
     payload = json.dumps(
         content_entries,

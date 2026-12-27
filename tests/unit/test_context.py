@@ -328,7 +328,8 @@ class TestContextToDict:
         d = ctx.to_dict()
 
         assert d["name"] == "my-skill"
-        assert d["description"] == "A skill"
+        assert "description" not in d
+        assert d["meta"]["description"] == "A skill"
 
     def test_to_dict_timestamps_format(self):
         """Test timestamps are formatted as ISO strings."""

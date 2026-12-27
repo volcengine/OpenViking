@@ -3,6 +3,7 @@
 """SQLite durability, database isolation, and real multiprocess reservations."""
 
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from openviking.resource.watch_types import WatchPatch, WatchRunResult, WatchTas
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.storage_config import StorageConfig, WatchStoreConfig
 from tests.resource.test_watch_process import probe
-from tests.resource.test_watch_store import ENCRYPTION_KEY, OWNER, create
+from tests.resource.test_watch_store import CONNECTOR_AUTH, ENCRYPTION_KEY, OWNER, create
 
 
 def make_store(path: Path, **params):
@@ -53,13 +54,12 @@ async def test_restart_preserves_occupancy_checkpoint_and_tombstone(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_start_is_exclusive_across_processes(tmp_path):
-    import json
-
+@pytest.mark.parametrize("connector", [False, True])
+async def test_start_is_exclusive_across_processes(tmp_path, connector):
     store = make_store(tmp_path / "watch.db")
     await store.initialize()
     try:
-        task = await create(store, due=True)
+        task = await create(store, due=True, auth_state=CONNECTOR_AUTH if connector else None)
         config = {
             "service_name": store._service_name,
             "params": {

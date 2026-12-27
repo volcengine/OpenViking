@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from openviking.message import Message, TextPart
-from openviking.service.task_tracker import TaskStatus
+from openviking.service.task.tracker import TaskStatus
 from openviking.session.archive_store import ArchiveState, ArchiveStore
 from openviking.session.session import Session
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -113,7 +113,7 @@ class _Env:
         self.session._archives.scan_states = AsyncMock(return_value=[state])
         kwargs.setdefault("expected_messages_sha256", self.messages_sha256)
         with (
-            patch("openviking.service.task_tracker.get_task_tracker", return_value=self.tracker),
+            patch("openviking.service.task.tracker.get_task_tracker", return_value=self.tracker),
             patch("openviking.storage.queuefs.get_queue_manager", return_value=self.queue_manager),
         ):
             return await self.session.retry_archive("archive_001", **kwargs)
@@ -277,7 +277,7 @@ async def test_consumer_consumes_ownership_mismatch_as_failure(env):
     msg = env.recovery_message()
     meta = {**env.phase1_meta, "recovery": {**msg.recovery, "task_id": "another-task"}}
     env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(meta)
-    with patch("openviking.service.task_tracker.get_task_tracker", return_value=env.tracker):
+    with patch("openviking.service.task.tracker.get_task_tracker", return_value=env.tracker):
         assert await env.session.resume_queued_commit(msg) is True
     env.tracker.fail.assert_awaited_once()
     assert "does not own" in env.tracker.fail.await_args.args[1]
@@ -309,7 +309,7 @@ async def test_redelivery_requires_matching_failure_backup(env):
 async def test_transient_storage_failure_is_not_acknowledged(env):
     msg = env.recovery_message()
     env.session._activate_archive_recovery = AsyncMock(side_effect=OSError("temporary"))
-    with patch("openviking.service.task_tracker.get_task_tracker", return_value=env.tracker):
+    with patch("openviking.service.task.tracker.get_task_tracker", return_value=env.tracker):
         with pytest.raises(OSError, match="temporary"):
             await env.session.resume_queued_commit(msg)
     env.tracker.fail.assert_not_awaited()
@@ -347,7 +347,7 @@ async def test_successor_waits_for_live_recovery_owner(env):
     _recovered_meta(env)
     env.fs.files[ARCHIVE_URI] = ""
     env.tracker.has_work.side_effect = lambda task_id: task_id == "recovery-task"
-    with patch("openviking.service.task_tracker.get_task_tracker", return_value=env.tracker):
+    with patch("openviking.service.task.tracker.get_task_tracker", return_value=env.tracker):
         assert await env.session._can_run_archive(2) is False
     assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
     env.tracker.fail.assert_not_awaited()

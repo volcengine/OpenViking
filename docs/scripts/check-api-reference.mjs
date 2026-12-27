@@ -6,15 +6,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const routerDir = path.join(repoRoot, 'openviking/server/routers')
 const locales = ['zh', 'en']
 const allApiDocs = locales.flatMap((locale) =>
-  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'api'))
+  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'reference', 'api'))
     .filter((file) => file.endsWith('.md'))
-    .map((file) => path.join(repoRoot, 'docs', locale, 'api', file))
+    .map((file) => path.join(repoRoot, 'docs', locale, 'reference', 'api', file))
 )
 const apiDocs = allApiDocs.filter(
-  (file) => !path.basename(file).startsWith('01-') && !path.basename(file).startsWith('99-')
+  (file) => path.basename(file) !== 'overview.md'
 )
 const overviewDocs = locales.map((locale) =>
-  path.join(repoRoot, 'docs', locale, 'api', '01-overview.md')
+  path.join(repoRoot, 'docs', locale, 'reference', 'api', 'overview.md')
 )
 const httpMethods = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|PROPFIND|MKCOL|MOVE'
 
@@ -98,43 +98,51 @@ for (const routerFile of routerFiles) {
   const isGateway = routerFile === gatewayManagement
   const source = fs.readFileSync(routerFile, 'utf8')
   const prefixConstant = source.match(/^PREFIX\s*=\s*["']([^"']+)["']/m)?.[1]
-  const routerPrefix =
-    source.match(/router\s*=\s*APIRouter\([^)]*prefix=["']([^"']+)/s)?.[1] ??
-    (source.match(/router\s*=\s*APIRouter\([^)]*prefix=PREFIX\b/s) ? prefixConstant : '') ?? ''
+  const routerPrefixes = new Map(
+    Array.from(source.matchAll(/\b([A-Za-z_]\w*)\s*=\s*APIRouter\(([^)]*)\)/g),
+      (match) => [
+        match[1],
+        match[2].match(/\bprefix\s*=\s*["']([^"']*)/)?.[1] ??
+          (/\bprefix\s*=\s*PREFIX\b/.test(match[2]) ? prefixConstant : '') ?? '',
+      ])
+  )
   const mountPrefix = file === 'bot.py' ? '/bot/v1' : isGateway ? gatewayMount : ''
   // Gateway upstreams and policies share the handlers that object_routes(kind) registers.
   const objectKinds = Array.from(source.matchAll(/object_routes\(\s*["']([^"']+)["']/g),
     (match) => match[1])
   const decorators = [
     ...Array.from(
-      source.matchAll(/@router\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
+      source.matchAll(/@([A-Za-z_]\w*)\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
       (match) => ({
         index: match.index,
-        methods: [match[1].toUpperCase()],
+        router: match[1],
+        methods: [match[2].toUpperCase()],
         // Unescape f-string braces.
-        path: match[2].replaceAll('{{', '{').replaceAll('}}', '}'),
+        path: match[3].replaceAll('{{', '{').replaceAll('}}', '}'),
         sourceLength: match[0].length,
       })
     ),
     ...Array.from(
       source.matchAll(
-        /@router\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
+        /@([A-Za-z_]\w*)\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
       ),
       (match) => ({
         index: match.index,
-        methods: Array.from(match[2].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
-        path: match[1],
+        router: match[1],
+        methods: Array.from(match[3].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
+        path: match[2],
         sourceLength: match[0].length,
       })
     ),
-  ].sort((a, b) => a.index - b.index)
+  ].filter((decorator) => routerPrefixes.has(decorator.router))
+    .sort((a, b) => a.index - b.index)
 
   for (const decorator of decorators) {
     const definition = source.indexOf('def ', decorator.index + decorator.sourceLength)
     const opening = source.indexOf('(', definition)
     const closing = closingDelimiter(source, opening)
     const signature = closing < 0 ? '' : source.slice(opening + 1, closing)
-    const routePath = mountPrefix + routerPrefix + decorator.path
+    const routePath = mountPrefix + routerPrefixes.get(decorator.router) + decorator.path
     const pathParameters = new Set(
       Array.from(routePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
     )
@@ -419,15 +427,15 @@ for (const locale of locales) {
   const details = detailCoverage.get(locale)
   for (const route of routes.keys()) {
     if (!routeIsCovered(route, overview)) {
-      errors.push(`docs/${locale}/api/01-overview.md: mounted route missing from overview: ${route}`)
+      errors.push(`docs/${locale}/reference/api/overview.md: mounted route missing from overview: ${route}`)
     }
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: mounted route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: mounted route has no detailed HTTP reference: ${route}`)
     }
   }
   for (const route of overview) {
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: overview route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: overview route has no detailed HTTP reference: ${route}`)
     }
   }
 }

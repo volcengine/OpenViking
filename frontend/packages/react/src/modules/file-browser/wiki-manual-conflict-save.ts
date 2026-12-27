@@ -1,5 +1,5 @@
 import { parseWikiFileConflicts } from './wiki-conflicts.js';
-import { splitWikiMetadata } from './wiki-metadata.js';
+import { joinWikiBodyAndFooter, splitWikiMetadata } from './wiki-metadata.js';
 
 type Span = { start: number; end: number };
 export type WikiManualConflictErrorCode =
@@ -81,7 +81,8 @@ export function prepareWikiManualConflictSave(
   const draftMetadata = splitWikiMetadata(content);
   if (
     parsed.status !== 'available' ||
-    metadata.payloads.length !== 1 ||
+    !metadata.payloads.length ||
+    new Set(metadata.payloads).size !== metadata.payloads.length ||
     !metadata.complete ||
     draftMetadata.payloads.length
   )
@@ -99,19 +100,19 @@ export function prepareWikiManualConflictSave(
   )
     throw new WikiManualConflictSaveError('time-invalid');
 
-  const footer = baseline.slice(parsed.document.length);
-  const marker = /<!--\s*CONFLICTS_CONTENT(?![\p{L}\p{N}_])/u.exec(footer);
-  if (!marker) throw invalid();
-  const offset = marker.index + marker[0].length;
-  const source = footer.slice(offset, footer.lastIndexOf('-->'));
-  const spans = records(source);
+  const spans = metadata.blocks.flatMap(({ text, start: offset }) =>
+    records(text).map(({ start, end }) => ({
+      start: offset + start,
+      end: offset + end,
+    })),
+  );
   if (spans.length !== parsed.records.length) throw invalid();
   const allFields = spans.map(({ start, end }) =>
-    fields(source.slice(start, end)),
+    fields(baseline.slice(start, end)),
   );
   const span = spans[index];
   if (!span) throw invalid();
-  let record = source.slice(span.start, span.end);
+  let record = baseline.slice(span.start, span.end);
   const replacements = Object.entries({
     state: 'fixed',
     fix_time: nowSeconds,
@@ -129,8 +130,8 @@ export function prepareWikiManualConflictSave(
       record = record.slice(0, start) + value + record.slice(end);
     });
   const updatedFooter =
-    footer.slice(0, offset + span.start) +
+    baseline.slice(parsed.document.length, span.start) +
     record +
-    footer.slice(offset + span.end);
-  return content + (content.endsWith('\n') ? '' : '\n') + updatedFooter;
+    baseline.slice(span.end);
+  return joinWikiBodyAndFooter(content, updatedFooter);
 }

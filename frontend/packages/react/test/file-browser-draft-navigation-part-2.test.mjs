@@ -58,7 +58,7 @@ test('an external save while editing keeps the draft and sends no replacement', 
     await settle();
     assert.equal(fetch.countOf('/api/v1/content/write'), 0);
     assert.match(
-      document.querySelector('.arco-notification-content').textContent,
+      document.querySelector('.ov-notification__content').textContent,
       /file changed while you were editing/i,
     );
     assert.equal((await waitForEditor(view.container)).textContent, draft);
@@ -91,14 +91,16 @@ test('a host Wiki draft remains mounted when a cross-file selection is cancelled
   const view = await mount(
     tree(fetch, current, {
       ref,
-      onUriChange: (uri) => uriChanges.push(uri),
-      renderDashboard: () => 'Custom dashboard draft',
-      confirmResourceLeave: () =>
-        guard
-          ? new Promise((resolve) => {
-              resolveLeave = resolve;
-            })
-          : true,
+      onNavigate: ({ uri: uri }) => uriChanges.push(uri),
+      slots: { dashboard: () => 'Custom dashboard draft' },
+      editing: {
+        confirmLeave: () =>
+          guard
+            ? new Promise((resolve) => {
+                resolveLeave = resolve;
+              })
+            : true,
+      },
     }),
   );
   try {

@@ -272,7 +272,7 @@ async def _context_from_signed_token(
             group_ids=await resolve_group_ids(request, consumed.account_id, consumed.user_id),
             # Actor peer comes from the token (bound at mint time from the trusted MCP
             # context), never from this request's headers, so server-side
-            # auto-ingest keeps the caller's peer scope for reason-memory routing.
+            # auto-ingest keeps the caller's peer scope.
             actor_peer_id=consumed.actor_peer_id or None,
         )
     except ValueError as exc:
@@ -316,7 +316,11 @@ async def get_upload_request_context(
     identity = await resolve_identity(
         request, x_api_key, authorization, x_openviking_account, x_openviking_user
     )
-    return await get_request_context(request, identity, x_openviking_actor_peer)
+    return await _build_request_context(
+        request,
+        identity,
+        actor_peer_id=normalize_actor_peer_header(x_openviking_actor_peer),
+    )
 
 
 async def get_download_request_context(

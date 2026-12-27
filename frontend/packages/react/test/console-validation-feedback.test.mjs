@@ -39,8 +39,14 @@ test('native attachment validation uses Toast before accepting input and does no
     assert.match(warning().textContent, /HTTPS/);
     assert.equal(draftChanges, 0);
     assert.equal(state.messages.length, 0);
-    assert.equal(state.isSending, false);
+    assert.equal(state.sending, false);
     assert.equal(view.container.textContent, warning().textContent);
+    const currentWarning = warning();
+    await view.render(h(Host));
+    assert.ok(
+      warning() === currentWarning,
+      'A parent render must not restart the notice',
+    );
     assert.equal(
       Boolean(document.querySelector('.ov-notification--error')),
       false,

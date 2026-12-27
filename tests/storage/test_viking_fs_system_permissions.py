@@ -9,10 +9,13 @@ import pytest
 from openviking.core.namespace_policy import (
     SYSTEM_COMPILE_GLOBAL_ROOT,
     SYSTEM_COMPILE_ROOT,
+    SYSTEM_CONTEXT_QUOTAS_URI,
     SYSTEM_EXAMPLE_SKILLS_ROOT,
     SYSTEM_MEMORY_BUILTIN_ROOT,
     SYSTEM_MEMORY_CUSTOM_ROOT,
     SYSTEM_ROOT_URI,
+    SYSTEM_STRATEGY_ROOT,
+    SYSTEM_STRATEGY_SEARCH_ROOT,
 )
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction
@@ -209,6 +212,8 @@ async def test_system_writes_allow_root_and_limit_admin_to_custom_assets(action,
         SYSTEM_EXAMPLE_SKILLS_ROOT,
         f"{SYSTEM_EXAMPLE_SKILLS_ROOT}/daily-report/SKILL.md",
         SYSTEM_MEMORY_CUSTOM_ROOT,
+        SYSTEM_STRATEGY_ROOT,
+        SYSTEM_STRATEGY_SEARCH_ROOT,
     )
     for bypass_acl in (False, True):
         ctx = _ctx(role, bypass_acl=bypass_acl)
@@ -222,6 +227,7 @@ async def test_system_writes_allow_root_and_limit_admin_to_custom_assets(action,
                     await fs._ensure_access(uri, ctx, action=action)
             await fs._ensure_access(uri, ctx, action=AclAction.READ)
         await fs._ensure_access(CUSTOM_ASSET_URI, ctx, action=action)
+        await fs._ensure_access(SYSTEM_CONTEXT_QUOTAS_URI, ctx, action=action)
 
 
 @pytest.mark.parametrize("action", [AclAction.WRITE, AclAction.MANAGE])
@@ -235,7 +241,7 @@ async def test_system_permissions_do_not_consult_acl_or_honor_bypass(action):
 
     for bypass_acl in (False, True):
         access = await fs._can_access_many(
-            [SYSTEM_MEMORY_BUILTIN_ROOT, CUSTOM_ASSET_URI],
+            [SYSTEM_MEMORY_BUILTIN_ROOT, CUSTOM_ASSET_URI, SYSTEM_CONTEXT_QUOTAS_URI],
             _ctx(Role.USER, bypass_acl=bypass_acl),
             action=action,
         )
@@ -243,8 +249,10 @@ async def test_system_permissions_do_not_consult_acl_or_honor_bypass(action):
         assert access == {
             SYSTEM_MEMORY_BUILTIN_ROOT: False,
             CUSTOM_ASSET_URI: False,
+            SYSTEM_CONTEXT_QUOTAS_URI: False,
         }
     await fs._ensure_access(SYSTEM_MEMORY_BUILTIN_ROOT, _ctx(Role.USER), action=AclAction.READ)
+    await fs._ensure_access(SYSTEM_CONTEXT_QUOTAS_URI, _ctx(Role.USER), action=AclAction.READ)
     acl_manager.is_enabled.assert_not_awaited()
     acl_manager.resolve_many.assert_not_awaited()
 

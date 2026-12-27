@@ -1,7 +1,10 @@
 import { Button, Modal } from '@arco-design/web-react';
 import { i18next } from '../../i18n/instance.js';
 import {
+  cloneElement,
+  isValidElement,
   useCallback,
+  type Ref,
   useEffect,
   useId,
   useRef,
@@ -10,12 +13,21 @@ import {
   type RefObject,
 } from 'react';
 import { IconClose } from '@arco-design/web-react/icon/index.js';
-import { useLocale } from '../locale-context.js';
+import { useI18nRevision } from '../locale-context.js';
 import { getI18nLocale } from '../../i18n/instance.js';
 
-import type { Locale } from '../locale.js';
 import { useViewActive } from '../view-activity.js';
 import { NotificationScope } from './notification-scope.js';
+
+// Arco 2.66 gives the modal div a ref and then reads element.ref in its
+// transition. For this mount-on-enter, unmount-on-exit dialog the transition
+// already attaches the node and Arco manages its lifetime in onEnter/onExited.
+function renderModal(node: ReactNode) {
+  return isValidElement<{ ref?: Ref<HTMLDivElement> }>(node) &&
+    node.type === 'div'
+    ? cloneElement(node, { ref: null })
+    : node;
+}
 
 export function ScopedModal({
   open,
@@ -24,7 +36,6 @@ export function ScopedModal({
   id,
   className,
   style,
-  locale: localeProp,
   onClose,
   afterClose,
   initialFocusRef,
@@ -32,6 +43,7 @@ export function ScopedModal({
   closeLabel,
   closeIcon,
   maskClosable = true,
+  showTitle = false,
 }: {
   open: boolean;
   title: string;
@@ -39,7 +51,6 @@ export function ScopedModal({
   id?: string;
   className?: string;
   style?: CSSProperties;
-  locale?: Locale;
   onClose?: () => void;
   afterClose?: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -47,9 +58,10 @@ export function ScopedModal({
   closeLabel?: string;
   closeIcon?: ReactNode;
   maskClosable?: boolean;
+  showTitle?: boolean;
 }) {
   const active = useViewActive();
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const scope = useId();
   const wasOpen = useRef(false);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -113,7 +125,14 @@ export function ScopedModal({
   return (
     <Modal
       visible={open}
-      title={<span className="ov-dialog-name">{title}</span>}
+      modalRender={renderModal}
+      title={
+        <span
+          className={showTitle ? 'ov-dialog-visible-title' : 'ov-dialog-name'}
+        >
+          {title}
+        </span>
+      }
       onCancel={onClose}
       closable={!!onClose}
       footer={null}
@@ -157,7 +176,7 @@ export function ScopedModal({
       }
       afterClose={finishClose}
     >
-      <NotificationScope locale={locale} modal={scope}>
+      <NotificationScope modal={scope}>
         <div
           ref={attachContent}
           id={id}

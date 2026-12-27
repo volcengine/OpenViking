@@ -1,7 +1,7 @@
 name: Plugin npm Release
 
-# Publishes DSH and OpenCode on matching pushes to main. Magpie requires a
-# manual dispatch with the version to publish.
+# Publishes DSH, OpenCode and the Hermes Node bridge on matching pushes to
+# main. Magpie requires a manual dispatch with the version to publish.
 
 on:
   push:
@@ -9,6 +9,7 @@ on:
     paths:
       - "examples/dsh-memory-plugin/**"
       - "examples/opencode-plugin/**"
+      - "examples/hermes-plugin/node/**"
       - "examples/agent-hook-plugin/lib/**"
       - "examples/memory-plugin-shared/lib/**"
       - "examples/memory-plugin-shared/sync.mjs"
@@ -37,9 +38,10 @@ jobs:
         # Only explicit Magpie releases should enter its concurrency group.
         # OpenCode has no lockfile, so use npm install for that package.
         include: >-
-          ${{ fromJSON(format('[{0},{1}{2}]',
+          ${{ fromJSON(format('[{0},{1},{2}{3}]',
             '{"package":"@openviking/dsh-memory-plugin","directory":"examples/dsh-memory-plugin","install":"npm ci"}',
             '{"package":"@openviking/opencode-plugin","directory":"examples/opencode-plugin","install":"npm install"}',
+            '{"package":"@openviking/hermes-plugin","directory":"examples/hermes-plugin/node","install":"npm install --ignore-scripts"}',
             (github.event_name == 'workflow_dispatch' && inputs.magpie_version != '')
               && ',{"package":"@openviking/magpie-plugin","directory":"examples/magpie-memory-plugin","install":"npm install --ignore-scripts"}'
               || '')) }}
@@ -53,7 +55,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          # Pin Magpie to the requested snapshot. DSH and OpenCode use current main.
+          # Pin Magpie to the requested snapshot. The others use current main.
           ref: ${{ matrix.package == '@openviking/magpie-plugin' && github.sha || 'main' }}
 
       - name: Setup Node.js
@@ -67,7 +69,7 @@ jobs:
 
       - name: Validate package
         run: |
-          node ../memory-plugin-shared/sync.mjs
+          node "$GITHUB_WORKSPACE/examples/memory-plugin-shared/sync.mjs"
           npm run check
           npm test
           npm pack --dry-run

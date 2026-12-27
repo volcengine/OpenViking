@@ -3,8 +3,6 @@ import { useI18nRevision } from '../../shared/locale-context.js';
 import type { VikingBotLabels } from './model.js';
 import { mergeLabels } from '../../shared/locale.js';
 
-export const DEFAULT_LABELS: Required<VikingBotLabels> = getBuiltInLabels();
-
 export function resolveVikingBotLabels(
   labels?: VikingBotLabels,
 ): Required<VikingBotLabels> {

@@ -5,7 +5,7 @@ import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = (delay = 10) =>
   act(() => new Promise((resolve) => setTimeout(resolve, delay)));
-const errors = () => document.querySelectorAll('.arco-notification-error');
+const errors = () => document.querySelectorAll('.ov-notification--error');
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 
@@ -15,7 +15,7 @@ for (const dismissed of [false, true]) {
     const error = new Error('Library permission lookup failed');
     const host = await mount(unexpected, {
       defaultMode: 'conversation',
-      conversation: { messages: [], composer: false },
+      conversation: { messages: [], slots: { composer: false } },
       chatOptions: {
         activation: {
           async isEligible() {

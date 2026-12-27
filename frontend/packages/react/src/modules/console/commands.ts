@@ -61,7 +61,7 @@ export async function executeCommand(
       throw new ConsoleCommandError('unavailableCommand', command.name);
     }
     options.signal?.throwIfAborted();
-    const last = tokens[command.name.split(' ').length - 1]!;
+    const last = tokens[command.name.split(' ').length - 1];
     return {
       content: await command.execute(
         input.trim().slice(last.end).trim(),
@@ -70,7 +70,7 @@ export async function executeCommand(
     };
   }
   if (
-    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    (spec.admin && !commandOptions?.adminCommandsEnabled) ||
     commandOptions?.allowCommand?.(spec.name) === false
   ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);
@@ -118,7 +118,7 @@ export async function executeCommand(
   }
   const execution: CommandExecution = {
     signal: options.signal,
-    files: commandOptions?.files ?? browserCommandFiles,
+    files: browserCommandFiles,
     choosePackFile: commandOptions?.choosePackFile,
     onPackImported: commandOptions?.onPackImported,
     request: <T>(spec: OvRequestSpec) => {

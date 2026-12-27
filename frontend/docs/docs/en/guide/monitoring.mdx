@@ -1,5 +1,7 @@
 # Frontend monitoring
 
+[Set up monitoring](#integration) · [Trace a failure](#identifying-components-and-tracing-failures) · [Browse events and fields](./monitoring-events)
+
 Use `OpenVikingProvider.monitoring` to receive component failures, frontend request outcomes and block loading results, with a frontend trace attached to failures.
 
 Request collection covers calls made by library components and blocks through their Provider binding. Your host monitors standalone `createOvClient` calls and its own network requests.
@@ -25,7 +27,11 @@ const monitoring: OpenVikingMonitoringOptions = {
   },
 };
 
-<OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>;
+export function MonitoredApp({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 Monitoring belongs to the Provider. Business component and block Props keep their existing interaction semantics. Standalone business components can also be wrapped in a Provider.
@@ -87,6 +93,8 @@ type DirectoryFailure =
 | diagnostics                    | Explicitly sanitized diagnostics that pass size limits                   |
 
 ## Identifying components and tracing failures
+
+For [file_browser_directory_load_fail](./monitoring-events#block-and-content-processing), start with `source.component` to identify the affected area. Inspect `params.traceSnapshot` for the requests and processing steps leading up to the failure.
 
 `source.component` contains `name`, `instanceId` and `region`. `module` identifies the nearest `FileBrowser`, `Console` or `ScopeCascade`, or is `null` for a standalone business component. `componentPath` lists library components from outermost to innermost. `affectedComponents` identifies known affected components as a fault propagates outward.
 

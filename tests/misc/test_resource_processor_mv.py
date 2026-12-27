@@ -142,7 +142,9 @@ def _patch_viking_fs(monkeypatch, fake_fs):
 
 
 @pytest.mark.asyncio
-async def test_resource_processor_rejects_directory_when_every_file_failed(monkeypatch):
+async def test_resource_processor_rejects_directory_when_every_file_failed(
+    monkeypatch, request_context
+):
     from openviking.server.responses import response_from_result
     from openviking.utils.resource_processor import ResourceProcessor
 
@@ -188,7 +190,7 @@ async def test_resource_processor_rejects_directory_when_every_file_failed(monke
     )
     rp.tree_builder.finalize_from_temp = AsyncMock()
 
-    result = await rp.process_resource(path="directory.zip", ctx=object(), build_index=True)
+    result = await rp.process_resource(path="directory.zip", ctx=request_context, build_index=True)
 
     assert result["status"] == "error"
     assert result["meta"]["failed_files"] == failed_files
@@ -208,7 +210,9 @@ async def test_resource_processor_rejects_directory_when_every_file_failed(monke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("strict", [False, True])
-async def test_resource_processor_partial_directory_respects_strict(monkeypatch, strict):
+async def test_resource_processor_partial_directory_respects_strict(
+    monkeypatch, request_context, strict
+):
     from openviking.parse.output import ParseArtifactRef
     from openviking.utils.resource_processor import ResourceProcessor
 
@@ -246,7 +250,7 @@ async def test_resource_processor_partial_directory_respects_strict(monkeypatch,
     )
     rp._summarizer = SimpleNamespace(summarize=AsyncMock(return_value={"status": "success"}))
 
-    result = await rp.process_resource(path="repo", ctx=object(), strict=strict)
+    result = await rp.process_resource(path="repo", ctx=request_context, strict=strict)
 
     assert fake_fs.delete_temp_calls == [(ref.root, None)]
     if strict:
@@ -264,7 +268,9 @@ async def test_resource_processor_partial_directory_respects_strict(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_authentication_failure_cleans_local_parse_artifact(monkeypatch, tmp_path):
+async def test_authentication_failure_cleans_local_parse_artifact(
+    monkeypatch, request_context, tmp_path
+):
     from openviking.parse.output import LocalParseOutputStore
     from openviking.utils.resource_processor import ResourceProcessor
 
@@ -304,7 +310,7 @@ async def test_authentication_failure_cleans_local_parse_artifact(monkeypatch, t
     rp._get_media_processor.return_value.process = AsyncMock(return_value=parse_result)
     rp.tree_builder.finalize_from_temp = AsyncMock()
 
-    result = await rp.process_resource(path="repo", ctx=object(), build_index=True)
+    result = await rp.process_resource(path="repo", ctx=request_context, build_index=True)
 
     assert result["status"] == "error"
     assert not tmp_path.joinpath("artifacts", ref.root.split("/")[-1]).exists()
@@ -510,7 +516,7 @@ async def test_partial_pipeline_rejects_updates_before_writing_old_data(
 
     from openviking.parse.output import LocalParseOutputStore
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.utils.resource_processor import ResourceProcessor
     from openviking_cli.exceptions import FailedPreconditionError
     from openviking_cli.session.user_id import UserIdentifier
@@ -654,7 +660,7 @@ def test_empty_directory_error_keeps_120_character_limit(length):
     "reason", ["文件解析任务失败：empty parse result", "错误原因" * 50], ids=["short", "long"]
 )
 async def test_resource_processor_preserves_single_file_reason_and_response_id(
-    monkeypatch, meta, reason
+    monkeypatch, request_context, meta, reason
 ):
     from openviking.parse.understanding_api import UnderstandingAPIError
     from openviking.server.responses import response_from_result
@@ -672,7 +678,7 @@ async def test_resource_processor_preserves_single_file_reason_and_response_id(
     rp._get_media_processor.return_value.process = AsyncMock(side_effect=error)
     rp.tree_builder.finalize_from_temp = AsyncMock()
 
-    result = await rp.process_resource(path="report.pdf", ctx=object(), build_index=False)
+    result = await rp.process_resource(path="report.pdf", ctx=request_context, build_index=False)
 
     expected = f"Parse error: {reason}"
     if meta and meta.get("response_id"):
@@ -690,7 +696,10 @@ async def test_resource_processor_preserves_single_file_reason_and_response_id(
 
 
 @pytest.mark.asyncio
-async def test_resource_processor_first_add_summarizes_from_committed_uri(monkeypatch):
+@pytest.mark.parametrize("instruction", ["", "Focus on deployment"])
+async def test_resource_processor_first_add_summarizes_from_committed_uri(
+    monkeypatch, request_context, instruction
+):
     from openviking.utils.resource_processor import ResourceProcessor
 
     fake_fs = _FakeVikingFS()
@@ -729,7 +738,17 @@ async def test_resource_processor_first_add_summarizes_from_committed_uri(monkey
         )
     )
 
-    result = await rp.process_resource(path="x", ctx=object(), build_index=True)
+    result = await rp.process_resource(
+        path="x",
+        ctx=request_context,
+        build_index=True,
+        reason="Team guide",
+        instruction=instruction,
+    )
+
+    assert rp._get_media_processor.return_value.process.await_args.kwargs["instruction"] == (
+        instruction or "Team guide"
+    )
 
     assert result["status"] == "success"
     assert result["root_uri"] == "viking://resources/root"
@@ -739,7 +758,9 @@ async def test_resource_processor_first_add_summarizes_from_committed_uri(monkey
 
 
 @pytest.mark.asyncio
-async def test_directory_semantic_ingest_commits_plan_before_summarizer(monkeypatch):
+async def test_directory_semantic_ingest_commits_plan_before_summarizer(
+    monkeypatch, request_context
+):
     from openviking.parse.output import ParseArtifactRef
     from openviking.storage.context_update_plan import (
         ContextUpdatePlan,
@@ -796,7 +817,7 @@ async def test_directory_semantic_ingest_commits_plan_before_summarizer(monkeypa
     summarize = AsyncMock(return_value={"status": "success", "enqueued_count": 1})
     rp._summarizer = SimpleNamespace(summarize=summarize)
 
-    result = await rp.process_resource(path="x", ctx=object(), build_index=True)
+    result = await rp.process_resource(path="x", ctx=request_context, build_index=True)
 
     assert result["status"] == "success"
     assert fake_fs.persist_calls == []
@@ -807,9 +828,92 @@ async def test_directory_semantic_ingest_commits_plan_before_summarizer(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source_uri", "source_format", "ingest_args", "document_scope"),
+    [
+        ("https://example.com/guide.docx", "docx", {}, "document"),
+        (
+            "https://example.larkoffice.com/docx/guide",
+            "docx",
+            {"enable_nested_import": True},
+            None,
+        ),
+        (
+            "https://example.larkoffice.com/wiki/guide",
+            "wiki",
+            {"enable_nested_import": True, "nested_depth": 2},
+            None,
+        ),
+        ("https://example.com/guide.zip", "zip", {}, None),
+    ],
+    ids=["single-document", "nested-feishu-docx", "nested-feishu-wiki", "zip"],
+)
+async def test_url_import_passes_source_to_queued_semantic_plan(
+    monkeypatch, watch_vfs, tmp_path, source_uri, source_format, ingest_args, document_scope
+):
+    from openviking.parse.base import NodeType, ParseResult, ResourceNode
+    from openviking.parse.output import LocalParseOutputStore
+    from openviking.server.identity import RequestContext, Role
+    from openviking.utils.resource_processor import ResourceProcessor
+    from openviking_cli.session.user_id import UserIdentifier
+
+    root_uri = "viking://resources/doc"
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ADMIN)
+    _patch_viking_fs(monkeypatch, watch_vfs)
+    monkeypatch.setattr("openviking.parse.tree_builder.get_viking_fs", lambda: watch_vfs)
+    store = LocalParseOutputStore(local_root=str(tmp_path / "document-artifact"))
+    artifact = await store.create_artifact()
+    await store.write_bytes(artifact, "guide/chapter/body.md", b"Chapter content")
+    if ingest_args.get("enable_nested_import"):
+        await store.write_bytes(artifact, "guide/linked-document/body.md", b"Linked document")
+
+    processor = ResourceProcessor(vikingdb=_DummyVikingDB(), media_storage=None)
+    processor._build_parse_output_store = MagicMock(return_value=store)
+    processor._feishu_source_config_kwargs = AsyncMock(side_effect=lambda ctx, kwargs: kwargs)
+    processor._get_media_processor = MagicMock(
+        return_value=SimpleNamespace(
+            process=AsyncMock(
+                return_value=ParseResult(
+                    root=ResourceNode(type=NodeType.ROOT),
+                    source_path=source_uri,
+                    source_format=source_format,
+                    temp_dir_path=artifact.root,
+                    artifact_ref=artifact,
+                )
+            )
+        )
+    )
+    summarize = AsyncMock(return_value={"status": "success", "enqueued_count": 0})
+    processor._summarizer = SimpleNamespace(summarize=summarize)
+
+    result = await processor.process_resource(
+        path=source_uri,
+        ctx=ctx,
+        to=root_uri,
+        summarize=True,
+        build_index=False,
+        defer_post_processing=True,
+        **ingest_args,
+    )
+    assert result["status"] == "success", result
+    prepared = result["_post_process"]
+    await processor.finish_prepared_resource(
+        prepared, ctx=ctx, resource_lock=result["_resource_lock"], summarize=True, build_index=False
+    )
+
+    plan = SemanticPlan.from_dict(summarize.await_args.kwargs["semantic_plan"])
+    assert plan.root_uri == root_uri
+    assert any(entry.relative_path == "chapter" for entry in plan.tree.entries)
+    assert plan.source_metadata == prepared["semantic_source"]
+    assert plan.source_metadata["uri"] == source_uri
+    assert plan.source_metadata.get("scope") == document_scope
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("auto_candidate", [False, True])
 async def test_resource_processor_allows_flat_root_only_for_single_no_split_source(
     monkeypatch,
+    request_context,
     auto_candidate,
 ):
     from openviking.utils.resource_processor import ResourceProcessor
@@ -858,7 +962,7 @@ async def test_resource_processor_allows_flat_root_only_for_single_no_split_sour
 
     result = await rp.process_resource(
         path="神雕_副本.md",
-        ctx=object(),
+        ctx=request_context,
         build_index=True,
         parse_mode="no_split",
     )
@@ -871,7 +975,9 @@ async def test_resource_processor_allows_flat_root_only_for_single_no_split_sour
 
 
 @pytest.mark.asyncio
-async def test_resource_processor_keeps_wrapper_for_directory_to_no_split(monkeypatch):
+async def test_resource_processor_keeps_wrapper_for_directory_to_no_split(
+    monkeypatch, request_context
+):
     from openviking.utils.resource_processor import ResourceProcessor
 
     fake_fs = _FakeVikingFS()
@@ -908,7 +1014,7 @@ async def test_resource_processor_keeps_wrapper_for_directory_to_no_split(monkey
 
     result = await rp.process_resource(
         path="神雕.md",
-        ctx=object(),
+        ctx=request_context,
         to="viking://resources/0803_shendiao_01",
         to_is_directory=True,
         build_index=True,
@@ -920,7 +1026,9 @@ async def test_resource_processor_keeps_wrapper_for_directory_to_no_split(monkey
 
 
 @pytest.mark.asyncio
-async def test_resource_processor_second_add_preserves_temp_uri_for_incremental(monkeypatch):
+async def test_resource_processor_second_add_preserves_temp_uri_for_incremental(
+    monkeypatch, request_context
+):
     from openviking.utils.resource_processor import ResourceProcessor
 
     fake_fs = _FakeVikingFS(exists_result=True)
@@ -959,7 +1067,7 @@ async def test_resource_processor_second_add_preserves_temp_uri_for_incremental(
         )
     )
 
-    result = await rp.process_resource(path="x", ctx=object(), build_index=True)
+    result = await rp.process_resource(path="x", ctx=request_context, build_index=True)
 
     assert result["status"] == "success"
     assert result["root_uri"] == "viking://resources/root"
@@ -968,7 +1076,9 @@ async def test_resource_processor_second_add_preserves_temp_uri_for_incremental(
 
 
 @pytest.mark.asyncio
-async def test_resource_processor_releases_resolved_candidate_when_acl_denied(monkeypatch):
+async def test_resource_processor_releases_resolved_candidate_when_acl_denied(
+    monkeypatch, request_context
+):
     from openviking.utils.resource_processor import ResourceProcessor
     from openviking_cli.exceptions import PermissionDeniedError
 
@@ -1005,7 +1115,7 @@ async def test_resource_processor_releases_resolved_candidate_when_acl_denied(mo
     )
     with pytest.raises(PermissionDeniedError):
         await rp.process_resource(
-            path="x", ctx=object(), build_index=True, acl={"acl_mode": "inherit"}
+            path="x", ctx=request_context, build_index=True, acl={"acl_mode": "inherit"}
         )
 
     assert fake_pathlock.acquired_tree_paths == ["/mock/resources/root_2"]

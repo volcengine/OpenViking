@@ -2,7 +2,8 @@ import { nextCard } from './next-card.js';
 import { sourceSuggestions } from './directory-validation.js';
 import { useHitlActions } from './use-hitl-actions.js';
 import { useMemo, useState } from 'react';
-import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
+import type { InteractionViewProps } from '../../../components/viking-bot/interaction/types.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
@@ -120,13 +121,17 @@ export function useHitl(
       () => owner.active && current.current.owner === owner,
       setDraft,
     );
+  const cancel = () => {
+    if (draftState && canAct()) setDraft({ ...draftState, closed: true });
+  };
   const confirmation =
     defaults && draftState && client && deliver
       ? confirmationInteraction({
           requestKey: JSON.stringify({ requestKey, confirmationKey }),
           title: hitlLabels().confirmationTitle(flow?.output),
           rows: defaults.rows,
-          locale,
+
+          onCancel: cancel,
           onEdit: () => {
             if (!canConfirm()) return;
             setDraft({ ...draftState, manual: true });
@@ -144,7 +149,7 @@ export function useHitl(
             ),
         })
       : undefined;
-  const interaction: VikingBotInteractionProps | undefined =
+  const interaction: InteractionViewProps | undefined =
     !active || !group || !card || !draftState || !deliver
       ? undefined
       : {
@@ -155,7 +160,7 @@ export function useHitl(
             {
               ...pickerScope,
               client,
-              renderSourceTag: config?.renderSourceTag,
+              renderSourceTag: config?.slots?.sourceTag,
             },
             recommendations,
             sourceSuggestions(card, turnUser, previous.prompt),
@@ -172,19 +177,15 @@ export function useHitl(
           labels: card.options?.createRequest
             ? undefined
             : compileInteractionLabels(locale, index, total),
-          onCancel: () => canAct() && setDraft({ ...draftState, closed: true }),
+          onCancel: cancel,
           onPrevious: answered.length
             ? () => {
-                if (!canAct()) {
-                  return;
-                }
+                if (!canAct()) return;
                 setDraft({ ...draftState, ...stepBack(answered, answers) });
               }
             : undefined,
           onSubmit: async (answer) => {
-            if (!canAct() || answer.kind !== card.request.kind) {
-              return;
-            }
+            if (!canAct() || answer.kind !== card.request.kind) return;
             const next = { ...answers, [card.id]: answer };
             // Later cards are still unanswered, so only remember this answer.
             if (group.cards.some(({ id }) => !next[id])) {

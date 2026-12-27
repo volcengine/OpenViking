@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ContentRendererProps } from '@ark-design/ui/file-viewer/core';
+import type { ContentRendererProps } from '@openviking/agentic-ui/file-viewer/core';
 import { Prism } from '../../shared/prism-language.js';
 import 'prismjs/components/prism-json.js';
 import { resolveJsonPreviewLabels } from './file-preview-labels.js';

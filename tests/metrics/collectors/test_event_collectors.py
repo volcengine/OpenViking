@@ -16,6 +16,7 @@ from openviking.metrics.datasources.model_usage import (
     RerankEventDataSource,
     VLMEventDataSource,
 )
+from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
 from openviking.metrics.datasources.retrieval import RetrievalStatsDataSource
 from openviking.metrics.datasources.session import SessionLifecycleDataSource
 from openviking.metrics.global_api import init_metrics_from_server_config, shutdown_metrics
@@ -54,6 +55,21 @@ def test_cache_events_reach_prometheus(samples):
     assert samples("cache_misses_total", level="L2") == 1
 
 
+def test_summary_degraded_event_reaches_prometheus(samples):
+    ResourceIngestionEventDataSource.record_summary_degraded(
+        summary_type="file", error_code="timeout"
+    )
+    assert (
+        samples(
+            "semantic_summary_degraded_total",
+            account_id="__unknown__",
+            summary_type="file",
+            error_code="timeout",
+        )
+        == 1
+    )
+
+
 def test_queue_duration_collector_records_processing_and_end_to_end_histograms(
     registry, render_prometheus
 ):
@@ -69,17 +85,32 @@ def test_queue_duration_collector_records_processing_and_end_to_end_histograms(
         },
         registry,
     )
+    collector.receive(
+        "queue.processed",
+        {
+            "queue": "Embedding",
+            "outcome": "failed",
+            "error_code": "free-form error",
+            "process_duration_seconds": 2.5,
+        },
+        registry,
+    )
 
     text = render_prometheus(registry)
     schema = re.search(r'bucket_schema="([0-9a-f]{16})"', text).group(1)
-    labels = f'bucket_schema="{schema}",outcome="success",queue="Semantic"'
-    assert f"openviking_queue_process_duration_seconds_count{{{labels}}} 1" in text
-    assert f"openviking_queue_process_duration_seconds_sum{{{labels}}} 60.0" in text
-    assert f"openviking_queue_end_to_end_duration_seconds_count{{{labels}}} 1" in text
-    assert f"openviking_queue_end_to_end_duration_seconds_sum{{{labels}}} 404261.58497" in text
+    process_labels = f'bucket_schema="{schema}",error_code="",outcome="success",queue="Semantic"'
+    e2e_labels = f'bucket_schema="{schema}",outcome="success",queue="Semantic"'
+    assert f"openviking_queue_process_duration_seconds_count{{{process_labels}}} 1" in text
+    assert f"openviking_queue_process_duration_seconds_sum{{{process_labels}}} 60.0" in text
+    assert f"openviking_queue_end_to_end_duration_seconds_count{{{e2e_labels}}} 1" in text
+    assert f"openviking_queue_end_to_end_duration_seconds_sum{{{e2e_labels}}} 404261.58497" in text
     assert (
         f'openviking_queue_end_to_end_duration_seconds_bucket{{bucket_schema="{schema}",'
         'le="500000.0",outcome="success",queue="Semantic"} 1' in text
+    )
+    assert (
+        f'openviking_queue_process_duration_seconds_count{{bucket_schema="{schema}",'
+        'error_code="UNKNOWN",outcome="failed",queue="Embedding"} 1' in text
     )
 
 
@@ -119,7 +150,7 @@ def test_queue_duration_collector_allows_processing_only_and_ignores_bad_payload
     text = render_prometheus(registry)
     assert re.search(
         r'openviking_queue_process_duration_seconds_count\{bucket_schema="[0-9a-f]{16}",'
-        r'outcome="requeued",queue="Embedding"\} 1',
+        r'error_code="",outcome="requeued",queue="Embedding"\} 1',
         text,
     )
     assert "openviking_queue_end_to_end_duration_seconds" not in text

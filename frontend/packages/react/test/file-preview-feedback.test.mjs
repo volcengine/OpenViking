@@ -47,17 +47,13 @@ test('dismissed action feedback stays dismissed across locale changes and return
     await click(button('Export'));
     assert.match(notificationError().textContent, /Raw reason/);
     assert.doesNotMatch(view.container.textContent, /Raw reason/);
-    await click(
-      notificationError().querySelector('.arco-notification-close-btn button'),
-    );
+    await click(notificationError().querySelector('.ov-notification__close'));
     await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(run, 'zh-CN'));
     assert.equal(Boolean(notificationError()), false);
     await click(button('Export'));
     assert.match(notificationError().textContent, /操作失败.*Raw reason/);
-    await click(
-      notificationError().querySelector('.arco-notification-close-btn button'),
-    );
+    await click(notificationError().querySelector('.ov-notification__close'));
     cancelled = true;
     await click(button('Export'));
     assert.equal(Boolean(notificationError()), false);
@@ -79,7 +75,7 @@ test('action and save failures share one stack while the editor retains its draf
     await click(button('Save'));
     assert.equal(document.querySelectorAll('.ov-request-notices').length, 1);
     assert.equal(
-      document.querySelectorAll('.arco-notification-error').length,
+      document.querySelectorAll('.ov-notification--error').length,
       2,
     );
     assert.match(document.body.textContent, /Export backend reason/);

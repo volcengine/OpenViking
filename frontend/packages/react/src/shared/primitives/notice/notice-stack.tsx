@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TransitionGroup, CSSTransition } from 'react-transition-group';
-import { usePortalTheme } from '../overlay/use-portal-theme.js';
+import { usePortalTheme } from './use-portal-theme.js';
 import { Notice } from './notice.js';
 import type { Ref, ReactNode } from 'react';
 import type { NoticeItem, NoticeLabels } from './types.js';

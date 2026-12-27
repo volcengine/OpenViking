@@ -1,8 +1,8 @@
 export const notificationError = () =>
-  document.querySelector('.arco-notification-error');
+  document.querySelector('.ov-notification--error');
 
 export const notificationContent = () =>
-  notificationError()?.querySelector('.arco-notification-content');
+  notificationError()?.querySelector('.ov-notification__content');
 
 export const toastContent = () =>
   document.querySelector('.arco-message-content');

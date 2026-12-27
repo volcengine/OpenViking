@@ -68,7 +68,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import OperationalError
 
 from openviking.crypto.config import bootstrap_encryption
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.utils.process_lock import acquire_data_dir_lock, release_data_dir_lock
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.utils.config.config_utils import DEFAULT_SERVICE_NAME, normalize_service_name
@@ -723,7 +723,7 @@ async def migrate(
     workspace = layout.workspace
     storage = config.get("storage", {})
     agfs = storage.get("agfs", {})
-    if agfs.get("backend", "local") != "local":
+    if agfs.get("backend", "local") not in ("local", "local_to_nas"):
         raise ValueError("This offline script requires a local FileStore source")
     if queue_db is None:
         configured = agfs.get("queuefs", {}).get("db_path") or agfs.get("queue_db_path")

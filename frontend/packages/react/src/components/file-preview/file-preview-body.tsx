@@ -9,8 +9,8 @@ import type {
   FileViewerState,
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+} from '@openviking/agentic-ui/file-viewer/core';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import type { DirectoryLinkMode } from './file-preview-adapters.js';
 
 import { FilePreviewMedia, mediaKind } from './file-preview-media.js';
@@ -104,7 +104,7 @@ function FilePreviewBodyContent({
         loading={editing.loadingEdit}
         failed={editing.editFailed}
         saveFailure={editing.saveFailure}
-        locale={locale}
+
         saving={editing.saving}
         onChange={editing.updateDraft}
         onCancel={onCancelEditing}
@@ -185,7 +185,7 @@ export function FilePreviewBody(props: FilePreviewBodyProps) {
         message={
           useRenderErrors()[props.editing.showEditor ? 'editor' : 'preview']
         }
-        locale={props.locale}
+
         fallback={props.fileTab.slots?.errorFallback}
         onReset={monitoring.reset}
         onError={(error) => {

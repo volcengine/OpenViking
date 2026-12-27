@@ -110,11 +110,20 @@ test("a non-object, an oversized file and a directory are all refused", async ()
   );
 });
 
-test("a symlink out of the workspace is refused", async () => {
+test("a symlink out of the workspace is refused", async (t) => {
   const outside = realpathSync(await mkdtemp(join(tmpdir(), "ov-outside-")));
   await writeFile(join(outside, "secrets.json"), JSON.stringify({ version: 1, labels: { leak: "yes" } }));
   const root = await workspace();
-  await symlink(join(outside, "secrets.json"), join(root, CONFIG_DIR_NAME, TEAM_FILE));
+  try {
+    await symlink(join(outside, "secrets.json"), join(root, CONFIG_DIR_NAME, TEAM_FILE));
+  } catch (error) {
+    // A file symlink on Windows needs Developer Mode or an elevated session.
+    if (process.platform === "win32" && error?.code === "EPERM") {
+      t.skip("file symlinks need Developer Mode or admin on Windows");
+      return;
+    }
+    throw error;
+  }
 
   const { layers, warnings } = loadWorkspaceLayers(root);
   assert.deepEqual(layers, []);

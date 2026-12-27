@@ -50,6 +50,23 @@ test('file browser formatters use the current language and keep literal user tex
   assert.match(chinese.deleteMessage('a & <b>'), /a & <b>/);
 });
 
+test('weekly schedules interpolate the weekday in defaults and late translations', async () => {
+  await initI18n('zh');
+  const weeklySchedule = () => resolveLabels(undefined).workflow.weeklySchedule;
+  assert.equal(weeklySchedule()('星期一'), '每周一');
+
+  await getI18n().changeLanguage('en');
+  assert.equal(weeklySchedule()('Monday'), 'Every Monday');
+  getI18n().addResourceBundle(
+    'en',
+    'openviking-ui',
+    { file_browser_preview_workflow_weekly_schedule: 'Weekly on {weekday}' },
+    true,
+    true,
+  );
+  assert.equal(weeklySchedule()('Monday'), 'Weekly on Monday');
+});
+
 test('console task notices keep per-kind labels and progress controls', async () => {
   await initI18n();
   const zh = resolveConsoleLocale().taskNotice;

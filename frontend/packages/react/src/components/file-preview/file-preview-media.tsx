@@ -2,7 +2,7 @@ import { opaqueIdentity } from '../../shared/monitoring/clock.js';
 import { useMediaSource } from './use-media-source.js';
 import { useMediaMonitoring } from './use-media-monitoring.js';
 import { useRenderedMonitoring } from '../../shared/monitoring/context.js';
-import type { FileViewerState } from '@ark-design/ui/file-viewer/core';
+import type { FileViewerState } from '@openviking/agentic-ui/file-viewer/core';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
@@ -92,11 +92,13 @@ export function FilePreviewMedia({
     { sourceIdentity, generation: attempt, bound: !!url },
   );
   if (failed) {
-    return typeof slots?.errorFallback === 'function'
-      ? slots.errorFallback(retry)
-      : (slots?.errorFallback ?? (
-          <LoadFailedState text={text} onRetry={retry} />
-        ));
+    const Fallback = slots?.errorFallback;
+    if (Fallback === null) return null;
+    return Fallback ? (
+      <Fallback reset={retry} />
+    ) : (
+      <LoadFailedState text={text} onRetry={retry} />
+    );
   }
   if (!loading && !blob && !url) {
     return slots?.unsupportedFallback ?? <UnsupportedState text={text} />;

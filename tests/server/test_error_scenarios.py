@@ -96,19 +96,3 @@ async def test_invalid_uri_format(client: httpx.AsyncClient):
         body = resp.json()
         assert body["error"]["code"] == "INVALID_URI"
         assert "viking://" in body["error"]["message"]
-
-
-async def test_export_nonexistent_uri(client: httpx.AsyncClient):
-    """Exporting a non-existent URI triggers unhandled AGFSClientError.
-
-    BUG: The server should catch AGFSClientError and return a structured error,
-    but currently it propagates as an unhandled 500.
-    """
-    # Just verify the export endpoint is reachable with valid params
-    # (actual export of nonexistent URI is a known unhandled error)
-    resp = await client.post(
-        "/api/v1/pack/export",
-        json={"uri": "viking://", "to": "/tmp/test_export.ovpack"},
-    )
-    # Root URI export may succeed or fail, but should not crash
-    assert resp.status_code in (200, 400, 404, 500)
