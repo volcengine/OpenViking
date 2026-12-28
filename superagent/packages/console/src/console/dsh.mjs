@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertManagedDshNode, versions, managedDshBin, testedDshVersion } from '../../../../managed-dsh.cjs';
 import { resolveDeploymentManifestPath } from '../../../../deployment-config.cjs';
 import { writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
-import { dshSkillRootChoices, defaultDshSkillRoots } from '../../../daemon/src/dsh-config.mjs';
+import { agentDshHomeMode, dshSkillRootChoices, defaultDshSkillRoots } from '../../../daemon/src/dsh-config.mjs';
 import { installManagedDsh } from '../downloader/dsh.mjs';
 import { validateDshModelDraft, writeDshModelDraft } from '../../../cli/src/dsh-model-wizard.mjs';
 import { probeDsh } from '../../../cli/src/runtime-probe.mjs';
@@ -24,7 +24,7 @@ export function readDshSettings(id, env) {
   const { value, agent } = read(id, env);
   return {
     revision: revision(value), version: agent.dshVersion ?? null, model: agent.model,
-    skillRoots: agent.dshSkillRoots ?? defaultDshSkillRoots(agent.dshHomeMode),
+    skillRoots: agent.dshSkillRoots ?? defaultDshSkillRoots(agentDshHomeMode(agent)),
     skillChoices: dshSkillRootChoices('isolated'),
     versions: versions.map(row => {
       let installed = false;
@@ -60,7 +60,7 @@ export async function saveDshSettings(id, body, { env = process.env, install = i
       const token = randomUUID().replaceAll('-', '');
       draft = { route: `console-${token}`, model: body.model.trim(), api: body.api, baseURL: url.href,
         keyEnv: `OVSA_DSH_${token.toUpperCase()}`, keyValue: body.apiKey };
-    } else if (!String(snapshot.agent.model).startsWith('dsh:') || snapshot.agent.dshHomeMode === 'shared') {
+    } else if (!String(snapshot.agent.model).startsWith('dsh:') || agentDshHomeMode(snapshot.agent) === 'shared') {
       throw error(400, 'dsh_model_required');
     }
     let bin;

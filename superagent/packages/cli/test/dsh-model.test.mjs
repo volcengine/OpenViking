@@ -264,6 +264,7 @@ function fixture(t, { agents = ['primary'], state = null } = {}) {
       workspace: path.join(home, 'workspace', id),
       ovConfig: path.join(home, 'ov', `${id}.json`),
       model: 'dsh',
+      dshHomeMode: 'isolated',
     })),
   }, null, 2)}\n`);
 

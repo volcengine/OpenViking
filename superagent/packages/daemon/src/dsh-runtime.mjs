@@ -7,6 +7,7 @@ import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
@@ -242,6 +243,21 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
     run: preparePrivateDirectory(path.join(root, 'run')),
   };
+}
+
+// The default model set in DSH itself, or null when there is none to read.
+// Later rows override earlier ones, `config` as a whole. A `!!js` value is only DSH's to evaluate.
+export function dshDefaultModel({ dataDir, dshHomeMode: mode, homeDir = dshHostHome() }) {
+  try {
+    const file = path.join(dshHomePath({ dataDir, mode, homeDir }), 'cordis.patch.yml');
+    const rows = parse(fs.readFileSync(file, 'utf8'), {
+      logLevel: 'silent', customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: js => ({ js }) }],
+    }).filter(row => row?.id === 'agent-default-model');
+    const { disabled, config } = Object.assign({}, ...rows);
+    const { provider, model, reasoningEffort: effort } = config;
+    if (disabled || ![provider, model].every(value => value && typeof value === 'string')) return null;
+    return { model: `${provider}/${model}`, effort: typeof effort === 'string' ? effort : undefined };
+  } catch { return null; }
 }
 
 export function sanitizeDshEnv(environment, {
