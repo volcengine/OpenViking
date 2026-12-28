@@ -188,8 +188,8 @@ Content-Disposition: attachment; filename*=UTF-8''logo.png
 | `mode` | Body | string | 否 | `"replace"` | `"replace"` 覆盖或创建；`"append"` 追加或创建；`"create"` 在写锁内检查，文件已存在则返回 `409 ALREADY_EXISTS` |
 | `expected_timestamp_version` | Body | integer | 否 | `null` | 乐观并发 CAS 版本（`>= 0`，`0` 有效）；在写锁内通过绕过缓存的后端 stat 校验；不可与 `"create"` 同传 |
 | `wait` | Body | boolean | 否 | `false` | 是否等待文件摘要与向量刷新完成（符合条件的父目录刷新仍异步执行） |
-| `defer_processing` | Body | boolean | 否 | `false` | 优先于 `wait`；只提交正文（及可选快照）不派发索引（状态 `"deferred"`，后续调用 `reindex()`） |
-| `processing_mode` | Body | string | 否 | `"semantic_and_vectors"` | `"semantic_and_vectors"` 或 `"vectors_only"`（拒绝已移除的 `regenerate_semantics`/`revectorize`） |
+| `defer_processing` | Body | boolean | 否 | `false` | 优先于 `wait` 和 `processing_mode`；只提交正文（及可选快照）不派发索引（状态 `"deferred"`，后续调用 `reindex()`） |
+| `processing_mode` | Body | string | 否 | `"semantic_and_vectors"` | `"semantic_and_vectors"` 或 `"vectors_only"`（只维护向量、不重算摘要；拒绝已移除的 `regenerate_semantics`/`revectorize`） |
 | `use_snapshot` | Body | boolean | 否 | `false` | 在内容锁内为写入文件保存快照 |
 | `tags` | Body | string[] | 否 | `null` | 随首次向量 upsert 写入的显式 `k=v` 标签；省略或 `[]` 配 `replace` 保留已有标签 |
 | `tag_mode` | Body | string | 否 | `"replace"` | `"replace"`、`"append"` 或 `"clear"`（`clear` 清除已有标签并忽略 `tags`） |

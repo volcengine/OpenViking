@@ -326,6 +326,7 @@ Idempotently removes a file or recursively removes a directory; missing valid UR
 | `uri` | Query | `string` | Yes | — | File or directory `viking://` URI to remove |
 | `recursive` | Query | `boolean` | No | `false` | Required (`true`) when removing a directory |
 | `wait` | Query | `boolean` | No | `false` | Wait for background deletion cleanup to finish |
+| `processing_mode` | Query | `string` | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh while maintaining file vectors |
 | `timeout` | Query | `number` | No | `null` | Deprecated: accepted for compatibility and ignored |
 
 **Request**
@@ -347,9 +348,9 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 }
 ```
 
-**Response fields**: `uri` (canonical URI), `estimated_deleted_count` (vector records submitted for deletion on recursive delete; unindexed files contribute `0`), and optional `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id` when parent refresh or async work is scheduled. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT` (malformed URI, internal `temp`/`queue`, managed tools/skill URI, or directory without `recursive=true`), `403 PERMISSION_DENIED`.
+**Response fields**: `uri` (canonical URI), `estimated_deleted_count` (vector records submitted for deletion on recursive delete; unindexed files contribute `0`), and optional `semantic_root_uri`/`semantic_status`/`vector_status`/`queue_status`/`task_id` when parent refresh or async work is scheduled. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT` (malformed URI, internal `temp`/`queue`, managed tools/skill URI, or directory without `recursive=true`), `403 PERMISSION_DENIED`.
 
-**SDK**: Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
+**SDK**: Python `client.rm(uri, recursive=..., wait=..., processing_mode=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
 ### Copy Entry
 
@@ -364,6 +365,7 @@ Copies a file or directory to exact destination `to_uri` (parent must exist; sou
 | `from_uri` | Body | `string` | Yes | — | Source `viking://` URI |
 | `to_uri` | Body | `string` | Yes | — | Exact destination `viking://` URI (must not overlap `from_uri`) |
 | `recursive` | Body | `boolean` | No | `false` | Required (`true`) when `from_uri` is a directory |
+| `processing_mode` | Body | `string` | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; copies/moves existing vectors without building missing indexes |
 
 **Request**
 
@@ -416,6 +418,7 @@ Moves or renames a file or directory to exact destination `to_uri` (parent must 
 |---|---|---|---|---|---|
 | `from_uri` | Body | `string` | Yes | — | Source `viking://` URI |
 | `to_uri` | Body | `string` | Yes | — | Exact destination `viking://` URI (must not overlap `from_uri`) |
+| `processing_mode` | Body | `string` | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; copies/moves existing vectors without building missing indexes |
 
 **Request**
 
@@ -440,7 +443,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 
 **Response fields**: `from` and `to` (canonical source and destination URIs). Errors: `400 INVALID_ARGUMENT` (type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
-**SDK**: Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
+**SDK**: Python `client.mv(from_uri, to_uri, processing_mode=...)` · TypeScript `client.move(fromUri, toUri, { processingMode })` · Go `client.MoveWithOptions(ctx, fromURI, toURI, &openviking.MoveOptions{ProcessingMode: ...})`
 
 ## WebDAV (Resources)
 
@@ -463,6 +466,7 @@ Minimal WebDAV adapter exposing `viking://resources` only (memories, skills, and
 | Header | Direction | Methods | Required | Description |
 |---|---|---|---|---|
 | `X-API-Key` | Request | All except `OPTIONS` | Per auth mode | Standard OpenViking authentication header |
+| `X-OpenViking-Processing-Mode` | Request | `PUT`, `DELETE`, `MOVE` | No | `semantic_and_vectors` (default) or `vectors_only` (maintain vectors without regenerating summaries); invalid values return `400` before mutation |
 | `Depth` | Request | `PROPFIND` | No | `0` returns target only; `1` (default) includes direct children |
 | `Destination` | Request | `MOVE` | Yes | Target path or URL under `/webdav/resources` |
 | `Overwrite` | Request | `MOVE` | No | `T` (default) overwrites existing target; `F` returns `412` |

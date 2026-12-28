@@ -75,6 +75,7 @@ curl -X POST http://localhost:1933/api/v1/snapshot/commit \
 | `restore_commit_id` | Body | `string` | 条件必填 | — | 单文件模式：40 位小写十六进制来源提交 OID |
 | `current_commit_id` | Body | `string` | 否 | `null` | 单文件模式：`main` 上预期最新提交 OID；不匹配或存在未提交改动返回 `409 CONFLICT`（`VERSION_CONFLICT`） |
 | `dry_run` | Body | `boolean` | 否 | `false` | 通用：仅校验并返回计划差异，不写入或提交 |
+| `processing_mode` | Body | `string` | 否 | `null` | 目录模式支持 `vectors_only`；省略/`null` 保持原行为，传 `semantic_and_vectors` 返回 `400 INVALID_ARGUMENT`。单文件模式：省略/`null` 默认 `semantic_and_vectors`，`vectors_only` 跳过 VLM 和父目录语义刷新 |
 
 **请求示例**
 

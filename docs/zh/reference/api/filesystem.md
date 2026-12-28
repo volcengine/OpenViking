@@ -326,6 +326,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 | `uri` | Query | `string` | 是 | — | 要删除的文件或目录 `viking://` URI |
 | `recursive` | Query | `boolean` | 否 | `false` | 删除目录时必填 `true` |
 | `wait` | Query | `boolean` | 否 | `false` | 是否等待后台删除任务完成 |
+| `processing_mode` | Query | `string` | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新，仍维护文件向量 |
 | `timeout` | Query | `number` | 否 | `null` | 已废弃：仅为兼容保留并被忽略 |
 
 **请求示例**
@@ -347,9 +348,9 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 }
 ```
 
-**返回字段**：`uri`（规范 URI）、`estimated_deleted_count`（递归删除时提交清理的向量记录数，未索引文件计为 `0`），触发父目录刷新或后台任务时可选返回 `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id`。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`（非法 URI、内部 `temp`/`queue`、托管工具/Skill 路径或删目录未传 `recursive=true`）、`403 PERMISSION_DENIED`。
+**返回字段**：`uri`（规范 URI）、`estimated_deleted_count`（递归删除时提交清理的向量记录数，未索引文件计为 `0`），触发父目录刷新或后台任务时可选返回 `semantic_root_uri`/`semantic_status`/`vector_status`/`queue_status`/`task_id`。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`（非法 URI、内部 `temp`/`queue`、托管工具/Skill 路径或删目录未传 `recursive=true`）、`403 PERMISSION_DENIED`。
 
-**SDK**：Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
+**SDK**：Python `client.rm(uri, recursive=..., wait=..., processing_mode=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
 ### 复制文件或目录
 
@@ -364,6 +365,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 | `from_uri` | Body | `string` | 是 | — | 源 `viking://` URI |
 | `to_uri` | Body | `string` | 是 | — | 精确目标 `viking://` URI（不得与 `from_uri` 重叠） |
 | `recursive` | Body | `boolean` | 否 | `false` | `from_uri` 为目录时必填 `true` |
+| `processing_mode` | Body | `string` | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新；仅复制/迁移已有向量，不补建缺失索引 |
 
 **请求示例**
 
@@ -416,6 +418,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 |---|---|---|---|---|---|
 | `from_uri` | Body | `string` | 是 | — | 源 `viking://` URI |
 | `to_uri` | Body | `string` | 是 | — | 精确目标 `viking://` URI（不得与 `from_uri` 重叠） |
+| `processing_mode` | Body | `string` | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新；仅复制/迁移已有向量，不补建缺失索引 |
 
 **请求示例**
 
@@ -440,7 +443,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 
 **返回字段**：`from` 与 `to`（源与目标规范 URI）。常见错误：`400 INVALID_ARGUMENT`（类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
-**SDK**：Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
+**SDK**：Python `client.mv(from_uri, to_uri, processing_mode=...)` · TypeScript `client.move(fromUri, toUri, { processingMode })` · Go `client.MoveWithOptions(ctx, fromURI, toURI, &openviking.MoveOptions{ProcessingMode: ...})`
 
 ## WebDAV（资源命名空间）
 
@@ -463,6 +466,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 | Header | 方向 | 适用方法 | 必填 | 说明 |
 |---|---|---|---|---|
 | `X-API-Key` | 请求 | 除 `OPTIONS` 外全部 | 视鉴权模式 | 标准 OpenViking 鉴权请求头 |
+| `X-OpenViking-Processing-Mode` | 请求 | `PUT`、`DELETE`、`MOVE` | 否 | 默认 `semantic_and_vectors`；`vectors_only` 只维护向量、不重算摘要；非法值在操作前返回 `400` |
 | `Depth` | 请求 | `PROPFIND` | 否 | `0` 仅返回目标本身；`1`（默认）包含直接子项 |
 | `Destination` | 请求 | `MOVE` | 是 | `/webdav/resources` 下的目标路径或 URL |
 | `Overwrite` | 请求 | `MOVE` | 否 | `T`（默认）覆盖已有目标；`F` 时目标存在返回 `412` |

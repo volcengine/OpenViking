@@ -78,6 +78,7 @@ from .options import (
     MCPToolMount,
     Message,
     PreflightAssetOptions,
+    ProcessingMode,
     ReindexOptions,
     ResolveAssetsOptions,
     RuleCompileOptions,
@@ -1680,17 +1681,30 @@ class AsyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
+        *,
+        processing_mode: ProcessingMode = "semantic_and_vectors",
     ) -> Dict[str, Any]:
         """Remove a URI and return the server result, including task_id when present."""
         params = {"uri": VikingURI.normalize(uri), "recursive": recursive, "wait": wait}
+        if processing_mode != "semantic_and_vectors":
+            params["processing_mode"] = processing_mode
         response = await self._request("DELETE", "/api/v1/fs", params=params)
         return self._handle_response(response)
 
-    async def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
+    async def mv(
+        self,
+        from_uri: str,
+        to_uri: str,
+        *,
+        processing_mode: ProcessingMode = "semantic_and_vectors",
+    ) -> Dict[str, Any]:
+        payload = {"from_uri": VikingURI.normalize(from_uri), "to_uri": VikingURI.normalize(to_uri)}
+        if processing_mode != "semantic_and_vectors":
+            payload["processing_mode"] = processing_mode
         response = await self._request(
             "POST",
             "/api/v1/fs/mv",
-            json={"from_uri": VikingURI.normalize(from_uri), "to_uri": VikingURI.normalize(to_uri)},
+            json=payload,
         )
         return self._handle_response(response)
 
@@ -3706,12 +3720,24 @@ class SyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
+        *,
+        processing_mode: ProcessingMode = "semantic_and_vectors",
     ) -> Dict[str, Any]:
         """Remove a URI and return the server result, including task_id when present."""
-        return run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
+        return run_async(
+            self._async_client.rm(
+                uri, recursive=recursive, wait=wait, processing_mode=processing_mode
+            )
+        )
 
-    def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
-        return run_async(self._async_client.mv(from_uri, to_uri))
+    def mv(
+        self,
+        from_uri: str,
+        to_uri: str,
+        *,
+        processing_mode: ProcessingMode = "semantic_and_vectors",
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.mv(from_uri, to_uri, processing_mode=processing_mode))
 
     @overload
     def read(

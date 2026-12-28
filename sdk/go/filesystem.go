@@ -195,6 +195,9 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (m
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
+	if opts.ProcessingMode != "" && opts.ProcessingMode != "semantic_and_vectors" {
+		query.Set("processing_mode", opts.ProcessingMode)
+	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
 	return result, err
@@ -202,11 +205,20 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (m
 
 // Move moves a URI to another URI and returns the server result.
 func (c *Client) Move(ctx context.Context, fromURI, toURI string) (map[string]any, error) {
-	var result map[string]any
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
+	return c.MoveWithOptions(ctx, fromURI, toURI, nil)
+}
+
+// MoveWithOptions moves a URI while optionally skipping parent semantic refresh.
+func (c *Client) MoveWithOptions(ctx context.Context, fromURI, toURI string, opts *MoveOptions) (map[string]any, error) {
+	payload := map[string]any{
 		"from_uri": NormalizeURI(fromURI),
 		"to_uri":   NormalizeURI(toURI),
-	}, &result)
+	}
+	if opts != nil && opts.ProcessingMode != "semantic_and_vectors" {
+		setString(payload, "processing_mode", opts.ProcessingMode)
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, payload, &result)
 	return result, err
 }
 

@@ -75,6 +75,7 @@ Forward-commit restore of a directory subtree (`source_commit` + `project_dir`) 
 | `restore_commit_id` | Body | `string` | Conditional | — | Single-file mode: 40-char lowercase hex source commit OID |
 | `current_commit_id` | Body | `string` | No | `null` | Single-file mode: expected latest commit OID on `main`; mismatch or uncommitted edits return `409 CONFLICT` (`VERSION_CONFLICT`) |
 | `dry_run` | Body | `boolean` | No | `false` | Both modes: validate and return planned diff without writing or committing |
+| `processing_mode` | Body | `string` | No | `null` | Directory mode accepts `vectors_only`; omitted/`null` keeps existing behavior, and `semantic_and_vectors` returns `400 INVALID_ARGUMENT`. Single-file mode: omitted/`null` defaults to `semantic_and_vectors`; `vectors_only` skips VLM and parent semantic refresh |
 
 **Request**
 

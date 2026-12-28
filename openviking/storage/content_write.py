@@ -327,6 +327,7 @@ class ContentWriteCoordinator:
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        validate_extension: bool = True,
     ) -> Dict[str, Any]:
         write = partial(
             self._write,
@@ -344,6 +345,7 @@ class ContentWriteCoordinator:
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
             expected_timestamp_version=expected_timestamp_version,
+            validate_extension=validate_extension,
         )
         if wait or defer_processing:
             return await write()
@@ -558,6 +560,7 @@ class ContentWriteCoordinator:
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        validate_extension: bool = True,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
     ) -> Dict[str, Any]:
@@ -689,6 +692,7 @@ class ContentWriteCoordinator:
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
             expected_timestamp_version=expected_timestamp_version,
+            validate_extension=validate_extension,
         )
 
     async def batch_write(
@@ -2260,6 +2264,7 @@ class ContentWriteCoordinator:
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
         expected_timestamp_version: int | None = None,
+        validate_extension: bool = True,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
         # re-embedded in place (no LLM regeneration and no RNFV plan). Keep that
@@ -2294,7 +2299,11 @@ class ContentWriteCoordinator:
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
             target_state = await self._classify_locked_write_target(
-                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+                uri,
+                response_mode,
+                ctx=ctx,
+                expected_timestamp_version=expected_timestamp_version,
+                validate_extension=validate_extension,
             )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
@@ -2844,6 +2853,7 @@ class ContentWriteCoordinator:
         *,
         ctx: RequestContext,
         expected_timestamp_version: int | None = None,
+        validate_extension: bool = True,
     ) -> _LockedWriteTarget:
         """Classify a target under its write lease and reject directories or invalid new files."""
         create_only = requested_mode == "create"
@@ -2863,7 +2873,8 @@ class ContentWriteCoordinator:
             if create_only:
                 raise AlreadyExistsError(uri, "file")
             return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
-        self._validate_create_extension(uri)
+        if validate_extension:
+            self._validate_create_extension(uri)
         return _LockedWriteTarget(False, ({}, True))
 
     def _validate_create_extension(self, uri: str) -> None:

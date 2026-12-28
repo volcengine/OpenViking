@@ -205,6 +205,7 @@ async def vectorize_resource_file(
         scalar_override=scalar_override,
         field_patch=field_patch,
         action=action,
+        preserve_existing_created_at=action == "merge",
         write_embedding=write_embedding,
     )
 

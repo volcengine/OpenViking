@@ -47,6 +47,7 @@ import type {
   MountMCPToolOptions,
   ObserverFormat,
   PreflightAssetOptions,
+  ProcessingMode,
   ReadOptions,
   ReadResult,
   ReindexOptions,
@@ -815,6 +816,7 @@ export class OpenVikingClient {
     options: {
       recursive?: boolean;
       wait?: boolean;
+      processingMode?: ProcessingMode;
       /** @deprecated Accepted for compatibility and ignored. */
       timeout?: number;
     } = {},
@@ -824,13 +826,28 @@ export class OpenVikingClient {
         uri: normalizeURI(uri),
         recursive: options.recursive ?? false,
         wait: options.wait ?? false,
+        processing_mode:
+          options.processingMode !== "semantic_and_vectors"
+            ? options.processingMode
+            : undefined,
       },
     });
   }
   /** Move a URI. */
-  move(fromUri: string, toUri: string): Promise<JsonObject> {
+  move(
+    fromUri: string,
+    toUri: string,
+    options: { processingMode?: ProcessingMode } = {},
+  ): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mv", {
-      body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
+      body: compact({
+        from_uri: normalizeURI(fromUri),
+        to_uri: normalizeURI(toUri),
+        processing_mode:
+          options.processingMode !== "semantic_and_vectors"
+            ? options.processingMode
+            : undefined,
+      }),
     });
   }
   /** Read text; withMeta: true also returns metadata including timestampVersion. */
