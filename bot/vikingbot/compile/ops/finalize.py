@@ -10,6 +10,7 @@ from loguru import logger
 
 from openviking.core.namespace import classify_uri, relative_uri_path
 from openviking.session.memory.utils.content_visibility import visible_content
+from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile import file_ops
@@ -314,6 +315,9 @@ async def run(runtime, documents, overrides: dict[str, str] | None = None):
             continue
         mode = "create" if current is None else "replace"
         operation = {"uri": uri, "content": content, "mode": mode}
+        if classify_uri(uri).context_type == "resource":
+            operation["tags"] = conflict_tags_from_content(content)
+            operation["tag_mode"] = "append"
         current_sha256 = content_hash(current) if current is not None else None
         if current_sha256 != document.target_sha256:
             bundle.conflicting_uris.add(uri)
@@ -380,16 +384,16 @@ async def publish(runtime, bundle):
                 rejection = validate_resource_markdown(uri, content.encode("utf-8"))
                 if rejection:
                     raise ValueError(rejection)
-            receipt = await write(
-                [
-                    {
-                        "uri": uri,
-                        "mode": "replace",
-                        "content": content,
-                        "expected_sha256": content_hash(current),
-                    }
-                ]
-            )
+            retry_op = {
+                "uri": uri,
+                "mode": "replace",
+                "content": content,
+                "expected_sha256": content_hash(current),
+            }
+            if classify_uri(uri).context_type == "resource":
+                retry_op["tags"] = conflict_tags_from_content(content)
+                retry_op["tag_mode"] = "append"
+            receipt = await write([retry_op])
             if not receipt.get("conflicts") and not any(
                 uri in receipt.get(field, []) for field in ("created", "updated", "unchanged")
             ):

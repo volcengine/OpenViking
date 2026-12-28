@@ -833,6 +833,8 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
                 "uri": output_files[0],
                 "content": "# Topic\n\n[Source](viking://resources/source/one.md)\n",
                 "mode": "create",
+                "tags": ["has_conflict=false", "conflict_num=0"],
+                "tag_mode": "append",
                 "if_absent": True,
             }
         ]
@@ -1058,6 +1060,8 @@ async def test_complex_publish_preserves_receipts_across_conflict_retries(pipeli
             "mode": "replace",
             "content": "# Merged",
             "expected_sha256": content_hash(b"# Manual edit"),
+            "tags": ["has_conflict=false", "conflict_num=0"],
+            "tag_mode": "append",
         }
     ]
     assert [op["uri"] for op in last] == [busy]
@@ -1827,6 +1831,11 @@ async def test_custom_paths_relink_and_worker_rollback(pipeline):
     )
     bundle = await finalize.run(pipeline, docs, overrides=overrides)
     assert any(uri.endswith("/d1/d2/a.md") for uri in bundle.created)
+    ops_by_uri = {op["uri"]: op for op in bundle.operations}
+    a_op = next(op for uri, op in ops_by_uri.items() if uri.endswith("/d1/d2/a.md"))
+    b_op = next(op for uri, op in ops_by_uri.items() if uri.endswith("/d1/d2/b.md"))
+    assert a_op["tags"] == ["has_conflict=true", "conflict_num=1"] and a_op["tag_mode"] == "append"
+    assert b_op["tags"] == ["has_conflict=false", "conflict_num=0"] and b_op["tag_mode"] == "append"
     idxs, scores = top_candidates_with_scores([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]], k=2)
     assert idxs[0] == [1, 2] and scores[0][0] > 0.99 and abs(scores[0][1]) < 1e-5
     ctx = ToolContext(
