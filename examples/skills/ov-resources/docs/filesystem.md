@@ -77,11 +77,11 @@ ov write viking://resources/docs/api.md \
 Modes:
 - `replace` (default): overwrite an existing file or create it when missing
 - `append`: append to an existing file or use the supplied content as a missing file's initial body
-- `create`: create only if the file is missing; an existing file returns `409 ALREADY_EXISTS`
+- `create`: create only if missing; an existing file returns `409 ALREADY_EXISTS`
 
 New files accept `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, or `.ts` in every mode. `--wait` blocks until semantic/vector refresh completes. Parent directories are auto-created.
 
-`ov write` cannot create generated `.abstract.md` or `.overview.md` files. Use `replace` to edit an existing one.
+Derived semantic files cannot be written directly: `.abstract.md`, `.overview.md`.
 
 ### `ov mkdir` — Create a directory
 

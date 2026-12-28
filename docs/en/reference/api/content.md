@@ -185,8 +185,8 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 |---|---|---|---|---|---|
 | `uri` | Body | string | Yes | — | Target file Viking URI |
 | `content` | Body | string | Yes | — | UTF-8 text content |
-| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` creates only if the file is missing |
-| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock |
+| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` checks under the write lock and returns `409 ALREADY_EXISTS` if the file exists |
+| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock; incompatible with `"create"` |
 | `wait` | Body | boolean | No | `false` | Wait for file summary/vector refresh (eligible parent refresh still runs asynchronously) |
 | `defer_processing` | Body | boolean | No | `false` | Overrides `wait`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
 | `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (removed `regenerate_semantics`/`revectorize` flags are rejected) |
@@ -199,7 +199,6 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 | `telemetry` | Body | boolean/object | No | `false` | Return operation telemetry |
 
 **Contract rules**:
-- **Create only**: Single-file `mode="create"` requires the file to be absent at storage commit, even if a previous read or stat reported it missing. An existing file returns `409 ALREADY_EXISTS` without changes to its body, attributes or snapshots, or a new indexing task. Use `replace` if you intend to overwrite. An in-flight lock or conditional-write conflict can return `409 CONFLICT`; retry with the same condition. Combining `create` with `expected_timestamp_version`, or using `create` on a generated `.abstract.md`/`.overview.md`, returns `400 INVALID_ARGUMENT`. In a batch, use `if_absent: true` for conditional creation.
 - **CAS (`expected_timestamp_version`)**: Mismatch or missing file returns `409 CONFLICT` with `details: {"conflict_type": "timestamp_version_mismatch", "expected_timestamp_version": ..., "actual_timestamp_version": ...}` (`null` when missing/unavailable) before writing content, snapshots, or tasks. Strings, booleans, floats, and negatives are rejected; directory targets fail with `400 INVALID_ARGUMENT` before CAS.
 - **Targets & extensions**: Missing parent directories auto-create. New files require a text extension (`.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`). Installed Skills (including `resources/` and `memories/`) must use [Skills API](skills.md). Existing `.abstract.md`/`.overview.md` bodies can be edited (body-only preserves OKF metadata; full OKF must match stored metadata; rebuilds directory L0/L1 vectors only), never created via public API.
 - **Tasks & deferral**: Only `wait=false` with `defer_processing=false` creates a persistent task returning `task_id` (poll `GET /api/v1/tasks/{task_id}`). `defer_processing=true` rejects effective `tags`/`acl` updates and `resolve_conflicts=true`. File-only namespaces (`viking://system/`) report `"skipped"` and do not support `reindex()`. If indexing fails after content commit, saved content remains readable.
@@ -240,9 +239,7 @@ curl -X POST http://localhost:1933/api/v1/content/write \
 }
 ```
 
-**Response fields**: `uri`, `root_uri`, `context_type`, `mode`, `written_bytes`, `content_updated`, `semantic_status` / `vector_status` (`"queued"` when async, `"complete"` when `wait=true`, `"deferred"` when `defer_processing=true`, `"skipped"` for file-only namespaces), `queue_status`, and `task_id` (present only when `wait=false` and `defer_processing=false`; poll `GET /api/v1/tasks/{task_id}` until `completed`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 ALREADY_EXISTS` (create on an existing file), `409 CONFLICT` (version mismatch or contention).
-
-**Upgrading**: Earlier servers accepted `create` as an alias for `replace`. Upgrade all instances serving writes, including their native RAGFS bindings, before relying on create-only writes.
+**Response fields**: `uri`, `root_uri`, `context_type`, `mode`, `written_bytes`, `content_updated`, `semantic_status` / `vector_status` (`"queued"` when async, `"complete"` when `wait=true`, `"deferred"` when `defer_processing=true`, `"skipped"` for file-only namespaces), `queue_status`, and `task_id` (present only when `wait=false` and `defer_processing=false`; poll `GET /api/v1/tasks/{task_id}` until `completed`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 CONFLICT` (CAS mismatch or lock).
 
 **SDK**: Python `client.write(uri, content, mode=..., wait=..., options=...)` · TypeScript `client.write(uri, content, options)` · Go `client.Write(ctx, uri, content, opts)`
 

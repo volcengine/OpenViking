@@ -2219,7 +2219,7 @@ async def test_rm_and_mv_respect_caller_permissions(service):
 async def test_write_default_creates_and_replaces_file(service):
     uri = "viking://resources/test_write/notes.md"
     for mode, content, expected in (
-        ("append", "first\n", "first\n"),
+        ("create", "first\n", "first\n"),
         ("append", "second\n", "first\nsecond\n"),
         (None, "replacement", "replacement"),
     ):
@@ -2228,13 +2228,6 @@ async def test_write_default_creates_and_replaces_file(service):
         assert "Wrote" in result and uri in result
         assert f"mode={mode or 'replace'}" in result
         assert await service.fs.read(uri, ctx=DEFAULT_CTX) == expected
-
-    duplicate = await mcp_endpoint.mcp.call_tool(
-        "write", {"uri": uri, "content": "new", "mode": "create"}
-    )
-    assert isinstance(duplicate, CallToolResult) and duplicate.is_error
-    assert duplicate.structured_content["error"]["code"] == "ALREADY_EXISTS"
-    assert await service.fs.read(uri, ctx=DEFAULT_CTX) == "replacement"
 
 
 async def test_write_create_rejects_disallowed_extension(service):

@@ -126,12 +126,6 @@ class MockLocalAGFS:
     def write(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
-    def write_new(self, path, data, ctx=None):
-        p = self._resolve(path)
-        with p.open("xb") as new_file:
-            new_file.write(data)
-        return str(p)
-
     def write_file(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 

@@ -571,10 +571,6 @@ class ContentWriteCoordinator:
         )
         self._ensure_content_write_policy(normalized_uri)
         await self._viking_fs._ensure_access(normalized_uri, ctx, action=AclAction.WRITE)
-        if mode == "create" and is_abstract_overview_uri(normalized_uri):
-            raise InvalidArgumentError(
-                f"cannot create generated abstract overview directly: {normalized_uri}"
-            )
         namespace_policy = namespace_policy_for_uri(normalized_uri)
         if (
             namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -609,6 +605,12 @@ class ContentWriteCoordinator:
         if defer_processing and resolve_conflicts:
             raise InvalidArgumentError("defer_processing does not support resolve_conflicts")
 
+        # Keep the requested mode for the locked precondition and the response.
+        # Once the target is known to be missing, create uses the normal write path.
+        response_mode = mode
+        if mode == "create":
+            mode = "replace"
+
         context_type = context_type_for_uri(normalized_uri)
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
             parent = VikingURI(normalized_uri).parent
@@ -618,6 +620,7 @@ class ContentWriteCoordinator:
                 root_uri=root_uri,
                 content=content,
                 mode=mode,
+                response_mode=response_mode,
                 context_type=context_type,
                 ctx=authorized_ctx,
                 root_operation=root_operation,
@@ -645,6 +648,7 @@ class ContentWriteCoordinator:
                 root_uri=root_uri,
                 content=content,
                 mode=mode,
+                response_mode=response_mode,
                 context_type=context_type,
                 ctx=authorized_ctx,
                 root_operation=root_operation,
@@ -659,6 +663,7 @@ class ContentWriteCoordinator:
                 root_uri=root_uri,
                 content=content,
                 mode=mode,
+                response_mode=response_mode,
                 ctx=authorized_ctx,
                 telemetry_id=telemetry_id,
                 refresh_directory=processing_mode != "vectors_only",
@@ -673,6 +678,7 @@ class ContentWriteCoordinator:
             root_uri=root_uri,
             content=content,
             mode=mode,
+            response_mode=response_mode,
             context_type=context_type,
             wait=wait,
             ctx=authorized_ctx,
@@ -766,8 +772,7 @@ class ContentWriteCoordinator:
     ) -> Dict[str, Any]:
         """Write validated files under locks, optionally deferring all index work.
 
-        Batch create, replace and upsert all overwrite or create. Use ``if_absent``
-        to require that a target does not exist.
+        Batch create, replace and upsert overwrite or create; use ``if_absent`` for creation only.
         Target files stay locked through refresh while unrelated files remain writable.
         Deferred batches reject index-dependent metadata and release their locks
         before returning. Partial I/O failures preserve earlier successful writes.
@@ -844,6 +849,7 @@ class ContentWriteCoordinator:
                     raise InvalidArgumentError(f"batch-write target must be a file: {uri}")
 
                 requested_mode = operation["mode"]
+                # Batch create, replace and upsert all establish the requested final body.
                 write_mode = "append" if requested_mode == "append" and exists else "replace"
 
                 try:
@@ -2009,7 +2015,6 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None,
         include_previous_abstract: bool = False,
         defer_vector_hydration: bool = False,
-        create_only: bool = False,
     ) -> _PreparedInlineResource:
         """Build one file-scoped RNFV plan from already-locked, final bytes.
 
@@ -2025,7 +2030,6 @@ class ContentWriteCoordinator:
             root_uri=uri,
             ctx=ctx,
             lease_ref=lease,
-            create_only=create_only,
         )
         rnfv = await build_rnfv_snapshot(
             viking_fs=self._viking_fs,
@@ -2245,6 +2249,7 @@ class ContentWriteCoordinator:
         root_uri: str,
         content: str | bytes,
         mode: str,
+        response_mode: str,
         context_type: str,
         wait: bool,
         ctx: RequestContext,
@@ -2265,6 +2270,7 @@ class ContentWriteCoordinator:
                 root_uri=root_uri,
                 content=content,
                 mode=mode,
+                response_mode=response_mode,
                 context_type=context_type,
                 ctx=ctx,
                 telemetry_id=telemetry_id,
@@ -2288,7 +2294,7 @@ class ContentWriteCoordinator:
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, mode=mode, expected_timestamp_version=expected_timestamp_version
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
@@ -2335,7 +2341,6 @@ class ContentWriteCoordinator:
                 lease=lease,
                 ingest_options=ingest_options,
                 defer_vector_hydration=True,
-                create_only=mode == "create",
             )
 
             if is_new_file:
@@ -2375,7 +2380,7 @@ class ContentWriteCoordinator:
                 uri=uri,
                 root_uri=root_uri,
                 context_type=context_type,
-                mode=mode,
+                mode=response_mode,
                 written_bytes=written_bytes,
                 queue_status=None,
                 semantic_status=semantic_status,
@@ -2514,6 +2519,7 @@ class ContentWriteCoordinator:
         root_uri: str,
         content: str,
         mode: str,
+        response_mode: str,
         context_type: str,
         ctx: RequestContext,
         telemetry_id: str,
@@ -2542,7 +2548,7 @@ class ContentWriteCoordinator:
             # Preserve the public invariant that generated sidecars cannot be
             # materialized, while keeping the state check inside the exact lock.
             await self._classify_locked_write_target(
-                uri, ctx=ctx, mode=mode, expected_timestamp_version=expected_timestamp_version
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             await self._commit_content(
@@ -2556,7 +2562,7 @@ class ContentWriteCoordinator:
                 uri=uri,
                 root_uri=root_uri,
                 context_type=context_type,
-                mode=mode,
+                mode=response_mode,
                 written_bytes=len(content.encode("utf-8")),
                 queue_status=None,
                 semantic_status="skipped",
@@ -2703,6 +2709,7 @@ class ContentWriteCoordinator:
         root_uri: str,
         content: str,
         mode: str,
+        response_mode: str,
         context_type: str,
         ctx: RequestContext,
         root_operation: str = "content_write",
@@ -2727,7 +2734,7 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, mode=mode, expected_timestamp_version=expected_timestamp_version
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             final_bytes = await self._commit_content(
                 [uri],
@@ -2739,7 +2746,6 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     lease_ref=lease,
                     is_new_file=target_state.is_new_file,
-                    create_only=mode == "create",
                 ),
             )
             processing_status = "deferred" if defer_processing else "skipped"
@@ -2747,7 +2753,7 @@ class ContentWriteCoordinator:
                 uri=uri,
                 root_uri=root_uri,
                 context_type=context_type,
-                mode=mode,
+                mode=response_mode,
                 written_bytes=len(final_bytes),
                 queue_status=None,
                 semantic_status=processing_status,
@@ -2792,13 +2798,9 @@ class ContentWriteCoordinator:
         ctx: RequestContext,
         allow_not_found: bool = False,
         refresh: bool = False,
-        strict_not_found: bool = False,
     ) -> Dict[str, Any]:
         try:
-            # Only explicit create opts out of legacy missing-file text matching.
-            # "Storage host not found" must never authorize a write.
-            options = {"strict_not_found": True} if strict_not_found else {}
-            return await self._viking_fs.stat_raw(uri, ctx=ctx, refresh=refresh, **options)
+            return await self._viking_fs.stat_raw(uri, ctx=ctx, refresh=refresh)
         except Exception as exc:
             if self._is_not_found(exc):
                 if allow_not_found:
@@ -2838,29 +2840,29 @@ class ContentWriteCoordinator:
     async def _classify_locked_write_target(
         self,
         uri: str,
+        requested_mode: str,
         *,
         ctx: RequestContext,
-        mode: str,
         expected_timestamp_version: int | None = None,
     ) -> _LockedWriteTarget:
         """Classify a target under its write lease and reject directories or invalid new files."""
+        create_only = requested_mode == "create"
         stat = await self._safe_stat(
             uri,
             ctx=ctx,
             allow_not_found=True,
-            refresh=mode == "create" or expected_timestamp_version is not None,
-            strict_not_found=mode == "create",
+            refresh=create_only or expected_timestamp_version is not None,
         )
         preexisting = not stat.get("not_found")
         if preexisting and stat.get("isDir"):
             raise InvalidArgumentError(f"write only supports existing files, got directory: {uri}")
         self._check_timestamp_version(uri, expected_timestamp_version, stat)
+        if is_abstract_overview_uri(uri) and (create_only or not preexisting):
+            raise InvalidArgumentError(f"cannot create generated abstract overview directly: {uri}")
         if preexisting:
-            if mode == "create":
+            if create_only:
                 raise AlreadyExistsError(uri, "file")
             return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
-        if is_abstract_overview_uri(uri):
-            raise InvalidArgumentError(f"cannot create generated abstract overview directly: {uri}")
         self._validate_create_extension(uri)
         return _LockedWriteTarget(False, ({}, True))
 
@@ -2946,7 +2948,6 @@ class ContentWriteCoordinator:
         lease_ref: Optional[Dict[str, Any]] = None,
         existing_raw: str | bytes | None = None,
         is_new_file: bool | None = None,
-        create_only: bool = False,
     ) -> bytes:
         if is_new_file is None:
             # batch-write still uses its historical create mode internally; map it
@@ -2976,9 +2977,7 @@ class ContentWriteCoordinator:
             is_new_file=is_new_file,
             ctx=ctx,
         )
-        await self._viking_fs.write_file_bytes(
-            uri, final_bytes, ctx=ctx, lease_ref=lease_ref, create_only=create_only
-        )
+        await self._viking_fs.write_file_bytes(uri, final_bytes, ctx=ctx, lease_ref=lease_ref)
         return final_bytes
 
     async def _load_file_abstracts(self, uris: list[str], *, ctx: RequestContext) -> dict[str, str]:
@@ -3046,6 +3045,7 @@ class ContentWriteCoordinator:
         root_uri: str,
         content: str,
         mode: str,
+        response_mode: str,
         ctx: RequestContext,
         telemetry_id: str,
         refresh_directory: bool,
@@ -3071,7 +3071,7 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, mode=mode, expected_timestamp_version=expected_timestamp_version
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             is_new_file = target_state.is_new_file
             write_kwargs = {
@@ -3081,8 +3081,6 @@ class ContentWriteCoordinator:
             }
             if is_new_file:
                 write_kwargs["is_new_file"] = True
-            if mode == "create":
-                write_kwargs["create_only"] = True
             final_bytes = await self._commit_content(
                 [uri], lease, lambda: self._write_in_place(uri, content, **write_kwargs)
             )
@@ -3091,7 +3089,7 @@ class ContentWriteCoordinator:
                 uri=uri,
                 root_uri=root_uri,
                 context_type="memory",
-                mode=mode,
+                mode=response_mode,
                 written_bytes=written_bytes,
                 queue_status=None,
                 semantic_status="skipped",

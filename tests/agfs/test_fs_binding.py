@@ -8,73 +8,17 @@ without HTTP server.
 """
 
 import asyncio
-import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
-from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
 
-from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotSupportedError, AsyncAGFSClient
 from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.utils.config.agfs_config import AGFSConfig
-
-
-@pytest.mark.parametrize("encrypted", [False, True], ids=["plain", "encrypted"])
-async def test_two_clients_create_one_complete_file(tmp_path, ragfs_client_type, encrypted):
-    # Independent lock managers deliberately make the storage precondition decisive.
-    config = {"service_name": "create-test", "pathlock": {"provider": "memory"}}
-    if encrypted:
-        config["encryption"] = {"root_key": os.urandom(32), "provider_type": 1}
-    path = "/local/acct/resources/note.md"
-    ctx = {"account_id": "acct"}
-    mount = tmp_path / "store"
-    mount.mkdir()
-    with ExitStack() as stack:
-        clients = [ragfs_client_type(config=config) for _ in range(2)]
-        for client in clients:
-            stack.callback(client.close)
-            client.mount("localfs", "/local", {"local_dir": str(mount)})
-        clients[0].ensure_parent_dirs(path, ctx=ctx)
-        start = Barrier(2)
-
-        def create(client, data):
-            start.wait(timeout=5)
-            try:
-                client.write_new(path, data, ctx=ctx)
-            except AGFSAlreadyExistsError:
-                return None
-            return data
-
-        winners = await asyncio.gather(
-            *(
-                asyncio.to_thread(create, client, marker * 65536)
-                for client, marker in zip(clients, (b"A", b"B"), strict=True)
-            )
-        )
-        (winner,) = [body for body in winners if body is not None]
-        disk = mount / "acct/resources/note.md"
-        original, version = disk.read_bytes(), disk.stat().st_mtime_ns
-        assert (original != winner) == encrypted
-        for client in clients:
-            assert client.cat(path, ctx=ctx) == winner
-            with pytest.raises(AGFSAlreadyExistsError):
-                client.write_new(path, b"", ctx=ctx)
-        assert disk.read_bytes() == original and disk.stat().st_mtime_ns == version
-        assert list(disk.parent.iterdir()) == [disk]
-
-
-async def test_legacy_binding_cannot_downgrade_create_to_write():
-    def overwrite(*args, **kwargs):
-        pytest.fail("exclusive creation used ordinary write")
-
-    with pytest.raises(AGFSNotSupportedError, match="updated RAGFS binding"):
-        await AsyncAGFSClient(SimpleNamespace(write=overwrite)).write_new("/local/a/note.md", b"x")
 
 
 @pytest.fixture

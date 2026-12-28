@@ -29,15 +29,11 @@ class AgfsResourceTarget:
         root_uri: str,
         ctx: Any,
         lease_ref: Optional[dict] = None,
-        create_only: bool = False,
     ) -> None:
         self._viking_fs = viking_fs
         self._root_uri = root_uri.rstrip("/")
         self._ctx = ctx
         self._lease_ref = lease_ref
-        self._file_write_options = {"ctx": ctx, "lease_ref": lease_ref}
-        if create_only:
-            self._file_write_options["create_only"] = True
 
     def _resolve(self, rel_path: str) -> str:
         # safe_join_viking_uri rejects absolute paths, drive prefixes and ..
@@ -47,7 +43,7 @@ class AgfsResourceTarget:
     async def write_file(self, rel_path: str, data: bytes) -> bytes:
         """Write the artifact bytes unchanged; normalization happened at creation."""
         uri = self._resolve(rel_path)
-        await self._viking_fs.write_file_bytes(uri, data, **self._file_write_options)
+        await self._viking_fs.write_file_bytes(uri, data, ctx=self._ctx, lease_ref=self._lease_ref)
         return data
 
     async def mkdir(self, rel_path: str) -> None:

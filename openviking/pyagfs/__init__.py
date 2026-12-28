@@ -14,7 +14,6 @@ from .async_client import AsyncAGFSClient
 from .exceptions import (
     AGFSAlreadyExistsError,
     AGFSClientError,
-    AGFSConditionalWriteConflictError,
     AGFSConfigError,
     AGFSConnectionError,
     AGFSDirectoryNotEmptyError,
@@ -242,7 +241,6 @@ __all__ = [
     "AGFSNotFoundError",
     "AGFSPathNotFoundError",
     "AGFSAlreadyExistsError",
-    "AGFSConditionalWriteConflictError",
     "AGFSFileExistsError",
     "AGFSPermissionDeniedError",
     "AGFSInvalidPathError",

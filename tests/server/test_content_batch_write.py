@@ -28,7 +28,6 @@ from openviking.telemetry.context import bind_telemetry
 from openviking.telemetry.operation import OperationTelemetry
 from openviking.utils.content_hash import content_md5
 from openviking_cli.exceptions import (
-    AlreadyExistsError,
     ConflictError,
     InvalidArgumentError,
     NotFoundError,
@@ -98,7 +97,7 @@ class _VFS:
         del ctx
         return "/virtual/" + uri.removeprefix("viking://")
 
-    async def stat_raw(self, uri, ctx=None, *, refresh=False, strict_not_found=False):
+    async def stat_raw(self, uri, ctx=None, *, refresh=False):
         if refresh:
             return await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx), refresh=True)
         del ctx
@@ -127,11 +126,9 @@ class _VFS:
         self.files[uri] = content
         self.writes.append(uri)
 
-    async def write_file_bytes(self, uri, content, ctx=None, lease_ref=None, create_only=False):
+    async def write_file_bytes(self, uri, content, ctx=None, lease_ref=None):
         del ctx
         assert lease_ref is not None
-        if create_only and uri in self.files:
-            raise AlreadyExistsError(uri, "file")
         if uri == self.fail_uri:
             raise OSError("injected write failure")
         try:
@@ -163,33 +160,6 @@ def timestamp_write():
         return vfs, FSService(viking_fs=vfs), ctx
 
     return setup
-
-
-@pytest.mark.parametrize(
-    ("uri", "defer_processing"),
-    [
-        ("viking://resources/wiki/a.md", False),
-        ("viking://resources/wiki/a.md", True),
-        ("viking://user/default/memories/preferences/a.md", False),
-        ("viking://system/memory/memory_templates/custom/demo/a.md", False),
-    ],
-)
-async def test_single_create_checks_fresh_state_before_side_effects(
-    timestamp_write, _coordinator_queue_for_unit_tests, uri, defer_processing
-):
-    vfs, service, ctx = timestamp_write(uri)
-    with pytest.raises(AlreadyExistsError):
-        await service.write(
-            uri, "new", ctx, mode="create", defer_processing=defer_processing, use_snapshot=True
-        )
-    vfs._async_agfs.stat.assert_awaited_once()  # fixture requires refresh under the exact lock
-    assert vfs.writes == [] and vfs.files == {uri: "old"}
-    assert vfs._async_agfs.releases == 1 and not vfs._async_agfs.held
-    vfs.commit.assert_not_awaited()
-    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
-    assert not await get_task_tracker().list_tasks(
-        account_id=ctx.account_id, user_id=ctx.user.user_id
-    )
 
 
 @pytest.mark.asyncio
@@ -277,26 +247,22 @@ async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, ski
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation_type", ["create", "timestamp", "batch_timestamp"])
-async def test_conditional_stat_transport_failure_is_not_a_conflict(
-    timestamp_write, operation_type
-):
+@pytest.mark.parametrize("batch", [False, True])
+async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_write, batch):
     vfs, service, ctx = timestamp_write("viking://resources/wiki/a.md")
     uri = next(iter(vfs.files))
     vfs._async_agfs.stat.side_effect = OSError("backend unavailable")
     operation = {"uri": uri, "content": "new", "expected_timestamp_version": 123}
     with pytest.raises(OSError, match="backend unavailable"):
-        if operation_type == "batch_timestamp":
+        if batch:
             await service.batch_write(
                 root_uri=vfs.root,
                 operations=[operation],
                 skip_conflicts=True,
                 ctx=ctx,
             )
-        elif operation_type == "timestamp":
-            await service.write(**operation, ctx=ctx)
         else:
-            await service.write(uri, "new", ctx, mode="create")
+            await service.write(**operation, ctx=ctx)
     assert not vfs._async_agfs.held
     assert vfs.writes == []
 

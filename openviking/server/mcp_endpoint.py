@@ -1638,7 +1638,7 @@ async def write(
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
 
     - mode="replace" (default): overwrite the file; creates it and any missing parent directories if needed.
-    - mode="create": create the file only if it does not exist; an existing file fails with ALREADY_EXISTS.
+    - mode="create": create only if the file is missing; an existing file returns ALREADY_EXISTS.
     - Any new file (whether created by "replace", "append", or "create") must end in one of: .md .txt .json .yaml .yml .toml .py .js .ts
     - mode="append": append to the end of an existing file; use the supplied content as the initial body if it is missing.
     - resolve_conflicts: mark this edit as conflict resolution for an existing resource
@@ -1649,7 +1649,6 @@ async def write(
       read(with_meta=true), ov read --with-meta, or an SDK versioned read.
       Checked under the write lock; a mismatch fails without writing. Omit or use
       null to disable the check; zero is valid, and empty strings are rejected.
-      Cannot be combined with mode="create".
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL
       requires manage on the target, or its parent for a new file. Omit to preserve

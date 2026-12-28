@@ -1286,9 +1286,6 @@ impl FileSystem for LocalFileSystem {
 
         // Check if it's a directory
         if local_path.exists() && local_path.is_dir() {
-            if flags == WriteFlag::CreateNew {
-                return Err(Error::IsADirectory(path.to_string()));
-            }
             return Err(Error::plugin(format!("is a directory: {}", path)));
         }
 
@@ -1305,30 +1302,6 @@ impl FileSystem for LocalFileSystem {
                 options.write(true).create(true).truncate(true);
             }
             WriteFlag::CreateNew => {
-                // Publish only complete user files (including encrypted envelopes).
-                // Keep the existing O_EXCL fast path for internal lock tokens.
-                let name = path.rsplit('/').next().unwrap_or(path);
-                if !crate::core::internal_names::is_hidden_runtime_lock_name(name) {
-                    let mut temp = tempfile::Builder::new();
-                    temp.prefix(".tmp");
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        // Match OpenOptions::create_new's mode, subject to the caller's umask.
-                        temp.permissions(fs::Permissions::from_mode(0o666));
-                    }
-                    let map_error = |e: io::Error| match e.kind() {
-                        ErrorKind::AlreadyExists => Error::already_exists(path),
-                        ErrorKind::PermissionDenied => Error::PermissionDenied(path.to_string()),
-                        ErrorKind::NotFound => Error::not_found(path),
-                        _ => Error::Io(e),
-                    };
-                    let parent = local_path.parent().ok_or_else(|| Error::invalid_path(path))?;
-                    let mut staged = temp.tempfile_in(parent).map_err(map_error)?;
-                    staged.write_all(data)?;
-                    staged.persist_noclobber(&local_path).map_err(|e| map_error(e.error))?;
-                    return Ok(data.len() as u64);
-                }
                 options.write(true).create_new(true);
             }
             WriteFlag::Append => {
