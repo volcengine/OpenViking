@@ -2529,16 +2529,6 @@ def run_init() -> int:
         if data is None:
             print(f"  {_red('Cannot read existing config; restore it before running setup.')}")
             return 1
-    else:
-        # 配置丢失时不能为已有数据生成新密钥或切换存储后端。
-        try:
-            has_data = Path(workspace).exists() and any(Path(workspace).iterdir())
-        except OSError:
-            print(f"  {_red('Cannot inspect workspace; check it before running setup.')}")
-            return 1
-        if has_data:
-            print(f"  {_red('Existing workspace found; restore ov.conf before running setup.')}")
-            return 1
 
     config_dict: dict[str, Any] | None = None
     # Tracks whether Ollama was already set up by the chosen mode, so the query
@@ -2588,29 +2578,43 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
 
-    if data is None:
-        # 仅全新部署启用 SQLite，密钥随机生成并只做一次 Base64 编码。
-        config_dict.setdefault("storage", {"workspace": workspace})["meta_store"] = {
+    # 完整重配只继承存储相关配置，planner、服务鉴权和网关由本轮向导重新选择。
+    storage = {**_config_section(config_dict, "storage"), **_config_section(data or {}, "storage")}
+    missing_meta_store = storage.get("meta_store") is None
+    if missing_meta_store:
+        storage["meta_store"] = {
             "provider": "sqlite",
             "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
         }
-    else:
-        # 重新初始化保留原存储配置，存储校验继续由已有加载器负责。
-        config_dict = {**data, **config_dict, "storage": data.get("storage", {})}
+        for section in ("task_store", "watch_store", "compile_store"):
+            storage.pop(section, None)
+    config_dict["storage"] = storage
+    # 服务名与加密配置决定已有数据的归属和读取方式。
+    for section in ("service_name", "encryption"):
+        if data is not None and section in data:
+            config_dict[section] = data[section]
 
     _wizard_query_planner(config_dict, ollama_running)
 
-    current_server = _config_section(data or {}, "server")
-    server_dict = _wizard_server(current=current_server)
+    server_dict = _wizard_server()
     if server_dict is None:
         print("\n  Setup cancelled.\n")
         return 0
-    server_dict = {**current_server, **server_dict}
-    if server_dict.get("host") == "127.0.0.1":
-        server_dict.pop("auth_mode", None)
-        server_dict.pop("root_api_key", None)
+    current_server = _config_section(data or {}, "server")
+    if "account_store" in current_server:
+        server_dict["account_store"] = current_server["account_store"]
+        if missing_meta_store:
+            account_store = dict(_config_section(current_server, "account_store"))
+            account_store.pop("provider", None)
+            if "params" in account_store:
+                account_store["params"] = {
+                    key: value
+                    for key, value in _config_section(account_store, "params").items()
+                    if key == "read_only"
+                }
+            server_dict["account_store"] = account_store
     config_dict["server"] = server_dict
-    config_dict["gateway"] = _wizard_gateway(server_dict, _config_section(data or {}, "gateway"))
+    config_dict["gateway"] = _wizard_gateway(server_dict)
 
     # Summary — providers/models/dimensions are shown, secrets never are.
     emb = config_dict.get("embedding", {}).get("dense", {})
