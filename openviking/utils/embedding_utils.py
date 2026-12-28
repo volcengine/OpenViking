@@ -138,10 +138,13 @@ def _apply_description_update(
         modes = dict(patch.modes) if patch else {}
         if "description" in values:
             base_mode = modes.get("description", "merge")
-            values["description"] = merge_index_metadata(
-                values["description"], description, external_mode=external_mode
-            )
             combined_mode = "replace" if "replace" in {base_mode, external_mode} else "merge"
+            values["description"] = merge_index_metadata(
+                values["description"],
+                description,
+                external_mode=external_mode,
+                preserve_nulls=(combined_mode == "merge"),
+            )
         else:
             values["description"] = description
             combined_mode = external_mode

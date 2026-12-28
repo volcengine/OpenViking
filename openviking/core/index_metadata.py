@@ -217,14 +217,27 @@ def _merge_dicts(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str
     return result
 
 
-def _merge_external_patch(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+def _merge_external_patch(
+    existing: dict[str, Any],
+    incoming: dict[str, Any],
+    *,
+    preserve_nulls: bool = False,
+) -> dict[str, Any]:
     """Apply RFC 7396 JSON Merge Patch to external keys (null deletes key)."""
     result = dict(existing)
     for key, value in incoming.items():
         if value is None:
-            result.pop(key, None)
-        elif isinstance(result.get(key), dict) and isinstance(value, dict):
-            result[key] = _merge_external_patch(result[key], value)
+            if preserve_nulls:
+                result[key] = None
+            else:
+                result.pop(key, None)
+        elif isinstance(value, dict):
+            base = result.get(key)
+            result[key] = _merge_external_patch(
+                base if isinstance(base, dict) else {},
+                value,
+                preserve_nulls=preserve_nulls,
+            )
         else:
             result[key] = value
     return result
@@ -283,6 +296,7 @@ def merge_index_metadata(
     incoming: str | Mapping[str, Any] | None,
     *,
     external_mode: str = "merge",
+    preserve_nulls: bool = False,
 ) -> str:
     """Merge structured index metadata while isolating internal and external keys."""
     if external_mode not in EXTERNAL_METADATA_MODES:
@@ -295,7 +309,9 @@ def merge_index_metadata(
     merged_external = (
         dict(incoming_external)
         if external_mode == "replace"
-        else _merge_external_patch(existing_external, incoming_external)
+        else _merge_external_patch(
+            existing_external, incoming_external, preserve_nulls=preserve_nulls
+        )
     )
 
     if merged_external:

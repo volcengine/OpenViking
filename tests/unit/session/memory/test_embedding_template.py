@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -15,6 +16,7 @@ from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.session.user_id import UserIdentifier
 
 
 class TestEmbeddingTemplateYamlParsing:
@@ -233,15 +235,20 @@ class TestEmbeddingTextConstruction:
                 vikingdb=vikingdb,
                 uri=uri,
                 memory_type="memories",
-                ctx=SimpleNamespace(user=None, account_id="default"),
+                ctx=SimpleNamespace(user=UserIdentifier("default", "alice"), account_id="default"),
                 ingest_options=IngestOptions.from_search_tags(
-                    None, metadata={"topic": "pref"}, metadata_mode="replace"
+                    None, metadata={"topic": "pref", "obsolete": None}, metadata_mode="merge"
                 ),
             )
         meta_msg = vikingdb.enqueue_embedding_msg.await_args.args[0]
         assert meta_msg.field_patch is not None
-        assert meta_msg.field_patch.values["description"] == '{"topic":"pref"}'
-        assert meta_msg.field_patch.modes["description"] == "replace"
+        resolved = meta_msg.field_patch.apply(
+            {"description": '{"obsolete":1,"file_info":{"created_by":"alice"}}'}
+        )
+        assert json.loads(resolved["description"]) == {
+            "file_info": {"created_by": "alice", "updated_by": "alice"},
+            "topic": "pref",
+        }
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

@@ -100,7 +100,8 @@ def test_index_metadata_rejects_invalid_sizes(size):
 def test_description_patch_preserves_unknown_metadata_and_tags():
     metadata = IndexMetadata(file_info=FileInfo(size=123))
     description = merge_index_metadata(
-        metadata.model_dump_json(), '{"other":{"nested":{"change":2},"list":[2]}}'
+        metadata.model_dump_json(),
+        '{"other":{"nested":{"change":2,"obsolete":null},"list":[2]}}',
     )
     patch = FieldPatch({"description": description})
     existing = {

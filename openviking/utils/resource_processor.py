@@ -1185,7 +1185,7 @@ class ResourceProcessor:
                 source_meta=getattr(parse_result, "source_meta", None),
                 parse_meta=parse_meta,
                 source_name=kwargs.get("source_name"),
-                is_upload=bool(kwargs.get("temp_file_id")),
+                is_upload=bool(kwargs.get("temp_file_id") or kwargs.get("understanding_file_id")),
             )
             # A nested Feishu import can contain documents with different origins.
             if (
