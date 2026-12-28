@@ -345,6 +345,7 @@ describe('worker runtime handover', () => {
     await settle();
     assert.equal(tasks.get('t1').status, 'done');
     assert.match(relayed[0].text, /state=done/);
+    assert.equal(relayed.length, 1);
   });
 
   it('moves a task queued on a runtime that ran out before its turn, with a handover only when it has worked', async (t) => {
@@ -385,6 +386,7 @@ describe('worker runtime handover', () => {
     assert.equal(executor.turns.length, 1);
     assert.equal(tasks.get('t1').status, 'failed');
     assert.match(relayed[0].text, /state=failed/);
+    assert.equal(relayed.length, 1);
     assert.ok(settings.unavailable('codex'));
   });
 

@@ -642,8 +642,9 @@ export class PersonalAgentDaemon {
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
+      if (this.tasks && !this.lock.held) throw new Error('Task recovery requires the daemon instance lock');
+      await this.tasks?.restore();
       this.harness.listen.resume();
-      this.tasks?.restore();
       this.tasks?.startSweeps();
       this.timerConnector = new TimerConnector({
         repository: this.timers,
