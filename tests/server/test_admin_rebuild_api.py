@@ -9,6 +9,7 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.queuefs.process_result import ProcessResult
+from openviking.utils.content_hash import content_md5
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_admin_api import ROOT_KEY
@@ -594,45 +595,46 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch):
-    from openviking.service.search.reindex import (
-        ReindexExecutor,
-        _ReindexCounters,
-        _SourceRead,
+@pytest.mark.parametrize(
+    ("body", "existing", "expected"),
+    [
+        (
+            '我爱吃[西瓜](fruit.md). <!-- MEMORY_FIELDS {"topic": "food"} -->',
+            None,
+            "我爱吃西瓜.",
+        ),
+        ("New preference", {"abstract": "Old preference"}, "New preference"),
+        (
+            "New preference",
+            {"abstract": "Old preference", "md5": content_md5(b"Old preference")},
+            "New preference",
+        ),
+        (
+            "Full text",
+            {"abstract": "Generated summary", "md5": content_md5(b"Full text")},
+            "Generated summary",
+        ),
+        ('<!-- MEMORY_FIELDS {"topic": "food"} -->', {"abstract": "Old preference"}, ""),
+        ("", {"abstract": "Fallback"}, "Fallback"),
+    ],
+    ids=["new", "legacy", "changed", "unchanged", "metadata-only", "fallback"],
+)
+async def test_reindex_memory_l2_abstract(monkeypatch, body, existing, expected):
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
+
+    uri = "viking://user/default/memories/preferences/food_preference.md"
+    inventory = {"file": {"uri": uri, "level": 2, **existing}} if existing else {}
+    fs = SimpleNamespace(
+        exists=AsyncMock(return_value=True),
+        stat_raw=AsyncMock(return_value={"isDir": False}),
+        read_file=AsyncMock(return_value=body),
     )
-
-    class FakeVikingFS:
-        async def exists(self, uri, ctx=None):
-            return True
-
-        async def stat(self, uri, ctx=None, *, extra_fields=None):
-            del extra_fields
-            return {"isDir": False}
-
-        async def stat_raw(self, uri, ctx=None):
-            return {"isDir": False}
-
-    seen = {}
-    raw_body = (
-        "User has a preference for watermelon, as mentioned in the conversation: "
-        '\'我爱吃西瓜\'. <!-- MEMORY_FIELDS { "user": "user", "topic": "food_preference" } -->'
-    )
-
-    async def fake_read_memory_body(self, uri, *, ctx):
-        return _SourceRead(exists=True, text=raw_body)
-
-    async def capture_msg(msg):
-        seen[msg.context_data["uri"]] = msg
-        return True
-
-    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: FakeVikingFS())
+    db = SimpleNamespace(enqueue_embedding_msg=AsyncMock(return_value=True))
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         "openviking.service.search.reindex.get_service",
-        lambda: SimpleNamespace(
-            vikingdb_manager=SimpleNamespace(enqueue_embedding_msg=capture_msg)
-        ),
+        lambda: SimpleNamespace(vikingdb_manager=db),
     )
-    monkeypatch.setattr(ReindexExecutor, "_read_memory_body", fake_read_memory_body)
 
     service = ReindexExecutor()
     counters = _ReindexCounters()
@@ -642,18 +644,14 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
     )
 
     await service._reindex_memory_vectors(
-        uri="viking://user/default/memories/preferences/food_preference.md",
-        counters=counters,
-        ctx=ctx,
-        vector_inventory={},
+        uri=uri, counters=counters, ctx=ctx, vector_inventory=inventory
     )
 
-    msg = seen["viking://user/default/memories/preferences/food_preference.md"]
-    assert (
-        msg.context_data["abstract"]
-        == "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
-    )
-    assert msg.message == raw_body
+    assert counters.rebuilt_records == 1, counters.warnings
+    msg = db.enqueue_embedding_msg.await_args.args[0]
+    assert msg.context_data["abstract"] == expected
+    assert msg.message == (body or expected)
+    assert msg.context_data.get("md5") == (content_md5(body.encode("utf-8")) if body else None)
 
 
 @pytest.mark.asyncio

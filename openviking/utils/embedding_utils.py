@@ -67,8 +67,7 @@ logger = get_logger(__name__)
 # which is length-prefixed with a uint16 (STRING_MAX_UINT16_LENGTH = 65535). An
 # oversized abstract raises "string field 'abstract' exceeds 65535 bytes" and
 # fails embedding enqueue, so the resource is silently never vectorized (and thus
-# not retrievable). Cap it with headroom, mirroring
-# memory_updater._truncate_memory_abstract introduced for the memory path (#2774).
+# not retrievable). Leave headroom for both resource and memory abstracts (#2774).
 _ABSTRACT_MAX_BYTES = 50_000
 
 
@@ -78,6 +77,13 @@ def _truncate_abstract_bytes(abstract: str) -> str:
     if len(encoded) <= _ABSTRACT_MAX_BYTES:
         return abstract or ""
     return encoded[:_ABSTRACT_MAX_BYTES].decode("utf-8", errors="ignore")
+
+
+def memory_abstract(content: str) -> str:
+    """Build the search preview from a memory's visible body."""
+    from openviking.session.memory.utils.link_renderer import LinkRenderer
+
+    return _truncate_abstract_bytes(LinkRenderer.strip_all_links(content))
 
 
 def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) -> None:
@@ -760,8 +766,6 @@ async def vectorize_file(
         content_type: Optional[ResourceContentType] = None
         message_is_full_content = False
         if context_type == ContextType.MEMORY.value:
-            from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-
             try:
                 raw_body = (
                     file_content
@@ -771,11 +775,14 @@ async def vectorize_file(
                 body = _coerce_text_file_content(raw_body)
             except Exception:
                 body = ""
-            memory_content = MemoryFileUtils.read(body).content if body else ""
             vector_text = body or summary
             if not vector_text:
                 return False
-            context.abstract = _truncate_abstract_bytes(summary or memory_content or body)
+            if not summary:
+                from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+                memory = MemoryFileUtils.read(body, uri=file_path)
+                context.abstract = memory_abstract(memory.content)
             context.level = ContextLevel.DETAIL
             context.set_vectorize(Vectorize(text=vector_text))
         else:

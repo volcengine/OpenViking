@@ -55,6 +55,7 @@ from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry
+from openviking.utils.content_hash import content_md5
 from openviking.utils.embedding_utils import (
     _apply_file_info,
     _stat_source,
@@ -1903,11 +1904,17 @@ class ReindexExecutor:
                 failure_message = f"Failed to reindex {file_uri} vector"
                 body = body_source.text if body_source.exists else ""
                 existing = existing_by_uri_level.get((file_uri, int(ContextLevel.DETAIL)))
-                abstract = self._record_abstract(existing)
                 if not body and existing is None:
                     file_counters.unsupported_records += 1
                     file_counters.warnings.append(f"No memory source found for {file_uri}")
                     return file_counters
+
+                file_content = body.encode("utf-8")
+                file_md5 = content_md5(file_content) if file_content else None
+                # A deferred write can leave the previous file's abstract in the index.
+                abstract = ""
+                if existing and (not body or existing.get("md5") == file_md5):
+                    abstract = str(existing.get("abstract") or "")
 
                 enqueued = await vectorize_file(
                     file_path=file_uri,
@@ -1916,7 +1923,8 @@ class ReindexExecutor:
                     context_type=ContextType.MEMORY.value,
                     ctx=self._content_owner_ctx(file_uri, ctx),
                     ingest_options=ingest_options,
-                    file_content=body.encode("utf-8"),
+                    file_content=file_content,
+                    file_md5=file_md5,
                     write_embedding=self._enqueue_reindex_embedding,
                     viking_fs=viking_fs,
                     record_actor=False,
@@ -2190,11 +2198,6 @@ class ReindexExecutor:
                 details={"uri": uri, "level": int(msg.context_data.get("level", 2))},
             )
         return True
-
-    def _record_abstract(self, record: Optional[dict[str, Any]]) -> str:
-        if not record:
-            return ""
-        return str(record.get("abstract") or "")
 
     @staticmethod
     def _is_memory_source_uri(uri: str) -> bool:

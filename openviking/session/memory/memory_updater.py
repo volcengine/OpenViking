@@ -57,6 +57,7 @@ from openviking.session.memory.utils.uri import (
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
 from openviking.telemetry.tracer import get_trace_id
+from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.model_retry import retry_async
 from openviking.utils.tags import merge_search_tags
@@ -66,7 +67,6 @@ from openviking_cli.utils import VikingURI, get_logger
 
 logger = get_logger(__name__)
 
-_MEMORY_ABSTRACT_MAX_BYTES = 50_000
 _EXTRACTION_CHUNK_MIN_CHARS = 100
 _EXTRACTION_CHUNK_BOUNDARY_RE = re.compile(r"(\n+|[。！？；!?;]+|(?<!\d)\.(?!\d))")
 
@@ -2325,16 +2325,15 @@ class MemoryUpdater:
             logger.debug("no memory files to vectorize")
             return 0
 
+        from openviking.utils.embedding_utils import _apply_file_info, _stat_source, memory_abstract
+
         for uri in uris_to_vectorize:
             try:
                 # Read the memory file to get content
                 content = await viking_fs.read_file(uri, ctx=ctx) or ""
 
                 mf = MemoryFileUtils.read(content, uri=uri)
-                from openviking.session.memory.utils.link_renderer import LinkRenderer
-
-                abstract = LinkRenderer.strip_all_links(mf.content or "")
-                abstract = self._truncate_memory_abstract(abstract)
+                abstract = memory_abstract(mf.content)
                 embedding_text = abstract
 
                 memory_type = uri_memory_type_map.get(uri)
@@ -2382,6 +2381,7 @@ class MemoryUpdater:
                     parent_uri=parent_uri,
                     is_leaf=True,
                     abstract=abstract,
+                    md5=content_md5(content.encode("utf-8")),
                     context_type="memory",
                     level=ContextLevel.DETAIL,
                     user=ctx.user,
@@ -2392,8 +2392,6 @@ class MemoryUpdater:
                 # Convert to embedding msg and enqueue
                 embedding_msg = EmbeddingMsgConverter.from_context(memory_context)
                 if embedding_msg:
-                    from openviking.utils.embedding_utils import _apply_file_info, _stat_source
-
                     source_stat = await _stat_source(uri, viking_fs, ctx)
                     _apply_file_info(
                         embedding_msg,
@@ -2461,11 +2459,3 @@ class MemoryUpdater:
                 },
             )
         return attempted_count
-
-    @staticmethod
-    def _truncate_memory_abstract(abstract: str) -> str:
-        """Cap memory vector-store abstract fields below backend byte limits."""
-        encoded = (abstract or "").encode("utf-8")
-        if len(encoded) <= _MEMORY_ABSTRACT_MAX_BYTES:
-            return abstract or ""
-        return encoded[:_MEMORY_ABSTRACT_MAX_BYTES].decode("utf-8", errors="ignore")
