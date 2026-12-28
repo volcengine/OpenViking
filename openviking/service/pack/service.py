@@ -16,13 +16,11 @@ from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 from openviking.server.identity import RequestContext, Role
 from openviking.service.mcp.service import MCPService
 from openviking.service.pack.backup_metadata import BackupMetadata
-from openviking.service.pack.live_context_import import LiveContextImport
 from openviking.storage.live_context_mount_store import LiveContextMountStore
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
 )
-from openviking.storage.ovpack.import_files import ImportFiles
 from openviking.storage.ovpack.operations import (
     backup_ovpack as local_backup_ovpack,
 )
@@ -241,7 +239,6 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             include_vectors=include_vectors,
             max_single_file_bytes=self.max_single_file_bytes,
-            mount_store=self._mount_store,
         )
 
     async def export_ovpack_bundle(
@@ -266,7 +263,6 @@ class PackService:
             include_vectors=include_vectors,
             on_part_ready=on_part_ready,
             output_dir=output_dir,
-            mount_store=self._mount_store,
         )
 
     async def backup_ovpack(
@@ -338,7 +334,6 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
             on_write=on_write,
-            import_files=self._import_files(viking_fs, ctx),
         )
 
     async def import_ovpack_bundle(
@@ -367,11 +362,7 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
-            import_files=self._import_files(viking_fs, ctx),
         )
-
-    def _import_files(self, viking_fs: VikingFS, ctx: RequestContext) -> ImportFiles:
-        return ImportFiles([LiveContextImport(self._mount_store, viking_fs, ctx)])
 
     async def _backup_metadata(self, ctx: RequestContext) -> BackupMetadata:
         user_ids = [ctx.user.user_id]
