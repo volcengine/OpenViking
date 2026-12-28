@@ -1061,6 +1061,8 @@ async def test_directory_refresh_uses_only_existing_summaries(monkeypatch):
     fake_fs.read_file_bytes.assert_not_awaited()
     assert not set(file_paths) & {call.args[0] for call in fake_fs.read_file.await_args_list}
     assert processor.vectorized_files == []
+    assert processor.vectorized_dirs == [root_uri]
+    assert executor.get_stats().indexed_records == 0
     overview = parse_abstract_overview(fake_fs._file_contents[f"{root_uri}/.overview.md"])
     assert set(overview.body.splitlines()) == {
         "FILES:",

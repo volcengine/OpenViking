@@ -1403,8 +1403,9 @@ class SemanticTreeExecutor:
                             code="PROCESSING_ERROR",
                         )
                     await self._record_summary_fallback(file_path, fallback_reason)
-                if enqueued and slot is not None:
-                    self._scheduled_vector_record_ids.add(slot.record_id)
+                if enqueued and (slot is not None or self._generation_trigger == "reindex"):
+                    if slot is not None:
+                        self._scheduled_vector_record_ids.add(slot.record_id)
                     self._stats.indexed_records += 1
             except Exception as e:
                 logger.debug(
@@ -1858,7 +1859,8 @@ class SemanticTreeExecutor:
                 if enqueued:
                     enqueued_levels.add(level)
 
-            if self._semantic_plan is not None:
+            # Parent refreshes share the reindex telemetry ID but run as separate tasks.
+            if self._semantic_plan is not None or self._generation_trigger == "reindex":
                 self._scheduled_vector_record_ids.update(
                     slot.record_id for slot in slots.values() if slot.level in enqueued_levels
                 )
