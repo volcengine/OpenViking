@@ -24,6 +24,7 @@ from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
 from openviking.service.agent_evolution.service import AgentEvolutionService
+from openviking.service.compile.migrations import MemoryMigrationManager
 from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
 from openviking.service.compile.service import CompileService
 from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
@@ -145,6 +146,7 @@ class OpenVikingService:
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
+        self._memory_migrations: Optional[MemoryMigrationManager] = None
         self._close_compile_store: Optional[Callable[[], Awaitable[None]]] = None
         self.compile_config_cleanup: Optional[Callable[[str, Optional[str]], Awaitable[None]]] = (
             None
@@ -827,10 +829,17 @@ class OpenVikingService:
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
+        memory_runner = self._compile_service.configure_memory_runner(
+            vikingdb=self._vikingdb_manager,
+            runtime_config_manager=self._runtime_config_manager,
+            vlm_resolver=self._vlm_resolver,
+        )
+        self._memory_migrations = MemoryMigrationManager(memory_runner)
         self._session_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             viking_fs=self._viking_fs,
             session_compressor=self._session_compressor,
+            memory_migrations=self._memory_migrations,
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
@@ -861,11 +870,6 @@ class OpenVikingService:
         self._agent_evolution_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             viking_fs=self._viking_fs,
-        )
-        self._compile_service.configure_memory_runner(
-            vikingdb=self._vikingdb_manager,
-            runtime_config_manager=self._runtime_config_manager,
-            vlm_resolver=self._vlm_resolver,
         )
         self._rule_service.set_dependencies(
             fs=self._fs_service,
@@ -1154,6 +1158,9 @@ class OpenVikingService:
         """Drain execution and reporting, retaining borrowed storage resources."""
         self._initialized = False
         await self.stop_scheduler()
+        if getattr(self, "_memory_migrations", None) is not None:
+            await self._memory_migrations.close()
+            self._memory_migrations = None
         await self._resource_service.close_background_tasks()
         await self.stop_queue_worker()
 

@@ -3639,7 +3639,14 @@ async def test_remove_user(
         account_id=acct,
         user_id="bob",
     )
+    from openviking.service.compile.migration_state import MigrationStateStore, migration_user_root
     from openviking.service.compile.targets import new_record
+
+    receipts = MigrationStateStore(admin_service.viking_fs)
+    for owner in (alice_ctx, bob_ctx):
+        target = f"viking://user/{owner.user.user_id}/memories/preferences"
+        async with receipts.claim(owner, target, "flatten_v2") as claim:
+            await claim.finish()
 
     compile_store = admin_service.compile.lifecycle.store
     compile_inputs = {
@@ -3667,6 +3674,8 @@ async def test_remove_user(
     deletion_task = await _wait_for_task(admin_client, task_id)
     assert deletion_task["status"] == "completed"
     assert not await admin_service.viking_fs.exists(private_uri, ctx=bob_ctx)
+    assert not await _agfs_exists(admin_service, migration_user_root(acct, "bob"))
+    assert await _agfs_exists(admin_service, migration_user_root(acct, "alice"))
     assert not await admin_service.viking_fs.exists(bob_upload_uri, ctx=upload_ctx)
     assert not await admin_service.viking_fs.exists("viking://buckets/user/bob", ctx=upload_ctx)
     assert await admin_service.viking_fs.exists(alice_upload_uri, ctx=upload_ctx)

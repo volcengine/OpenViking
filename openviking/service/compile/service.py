@@ -543,7 +543,7 @@ class CompileService:
         *,
         runtime_config_manager: Any = None,
         vlm_resolver=None,
-    ) -> None:
+    ) -> MemoryCompileRunner:
         """Install the in-process memory-consolidation runner for `--skill memory`."""
         self._memory_runner = MemoryCompileRunner(
             self._fs,
@@ -551,6 +551,7 @@ class CompileService:
             runtime_config_manager=runtime_config_manager,
             vlm_resolver=vlm_resolver,
         )
+        return self._memory_runner
 
     @property
     def poll_interval_seconds(self) -> float:

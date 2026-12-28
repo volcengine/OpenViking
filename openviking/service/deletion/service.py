@@ -18,6 +18,7 @@ from openviking.core.namespace import (
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile.migration_state import migration_user_root
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
@@ -336,6 +337,7 @@ class DeletionService:
             f"{BUCKET_USER_ROOT}/{user_id}",
         )
         user_root = canonical_user_root(ctx)
+        migration_root = migration_user_root(ctx.account_id, user_id)
         async with policies.authorize_user_deletion(ctx.account_id, user_id, task_id):
             guard = PathLockGuard(viking_fs.async_agfs)
             try:
@@ -343,6 +345,7 @@ class DeletionService:
                     {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
                     for uri in (*bucket_uris, user_root)
                 ]
+                requests.append({"path": migration_root, "kind": "tree"})
                 try:
                     await guard.acquire(
                         lambda: viking_fs.async_agfs.pathlock_acquire_batch(
@@ -379,6 +382,22 @@ class DeletionService:
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise
+                # These receipts are private AGFS metadata outside the user's visible root.
+                try:
+                    await viking_fs.async_agfs.rm(
+                        migration_root,
+                        recursive=True,
+                        fs_ctx={
+                            "account_id": ctx.account_id,
+                            "lease_ref": guard.lease["lease_ref"],
+                        },
+                    )
+                    await viking_fs.async_agfs.stat(migration_root)
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        raise
+                else:
+                    raise RuntimeError("Memory migration receipts still exist after deletion")
                 for uri in (*bucket_uris, user_root):
                     if await viking_fs.exists(uri, ctx=ctx, bypass_cache=True):
                         raise RuntimeError(f"User storage still exists after deletion: {uri}")

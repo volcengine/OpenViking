@@ -61,6 +61,7 @@ def _parse_utc_timestamp(value: str) -> datetime:
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMResolver
     from openviking.scheduling.expiry import ExpiryScheduler
+    from openviking.service.compile.migrations import MemoryMigrationManager
     from openviking.service.session.expiry import SessionExpiryAdapter
     from openviking.session.compressor_v3 import SessionCompressorV3
     from openviking.usage_reporter import UsageReporter
@@ -78,6 +79,7 @@ class SessionService:
         self._vikingdb = vikingdb
         self._viking_fs = viking_fs
         self._session_compressor = session_compressor
+        self._memory_migrations: Optional["MemoryMigrationManager"] = None
         self._tool_output_externalization_config = ToolOutputExternalizationConfig()
         self._agent_evolution_default_enabled = AgentEvolutionConfig().enabled
         self._runtime_config_manager: Optional[Any] = None
@@ -122,6 +124,7 @@ class SessionService:
         vlm_resolver: Optional["VLMResolver"] = None,
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
+        memory_migrations: Optional["MemoryMigrationManager"] = None,
     ) -> None:
         """Set dependencies (for deferred initialization)."""
         self._vikingdb = vikingdb
@@ -130,6 +133,7 @@ class SessionService:
         self._vlm_resolver = vlm_resolver
         self._privacy_config_service = privacy_config_service
         self._privacy_sanitizer = privacy_sanitizer
+        self._memory_migrations = memory_migrations
 
     def set_tool_output_externalization_config(
         self, config: ToolOutputExternalizationConfig
@@ -245,6 +249,7 @@ class SessionService:
             viking_fs=self._viking_fs,
             vikingdb_manager=self._vikingdb,
             session_compressor=self._session_compressor,
+            memory_migrations=self._memory_migrations,
             user=ctx.user,
             ctx=ctx,
             session_id=session_id,
