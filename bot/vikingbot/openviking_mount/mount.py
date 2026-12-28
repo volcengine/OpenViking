@@ -421,7 +421,7 @@ class OpenVikingMount:
                     # 读取并写入文件
                     try:
                         content = self._client.read(item_uri)
-                        item_local_path.write_text(content)
+                        item_local_path.write_text(content, encoding="utf-8")
                         logger.debug(f"Synced: {item_uri} -> {item_local_path}")
                     except Exception as e:
                         logger.warning(f"Failed to sync {item_uri}: {e}")
