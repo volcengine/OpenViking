@@ -1483,12 +1483,13 @@ export class Store {
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
       }
-      this.recordActivity({
+      const recorded = this.recordActivity({
         eventKey: `${timerResult ? 'timer-final:' + timerResult.ref : 'outbox'}:${id}:${attempt}:queued`,
         kind: 'delivery.queued', conversationKey: convKey,
         inboundSeq, outboxId: id, status: 'PENDING', summary, occurredAtMs: now,
         metadata: { connector, action, attempt, ...(timerResult && { timerResult }) },
       }, now);
+      if (timerResult && !recorded) throw new Error('Timer delivery reservation was not recorded.');
       return { id, claimed: true, status: 'PENDING', attempt, result: null };
     });
   }
@@ -1497,10 +1498,13 @@ export class Store {
   // occurrence digest even after a change of connector, label or content.
   // A missing outbox row (retention) is not evidence that nothing was sent.
   timerResult(ref) {
-    return this.db.prepare(`SELECT a.outbox_id, a.detail_json, o.*
+    const row = this.db.prepare(`SELECT a.detail_json, o.id, o.action, o.connector, o.caller,
+        o.payload_json, o.inbound_seq, o.chat_id, o.conv_key, o.status
       FROM activities a LEFT JOIN outbox o ON o.id = a.outbox_id
       WHERE a.event_key GLOB ? AND a.kind = 'delivery.queued' AND o.status IS NOT 'FAILED'
       ORDER BY a.event_key LIMIT 1`).get(`timer-final:${ref}:*`);
+    if (row) row.receipt = parseJsonObject(row.detail_json).timerResult;
+    return row;
   }
 
   settleOutbox(id, status, { result = null, error = null, journalText = null } = {}, now = Date.now()) {

@@ -1678,7 +1678,9 @@ export class ActionService {
       if (!row || !this.isTimerReminder(row) || row.scope_key !== fence.scope_key) return false;
       const event = JSON.parse(row.event_json);
       const timer = event.data?.timer;
-      if (event.connector !== 'timer' || timer?.occurrence_id !== occurrence) return false;
+      if (event.connector !== 'timer' || timer?.occurrence_id !== occurrence
+        || timer.delivery?.mode !== target?.mode || timer.delivery?.source !== target?.source
+        || timer.delivery?.chat_id !== target?.chat_id) return false;
       const attempt = timer.check_attempt;
       return row.event_id === check.eventId || (Number.isSafeInteger(attempt) && attempt > 0
         && attempt <= check.attempt + 1 && row.event_id === `timer-check:${occurrence}:${attempt}`);
@@ -1699,6 +1701,17 @@ export class ActionService {
     return seq => matches(this.store.acceptedRow(seq));
   }
 
+  // Explicit report_ids narrow reportTargets. A newer result in that same
+  // round must not disappear from the freshness check as a consequence.
+  assertCurrentTimerReports(reports) {
+    const selected = new Set(reports.map(r => r.id));
+    for (const taskId of new Set(reports.map(r => r.task_id))) {
+      if (!selected.has(this.tasks.delivery(this.tasks.get(taskId))?.reportId)) {
+        throw blocked('ambiguous_report', 'The worker result changed. Verify the latest report before finishing.');
+      }
+    }
+  }
+
   // Verify a final send without preparing content, invoking a connector or
   // trusting a caller-supplied receipt. The same check runs after an await
   // and on recovery, before committing completion.
@@ -1709,12 +1722,9 @@ export class ActionService {
     };
     const row = this.store.timerResult(actionKey(occurrence));
     if (!row || row.status !== 'SENT' || row.id !== outboxId || row.caller !== 'agent') mismatch();
-    let receipt;
+    const { receipt } = row;
     let payload;
-    try {
-      receipt = JSON.parse(row.detail_json)?.timerResult;
-      payload = JSON.parse(row.payload_json);
-    } catch { mismatch(); }
+    try { payload = JSON.parse(row.payload_json); } catch { mismatch(); }
     if (receipt?.ref !== actionKey(occurrence)) mismatch();
     const descriptor = TOOLS.find(candidate => candidate.name === tool);
     if (!descriptor || !this.offered(descriptor) || !['notify_owner', 'send_message', 'reply_message'].includes(tool)) mismatch();
@@ -1755,6 +1765,7 @@ export class ActionService {
         seqs: check.covers.map(r => r.seq),
       });
       if (reports.length !== bound.length || reports.some((r, i) => r.id !== bound[i].id || r.outbox_id !== row.id)) mismatch();
+      this.assertCurrentTimerReports(reports);
     }
     if (receipt.binding !== timerBinding(timerContent(input), bound, payload)) mismatch();
     return row.id;
@@ -1919,6 +1930,7 @@ export class ActionService {
       scope: reportScope,
       seqs: (caller.covers ?? [fence]).map(row => row.seq),
     }) : [];
+    if (caller.finishingOccurrence) this.assertCurrentTimerReports(reports);
     const reportIds = reports.map(row => row.id);
     // A retry can drop the task IDs, part number or caller's optional label.
     if (canSettle && uncertainReportReply(this.store.db, {
@@ -3030,7 +3042,7 @@ export class ActionService {
       throw blocked('ambiguous_report', 'Verify the reserved timer delivery before finishing.');
     }
     if (prior && prior.status !== 'SENT' && prior.status !== 'PENDING'
-      && (prior.status !== 'UNCERTAIN' || JSON.parse(prior.detail_json)?.timerResult?.named !== false)) {
+      && (prior.status !== 'UNCERTAIN' || prior.receipt?.named !== false)) {
       throw blocked('uncertain_not_retried', 'The timer delivery is unconfirmed. Verify it before proceeding.');
     }
     if (input.delivery) {

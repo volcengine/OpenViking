@@ -524,7 +524,7 @@ async function timerRun(t, s, delivery = { mode: 'chat', source: 'lark', chat_id
     assert.notEqual(event.id, due);
     return event.id;
   };
-  return { due, finish, check, nextDay, status: () => repository.getOccurrenceCheck(occurrence()).status };
+  return { due, occurrence, finish, check, nextDay, status: () => repository.getOccurrenceCheck(occurrence()).status };
 }
 
 for (const explicit of [false, true]) {
@@ -648,6 +648,77 @@ test('a timer rechecks runtime authority and the original owner after sending', 
   assert.equal(timer.status(), 'pending');
   s.connectors.owner = owner;
   assert.equal((await finish()).data.completed, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a confirmed outbox id cannot certify the next run of the same daily timer', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const first = await timer.finish({});
+  const next = await timer.nextDay();
+  const delivery = { tool: 'send_message', input: { decision_id: next, source: 'lark', chat_id: GROUP, markdown: 'Results' } };
+  assert.throws(() => s.service.verifyTimerReceipt(timer.occurrence(), delivery, { authority: TOKEN }, first.data.outbox_id),
+    { code: 'ambiguous_report' });
+  assert.equal(timer.status(), 'pending');
+  assert.equal((await timer.finish({})).data.completed, true);
+  assert.equal(s.connectors.calls.length, 2);
+});
+
+test('an explicit timer receipt cannot certify a newer result in the same worker round', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const id = await finishReport(s, 'First', { trigger_ids: [timer.due] });
+  const fields = { task_ids: [id], report_ids: [s.tasks.delivery(s.tasks.get(id)).reportId] };
+  const repository = s.service.timers;
+  const complete = repository.markOccurrenceCompleted;
+  repository.markOccurrenceCompleted = () => { throw new Error('storage unavailable'); };
+  await assert.rejects(timer.finish(fields), /storage unavailable/);
+  repository.markOccurrenceCompleted = complete;
+  s.tasks.report(id, { state: 'done', draft: 'Updated' });
+  await assert.rejects(timer.finish(fields), { code: 'ambiguous_report' });
+  assert.equal(timer.status(), 'pending');
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a timer cannot send if its final reservation evidence was not recorded', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const id = await finishReport(s, 'Result', { trigger_ids: [timer.due] });
+  const { db } = s.store;
+  db.exec(`CREATE TRIGGER skip_queue BEFORE INSERT ON activities WHEN NEW.kind = 'delivery.queued'
+    BEGIN SELECT RAISE(IGNORE); END`);
+  await assert.rejects(timer.finish({ task_ids: [id] }), /reservation/);
+  assert.equal(s.connectors.calls.length, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM outbox').get().n, 0);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  db.exec('DROP TRIGGER skip_queue');
+  assert.equal((await timer.finish({ task_ids: [id] })).data.completed, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a timer holds a concurrent changed delivery and cannot reuse missing or foreign evidence', async t => {
+  let release;
+  const s = setup(t, { connectorSend: () => new Promise(resolve => { release = resolve; }) });
+  const timer = await timerRun(t, s);
+  const id = await finishReport(s, 'Result', { trigger_ids: [timer.due] });
+  const repository = s.service.timers;
+  const complete = repository.markOccurrenceCompleted;
+  repository.markOccurrenceCompleted = () => { throw new Error('storage unavailable'); };
+  const first = timer.finish({ task_ids: [id] });
+  await settle();
+  await assert.rejects(timer.finish({ markdown: 'Other result' }), { code: 'uncertain_not_retried' });
+  release({ message_id: 'om_final' });
+  await assert.rejects(first, /storage unavailable/);
+  repository.markOccurrenceCompleted = complete;
+  const { db } = s.store;
+  const row = db.prepare('SELECT * FROM outbox').get();
+  db.prepare('UPDATE outbox SET inbound_seq = ?').run(s.accepted.seq);
+  await assert.rejects(timer.finish({ task_ids: [id] }), { code: 'timer_delivery_target' });
+  db.prepare("UPDATE outbox SET inbound_seq = ?, payload_json = '{}'").run(row.inbound_seq);
+  await assert.rejects(timer.finish({ task_ids: [id] }), { code: 'ambiguous_report' });
+  db.exec('DELETE FROM outbox');
+  await assert.rejects(timer.finish({ markdown: 'Another result' }), { code: 'uncertain_not_retried' });
+  assert.equal(timer.status(), 'pending');
   assert.equal(s.connectors.calls.length, 1);
 });
 
