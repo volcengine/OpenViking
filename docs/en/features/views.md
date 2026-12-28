@@ -125,7 +125,7 @@ Deleting a view doesn't delete any data in the source directories.
 
 - You can mount `viking://user/<user_id>` of another user in your account, `viking://resources` of another account, or any subdirectory of these.
 - They must go under `viking://resources/` or your own `viking://user/<user_id>/resources/`, and can't reuse the name of an existing directory.
-- Access returns `403` once the owner revokes permission, the user is deleted, or the administrator who authorized it is no longer an administrator.
+- Access returns `403` once the user who authorized it is deleted, or the administrator who authorized it is no longer an administrator.
 - For a directory from another account, both accounts must use compatible embedding models.
 
 > A directory that moved, or that belongs to someone else, has an empty summary. The subdirectories and files inside it aren't affected.
@@ -168,6 +168,7 @@ Whether a native OpenViking feature works in a view depends on whether the view 
 - Endpoints that can act on a whole account or server don't support views yet, including account administration, account backup and restore, and VikingBot. Use them with no view selected.
 - Searches in a view can't filter by tag yet.
 - Compile works only on your own directories. It doesn't read other people's directories in the view.
+- Reading a [Live Context](./live-context.md) file from another person's directory returns only its content. It doesn't call the tool.
 
 ## Related Documentation
 
