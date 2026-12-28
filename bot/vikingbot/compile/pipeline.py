@@ -70,6 +70,7 @@ from vikingbot.compile.plan import (
     build_nodes,
     proposal_from_strategy,
 )
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
@@ -837,7 +838,7 @@ class Pipeline:
 
             self.timestamp, self.time_unix = utc_now(), int(time.time())
             self.target_has_content = bool(
-                await self.client.list_resources(self.target, node_limit=1)
+                await retry_rate_limited(lambda: self.client.list_resources(self.target, node_limit=1))
             )
             # Live source bodies can change without appearing in a snapshot diff.
             shards = await self.seed(batches, notices=notices)

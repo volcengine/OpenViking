@@ -52,6 +52,7 @@ from vikingbot.compile.models import (
 from vikingbot.compile.ops.finalize import publish
 from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.pipeline import Pipeline
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
@@ -265,9 +266,8 @@ class BotCompileService:
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
             merge_concurrency=self.config.compile.reduce_concurrency or compile_concurrency,
             merge_batch_tokens=self.config.compile.merge_batch_tokens,
-            # Writing sources and reading the target use no model capacity, so they keep
-            # the service-wide limit instead of the per-task worker limit.
-            io_concurrency=model_concurrency,
+            # Cap concurrent OpenViking I/O so high vlm.max_concurrent does not trip API QPS limits.
+            io_concurrency=min(model_concurrency, 16),
         )
         self._model_queue = OfflineModelQueue(
             model_concurrency,
@@ -1129,12 +1129,15 @@ class BotCompileService:
         await self._set_state(task_id, status="running", stage="pipeline")
 
         notices = list(source_notices or [])
+        listed_sizes: dict[str, int] = {}
 
         async def source_inventory():
             """Select inputs and deletion notices once for preparation and coverage checks."""
             nonlocal source_files, notices
             if source_files is None:
-                source_files, notices = await self._list_pipeline_source_files(client, request)
+                source_files, notices = await self._list_pipeline_source_files(
+                    client, request, sizes_out=listed_sizes
+                )
             return source_files, notices
 
         source_limits = self.limits
@@ -1205,18 +1208,21 @@ class BotCompileService:
                 or self.limits.wave_max_chars <= 0
             ):
                 return [ordered]
-            gate = asyncio.Semaphore(max(1, self.limits.io_concurrency))
+            sizes = {uri: listed_sizes[uri] for uri in ordered if uri in listed_sizes}
+            missing = [uri for uri in ordered if uri not in sizes]
+            if missing:
+                gate = asyncio.Semaphore(min(8, max(1, self.limits.io_concurrency)))
 
-            async def stat_size(uri: str) -> tuple[str, int]:
-                try:
-                    async with gate:
-                        info = await client.stat(uri)
-                        return uri, int((info or {}).get("size") or 0)
-                except Exception:
-                    return uri, 0
+                async def stat_size(uri: str) -> tuple[str, int]:
+                    try:
+                        async with gate:
+                            info = await retry_rate_limited(lambda u=uri: client.stat(u))
+                            return uri, int((info or {}).get("size") or 0)
+                    except Exception:
+                        return uri, 0
 
-            pairs = await asyncio.gather(*(stat_size(uri) for uri in ordered))
-            sizes = dict(pairs)
+                pairs = await asyncio.gather(*(stat_size(uri) for uri in missing))
+                sizes.update(pairs)
             if sum(sizes.values()) <= self.limits.wave_max_chars:
                 return [ordered]
             return partition_waves(ordered, sizes, request.from_, self.limits.wave_max_chars)
@@ -1590,7 +1596,11 @@ class BotCompileService:
             return result
 
     async def _list_pipeline_source_files(
-        self, client: VikingClient, request: SanitizedCompileRequest
+        self,
+        client: VikingClient,
+        request: SanitizedCompileRequest,
+        *,
+        sizes_out: dict[str, int] | None = None,
     ) -> tuple[list[str], list[dict[str, str]]]:
         """Select unique full-scan and added/modified inputs and deleted-source notices."""
         changes = request.changes
@@ -1599,9 +1609,15 @@ class BotCompileService:
             allow_empty = execution.get("mode", "full") == "full" and not (changes or {}).get(
                 "head"
             )
-            files = await self._list_source_files(client, request.from_, allow_empty=allow_empty)
+            files = await self._list_source_files(
+                client, request.from_, allow_empty=allow_empty, sizes_out=sizes_out
+            )
             return files, []
-        files = set(await self._list_source_files(client, changes["full_dirs"], allow_empty=True))
+        files = set(
+            await self._list_source_files(
+                client, changes["full_dirs"], allow_empty=True, sizes_out=sizes_out
+            )
+        )
         notices: dict[str, dict[str, str]] = {}
         roots = changes["diff_dirs"]
         if roots:
@@ -1634,11 +1650,12 @@ class BotCompileService:
         roots: list[str],
         *,
         allow_empty: bool = False,
+        sizes_out: dict[str, int] | None = None,
     ) -> list[str]:
         """List unique sources within the requested roots; full reprocessing permits empty roots."""
 
         async def inventory(root: str) -> list[dict[str, Any]]:
-            entry = await client.stat(root)
+            entry = await retry_rate_limited(lambda: client.stat(root))
             if not entry.get("isDir", entry.get("is_dir", False)):
                 return [{**entry, "uri": root}]
             entries = []
@@ -1647,7 +1664,11 @@ class BotCompileService:
                 directory = pending.pop()
                 offset = 0
                 while True:
-                    page = await client.list_resources(directory, node_limit=500, offset=offset)
+                    page = await retry_rate_limited(
+                        lambda d=directory, o=offset: client.list_resources(
+                            d, node_limit=500, offset=o
+                        )
+                    )
                     for item in page:
                         uri = str(item.get("uri") or "").rstrip("/")
                         if not uri or (uri != root and not relative_uri_path(root, uri)):
@@ -1673,6 +1694,11 @@ class BotCompileService:
                 if entry.get("isDir", entry.get("is_dir", False)):
                     continue
                 files.add(uri)
+                if sizes_out is not None and entry.get("size") is not None:
+                    try:
+                        sizes_out[uri] = int(entry["size"])
+                    except (TypeError, ValueError):
+                        pass
         if not files and not allow_empty:
             raise ValueError("Compile sources contain no files")
         return sorted(files)
