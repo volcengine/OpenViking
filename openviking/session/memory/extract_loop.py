@@ -217,6 +217,12 @@ def _preview_text(content: str, *, limit: int = 240) -> str:
     return text[: limit - 3] + "..."
 
 
+def _card_filename_key(uri: str) -> str:
+    """Match the old lowercase basename without folding the user or peer namespace."""
+    parent, _, name = uri.rpartition("/")
+    return f"{parent}/{name.lower()}"
+
+
 class ExtractLoop:
     """
     Simplified ReAct orchestrator for memory updates.
@@ -984,6 +990,9 @@ class ExtractLoop:
         role_scope = self._isolation_handler.get_read_scope()
         page_id_map = getattr(self._extract_context, "page_id_map", None)
         schemas = list(self.context_provider.get_memory_schemas(self.ctx))
+        # Prefer an exact match, then reuse the spelling already read or proposed in this batch.
+        read_cards = self.context_provider.read_file_contents
+        card_names = {_card_filename_key(uri): uri for uri in read_cards}
         if getattr(self.context_provider, "is_consolidation", False):
             payload = {}
             for schema in schemas:
@@ -1117,6 +1126,12 @@ class ExtractLoop:
                             operation=resolved_op,
                             extract_context=self._extract_context,
                         )
+                    if memory_type in {"entities", "preferences"} and not is_add_only:
+                        for index, uri in enumerate(resolved_op.uris):
+                            if uri not in read_cards:
+                                resolved_op.uris[index] = card_names.setdefault(
+                                    _card_filename_key(uri), uri
+                                )
                 except ValueError as exc:
                     resolved_op.uris = []
                     resolved_op.resolution_skip = MemoryOperationSkip(
@@ -1444,8 +1459,7 @@ class ExtractLoop:
                 remaining = False
                 for name, is_dir in sorted(entries[source].items()):
                     uri = f"{source}/{name}"
-                    destination_name = name.lower() if legacy_paths else name
-                    destination = f"{target}/{destination_name}"
+                    destination = f"{target}/{name}"
                     if is_dir or name.startswith(".") or not name.endswith(".md"):
                         if not is_dir and await discardable_memory_directory_file(
                             fs, uri, name, schema, ctx
@@ -1483,12 +1497,17 @@ class ExtractLoop:
                         continue
                     if legacy_paths:
                         card = op.old_memory_file_content
-                        if (
-                            card is None
-                            or not memory_matches_uri_ignoring_case(card, schema, user_space)
-                            or generate_uri(schema, card.extra_fields | target_identity, user_space)
-                            != destination
+                        if card is None or not memory_matches_uri_ignoring_case(
+                            card, schema, user_space
                         ):
+                            remaining = True
+                            continue
+                        # Only the directory is canonicalized. Let the schema spell the filename.
+                        destination = generate_uri(
+                            schema, card.extra_fields | target_identity, user_space
+                        )
+                        parent, _, filename = destination.rpartition("/")
+                        if parent != target or filename.casefold() != name.casefold():
                             remaining = True
                             continue
                     old_uri = op.old_memory_file_content.uri if op.old_memory_file_content else None
@@ -1905,16 +1924,20 @@ class ExtractLoop:
             for uri in operation.uris:
                 if uri in self.context_provider.read_file_contents:
                     continue
+                candidates = [uri]
+                if operation.memory_type in {"entities", "preferences"}:
+                    legacy_uri = _card_filename_key(uri)
+                    if legacy_uri != uri:
+                        candidates.append(legacy_uri)
                 try:
-                    content = await self.context_provider.execute_tool(
-                        ToolCall(id="", name="read", arguments={"uri": uri})
-                    )
-                    # 读取出错表示文件不存在（error dict 含 "error" key）
-                    if isinstance(content, Dict) and "error" in content:
-                        continue
-
-                    # execute_tool(MemoryReadTool) 已经返回 parsed dict，直接使用
-                    refetch_uris[uri] = content
+                    for candidate in candidates:
+                        content = await self.context_provider.execute_tool(
+                            ToolCall(id="", name="read", arguments={"uri": candidate})
+                        )
+                        if isinstance(content, Dict) and "error" in content:
+                            continue
+                        refetch_uris[candidate] = content
+                        break
                 except Exception as e:
                     logger.debug(
                         "memory operation failed stage=%s error_type=%s",

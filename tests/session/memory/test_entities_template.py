@@ -1,28 +1,42 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-from pathlib import Path
-
 import pytest
-import yaml
-from jinja2 import Template
+
+from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+from openviking.session.memory.merge_op import MergeOp
+from openviking.session.memory.utils.uri import generate_uri
+from openviking.system_assets import builtin_memory_templates_dir
 
 
 @pytest.mark.parametrize(
-    "schema_path",
+    ("template", "fields", "expected"),
     [
-        "openviking/system_assets/memory/memory_templates/builtin/entities.yaml",
-        "openviking/system_assets/memory/memory_templates/builtin/experimental_memory/entities.yaml",
+        ("entities", {"category": "Tools", "name": "OpenViking"}, "tools/OpenViking.md"),
+        ("entities", {"category": "功能", "name": "图片记忆"}, "功能/图片记忆.md"),
+        (
+            "experimental_memory/entities",
+            {"category": "Tools", "name": "ChatGPT"},
+            "tools/ChatGPT.md",
+        ),
+        (
+            "preferences",
+            {"user": "Alice", "topic": "Python code style"},
+            "alice/Python_code_style.md",
+        ),
+        ("preferences", {"user": "Alice", "topic": "周报写法"}, "alice/周报写法.md"),
     ],
 )
-def test_entity_filename_is_case_insensitive(schema_path):
-    schema = yaml.safe_load(Path(schema_path).read_text(encoding="utf-8"))
-    template = Template(schema["filename_template"])
+def test_builtin_card_uris_preserve_name_case_and_normalize_directories(template, fields, expected):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{template}.yaml"))
+    memory_type = template.split("/")[-1]
+    schema = registry.get(memory_type)
 
-    lower_path = template.render(category="concept", name="smart")
-    upper_path = template.render(category="CONCEPT", name="SMART")
-
-    assert lower_path == upper_path == "concept/smart.md"
-    fields = {field["name"]: field for field in schema["fields"]}
-    assert fields["category"]["merge_op"] == "replace"
-    assert fields["name"]["merge_op"] == "replace"
+    assert generate_uri(schema, fields, user_space="u") == (
+        f"viking://user/u/memories/{memory_type}/{expected}"
+    )
+    if memory_type == "entities":
+        fields_by_name = {field.name: field for field in schema.fields}
+        assert fields_by_name["category"].merge_op == MergeOp.REPLACE
+        assert fields_by_name["name"].merge_op == MergeOp.REPLACE

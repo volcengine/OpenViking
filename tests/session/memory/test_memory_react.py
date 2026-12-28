@@ -377,7 +377,7 @@ fields:
         ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
         root = "viking://user/u1/memories/preferences"
         source, target = f"{root}/Alice", f"{root}/{destination}"
-        card = f"{source}/food.md"
+        card = f"{source}/ChatGPT.md"
         ex.fs.directories.update(
             {
                 root: {"Alice": True, "alice": True, "alicia": True},
@@ -389,7 +389,7 @@ fields:
             card,
             _DM_PRELOADED,
             memory_type="preferences",
-            fields={"user": "Alice", "topic": "food"},
+            fields={"user": "Alice", "topic": "ChatGPT"},
         )
         ex.search_files.return_value = [card]
         if fmt == "python":
@@ -416,7 +416,7 @@ fields:
             [merge] = operations.directory_merges
             [migration] = operations.upsert_operations
             assert (merge.source_uri, merge.target_uri) == (source, target)
-            assert migration.uris == [f"{target}/food.md"]
+            assert migration.uris == [f"{target}/ChatGPT.md"]
             assert migration.old_memory_file_content.extra_fields["user"] == "Alice"
             assert "user" not in migration.memory_fields
         else:
@@ -570,9 +570,12 @@ fields:
         for initial_candidate in (False, True):
             ex = _make_directory_extraction(monkeypatch, "python")
             ex.fs.add_card(_DM_ORDINARY_CARD, previous)
-            initial = ex.plan(_DM_TARGET if initial_candidate else None)
-            revised = ex.plan(None if initial_candidate else _DM_TARGET).replace(
-                _DM_CONVERSATION, revised_content
+            # The previous template wrote flower.md, even for a mixed-case name.
+            initial = ex.plan(_DM_TARGET if initial_candidate else None).replace("flower", "Flower")
+            revised = (
+                ex.plan(None if initial_candidate else _DM_TARGET)
+                .replace(_DM_CONVERSATION, revised_content)
+                .replace("flower", "Flower")
             )
             responses = [initial, revised]
             if initial_candidate:

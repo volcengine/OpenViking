@@ -187,10 +187,12 @@ choosing a canonical file or deleting any proposal:
 Normalize URI/path variants for directory/filename fields. Treat path segment
 fields as stable schema identifiers, not free-form labels. Reuse existing
 equivalent directories across singular/plural, synonym, or language/script
-variants. For new segments, use singular snake_case for English and one concise
-canonical term for Chinese; e.g. book not books, 书籍 not 书/图书. If a loser URI
-is a verified duplicate existing file, put it in delete_ids with the fact-complete
-canonical replacement; if it is only a duplicate new proposal, omit it.
+variants. For new directories, use singular snake_case for English and one concise
+canonical term for Chinese (e.g. book not books, 书籍 not 书/图书). For filenames,
+follow the schema's field descriptions and preserve the existing spelling and case
+when updating the same memory. If a loser URI is a verified duplicate existing file,
+put it in delete_ids with the fact-complete canonical replacement. Omit duplicate
+new proposals.
 """
 
     def get_tools(self) -> list[str]:

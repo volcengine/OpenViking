@@ -94,7 +94,7 @@ Reference built-in definitions in [memory_templates/builtin](https://github.com/
 memory_type: "entities"
 description: "Describe third-party entities in {{ language or 'English' }}."
 directory: "viking://user/{{ user_space }}/memories/entities"
-filename_template: "{{ category|lower }}/{{ name|lower }}.md"
+filename_template: "{{ category|lower }}/{{ name }}.md"
 enabled: true
 operation_mode: "upsert"
 stage: "user"
@@ -123,6 +123,8 @@ overview_template: |-
   - [{{ item.file_content.name|default(item.file_name, true) }}](./{{ item.file_name }})
   {% endfor %}
 ```
+
+Built-in entity and preference cards use the user's terminology in the output language. New filenames preserve the case of names such as `OpenViking.md`. Spaces in a URI become underscores. Updates keep the same name and put changes in the body. Existing files are not renamed on upgrade.
 
 Key schema fields:
 - `stage`: defaults to `user` (session user-memory extraction); `agent` is reserved for execution-derived schemas (`trajectories`, `experiences`).

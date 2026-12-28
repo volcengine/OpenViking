@@ -4,7 +4,7 @@ description: |
   Each page represents an article with relative path links to events.
   Entity should be rich and distributed - avoid putting all info in one entity.
 directory: "viking://user/{{ user_space }}/memories/entities"
-filename_template: "{{ category|lower }}/{{ name|lower }}.md"
+filename_template: "{{ category|lower }}/{{ name }}.md"
 abstract_template: >-
   {% if subdirectory %}Remembered entities in the {{ subdirectory }} category.
   {% else %}Remembered people, projects, and other entities organized by category.{% endif %}
@@ -27,13 +27,19 @@ fields:
   - name: name
     type: string
     description: |
-      - Entity name in Chinese or English. If English, use lowercase with underscores, max 3 words.
+      Use the entity's own name. For ordinary terms, follow the user's wording and
+      natural spacing in {{ language }}. Preserve proper names and casing (OpenViking,
+      ChatGPT, FinJobBench). Omit redundant project, category and technical prefixes.
+      Add only the qualifier needed to distinguish namesakes.
+      Keep the name stable (e.g. 图片记忆). Put status and progress in the body.
+      Reuse the existing card and spelling even if the conversation language changes.
     merge_op: replace
 
   - name: content
     type: string
     description: |
-      - Detailed Zettelkasten card content in markdown format.
+      - Write the Markdown card, including headings, in {{ language }} using the user's
+        terminology. Preserve proper names and identifiers.
       - Keep the card self-contained, factual, neutral, and useful after retrieval.
       - For people or evaluative content, do not output only an "Issue" field. Pair any evaluation, risk, weakness, or recommendation with "Evidence".
       - Prefer objective facts, metrics, dates, user-provided context, or quoted requirements over labels.
