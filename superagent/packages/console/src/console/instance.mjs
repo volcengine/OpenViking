@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { runtimeOverrides } from '../../../daemon/src/runtime-env.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadDeploymentManifest, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
@@ -34,6 +35,7 @@ export const marks = (values) => values.map(() => '?').join(',');
 export function listInstances(env = process.env) {
   if (!fs.existsSync(resolveDeploymentManifestPath(env))) return [];
   const deployment = loadDeploymentManifest(env);
+  const runtimeConfig = runtimeOverrides(env, deployment.env);
   return deployment.agents.map((agent) => ({
     id: agent.id,
     displayName: agent.displayName,
@@ -50,6 +52,7 @@ export function listInstances(env = process.env) {
     emailAccounts: agent.emailAccounts ?? [],
     privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
+    runtimeConfig,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
     // Where the runtimes keep worker sessions, as the daemon sees it.
     sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME', 'QODERCN_CONFIG_DIR', 'QODER_CONFIG_DIR', 'OV_SUPERAGENT_QODER_SITE']
