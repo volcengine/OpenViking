@@ -752,9 +752,16 @@ export class TaskManager {
       AND status = 'SENT' AND (? IS NULL OR connector = ?)`).all(parentId, instance, instance);
     if (sent.length) {
       const bound = this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
-        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt
-        UNION ALL SELECT report_id FROM task_report_parts WHERE outbox_id = :receipt)`);
-      const reports = sent.flatMap(row => bound.all({ receipt: row.id }));
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt)`);
+      let partBindings;
+      const reports = sent.flatMap(row => {
+        // bindReports records the same report set for a final part and its final receipt.
+        const final = bound.all({ receipt: row.id });
+        if (final.length) return final;
+        partBindings ??= this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
+          SELECT report_id FROM task_report_parts WHERE outbox_id = :receipt)`);
+        return partBindings.all({ receipt: row.id });
+      });
       if (reports.length) return reports.map(r => r.task_id);
       // An interim can identify the result before a final binding exists.
       // Older or damaged journal entries provide no evidence.

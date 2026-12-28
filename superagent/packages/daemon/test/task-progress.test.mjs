@@ -502,6 +502,25 @@ test('a reply to a numbered attachment follows its report even without journal m
   assert.deepEqual(matches(file), [id]);
 });
 
+test('a combined final receipt identifies every task without the parts table', async t => {
+  const s = setup(t);
+  const a = await finishReport(s, 'First', { work_key: 'first' });
+  const b = await finishReport(s, 'Second', { work_key: 'second' });
+  const reply = await replyToReport(s, [a, b], { markdown: 'Both' });
+  s.store.db.exec('DROP TABLE task_report_parts');
+  assert.deepEqual(s.tasks.tasksForMessage({ ...s.accepted, parentId: reply.data.message_id }).sort(), [a, b]);
+});
+
+test('receipts sharing a message ID resolve final and partial bindings independently', async t => {
+  const s = setup(t, { connectorSend: () => ({ message_id: 'om_shared' }) });
+  const a = await finishReport(s, 'First', { work_key: 'first' });
+  const b = await finishReport(s, 'Second', { work_key: 'second' });
+  await replyToReport(s, [a], { markdown: 'Final' });
+  await replyToReport(s, [b], { markdown: 'Preview', report_part: { index: 1, total: 2 } });
+  s.store.db.exec("DELETE FROM cognition_journal WHERE kind = 'outbound'");
+  assert.deepEqual(s.tasks.tasksForMessage({ ...s.accepted, parentId: 'om_shared' }).sort(), [a, b]);
+});
+
 test('a reply to a shared part identifies all and only the selected tasks', async t => {
   const s = setup(t);
   const first = await finishReport(s, 'First', { work_key: 'first' });
