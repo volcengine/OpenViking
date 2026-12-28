@@ -2048,8 +2048,6 @@ class _OpsMixin:
             ctx=ctx,
             include_tags=include_tags,
             include_metadata=include_metadata,
-            keep_raw_search_tags="search_tags" in extra_fields,
-            keep_raw_description="description" in extra_fields,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
         # search_by_random already enforced _tenant_filter (including acl_filter);
@@ -2203,8 +2201,6 @@ class _OpsMixin:
         ctx: RequestContext,
         include_tags: bool = False,
         include_metadata: bool = False,
-        keep_raw_search_tags: bool = False,
-        keep_raw_description: bool = False,
     ) -> List[Dict[str, Any]]:
         seen: set[str] = set()
         entries: List[Dict[str, Any]] = []
@@ -2241,12 +2237,10 @@ class _OpsMixin:
                 entry["tags"] = normalize_search_tags(
                     record.get("search_tags"), discard_invalid=True
                 )
-                if not keep_raw_search_tags:
-                    entry.pop("search_tags", None)
+                entry.pop("search_tags", None)
             if include_metadata and "description" in record:
                 entry["metadata"] = deserialize_index_metadata(record.get("description"))
-                if not keep_raw_description:
-                    entry.pop("description", None)
+                entry.pop("description", None)
             entries.append(entry)
         return entries
 
