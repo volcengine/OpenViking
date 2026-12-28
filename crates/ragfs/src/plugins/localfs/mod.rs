@@ -7,11 +7,12 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
+#[cfg(test)]
+use std::sync::Mutex;
 use tokio::sync::Semaphore;
 
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 
 use grep_regex::RegexMatcher;
 use grep_searcher::{
@@ -25,11 +26,14 @@ use crate::core::filesystem::{
     grep_content_bytes, is_internal_grep_name, validate_virtual_path, FileSystem,
 };
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
+use crate::core::grep::{
+    candidate_matcher, default_grep_concurrency, is_candidate_scan, read_or_skip, GrepExecution, GrepLineCollector,
+    GrepThreadReservation, CANDIDATE_SCAN,
+};
 use crate::core::plugin::ServicePlugin;
 use crate::core::types::{
     ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions,
-    GrepResult, PluginConfig, WriteFlag,
+    GrepMatch, GrepResult, PluginConfig, WriteFlag,
 };
 
 const SERIAL_METADATA_THRESHOLD: usize = 64;
@@ -167,6 +171,10 @@ impl LocalFileSystem {
         self
     }
 
+    pub(crate) fn parallel_grep_enabled(&self) -> bool {
+        self.parallel_grep
+    }
+
     /// Set bounded listing metadata reads using `enabled` and return this mount.
     pub fn with_parallel_stat(mut self, enabled: bool) -> Self {
         self.parallel_stat = enabled;
@@ -174,7 +182,7 @@ impl LocalFileSystem {
     }
 
     /// Resolve a virtual path to actual local path
-    fn resolve_path(&self, path: &str) -> Result<PathBuf> {
+    pub(crate) fn resolve_path(&self, path: &str) -> Result<PathBuf> {
         validate_virtual_path(path)?;
 
         // Remove leading slash to make it relative
@@ -515,15 +523,7 @@ impl LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        // Build the matcher using Rust `regex` semantics.
-        let regex_pattern = if options.case_insensitive {
-            format!("(?i){}", pattern)
-        } else {
-            pattern.to_string()
-        };
-
-        let matcher = RegexMatcher::new_line_matcher(&regex_pattern)
-            .map_err(|e| Error::InvalidOperation(format!("Invalid regex pattern: {}", e)))?;
+        let matcher = Self::grep_line_matcher(pattern, options.case_insensitive)?;
 
         let callback_mode = !options.content_callbacks.is_empty();
         let mut searcher = None;
@@ -631,8 +631,6 @@ impl LocalFileSystem {
 
         // Only NAS uses the queued walker, which filters directories before opening them.
         if parallel {
-            let reservation =
-                GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
             return Self::grep_dir_queued(
                 &mut builder,
                 &matcher,
@@ -640,7 +638,6 @@ impl LocalFileSystem {
                 virtual_path,
                 options,
                 limit,
-                reservation.threads(),
                 &walk_error,
             );
         }
@@ -691,11 +688,9 @@ impl LocalFileSystem {
     /// `max_threads` is the caller's estimate of the work under the query root
     /// (the number of indexed records). It shrinks the walk for small
     /// directories but never below `ignore`'s own default (`min(cores, 12)`),
-    /// so an under-estimate cannot make traversal slower than a plain
-    /// `WalkParallel`. Without an estimate the full grep concurrency window
-    /// is used. The returned window is the per-request maximum; the caller
-    /// scales it against the process-wide budget before spawning threads.
-    fn grep_walk_threads(max_threads: Option<usize>) -> usize {
+    /// so an under-estimate does not collapse the worker window. Without an
+    /// estimate the full grep concurrency window is used.
+    pub(crate) fn grep_walk_threads(max_threads: Option<usize>) -> usize {
         let ignore_default = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
             .min(12);
@@ -704,11 +699,7 @@ impl LocalFileSystem {
         })
     }
 
-    /// Search a prefiltered directory queue with the requested number of workers.
-    ///
-    /// Mirrors s3fs's `grep_files_concurrent`: per-worker searchers and
-    /// matcher clones, an atomic matched counter for lock-free early
-    /// termination, and a mutex-guarded shared result.
+    /// Each NAS worker discovers and scans files, sharing execution and stop state.
     fn grep_dir_queued(
         builder: &mut WalkBuilder,
         matcher: &RegexMatcher,
@@ -716,38 +707,26 @@ impl LocalFileSystem {
         virtual_root: &str,
         options: GrepOptions<'_>,
         limit: usize,
-        threads: usize,
         walk_error: &(impl Fn(&ignore::Error) -> Option<Error> + Sync),
     ) -> Result<GrepResult> {
-        builder.threads(threads);
-        let shared = Arc::new(Mutex::new(GrepResult::new()));
-        let matched_count = Arc::new(AtomicUsize::new(0));
-        let shared_error: Arc<Mutex<Option<Error>>> = Arc::new(Mutex::new(None));
-        let callback_mode = !options.content_callbacks.is_empty();
-        let virtual_root_owned = virtual_root.to_string();
-
+        let reservation =
+            GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
+        builder.threads(reservation.threads());
+        let execution = &GrepExecution::new(limit);
         builder.build_parallel().run(|| {
             let mut searcher = None;
             let matcher = matcher.clone();
-            let shared = Arc::clone(&shared);
-            let matched_count = Arc::clone(&matched_count);
-            let shared_error = Arc::clone(&shared_error);
-            let virtual_root = virtual_root_owned.clone();
             Box::new(move |dent| {
-                if matched_count.load(Ordering::Acquire) >= limit {
+                if execution.stopped() {
                     return WalkState::Quit;
                 }
-                if callback_mode && shared_error.lock().unwrap().is_some() {
-                    return WalkState::Quit;
-                }
-
                 let dent = match dent {
                     Ok(d) => d,
                     Err(error) => {
                         let Some(error) = walk_error(&error) else {
                             return WalkState::Continue;
                         };
-                        shared_error.lock().unwrap().get_or_insert(error);
+                        execution.fail(error);
                         return WalkState::Quit;
                     }
                 };
@@ -762,50 +741,27 @@ impl LocalFileSystem {
                     None => return WalkState::Continue,
                 };
 
-                let remaining = limit.saturating_sub(matched_count.load(Ordering::Acquire));
-                if remaining == 0 {
-                    return WalkState::Quit;
+                if execution.process(|remaining| {
+                    let mut local = GrepResult::new();
+                    Self::grep_file_via_searcher(
+                        &mut searcher,
+                        &matcher,
+                        &file_path,
+                        virtual_root,
+                        file_virtual,
+                        options,
+                        remaining,
+                        &mut local,
+                    )?;
+                    Ok(local.matches)
+                }) {
+                    WalkState::Continue
+                } else {
+                    WalkState::Quit
                 }
-
-                let mut local = GrepResult::new();
-                if let Err(err) = Self::grep_file_via_searcher(
-                    &mut searcher,
-                    &matcher,
-                    &file_path,
-                    &virtual_root,
-                    file_virtual,
-                    options,
-                    remaining,
-                    &mut local,
-                ) {
-                    shared_error.lock().unwrap().get_or_insert(err);
-                    return WalkState::Quit;
-                }
-
-                {
-                    let mut r = shared.lock().unwrap();
-                    for m in local.matches {
-                        if r.count >= limit {
-                            break;
-                        }
-                        r.matches.push(m);
-                        r.count += 1;
-                    }
-                    matched_count.store(r.count, Ordering::Release);
-                }
-
-                if matched_count.load(Ordering::Acquire) >= limit {
-                    return WalkState::Quit;
-                }
-                WalkState::Continue
             })
         });
-
-        if let Some(err) = shared_error.lock().unwrap().take() {
-            return Err(err);
-        }
-        let mut guard = shared.lock().unwrap();
-        Ok(std::mem::take(&mut *guard))
+        execution.finish().map(|out| out.result)
     }
 
     /// Search one file, transforming its full content via callbacks before regex matching.
@@ -819,6 +775,29 @@ impl LocalFileSystem {
         limit: usize,
         result: &mut GrepResult,
     ) -> Result<()> {
+        let candidate_file = if is_candidate_scan() {
+            let mut open = fs::OpenOptions::new();
+            open.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // Opening a FIFO must not block a candidate worker before fstat.
+                open.custom_flags(libc::O_NONBLOCK);
+            }
+            let Some(file) = read_or_skip(open.open(file_path).map_err(Error::from))? else {
+                return Ok(());
+            };
+            let Some(metadata) = read_or_skip(file.metadata().map_err(Error::from))? else {
+                return Ok(());
+            };
+            if !metadata.is_file() {
+                return Ok(());
+            }
+            Some((file, metadata))
+        } else {
+            None
+        };
+
         if !options.content_callbacks.is_empty() {
             let name = file_path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
             if is_internal_grep_name(name) {
@@ -828,7 +807,21 @@ impl LocalFileSystem {
             if remaining == 0 {
                 return Ok(());
             }
-            let content = fs::read(file_path)?;
+            let read = match candidate_file {
+                Some((mut file, metadata)) => {
+                    let mut content = Vec::new();
+                    let size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
+                    content
+                        .try_reserve_exact(size)
+                        .map_err(io::Error::other)
+                        .and_then(|()| file.read_to_end(&mut content))
+                        .map(|_| content)
+                }
+                None => fs::read(file_path),
+            };
+            let Some(content) = read_or_skip(read.map_err(Error::from))? else {
+                return Ok(());
+            };
             let callback_path = Self::grep_callback_path(virtual_root, &file_virtual);
             let matches = grep_content_bytes(
                 matcher,
@@ -843,10 +836,16 @@ impl LocalFileSystem {
             result.matches.extend(matches);
             return Ok(());
         }
-        let Ok(file) = fs::File::open(file_path) else {
-            return Ok(());
+        let (file, metadata) = match candidate_file {
+            Some((file, metadata)) => (file, Some(metadata)),
+            None => {
+                let Ok(file) = fs::File::open(file_path) else {
+                    return Ok(());
+                };
+                (file, None)
+            }
         };
-        let Ok(metadata) = file.metadata() else {
+        let Ok(metadata) = metadata.map_or_else(|| file.metadata(), Ok) else {
             return Ok(());
         };
         let searcher = searcher.get_or_insert_with(|| {
@@ -867,7 +866,40 @@ impl LocalFileSystem {
         );
         // File-level errors are not fatal here.
         let _ = searcher.search_file(matcher, &file, sink);
+
         Ok(())
+    }
+
+    pub(crate) fn grep_line_matcher(pattern: &str, case_insensitive: bool) -> Result<RegexMatcher> {
+        let pattern = if case_insensitive {
+            format!("(?i){pattern}")
+        } else {
+            pattern.to_owned()
+        };
+        RegexMatcher::new_line_matcher(&pattern)
+            .map_err(|e| Error::InvalidOperation(format!("Invalid regex pattern: {}", e)))
+    }
+
+    pub(crate) fn grep_candidate_path(
+        searcher: &mut Option<Searcher>,
+        matcher: &RegexMatcher,
+        actual: &Path,
+        relative: &str,
+        options: GrepOptions<'_>,
+        limit: usize,
+    ) -> Result<Vec<GrepMatch>> {
+        let mut result = GrepResult::new();
+        Self::grep_file_via_searcher(
+            searcher,
+            matcher,
+            actual,
+            relative,
+            ".".to_owned(),
+            options,
+            limit,
+            &mut result,
+        )?;
+        Ok(result.matches)
     }
 
     /// Build the mount-relative full path passed to grep content callbacks.
@@ -1508,9 +1540,19 @@ impl FileSystem for LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        if !self.resolve_path(path)?.exists() {
+        let local_path = self.resolve_path(path)?;
+        let candidate_scan = is_candidate_scan();
+        if !candidate_scan && !local_path.exists() {
             return Err(Error::NotFound(path.to_string()));
         }
+        let matcher = if candidate_scan {
+            Some(match candidate_matcher(pattern, options.case_insensitive) {
+                Some(matcher) => matcher,
+                None => Self::grep_line_matcher(pattern, options.case_insensitive)?,
+            })
+        } else {
+            None
+        };
         let pattern_owned = pattern.to_string();
         let path_owned = path.to_string();
         let base_path = self.base_path.clone();
@@ -1525,7 +1567,7 @@ impl FileSystem for LocalFileSystem {
         let callbacks = options.content_callbacks.to_vec();
 
         // Directory walking and file reads are blocking I/O.
-        let parallel_grep = self.parallel_grep;
+        let parallel_grep = self.parallel_grep_enabled();
         Self::run_blocking_fs(move || {
             let options = GrepOptions {
                 recursive,
@@ -1538,13 +1580,29 @@ impl FileSystem for LocalFileSystem {
                 max_threads,
                 content_callbacks: &callbacks,
             };
-            LocalFileSystem::grep_via_libs(
-                base_path.as_path(),
-                &path_owned,
-                &pattern_owned,
-                options,
-                parallel_grep,
-            )
+            CANDIDATE_SCAN.sync_scope(candidate_scan, || {
+                if let Some(matcher) = matcher {
+                    let matches = Self::grep_candidate_path(
+                        &mut None,
+                        &matcher,
+                        &local_path,
+                        &path_owned,
+                        options,
+                        node_limit.unwrap_or(usize::MAX),
+                    )?;
+                    return Ok(GrepResult {
+                        count: matches.len(),
+                        matches,
+                    });
+                }
+                LocalFileSystem::grep_via_libs(
+                    base_path.as_path(),
+                    &path_owned,
+                    &pattern_owned,
+                    options,
+                    parallel_grep,
+                )
+            })
         })
         .await
     }

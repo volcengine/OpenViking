@@ -505,6 +505,10 @@ When configured, parsers create temporary directories with prefixes such as `ov_
 
 ## Queue Worker Settings
 
+### `queue_workers.idle_poll_interval_seconds`
+
+Default `0.2` seconds. The base delay when a queue has no claimable message. All queues apply ±10% jitter to this delay. Changing the value requires a restart. Saturated workers can claim again as soon as a delivery completes. Native retries and Semantic replacements after ordinary lock conflicts wait one second.
+
 ### `queue_workers.external_parse`
 
 | Field | Type | Default | Description |

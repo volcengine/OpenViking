@@ -369,6 +369,15 @@ class AsyncAGFSClient:
                 kwargs["ctx"] = fs_ctx_from_agfs_path(path)
         return await self.run("grep", **kwargs)
 
+    async def grep_files(self, paths: list[str], **kwargs: Any) -> Dict[str, Any]:
+        if "ctx" not in kwargs or kwargs["ctx"] is None:
+            contexts = [fs_ctx_from_agfs_path(path) for path in paths]
+            if contexts and any(ctx != contexts[0] for ctx in contexts[1:]):
+                raise ValueError("grep_files paths must share one filesystem context")
+            if contexts:
+                kwargs["ctx"] = contexts[0]
+        return await self.run("grep_files", paths=paths, **kwargs)
+
     async def tree_directory(
         self,
         path: str,

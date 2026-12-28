@@ -482,6 +482,10 @@ namespace 中混跑新旧版本；保留已有持久化队列 handoff。
 
 ## 队列 Worker 配置
 
+### `queue_workers.idle_poll_interval_seconds`
+
+默认 `0.2` 秒。队列没有可领取消息时的基础等待时间。所有队列在该值上下浮动 10%，修改后须重启。并发满载的 Worker 可在任务完成后立即继续领取。原生重试和 Semantic 因普通锁冲突生成的替代消息等待 1 秒。
+
 ### `queue_workers.external_parse`
 
 | 字段 | 类型 | 默认值 | 说明 |

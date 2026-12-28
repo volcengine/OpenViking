@@ -33,6 +33,23 @@ class _DummyAgfs:
     pass
 
 
+@pytest.mark.asyncio
+async def test_indexed_grep_zero_limit_is_unlimited_for_native_binding(monkeypatch, fs):
+    uri = "viking://resources/a.txt"
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    path = fs._uri_to_path(uri, ctx=ctx)
+    native = AsyncMock(
+        side_effect=lambda *args, node_limit, **kwargs: {
+            "matches": [{"file": path, "line": 1, "content": "hit"}] if node_limit is None else [],
+            "files_scanned": int(node_limit is None),
+        }
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep_files", native)
+    result = await fs._grep_in_files([uri], "hit", False, 0, ctx)
+    assert result["count"] == result["files_scanned"] == 1
+    assert result["matches"][0]["uri"] == uri
+
+
 class _DummyVectorStore:
     def __init__(self, results=None):
         self.calls = []

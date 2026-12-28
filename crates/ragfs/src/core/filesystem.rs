@@ -11,13 +11,15 @@ use regex::Regex;
 use std::any::Any;
 use std::cmp::Ordering;
 use std::path::{Component, Path};
+use std::sync::Arc;
 
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
+use super::grep::{candidate_matcher, is_candidate_scan, read_or_skip, CANDIDATE_SCAN};
 use super::internal_names::is_hidden_internal_name;
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepContentCallback, GrepMatch, GrepOptions, GrepResult,
-    ListSortBy, SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepContentCallback, GrepFilesResult, GrepMatch, GrepOptions,
+    GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
 use crate::shape::SHAPE_MANIFEST_PATH;
 
@@ -208,7 +210,10 @@ pub(crate) fn grep_content_bytes(
         return Ok(Vec::new());
     }
     for callback in callbacks {
-        content = callback(callback_path, content)?;
+        let Some(transformed) = read_or_skip(callback(callback_path, content))? else {
+            return Ok(Vec::new());
+        };
+        content = transformed;
     }
 
     let text = String::from_utf8_lossy(&content);
@@ -234,6 +239,19 @@ pub(crate) async fn grep_file_content(
     options: GrepOptions<'_>,
     limit: usize,
 ) -> Result<Vec<GrepMatch>> {
+    grep_file_content_with_read(base_path, path, matcher, options, limit, fs.read(path, 0, 0))
+        .await
+}
+
+/// Match a single file using a backend-specific read when one is available.
+pub(crate) async fn grep_file_content_with_read(
+    base_path: &str,
+    path: &str,
+    matcher: &RegexMatcher,
+    options: GrepOptions<'_>,
+    limit: usize,
+    read: impl std::future::Future<Output = Result<Vec<u8>>>,
+) -> Result<Vec<GrepMatch>> {
     if limit == 0 {
         return Ok(Vec::new());
     }
@@ -243,7 +261,9 @@ pub(crate) async fn grep_file_content(
         return Ok(Vec::new());
     }
 
-    let content = fs.read(path, 0, 0).await?;
+    let Some(content) = read_or_skip(read.await)? else {
+        return Ok(Vec::new());
+    };
     let rel_file = relative_match_file(base_path, path);
     let context = (options.before_context, options.after_context);
     if options.content_callbacks.is_empty() {
@@ -253,8 +273,11 @@ pub(crate) async fn grep_file_content(
     let matcher = matcher.clone();
     let callback_path = path.to_string();
     let callbacks = options.content_callbacks.to_vec();
+    let candidate_scan = is_candidate_scan();
     tokio::task::spawn_blocking(move || {
-        grep_content_bytes(&matcher, &callback_path, rel_file, content, &callbacks, limit, context)
+        CANDIDATE_SCAN.sync_scope(candidate_scan, || {
+            grep_content_bytes(&matcher, &callback_path, rel_file, content, &callbacks, limit, context)
+        })
     })
     .await
     .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))?
@@ -517,12 +540,17 @@ pub trait FileSystem: Send + Sync + Any {
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        let re = if options.case_insensitive {
-            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
-        } else {
-            RegexMatcher::new_line_matcher(pattern)
-        }
-        .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))?;
+        let re = match candidate_matcher(pattern, options.case_insensitive) {
+            Some(matcher) => matcher,
+            None => {
+                let matcher = if options.case_insensitive {
+                    RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+                } else {
+                    RegexMatcher::new_line_matcher(pattern)
+                };
+                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))?
+            }
+        };
 
         let mut result = GrepResult::new();
         let normalized_path = normalize_prefix_path(path);
@@ -542,6 +570,24 @@ pub trait FileSystem: Send + Sync + Any {
         .await?;
 
         Ok(result)
+    }
+
+    /// Search only the supplied files and report full input paths.
+    /// The default implementation scans in input order. Mount-aware implementations
+    /// may submit parallel results in completion order.
+    ///
+    /// Serial scans delegate to each backend's single-file grep. Mount-aware parallel
+    /// scans use the LocalFS directory grep switch and the same content transformations.
+    /// Unreadable files and files with failed content callbacks are skipped.
+    /// Already-started scans settle before returning.
+    /// Recursive and depth options do not apply to an explicit file list.
+    async fn grep_files(
+        self: Arc<Self>,
+        paths: &[String],
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepFilesResult> {
+        super::grep::grep_files(self.as_ref(), None, paths, pattern, options).await
     }
 
     /// Internal recursive grep helper
@@ -566,7 +612,9 @@ pub trait FileSystem: Send + Sync + Any {
             }
         }
 
-        let stat = self.stat(current_path).await?;
+        let Some(stat) = read_or_skip(self.stat(current_path).await)? else {
+            return Ok(());
+        };
 
         if stat.is_dir {
             if !options.recursive && current_path != base_path {
