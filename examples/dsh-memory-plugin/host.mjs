@@ -101,7 +101,10 @@ const dsh = {
       });
     }
     if (!output.context) return null;
-    return pluginMessage(output.context, { form: event === "agent/created" ? "instructions" : "recall" });
+    return pluginMessage(output.context, {
+      form: event === "agent/created" ? "instructions" : "recall",
+      ...(event === "agent/created" && payload.resumed === "resume" ? { resumeProfile: true } : {}),
+    });
   },
 };
 

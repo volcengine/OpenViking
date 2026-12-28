@@ -68,7 +68,10 @@ async function opening(ctx, pointer, sentHash) {
   let text = await profile(ctx, { ...ctx.cfg, sessionStartMaxBytes: room });
   const profileHash = text ? stableHash(text) : sentHash;
   const held = ctx.read.resumed === "resume" && !ctx.host.facts?.resumeDropsStart;
-  if (text && held && profileHash === sentHash) text = null;
+  if (text && held && profileHash === sentHash) {
+    ctx.outcome.retainedProfileHash = profileHash;
+    text = null;
+  }
   return { block: contextBlock("session-start", [text, archive].filter(Boolean).join("\n")), profileHash };
 }
 

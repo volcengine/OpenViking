@@ -159,6 +159,8 @@ The profile's `cordis.patch.yml` can also carry plugin config:
 ## Behavior
 
 - Agent startup (the serial `agent/created` event, which holds queued input until it settles) replays the offline queue, injects the session-start context through `agent.inject()`, and registers the per-session end commit. Startup runs once per agent. After a compaction, the next prompt's step carries the profile again.
+- When a resumed step receives an updated startup profile, it uses the newly rendered profile, memory index, and skill catalog together. Earlier profile blocks in that session's model context retain their archive and history notes, or a short superseded notice. The session log retains the original events for replay. A catalog omitted during this read (for example, after a failed listing) is also omitted from the new profile.
+- An older session may already contain multiple startup profiles. If a resume reads an unchanged profile, its first admitted step keeps the newest visible copy in place when it matches the full rendered profile and removes the profile sections from the older copies.
 - `agent/pre-step` retrieves with what the user typed in the current step and appends a durable plugin message to that same step.
 - `session/event` captures user, assistant, and optionally tool-result messages without scraping a transcript.
 - The session is committed when a compaction starts (`compaction/start`, unless `autoCommitOnCompact` is off) and when the session ends (`session/dispose`, 3 s budget).
