@@ -128,7 +128,7 @@ ov task status <restore-task-id> --sudo
 
 `POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT`
 
-Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (for all-account dumps, use `POST /api/v1/admin/full-backup` as `ROOT`). Public single-account backup does not capture path ACLs or Live Context mount indexes, and exposes no ACL or mount options. Archives are unencrypted ZIPs read live; pause writes if strict consistency is required.
+Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (for all-account dumps, use `POST /api/v1/admin/full-backup` as `ROOT`). Public single-account backup includes MCP registries (`_ovpack/mcps.json`) and all Live Context mount records (`_ovpack/live_context_nodes.jsonl`), including orphaned records; it does not capture path ACLs or expose ACL or mount options. Archives are unencrypted ZIPs read live; pause all writes, including MCP registration, mounting, and Privacy updates, during backup.
 
 **Parameters**
 
@@ -167,7 +167,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 `POST /api/v1/pack/restore` · Auth: `ADMIN / ROOT`
 
-Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public data restore preserves target ACL and Live Context mount bindings, and does not expose ACL or mount restoration options. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
+Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public data restore preserves target ACLs and restores MCP registries and Live Context mount records from the archive, without exposing ACL or mount restoration options. With `on_conflict=overwrite`, it replaces the complete registry set and mount records in restored scopes, preserving original mount fields and Privacy references without contacting upstream MCP servers; empty snapshots clear the corresponding target metadata. Legacy ordinary backups without `backup_files` restore files only and leave target registries and mounts unchanged. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
 
 **Parameters**
 

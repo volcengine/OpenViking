@@ -163,7 +163,8 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 |---|---|---|
 | `ov mcps add` | `ov mcps add <json> [-w/--wait] [-p/--uri <uri>]` | 使用 `{"mcpServers": {...}}` JSON 注册 MCP 服务端 |
 | `ov mcps validate` | `ov mcps validate <json>` | 校验连通性与工具发现而不入库 |
-| `ov mcps list` / `show` / `status` / `remove` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status\|remove <name> [-p <uri>]` | 列出、查看、探活或移除已注册的 MCP 服务端 |
+| `ov mcps list` / `show` / `status` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status <name> [-p <uri>]` | 列出、查看或探活已注册的 MCP 服务端 |
+| `ov mcps remove` | `ov mcps remove <name> [-p/--uri <uri>] [--unmount]` | 存在关联挂载时返回 `CONFLICT`，拒绝删除；`--unmount` 先删除关联节点和挂载记录，再移除服务端 |
 | `ov mcps sync` | `ov mcps sync <name> [-w/--wait] [-p/--uri <uri>]` | 刷新已注册 MCP 服务端的工具目录 |
 | `ov mcps find` | `ov mcps find <query> [-n/--limit 10] [-p/--uri <uri>]` | 检索已注册 MCP 工具（`limit` 范围 `1`–`100`） |
 | `ov mcps invoke` | `ov mcps invoke <tool-uri> [--args <json>] [--timeout-seconds <sec>]` | 调用已注册 MCP 工具 |

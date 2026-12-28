@@ -28,7 +28,7 @@ description: 注册、同步、挂载和调用 MCP 服务及实时上下文能�
 **通用约束：**
 - **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（校验时上游未上报身份则 `server_info: null`）。
 - **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。工具操作的 `target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。`GET /api/v1/mcps/mounts` 始终查询两个空间，`target_uri` 用于过滤实时上下文节点路径。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
-- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 保留 Privacy 与已挂载节点。
+- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 保留 Privacy。存在关联挂载时返回 `CONFLICT`，须指定 `unmount=true` 一并删除关联节点和挂载记录。
 - **实时读取与超时**：通过[内容 API](content.md)读取已挂载 `.md` 节点时，对只读工具（缺失 annotations 默认按只读处理）自动执行并追加 `## Live Result`。`read?raw=true` 与分页读取跳过执行；`annotations.readOnlyHint: false`、`destructiveHint: true`、上游 `isError: true` 或仅图片/音频输出返回 `PROCESSING_ERROR`（写工具请显式调用 `POST /api/v1/mcps/invoke`）。`wait` 控制后台索引等待，`timeout_seconds` 控制单次上游工具调用超时。
 
 ## MCP Server 生命周期
@@ -631,6 +631,7 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://r
     ],
     "total": 1,
     "matched_total": 1,
+    "next_offset": null,
     "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0},
     "root_uris": ["viking://user/alice/tools", "viking://agent/tools"]
   }

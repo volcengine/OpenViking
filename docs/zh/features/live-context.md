@@ -33,7 +33,7 @@ OpenViking 解析凭据 -> 调用上游 Tool -> 在 ## Live Result 下追加原�
 - **受管目录**：`viking://~/tools`（用户私有）与 `viking://agent/tools`（账号共享）为受管目录，禁止使用普通 `mkdir`、`rm`、`cp`、`mv` 修改。
 - **凭据隔离**：Header 与 URL 查询参数中的凭据会自动提取至调用者 Privacy 空间；公共 MCP 的每位调用者需配置各自凭据。始终通过环境变量传入密钥，切勿提交到仓库。
 - **不自动重试**：实时读取与 `invoke` 可能产生外部副作用，结果未知时不会自动重试（描述文件中的 `retry` 块为预留元数据）。
-- **Schema 校验与受管状态**：挂载参数按 `inputSchema` 校验；挂载关系同时记录在账号级 `_system/live_context_nodes.dat` 中，请勿手工编辑已挂载节点的 Markdown 文件。
+- **Schema 校验与受管状态**：挂载参数按 `inputSchema` 校验；挂载关系同时按账号记录在工作区 SQLite 数据库 `_system/live_context/live_context_nodes.db` 中，请勿手工编辑已挂载节点的 Markdown 文件。
 
 ## 本地样例快速上手
 
@@ -110,7 +110,8 @@ ov mcps add -p viking://agent/tools --wait "$(jq -cn \
 
 空间解析规则：
 - 未传 `-p` 时，`ov mcps list` 与 `ov mcps find` 合并个人与共享空间。
-- 未传 `-p` 时，`show`、`status`、`sync`、`remove` 以及带 `--mcp` 的 `mounts` 优先查找个人 Server，仅在个人空间不存在同名 Server 时回退到共享空间（个人 Server 权限或连接错误不会回退）。显式指定 `-p` 会禁用回退。
+- 未传 `-p` 时，`show`、`status`、`sync`、`remove` 优先查找个人 Server，仅在个人空间不存在同名 Server 时回退到共享空间（个人 Server 权限或连接错误不会回退）。显式指定 `-p` 会禁用回退。
+- `ov mcps mounts` 始终查询两个空间，指定 `--mcp <name>` 时也一样；`-p/--uri` 按实时上下文节点 URI 或目录过滤，不用于选择 tools 根目录。MCP 注销后仍可查询其残留挂载。
 
 ### 同步上游工具变更
 

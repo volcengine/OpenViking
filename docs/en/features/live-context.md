@@ -33,7 +33,7 @@ Requirements and guardrails:
 - **Managed roots**: `viking://~/tools` (user-private) and `viking://agent/tools` (account-shared) are managed directories. Never mutate them with ordinary `mkdir`, `rm`, `cp`, or `mv`.
 - **Credentials**: Headers and URL query credentials are extracted into the caller's Privacy space; each caller of a shared MCP configures their own credentials. Pass secrets via environment variables and never commit them.
 - **No automatic retries**: Live reads and `invoke` calls may trigger external effects, so OpenViking does not automatically retry calls with unknown outcomes (the `retry` block in descriptors is reserved metadata).
-- **Schema validation**: Preset mount arguments are validated against the tool's `inputSchema`. Never edit mounted Markdown files directly — mounts are also tracked in account-level `_system/live_context_nodes.dat`.
+- **Schema validation**: Preset mount arguments are validated against the tool's `inputSchema`. Never edit mounted Markdown files directly — mounts are also tracked by account in the workspace SQLite database `_system/live_context/live_context_nodes.db`.
 
 ## Quick Walkthrough with the Sample MCP Server
 
@@ -110,7 +110,8 @@ ov mcps add -p viking://agent/tools --wait "$(jq -cn \
 
 Space resolution rules:
 - Without `-p`, `ov mcps list` and `ov mcps find` merge private and shared spaces.
-- Without `-p`, `show`, `status`, `sync`, `remove`, and `mounts --mcp <name>` prefer the private server and fall back to the shared server only when the private name does not exist (errors on a private server do not fall back). Passing `-p` explicitly disables fallback.
+- Without `-p`, `show`, `status`, `sync`, and `remove` prefer the private server and fall back to the shared server only when the private name does not exist (errors on a private server do not fall back). Passing `-p` explicitly disables fallback.
+- `ov mcps mounts` always queries both spaces, including with `--mcp <name>`; `-p/--uri` filters by live context node URI or directory, not by tools root. Mounts remain queryable after their MCP is unregistered.
 
 ### Synchronizing upstream changes
 
