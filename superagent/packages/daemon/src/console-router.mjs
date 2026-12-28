@@ -45,7 +45,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
   // even when the search path itself is unchanged.
   let pending;
   function discover() {
-    pending ??= Promise.resolve().then(() => available()).finally(() => { pending = null; });
+    pending ??= Promise.resolve().then(() => available({ refresh: true })).finally(() => { pending = null; });
     return pending;
   }
 
@@ -124,7 +124,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (body.generation !== generation || body.revision !== current.revision) {
       return { status: 409, body: { error: 'router_settings_changed' } };
     }
-    const local = await discover();
+    // Only a runtime switch needs a fresh installation check. Model and effort
+    // edits still validate the model catalogue in executeCommand.
+    const local = body.command === 'runtime' ? await discover() : await (pending ?? available());
     if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
       || (body.value !== current.runtime && !local[body.value]?.available))) {
       return { status: 400, body: { error: 'runtime_unavailable' } };

@@ -1439,11 +1439,17 @@ test('console router controls use the instance daemon, reject stale edits, and g
     };
     const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
     const recorded = [];
+    let installed = true;
+    let runtimes;
     const agentInformation = { runtime: 'codex', model, usage: [] };
     const daemon = await startHttpApi({
       config, logger, store: {}, agentInformation: () => agentInformation,
       consoleRouter: createConsoleRouter({
-        config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
+        config, runtime, logger, ready: () => true,
+        available: ({ refresh } = {}) => {
+          if (refresh || !runtimes) runtimes = { codex: { available: true }, pi: { available: installed } };
+          return runtimes;
+        },
         record: (command, ok) => recorded.push([command, ok]),
       }),
     });
@@ -1462,16 +1468,19 @@ test('console router controls use the instance daemon, reject stale edits, and g
       assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: { live } } = await get(base, headers);
-      assert.deepEqual(live.runtimes, ['codex']);
+      assert.deepEqual(live.runtimes, ['codex', 'pi']);
       assert.deepEqual(live.models, ['example-v1', 'example-v2', 'example-broken']);
       const edit = { revision: live.revision, generation: live.generation };
       assert.equal((await post(base, { command: 'new', value: 'x', ...edit })).status, 400);
       assert.equal((await post(base, { command: 'runtime', value: 'claude', ...edit })).status, 400);
+      installed = false;
       const change = { command: 'model', value: 'example-v2', ...edit };
       const applied = (await post(base, change)).body;
       assert.equal(applied.ok, true);
       assert.equal(applied.code, 'applied');
       assert.equal(applied.settings.model, 'example-v2');
+      assert.deepEqual(applied.settings.runtimes, live.runtimes);
+      assert.deepEqual((await get(base, headers)).body.live.runtimes, ['codex']);
       assert.equal((await post(base, change)).status, 409);
       const refused = (await post(base, { ...change, value: 'not-in-catalog', revision: applied.settings.revision })).body;
       assert.equal(refused.ok, false);

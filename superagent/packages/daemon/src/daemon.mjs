@@ -689,7 +689,7 @@ export class PersonalAgentDaemon {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: () => this.consoleRuntimes(),
+            available: (options) => this.consoleRuntimes(options),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
@@ -996,11 +996,16 @@ export class PersonalAgentDaemon {
   }
 
   // Explicit console probes bypass the command snapshot, but keep it current.
-  async consoleRuntimes() {
+  async consoleRuntimes({ refresh = false } = {}) {
     if (!supportsBatchLookup) return this.runtimesAvailableHere();
+    if (!refresh && this.hasCurrentRuntimes()) return this._runtimesHere.value;
     const value = await probeRuntimeAvailability(this.config);
     this._runtimesHere = { at: Date.now(), value };
     return value;
+  }
+
+  hasCurrentRuntimes() {
+    return this._runtimesHere && Date.now() - this._runtimesHere.at <= 30_000;
   }
 
   // Whether each runtime in the catalogue can start here
@@ -1009,9 +1014,8 @@ export class PersonalAgentDaemon {
   // draw would still be right, but a runtime installed a second ago should
   // show up on the next command rather than never.
   runtimesAvailableHere() {
-    const now = Date.now();
-    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    if (!this.hasCurrentRuntimes()) {
+      this._runtimesHere = { at: Date.now(), value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }
