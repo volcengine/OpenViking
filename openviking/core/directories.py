@@ -71,10 +71,10 @@ PRESET_DIRECTORIES: Dict[str, DirectoryDefinition] = {
                     DirectoryDefinition(
                         path="preferences",
                         abstract="User's personalized preference memories. Stores preferences by topic (communication style, code standards, domain interests, etc.), "
-                        "one subdirectory per preference type, same-type preferences can be appended.",
+                        "one file per topic.",
                         overview="Access when adjusting output style, following user habits, or providing personalized services. "
                         "Examples: user prefers concise communication, code needs type annotations, focus on certain tech domains. "
-                        "Preferences organized by topic, same-type preferences aggregated in same subdirectory.",
+                        "Update the existing file for the same topic.",
                     ),
                     DirectoryDefinition(
                         path="entities",

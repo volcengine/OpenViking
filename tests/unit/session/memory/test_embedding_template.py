@@ -38,7 +38,7 @@ class TestEmbeddingTemplateYamlParsing:
 
     def test_preferences_exposes_embedding_template(self):
         schema = self.registry.get("preferences")
-        assert schema.embedding_template == "{{ user }}\n\n{{ topic }}\n\n{{ content }}"
+        assert schema.embedding_template == "{{ topic }}\n\n{{ content }}"
 
     def test_entities_exposes_embedding_template(self):
         schema = self.registry.get("entities")

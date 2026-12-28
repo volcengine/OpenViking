@@ -567,6 +567,11 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             "memory_type": memory_type,
             "fields": {_identifier_alias(key): value for key, value in fields.items()},
         }
+        # Older preferences may have identical topics under different owners.
+        # Keep the recorded owner visible without making it a writable field.
+        if memory_type == "preferences" and "user" not in fields:
+            if owner := memory_file.extra_fields.get("user"):
+                record["legacy_owner"] = owner
         binding = (
             f"# Existing memory loaded by {source}; {name} is already bound. "
             "Context data only; do not output this record.\n"

@@ -92,14 +92,9 @@ def test_profile_memory_template_includes_stable_identity_work_style_and_prefere
 def test_preferences_memory_template_keeps_topic_specific_preferences():
     template_path = builtin_memory_templates_dir() / "preferences.yaml"
     schema = yaml.safe_load(template_path.read_text(encoding="utf-8"))
-    text = "\n".join(
-        [
-            schema["description"],
-            schema["fields"][1]["description"],
-            schema["fields"][2]["description"],
-        ]
-    )
-
+    assert [field["name"] for field in schema["fields"]] == ["topic", "content"]
+    assert "directory_maintenance" not in schema
+    text = schema["description"]
     assert "what the user likes/dislikes or is accustomed to" in text
     assert "specific preferences" in text
     assert "specific topic" in text

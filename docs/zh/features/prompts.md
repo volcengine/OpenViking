@@ -181,7 +181,7 @@ overview_template: |-
 | `memory_type` | 默认状态 | 关键字段 |
 | --- | --- | --- |
 | `profile` | 启用 | `content` |
-| `preferences` | 启用 | `user`、`topic`、`content` |
+| `preferences` | 启用 | `topic`、`content` |
 | `entities` | 启用 | `category`、`name`、`content` |
 | `events` | 启用 | `event_name`、`goal`、`summary`、`ranges` |
 | `cases` | 启用 | `case_name`、`task_signature`、`input`、`rubric`、`evidence` |

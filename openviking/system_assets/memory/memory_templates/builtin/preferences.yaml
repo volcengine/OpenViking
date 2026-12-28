@@ -1,51 +1,41 @@
 memory_type: preferences
 description: |
   User preference memory - captures "what the user likes/dislikes or is accustomed to".
-  Extract specific preferences, habits and standing instructions stated by the user.
+  Extract specific preferences, habits and standing instructions stated by the current user.
+  Skip other people's choices and preferences with unclear ownership.
+  The session provides the user or peer scope. Do not include the owner in the topic.
   Never infer a preference or habit from a one-off command.
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
-  Store different topics as separate memory files, do NOT mix unrelated preferences.
+  Store different topics as separate memory files, do not mix unrelated preferences.
+
+  A card with legacy_owner or user is a legacy source. When you read one, merge it
+  only if it clearly belongs to the current user in the same scope. If ownership,
+  topic or content is uncertain, leave the source untouched.
+  For each matching topic, update the existing topic card without an owner field
+  or create one if missing. Write the complete merged content, preserving every
+  distinct valid preference from both the destination and all matching sources.
+  Delete only fully covered sources, naming the destination as their replacement.
+  Editing a legacy source in place would keep its old path.
 directory: "viking://user/{{ user_space }}/memories/preferences"
-filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
-directory_maintenance:
-  field: user
-  instructions: |
-    - Merge only user names that differ solely in letter case, into the existing lowercase
-      directory, such as Alice into alice. Keep nicknames, translations, transliterations, and
-      other spelling variants separate. Do not rename these directories.
-    - For same-name cards, verify each card's user against its directory and verify that both
-      cards have the same topic ignoring case and surrounding whitespace. Add missing valid facts
-      to the destination card if needed, then delete the duplicate with that card as its
-      replacement. Preserve the surviving card's stored user and topic.
-    - A directory merge alone moves cards without filename conflicts.
+filename_template: "{{ topic|lower }}.md"
 abstract_template: >-
   {% if subdirectory %}Long-term preferences for {{ subdirectory }}, organized by topic.
-  {% else %}Long-term preferences organized by person and topic.{% endif %}
+  {% else %}Long-term preferences organized by topic.{% endif %}
   Topics include communication style, coding conventions, and tool choices.
 enabled: true
 embedding_template: |-
-  {{ user }}
-
   {{ topic }}
 
   {{ content }}
 
 overview_template: |-
   # Preferences Overview
-  {% if items %}**User:** {{ items[0].file_content.user|default(directory_name, true) }}
-  **Topic:** {{ items[0].file_content.topic|default(items[0].file_name, true) }}{% endif %}
   {% for item in items %}
   - [{{ item.file_content.topic|default(item.file_name, true) }}](./{{ item.file_name }})
   {% endfor %}
 
 fields:
-  - name: user
-    type: string
-    description: |
-      Username for the preference owner
-    merge_op: immutable
-
   - name: topic
     type: string
     description: |
@@ -53,7 +43,7 @@ fields:
       {% if language == 'en' %}Use lowercase with underscores, max 3 words.{% else %}Keep the topic concise and natural in {{ language }}.{% endif %}
       Preference topic used to uniquely identify this preference memory.
       Should be a semantic topic description such as "Python code style", "Communication style", "Food preference", "Commute preference", etc.
-      This topic is an identity component together with user. Merge only true aliases for
+      The topic identifies a card within its scope. Merge only true aliases for
       the same owner's same behavioral choice dimension. Related dimensions may share words
       but remain separate; for example, preferred movie genres and preferred games are not
       one preference merely because both are entertainment.

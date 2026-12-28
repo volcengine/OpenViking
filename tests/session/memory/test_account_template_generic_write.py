@@ -7,6 +7,7 @@ import yaml
 from openviking.session.memory.account_templates import (
     EDITABLE_MEMORY_TEMPLATE_FIELDS,
     memory_template_data,
+    memory_template_result,
     normalize_account_memory_template_write,
     resolve_account_memory_registry,
     validate_account_memory_template_transfer,
@@ -36,6 +37,50 @@ async def test_account_override_keeps_directory_maintenance(registry, monkeypatc
 
     assert resolved.get("entities").description == stored["description"]
     assert resolved.get("entities").directory_maintenance == schema.directory_maintenance
+
+
+async def test_old_preferences_override_inherits_flat_deployment_schema(registry, monkeypatch):
+    schema = registry.get("preferences")
+    stored = memory_template_data(schema)
+    stored["_updated_at"] = "2026-09-01T00:00:00+00:00"
+    stored["filename_template"] = "{{ user|lower }}/{{ topic|lower }}.md"
+    stored["embedding_template"] = "{{ user }} {{ topic }} {{ content }}"
+    stored["overview_template"] = "Preferences by user"
+    stored["description"] = "Account preferences."
+    for field in stored["fields"]:
+        field["description"] = f"Account {field['name']}."
+    stored["fields"].insert(0, {"name": "user", "type": "string", "merge_op": "immutable"})
+
+    async def read_template(_fs, _account, name):
+        return stored if name == "preferences" else None
+
+    monkeypatch.setattr(
+        "openviking.session.memory.account_templates.read_account_memory_template", read_template
+    )
+    resolved = await resolve_account_memory_registry(None, "account", registry)
+    result = memory_template_result(registry, stored, "preferences")
+    effective = result["effective"]
+    assert memory_template_data(resolved.get("preferences")) == effective
+    assert result["updated_at"] == stored["_updated_at"]
+    assert effective["filename_template"] == "{{ topic|lower }}.md"
+    assert effective["embedding_template"] == schema.embedding_template
+    assert effective["overview_template"] == schema.overview_template
+    assert effective["description"] == stored["description"]
+    assert effective["fields"] == stored["fields"][1:]
+    assert stored["fields"][0]["name"] == "user"
+    normalize_account_memory_template_write(
+        "viking://system/memory/memory_templates/custom/preferences.yaml",
+        yaml.safe_dump(effective),
+        "replace",
+        registry=registry,
+    )
+
+
+def test_custom_preferences_layout_is_not_rebased(registry):
+    stored = memory_template_data(registry.get("preferences"))
+    stored["filename_template"] = "{{ user }}/{{ topic }}.md"
+    stored["fields"].insert(0, {"name": "user", "type": "string"})
+    assert memory_template_result(registry, stored, "preferences")["effective"] == stored
 
 
 @pytest.mark.parametrize("memory_type", EDITABLE_MEMORY_TEMPLATE_FIELDS)

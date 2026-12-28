@@ -181,7 +181,7 @@ Presence in `openviking/prompts/templates/` does not guarantee a template runs o
 | `memory_type` | Default state | Key fields |
 | --- | --- | --- |
 | `profile` | Enabled | `content` |
-| `preferences` | Enabled | `user`, `topic`, `content` |
+| `preferences` | Enabled | `topic`, `content` |
 | `entities` | Enabled | `category`, `name`, `content` |
 | `events` | Enabled | `event_name`, `goal`, `summary`, `ranges` |
 | `cases` | Enabled | `case_name`, `task_signature`, `input`, `rubric`, `evidence` |

@@ -168,7 +168,9 @@ def _dm_write_uris(operations: ResolvedOperations) -> set[str]:
     return {uri for op in operations.upsert_operations for uri in op.uris}
 
 
-def _make_directory_extraction(monkeypatch, output_format="python", memory_types=("entities",)):
+def _make_directory_extraction(
+    monkeypatch, output_format="python", memory_types=("entities",), *, peer_id=None
+):
     config = SimpleNamespace(
         memory=SimpleNamespace(
             eager_prefetch=True,
@@ -203,6 +205,7 @@ def _make_directory_extraction(monkeypatch, output_format="python", memory_types
                 id="m1",
                 role="user",
                 parts=[TextPart(_DM_CONVERSATION)],
+                peer_id=peer_id,
                 created_at="2026-03-01T04:05:06Z",
             )
         ],
@@ -212,7 +215,11 @@ def _make_directory_extraction(monkeypatch, output_format="python", memory_types
         output_language_override="en",
     )
     handler = MemoryIsolationHandler(
-        ctx, provider.get_extract_context(), allowed_memory_types=set(memory_types)
+        ctx,
+        provider.get_extract_context(),
+        allowed_memory_types=set(memory_types),
+        allow_self=peer_id is None,
+        allowed_peer_ids={peer_id} if peer_id else None,
     )
     provider._isolation_handler = handler
     provider.search_files = AsyncMock(return_value=[_DM_SOURCE_CARD])
@@ -239,6 +246,7 @@ def _make_directory_extraction(monkeypatch, output_format="python", memory_types
 
     return SimpleNamespace(
         fs=fs,
+        ctx=ctx,
         registry=registry,
         search_files=provider.search_files,
         requests=requests,
@@ -246,6 +254,101 @@ def _make_directory_extraction(monkeypatch, output_format="python", memory_types
         plan=partial(_dm_plan, output_format),
         output_format=output_format,
     )
+
+
+@pytest.mark.parametrize("fmt", ["python", "json"])
+@pytest.mark.parametrize("peer_id", [None, "project"])
+async def test_preferences_use_one_topic_file_in_the_active_scope(monkeypatch, fmt, peer_id):
+    ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",), peer_id=peer_id)
+    ex.search_files.return_value = []
+    schema = ex.registry.get("preferences")
+    assert schema.identity_fields() == ("peer_id", "topic")
+    if fmt == "python":
+        plan = 'sdk.create_preferences(topic="OpenViking 图表", content="Use SVG")\nsdk.commit()'
+    else:
+        plan = json.dumps(
+            {"preferences": [{"page_id": 100, "topic": "OpenViking 图表", "content": "Use SVG"}]}
+        )
+    operations, _ = await ex.run(plan)
+
+    [op] = operations.upsert_operations
+    scope = "u1/peers/project" if peer_id else "u1"
+    assert op.uris == [f"viking://user/{scope}/memories/preferences/openviking_图表.md"]
+    assert "user" not in op.memory_fields
+    assert ex.fs.listed == []
+    prompt = ex.requests[0][0][0]["content"]
+    assert "### preferences directory rules" not in prompt
+    assert "sdk.merge_dirs(" not in prompt
+
+
+@pytest.mark.parametrize("fmt", ["python", "json"])
+@pytest.mark.parametrize("target", ["new", "existing", "write_failure"])
+async def test_merge_read_legacy_preference_into_topic(monkeypatch, fmt, target):
+    ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+    root = "viking://user/u1/memories/preferences"
+    source, other, flat = f"{root}/u1/editor.md", f"{root}/u2/editor.md", f"{root}/editor.md"
+    for uri, owner, body in [(source, "u1", "Use Vim"), (other, "u2", "Use Emacs")]:
+        ex.fs.add_card(
+            uri, body, memory_type="preferences", fields={"user": owner, "topic": "editor"}
+        )
+    ex.search_files.return_value = [source, other]
+
+    # A missed destination triggers a second pass with the existing file bound.
+    if target == "existing":
+        ex.fs.add_card(flat, "Dark theme", memory_type="preferences", fields={"topic": "editor"})
+
+    def plan(existing):
+        content = "Use Vim with a dark theme" if existing else "Use Vim"
+        if fmt == "python":
+            update = (
+                f'preferences_3.content.update("{content}")'
+                if existing
+                else f'canonical = sdk.create_preferences(topic="editor", content="{content}")'
+            )
+            replacement = "preferences_3" if existing else "canonical"
+            return f"{update}\npreferences_1.delete(replacement={replacement})\nsdk.commit()"
+        page_id = 3 if existing else 100
+        return json.dumps(
+            {
+                "preferences": [{"page_id": page_id, "topic": "editor", "content": content}],
+                "delete_ids": [{"delete_page_id": 1, "replacement_page_id": page_id}],
+            }
+        )
+
+    operations, _ = await ex.run(plan(False), plan(True))
+    assert len(ex.requests) == (2 if target == "existing" else 1)
+    prompt = "\n".join(m.get("content") or "" for m in ex.requests[0][0])
+    assert "destination as their replacement" in prompt
+    label = "legacy_owner" if fmt == "python" else "user"
+    for owner in ("u1", "u2"):
+        assert f'"{label}": "{owner}"' in prompt
+    assert operations.delete_replacements == {source: flat}
+    assert _dm_write_uris(operations) == {flat}
+
+    updater = MemoryUpdater(registry=ex.registry)
+    updater._viking_fs = ex.fs
+    updater._vectorize_memories = AsyncMock()
+    updater._sync_resource_refs_for_result = AsyncMock()
+    updater._submit_directory_changes = AsyncMock()
+    ex.fs.write_file = AsyncMock(
+        side_effect=OSError("disk full") if target == "write_failure" else None
+    )
+    ex.fs.rm = AsyncMock()
+    result = await updater.apply_operations(operations, ex.ctx)
+    ex.fs.write_file.assert_awaited_once()
+    if target == "write_failure":
+        assert result.errors
+        ex.fs.rm.assert_not_awaited()
+        return
+    assert not result.errors
+    assert result.deleted_uris == [source]
+    uri, raw = ex.fs.write_file.await_args.args
+    assert uri == flat
+    written = MemoryFileUtils.read(raw, uri=uri)
+    assert written.plain_content().strip() == (
+        "Use Vim with a dark theme" if target == "existing" else "Use Vim"
+    )
+    assert "user" not in written.extra_fields
 
 
 class TestExtractLoopDirectoryMerge:
@@ -371,10 +474,26 @@ fields:
         ("operation", "destination", "allowed"),
         [("merge", "alice", True), ("merge", "alicia", False), ("rename", "renamed", False)],
     )
-    async def test_preferences_directory_uses_immutable_user(
-        self, monkeypatch, fmt, operation, destination, allowed
+    async def test_custom_directory_uses_immutable_user(
+        self, monkeypatch, tmp_path, fmt, operation, destination, allowed
     ):
         ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+        template = tmp_path / "preferences.yaml"
+        template.write_text(
+            """memory_type: preferences
+directory: "viking://user/{{ user_space }}/memories/preferences"
+filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
+directory_maintenance:
+  field: user
+  instructions: Merge only case variants of the same user.
+fields:
+  - {name: user, type: string, merge_op: immutable}
+  - {name: topic, type: string, merge_op: immutable}
+  - {name: content, type: string, merge_op: patch}
+""",
+            encoding="utf-8",
+        )
+        ex.registry.load_from_yaml(str(template), replace=True)
         root = "viking://user/u1/memories/preferences"
         source, target = f"{root}/Alice", f"{root}/{destination}"
         card = f"{source}/food.md"
