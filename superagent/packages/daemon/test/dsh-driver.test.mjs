@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { dshNodeSupported } from './dsh-node-gate.mjs';
+import { findExecutable } from '../src/platform/index.mjs';
+import { refreshRuntimePath } from '../src/platform/runtime-path.mjs';
+import { runtimeAvailability } from '../src/runtime-availability.mjs';
+import { probeProcess } from '../src/runtime/runtime-process.mjs';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS, dshProfilePatchPath } from '../src/dsh-runtime.mjs';
@@ -224,3 +229,29 @@ test('oversized input is refused before writing any SDK frame', async t => {
   assert.equal(result.refused, true);
   assert.match(result.error.message, /frame limit/);
 });
+
+test('Windows dsh preflight finds the detected CLI after stripping empty PATH entries',
+  { skip: process.platform !== 'win32' || !dshNodeSupported }, async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh test '));
+    const tools = path.join(root, 'tools');
+    const bin = path.join(root, 'new bin');
+    const config = { dataDir: root, workspace: root, connectors: [], larkCliBin: path.join(tools, 'lark-cli.exe') };
+    const original = process.env.PATH;
+    t.after(async () => {
+      process.env.PATH = original;
+      await closeDshHost(config);
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'dsh.cmd'), '"node" "%dp0%\\cli.js" %*\r\n');
+    fs.writeFileSync(path.join(bin, 'cli.js'), 'if (process.argv[2] !== "--version") process.exit(1); console.log("0.2.2-rc.5")');
+    process.env.PATH = [root, '', tools, ''].join(';');
+    await refreshRuntimePath({ force: true, read: async () => bin });
+    assert.equal(runtimeAvailability(config).dsh.available, true);
+    const driver = createDshDriver({ config, logger: quiet, probe: (command, args, env) => {
+      assert.equal(findExecutable(command, { ...env, PATH: tools }), null);
+      assert.equal(findExecutable(command, env)?.toLowerCase(), path.join(bin, 'dsh.cmd').toLowerCase());
+      return probeProcess({ runtime: 'dsh', cwd: root, command, args, env, startTimeoutMs: 5000 });
+    } });
+    await driver.preflight();
+  });

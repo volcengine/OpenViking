@@ -81,22 +81,25 @@ let pending;
 // Only the daemon and console opt in. Share concurrent requests and bound
 // background registry reads. Explicit console checks request a fresh snapshot.
 export async function refreshRuntimePath({ now = Date.now(), read = readWindowsPath, inherited = process.env.PATH, force = false } = {}) {
-  if (process.platform !== 'win32' || !inherited) return;
+  if (process.platform !== 'win32') return;
   if (pending) return pending;
   if (!force && snapshot && snapshot.inherited === inherited && now >= snapshot.at && now - snapshot.at < 30_000) return;
-  pending = Promise.resolve().then(read).then(value => {
-    snapshot = { at: now, inherited, dirs: addedDirectories(value, inherited) };
-  }).catch(() => {
-    // A restricted shell must not prevent startup or change PATH precedence.
-    snapshot = { at: now, inherited, dirs: [] };
-  }).finally(() => { pending = null; });
+  // DSH strips empty segments when prepending Node. A PATH containing only
+  // separators must still be unable to inherit extra search directories.
+  const required = (inherited || '').split(';').filter(Boolean);
+  pending = Promise.resolve().then(() => required.length ? read() : '')
+    .then(value => value ? addedDirectories(value, inherited) : [])
+    .catch(() => []) // Discard previous additions if Windows denies the read.
+    .then(dirs => {
+      snapshot = { at: now, inherited, required, dirs, revision: (snapshot?.revision ?? 0) + 1 };
+      pending = null;
+    });
   return pending;
 }
 
-// The daemon can cache a probe between two PATH reads. Its result belongs
-// to the snapshot it used, even when a background refresh finishes later.
-export function runtimePathUpdatedAt() {
-  return snapshot?.at;
+// Forced checks can complete in the same millisecond as a cached probe.
+export function runtimePathRevision() {
+  return snapshot?.revision;
 }
 
 // The Windows console must check an explicitly configured command before
@@ -118,12 +121,12 @@ export function windowsRuntimeOverrides(env, defaults) {
 }
 
 export function runtimeDirectories(command, inherited) {
-  if (!snapshot || !inherited || !Object.hasOwn(RUNTIME_ALIASES, command.toLowerCase().replace(/\.exe$/, ''))) return [];
+  if (!snapshot?.required.length || !inherited || !Object.hasOwn(RUNTIME_ALIASES, command.toLowerCase().replace(/\.exe$/, ''))) return [];
   // Child environments prepend tool directories and remove their old
   // occurrences. Never extend a PATH that dropped an inherited directory.
   if (inherited !== snapshot.inherited && !inherited.endsWith(';' + snapshot.inherited)) {
     const entries = new Set(inherited.split(';'));
-    if (!snapshot.inherited.split(';').every(dir => entries.has(dir))) return [];
+    if (!snapshot.required.every(dir => entries.has(dir))) return [];
   }
   if (Date.now() - snapshot.at >= 30_000) void refreshRuntimePath();
   return snapshot.dirs;

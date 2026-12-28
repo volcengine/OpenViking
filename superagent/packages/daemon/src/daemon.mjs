@@ -17,9 +17,8 @@ import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { probeRuntimeAvailability, runtimeAvailability } from './runtime-availability.mjs';
-import { findExecutable } from './platform/index.mjs';
-import { runtimePathUpdatedAt } from './platform/runtime-path.mjs';
+import { runtimeAvailability } from './runtime-availability.mjs';
+import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -681,7 +680,7 @@ export class PersonalAgentDaemon {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: () => this.consoleRuntimes(),
+            available: () => this.runtimesAvailableHere(),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
@@ -989,16 +988,6 @@ export class PersonalAgentDaemon {
     };
   }
 
-  // Console reads always probe the current Windows installation. Keep the
-  // command-side snapshot coherent without consulting it on the next read.
-  async consoleRuntimes() {
-    if (!findExecutable.batch) return this.runtimesAvailableHere();
-    const pathAt = runtimePathUpdatedAt();
-    const value = await probeRuntimeAvailability(this.config);
-    if (runtimePathUpdatedAt() === pathAt) this._runtimesHere = { at: Date.now(), pathAt, value };
-    return value;
-  }
-
   // Whether each runtime in the catalogue can start here
   // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
   // for a moment like the model catalogues: a drop-down that re-probes every
@@ -1006,9 +995,9 @@ export class PersonalAgentDaemon {
   // show up on the next command rather than never.
   runtimesAvailableHere() {
     const now = Date.now();
-    const pathAt = runtimePathUpdatedAt();
-    if (!this._runtimesHere || this._runtimesHere.pathAt !== pathAt || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, pathAt, value: runtimeAvailability(this.config) };
+    const pathRevision = runtimePathRevision();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }
