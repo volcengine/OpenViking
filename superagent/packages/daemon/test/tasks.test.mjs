@@ -501,6 +501,28 @@ describe('TaskManager', () => {
     assert.match(executor.turns[2].prompt, /^\[task t1\] Round 3: /);
   });
 
+  it('ignores only the returned origin when matching an unbound reply after a stop', async (t) => {
+    const { tasks, executor, db } = setup(t, { slots: 1, reservedSlots: 0 });
+    const origin = row();
+    tasks.create({ rows: [origin], title: 'First', runtime: 'pi' });
+    tasks.route('t1', [row()], 'owner');
+    executor.turns[0].finish({ error: 'exit 1: boom' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'failed');
+
+    // Occupy the only slot so stop returns the new round's unseen input.
+    tasks.create({ rows: [row()], title: 'Busy', runtime: 'pi' });
+    const next = row();
+    tasks.route('t1', [next], 'owner');
+    tasks.stop('t1');
+    assert.equal(tasks.rounds('t1')[1].outcome, 'stopped');
+    const replacement = tasks.create({ rows: [next], title: 'Replacement', runtime: 'pi' });
+
+    db.prepare("INSERT INTO outbox(inbound_seq, remote_message_id) VALUES (?, 'old'), (?, 'new')").run(origin.seq, next.seq);
+    assert.deepEqual(tasks.tasksForMessage({ parentId: 'old' }), ['t1'], 'returning a different line keeps the original');
+    assert.deepEqual(tasks.tasksForMessage({ parentId: 'new' }), [replacement.id]);
+  });
+
   it('settles only the rounds an answer covers: a reply in one thread leaves another round\'s report offered', async (t) => {
     const { tasks, executor, db } = setup(t);
     db.exec('ALTER TABLE connector_events ADD COLUMN scope_key TEXT');
@@ -1216,28 +1238,6 @@ describe('TaskManager', () => {
     const t2 = tasks.get('t2');
     assert.equal(tasks.settleReports({ seqs: [t2.origin_seq] }), 1, 'a delivery on the origin settles it');
     assert.equal(tasks.routerTurnEnded({ receiptIds: [second], ok: false }), 0, 'nothing to offer after the answer');
-  });
-
-  it('ignores only the returned origin when matching an unbound reply after a stop', async (t) => {
-    const { tasks, executor, db } = setup(t, { slots: 1, reservedSlots: 0 });
-    const origin = row();
-    tasks.create({ rows: [origin], title: 'First', runtime: 'pi' });
-    tasks.route('t1', [row()], 'owner');
-    executor.turns[0].finish({ error: 'exit 1: boom' });
-    await settle();
-    assert.equal(tasks.get('t1').status, 'failed');
-
-    // Occupy the only slot so stop returns the new round's unseen input.
-    tasks.create({ rows: [row()], title: 'Busy', runtime: 'pi' });
-    const next = row();
-    tasks.route('t1', [next], 'owner');
-    tasks.stop('t1');
-    assert.equal(tasks.rounds('t1')[1].outcome, 'stopped');
-    const replacement = tasks.create({ rows: [next], title: 'Replacement', runtime: 'pi' });
-
-    db.prepare("INSERT INTO outbox(inbound_seq, remote_message_id) VALUES (?, 'old'), (?, 'new')").run(origin.seq, next.seq);
-    assert.deepEqual(tasks.tasksForMessage({ parentId: 'old' }), ['t1'], 'returning a different line keeps the original');
-    assert.deepEqual(tasks.tasksForMessage({ parentId: 'new' }), [replacement.id]);
   });
 
   it('hands back the follow-ups a task never saw when it fails or is stopped, never its request or what a turn took', async (t) => {
