@@ -721,8 +721,12 @@ export class TaskManager {
         WHERE j.dedupe_key = ? AND j.status = 'COMMITTED' AND ids.type = 'integer'`);
       const parts = sent.flatMap(row => interim.all(`outbox:${row.id}`));
       if (parts.length) return parts.map(r => r.task_id);
-      const origins = this.db.prepare(`SELECT task_id FROM task_rounds
-        WHERE origin_seq = ? AND outcome IS NOT 'handed_back'`);
+      // A failed or stopped round can return its origin without voiding the round.
+      const origins = this.db.prepare(`SELECT r.task_id FROM task_rounds r
+        WHERE r.origin_seq = ? AND r.outcome IS NOT 'handed_back'
+          AND NOT EXISTS (SELECT 1 FROM task_inputs i
+            WHERE i.task_id = r.task_id AND i.round = r.round AND i.seq = r.origin_seq
+              AND i.role = 'owner' AND i.handed_back_at_ms IS NOT NULL)`);
       const items = new Set(sent.flatMap(row => origins.all(row.inbound_seq).map(r => r.task_id)));
       return items.size === 1 ? [...items] : [];
     }
