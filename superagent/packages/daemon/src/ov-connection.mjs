@@ -164,6 +164,7 @@ export class OVConnection {
         keywordsUnavailable, ovCode: error?.code ?? null, conflictType: error?.details?.conflict_type ?? null,
         actualTimestampVersion: error?.details?.actual_timestamp_version,
         timestampVersionError: fieldError('expected_timestamp_version'), deferProcessingError: fieldError('defer_processing'),
+        processingModeError: fieldError('processing_mode'),
       });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });

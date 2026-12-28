@@ -346,6 +346,37 @@ describe('OV timer storage', () => {
     assert.equal(JSON.parse(content).timers.length, 1);
   });
 
+  for (const failure of ['gateway error', 'disconnect']) {
+    it(`retries a completion after a ${failure} only after reading unchanged state`, async (context) => {
+      const { client, repository, state } = await setup(context, { sleep: async () => {} });
+      const occurrenceId = `${input.timerId}:${nowMs}`;
+      await repository.createOccurrenceCheck({ occurrenceId, eventId: 'timer:test', nextCheckAtMs: nowMs, event: {} });
+      const fetch = client.fetch;
+      const attempts = [];
+      context.mock.method(client, 'fetch', async (url, options) => {
+        attempts.push(options.body ?? 'read');
+        if (attempts.length === 1) {
+          if (failure === 'disconnect') throw new TypeError('fetch failed');
+          return new Response('Bad Gateway', { status: 502 });
+        }
+        return fetch(url, options);
+      });
+      await repository.markOccurrenceCompleted(occurrenceId);
+      assert.equal(attempts.length, 3);
+      assert.equal(attempts[1], 'read');
+      assert.equal(attempts[2], attempts[0]);
+      assert.equal(JSON.parse(state.files.get(stateUri)).timer_occurrence_checks[0].status, 'completed');
+    });
+  }
+
+  it('does not retry an ambiguous first write based only on a missing read', async (context) => {
+    const { repository, state } = await setup(context, { sleep: async () => {} });
+    state.errors.set(`POST ${writeRoute}`, 502);
+    await assert.rejects(repository.create(input), /HTTP 502/);
+    assert.equal(state.requests.filter(({ route }) => route === `POST ${writeRoute}`).length, 1);
+    assert.equal(repository.needsRefresh, true);
+  });
+
   it('does not replay an ambiguous legacy write when another writer has changed the file', async (context) => {
     const { client, repository, state } = await setup(context);
     await repository.create(input);
@@ -364,6 +395,26 @@ describe('OV timer storage', () => {
     assert.equal(writes, 1);
     assert.equal(state.files.get(stateUri), external);
     assert.equal(repository.needsRefresh, true);
+  });
+
+  it('rechecks the known base after a busy reply to an ambiguous write retry', async (context) => {
+    const { client, repository, state } = await setup(context, { sleep: async () => {} });
+    await repository.create(input);
+    const external = JSON.stringify({ timers: [], timer_occurrence_checks: [] });
+    const fetch = client.fetch;
+    let writes = 0;
+    context.mock.method(client, 'fetch', async (url, options) => {
+      if (!url.endsWith(writeRoute)) return fetch(url, options);
+      if (++writes === 1) return new Response('Bad Gateway', { status: 502 });
+      if (writes === 2) {
+        state.files.set(stateUri, external);
+        return new Response('Busy', { status: 409 });
+      }
+      return fetch(url, options);
+    });
+    await assert.rejects(repository.create({ ...input, timerId: 'tm_second', createdFromEventId: 'evt-second' }), /HTTP 409/);
+    assert.equal(writes, 2);
+    assert.equal(state.files.get(stateUri), external);
   });
 
   it('refreshes uncertain state before another mutation instead of losing a committed timer', async (context) => {
@@ -592,17 +643,24 @@ describe('OV timer storage', () => {
     assert.equal(JSON.parse(state.files.get(stateUri)).timers[0].timerId, input.timerId);
   });
 
-  it('writes to legacy OV without CAS or indexing wait and only drops a rejected defer field', async (context) => {
-    const { repository, state } = await setup(context);
-    state.legacyWrites = true;
-    await repository.create(input);
-    await repository.cancel(input.timerId);
-    const writes = state.requests.filter(({ route }) => route.startsWith('POST /api/v1/content/'));
-    assert.deepEqual(writes.map(({ route }) => route), [`POST ${writeRoute}`, `POST ${writeRoute}`, `POST ${writeRoute}`]);
-    assert.deepEqual(writes.map(({ body }) => body.defer_processing), [true, undefined, undefined]);
-    assert.ok(writes.every(({ body }) => body.wait === false && body.expected_timestamp_version === undefined));
-    assert.equal(state.requests.some(({ query }) => 'with_meta' in query), false);
-  });
+  for (const rejectProcessingMode of [false, true]) {
+    it(`uses legacy OV writes ${rejectProcessingMode ? 'without processing options' : 'with vector-only processing'}`, async (context) => {
+      const { repository, state } = await setup(context);
+      state.legacyWrites = true;
+      state.rejectProcessingMode = rejectProcessingMode;
+      await repository.create(input);
+      await repository.cancel(input.timerId);
+      const writes = state.requests.filter(({ route }) => route.startsWith('POST /api/v1/content/'));
+      const vectorOnly = { processing_mode: 'vectors_only' };
+      assert.deepEqual(writes.map(({ route, body }) => {
+        const { uri: _uri, mode: _mode, content: _content, wait, ...processing } = body;
+        assert.equal(route, `POST ${writeRoute}`);
+        assert.equal(wait, false);
+        return processing;
+      }), [{ defer_processing: true }, vectorOnly, ...(rejectProcessingMode ? [{}, {}] : [vectorOnly])]);
+      assert.equal(state.requests.some(({ query }) => 'with_meta' in query), false);
+    });
+  }
 
   it('pauses instead of writing without CAS on an older server, and recovers after upgrade', async (context) => {
     const { client, repository, state } = await setup(context);

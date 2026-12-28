@@ -48,7 +48,7 @@ export class OVTimerRepository {
     this.cas = cas;
     this.timestampVersion = null;
     this.casVerified = false;
-    this.deferProcessing = true;
+    this.writeProcessing = { defer_processing: true };
     this.needsRefresh = false;
     this.barrier = Promise.resolve();
   }
@@ -154,23 +154,30 @@ export class OVTimerRepository {
           return;
         }
       }
+      if ([401, 403].includes(error.httpStatus)) {
+        // A denial of the empty-URI probe blocks only conditional timers.
+        throw new OVUnavailableError(`OpenViking rejected the timer CAS probe (HTTP ${error.httpStatus}); timers are paused`);
+      }
       if (error.httpStatus !== 404 && ![400, 422].includes(error.httpStatus)) throw error;
     }
     throw new OVUnavailableError('Could not verify OpenViking timestamp writes; timers are paused');
   }
 
   async sendWrite(operation) {
-    // Old OV builds reject defer_processing. Only retry without that field
-    // after explicit validation rejection, and always leave wait disabled.
+    // Keep semantic summaries off when falling back from deferred processing.
+    // Drop each option only when OV explicitly rejects it, and never wait for indexing.
     while (true) {
-      const payload = { ...operation, wait: false, ...(this.deferProcessing ? { defer_processing: true } : {}) };
+      const payload = { ...operation, wait: false, ...this.writeProcessing };
       try {
         return await this.client.json(WRITE_ROUTE, payload);
       } catch (error) {
         if (![400, 422].includes(error.httpStatus)) throw error;
         if (error.timestampVersionError === 'extra_forbidden') throw unsupportedError();
-        if (!this.deferProcessing || error.deferProcessingError !== 'extra_forbidden') throw error;
-        this.deferProcessing = false;
+        if (this.writeProcessing.defer_processing && error.deferProcessingError === 'extra_forbidden') {
+          this.writeProcessing = { processing_mode: 'vectors_only' };
+        } else if (this.writeProcessing.processing_mode && error.processingModeError === 'extra_forbidden') {
+          this.writeProcessing = {};
+        } else throw error;
       }
     }
   }
@@ -205,6 +212,7 @@ export class OVTimerRepository {
         if (isDeepStrictEqual(state, this.state)) return result;
         const content = JSON.stringify(state);
         const hash = digest(content);
+        const before = this.base;
         const conditional = this.cas && this.timestampVersion !== null;
         const operation = { uri: this.uri, content, mode: 'replace',
           ...(conditional ? { expected_timestamp_version: this.timestampVersion } : {}) };
@@ -216,23 +224,31 @@ export class OVTimerRepository {
           } catch (error) {
             const status = error.httpStatus;
             const conflict = this.cas && status === 409 && error.conflictType === VERSION_CONFLICT;
-            uncertain ||= uncertainWrite(error);
+            const ambiguous = uncertainWrite(error);
+            uncertain ||= ambiguous;
             if (conflict && conflicts < MAX_CONFLICTS) {
               conflicts += 1;
               await this.readState();
               if (sent.has(this.base)) return sent.get(this.base);
               continue rebase;
             }
-            // A rejected busy write is safe to retry. An ambiguous write can
-            // only be replayed when OV can still check its original version.
-            const busy = status === 409 && (!error.conflictType || error.conflictType === 'path_busy');
-            if ((busy || status === 429 || (conditional && uncertainWrite(error))) && waits < WRITE_BACKOFF_MS.length) {
+            // A busy write was rejected, and a conditional retry still checks its original version.
+            const busy = status === 429 || (status === 409 && (!error.conflictType || error.conflictType === 'path_busy'));
+            const canRetry = (busy || ambiguous) && waits < WRITE_BACKOFF_MS.length;
+            if (canRetry && (conditional || (busy && (this.cas || !uncertain)))) {
               await this.sleep(WRITE_BACKOFF_MS[waits++]);
               continue;
             }
             if (uncertain && !error.unsupported) {
+              // Once a legacy write is ambiguous, read after each backoff before resending.
+              // Unreadable state (including a 404 at first creation) is not a known base.
+              const retryAfterRead = canRetry && !this.cas && before !== null;
+              if (retryAfterRead) await this.sleep(WRITE_BACKOFF_MS[waits++]);
               try { await this.readState(); } catch { /* keep the write failure */ }
-              if (!this.needsRefresh && sent.has(this.base)) return sent.get(this.base);
+              if (!this.needsRefresh) {
+                if (sent.has(this.base)) return sent.get(this.base);
+                if (retryAfterRead && this.base === before) continue;
+              }
             }
             if (error.unsupported) this.casVerified = false;
             this.needsRefresh = true;

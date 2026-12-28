@@ -31,7 +31,8 @@ function split(text, max = 6000) {
 export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} } = {}) {
   const state = {
     files: new Map(), directories: new Set(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
-    legacyWrites: false, versions: new Map(), errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
+    legacyWrites: false, rejectProcessingMode: false, versions: new Map(), errors: new Map(),
+    searchResult: { memories: [], resources: [], skills: [], total: 0 },
     abstracts: new Map(), overviews: new Map(),
     listings: new Map(), sessions: new Map(), skills: [],
   };
@@ -79,6 +80,7 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
           if (Object.hasOwn(body, field)) return validation(field, 'extra_forbidden');
         }
       }
+      if (state.rejectProcessingMode && Object.hasOwn(body, 'processing_mode')) return validation('processing_mode', 'extra_forbidden');
       if (body.expected_timestamp_version < 0) return validation('expected_timestamp_version', 'greater_than_equal');
       if (!body.uri) return reply(400, 'invalid URI');
       const target = canonical(body.uri);
