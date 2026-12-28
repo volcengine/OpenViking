@@ -633,6 +633,7 @@ const workspace = {
         completed: 'Completed',
         running: 'Running',
         failed: 'Failed',
+        empty: 'No items processed',
         pending: 'Pending',
       },
       step: {

@@ -32,7 +32,10 @@ import type {
   TaskTypeFilter,
 } from '#/features/workbench/tasks/lib/task-list'
 import { fetchTasks, MAX_TASKS } from '#/features/workbench/tasks/lib/task-list'
-import { getTaskPipelineGroups } from '#/features/workbench/tasks/lib/task-pipeline'
+import {
+  completedQueueState,
+  getTaskPipelineGroups,
+} from '#/features/workbench/tasks/lib/task-pipeline'
 import type { TaskRecord } from '#/features/workbench/tasks/lib/task-record'
 import { normalizeTaskStatus } from '#/features/workbench/tasks/lib/task-record'
 import {
@@ -348,20 +351,11 @@ export function TasksRoute({
   }
 
   const renderQueuePipeline = (task: TaskRecord) => {
-    interface StepItem {
-      name: string
-      state: 'completed' | 'running' | 'pending' | 'failed'
-    }
-
-    type PipelineGroup =
-      | { type: 'serial'; step: StepItem }
-      | { type: 'parallel'; steps: StepItem[] }
-
     const groups = getTaskPipelineGroups(task, t)
 
     return (
       <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 min-w-[210px]">
-        {groups.map((grp: PipelineGroup, i: number) => {
+        {groups.map((grp, i: number) => {
           const stepsInGroup = grp.type === 'serial' ? [grp.step] : grp.steps
 
           return (
@@ -382,7 +376,7 @@ export function TasksRoute({
                     : 'labels.serialBatch',
                 )}
               >
-                {stepsInGroup.map((st: StepItem, j: number) => {
+                {stepsInGroup.map((st, j: number) => {
                   const isDone = st.state === 'completed'
                   const isRun = st.state === 'running'
                   const isFail = st.state === 'failed'
@@ -406,6 +400,11 @@ export function TasksRoute({
                         <XIcon className="size-3 text-foreground/75 shrink-0" />
                       )}
                       <span>{st.name}</span>
+                      {st.state === 'empty' && (
+                        <span className="text-muted-foreground">
+                          {t('pipeline.status.empty')}
+                        </span>
+                      )}
                     </span>
                   )
                 })}
@@ -432,6 +431,12 @@ export function TasksRoute({
     for (const item of allTasks) {
       const st = normalizeTaskStatus(item.status)
 
+      const countCompletedQueue = (queue: 'Semantic' | 'Embedding') => {
+        const state = completedQueueState(item, queue)
+        if (state === 'completed') map[queue].completed++
+        else if (state === 'failed') map[queue].errors++
+      }
+
       if (item.task_type === 'session_commit') {
         if (st === 'running') map.SessionCommit.processing++
         else if (st === 'pending') map.SessionCommit.pending++
@@ -446,7 +451,7 @@ export function TasksRoute({
 
         if (st === 'running') map.Embedding.processing++
         else if (st === 'pending') map.Embedding.pending++
-        else if (st === 'completed') map.Embedding.completed++
+        else if (st === 'completed') countCompletedQueue('Embedding')
         else if (st === 'failed') map.Embedding.errors++
       } else {
         // add_resource / add_skill / connector_import 包含：解析 (ExternalParse) -> 语义提炼 (Semantic) + 向量落库 (Embedding)
@@ -460,8 +465,8 @@ export function TasksRoute({
           map.Embedding.pending++
         } else if (st === 'completed') {
           map.ExternalParse.completed++
-          map.Semantic.completed++
-          map.Embedding.completed++
+          countCompletedQueue('Semantic')
+          countCompletedQueue('Embedding')
         } else if (st === 'failed') {
           map.ExternalParse.errors++
           map.Semantic.errors++

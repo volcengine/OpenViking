@@ -1,6 +1,6 @@
 import type { TaskRecord } from '#/features/workbench/tasks/lib/task-record'
 
-export type StepState = 'completed' | 'running' | 'pending' | 'failed'
+export type StepState = 'completed' | 'running' | 'pending' | 'failed' | 'empty'
 
 export type PipelineTranslate = (key: string) => string
 
@@ -34,9 +34,19 @@ function inferState(
     const s = qStatus[qKey]
     if ((s.error_count ?? 0) > 0) return 'failed'
     if ((s.processed ?? 0) > 0) return 'completed'
+    // A completed task may report zero work. Missing counts still use the fallback.
+    if (status === 'completed' && s.processed === 0) return 'empty'
     return status === 'running' ? 'running' : fallback
   }
   return fallback
+}
+
+export function completedQueueState(
+  task: TaskRecord,
+  queue: 'Semantic' | 'Embedding',
+) {
+  const result = task.result as { queue_status?: QueueStatus } | undefined
+  return inferState(queue, 'completed', 'completed', result?.queue_status)
 }
 
 /**
@@ -91,6 +101,10 @@ export function getTaskPipelineSteps(
       },
       {
         name: resolve('externalParse', t),
+        state: preState,
+      },
+      {
+        name: resolve('semantic', t),
         state: inferState(
           'Semantic',
           status === 'completed' ? 'completed' : (status as StepState),

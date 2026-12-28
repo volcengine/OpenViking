@@ -254,7 +254,6 @@ export function TaskDetailSheet({
                           <div className="grid gap-1.5">
                             {steps.map((st, i) => {
                               const isDone = st.state === 'completed'
-                              const isRun = st.state === 'running'
                               const isFail = st.state === 'failed'
                               return (
                                 <div
@@ -281,13 +280,11 @@ export function TaskDetailSheet({
                                             : 'text-muted-foreground'
                                       }
                                     >
-                                      {isDone
-                                        ? t('pipeline.status.completed')
-                                        : isRun
-                                          ? t('pipeline.status.running')
-                                          : isFail
-                                            ? t('pipeline.status.failed')
-                                            : t('pipeline.status.pending')}
+                                      {t(`pipeline.status.${st.state}`, {
+                                        defaultValue: t(
+                                          'pipeline.status.pending',
+                                        ),
+                                      })}
                                     </span>
                                   </span>
                                 </div>

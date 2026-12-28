@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { PipelineTranslate } from '#/features/workbench/tasks/lib/task-pipeline'
 import {
+  completedQueueState,
   getTaskPipelineGroups,
   getTaskPipelineSteps,
 } from '#/features/workbench/tasks/lib/task-pipeline'
@@ -58,6 +59,38 @@ describe('task pipeline labels', () => {
 })
 
 describe('task pipeline queue status', () => {
+  it.each([
+    [{ processed: 0, error_count: 0 }, 'empty'],
+    [{ processed: 0, error_count: 1 }, 'failed'],
+    [{ processed: 2 }, 'completed'],
+    [undefined, 'completed'],
+  ] as const)(
+    'uses reported work for completed imports (%j)',
+    (Embedding, state) => {
+      const task = {
+        task_type: 'add_resource',
+        status: 'completed',
+        result: { queue_status: { Semantic: { processed: 1 }, Embedding } },
+      }
+      expect(completedQueueState(task, 'Embedding')).toBe(state)
+      const expected = [{ state: 'completed' }, { state }]
+      expect(getTaskPipelineSteps(task).slice(1)).toMatchObject(expected)
+      expect(getTaskPipelineGroups(task)[1]).toMatchObject({ steps: expected })
+    },
+  )
+
+  it('keeps connector parsing separate from an empty semantic queue', () => {
+    const task = {
+      task_type: 'connector_import',
+      status: 'completed',
+      result: { queue_status: { Semantic: { processed: 0 } } },
+    }
+    expect(getTaskPipelineSteps(task).slice(2, 4)).toEqual([
+      { name: 'externalParse', state: 'completed' },
+      { name: 'semantic', state: 'empty' },
+    ])
+  })
+
   it('keeps missing queue entries optional', () => {
     const steps = getTaskPipelineSteps({
       result: {
