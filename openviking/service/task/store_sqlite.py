@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from openviking.service.task.store_sql import SQLTaskWorkStore
+from openviking.storage.sqlite_connection import SQLiteStoreConnection
 
 
 class SQLiteTaskWorkStore(SQLTaskWorkStore):
@@ -42,7 +43,10 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
         return URL.create("sqlite+aiosqlite", database=str(Path(path).expanduser().resolve())), {
             "pool_size": maxsize,
             "max_overflow": 0,
-            "connect_args": {"timeout": timeout / 1000},
+            "connect_args": {
+                "timeout": timeout / 1000,
+                "factory": SQLiteStoreConnection,
+            },
         }
 
     def _configure_engine(self, engine: AsyncEngine) -> None:

@@ -27,6 +27,7 @@ from openviking.server.account_stores.sql import _DEFAULT_ACCOUNT_ID, SQLAccount
 from openviking.server.account_stores.sql_schema import Account, Base
 from openviking.server.api_keys.key_mgr import parse_api_key
 from openviking.storage.sql_runtime import wait_sql_cleanup
+from openviking.storage.sqlite_connection import SQLiteStoreConnection
 from openviking_cli.exceptions import InvalidArgumentError
 
 # At most two 64-MiB legacy verifications across stores, including cancelled calls.
@@ -97,7 +98,10 @@ class SQLiteAccountStore(SQLAccountStore):
             "poolclass": AsyncAdaptedQueuePool,
             "pool_size": maxsize,
             "max_overflow": 0,
-            "connect_args": {"timeout": timeout / 1000},
+            "connect_args": {
+                "timeout": timeout / 1000,
+                "factory": SQLiteStoreConnection,
+            },
         }
 
     def _configure_engine(self, engine: AsyncEngine) -> None:

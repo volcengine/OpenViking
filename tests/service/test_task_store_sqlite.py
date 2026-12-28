@@ -6,6 +6,7 @@ import asyncio
 import sqlite3
 import threading
 
+import aiosqlite
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -15,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import tasks as tasks_router
-from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.domain import TaskRecord, TaskStatus, WorkRecord
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
@@ -326,5 +327,45 @@ async def test_sqlite_unrelated_unique_violation_is_not_business_conflict(tmp_pa
         task = await tracker.get("source", **OWNER)
         assert task.resource_id == "source"
         assert task.result is None
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_cancelled_write_releases_its_locks_while_a_cursor_is_unread(
+    tmp_path, monkeypatch
+):
+    store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db"), "busy_timeout_ms": 50})
+    await store.load()
+    await store.create(TaskRecord(task_id="task", task_type="compile", **OWNER))
+    unread = []
+    fetchall = aiosqlite.Cursor.fetchall
+
+    async def cancel_before_first_fetch(cursor):
+        if not unread:
+            # Keep the cursor, as a traceback or a reference cycle would.
+            unread.append(cursor)
+            asyncio.current_task().cancel()
+            await asyncio.sleep(0)
+        return await fetchall(cursor)
+
+    monkeypatch.setattr(aiosqlite.Cursor, "fetchall", cancel_before_first_fetch)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await store.add_work(
+                WorkRecord(task_id="task", work_id="cancelled", queue_name="Queue", **OWNER),
+                **OWNER,
+            )
+        assert unread
+
+        added = await store.add_work(
+            WorkRecord(task_id="task", work_id="next", queue_name="Queue", **OWNER), **OWNER
+        )
+        assert added.is_applied
+        assert await store.get_work("task", "cancelled", **OWNER) is None
+        # A leftover read lock would keep the WAL file growing.
+        with sqlite3.connect(tmp_path / "tasks.db", timeout=0) as other:
+            busy, _, _ = other.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        assert not busy
     finally:
         await store.close()
