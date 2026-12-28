@@ -216,6 +216,10 @@ jobs:
       run: ls -R artifacts/
 
     - name: Publish platform packages
+      env:
+        # Required for the first publish of a new platform package (e.g. linux-riscv64).
+        # After a Trusted Publisher is configured for the package, npm prefers OIDC.
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       run: |
         VERSION="${{ steps.get_version.outputs.version }}"
         for pkg_dir in artifacts/cli-*/; do
@@ -234,6 +238,8 @@ jobs:
         done
 
     - name: Publish wrapper package
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       run: |
         VERSION="${{ steps.get_version.outputs.version }}"
         cd npm/cli
