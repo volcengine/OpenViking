@@ -707,11 +707,8 @@ export class TaskManager {
     const sent = this.db.prepare(`SELECT id, inbound_seq FROM outbox WHERE remote_message_id = ?
       AND status = 'SENT' AND (? IS NULL OR connector = ?)`).all(parentId, instance, instance);
     if (sent.length) {
-      // Older stores have only the final receipt.
-      const partsTable = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'task_report_parts'").get();
       const bound = this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
-        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt
-        ${partsTable ? 'UNION SELECT report_id FROM task_report_parts WHERE outbox_id = :receipt' : ''})`);
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt)`);
       const reports = sent.flatMap(row => bound.all({ receipt: row.id }));
       if (reports.length) return reports.map(r => r.task_id);
       // An interim can identify the result before a final binding exists.
@@ -724,7 +721,8 @@ export class TaskManager {
         WHERE j.dedupe_key = ? AND j.status = 'COMMITTED' AND ids.type = 'integer'`);
       const parts = sent.flatMap(row => interim.all(`outbox:${row.id}`));
       if (parts.length) return parts.map(r => r.task_id);
-      const origins = this.db.prepare('SELECT task_id FROM task_rounds WHERE origin_seq = ?');
+      const origins = this.db.prepare(`SELECT task_id FROM task_rounds
+        WHERE origin_seq = ? AND outcome IS NOT 'handed_back'`);
       const items = new Set(sent.flatMap(row => origins.all(row.inbound_seq).map(r => r.task_id)));
       return items.size === 1 ? [...items] : [];
     }
@@ -1445,7 +1443,7 @@ export class TaskManager {
         ...prefix,
         `[task ${task.id}] ${task.title}`,
         ...(round
-          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work, answered in turn; the last is the one to do now. The requests, as the agent received them:`,
+          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work. Work on the last request. The requests, as the agent received them:`,
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),

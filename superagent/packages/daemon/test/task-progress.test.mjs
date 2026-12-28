@@ -236,6 +236,36 @@ test('a matching chat ID on another account or tenant never makes a task a candi
   assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
 });
 
+test('a reply to an update follows the new task after a whole round is handed back', async t => {
+  const s = setup(t, { eventFields: { threadId: null } });
+  const first = await s.start();
+  await s.report({ state: 'done', draft: 'First result' });
+  s.turns[0].finish({ text: '', nativeSession: 'first' });
+  await settle();
+  const reply = (event, fields) => s.call('reply_message', {
+    message_id: event.messageId, decision_id: event.eventId, ...fields,
+  });
+  const original = await reply(s.accepted, { markdown: 'First result', task_ids: [first] });
+  const next = s.store.ingest(chatEvent({ chatType: 'group', chatId: GROUP, messageId: 'om_new_work',
+    content: 'Another request', createTimeMs: s.time.now() + 1 })).inbound;
+  const trigger_ids = [next.eventId];
+  await s.call('task', { action: 'route', task_id: first, role: 'owner', trigger_ids });
+  await s.call('task_handback', { trigger_ids, reason: 'Separate work' }, s.turns.at(-1).authority);
+  await s.report({ state: 'dropped', summary: 'Separate work', draft: 'Returned' });
+  s.turns.at(-1).finish({ text: '' });
+  await settle();
+  assert.equal(s.round(first, 2).outcome, 'handed_back');
+
+  const second = (await s.call('task', { action: 'create', title: 'Separate work', trigger_ids })).data.task_id;
+  await s.report({ state: 'progress', public_progress: 'Checked three items' });
+  const progress = await s.send(s.take()[0].id);
+  const interim = await reply(next, { interim: true, markdown: 'Checking the rest' });
+  const matches = response => s.tasks.tasksForMessage({ ...next, parentId: response.data.message_id });
+  assert.deepEqual(matches(original), [first]);
+  assert.deepEqual(matches(progress), [second]);
+  assert.deepEqual(matches(interim), [second]);
+});
+
 test('a reply follows a confirmed delivery or interim before its shared request', async t => {
   const s = setup(t);
   const ids = [];

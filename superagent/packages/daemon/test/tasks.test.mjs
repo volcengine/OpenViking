@@ -470,7 +470,7 @@ describe('TaskManager', () => {
       [['t2', 'pruned', 'kept'], ['t3', 'pruned', 'large'], ['t1', 'removed', 'deleted']]);
     const brief = executor.turns.at(-1).prompt;
     assert.match(brief, /^Your session from the earlier rounds of this task was deleted to save disk some days after it ended: this brief is rebuilt from the task record\.\n\[task t1\] A\n/);
-    assert.match(brief, /This task has had 2 rounds, each a request on the same work, answered in turn; the last is the one to do now\. The requests, as the agent received them:\nRound 1, from Alice \(done\):\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob:\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 再加个参数\n/);
+    assert.match(brief, /This task has had 2 rounds, each a request on the same work. Work on the last request\. The requests, as the agent received them:\nRound 1, from Alice \(done\):\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob:\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 再加个参数\n/);
     assert.match(brief, new RegExp(`Your directory: ${escapeRegExp(dir)}\\nYour directory \\(${escapeRegExp(dir)}\\) was deleted to save disk some days after the task ended, and is empty again: start from your results`));
     assert.match(brief, /What your earlier rounds found:\n\| A 的结论\nYour draft for the previous round\. Do not assume the requester saw the previous report\.\n\| A 做完了\nPrevious artifacts: \["branch-A"\]\nWork on the request of round 2, then finish with task_report: its result answers that request\./);
   });
