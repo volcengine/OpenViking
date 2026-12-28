@@ -125,15 +125,22 @@ function routerState(health) {
 
 function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
-  return agent.connectors.map((id) => {
+  // The manifest lists email once, but /health reports one connector per mailbox.
+  const ids = agent.connectors.flatMap((type) =>
+    type === 'email' && agent.emailAccounts?.length ? agent.emailAccounts.map(({ id }) => id) : [type]);
+  return ids.map((id) => {
     const state = live[id];
+    const error = state?.error ?? state?.lastError;
     return {
       id,
       primary: id === agent.channel,
+      // Weixin account IDs and profile IDs are not display names.
+      ...(id === 'weixin' && typeof state?.nickname === 'string' && state.nickname.trim()
+        ? { nickname: clip(state.nickname.trim(), 120) } : {}),
       account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
-      error: state?.lastError ? clip(state.lastError, 200) : null,
+      error: error ? clip(error, 200) : null,
     };
   });
 }

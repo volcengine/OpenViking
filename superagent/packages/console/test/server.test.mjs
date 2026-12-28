@@ -660,7 +660,7 @@ test('the replacement shell uses PATH when /bin/sh is absent', { skip: process.p
   assert.deepEqual(calls, ['/native/sh']);
 });
 
-test('the Windows replacement is a detached batch file that outlives the console', async (t) => {
+test('the Windows replacement is a hidden Node worker that outlives the console', async (t) => {
   const windows = await import('../../daemon/src/platform/win32.mjs');
   const release = await realpath(await mkdtemp(path.join(os.tmpdir(), 'superagent-console-win-restart-')));
   t.after(() => fs.rmSync(release, { recursive: true, force: true }));
@@ -675,23 +675,64 @@ test('the Windows replacement is a detached batch file that outlives the console
     spawnImpl: (command, args, options) => { calls.push({ command, args, options }); return { unref() {} }; },
   });
   const [{ command, args, options }] = calls;
-  assert.equal(command, process.env.ComSpec || 'cmd.exe');
-  const helper = args[3].slice('start "" /b "'.length, -1);
-  t.after(() => fs.rmSync(helper, { force: true }));
-  // `start` hands it to a new process, so PM2's tree kill of the console misses
-  // it; the delay then restarts the console from the release just installed.
-  assert.equal(args.slice(0, 3).join(' '), '/d /s /c');
-  assert.match(args[3], /^start "" \/b ".+\.cmd"$/);
+  assert.equal(command, process.execPath);
+  assert.equal(args[0], '-e');
+  const [, launch, worker, shell, pm2, config] = args;
+  assert.equal(shell, process.env.ComSpec || 'cmd.exe');
+  assert.equal(pm2, path.join(release, 'bin', 'pm2.cmd'));
+  assert.equal(config, path.join(release, 'ecosystem.config.cjs'));
   assert.equal(options.detached, true);
   assert.equal(options.windowsHide, true);
-  // Without this Node re-quotes the command string and cmd never runs the helper.
-  assert.equal(options.windowsVerbatimArguments, true);
-  const script = await readFile(helper, 'utf8');
-  assert.match(script, /ping -n 3 127\.0\.0\.1 >nul/);
-  assert.ok(script.includes(`call "${path.join(release, 'bin', 'pm2.cmd')}" delete superagent-updater`));
-  assert.ok(script.includes(`call "${path.join(release, 'bin', 'pm2.cmd')}" delete superagent-console`));
-  assert.ok(script.includes(`call "${path.join(release, 'bin', 'pm2.cmd')}" start "${path.join(release, 'ecosystem.config.cjs')}" --only superagent-console --update-env`));
-  assert.match(script, /del "%~f0" >nul 2>&1/);
+  assert.equal(options.stdio, 'ignore');
+  assert.match(launch, /windowsHide: true/);
+  assert.match(worker, /windowsHide: true/);
+  assert.ok(worker.includes("'/c'"));
+  assert.ok(!worker.includes("'/k'"));
+});
+
+test('Windows runs the PM2 restart sequence with Unicode, spaces and ampersands in the release path', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  const release = await mkdtemp(path.join(os.tmpdir(), '控制台 restart & spaces-'));
+  t.after(() => rm(release, { recursive: true, force: true, maxRetries: 5 }));
+  const bin = path.join(release, 'bin');
+  const log = path.join(bin, 'calls.log');
+  await mkdir(bin);
+  // cmd's echo uses the active code page. Keep the batch file ASCII-only and
+  // record the arguments in UTF-8, including paths outside that code page.
+  await writeFile(path.join(bin, 'record.cjs'), `
+    const args = process.argv.slice(2);
+    require('node:fs').appendFileSync(require('node:path').join(__dirname, 'calls.log'),
+      JSON.stringify(args) + '\\n', 'utf8');
+    // A missing legacy updater must not stop the restart.
+    if (args[1] === 'superagent-updater') process.exitCode = 1;
+  `);
+  await writeFile(path.join(bin, 'pm2.cmd'), [
+    '@echo off',
+    '"%TEST_NODE%" "%~dp0record.cjs" %*',
+    'exit /b %errorlevel%',
+  ].join('\r\n'));
+  scheduleConsoleRestart({
+    release,
+    pm2Bin: 'missing-pm2.cmd',
+    pm2Env: { ...process.env, TEST_NODE: process.execPath, PM2_HOME: release, TEMP: release, TMP: release },
+  });
+  const deadline = Date.now() + 15_000;
+  let calls = [];
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (!fs.existsSync(log)) continue;
+    const lines = (await readFile(log, 'utf8')).split('\n');
+    lines.pop(); // Ignore a partially written final record.
+    calls = lines.map((line) => JSON.parse(line));
+    if (calls.length >= 4) break;
+  }
+  assert.deepEqual(calls, [
+    ['delete', 'superagent-updater'],
+    ['delete', 'superagent-console'],
+    ['start', path.join(release, 'ecosystem.config.cjs'), '--only', 'superagent-console', '--update-env'],
+    ['save'],
+  ]);
 });
 
 test('a Windows console endpoint is one stable named pipe per install directory', async () => {

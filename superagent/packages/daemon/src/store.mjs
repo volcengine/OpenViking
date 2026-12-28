@@ -1490,7 +1490,7 @@ export class Store {
     });
   }
 
-  settleOutbox(id, status, { result = null, error = null } = {}, now = Date.now()) {
+  settleOutbox(id, status, { result = null, error = null, journalText = null } = {}, now = Date.now()) {
     return this.transaction(() => {
       const row = this.db.prepare('SELECT * FROM outbox WHERE id = ?').get(id);
       const remoteMessageId = typeof result?.message_id === 'string' ? result.message_id : null;
@@ -1500,8 +1500,11 @@ export class Store {
         WHERE id = ?
       `).run(status, result === null ? null : JSON.stringify(result), remoteMessageId,
         error === null ? null : String(error).slice(0, 4_000), now, status, now, id);
-      this.db.prepare(`UPDATE cognition_journal SET status = ?, message_id = COALESCE(?, message_id)
-        WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status, remoteMessageId, `outbox:${id}`);
+      // Publish richer history only with confirmed delivery. The outbox and
+      // activity feed keep their original summary, even on success.
+      this.db.prepare(`UPDATE cognition_journal SET status = ?, message_id = COALESCE(?, message_id),
+        text = COALESCE(?, text) WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status,
+        remoteMessageId, status === 'SENT' ? journalText : null, `outbox:${id}`);
       this.recordActivity({
         eventKey: `outbox:${id}:${number(row.attempt_count)}:${status.toLowerCase()}`,
         kind: `delivery.${status.toLowerCase()}`,

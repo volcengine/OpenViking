@@ -2490,15 +2490,13 @@ def _print_current_config(data: dict[str, Any]) -> None:
 def run_init() -> int:
     """Run the interactive setup wizard."""
     config_path = _config_path()
-    workspace = _workspace_path()
-    data: dict[str, Any] | None = None
-
     _print_banner()
-    print(f"  {_dim(f'Data will be stored under {workspace} unless you edit ov.conf later.')}\n")
 
     # Existing config: show what is configured and offer section-level updates
     # instead of forcing a redo.
-    if config_path.exists():
+    config_exists = config_path.exists()
+    data = None
+    if config_exists:
         print(f"  {_yellow('Existing config found:')} {config_path}")
         data = _load_config_data(config_path)
         vlm_now = emb_now = server_now = gateway_now = ""
@@ -2511,7 +2509,7 @@ def run_init() -> int:
         action = _prompt_choice(
             "What would you like to do?",
             [
-                ("Start over", "(full setup, current config backed up as .bak)"),
+                ("Start over", "(keep existing storage, back up current config as .bak)"),
                 ("Update VLM", vlm_now),
                 ("Update embedding", emb_now),
                 ("Update server & auth", server_now),
@@ -2526,9 +2524,8 @@ def run_init() -> int:
         if action in (2, 3, 4, 5):
             section = {2: "vlm", 3: "embedding", 4: "server", 5: "gateway"}[action]
             return _update_existing_config(config_path, section)
-        if data is None:
-            print(f"  {_red('Cannot read existing config; restore it before running setup.')}")
-            return 1
+    else:
+        print(f"  {_dim(f'Default workspace: {_workspace_path()}')}\n")
 
     config_dict: dict[str, Any] | None = None
     # Tracks whether Ollama was already set up by the chosen mode, so the query
@@ -2555,6 +2552,9 @@ def run_init() -> int:
             default=1,
         )
 
+        if mode != 3 and config_exists and data is None:
+            print(f"  {_red('Cannot read existing config as JSON. Choose Manual to edit it.')}")
+            return 1
         if mode == 1:
             result, ollama_running = _wizard_two_step()
             if result is _GO_BACK:
@@ -2578,41 +2578,12 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
 
-    # 完整重配只继承存储相关配置，planner、服务鉴权和网关由本轮向导重新选择。
-    storage = {**_config_section(config_dict, "storage"), **_config_section(data or {}, "storage")}
-    missing_meta_store = storage.get("meta_store") is None
-    if missing_meta_store:
-        storage["meta_store"] = {
-            "provider": "sqlite",
-            "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
-        }
-        for section in ("task_store", "watch_store", "compile_store"):
-            storage.pop(section, None)
-    config_dict["storage"] = storage
-    # 服务名与加密配置决定已有数据的归属和读取方式。
-    for section in ("service_name", "encryption"):
-        if data is not None and section in data:
-            config_dict[section] = data[section]
-
     _wizard_query_planner(config_dict, ollama_running)
 
     server_dict = _wizard_server()
     if server_dict is None:
         print("\n  Setup cancelled.\n")
         return 0
-    current_server = _config_section(data or {}, "server")
-    if "account_store" in current_server:
-        server_dict["account_store"] = current_server["account_store"]
-        if missing_meta_store:
-            account_store = dict(_config_section(current_server, "account_store"))
-            account_store.pop("provider", None)
-            if "params" in account_store:
-                account_store["params"] = {
-                    key: value
-                    for key, value in _config_section(account_store, "params").items()
-                    if key == "read_only"
-                }
-            server_dict["account_store"] = account_store
     config_dict["server"] = server_dict
     config_dict["gateway"] = _wizard_gateway(server_dict)
 
@@ -2638,7 +2609,31 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
 
-    # Write
+    if data is None:
+        config_dict.setdefault("storage", {})["meta_store"] = {
+            "provider": "sqlite",
+            "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
+        }
+    else:
+        # 保留账户库策略，以及哪些节点负责调度 Watch 和清理历史任务。
+        old_server = _config_section(data, "server")
+        for key in (
+            "account_store",
+            "api_key_watch_enabled",
+            "api_key_watch_interval_seconds",
+            "roles",
+            "enable_task_history_cleanup",
+        ):
+            if key in old_server:
+                server_dict[key] = old_server[key]
+        # 只替换本轮重选的配置；旧文件省略 storage 时也沿用原来的默认行为。
+        for section in ("embedding", "vlm", "query_planner", "server", "gateway"):
+            if section in config_dict:
+                data[section] = config_dict[section]
+            else:
+                data.pop(section, None)
+        config_dict = data
+
     if not _write_config(config_dict, config_path):
         return 1
 

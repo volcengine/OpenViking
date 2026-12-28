@@ -32,6 +32,11 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
     connection: mocks.connection,
     connectionRole: mocks.connectionRole,
     serverMode: mocks.serverMode,
+    serverHealth: {
+      role: mocks.connectionRole,
+      account_id: 'team',
+      user_id: 'owner',
+    },
     isConnectionRoleLoading: false,
     setGeneratedCredential: mocks.result,
     switchIdentity: mocks.switchIdentity,
@@ -90,17 +95,19 @@ it.each([
   ['Root-only', 'root', 'api_key', '', false],
   ['Account Admin data key', 'admin', 'api_key', 'my-key', true],
   ['trusted asserted user', 'root', 'trusted', '', true],
+  ['control key owner', 'admin', 'api_key', 'my-key', false, 'owner'],
+  ['other admin', 'admin', 'api_key', 'my-key', false, 'other-admin'],
 ] as const)(
-  'marks and protects only an actual data identity for %s',
-  async (_, role, serverMode, apiKey, current) => {
+  'marks the data identity and protects active credentials for %s',
+  async (_, role, serverMode, apiKey, current, userId: string = 'manager') => {
     mocks.connectionRole = role
     mocks.serverMode = serverMode
     mocks.connection.apiKey = apiKey
     mocks.users = [
       {
         accountId: 'team',
-        userId: 'manager',
-        role: 'user',
+        userId,
+        role: userId === 'manager' ? 'user' : 'admin',
         apiKey: 'member-key',
       },
     ]
@@ -112,7 +119,7 @@ it.each([
         <UserManagementPanel />
       </QueryClientProvider>,
     )
-    await screen.findByText('manager')
+    await screen.findByText(userId)
     expect(Boolean(screen.queryByText('actions.currentIdentity'))).toBe(current)
     expect(
       Boolean(
@@ -130,7 +137,7 @@ it.each([
       screen
         .getByRole('menuitem', { name: 'actions.removeUser' })
         .getAttribute('aria-disabled') === 'true',
-    ).toBe(current)
+    ).toBe(current || userId === 'owner')
     expect(
       Boolean(
         screen.queryByRole('menuitem', { name: 'actions.switchIdentity' }),
@@ -142,7 +149,7 @@ it.each([
       )
       await waitFor(() =>
         expect(mocks.switchIdentity).toHaveBeenCalledWith(
-          expect.objectContaining({ userId: 'manager', apiKey: 'member-key' }),
+          expect.objectContaining({ userId, apiKey: 'member-key' }),
         ),
       )
     }
