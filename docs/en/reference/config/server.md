@@ -651,7 +651,7 @@ The database remains the source of truth. All account writers should use the sam
 
 ## Directory tree engine
 
-`tree.engine` defaults to `"fs"` (AGFS). Set `"viking"` to use the index for resource subtrees on supported vector backends. Files and directories appear after indexing. Unsupported requests, queries above `tree.max_records` (default `10000`), and failed queries fall back to AGFS.
+`tree.engine` defaults to `"fs"` (AGFS). In `"auto"` mode, resource subtree listings use the index when the account's vector adapter supports indexed tree. Files and directories appear after indexing. Unsupported requests, queries above `tree.max_records` (default `10000`), and failed queries use AGFS.
 
 ## Encryption and Logging (`encryption` / `log`)
 

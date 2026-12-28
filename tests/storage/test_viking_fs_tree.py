@@ -716,7 +716,7 @@ def indexed_tree(monkeypatch, fs):
         strict_count=AsyncMock(return_value=len(records)),
         strict_query=AsyncMock(return_value=records),
     )
-    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="viking"))
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
     store = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
     monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
     monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
@@ -757,6 +757,18 @@ async def test_indexed_tree_uses_tree_order_and_paginates_nodes(indexed_tree):
     assert case.backend.strict_query.await_args.kwargs["filter"] == And(
         [Eq("account_id", case.ctx.account_id), PathScope("uri", case.root, depth=1)]
     )
+
+
+@pytest.mark.asyncio
+async def test_auto_tree_uses_agfs_without_indexed_tree_support(indexed_tree):
+    indexed_tree.backend.supports_indexed_tree = False
+
+    page = await indexed_tree.service.tree(indexed_tree.root, indexed_tree.ctx)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    indexed_tree.disk_page.assert_awaited_once()
+    indexed_tree.backend.strict_count.assert_not_awaited()
+    indexed_tree.backend.strict_query.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -29,7 +29,7 @@ async def read_indexed_tree(
     root = uri.rstrip("/")
     if (
         config is None
-        or config.engine != "viking"
+        or config.engine != "auto"
         or ctx.data_access is not None
         or level_limit is None
         or level_limit <= 0

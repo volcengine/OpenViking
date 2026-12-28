@@ -651,7 +651,7 @@ openviking-server --config /path/to/ov.conf
 
 ## 目录树引擎
 
-`tree.engine` 默认是 `"fs"`，使用 AGFS。设为 `"viking"` 后，支持的向量后端会用索引枚举资源子树。文件和目录在入索引后可见。请求不适用、记录数超过 `tree.max_records`（默认 `10000`）或查询失败时，回退到 AGFS。
+`tree.engine` 默认是 `"fs"`，使用 AGFS。设为 `"auto"` 后，如果当前账户的向量适配器支持 indexed tree，资源子树会从索引枚举。文件和目录在入索引后可见。后端或请求不适用、记录数超过 `tree.max_records`（默认 `10000`）或查询失败时，使用 AGFS。
 
 ## 加密与日志（`encryption` / `log`）
 
