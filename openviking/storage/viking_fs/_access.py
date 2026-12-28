@@ -356,7 +356,7 @@ class _AccessMixin:
         *,
         item_roots: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> Dict[str, AclLevel | None]:
-        """Resolve permissions; Item search may supply roots fetched for this account/request."""
+        """Resolve permissions, optionally reusing Item roots fetched for this account/request."""
         real_ctx = self._ctx_or_default(ctx)
         result: Dict[str, AclLevel | None] = {}
         valid: List[str] = []
@@ -423,35 +423,13 @@ class _AccessMixin:
                 if ids and item_bucket_uri(row, ids[0]) == uri:
                     published[uri] = parent
             if published:
-                targets = {"viking://" + uri.removeprefix("viking://buckets/") for uri in published}
                 permissions = await self._permissions_many(
-                    list(targets.union(published.values())), real_ctx
+                    list(dict.fromkeys(published.values())), real_ctx
                 )
-                readable = {
-                    parent: uri
-                    for uri, parent in published.items()
-                    if permissions[parent] is not None
-                    and permissions["viking://" + uri.removeprefix("viking://buckets/")] is not None
-                }
-                # The full original also contains every parsed chapter. Resolve denied
-                # descendants in batches, not once per hit (Items can be nested).
-                if (
-                    readable
-                    and not real_ctx.bypass_acl
-                    and not has_implicit_manage(real_ctx, "viking://resources")
-                    and await self._acl_enabled(real_ctx)
-                ):
-                    parents = list(readable)
-                    for offset in range(0, len(parents), 100):
-                        async for denied in acl_manager.iter_denied_uris(
-                            parents[offset : offset + 100], real_ctx, action=AclAction.READ
-                        ):
-                            ancestor = denied
-                            while ancestor.startswith("viking://resources/"):
-                                readable.pop(ancestor, None)
-                                ancestor = ancestor.rsplit("/", 1)[0]
-                for uri in readable.values():
-                    result[uri] = AclLevel.READ
+                for uri, parent in published.items():
+                    permission = permissions.get(parent)
+                    if permission is not None and permission.allows(AclAction.READ):
+                        result[uri] = AclLevel.READ
         if real_ctx.data_access is not None:
             return {
                 uri: AclLevel.READ if permission is not None else None

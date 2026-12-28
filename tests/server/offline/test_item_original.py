@@ -255,7 +255,7 @@ async def test_existing_original_cannot_be_republished_with_acl(
         await fs.read_file_bytes(original, user)
 
 
-async def test_chapter_acl_filters_only_whole_document_and_reuses_search_roots(
+async def test_item_original_download_follows_current_root_acl_not_chapter_acl(
     client, app, service, original_store, upload_temp_dir, monkeypatch
 ):
     fs = service.viking_fs
@@ -275,6 +275,16 @@ async def test_chapter_acl_filters_only_whole_document_and_reuses_search_roots(
     monkeypatch.setattr(original_store, "search_items_in_tenant", AsyncMock(return_value=groups))
     chapter = next(e["uri"] for e in await fs.tree(roots[0], ctx=admin) if not e["isDir"])
     await fs.set_acl(chapter, [], admin, acl_mode=AclMode.RESTRICTED)
+    # Conversely, a readable member can match even when its Item's original is private.
+    public_chapter = next(e["uri"] for e in await fs.tree(roots[1], ctx=admin) if not e["isDir"])
+    await fs.set_acl(roots[1], [], admin, acl_mode=AclMode.RESTRICTED)
+    await fs.set_acl(
+        public_chapter,
+        [{"principal": "user:*", "level": "read"}],
+        admin,
+        acl_mode=AclMode.RESTRICTED,
+    )
+    assert await fs.read_file_bytes(public_chapter, user)
     lookup = AsyncMock(wraps=original_store.get_item_roots)
     monkeypatch.setattr(original_store, "get_item_roots", lookup)
     monkeypatch.setitem(app.dependency_overrides, get_request_context, lambda: user)
@@ -283,16 +293,23 @@ async def test_chapter_acl_filters_only_whole_document_and_reuses_search_roots(
             f"/api/v1/search/{endpoint}", json={"query": "manual", "search_as_item": True}
         )
         assert response.status_code == 200, response.text
-        hidden, readable = response.json()["result"]["resources"]
-        assert hidden["uri"] == roots[0] and not hidden.get("item_extra_info")
-        assert readable["item_extra_info"] == {"bucket_uri": originals[1]}
+        hits = response.json()["result"]["resources"]
+        assert [hit["item_extra_info"]["bucket_uri"] for hit in hits] == originals
         lookup.assert_awaited_once_with(user, roots)
         lookup.reset_mock()
     with pytest.raises(PermissionDeniedError):
-        await fs.read_file_bytes(originals[0], user)
-    lookup.assert_awaited_once_with(user, [roots[0]])
-    await fs.set_acl(chapter, [], admin, acl_mode=AclMode.INHERIT)
+        await fs.read_file_bytes(chapter, user)
+    scan = Mock(side_effect=AssertionError("Original downloads must not scan chapters"))
+    monkeypatch.setattr(fs.acl_manager, "iter_denied_uris", scan)
     assert await fs.read_file_bytes(originals[0], user) == b"# Manual\n\nChapter one."
+    lookup.assert_awaited_once_with(user, [roots[0]])
+    # A URI already returned by search is not a grant if the root ACL changes.
+    await fs.set_acl(roots[0], [], admin, acl_mode=AclMode.RESTRICTED)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(originals[0], user)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(originals[1], user)
+    scan.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -373,16 +390,14 @@ async def test_mv_transfers_item_originals(
     await fs.write_file_bytes(unrelated, b"separate file", ctx=admin)
     monkeypatch.setitem(app.dependency_overrides, get_request_context, lambda: user)
     if move_parent:
-        # Root manage alone must not be used to publish a restricted chapter into a private bucket.
+        # Managing the parent does not grant access to a nested Item's original.
         monkeypatch.setattr(fs.acl_manager, "is_enabled", AsyncMock(return_value=True))
-        chapter = next(
-            e["uri"] for e in await fs.tree(old + suffixes[0], ctx=admin) if not e["isDir"]
-        )
-        await fs.set_acl(chapter, [], admin, acl_mode=AclMode.RESTRICTED)
+        nested_item = old + suffixes[0]
+        await fs.set_acl(nested_item, [], admin, acl_mode=AclMode.RESTRICTED)
         denied = await client.post("/api/v1/fs/mv", json={"from_uri": old, "to_uri": new})
         assert denied.status_code == 403, denied.text
         assert not await fs.exists(new, ctx=admin, bypass_cache=True)
-        await fs.set_acl(chapter, [], admin, acl_mode=AclMode.INHERIT)
+        await fs.set_acl(nested_item, [], admin, acl_mode=AclMode.INHERIT)
     moved = await client.post("/api/v1/fs/mv", json={"from_uri": old, "to_uri": new})
     assert moved.status_code == 200, moved.text
     assert not await original_store.get_item_roots(user, [old + s for s in suffixes])
@@ -431,6 +446,7 @@ async def test_mv_original_conflict_and_vector_failure_leave_source_intact(
     await fs.write_file_bytes(new_file, b"not part of this move", ctx=admin)
     response = await client.post("/api/v1/fs/mv", json={"from_uri": old, "to_uri": new})
     assert response.status_code == 409, response.text
+    assert "ov rm" not in response.json()["error"]["message"]
     assert await fs.read_file_bytes(new_file, admin) == b"not part of this move"
     assert not await fs.exists(new, ctx=admin, bypass_cache=True)
     await fs.remove_files(new_file, ctx=admin)
@@ -467,6 +483,60 @@ async def test_mv_original_conflict_and_vector_failure_leave_source_intact(
     assert response.status_code == 400, response.text
     assert not await fs.exists(raw_target, ctx=admin, bypass_cache=True)
     assert await fs.read_file_bytes(old_file, admin) == data
+
+
+async def test_mv_ordinary_directory_over_item_requires_explicit_rm(
+    client, service, original_store, upload_temp_dir
+):
+    fs = service.viking_fs
+    user = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
+    old, new = "viking://resources/incoming", "viking://resources/library"
+    source, target = old + "/book", new + "/book"
+    source_data, target_data = b"# Guide\n\nNew edition.", b"# Guide\n\nFirst edition."
+    for root, data, as_item in [(source, source_data, False), (target, target_data, True)]:
+        response = await import_chapter(client, root, data, as_item=as_item)
+        assert response.status_code == 200, response.text
+    roots = await original_store.get_item_roots(user, [source, target])
+    original = item_bucket_uri(roots[target], roots[target]["item_uuids"][0])
+    source_page = next(e["uri"] for e in await fs.tree(source, ctx=user) if not e["isDir"])
+    target_page = target + source_page.removeprefix(source)
+    before_source = await fs.read_file_bytes(source_page, user)
+    before_target = await fs.read_file_bytes(target_page, user)
+    assert before_target != before_source
+
+    move = {"from_uri": old, "to_uri": new}
+    response = await client.post("/api/v1/fs/mv", json=move)
+    assert response.status_code == 409, response.text
+    assert f"`ov rm -r {target} --wait`" in response.json()["error"]["message"]
+    assert await fs.read_file_bytes(source_page, user) == before_source
+    assert await fs.read_file_bytes(target_page, user) == before_target
+    assert await original_store.get_item_roots(user, [source, target]) == roots
+    assert await fs.read_file_bytes(original, user) == target_data
+
+    response = await client.delete(
+        "/api/v1/fs", params={"uri": target, "recursive": True, "wait": True}
+    )
+    assert response.status_code == 200, response.text
+    assert not await fs.exists(original, ctx=user, bypass_cache=True)
+    response = await client.post("/api/v1/fs/mv", json=move)
+    assert response.status_code == 200, response.text
+    assert not await fs.exists(old, ctx=user, bypass_cache=True)
+    assert await fs.read_file_bytes(target_page, user) == before_source
+
+
+async def test_mv_ordinary_directory_merge_does_not_require_item_support(
+    client, service, upload_temp_dir, monkeypatch
+):
+    old, new = "viking://resources/incoming", "viking://resources/library"
+    for root in [old, new]:
+        response = await import_chapter(client, root, b"# Guide", as_item=False)
+        assert response.status_code == 200, response.text
+    store = service.viking_fs._get_vector_store()
+    lookup = AsyncMock(wraps=store.get_item_roots)
+    monkeypatch.setattr(store, "get_item_roots", lookup)
+    response = await client.post("/api/v1/fs/mv", json={"from_uri": old, "to_uri": new})
+    assert response.status_code == 200, response.text
+    lookup.assert_not_awaited()
 
 
 @pytest.mark.parametrize("parse_mode", ["default", "no_split"])

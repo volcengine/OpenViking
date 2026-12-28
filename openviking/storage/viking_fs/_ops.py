@@ -5,6 +5,7 @@
 import asyncio
 import fnmatch
 import math
+import shlex
 import time
 import uuid
 from contextlib import AsyncExitStack
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Sequence, 
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import deserialize_index_metadata
 from openviking.core.item_search import item_bucket_uri, original_bucket_uri
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -1049,14 +1051,21 @@ class _OpsMixin:
         roots = {}
         destinations = {}
         files = {}
-        target_items: dict[str, bool] = {}
+        affected = set(prepared.affected_target_ids)
+        overlaps: dict[str, bool] = {}
+        ordinary_targets: dict[str, str] = {}
         for row in prepared.source_records:
-            if row.get("level") != 0 or not (ids := row.get("item_uuids")):
+            if row.get("level") != 0:
                 continue
             root = row["uri"]
             target = rewrite_transfer_uri(root, prepared.source_uri, prepared.target_uri)
-            original = item_bucket_uri(row, ids[0])
-            target_items[target] = original is not None
+            ids = row.get("item_uuids")
+            original = item_bucket_uri(row, ids[0]) if ids else None
+            if affected and (target_id := vector_record_id(ctx.account_id, target, 0)) in affected:
+                if ids:
+                    overlaps[target] = original is not None
+                else:
+                    ordinary_targets[target_id] = target
             if not original:
                 continue
             if (
@@ -1074,35 +1083,39 @@ class _OpsMixin:
             roots[root] = row
             destinations[row["id"]] = new_original
             files[original] = new_original
-        if target_items and prepared.affected_target_ids:
-            affected = set(prepared.affected_target_ids)
-            overlaps = [
-                target
-                for target in target_items
-                if vector_record_id(ctx.account_id, target, 0) in affected
-            ]
-            for offset in range(0, len(overlaps), 100):
-                targets = await self._get_vector_store().get_item_roots(
-                    ctx, overlaps[offset : offset + 100]
-                )
-                for target, row in targets.items():
-                    if (ids := row.get("item_uuids")) and (
-                        target_items[target] or item_bucket_uri(row, ids[0])
-                    ):
-                        raise ConflictError(
-                            "Cannot merge two Items when either has a retained original"
-                        )
+        if ordinary_targets:
+            # Ordinary merges must work on collections without Item fields. Only
+            # look up Item roots for destinations that actually declare an original.
+            rows = await self._get_vector_store().get_strict(
+                list(ordinary_targets), ctx=ctx, output_fields=["id", "description"]
+            )
+            for row in rows:
+                info = deserialize_index_metadata(row.get("description")).get("item_extra_info")
+                if isinstance(info, dict) and info.get("bucket_uri"):
+                    overlaps[ordinary_targets[row["id"]]] = False
+        candidates = list(overlaps)
+        for offset in range(0, len(candidates), 100):
+            targets = await self._get_vector_store().get_item_roots(
+                ctx, candidates[offset : offset + 100]
+            )
+            for target, row in targets.items():
+                if (ids := row.get("item_uuids")) and (
+                    overlaps[target] or item_bucket_uri(row, ids[0])
+                ):
+                    raise ConflictError(
+                        f"Cannot overwrite destination Item {target}. To replace it, first run "
+                        f"`ov rm -r {shlex.quote(target)} --wait`, then retry the move."
+                    )
         if not files:
             return prepared, None
 
-        # FSService authorizes the semantic move at its roots; moving raw bytes
-        # into a different ACL or private bucket also requires whole-document read.
+        # A parent move can include Items whose own roots have a different ACL.
         readable = await self._can_access_many(
             list(files), replace(ctx, bypass_acl=False), item_roots=roots
         )
         if not all(readable.get(uri) for uri in files):
             raise PermissionDeniedError(
-                "Moving an Item original requires read access to the whole document"
+                "Moving an Item original requires read access to its Item directory"
             )
 
         paths = [

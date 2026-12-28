@@ -30,7 +30,7 @@ async def test_local_index_rejects_item_search_before_embedding(
 
 
 @pytest.mark.parametrize("endpoint", ["find", "search"])
-async def test_item_hit_returns_only_its_readable_bucket_original(
+async def test_item_hit_returns_registered_original_without_download_check(
     client, service, monkeypatch, endpoint
 ):
     fs = service.search._ensure_initialized()
@@ -64,9 +64,7 @@ async def test_item_hit_returns_only_its_readable_bucket_original(
     permission = fs._can_access_many
 
     async def can_read(uris, ctx, **kwargs):
-        if uris and all(u.startswith(bucket) for u in uris):
-            assert list(uris) == [references["algebra"], references["denied"]]
-            return {u: u == references["algebra"] for u in uris}
+        assert not any(u.startswith(bucket) for u in uris), "Item search must not check downloads"
         return await permission(uris, ctx, **kwargs)
 
     monkeypatch.setattr(fs, "_can_access_many", can_read)
@@ -76,9 +74,39 @@ async def test_item_hit_returns_only_its_readable_bucket_original(
     assert response.status_code == 200, response.text
     hits = response.json()["result"]["resources"]
     assert [hit["uri"] for hit in hits] == list(roots)
-    assert hits[0]["item_extra_info"] == {"bucket_uri": references["algebra"]}
-    assert all("item_extra_info" not in hit for hit in hits[1:])
+    assert {
+        hit["item_uuid"]: hit["item_extra_info"] for hit in hits if "item_extra_info" in hit
+    } == {name: {"bucket_uri": references[name]} for name in ("algebra", "denied")}
     lookup.assert_awaited_once()
+
+
+@pytest.mark.parametrize("endpoint", ["find", "search"])
+async def test_item_root_lookup_timeout_omits_only_optional_reference(
+    client, service, monkeypatch, endpoint
+):
+    store = service.search._ensure_initialized()._get_vector_store()
+    uri = "viking://resources/books/algebra"
+    group = {
+        "item_id": "algebra",
+        "item_uri": uri,
+        "item_score": 0.8,
+        "item_attrs": {"kind": "math"},
+    }
+    monkeypatch.setattr(store, "require_item_support", AsyncMock())
+    monkeypatch.setattr(store, "search_items_in_tenant", AsyncMock(return_value=[group]))
+    monkeypatch.setattr(store, "get_item_roots", AsyncMock(side_effect=TimeoutError()))
+    response = await client.post(
+        f"/api/v1/search/{endpoint}", json={"query": "book", "search_as_item": True}
+    )
+    assert response.status_code == 200, response.text
+    (hit,) = response.json()["result"]["resources"]
+    assert (hit["uri"], hit["item_uuid"], hit["score"], hit["item_attrs"]) == (
+        uri,
+        "algebra",
+        0.8,
+        {"kind": "math"},
+    )
+    assert "item_extra_info" not in hit
 
 
 @pytest.mark.parametrize(

@@ -342,18 +342,18 @@ class SearchService:
             groups = [group for group in groups if access.get(group["item_uri"])]
 
         # Group hits describe matching members, not the stored original of the L0 root.
-        resource_groups = [g for g in groups if context_type_for_uri(g["item_uri"]) == "resource"]
-        originals: dict[str, str] = {}
-        readable: dict[str, bool] = {}
-        if resource_groups:
-            roots = await storage.get_item_roots(ctx, [g["item_uri"] for g in resource_groups])
-            for group in resource_groups:
-                root = roots.get(group["item_uri"])
-                if root and (original := item_bucket_uri(root, group["item_id"])):
-                    originals[group["item_id"]] = original
-            if originals:
-                readable = await fs._can_access_many(
-                    list(originals.values()), ctx, item_roots=roots
+        resource_uris = [
+            g["item_uri"] for g in groups if context_type_for_uri(g["item_uri"]) == "resource"
+        ]
+        roots = {}
+        if resource_uris:
+            try:
+                roots = await storage.get_item_roots(ctx, resource_uris)
+            except Exception as exc:
+                # These references are optional; the Item hits above are already scoped.
+                logger.warning(
+                    "Omitting Item original references after root lookup failed (%s)",
+                    type(exc).__name__,
                 )
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
@@ -362,7 +362,7 @@ class SearchService:
         }
         for group in groups:
             root_uri = group["item_uri"]
-            original = originals.get(group["item_id"])
+            original = item_bucket_uri(roots.get(root_uri, {}), group["item_id"])
             context_type = ContextType(context_type_for_uri(root_uri))
             buckets[context_type].append(
                 MatchedContext(
@@ -373,9 +373,7 @@ class SearchService:
                     match_reason="",
                     item_uuid=group["item_id"],
                     item_attrs=group["item_attrs"],
-                    item_extra_info={"bucket_uri": original}
-                    if original and readable.get(original)
-                    else None,
+                    item_extra_info={"bucket_uri": original} if original else None,
                 )
             )
         result = FindResult(
