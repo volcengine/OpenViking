@@ -3603,11 +3603,14 @@ class VikingVectorIndexBackend:
         ids = list(affected_ids)
         if not ids:
             return 0
-        new_ids = {str(payload["id"]) for payload in target_payloads}
         backend = await self._get_backend_for_context(ctx)
-        if not (
-            isinstance(backend, _SingleAccountBackend) and backend._adapter.supports_item_search
-        ):
+        adapter = backend._adapter if isinstance(backend, _SingleAccountBackend) else None
+        new_ids = (
+            {str(payload["id"]) for payload in target_payloads}
+            if adapter is None or adapter.upsert_replaces_record
+            else set()
+        )
+        if not (adapter is not None and adapter.supports_item_search):
             stale_ids = [record_id for record_id in ids if record_id not in new_ids]
             if not stale_ids:
                 return 0

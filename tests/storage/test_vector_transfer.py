@@ -18,6 +18,9 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
+from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
+from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
+from openviking.storage.vectordb_adapters.pgvector_adapter import PgvectorCollectionAdapter
 from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
     VectorTransferRollbackError,
@@ -201,7 +204,10 @@ class _ItemSearchMemoryTransferBackend(_MemoryTransferBackend):
     async def _get_backend_for_context(self, ctx):
         del ctx
         backend = object.__new__(_SingleAccountBackend)
-        backend._adapter = SimpleNamespace(supports_item_search=True)
+        backend._adapter = SimpleNamespace(
+            supports_item_search=True,
+            upsert_replaces_record=True,
+        )
         backend.strict_query = self._query
 
         async def get_strict(ids, *, output_fields=None):
@@ -1219,23 +1225,84 @@ async def test_uri_mapping_preserves_target_records_for_unaffected_entries(trans
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_overwrites_same_ids_without_delete():
+@pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
+@pytest.mark.parametrize(
+    ("adapter_cls", "replaces_in_place"),
+    [
+        (LocalCollectionAdapter, True),
+        (VikingDBCollectionAdapter, True),
+        (OpenGaussCollectionAdapter, False),
+        (PgvectorCollectionAdapter, False),
+    ],
+)
+async def test_copy_uri_mapping_overwrites_same_ids_without_delete(
+    transfer_method, adapter_cls, replaces_in_place
+):
+    assert adapter_cls.upsert_replaces_record is replaces_in_place
     source = "viking://resources/src.md"
     target = "viking://resources/dst.md"
     target_id = vector_record_id("acct", target, 2)
-    backend = _MemoryTransferBackend(
-        [
-            _record("source", source, content="new"),
-            _record(target_id, target, content="old"),
-        ]
+    source_record = _record(
+        "source",
+        source,
+        content="new",
+        sparse_vector=None,
+        search_tags=None,
+        description=None,
+        tags=None,
+        md5=None,
+    )
+    target_record = _record(
+        target_id,
+        target,
+        content="old",
+        sparse_vector={"old_term": 1.5},
+        search_tags=["team=old", "env=prod"],
+        description="old desc",
+        tags="old-tag",
+        md5="old-md5",
     )
 
-    result = await backend.copy_uri_mapping(_ctx(), source, target)
+    class _AdapterBackedTransferBackend(_MemoryTransferBackend):
+        async def _get_backend_for_context(self, ctx):
+            del ctx
+            backend = object.__new__(_SingleAccountBackend)
+            backend._adapter = SimpleNamespace(
+                supports_item_search=False,
+                upsert_replaces_record=adapter_cls.upsert_replaces_record,
+            )
+            backend.strict_query = self._query
+            return backend
+
+        async def upsert(self, data: dict[str, Any], *, ctx: RequestContext, options=None) -> str:
+            del ctx, options
+            self.upsert_calls += 1
+            non_null = {key: value for key, value in data.items() if value is not None}
+            record_id = str(non_null["id"])
+            if not adapter_cls.upsert_replaces_record and record_id in self.records:
+                self.records[record_id] = {**self.records[record_id], **non_null}
+            else:
+                self.records[record_id] = non_null
+            return record_id
+
+    backend = _AdapterBackedTransferBackend([source_record, target_record])
+
+    result = await getattr(backend, transfer_method)(_ctx(), source, target)
 
     assert result.written == 1
-    assert backend.delete_calls == 0
-    assert backend.records[target_id]["content"] == "new"
-    assert backend.records[target_id]["uri"] == target
+    expected_target_deletes = 0 if replaces_in_place else 1
+    expected_total_deletes = expected_target_deletes + (
+        1 if transfer_method == "update_uri_mapping" else 0
+    )
+    assert backend.delete_calls == expected_total_deletes
+    assert result.deleted == (
+        expected_target_deletes if transfer_method == "copy_uri_mapping" else 1
+    )
+    overwritten = backend.records[target_id]
+    assert overwritten["content"] == "new"
+    assert overwritten["uri"] == target
+    for stale_field in ("search_tags", "description", "tags", "md5", "sparse_vector"):
+        assert overwritten.get(stale_field) is None
 
 
 @pytest.mark.asyncio
