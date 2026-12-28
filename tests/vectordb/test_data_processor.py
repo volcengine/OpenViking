@@ -17,6 +17,7 @@ class TestDataProcessor(unittest.TestCase):
             "uri": {"FieldType": "path"},
             "tags": {"FieldType": "list<string>"},
             "abstract": {"FieldType": "string"},
+            "metadata": {"FieldType": "json"},
         }
         self.processor = DataProcessor(self.fields_dict)
 
@@ -24,9 +25,16 @@ class TestDataProcessor(unittest.TestCase):
         date = "2026-02-06T20:34:56+08:00"
         lon, lat = 116.412138, 39.914912
         epoch_ms = 1770381296000
-        data = {"created_at": date, "geo": f"{lon},{lat}", "tags": ["a", "b"]}
+        data = {
+            "created_at": date,
+            "geo": f"{lon},{lat}",
+            "tags": ["a", "b"],
+            "metadata": {"owner": "search", "nested": [1, None, {}]},
+        }
         converted = self.processor.convert_fields_dict_for_index(data)
-        schema = self.processor.build_scalar_index_meta(["created_at", "geo", "uri", "tags"])
+        schema = self.processor.build_scalar_index_meta(
+            ["created_at", "geo", "uri", "tags", "metadata"]
+        )
         types = {item["FieldName"]: item["FieldType"] for item in schema}
 
         self.assertEqual(
@@ -62,9 +70,23 @@ class TestDataProcessor(unittest.TestCase):
             "geo": "116.412138,39.914912",
             "tags": ["a", "b"],
             "uri": "/tmp/test",
+            "metadata": {"owner": "search", "empty": {}, "nil": None, "items": [1, {"k": True}]},
         }
         processed = self.processor.validate_and_process(data)
         self.assertEqual(processed["tags"], ["a", "b"])
+        self.assertEqual(processed["metadata"], data["metadata"])
+        self.assertEqual(self.processor.validate_and_process({"uri": "/tmp/test"})["metadata"], {})
+        self.assertEqual(
+            self.processor.validate_and_process({"uri": "/tmp/test", "metadata": [1, "x"]})[
+                "metadata"
+            ],
+            [1, "x"],
+        )
+
+        # Reject invalid JSON values (raw string, non-string dict keys, non-finite numbers)
+        for bad_metadata in ('{"a": 1}', {1: "a"}, {"score": float("nan")}, {"raw": b"bytes"}):
+            with self.assertRaises(ValidationError):
+                self.processor.validate_and_process({"uri": "/tmp/test", "metadata": bad_metadata})
 
         # Test string input for list (legacy support)
         data_legacy = {
@@ -88,11 +110,17 @@ class TestDataProcessor(unittest.TestCase):
 
     def test_validate_and_process_sanitizes_lone_surrogates(self):
         processed = self.processor.validate_and_process(
-            {"abstract": "bad \ud800", "tags": ["ok \udc00"], "uri": "/tmp/test"}
+            {
+                "abstract": "bad \ud800",
+                "tags": ["ok \udc00"],
+                "uri": "/tmp/test",
+                "metadata": {"nested": ["bad \ud800"]},
+            }
         )
 
         self.assertEqual(processed["abstract"], "bad \ufffd")
         self.assertEqual(processed["tags"], ["ok \ufffd"])
+        self.assertEqual(processed["metadata"], {"nested": ["bad \ufffd"]})
         processed["abstract"].encode("utf-8")
 
     def test_index_conversion_repairs_legacy_surrogates_and_preserves_valid_emoji(self):

@@ -18,6 +18,7 @@ class TestPydanticValidation(unittest.TestCase):
                 {"FieldName": "id", "FieldType": "int64", "IsPrimaryKey": True},
                 {"FieldName": "vec", "FieldType": "vector", "Dim": 128},
                 {"FieldName": "desc", "FieldType": "string"},
+                {"FieldName": "meta", "FieldType": "json", "DefaultValue": {"v": 1}},
             ],
         }
         self.assertTrue(validation.is_valid_collection_meta_data(meta))
@@ -36,6 +37,24 @@ class TestPydanticValidation(unittest.TestCase):
         }
         self.assertFalse(validation.is_valid_collection_meta_data(meta))
 
+        # JSON field cannot be primary key or carry a non-JSON default value
+        self.assertFalse(
+            validation.is_valid_collection_meta_data(
+                {
+                    "CollectionName": "test",
+                    "Fields": [{"FieldName": "meta", "FieldType": "json", "IsPrimaryKey": True}],
+                }
+            )
+        )
+        self.assertFalse(
+            validation.is_valid_collection_meta_data(
+                {
+                    "CollectionName": "test",
+                    "Fields": [{"FieldName": "meta", "FieldType": "json", "DefaultValue": "raw"}],
+                }
+            )
+        )
+
     def test_valid_index_meta(self):
         meta = {
             "IndexName": "test_index",
@@ -43,6 +62,7 @@ class TestPydanticValidation(unittest.TestCase):
         }
         fields_meta = {}
         self.assertTrue(validation.is_valid_index_meta_data(meta, fields_meta))
+
 
 if __name__ == "__main__":
     unittest.main()

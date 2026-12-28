@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Annotated, Any, Dict, List, Optional, Tuple, Type
+from typing import Annotated, Any, Dict, List, Optional, Tuple, Type, Union
 
 from pydantic import (
     AfterValidator,
@@ -22,6 +22,7 @@ from openviking.storage.vectordb.utils.json_safety import (
     safe_json_dumps,
     sanitize_unicode_for_json,
 )
+from openviking.storage.vectordb.utils.validation import validate_json_field_value
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ def get_pydantic_type(field_type: str) -> Type:
         "video": Dict[str, Any],
         "date_time": str,  # Input is string, parsed later
         "geo_point": str,  # Input is string "lon,lat"
+        "json": Union[Dict[str, Any], List[Any]],
     }
     return mapping.get(field_type, Any)
 
@@ -70,6 +72,7 @@ class DataProcessor:
         "video": None,
         "date_time": "int64",
         "geo_point": "geo_point",
+        "json": None,
     }
 
     GEO_POINT_LON_SUFFIX = "_lon"
@@ -104,6 +107,7 @@ class DataProcessor:
             "date_time": "",
             "geo_point": "",
             "sparse_vector": {},
+            "json": {},
         }
 
         # Define validators capturing self for configuration
@@ -131,6 +135,8 @@ class DataProcessor:
                 py_type = Annotated[py_type, AfterValidator(validate_gp)]
             elif field_type_str in ("list<string>", "list<int64>"):
                 py_type = Annotated[py_type, BeforeValidator(_split_str_list)]
+            elif field_type_str == "json":
+                py_type = Annotated[py_type, BeforeValidator(validate_json_field_value)]
 
             field_args = {}
             if default_val is not None:
@@ -336,6 +342,8 @@ class DataProcessor:
                     converted[field_name] = value
                 else:
                     raise ValueError("list<int64> must be list or ';' joined string")
+            elif field_type == "json":
+                converted.pop(field_name, None)
         return converted
 
     def convert_fields_for_index(self, fields_json: str) -> str:

@@ -64,6 +64,23 @@ def _sanitize_uri_value(value: Any) -> Any:
     return f"/{stripped}" if stripped else None
 
 
+def _sanitize_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize top-level URI fields and omit unset fields without mutating nested JSON values."""
+    normalized: Dict[str, Any] = {}
+    for key, val in row.items():
+        if val is None:
+            continue
+        if key in ("uri", "parent_uri"):
+            cleaned = _sanitize_uri_value(val)
+            if cleaned is not None:
+                normalized[key] = cleaned
+            continue
+        if key == "sparse_vector" and val == {}:
+            continue
+        normalized[key] = val
+    return normalized
+
+
 def _sanitize_payload(obj: Any) -> Any:
     """Normalize URI fields, drop None entries, and map date_time range -> time_range."""
     if isinstance(obj, list):
@@ -356,7 +373,14 @@ class VikingDBCollection(ICollection):
         return data
 
     def _data_post(self, path: str, data: Dict[str, Any]):
-        safe_data = _sanitize_payload(data)
+        if path == "/api/vikingdb/data/upsert":
+            safe_data = {
+                k: [_sanitize_row(row) for row in v] if k == "data" and isinstance(v, list) else v
+                for k, v in data.items()
+                if v is not None
+            }
+        else:
+            safe_data = _sanitize_payload(data)
         has_explicit_partition = "partition" in safe_data
         safe_data = self._prepare_data_request(path, safe_data)
         response = self.data_client.do_req("POST", path, req_body=safe_data)
