@@ -981,10 +981,13 @@ class TaskTracker:
         return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
 
     async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
+        self, task_id: str, *, account_id: str, user_id: str, bypass_cache: bool = False
     ) -> Optional[TaskStatus]:
+        """Return the owner's task status or None, leaving local caches untouched when bypassed."""
         self._validate_owner(account_id, user_id)
-        return await self._store.get_task_status(task_id, account_id=account_id, user_id=user_id)
+        return await self._store.get_task_status(
+            task_id, account_id=account_id, user_id=user_id, bypass_cache=bypass_cache
+        )
 
     async def get_task_auth(self, task_id: str, *, account_id: str, user_id: str) -> Dict[str, Any]:
         self._validate_owner(account_id, user_id)

@@ -57,9 +57,11 @@ Missing or invalid `compile_name` is rejected; the server never generates a fall
 
 Creation validates inputs and permissions and creates `to` if needed. It does not wait for the target tag to become searchable. Creating a configuration does not start Compile or create a run.
 
-Scheduling controls are stored separately from Runtime arguments. A non-null schedule enables updates unless `auto_update=false` is explicit. A schedule requires `frequency` (`daily` or `weekly`) and uses Beijing time (`Asia/Shanghai`).
+Scheduling controls are stored separately from Runtime arguments. A non-null schedule enables updates unless `auto_update=false` is explicit. A schedule requires `frequency` (`daily`, `weekly`, or `hourly`) and uses Beijing time (`Asia/Shanghai`).
 
-With only the frequency, the server assigns a fixed time between 00:00 and 03:59. Weekly schedules also get a fixed `weekday` (1=Monday through 7=Sunday) when omitted. Supplying only `hour` (0–23) assigns a fixed minute within that hour, so `hour: 10` runs between 10:00 and 10:59. Supplying only `minute` (0–59) sets the hour to zero. Read the configuration's `update_schedule` to see the assigned values.
+For `hourly`, set `interval_hours` to 1–23. If omitted, `minute` is assigned a fixed random value from 0 to 59. Execution starts at the next matching minute and follows the configured interval. If the previous scheduled task is still active, the scheduler skips the current slot.
+
+For daily and weekly schedules with only the frequency, the server assigns a fixed time between 00:00 and 03:59. Weekly schedules also get a fixed `weekday` (1=Monday through 7=Sunday) when omitted. Supplying only `hour` (0–23) assigns a fixed minute within that hour, so `hour: 10` runs between 10:00 and 10:59. Supplying only `minute` (0–59) sets the hour to zero. Read the configuration's `update_schedule` to see the assigned values.
 
 Scheduled execution requires `compile_api.scheduler_enabled=true` and a Redis
 CacheRuntime selected by `expiry.cache.instance`. Credentials are encrypted and
@@ -244,6 +246,7 @@ Creation and execution times are in Unix seconds.
 
 - `task_first_create_time` records when `POST /api/v1/compile/create` saves the configuration. The value remains fixed after creation.
 - `last_run_time` records the most recently accepted new task's `created_at`. It is null until the first acceptance. Failed or cancelled executions retain this time, and idempotent replay does not advance it.
+- `last_task_id` and `last_task_status` identify the latest accepted task and its status. Each is null before the first run or when missing from a legacy configuration. Possible statuses are `queued`, `running`, `committing`, `completed`, `failed`, `cancelled`.
 
 Manual and scheduled submissions both update `last_run_time`. `last_triggered_slot` and `next_triggered_slot` belong only to scheduling. Manual execution does not advance them.
 
@@ -258,6 +261,9 @@ A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `f
 | `finish_snapshot` | Retained target state after publication or completed rollback; null until committed |
 | `skill_snapshot_id` | Null. Compile no longer snapshots the Skill; runs recorded earlier keep their saved value |
 | `noop_reason` | Present only for no-op runs. `empty_sources` indicates that the source directories meet the skip condition below. `no_changes` indicates that the incremental plan has no changes. |
+| `model_id` | Last nonempty model or endpoint ID reported by Runtime, omitted if unavailable |
+| `token_usage` | Cumulative `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Failed or cancelled runs may also include counts. Omitted if unavailable. |
+| `error_code` | Error code recorded on execution failure |
 
 No-op runs may reuse the start snapshot. Compile is skipped when there is no successful baseline and every `from` directory has zero indexed files and is either empty or contains only files whose names start with `.`. The run ends as `completed` with `result.completion_status: "noop"` without submitting to Runtime. With a successful baseline, the incremental plan still runs so deletions are processed. Failure and cancellation do not advance the successful source baseline. Public configuration, run and task responses do not expose execution credentials.
 
@@ -402,6 +408,10 @@ An accepted request returns `202 Accepted` with an execution identifier:
 
 Repeated requests with the same `Idempotency-Key` from the same user must return the same `session_id` without executing again. Use `session_id` to inspect or cancel execution on the backend; applications use `task_id` to inspect their OV task.
 
+Creation requires HTTP `202` and a nonempty `session_id`. Status, cancellation, and archival require HTTP `200`. A successful status request can report a failed task. Read the `status` field to determine the outcome.
+
+If creation or polling times out, returns an unexpected HTTP status or invalid response, or reports `failed`, the kernel stops polling and restores the target from its starting snapshot without advancing incremental progress. The Task and run retain the error code in `meta.error_code`. On a user stop, the kernel attempts cancellation once for a known session and proceeds with local rollback even if Runtime returns `cancelling`.
+
 ### Inspect or cancel an execution task
 
 ```http
@@ -437,7 +447,7 @@ POST /runtime/v1/tasks/archive
 
 The request contains the required `session_id` and optional original task `args`, using the same authentication and task ownership checks as status requests. The endpoint is a no-op placeholder: it returns `200 OK` with `{}` without modifying or deleting the task, and can be called repeatedly.
 
-OV calls this endpoint when a Compile Runtime session reaches `completed`, `failed`, or `cancelled`. Tasks without a Runtime session do not trigger archival. Archival is best effort; a failed archive request does not change the task's terminal state.
+OpenViking attempts to archive a known session before committing or rolling back local changes. Archival failures leave the task outcome unchanged.
 
 ## Related documentation
 

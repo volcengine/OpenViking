@@ -387,7 +387,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         )
 
     async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
+        self, task_id: str, *, account_id: str, user_id: str, bypass_cache: bool = False
     ) -> Optional[TaskStatus]:
         request = wire.ScopedTaskRequest(task_id=task_id, account_id=account_id, user_id=user_id)
         return await self._service.request(wire.OPERATIONS["tasks", "get_task_status"], request)
