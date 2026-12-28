@@ -31,6 +31,7 @@ function timerRow(row) {
     maxRuns: row.max_runs === null ? null : number(row.max_runs),
     ...(row.wait_for_worker === 1 ? { waitForWorker: true } : {}),
     delivery: JSON.parse(row.delivery_json),
+    ...(row.completion_json ? { completion: JSON.parse(row.completion_json) } : {}),
     createdFromEventId: row.created_from_event_id,
     createdFromSource: row.created_from_source,
     createdAtMs: number(row.created_at_ms),
@@ -48,6 +49,7 @@ function occurrenceCheckRow(row) {
     attempt: number(row.attempt),
     nextCheckAtMs: number(row.next_check_at_ms),
     event: JSON.parse(row.event_json),
+    ...(row.progress_json ? { progress: JSON.parse(row.progress_json) } : {}),
   };
 }
 
@@ -293,6 +295,11 @@ export class TimerRepository {
       CREATE INDEX IF NOT EXISTS timer_occurrence_checks_next
         ON timer_occurrence_checks(next_check_at_ms);
     `);
+    for (const [table, column] of [['timers', 'completion_json'], ['timer_occurrence_checks', 'progress_json']]) {
+      if (!this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column)) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      }
+    }
     if (!this.db.prepare('PRAGMA table_info(timers)').all().some((row) => row.name === 'wait_for_worker')) {
       this.db.exec('ALTER TABLE timers ADD COLUMN wait_for_worker INTEGER');
     }
@@ -302,9 +309,9 @@ export class TimerRepository {
     this.insertTimer = this.db.prepare(`
       INSERT INTO timers(
         timer_id, title, text, timezone, next_run_at_ms, schedule_json, max_runs,
-        delivery_json, created_from_event_id, created_from_source, created_at_ms,
+        delivery_json, completion_json, created_from_event_id, created_from_source, created_at_ms,
         last_run_at_ms, run_count, wait_for_worker
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
     `);
     this.getTimer = this.db.prepare('SELECT * FROM timers WHERE timer_id = ?');
     this.getByDecision = this.db.prepare('SELECT * FROM timers WHERE created_from_source = ? AND created_from_event_id = ?');
@@ -414,6 +421,7 @@ export class TimerRepository {
     maxRuns,
     waitForWorker = false,
     delivery,
+    completion,
     createdFromEventId,
     createdFromSource,
     createdAtMs = Date.now(),
@@ -427,6 +435,7 @@ export class TimerRepository {
       JSON.stringify(schedule),
       maxRuns,
       JSON.stringify(delivery),
+      completion ? JSON.stringify(completion) : null,
       createdFromEventId,
       createdFromSource,
       createdAtMs,
@@ -490,8 +499,17 @@ export class TimerRepository {
     return this.getOccurrenceCheck(occurrenceId);
   }
 
-  markOccurrenceCompleted(occurrenceId) {
+  saveProgress(occurrenceId, progress) {
+    return this.db.prepare(`
+      UPDATE timer_occurrence_checks SET progress_json = ?
+      WHERE occurrence_id = ? AND status != 'completed'
+        AND coalesce(json_extract(progress_json, '$.version'), 0) = ?
+    `).run(JSON.stringify(progress), occurrenceId, progress.version - 1).changes === 1;
+  }
+
+  markOccurrenceCompleted(occurrenceId, version) {
     const check = this.getOccurrenceCheck(occurrenceId);
+    if (version !== undefined && check?.progress?.version !== version) return null;
     if (!check) return null;
     if (check.status !== 'completed') this.markOccurrenceCompletedStatement.run(occurrenceId);
     return this.getOccurrenceCheck(occurrenceId);
@@ -546,6 +564,20 @@ export function timerResumeUntil(check) {
   return check.status === 'exhausted' ? Math.min(cap, check.nextCheckAtMs + OCCURRENCE_CHECK_RETENTION_MS) : cap;
 }
 
+function instructions(timer, occurrenceId, config) {
+  if (!timer.completion) return completionReceiptText(occurrenceId, config);
+  const finish = isCompactTools(config) ? 'timer(action="finish") with result_delivery' : 'finish_timer_occurrence with delivery';
+  const { rules, record, delivery } = timer.completion;
+  return [
+    `For occurrence_id=${occurrenceId}, use timer_progress status with this input's decision_id. Resume only missing steps.`,
+    rules || record ? 'Run prepare before delegation. Follow the required rules and verify any required record.' : '',
+    record || !delivery ? 'Use timer_progress result with content and any gaps.' : '',
+    delivery === 'conditional' ? 'Register outcome clear, alert or incomplete and basis. Notify only for an alert.' : '',
+    delivery === 'none' ? 'Do not send a message.' : `Use ${finish} when a final message is required. Never resend an uncertain or confirmed delivery.`,
+    ['conditional', 'none'].includes(delivery) ? 'For verified silence finish with decision_id and reason, without a delivery.' : '',
+  ].filter(Boolean).join(' ');
+}
+
 function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
@@ -562,7 +594,7 @@ function eventForTimer(timer, nowMs, config = null) {
     actor: null,
     content: {
       title: timer.title,
-      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
+      text: [timer.text, deliveryText(timer.delivery), instructions(timer, occurrenceId, config)].filter(Boolean).join('\n\n'),
       attachments: [],
     },
     conversation: null,
@@ -580,6 +612,7 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        ...(timer.completion ? { completion: timer.completion } : {}),
       },
     },
   };
@@ -590,7 +623,7 @@ function eventForOccurrenceCheck(check, nowMs, config, worker) {
   const original = check.event;
   const timer = original.data?.timer ?? {};
   const refreshedBody = original.data?.timer
-    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
+    ? [deferredTaskText(original), deliveryText(timer.delivery), instructions(timer, check.occurrenceId, config)].filter(Boolean).join('\n\n')
     : original.content?.text;
   return {
     ...original,
@@ -600,7 +633,8 @@ function eventForOccurrenceCheck(check, nowMs, config, worker) {
       ...original.content,
       text: [
         worker ? `Worker ${worker.taskId} for this occurrence: ${worker.phase} (${worker.reason}). Check its status and handle any pending report first. Do not duplicate work, answer for a person or finish while waiting.`
-          : `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
+          : timer.completion ? 'Resume only missing steps. Check timer_progress before doing more work.' :
+          `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
         refreshedBody,
       ].filter(Boolean).join('\n\n'),
     },

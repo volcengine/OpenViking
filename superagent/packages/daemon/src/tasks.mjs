@@ -2120,6 +2120,11 @@ export class TaskManager {
     const worker = origin.timer_resume && this.timerWorkerState(origin.timer_resume);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
     const artifacts = JSON.parse(report.artifacts_json ?? '[]');
+    const resume = worker?.trusted && !worker.recordWritten && worker.reportId === report.id && !working;
+    const verified = resume && this.db.prepare(`SELECT 1 FROM connector_events
+      WHERE seq = ? AND connector_instance = 'timer' AND event_id = ?
+        AND json_valid(event_json) AND json_type(event_json, '$.data.timer.completion') = 'object'`)
+      .get(origin.origin_seq, origin.origin_event);
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)}${audience ?? this.originAudience(origin)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
@@ -2129,9 +2134,10 @@ export class TaskManager {
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
-      ...(worker?.trusted && !worker.recordWritten && worker.reportId === report.id && !working
+      ...(verified ? [`Resume occurrence_id=${origin.timer_resume} with decision_id=${origin.origin_event}. Check timer_progress status and the saved requirements. Use timer_progress result for required records and any gaps. Keep incomplete work open. Finish silently only when allowed. For a required send, bind task_ids=["${task.id}"] report_ids=[${report.id}]. Never resend a confirmed delivery.`] : []),
+      ...(resume && !verified
         ? [`Resume occurrence_id=${origin.timer_resume} if still pending. If a record is needed, before settling this report use openviking_write with decision_id=${origin.origin_event}, mode=replace and uri=${timerRecordUri(origin.timer_resume)}.`] : []),
-      ...(again ? this.reportReminder(task, report) : []),
+      ...(again && !verified ? this.reportReminder(task, report) : []),
       `report_id=${report.id}`,
       // This is execution context, not a compact task-list preview. Keep the
       // stored summary and exact handoff paths available to the Router.

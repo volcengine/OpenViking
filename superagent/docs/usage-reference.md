@@ -501,7 +501,31 @@ Maintainers must publish code before `ovsa upgrade <instance-id>`. The console c
 
 ## Timers and console
 
-Timers complete through `timer(action="finish")` with `occurrence_id` and optional `result_delivery: { tool, input }`, reusing `send_message`, `reply_message`, or `notify_owner`. Core marks completion only after confirmed sending. If no message is needed, omit `result_delivery` and provide `reason`. Ordinary messages can ask the owner or report progress without completing the occurrence. Failed/uncertain/dry-run sends do not complete it. Completion ends this occurrence's checks, not future timer triggers, and the activity ledger retains results/reasons.
+Ordinary timers complete through `timer(action="finish")` with `occurrence_id` and optional `result_delivery`, reusing `send_message`, `reply_message`, or `notify_owner`. A final send requires confirmation. If no message is needed, omit `result_delivery` and provide `reason`. Ordinary messages can ask the owner or report progress without completing the occurrence. Failed, uncertain and simulated sends leave it open. Completion ends this occurrence's checks. Future triggers keep their schedule.
+
+### Optional completion requirements
+
+The router maps explicit requirements in the owner's request to `completion` once in `timer(action="create")` or `create_timer`. The daemon applies the saved conditions to each occurrence. Omit this field for ordinary reminders. Do not add a notification, record or rule read unless requested.
+
+| Request | `completion` |
+| --- | --- |
+| Confirm a final notification to the configured destination | `{"delivery":"required"}` |
+| Keep a verified result without sending | `{"delivery":"none","record":"openviking"}` |
+| Record each check and send only on alert | `{"delivery":"conditional","record":"openviking"}` |
+| Read a procedure, record the result and notify | `{"delivery":"required","record":"openviking","rules":[{"uri":"viking://~/resources/procedures/review.md"}]}` |
+
+Version 1 requires `delivery`. A notification alone needs no OpenViking tools. Optional `rules` specify one to eight distinct files under `viking://~/resources/` or `viking://resources/` outside reserved directories, up to 16,000 characters combined. Each accepts an optional lowercase `sha256` of its full UTF-8 text. The first successful read fixes all versions for that occurrence. Previously saved rules-only policies continue to require both a record and delivery.
+
+Both tool modes use `timer_progress` with the reminder's `decision_id` and `occurrence_id`.
+
+1. `action="status"` shows conditions, missing steps, delivery state and reported gaps. The owner can inspect retained checks with a current owner decision.
+2. Use `action="prepare"` before delegation when rules or a record are required. It returns the rule texts and, when requested, writes and verifies the pending record under `viking://~/resources/reminders/`. Updating that record requires versioned OpenViking reads and conditional writes.
+3. Use `action="result"` with `content` and any unresolved `gaps` for recorded work. Conditional checks also require `basis` and `outcome`. Use `incomplete` with gaps for missing evidence. Use `clear` or `alert` only after all gaps close. Delegated work requires a trusted structured completion report. The daemon verifies record contents, versions and receipts. External business facts remain the caller's assessment.
+4. Finish required notifications and alerts with `result_delivery` (legacy `finish_timer_occurrence` takes `delivery`). For record-only or verified clear outcomes, finish with `decision_id` and `reason` alone. Interim messages, questions and partial results cannot close the occurrence.
+
+Resolve gaps before the final send. A retained partial receipt cannot confirm an updated result. `needs_confirmation` requires review without an automatic resend. Retry failed readback with the same content. Resolve conflicting edits before continuing. A definite rejection permits another attempt. An uncertain send requires reconciliation against the outbox. After a confirmed send, repeat finish with the original content to verify the receipt and settle without sending again. Authorization, check limits and retention still apply.
+
+### Timer storage
 
 Timers and occurrence checks default to the instance's OV at `viking://~/resources/superagent/<agents[].id>/timers-state.json`. OV expands `~` using authenticated identity; separate OV users isolate instances, while intentional user sharing still separates IDs. State loads on startup. Writes use the single-file content API without waiting for indexing. Processing is deferred when supported; older servers use vector-only processing if they accept that option.
 

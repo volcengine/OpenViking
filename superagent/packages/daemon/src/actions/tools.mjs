@@ -197,6 +197,20 @@ const TIMER_SCHEDULE = {
     timezone: { ...TIMER_TIMEZONE, description: 'Overrides the top-level timezone for this schedule.' },
   },
 };
+const TIMER_COMPLETION = {
+  ...schema({
+    version: { type: 'integer', enum: [1] },
+    delivery: { type: 'string', enum: ['required', 'none', 'conditional'],
+      description: 'required confirms one final send. none (record only) and conditional (send on alert) require record=openviking.' },
+    record: { type: 'string', enum: ['openviking'] },
+    rules: { type: 'array', minItems: 1, maxItems: 8, items: schema({
+      uri: { type: 'string', minLength: 1, maxLength: 1024 },
+      sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    }, ['uri']) },
+  }, ['delivery']),
+  description: 'At creation translate the owner’s explicit task requirements into saved conditions applied automatically on every run. Omit for ordinary reminders. Never add storage, rule reads or notifications without authorization. Add rules for full OpenViking resource reads (16000 characters combined, optional SHA-256) or record for verified pending and result records.',
+};
+
 const TIMER_DELIVERY = {
   type: 'object', required: ['mode'], additionalProperties: false,
   description: 'Use {"mode":"owner"} for the owner or {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat. Targets the chat, not a thread. Do not pass a tool call.',
@@ -764,7 +778,7 @@ export const TOOLS = [
     compact: 'legacy',
     timer: true,
     title: 'Create a timer',
-    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
+    description: 'Create one reminder timer for this instance. Map explicit requirements in the request to completion once at creation. Omit it for ordinary reminders. Do not add notifications or records. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -773,6 +787,7 @@ export const TOOLS = [
       wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: TIMER_DELIVERY,
+      completion: TIMER_COMPLETION,
       ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     inputNotes: TIMER_NOTES,
@@ -800,6 +815,22 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: 'timer_progress',
+    timer: true,
+    title: 'Check or record a timer occurrence',
+    description: 'For timers with completion requirements. Use status to inspect remaining steps. Use prepare for requested rules or pending records before delegation. Use result with content and any unresolved gaps. Conditional results require outcome and basis. Never infer clear from missing evidence. Retry only missing steps. Use the current reminder decision_id. The owner can also inspect status.',
+    inputSchema: schema({
+      action: { type: 'string', enum: ['status', 'prepare', 'result'] },
+      occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$' },
+      content: { type: 'string', pattern: '\\S', maxLength: 64000 },
+      outcome: { type: 'string', enum: ['clear', 'alert', 'incomplete'] },
+      basis: { type: 'string', pattern: '\\S', maxLength: 4000 },
+      gaps: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '\\S', maxLength: 500 } },
+      ...OWNER_FIELDS,
+    }, ['action', 'occurrence_id', 'decision_id']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
     name: 'finish_timer_occurrence',
     compact: 'legacy',
     timer: true,
@@ -807,6 +838,7 @@ export const TOOLS = [
     description: 'Finish one timer occurrence. For a final result, supply delivery with an existing send_message, reply_message, or notify_owner tool and its input: the daemon sends first and completes only after confirmed success. If the task requires no delivery, omit delivery and provide reason. For questions awaiting the owner, use ordinary delivery tools instead and leave the occurrence unfinished. Never use this tool for interim updates or choices. Use the occurrence_id shown in the timer event.',
     inputSchema: schema({
       occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$' },
+      decision_id: { ...DECISION, description: 'Required for verified silent completion. For a send, put decision_id inside delivery.input.' },
       delivery: schema({
         tool: { type: 'string', enum: ['send_message', 'reply_message', 'notify_owner'] },
         input: { type: 'object', description: 'The existing delivery tool input, including this occurrence\'s event= as decision_id. Its normal schema and delivery restrictions apply.' },
@@ -822,7 +854,7 @@ export const TOOLS = [
     compact: 'only',
     timer: true,
     title: 'Manage reminder timers',
-    description: 'Manage reminder timers. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id) or a pending due reminder acting on itself.',
+    description: 'Manage reminder timers. Map explicit requirements in the request to completion once at creation. Omit it for ordinary reminders. Do not add notifications or records. Verified silent finish needs decision_id and reason. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id) or a pending due reminder acting on itself.',
     inputSchema: schema({
       action: { type: 'string', enum: ['create', 'list', 'cancel', 'finish'] },
       title: { type: 'string', minLength: 1, maxLength: 200, description: 'create: timer title.' },
@@ -832,6 +864,7 @@ export const TOOLS = [
       wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000, description: 'create: optional max trigger count.' },
       delivery: TIMER_DELIVERY,
+      completion: TIMER_COMPLETION,
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$', description: 'cancel: active timer id.' },
       occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$', description: 'finish: occurrence_id from the due timer event.' },
       result_delivery: {
@@ -848,7 +881,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['title', 'text', 'schedule', 'delivery', 'decision_id'],
-        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'wait_for_worker', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'wait_for_worker', 'delivery', 'completion', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       list: {
         required: ['decision_id'],
@@ -860,8 +893,8 @@ export const TOOLS = [
       },
       finish: {
         required: ['occurrence_id'],
-        allowed: ['action', 'occurrence_id', 'result_delivery', 'reason'],
-        ignored: ['decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'occurrence_id', 'result_delivery', 'reason', 'decision_id'],
+        ignored: ['decision_instance', 'response_to_id'],
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

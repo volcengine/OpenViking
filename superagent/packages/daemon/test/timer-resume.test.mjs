@@ -10,6 +10,7 @@ import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { OVConnection } from '../src/ov-connection.mjs';
+import { OVToolClient } from '../src/ov-tools.mjs';
 import { OVTimerRepository } from '../src/ov-timers.mjs';
 import { Store } from '../src/store.mjs';
 import { TaskManager } from '../src/tasks.mjs';
@@ -25,7 +26,7 @@ const due = `timer:${occurrence}`;
 const uri = timerRecordUri(occurrence);
 const inactive = { code: 'inactive_decision' };
 
-async function setup(t, backend = 'sqlite', runs = 1, waitForWorker = false) {
+async function setup(t, backend = 'sqlite', runs = 1, waitForWorker = false, completion) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'timer-resume-'));
   const store = new Store(':memory:', logger);
   store.initializeCognition('codex', 'router');
@@ -86,7 +87,7 @@ async function setup(t, backend = 'sqlite', runs = 1, waitForWorker = false) {
   }
   await restart();
   await repository.create({
-    waitForWorker, timerId: 'tm_test', title: 'Reminder', text: 'Check', timezone: 'UTC', delivery: { mode: 'owner' },
+    waitForWorker, timerId: 'tm_test', title: 'Reminder', ...(completion ? { completion } : {}), text: 'Check', timezone: 'UTC', delivery: { mode: 'owner' },
     schedule: runs === 1 ? { type: 'once', run_at_ms: start } : { type: 'interval', interval_ms: 60_000, anchor_at_ms: start },
     nextRunAtMs: start, maxRuns: runs,
     createdFromSource: 'lark', createdFromEventId: 'evt-test', createdAtMs: start,
@@ -130,6 +131,44 @@ async function setup(t, backend = 'sqlite', runs = 1, waitForWorker = false) {
 }
 
 for (const backend of ['sqlite', 'ov']) {
+  it(`${backend}: a verified timer resumes from its worker report and binds just one final delivery`, async (t) => {
+    const rule = 'viking://resources/control/rule.md';
+    const f = await setup(t, backend, 1, true, { delivery: 'required', record: 'openviking', rules: [{ uri: rule }] });
+    const { state, url } = await fakeOV(t);
+    state.files.set(rule, 'Read the required rule.');
+    const client = new OVToolClient({});
+    client.connection = new OVConnection({ url, user: 'alice' });
+    f.service.ovTools = client;
+    const id = 'ou_owner12345678';
+    f.service.connectors.owners.lark = { id, target: { user_id: id } };
+    const progress = (action, options) => f.call('timer_progress',
+      { action, occurrence_id: occurrence, decision_id: due, ...options });
+    await progress('prepare');
+    const task = await f.delegate();
+    await f.tick(5);
+    await f.tick(6);
+    await f.report();
+    const item = f.take();
+    assert.match(item.text, /timer_progress result/);
+    assert.doesNotMatch(item.text, /openviking_write/);
+    await assert.rejects(f.write(), { code: 'timer_scope' });
+    await progress('result', { content: 'Actual result' });
+    const report = Number(item.receiptId.split(':')[1]);
+    const finish = (fields) => f.call('timer', {
+      action: 'finish', occurrence_id: occurrence, result_delivery: {
+        tool: 'notify_owner', input: { decision_id: due, markdown: 'Result', ...fields },
+      },
+    });
+    await assert.rejects(finish({}), { code: 'timer_scope' });
+    await assert.rejects(finish({ task_ids: [task], report_ids: [report + 1] }), { code: 'timer_scope' });
+    const binding = { task_ids: [task], report_ids: [report] };
+    assert.equal((await finish(binding)).data.completed, true);
+    assert.equal((await finish(binding)).data.duplicate, true);
+    assert.equal(f.service.connectors.calls.length, 1);
+    assert.equal(f.store.db.prepare(`SELECT count(*) n FROM task_report_deliveries d
+      JOIN outbox o ON o.id = d.outbox_id WHERE d.report_id = ? AND o.status = 'SENT'`).get(report).n, 1);
+  });
+
   it(`${backend}: a minute-six report resumes only its own record, once, in the accepting turn`, async (t) => {
     const f = await setup(t, backend, 1, true);
     await f.delegate();
