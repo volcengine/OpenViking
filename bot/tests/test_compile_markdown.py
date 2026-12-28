@@ -273,7 +273,9 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
     pipeline.client.read_content = AsyncMock(side_effect=lambda uri, **_: f"Loaded {uri}")
     pipeline.client.download_bytes.side_effect = lambda uri: f"Loaded {uri}".encode()
     remote = ToolCallRequest("remote", "openviking_multi_read", {"uris": uris}, 0)
-    denied = ToolCallRequest("denied", "openviking_multi_read", {"uris": pipeline.request.from_}, 0)
+    denied = ToolCallRequest(
+        "denied", "openviking_multi_read", {"uris": [uris[0], *pipeline.request.from_]}, 0
+    )
     markdown = "# Topic\n\nFacts."
     write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": markdown}, 0)
     replies = [
@@ -299,6 +301,11 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
         assert json.loads(results["assignment"])["inputs"] == inputs
         assert all(f"Loaded {uri}" in results["remote"] for uri in uris)
         assert "outside the compile request" in results["denied"]
+        assert "item 2" in results["denied"]
+        assert "target" in results["denied"] and "Skill" in results["denied"]
+        assert "inputs/shard.md" in results["denied"]
+        assert "read_evidence" in results["denied"]
+        assert "viking://" not in results["denied"]
         assert document.target_sha256 == content_hash(f"Loaded {uris[1]}")
         assert document.worker_summary == "Done"
         assert document.path == "topic.md"
@@ -337,6 +344,15 @@ async def test_file_worker_is_told_at_once_which_page_cannot_be_stored(pipeline)
 
 async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    invalid_reads = [
+        ToolCallRequest("uri", "read_file", {"path": pipeline.target + "/topic.md"}, 0),
+        ToolCallRequest(
+            "lines",
+            "read_evidence",
+            {"source_range": source.source_id, "start_line": 16, "end_line": 16},
+            0,
+        ),
+    ]
     read = [
         ToolCallRequest(name, "read_file", {"path": path}, 0)
         for name, path in (("assignment", "assignment.json"), ("bundle", "inputs/shard.md"))
@@ -346,19 +362,25 @@ async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
     pipeline.loop.provider.chat = AsyncMock(
         side_effect=[
             LLMResponse("", tool_calls=[read[0]]),
+            LLMResponse("", tool_calls=invalid_reads),
             LLMResponse("", tool_calls=[read[1]]),
             LLMResponse("", tool_calls=[write]),
             LLMResponse("Done", finish_reason="stop"),
         ]
     )
-    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 4})
-    inputs = [{"id": source.source_id, "payload": source.metadata}]
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 5})
+    payload = {**source.metadata, "source_ranges": [source.source_id]}
+    inputs = [{"id": source.source_id, "payload": payload}]
     await pipeline.generate(
         "map-0", "Generate Markdown", {"inputs": inputs}, [source.source_id], stage="map"
     )
-    messages = pipeline.loop.provider.chat.await_args_list[3].kwargs["messages"]
+    messages = pipeline.loop.provider.chat.await_args_list[-1].kwargs["messages"]
     results = {m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"}
     assert json.loads(results["assignment"])["bundle"] == "inputs/shard.md"
+    assert "workspace-relative" in results["uri"]
+    assert "openviking_multi_read" in results["uri"]
+    assert "shard-local" in results["lines"]
+    assert "1..1" in results["lines"]
     assert "## Source 1 of 1: viking://resources/source/0.md" in results["bundle"]
     assert "L1: Fact 0" in results["bundle"]
 

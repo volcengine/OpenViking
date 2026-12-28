@@ -71,7 +71,12 @@ class EvidenceReader(Tool):
                 or type(end) is not int
                 or not 1 <= start <= end <= len(lines)
             ):
-                raise ValueError("Evidence lines are outside the original source range")
+                if not lines:
+                    raise ValueError("This source_range is empty. Omit start_line and end_line.")
+                raise ValueError(
+                    f"Use shard-local lines 1..{len(lines)} for this source_range. "
+                    "Set start_line <= end_line or omit both bounds."
+                )
             if merged and start <= merged[-1][1] + 1:
                 merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
             else:
