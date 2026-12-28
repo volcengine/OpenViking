@@ -19,6 +19,7 @@ from vikingbot.compile import citations
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.pipeline_io import bounded_jobs
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import declared_frontmatter, output_path_key, output_title_key
 from vikingbot.compile.results import Group, RouteDecision, RouteResponse
 
@@ -222,8 +223,10 @@ class Shuffle:
 
     async def embeddings(self, texts: list[str], *, expected_model: str | None = None) -> dict:
         """Request transient vectors; the routing stage handles failures with text matching."""
-        return await self.r.client.compile_embeddings(
-            texts, target_uri=self.r.target, expected_model=expected_model
+        return await retry_rate_limited(
+            lambda: self.r.client.compile_embeddings(
+                texts, target_uri=self.r.target, expected_model=expected_model
+            )
         )
 
     async def vectors(self, texts: list[str]) -> list[array]:
@@ -253,7 +256,7 @@ class Shuffle:
         await bounded_jobs(
             (unique[start : start + 32] for start in range(0, len(unique), 32)),
             embed,
-            concurrency=r.limits.shuffle_concurrency,
+            concurrency=min(r.limits.shuffle_concurrency, r.limits.io_concurrency, 8),
         )
         if unavailable is not None:
             raise unavailable
@@ -277,18 +280,23 @@ class Shuffle:
             entries.append({"uri": stable_uri})
         if not stable_uri:
             try:
-                result = await r.client.find(text, target_uri=r.target, limit=4)
+                result = await retry_rate_limited(
+                    lambda: r.client.find(text, target_uri=r.target, limit=4)
+                )
             except (OpenVikingError, httpx.TransportError, TimeoutError, ConnectionError) as exc:
                 if not service_unavailable(exc):
                     raise
                 terms = sorted(t for t in text_terms(text[:1024]) if len(t) <= 64)[:8]
                 if not terms:
                     raise ValueError("No usable terms for historical search fallback") from exc
-                result = await r.client.grep(
-                    r.target,
-                    "|".join(re.escape(t) for t in terms),
-                    case_insensitive=True,
-                    node_limit=4,
+                pattern = "|".join(re.escape(t) for t in terms)
+                result = await retry_rate_limited(
+                    lambda: r.client.grep(
+                        r.target,
+                        pattern,
+                        case_insensitive=True,
+                        node_limit=4,
+                    )
                 )
                 if not isinstance(result, dict) or not isinstance(result.get("matches"), list):
                     raise ValueError("Malformed historical grep response")
@@ -314,12 +322,14 @@ class Shuffle:
                 continue
             if not relative_uri_path(r.target, uri):
                 raise ValueError(f"Search returned an out-of-scope URI: {uri}")
-            stat = await r.client.stat(uri)
+            stat = await retry_rate_limited(lambda u=uri: r.client.stat(u))
             if stat.get("isDir"):
                 children = (
                     [{"uri": uri + "/SKILL.md", "abstract": entry.get("abstract", "")}]
                     if r.skill_target
-                    else await r.client.list_resources(uri, node_limit=4)
+                    else await retry_rate_limited(
+                        lambda u=uri: r.client.list_resources(u, node_limit=4)
+                    )
                 )
             else:
                 children = [{"uri": uri, "abstract": entry.get("abstract", "")}]
@@ -334,7 +344,10 @@ class Shuffle:
                 if page not in self.descriptions:
                     abstract = str(child.get("abstract") or "")[:800]
                     self.descriptions[page] = (
-                        abstract or (await r.client.read_raw(page, limit=16))[:800]
+                        abstract
+                        or (
+                            await retry_rate_limited(lambda p=page: r.client.read_raw(p, limit=16))
+                        )[:800]
                     )
                 seen[page] = {"uri": page, "description": self.descriptions[page]}
                 if len(seen) >= 4:
@@ -356,8 +369,10 @@ class Shuffle:
         ]
         # shortcut: candidate ranking uses Markdown prefixes; use chunked embeddings if long drafts miss matches.
         texts = [body[:8000] for body in bodies]
+        # Candidate recall issues multiple data-plane requests per draft; cap by I/O concurrency.
+        candidate_concurrency = min(r.limits.shuffle_concurrency, r.limits.io_concurrency, 8)
         histories = (
-            await bounded_jobs(texts, self.candidates, concurrency=r.limits.shuffle_concurrency)
+            await bounded_jobs(texts, self.candidates, concurrency=candidate_concurrency)
             if node.against_target
             else [[] for _ in documents]
         )

@@ -17,6 +17,7 @@ from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
 from vikingbot.compile.pipeline_io import bounded_jobs, read_existing, target_markdown
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
@@ -76,9 +77,13 @@ def _chunk_publish_operations(
         chunks.append(current)
     if index_ops:
         idx_size = sum(len((op.get("content") or "").encode("utf-8")) for op in index_ops)
-        if chunks and len(chunks[-1]) + len(index_ops) <= max_files and (
-            sum(len((op.get("content") or "").encode("utf-8")) for op in chunks[-1]) + idx_size
-            <= max_bytes
+        if (
+            chunks
+            and len(chunks[-1]) + len(index_ops) <= max_files
+            and (
+                sum(len((op.get("content") or "").encode("utf-8")) for op in chunks[-1]) + idx_size
+                <= max_bytes
+            )
         ):
             chunks[-1].extend(index_ops)
         else:
@@ -166,7 +171,9 @@ def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | N
     basename = posixpath.basename(stripped).casefold()
     if basename:
         matches = [
-            page for page in known_by_key.values() if posixpath.basename(page).casefold() == basename
+            page
+            for page in known_by_key.values()
+            if posixpath.basename(page).casefold() == basename
         ]
         if len(matches) == 1:
             return matches[0]
@@ -343,7 +350,9 @@ async def run(runtime, documents, overrides: dict[str, str] | None = None):
         if runtime.resume and (uri, document.workspace_path) in runtime.resume.published_drafts:
             bundle.used_publication_receipt = True
             try:
-                is_file = not (await runtime.client.stat(uri)).get("isDir")
+                is_file = not (await retry_rate_limited(lambda u=uri: runtime.client.stat(u))).get(
+                    "isDir"
+                )
             except Exception as exc:
                 if not isinstance(exc, OpenVikingError) or exc.code != "NOT_FOUND":
                     runtime.warnings.append(f"Could not verify published file {uri}: {exc}")
@@ -385,8 +394,10 @@ async def publish(runtime, bundle, *, wait_for_index: bool = False):
     """Return confirmed writes and unresolved conflicts after one retry per conflicted URI."""
 
     async def write(batch, *, wait: bool = False):
-        return await runtime.client.batch_write(
-            root_uri=runtime.target, operations=batch, wait=wait, skip_conflicts=True
+        return await retry_rate_limited(
+            lambda: runtime.client.batch_write(
+                root_uri=runtime.target, operations=batch, wait=wait, skip_conflicts=True
+            )
         )
 
     # Batch indexing can lock even skipped URIs.
@@ -411,7 +422,7 @@ async def publish(runtime, bundle, *, wait_for_index: bool = False):
         """Merge against the latest target and condition the retry on its hash."""
         uri = conflict["uri"]
         try:
-            current = await runtime.client.download_bytes(uri)
+            current = await retry_rate_limited(lambda u=uri: runtime.client.download_bytes(u))
             content = drafts[uri]
             if current != content.encode("utf-8"):
                 decision = await runtime.ask(

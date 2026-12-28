@@ -17,6 +17,7 @@ from openviking.utils.path_safety import sanitize_relative_viking_path
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.results import Document
 from vikingbot.sandbox.winpath import extended_path
 
@@ -29,7 +30,7 @@ MAX_JOB_ATTEMPTS = 4
 async def read_existing(client, uri):
     """Fetch a target snapshot; only a missing file returns None."""
     try:
-        return await client.download_bytes(uri)
+        return await retry_rate_limited(lambda: client.download_bytes(uri))
     except OpenVikingError as exc:
         if exc.code != "NOT_FOUND":
             raise
@@ -41,7 +42,11 @@ async def target_markdown(client, target):
     offset = 0
     while True:
         # The tree API requires a depth. AGFS accepts a signed 32-bit integer.
-        entries = await client.tree(target, node_limit=500, offset=offset, level_limit=2**31 - 1)
+        entries = await retry_rate_limited(
+            lambda off=offset: client.tree(
+                target, node_limit=500, offset=off, level_limit=2**31 - 1
+            )
+        )
         for entry in entries:
             uri = str(entry.get("uri") or "")
             if entry.get("isDir", entry.get("is_dir", False)) or not uri.lower().endswith(".md"):

@@ -945,12 +945,15 @@ class BotCompileService:
                     and isinstance(meta.get("inputs_hash"), str)
                 ):
                     try:
-                        completed_waves[meta["inputs_hash"]] = json.loads(msg.get("content") or "{}")
+                        completed_waves[meta["inputs_hash"]] = json.loads(
+                            msg.get("content") or "{}"
+                        )
                     except ValueError:
                         pass
         except Exception:
             pass
 
+        waves_completed = 0
         for wave_idx, wave_files in enumerate(waves, 1):
             current_task = await self.store.get(task_id)
             if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
@@ -959,11 +962,12 @@ class BotCompileService:
             is_last = wave_idx == total_waves
             wave_notices = deleted_notices if is_last else []
 
-            def _mark_wave(task, idx=wave_idx):
+            def _mark_wave(task, idx=wave_idx, done=waves_completed):
                 record_metrics(task)
                 task.meta.setdefault("pipeline", {})["waves"] = {
                     "current": idx,
                     "total": total_waves,
+                    "completed": done,
                 }
 
             await self.store.update(task_id, _mark_wave)
@@ -974,6 +978,13 @@ class BotCompileService:
                 all_unchanged.extend(saved.get("unchanged") or [])
                 all_published.update(saved.get("published") or [])
                 used_receipt = True
+                waves_completed += 1
+                await self.store.update(
+                    task_id,
+                    lambda task, idx=wave_idx, done=waves_completed: _mark_wave(
+                        task, idx=idx, done=done
+                    ),
+                )
                 logger.info(
                     "Compile {} reusing completed wave {}/{} ({})",
                     task_id,
@@ -1017,9 +1028,7 @@ class BotCompileService:
             }
             all_created.extend(wave_result.get("created", []))
             all_updated.extend(wave_result.get("updated", []))
-            all_unchanged.extend(
-                [*wave_rendered.unchanged, *wave_result.get("unchanged", [])]
-            )
+            all_unchanged.extend([*wave_rendered.unchanged, *wave_result.get("unchanged", [])])
             all_conflicts.extend(wave_conflicts)
             all_published.update(wave_pub)
             all_warnings.extend(wave_pipeline.warnings)
@@ -1041,6 +1050,14 @@ class BotCompileService:
                 uri = safe_join_viking_uri(request.to, doc.path)
                 if uri in wave_pub:
                     published_drafts[uri] = doc.workspace_path
+            if wave_pub:
+                waves_completed += 1
+                await self.store.update(
+                    task_id,
+                    lambda task, idx=wave_idx, done=waves_completed: _mark_wave(
+                        task, idx=idx, done=done
+                    ),
+                )
             if not wave_pipeline.failures and not wave_conflicts:
                 await wave_pipeline.loop.record(
                     wave_pipeline.session_key,

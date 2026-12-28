@@ -82,3 +82,78 @@ def test_the_index_groups_pages_by_type_and_names_its_subject():
     assert validate_declared_okf_markdown(f"{TARGET}/index.md", text.encode()) == "index"
     assert "## Entity" in text and "## Method" in text
     assert "- [Add a video \\[Wix\\]](<method/Add a video.md>) — How to add a video." in text
+
+
+async def test_shuffle_candidates_retries_quota_exceeded(monkeypatch):
+    from types import SimpleNamespace
+
+    from vikingbot.compile import rate_limit
+    from vikingbot.compile.ops.shuffle import Shuffle
+
+    from openviking_cli.exceptions import OpenVikingError
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(rate_limit.asyncio, "sleep", no_sleep)
+    calls = {"find": 0, "stat": 0, "read_raw": 0}
+
+    class FakeClient:
+        async def find(self, text, target_uri, limit):
+            calls["find"] += 1
+            if calls["find"] == 1:
+                raise OpenVikingError("quota", code="QuotaExceeded")
+            return {"resources": [{"uri": f"{target_uri}/entity/a.md"}]}
+
+        async def stat(self, uri):
+            calls["stat"] += 1
+            if calls["stat"] == 1:
+                raise OpenVikingError("quota", code="QuotaExceeded")
+            return {"isDir": False}
+
+        async def read_raw(self, uri, limit):
+            calls["read_raw"] += 1
+            if calls["read_raw"] == 1:
+                raise OpenVikingError("quota", code="QuotaExceeded")
+            return "# Entity A"
+
+    runtime = SimpleNamespace(
+        client=FakeClient(),
+        target="viking://resources/wiki",
+        skill_target=False,
+        warnings=[],
+    )
+    hits = await Shuffle(runtime).candidates("Entity A body")
+    assert hits == [{"uri": "viking://resources/wiki/entity/a.md", "description": "# Entity A"}]
+    assert calls == {"find": 2, "stat": 2, "read_raw": 2}
+
+
+def test_has_committed_waves_requires_multi_wave_with_published_wave():
+    from types import SimpleNamespace
+
+    from openviking.service.compile.targets import CompileLifecycle
+    from openviking.service.external_task.service import ExternalTaskSnapshot
+
+    task_empty = SimpleNamespace(meta={})
+    snap_multi_done = ExternalTaskSnapshot(
+        status="failed",
+        meta={"pipeline": {"waves": {"current": 2, "total": 21, "completed": 1}}},
+    )
+    snap_multi_zero = ExternalTaskSnapshot(
+        status="failed",
+        meta={"pipeline": {"waves": {"current": 1, "total": 21, "completed": 0}}},
+    )
+    snap_single = ExternalTaskSnapshot(
+        status="failed",
+        meta={"pipeline": {"waves": {"current": 1, "total": 1, "completed": 1}}},
+    )
+    task_with_done = SimpleNamespace(
+        meta={"pipeline": {"waves": {"current": 3, "total": 5, "completed": 2}}}
+    )
+    assert CompileLifecycle._has_committed_waves(task_empty, snap_multi_done) is True
+    assert CompileLifecycle._has_committed_waves(task_empty, snap_multi_zero) is False
+    assert CompileLifecycle._has_committed_waves(task_empty, snap_single) is False
+    assert (
+        CompileLifecycle._has_committed_waves(task_with_done, ExternalTaskSnapshot(status="failed"))
+        is True
+    )

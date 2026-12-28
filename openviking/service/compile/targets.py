@@ -1130,14 +1130,10 @@ class CompileLifecycle:
         """Reclaim snapshots left by terminal one-off Compile tasks."""
         by_account: dict[str, list[DeletedTask]] = {}
         for task in tasks:
-            if task.task_type == "compile" and (
-                task.start_snapshot or task.finish_snapshot
-            ):
+            if task.task_type == "compile" and (task.start_snapshot or task.finish_snapshot):
                 by_account.setdefault(task.account_id, []).append(task)
         for account_id, items in by_account.items():
-            keep_oids = await self._snapshot_cleanup.account_keep(
-                account_id, fresh=True
-            )
+            keep_oids = await self._snapshot_cleanup.account_keep(account_id, fresh=True)
             for task in items:
                 run = {
                     "task_id": task.task_id,
@@ -1208,10 +1204,8 @@ class CompileLifecycle:
                         or finished >= cutoff
                     ):
                         continue
-                    keep_ids, config_keep_oids = (
-                        await self._snapshot_cleanup.config_keep_for(
-                            account_id, owner_user_id, compile_name, cutoff
-                        )
+                    keep_ids, config_keep_oids = await self._snapshot_cleanup.config_keep_for(
+                        account_id, owner_user_id, compile_name, cutoff
                     )
                     if task_id in keep_ids:
                         continue
@@ -1227,9 +1221,7 @@ class CompileLifecycle:
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
-                    account_oids = await self._snapshot_cleanup.account_keep(
-                        account_id
-                    )
+                    account_oids = await self._snapshot_cleanup.account_keep(account_id)
                     if not await self._snapshot_cleanup.delete_run_snapshots(
                         account_id,
                         owner_user_id,
@@ -1726,6 +1718,27 @@ class CompileLifecycle:
                     return self._finished_snapshot(self._checkpoint(task)["outcome"], snapshot)
                 return snapshot
             raise
+
+    @staticmethod
+    def _has_committed_waves(task: Any, snapshot: ExternalTaskSnapshot) -> bool:
+        """Return whether a multi-wave compile has already published at least one wave."""
+        for container in (snapshot.meta, getattr(task, "meta", None)):
+            if not isinstance(container, dict):
+                continue
+            pipeline = container.get("pipeline")
+            waves = pipeline.get("waves") if isinstance(pipeline, dict) else None
+            if not isinstance(waves, dict):
+                continue
+            total = waves.get("total")
+            completed = waves.get("completed")
+            if (
+                isinstance(total, int)
+                and total > 1
+                and isinstance(completed, int)
+                and completed >= 1
+            ):
+                return True
+        return False
 
     async def _finish_with_retries(
         self, task: Any, snapshot: ExternalTaskSnapshot
