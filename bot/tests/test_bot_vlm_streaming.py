@@ -10,6 +10,8 @@ from volcenginesdkarkruntime import AsyncArk
 
 from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.models.vlm import FailoverVLM, MultiCredentialVLM, OpenAIVLM, VolcEngineVLM
+from openviking.observability import events as observability_events
+from openviking.observability.reporting import runtime
 
 
 class FakeCompletions:
@@ -127,6 +129,37 @@ async def test_vlm_adapter_streams_openai_content_deltas():
     assert isinstance(sent[0]["content"], str)
     assert sent[1]["content"][-1] == image
     assert messages[0]["content"] == [image]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [2, 0, None])
+async def test_ark_stream_reports_model_and_cache_usage(monkeypatch, cached):
+    rows: list[dict] = []
+    bus = observability_events.ObservabilityEventBus()
+    monkeypatch.setattr(observability_events, "_GLOBAL_EVENT_BUS", bus)
+    bus.register("dashboard", runtime.make_subscriber(SimpleNamespace(report=rows.append), {}))
+
+    usage = SimpleNamespace(
+        prompt_tokens=3,
+        completion_tokens=2,
+        total_tokens=5,
+        prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
+    )
+    final = stream_chunk(usage=usage)
+    final.model = "model-261201"
+    vlm = VolcEngineVLM({"model": "ep-test", "api_key": "test-key"})
+    attach_client(vlm, FakeCompletions(chunks=[stream_chunk("ok", finish_reason="stop"), final]))
+    adapter = make_adapter(vlm, "ep-test")
+    result = [e async for e in adapter.chat_stream(messages=[{"role": "user", "content": "hi"}])]
+
+    assert result[-1].response is not None
+    assert result[-1].response.usage["total_tokens"] == 5
+    (row,) = rows
+    assert row["model_name"] == "ep-test"
+    assert row["model_id"] == "model-261201"
+    assert row["channel"] == "endpoint"
+    assert row["cache_status"] == ("missing" if cached is None else "complete")
+    assert row.get("cached_input_tokens") == cached
 
 
 @pytest.mark.asyncio

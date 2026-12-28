@@ -501,6 +501,7 @@ class VLMProviderAdapter(LLMProvider):
         finish_reason = "stop"
         finish_error = None
         usage: dict[str, int] = {}
+        usage_chunk = None
         start_time = time.perf_counter()
 
         client = vlm.get_async_client()
@@ -515,6 +516,8 @@ class VLMProviderAdapter(LLMProvider):
                 chunk_usage = self._parse_usage(getattr(chunk, "usage", None))
                 if chunk_usage:
                     usage = chunk_usage
+                    # Keep the provider's model and distinguish zero cache hits from missing data.
+                    usage_chunk = chunk
 
                 choices = getattr(chunk, "choices", None) or []
                 if not choices:
@@ -553,7 +556,7 @@ class VLMProviderAdapter(LLMProvider):
         duration = time.perf_counter() - start_time
         if usage:
             with bind_vlm_usage_error(finish_error):
-                self._record_vlm_usage(vlm, usage, duration)
+                self._record_vlm_usage(vlm, usage, duration, usage_chunk)
         elif finish_error:
             vlm.record_failed_call(duration_seconds=duration, error=finish_error)
         if finish_error:
@@ -684,6 +687,7 @@ class VLMProviderAdapter(LLMProvider):
         vlm: Any,
         usage: dict[str, int],
         duration_seconds: float,
+        usage_chunk: Any,
     ) -> None:
         update_token_usage = getattr(vlm, "update_token_usage", None)
         if not callable(update_token_usage):
@@ -697,6 +701,7 @@ class VLMProviderAdapter(LLMProvider):
                 duration_seconds=duration_seconds,
                 prompt_cached_tokens=usage.get("cache_read_input_tokens", 0),
                 completion_reasoning_tokens=usage.get("reasoning_tokens", 0),
+                response=usage_chunk,
             )
         except Exception as e:
             logger.debug(f"[VLM] Failed to record stream token usage: {e}")
