@@ -80,6 +80,14 @@ class AddResourceRequest(BaseModel):
     processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE
     tags: Optional[list[str]] = None
     tag_mode: str = "replace"
+    metadata: Optional[dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Non-indexed external metadata (max 32KB; not filterable — use tags for filtering). "
+            "Top-level 'file_info' and '__*' keys are reserved."
+        ),
+    )
+    metadata_mode: str = "replace"
     acl: AclSpec | None = None
     as_item: StrictBool = False
     item_attrs: Optional[dict[str, str]] = None
@@ -213,6 +221,8 @@ async def ingest_resource_request(
             acl=request.acl,
             tags=request.tags,
             tag_mode=request.tag_mode,
+            metadata=request.metadata,
+            metadata_mode=request.metadata_mode,
             allow_local_path_resolution=allow_local_path_resolution,
             enforce_public_remote_targets=True,
             internal_task=internal_task,

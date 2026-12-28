@@ -245,7 +245,7 @@ class SemanticPlan:
     vectorize: bool = True
     file_vector_source: FileVectorSource = FileVectorSource.CONTENT
     ingest_options: IngestOptions = field(default_factory=IngestOptions)
-    source_metadata: Mapping[str, str] | None = None
+    source_metadata: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "root_uri", VikingURI(self.root_uri).uri.rstrip("/"))
@@ -563,21 +563,29 @@ def _portable_existing_fields(record: VectorRecordSnapshot | None) -> dict[str, 
 
 
 def _field_patch(request: RequestIntent, record: VectorRecordSnapshot | None) -> FieldPatch | None:
+    from openviking.core.index_metadata import deserialize_index_metadata
+
     existing = dict(record.fields) if record is not None else {}
     values: dict[str, Any] = {}
     modes: dict[str, str] = {}
     for intent in request.scalar_intents:
         if record is not None and record.level not in intent.target_levels:
             continue
-        if intent.field != "search_tags":
+        if intent.field not in {"search_tags", "description"}:
             continue
         candidate = FieldPatch({intent.field: intent.value}, {intent.field: intent.mode})
         desired = candidate.resolve(existing).get(intent.field)
-        current = FieldPatch(
-            {intent.field: existing.get(intent.field)},
-            {intent.field: "replace"},
-        ).resolve({})[intent.field]
-        if record is None or current != desired:
+        if intent.field == "description":
+            changed = record is None or deserialize_index_metadata(
+                existing.get("description")
+            ) != deserialize_index_metadata(desired)
+        else:
+            current = FieldPatch(
+                {intent.field: existing.get(intent.field)},
+                {intent.field: "replace"},
+            ).resolve({})[intent.field]
+            changed = record is None or current != desired
+        if changed:
             values[intent.field] = intent.value
             modes[intent.field] = intent.mode
     return FieldPatch(values, modes) if values else None
@@ -807,7 +815,7 @@ def build_context_update_plan(
     is_code_repo: bool,
     account_id: str,
     ingest_options: IngestOptions | Mapping[str, Any] | None = None,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
     closure: tuple[set[str], set[str], set[str]] | None = None,
     input_only_paths: frozenset[str] = frozenset(),
 ) -> ContextUpdatePlan:
@@ -1109,7 +1117,7 @@ def build_rfv_context_update_plan(
     snapshot: Any,
     context_type: str,
     account_id: str,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
 ) -> tuple[Any, ContextUpdatePlan]:
     """Compile an R/F/V maintenance snapshot without inventing content writes."""
     from openviking.storage.resource_rfv import resolve_rfv_state
@@ -1243,7 +1251,7 @@ async def build_context_update_plan_from_snapshot(
     root_preexisting: bool,
     artifact_paths: Mapping[str, str] | None = None,
     ingest_options: Any = None,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
     root_is_file: bool = False,
 ) -> tuple[Any, ContextUpdatePlan]:
     """Resolve RNFV facts, hydrate the minimal closure, and build one plan."""
