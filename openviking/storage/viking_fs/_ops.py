@@ -635,10 +635,18 @@ class _OpsMixin:
             )
             vector_result = None
             if prepared_vectors is not None:
-                vector_result = await self._copy_vector_store_uris(
-                    prepared_vectors,
-                    ctx=copy_ctx,
-                )
+                try:
+                    vector_result = await self._copy_vector_store_uris(
+                        prepared_vectors,
+                        ctx=copy_ctx,
+                    )
+                except Exception as exc:
+                    logger.info(
+                        "Copy vector update failed; leaving target as-is %s error_type=%s",
+                        safe_uri_for_log(str(new_uri)),
+                        type(exc).__name__,
+                    )
+                    raise
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "copy",
