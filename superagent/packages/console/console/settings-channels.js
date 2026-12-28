@@ -25,30 +25,49 @@ export function prioritizeChannels(items) {
 export function secondaryChannels(others) {
   if (!others.length) return null;
   const items = prioritizeChannels(others);
-  const limit = 3;
   const connected = items.filter((item) => item.state === 'connected').length;
+  const healthy = connected === items.length;
   const summary = items.every((item) => item.state)
     ? t("{0} / {1} 已连接", connected, items.length) : t("状态未知");
+  const rows = items.map((item) => {
+    const { name, platform, details, label } = channelIdentity(item);
+    const sub = details || (platform === name ? '' : platform);
+    return h('a', { class: 'secondary-row', href: `#/channels/${encodeURIComponent(item.id)}`, title: label },
+      channelLogo(item.id, 'sm'),
+      h('span', { class: 'secondary-info' }, h('b', {}, name), sub && h('small', {}, sub)),
+      item.state && !healthy ? stateChip(item) : null);
+  });
   const list = h('div', { class: 'secondary-list', id: 'secondary-list', 'aria-label': t("附加渠道"), role: 'group' });
-  const toggle = h('button', { class: 'channel-rename', type: 'button', 'aria-controls': list.id,
-    onclick: () => draw(!expanded) });
   let expanded = false;
-  function draw(open) {
-    expanded = open;
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.textContent = open ? t("收起") : t("展开全部（{0}）", items.length);
-    list.replaceChildren(...items.slice(0, open ? items.length : limit).map((item) => {
-      const { name, platform, details, label } = channelIdentity(item);
-      const sub = details || (platform === name ? '' : platform);
-      return h('a', { class: 'secondary-row', href: `#/channels/${encodeURIComponent(item.id)}`, title: label },
-        channelLogo(item.id, 'sm'),
-        h('span', { class: 'secondary-info' }, h('b', {}, name), sub && h('small', {}, sub)),
-        item.state ? stateChip(item) : null);
-    }));
-    list.scrollTop = 0;
-  }
-  draw(false);
-  return h('div', { class: 'secondary-channels' },
+  // Measuring an empty list briefly expands the role reader and clamps its
+  // scroll position. Mount the rows that every grid width will show first.
+  const minimum = 3;
+  let visible = Math.min(minimum, rows.length);
+  list.append(...rows.slice(0, visible));
+  const toggle = h('button', { class: 'channel-rename', type: 'button', 'aria-controls': list.id,
+    onclick() { expanded = !expanded; draw(); } });
+  const section = h('div', { class: 'secondary-channels' },
     h('div', { class: 'secondary-head' }, h('span', {}, t("附加渠道")),
-      h('span', { class: 'muted num' }, summary), items.length > limit ? toggle : null), list);
+      h('span', { class: healthy ? 'secondary-ok num' : 'muted num' }, summary), toggle), list);
+  function draw() {
+    // Match the CSS grid. Retain a short list even in a single-column window.
+    const style = getComputedStyle(list);
+    const gap = parseFloat(style.columnGap);
+    const columns = Math.floor((list.clientWidth + gap) / (parseFloat(style.getPropertyValue('--channel-width')) + gap));
+    const limit = Math.max(minimum, columns || 0);
+    const count = expanded ? rows.length : Math.min(limit, rows.length);
+    if (visible !== count) {
+      if (count > visible) list.append(...rows.slice(visible, count));
+      else for (const row of rows.slice(count, visible)) row.remove();
+      visible = count;
+      list.scrollTop = 0;
+    }
+    if (rows.length <= limit && document.activeElement === toggle) rows[0].focus({ preventScroll: true });
+    toggle.hidden = rows.length <= limit;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.textContent = expanded ? t("收起") : t("展开全部（{0}）", items.length);
+  }
+  const observer = new ResizeObserver(draw);
+  observer.observe(list);
+  return { section, draw, dispose: () => observer.disconnect() };
 }

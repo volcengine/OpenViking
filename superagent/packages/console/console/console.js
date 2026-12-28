@@ -2493,6 +2493,7 @@ async function renderSettings(seq) {
   if (seq !== state.seq) return;
   rememberChannels(channelData?.connectors);
   const { primary, others } = settingsChannels(data, channelData);
+  const secondary = secondaryChannels(others);
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
@@ -2574,7 +2575,7 @@ async function renderSettings(seq) {
     kvRow(t("主渠道"), h('span', { class: 'inline-value' },
       channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
       primary?.state ? connectorChip(primary) : unread)),
-    secondaryChannels(others));
+    secondary?.section);
 
   show(
     pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
@@ -2595,6 +2596,10 @@ async function renderSettings(seq) {
       runtimeList,
       h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
     h('div', { class: 'muted foot-note' }, t("点“修改实例”或在终端运行 "), h('span', { class: 'mono' }, 'ovsa setup'), t(" 修改实例配置。")));
+  if (secondary) {
+    secondary.draw();
+    state.cleanup = secondary.dispose;
+  }
 }
 
 // ---------------------------------------------------------------- Channels

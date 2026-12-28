@@ -1219,6 +1219,13 @@ tr.clickable:hover .row-link { color: var(--text); }
 .secondary-list { max-height: min(42vh, 340px); overflow-y: auto; scrollbar-width: thin; }
 .secondary-row { padding: 7px 0; color: var(--text); }
 .secondary-row + .secondary-row { border-top: 1px solid var(--conv-border-hairline); }
+.settings-bento .secondary-list {
+  --channel-width: 270px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--channel-width)), 1fr)); gap: 0 16px;
+}
+.secondary-ok { color: light-dark(#166534, var(--green)); font-weight: 550; }
+.secondary-head button[hidden] { display: none; }
+.settings-bento .secondary-row { border-top: none; padding: 4px 0; }
 .secondary-info { flex: 1; min-width: 0; }
 .secondary-info b, .secondary-info small { display: block; overflow-wrap: anywhere; }
 .secondary-info b { font-weight: 550; font-size: var(--type-label); }
