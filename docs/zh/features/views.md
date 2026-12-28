@@ -124,6 +124,7 @@ ov view delete alice-view
 **他人的目录**
 
 - 可以挂载同一账号其他用户的 `viking://user/<user_id>`，或其他账号的 `viking://resources`，也可以只挂载其中的子目录。
+- 挂载他人的整个个人空间时，也会包含其中的 `privacy` 目录。如不需要，请只挂载要用的子目录。
 - 必须放在 `viking://resources/` 或自己的 `viking://user/<user_id>/resources/` 下，且不能与已有目录重名。
 - 授权的用户被删除，或提供授权的管理员失去管理员身份后，访问该目录会返回 `403`。
 - 来自其他账号时，两个账号的 Embedding 模型须兼容。

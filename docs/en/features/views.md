@@ -124,6 +124,7 @@ Deleting a view doesn't delete any data in the source directories.
 **Other people's directories**
 
 - You can mount `viking://user/<user_id>` of another user in your account, `viking://resources` of another account, or any subdirectory of these.
+- Mounting another user's whole personal space also includes its `privacy` directory. If you don't need it, mount only the subdirectories you use.
 - They must go under `viking://resources/` or your own `viking://user/<user_id>/resources/`, and can't reuse the name of an existing directory.
 - Access returns `403` once the user who authorized it is deleted, or the administrator who authorized it is no longer an administrator.
 - For a directory from another account, both accounts must use compatible embedding models.
