@@ -31,11 +31,17 @@ function split(text, max = 6000) {
 export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} } = {}) {
   const state = {
     files: new Map(), directories: new Set(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
-    errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
+    legacyWrites: false, versions: new Map(), errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
     abstracts: new Map(), overviews: new Map(),
     listings: new Map(), sessions: new Map(), skills: [],
   };
   let next = 0;
+  let timestamp = 1_790_000_000_000;
+  const versionOf = (uri) => {
+    if (!state.files.has(uri)) return null;
+    if (!state.versions.has(uri)) state.versions.set(uri, ++timestamp);
+    return state.versions.get(uri);
+  };
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -61,42 +67,37 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
     const uri = canonical(url.searchParams.get('uri'));
     if (route === 'GET /api/v1/system/status') return reply(200, { initialized: true, user });
     if (route === 'POST /api/v1/content/write') {
+      const respondError = (status, code, message, details) => {
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ status: 'error', error: { code, message, details } }));
+      };
+      const validation = (field, type) => respondError(400, 'INVALID_ARGUMENT', 'Invalid request parameters', {
+        validation_errors: [{ loc: ['body', field], type }],
+      });
+      if (state.legacyWrites) {
+        for (const field of ['expected_timestamp_version', 'defer_processing']) {
+          if (Object.hasOwn(body, field)) return validation(field, 'extra_forbidden');
+        }
+      }
+      if (body.expected_timestamp_version < 0) return validation('expected_timestamp_version', 'greater_than_equal');
+      if (!body.uri) return reply(400, 'invalid URI');
       const target = canonical(body.uri);
-      // Like OV 0.5: replace writes whether or not the file exists, create
-      // refuses one that does.
+      const actual = versionOf(target);
+      if (body.expected_timestamp_version != null && body.expected_timestamp_version !== actual) {
+        return respondError(409, 'CONFLICT', 'Timestamp version changed', {
+          conflict_type: 'timestamp_version_mismatch', actual_timestamp_version: actual,
+        });
+      }
       if (body.mode === 'create' && state.files.has(target)) return reply(409, 'already exists');
-      state.files.set(target, body.content);
+      const content = body.mode === 'append' ? (state.files.get(target) ?? '') + body.content : body.content;
+      state.files.set(target, content);
+      state.versions.set(target, ++timestamp);
       return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
     }
     if (route === 'POST /api/v1/fs/mkdir') {
       if (state.directories.has(canonical(body.uri))) return reply(409, 'already exists');
       state.directories.add(canonical(body.uri));
       return reply(200, { uri: canonical(body.uri) });
-    }
-    if (route === 'POST /api/v1/content/batch-write') {
-      const refuse = (message) => {
-        response.writeHead(409, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ status: 'error', error: { code: 'CONFLICT', message } }));
-      };
-      // Refused with the body, before storage: how a caller tells a server
-      // that knows the conditions.
-      if (body.operations.some((operation) => operation.if_absent && operation.expected_sha256)) {
-        return reply(400, 'if_absent cannot be combined with expected_sha256');
-      }
-      const root = canonical(body.root_uri);
-      if (!state.directories.has(root) && ![...state.files.keys()].some((key) => key.startsWith(`${root}/`))) {
-        response.writeHead(404, { 'content-type': 'application/json' });
-        return response.end(JSON.stringify({ status: 'error', error: { code: 'NOT_FOUND', message: 'File not found' } }));
-      }
-      const operations = body.operations.map((operation) => ({ ...operation, uri: canonical(operation.uri) }));
-      for (const operation of operations) {
-        const stored = state.files.get(operation.uri);
-        if (operation.if_absent && stored !== undefined) return refuse('Target already exists');
-        if (operation.expected_sha256 && (stored === undefined
-          || crypto.createHash('sha256').update(stored).digest('hex') !== operation.expected_sha256)) return refuse('Content revision changed');
-      }
-      for (const operation of operations) state.files.set(operation.uri, operation.content);
-      return reply(200, { root_uri: canonical(body.root_uri), semantic_status: 'deferred', vector_status: 'deferred' });
     }
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
       return reply(200, state.searchResult);
@@ -318,9 +319,11 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
       const text = state.files.get(uri);
       const offset = Number(url.searchParams.get('offset') ?? 0);
       const limit = url.searchParams.get('limit');
-      if (limit === '-1' || limit === null) return reply(200, text);
+      const meta = !state.legacyWrites && url.searchParams.get('with_meta') === 'true'
+        ? { meta: { timestamp_version: versionOf(uri) } } : {};
+      if (limit === '-1' || limit === null) return reply(200, text, meta);
       const size = Number(limit);
-      return reply(200, text.split('\n').slice(offset, offset + size).join('\n'));
+      return reply(200, text.split('\n').slice(offset, offset + size).join('\n'), meta);
     }
     if (route === 'GET /api/v1/content/download') {
       if (!state.files.has(uri)) return reply(404, 'not found');

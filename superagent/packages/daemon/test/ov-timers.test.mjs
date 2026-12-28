@@ -19,7 +19,7 @@ const input = {
 
 const stateUri = 'viking://user/alice/resources/superagent/primary/timers-state.json';
 const readRoute = '/api/v1/content/read';
-const writeRoute = '/api/v1/content/batch-write';
+const writeRoute = '/api/v1/content/write';
 const logger = { info() {}, warn() {}, debug() {}, error() {} };
 
 async function setup(context, options) {
@@ -82,7 +82,7 @@ describe('OV timer storage', () => {
     assert.ok(state.requests.filter(({ body }) => body?.uri).every(({ body }) => body.uri.startsWith('viking://~/')));
   });
 
-  it('loads existing timers and writes against the raw bytes, including whitespace', async (context) => {
+  it('loads formatted JSON and writes a single unconditional replacement', async (context) => {
     const { client, state } = await setup(context);
     state.files.set(stateUri, `${JSON.stringify({
       timers: [{ ...input, runCount: 0, lastRunAtMs: null }], timer_occurrence_checks: [],
@@ -282,15 +282,12 @@ describe('OV timer storage', () => {
       const result = await (operation === 'create' ? repository.create(input) : repository.cancel(input.timerId));
       assert.equal(operation === 'create' ? result.timerId : result, operation === 'create' ? input.timerId : true);
       const writes = state.requests.slice(requestCount).filter((request) => request.route.startsWith('POST /api/v1/content/'));
-      assert.ok(writes.length >= 2);
-      for (const { route, body } of writes) {
-        assert.equal(route, `POST ${writeRoute}`);
-        assert.equal(body.wait, false);
-        assert.equal(body.defer_processing, true);
-        const [write] = body.operations;
-        if (operation === 'create') assert.equal(write.if_absent, true);
-        else assert.match(write.expected_sha256, /^[a-f0-9]{64}$/);
-      }
+      assert.equal(writes.length, 1);
+      const [{ route, body }] = writes;
+      assert.equal(route, `POST ${writeRoute}`);
+      assert.equal(body.wait, false);
+      assert.equal(body.defer_processing, true);
+      assert.equal(body.expected_timestamp_version, undefined);
       const restored = await new OVTimerRepository(client, 'primary').load();
       assert.equal(Boolean(restored.get(input.timerId)), operation === 'create');
     });
@@ -340,7 +337,7 @@ describe('OV timer storage', () => {
     const json = client.json.bind(client);
     client.json = async (route, body) => {
       const result = await json(route, body);
-      if (route.endsWith('/batch-write')) throw new Error('Write response lost');
+      if (route === writeRoute) throw new Error('Write response lost');
       return result;
     };
     assert.equal((await repository.create(input)).timerId, input.timerId);
@@ -349,24 +346,24 @@ describe('OV timer storage', () => {
     assert.equal(JSON.parse(content).timers.length, 1);
   });
 
-  it('retries an uncommitted write internally and bounds persistent failures', async (context) => {
-    const { client, repository } = await setup(context);
+  it('does not replay an ambiguous legacy write when another writer has changed the file', async (context) => {
+    const { client, repository, state } = await setup(context);
+    await repository.create(input);
     const json = client.json.bind(client);
     let writes = 0;
-    const isWrite = (route) => route.endsWith('/batch-write');
+    const external = JSON.stringify({ timers: [], timer_occurrence_checks: [] });
     client.json = async (route, body) => {
-      if (isWrite(route) && ++writes === 1) throw new Error('Connection lost before writing');
+      if (route === writeRoute) {
+        writes += 1;
+        state.files.set(stateUri, external);
+        throw new Error('Write response lost');
+      }
       return json(route, body);
     };
-    assert.equal((await repository.create(input)).timerId, input.timerId);
-    assert.equal(writes, 3); // lost, refused for its missing directory, stored
-    writes = 0;
-    client.json = async (route, body) => {
-      if (isWrite(route)) { writes += 1; throw new Error('Persistent outage'); }
-      return json(route, body);
-    };
-    await assert.rejects(repository.cancel(input.timerId), /Persistent outage/);
-    assert.equal(writes, 3);
+    await assert.rejects(repository.create({ ...input, timerId: 'tm_second', createdFromEventId: 'evt-second' }), /Write response lost/);
+    assert.equal(writes, 1);
+    assert.equal(state.files.get(stateUri), external);
+    assert.equal(repository.needsRefresh, true);
   });
 
   it('refreshes uncertain state before another mutation instead of losing a committed timer', async (context) => {
@@ -528,9 +525,10 @@ describe('OV timer storage', () => {
   });
 
   it('keeps the last valid state paused when a conflict leads to malformed content', async (context) => {
-    const { repository, state } = await setup(context);
+    const { repository, state } = await setup(context, { cas: true });
     await repository.create(input);
     state.files.set(stateUri, '{broken');
+    state.versions.set(stateUri, state.versions.get(stateUri) + 1);
     await assert.rejects(repository.cancel(input.timerId), /malformed/);
     assert.equal(repository.needsRefresh, true);
     assert.equal(repository.listActive()[0].timerId, input.timerId);
@@ -538,21 +536,25 @@ describe('OV timer storage', () => {
   });
 
   it('rejects a first write over an existing file even after a false 404', async (context) => {
-    const { client, repository, state } = await setup(context);
+    const { client, repository, state } = await setup(context, { cas: true });
     await repository.create(input);
     state.errors.set(`GET ${readRoute}`, 404);
-    const fresh = await new OVTimerRepository(client, 'primary').load();
+    const fresh = await new OVTimerRepository(client, 'primary', { cas: true }).load();
     assert.equal(fresh.listActive().length, 0);
+    const version = state.versions.get(stateUri);
     const before = state.requests.length;
     await fresh.create({ ...input, timerId: 'tm_second', createdFromEventId: 'evt-second' });
-    assert.equal(state.requests[before].body.operations[0].if_absent, true);
+    const sent = state.requests.slice(before).filter(({ route }) => route === `POST ${writeRoute}`);
+    assert.deepEqual(sent.map(({ body }) => body.mode), ['append', 'replace']);
+    assert.equal(sent[0].body.content, '');
+    assert.equal(sent[1].body.expected_timestamp_version, version);
     assert.deepEqual(JSON.parse(state.files.get(stateUri)).timers.map(({ timerId }) => timerId), ['tm_test', 'tm_second']);
   });
 
   it('retries the same busy write and reapplies it after a separate content conflict', async (context) => {
-    const { client, repository, state } = await setup(context, { sleep: async () => {} });
+    const { client, repository, state } = await setup(context, { cas: true, sleep: async () => {} });
     await repository.create(input);
-    const other = await new OVTimerRepository(client, 'primary').load();
+    const other = await new OVTimerRepository(client, 'primary', { cas: true }).load();
     await other.create({ ...input, timerId: 'tm_other', createdFromEventId: 'evt-other' });
     const fetch = client.fetch;
     const sent = [];
@@ -568,75 +570,90 @@ describe('OV timer storage', () => {
     const { timerId: _id, ...newTimer } = { ...input, createdFromEventId: 'evt-new' };
     const created = await repository.create(newTimer);
     assert.deepEqual(sent.slice(0, 3), [sent[0], sent[0], sent[0]]);
-    assert.notEqual(sent.at(-1).operations[0].expected_sha256, sent[0].operations[0].expected_sha256);
+    assert.notEqual(sent.at(-1).expected_timestamp_version, sent[0].expected_timestamp_version);
     assert.deepEqual(JSON.parse(state.files.get(stateUri)).timers.map(({ timerId }) => timerId),
       ['tm_test', 'tm_other', created.timerId]);
   });
 
   it('bounds repeated content conflicts without overwriting remote state', async (context) => {
-    const { client, repository, state } = await setup(context);
+    const { client, repository, state } = await setup(context, { cas: true });
     await repository.create(input);
     const json = client.json.bind(client);
     let revision = 0;
     context.mock.method(client, 'json', (route, body) => {
-      if (route === writeRoute) state.files.set(stateUri, JSON.stringify({ ...JSON.parse(state.files.get(stateUri)), revision: ++revision }));
+      if (route === writeRoute) {
+        state.files.set(stateUri, JSON.stringify({ ...JSON.parse(state.files.get(stateUri)), revision: ++revision }));
+        state.versions.set(stateUri, state.versions.get(stateUri) + 1);
+      }
       return json(route, body);
     });
-    await assert.rejects(repository.cancel(input.timerId), /revision changed/);
+    await assert.rejects(repository.cancel(input.timerId), /Timestamp version changed/);
     assert.equal(repository.needsRefresh, true);
     assert.equal(JSON.parse(state.files.get(stateUri)).timers[0].timerId, input.timerId);
   });
 
-  it('refuses an older OV without retrying a blind write and recovers after upgrade', async (context) => {
-    const { client, repository, state } = await setup(context, { sleep: async () => assert.fail('No retry on missing capability') });
+  it('writes to legacy OV without CAS or indexing wait and only drops a rejected defer field', async (context) => {
+    const { repository, state } = await setup(context);
+    state.legacyWrites = true;
+    await repository.create(input);
+    await repository.cancel(input.timerId);
+    const writes = state.requests.filter(({ route }) => route.startsWith('POST /api/v1/content/'));
+    assert.deepEqual(writes.map(({ route }) => route), [`POST ${writeRoute}`, `POST ${writeRoute}`, `POST ${writeRoute}`]);
+    assert.deepEqual(writes.map(({ body }) => body.defer_processing), [true, undefined, undefined]);
+    assert.ok(writes.every(({ body }) => body.wait === false && body.expected_timestamp_version === undefined));
+    assert.equal(state.requests.some(({ query }) => 'with_meta' in query), false);
+  });
+
+  it('pauses instead of writing without CAS on an older server, and recovers after upgrade', async (context) => {
+    const { client, repository, state } = await setup(context);
     await repository.create(input);
     const saved = state.files.get(stateUri);
-    const json = client.json.bind(client);
-    let error = new OVUnavailableError('body.operations.0.expected_sha256: Extra inputs are not permitted', 400);
-    context.mock.method(client, 'json', async (route, body) => {
-      if (route === writeRoute && error) throw error;
-      return json(route, body);
-    });
-    await assert.rejects(repository.cancel(input.timerId), /0\.5\.4 or later/);
-    assert.equal(repository.needsRefresh, true);
+    state.legacyWrites = true;
+    const optIn = new OVTimerRepository(client, 'primary', { cas: true });
+    const before = state.requests.length;
+    await assert.rejects(optIn.load(), /0\.5\.9 or later/);
+    await assert.rejects(optIn.cancel(input.timerId), /0\.5\.9 or later/);
+    assert.equal(optIn.needsRefresh, true);
     assert.equal(state.files.get(stateUri), saved);
-    for (const status of [404, 503]) {
-      error = new OVUnavailableError('Gateway failure', status);
-      await assert.rejects(repository.load(), /Could not verify/);
-    }
-    error = null;
+    assert.ok(state.requests.slice(before).filter(({ route }) => route === `POST ${writeRoute}`)
+      .every(({ body }) => body.uri === ''));
+    state.legacyWrites = false;
+    assert.equal(await optIn.cancel(input.timerId), true);
+  });
+
+  it('keeps valid tasks paused when CAS metadata is unusable', async (context) => {
+    const { repository, state } = await setup(context, { cas: true });
+    await repository.create(input);
+    state.versions.set(stateUri, null);
+    const before = state.requests.length;
+    await assert.rejects(repository.load(), /no usable timestamp version/);
+    await assert.rejects(repository.cancel(input.timerId), /no usable timestamp version/);
+    assert.equal(repository.get(input.timerId).title, input.title);
+    assert.equal(state.requests.slice(before).some(({ route }) => route === `POST ${writeRoute}`), false);
+  });
+
+  it('keeps acknowledged CAS writes successful when refreshing the new version fails', async (context) => {
+    const { client, repository, state } = await setup(context, { cas: true });
+    await repository.create(input);
+    const json = client.json.bind(client);
+    let hideRead = true;
+    context.mock.method(client, 'json', async (route, body) => {
+      const result = await json(route, body);
+      if (route === writeRoute && hideRead) state.errors.set(`GET ${readRoute}`, 503);
+      return result;
+    });
     assert.equal(await repository.cancel(input.timerId), true);
-  });
-
-  it('recognizes missing batch-write routes without trying to create a directory', async (context) => {
-    const { client, repository, state } = await setup(context);
-    const fetch = client.fetch;
-    let missing;
-    context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute) && missing
-      ? Response.json(missing, { status: 404 }) : fetch(url, init));
-    for (const response of [
-      { status: 'error', error: { code: 'NOT_FOUND', message: 'Not Found' } },
-      { detail: 'Not Found' },
-    ]) {
-      missing = response;
-      const fresh = await new OVTimerRepository(client, 'primary').load();
-      await assert.rejects(fresh.create(input), /0\.5\.4 or later/);
-      assert.equal(await repository.supportsConditions(), false);
-      assert.equal(repository.needsRefresh, true);
-      await assert.rejects(repository.load(), /0\.5\.4 or later/);
-      assert.equal(state.requests.some(({ route }) => route === 'POST /api/v1/fs/mkdir'), false);
-    }
-    missing = null;
+    assert.equal(repository.needsRefresh, true);
+    hideRead = false;
     assert.equal((await repository.create(input)).timerId, input.timerId);
-    assert.equal(state.requests.filter(({ route }) => route === 'POST /api/v1/fs/mkdir').length, 1);
+    assert.equal(repository.needsRefresh, false);
   });
 
-  it('does not mistake an unstructured batch-write 404 for a missing directory', async (context) => {
+  it('does not treat a generic single-file write 404 as a directory error', async (context) => {
     const { client, repository, state } = await setup(context);
     const fetch = client.fetch;
     context.mock.method(client, 'fetch', (url, init) => url.endsWith(writeRoute)
       ? new Response('<html>404</html>', { status: 404 }) : fetch(url, init));
-    assert.equal(await repository.supportsConditions(), null);
     await assert.rejects(repository.create(input), /HTTP 404/);
     assert.equal(state.requests.some(({ route }) => route === 'POST /api/v1/fs/mkdir'), false);
   });
@@ -684,11 +701,11 @@ describe('OV timer storage', () => {
   });
 
   it('does not move a schedule or an occurrence check backwards after a conflicting write', async (context) => {
-    const { client, repository } = await setup(context);
+    const { client, repository } = await setup(context, { cas: true });
     const due = await repository.create({ ...input, maxRuns: null });
     const occurrenceId = `${input.timerId}:${nowMs}`;
     await repository.createOccurrenceCheck({ occurrenceId, eventId: 'timer:test', nextCheckAtMs: nowMs, event: {} });
-    const other = await new OVTimerRepository(client, 'primary').load();
+    const other = await new OVTimerRepository(client, 'primary', { cas: true }).load();
     const advanced = await other.finishOccurrence(due, { scheduledTimeMs: nowMs, completedAtMs: nowMs + 120_000, runCount: 2 });
     await other.rescheduleOccurrenceCheck(occurrenceId, { attempt: 2, nextCheckAtMs: nowMs + 120_000 });
     await repository.finishOccurrence(due, { scheduledTimeMs: nowMs, completedAtMs: nowMs, runCount: 1 });

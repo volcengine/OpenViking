@@ -156,11 +156,14 @@ export class OVConnection {
       const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
       const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
         && error?.code === 'INVALID_ARGUMENT' && error.message === KEYWORDS_UNAVAILABLE;
-      // A missing route has FastAPI's generic detail, with or without OV's envelope.
-      const routeNotFound = response.status === 404 && (data?.detail === 'Not Found'
-        || (error?.code === 'NOT_FOUND' && error.message === 'Not Found' && error.details == null));
+      const issues = error?.details?.validation_errors ?? data?.detail;
+      const fieldError = (field) => Array.isArray(issues)
+        ? issues.find((issue) => issue?.loc?.length === 2 && issue.loc[0] === 'body' && issue.loc[1] === field)?.type
+        : undefined;
       throw Object.assign(new OVUnavailableError(message, response.status), {
-        keywordsUnavailable, routeNotFound, ovCode: error?.code ?? null, conflictType: error?.details?.conflict_type ?? null,
+        keywordsUnavailable, ovCode: error?.code ?? null, conflictType: error?.details?.conflict_type ?? null,
+        actualTimestampVersion: error?.details?.actual_timestamp_version,
+        timestampVersionError: fieldError('expected_timestamp_version'), deferProcessingError: fieldError('defer_processing'),
       });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
