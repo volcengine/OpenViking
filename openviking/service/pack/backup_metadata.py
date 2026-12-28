@@ -85,9 +85,8 @@ class BackupMetadata:
     def _parse_mounts(self, raw: bytes, scopes: Sequence[str]) -> list[LiveContextMountRecord]:
         records = parse_mounts(raw)
         for record in records:
+            # Historical mounts may belong to users no longer registered in the account.
             node_path = record.node_uri.removeprefix("viking://").split("/")
-            if node_path[0] == "user" and node_path[1] not in self.user_ids:
-                raise InvalidArgumentError(f"Unknown node owner: {record.node_uri}")
             if node_path[0] not in scopes:
                 raise InvalidArgumentError(f"Node is outside restored scopes: {record.node_uri}")
         return records

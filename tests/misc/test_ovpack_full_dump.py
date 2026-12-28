@@ -5,7 +5,7 @@
 import asyncio
 import json
 import zipfile
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -371,7 +371,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
         "acl",
         "mcp",
         "mount",
-        "node owner",
+        "node path",
         "registry",
         "inline",
         "missing metadata",
@@ -407,7 +407,7 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
         full["version"] = 2
         manifest.write_text(json.dumps(full))
         match = "Unsupported full dump version"
-    elif failure in {"mcp", "mount", "node owner", "registry", "inline", "missing metadata"}:
+    elif failure in {"mcp", "mount", "node path", "registry", "inline", "missing metadata"}:
         if failure == "mcp":
             _rewrite_backup_file(
                 root / relative, MCP_REGISTRY_PATH, b'{"user/missing":{"version":1,"servers":{}}}'
@@ -416,10 +416,10 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
         elif failure == "mount":
             _rewrite_backup_file(root / relative, LIVE_CONTEXT_PATH, b"invalid\n")
             match = "live_context_nodes.jsonl"
-        elif failure == "node owner":
-            raw = json.dumps(asdict(mount_record("viking://user/unknown/memory/node.md"))).encode()
+        elif failure == "node path":
+            raw = json.dumps(asdict(mount_record("viking://user/former/../node.md"))).encode()
             _rewrite_backup_file(root / relative, LIVE_CONTEXT_PATH, raw)
-            match = "Unknown node owner"
+            match = "unsafe ovpack path"
         elif failure == "registry":
             _rewrite_backup_file(
                 root / relative,
@@ -503,16 +503,44 @@ async def test_full_dump_permissions_and_failed_backup_cleanup(tmp_path, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_full_dump_preserves_orphaned_mounts(tmp_path, dumps):
+@pytest.mark.parametrize("mode", ["single", "bundle", "full"])
+@pytest.mark.parametrize("deleted_user", [False, True])
+async def test_backup_preserves_orphaned_mounts(tmp_path, dumps, mode, deleted_user):
     source, manager = await dumps("source", FakeBackupVikingFS())
-    target, _ = await dumps("target", fresh_restore_target())
+    target, target_manager = await dumps("target", fresh_restore_target())
     await manager.create_account("acct", "admin")
     orphan = mount_record("viking://resources/missing.md")
+    if deleted_user:
+        # Reproduce a legacy account whose removed member left a private mount behind.
+        orphan = replace(
+            orphan,
+            node_uri="viking://user/former/memory/missing.md",
+            tool_uri="viking://user/former/tools/test/tool.json",
+            user_id="former",
+        )
+        await source.mcp._write_document(
+            source.mcp._registry_path("acct", "former"),
+            {"version": 1, "servers": {"test": {"name": "test", "url": "http://mcp"}}},
+        )
     await source.pack._mount_store.upsert(orphan, context())
-    path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
-    await target.restore(path, context(), maintenance=True)
+    if mode == "full":
+        path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
+        await target.restore(path, context(), maintenance=True)
+    else:
+        await target_manager.create_account("acct", "admin")
+        admin = context(role=Role.ADMIN)
+        if mode == "single":
+            path = await source.pack.backup_ovpack(str(tmp_path / "dump.ovpack"), admin)
+            await target.pack.restore_ovpack(path, admin, on_conflict="overwrite")
+        else:
+            path = str(tmp_path / "dump")
+            await source.pack.backup_ovpack_bundle(admin, output_dir=path)
+            await target.pack.restore_ovpack_bundle(path, admin, on_conflict="overwrite")
     assert await target.pack._mount_store.snapshot(context()) == [orphan]
     assert orphan.node_uri not in target.pack._viking_fs.written_files
+    state = await target_manager.export_account_state("acct")
+    assert set(state["users"]) == {"admin"}
+    assert await target.mcp.snapshot_registries("acct") == {}
 
 
 @pytest.mark.asyncio

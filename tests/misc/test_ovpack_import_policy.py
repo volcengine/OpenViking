@@ -881,7 +881,7 @@ async def test_backup_restore_contract(
 
     invalid_path = tmp_path / "invalid-mount.ovpack"
     for invalid in (
-        {**asdict(mounts[0]), "node_uri": "viking://user/unknown/other.md"},
+        {**asdict(mounts[0]), "node_uri": "viking://user/former/../other.md"},
         {**asdict(mounts[0]), "args_json": "[]"},
         {**asdict(mounts[0]), "input_revision": "changed-without-checksum"},
         {**asdict(mounts[0]), "data": '{"result":"remote response"}'},
