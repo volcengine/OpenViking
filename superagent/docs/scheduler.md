@@ -807,6 +807,10 @@ Group reports refresh their audience when leaving the inbox. If a newer
 observation changes that audience before a report part goes out, the Core
 refuses the send and returns the updated audience for the router to reconsider.
 
+Report activity follows the request for that round. Restoring an old
+partial reply requires a valid journal entry with numeric report IDs.
+A new round does not imply that the requester saw the previous result.
+
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp
 and report-to-inbox receipt then commit in one transaction, before waking the

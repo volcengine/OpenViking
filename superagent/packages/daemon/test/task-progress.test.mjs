@@ -225,6 +225,73 @@ test('a completed report can span replies with progress disabled and settles onl
   assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
 });
 
+test('a matching chat ID on another account or tenant never makes a task a candidate', async t => {
+  const s = setup(t);
+  await s.start();
+  for (const [index, fields] of [{ connectorInstance: 'second' }, { tenantKey: 'other' }].entries()) {
+    const other = s.store.ingest(chatEvent({ eventId: 'evt-other-' + index, messageId: 'om_more_' + index,
+      chatType: 'group', chatId: GROUP, threadId: s.accepted.threadId, ...fields })).inbound;
+    assert.equal(s.tasks.candidatesFor(other).length, 0);
+  }
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
+});
+
+test('a reply to an update follows the new task after a whole round is handed back', async t => {
+  const s = setup(t, { eventFields: { threadId: null } });
+  const first = await s.start();
+  await s.report({ state: 'done', draft: 'First result' });
+  s.turns[0].finish({ text: '', nativeSession: 'first' });
+  await settle();
+  const reply = (event, fields) => s.call('reply_message', {
+    message_id: event.messageId, decision_id: event.eventId, ...fields,
+  });
+  const original = await reply(s.accepted, { markdown: 'First result', task_ids: [first] });
+  const next = s.store.ingest(chatEvent({ chatType: 'group', chatId: GROUP, messageId: 'om_new_work',
+    content: 'Another request', createTimeMs: s.time.now() + 1 })).inbound;
+  const trigger_ids = [next.eventId];
+  await s.call('task', { action: 'route', task_id: first, role: 'owner', trigger_ids });
+  await s.call('task_handback', { trigger_ids, reason: 'Separate work' }, s.turns.at(-1).authority);
+  await s.report({ state: 'dropped', summary: 'Separate work', draft: 'Returned' });
+  s.turns.at(-1).finish({ text: '' });
+  await settle();
+  assert.equal(s.round(first, 2).outcome, 'handed_back');
+
+  const second = (await s.call('task', { action: 'create', title: 'Separate work', trigger_ids })).data.task_id;
+  await s.report({ state: 'progress', public_progress: 'Checked three items' });
+  const progress = await s.send(s.take()[0].id);
+  const interim = await reply(next, { interim: true, markdown: 'Checking the rest' });
+  const matches = response => s.tasks.tasksForMessage({ ...next, parentId: response.data.message_id });
+  assert.deepEqual(matches(original), [first]);
+  assert.deepEqual(matches(progress), [second]);
+  assert.deepEqual(matches(interim), [second]);
+});
+
+test('a reply follows a confirmed delivery or interim before its shared request', async t => {
+  const s = setup(t);
+  const ids = [];
+  for (const title of ['First', 'Second', 'Unrelated']) {
+    ids.push(await s.start({ title }));
+    await s.report({ state: 'done', draft: title });
+    s.turns.at(-1).finish({ text: '' });
+    await settle();
+  }
+  const matches = parentId => s.tasks.candidatesFor({ ...s.accepted, parentId })
+    .filter(hit => hit.reasons.includes('replies to its message')).map(hit => hit.task.id).sort();
+  const send = fields => s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId,
+    decision_id: s.accepted.eventId, reply_in_thread: true, interim: true, ...fields });
+  await send({ markdown: 'Preview', task_ids: [ids[0]] });
+  await send({ markdown: 'Acknowledged' });
+  assert.deepEqual(matches('om_test_outbox_1'), [ids[0]]);
+  assert.deepEqual(matches('om_test_outbox_2'), []);
+  const { db } = s.store;
+  const out = s.store.reserveOutbox({ connector: 'lark', action: 'message.reply', idempotencyKey: 'combined',
+    caller: 'agent', inboundSeq: s.accepted.seq, payload: {}, summary: 'Both' });
+  s.store.settleOutbox(out.id, 'SENT', { result: { message_id: 'om_joint' } });
+  db.prepare(`UPDATE task_report_deliveries SET outbox_id = ? WHERE report_id IN
+    (SELECT id FROM task_reports WHERE task_id IN (?, ?))`).run(out.id, ids[0], ids[1]);
+  assert.deepEqual(matches('om_joint'), ids.slice(0, 2));
+});
+
 test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {
   const s = setup(t, { enabled: false, eventFields: { external: true } });
   const id = await s.start();
@@ -311,6 +378,38 @@ test('an interim retry stays idempotent after the report is marked unrelayed', a
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'unrelayed');
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
   assert.equal(s.replies().length, 1);
+});
+
+test('a reopened worker never assumes delivery of a pending, private or unconfirmed result', async t => {
+  const s = setup(t);
+  const id = await s.start({ title: 'Prior work' });
+  await s.report({ state: 'done', draft: 'Working copy' });
+  s.turns[0].finish({ text: '', nativeSession: 'test-session' });
+  await settle();
+  const next = s.store.ingest(chatEvent({ eventId:'evt-more', chatId:GROUP, chatType:'group',
+    threadId:s.accepted.threadId, messageId:'om_more_work', content:'Continue' })).inbound;
+  await s.call('task', { action:'route', task_id:id, role:'owner', trigger_ids:[next.eventId] });
+  assert.doesNotMatch(s.turns.at(-1).prompt, /went to the requester|requester was told why/);
+});
+
+test('malformed historical journal entries cannot block or fabricate a report reminder', async t => {
+  const s = setup(t);
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Deliver' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, task_ids: [id], markdown: 'Part one', interim: true });
+  const db = s.store.db;
+  const report = db.prepare('SELECT * FROM task_reports WHERE task_id = ?').get(id);
+  const reminder = () => s.tasks.reportText(s.tasks.get(id), report, { again: true });
+  assert.match(reminder(), /Already sent:/);
+  for (const value of ['{', JSON.stringify({ connectorInstance: 'lark', reportIds: report.id }),
+    JSON.stringify({ connectorInstance: 'lark', reportIds: [String(report.id)] })]) {
+    db.prepare("UPDATE cognition_journal SET detail_json = ? WHERE kind = 'outbound'").run(value);
+    assert.doesNotMatch(reminder(), /Already sent:/);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+  }
 });
 
 test('restart recovers parts from the journal only for this report and conversation', async (t) => {
