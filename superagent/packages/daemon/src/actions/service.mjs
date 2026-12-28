@@ -1005,7 +1005,7 @@ export class ActionService {
         try { await this.timers.load(); } catch (error) {
           this.logger.warn('timer_unavailable', { tool: name, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error) });
           throw blocked('timer_unavailable', error?.unsupported
-            ? 'Timer storage requires OpenViking 0.5.4 or later. Upgrade OpenViking to resume timers.'
+            ? 'Conditional timer writes need OpenViking 0.5.9 or later. Upgrade OpenViking or turn off OV_SUPERAGENT_OV_TIMER_CAS.'
             : 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
         } finally {
           // Recovery can reveal due timers; failure must keep the service polling.

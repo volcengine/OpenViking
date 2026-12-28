@@ -29,7 +29,14 @@ _SEPARATOR_LINES = {"---", "..."}
 
 def ov(*args: str, required: bool = False) -> str:
     """Return the stdout of one ov command; fail when a required read exits nonzero."""
-    result = subprocess.run(["ov", *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        ["ov", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if result.returncode == 0:
         return result.stdout
     if required:

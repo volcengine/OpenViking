@@ -31,6 +31,7 @@ import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.
 import { probeRuntimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { supportsBatchLookup } from '../../../daemon/src/platform/index.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
+import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
 
@@ -256,9 +257,10 @@ export function createConsoleApi({
       for (const item of view.runtimes) item.available = null;
       return { ...view, availabilityPending: true };
     }
-    const key = JSON.stringify([agent.id, env.PATH ?? env.Path, env.PATHEXT]);
+    const key = JSON.stringify([agent.id, agent.runtimeConfig, env.PATH ?? env.Path, env.PATHEXT]);
     if (!pending.has(key)) {
-      const check = probeRuntimeAvailability({}, { env });
+      const check = refreshRuntimePath({ force: true })
+        .then(() => probeRuntimeAvailability(agent.runtimeConfig, { env }));
       pending.set(key, check.finally(() => pending.delete(key)));
     }
     const availability = await pending.get(key);

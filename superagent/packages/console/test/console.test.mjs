@@ -383,7 +383,7 @@ test('conversation shows held group messages as context only', async () => {
 });
 
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
-  await withConsole(async ({ get, dataDir, before }) => {
+  await withConsole(async ({ get, dataDir, before, manifest }) => {
     const { body: list } = await get('/api/instances');
     assert.deepEqual(list.instances.map((item) => item.id), ['alpha']);
     assert.equal(list.instances[0].dataDir, undefined, 'paths stay on the server');
@@ -436,7 +436,12 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: session } = await get('/api/instances/alpha/tasks/t1/session');
     assert.equal(session.state, 'none');
 
+    // A pinned executable takes precedence over the bundled Pi, even when missing.
+    const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    deployment.env.PI_BIN = path.join(dataDir, 'missing-pi');
+    fs.writeFileSync(manifest, JSON.stringify(deployment));
     const { body: runtime } = await get('/api/instances/alpha/runtime');
+    assert.equal(runtime.runtimes.find(entry => entry.id === 'pi').available, false);
     assert.equal(runtime.router.runtime, 'codex');
     assert.equal(runtime.basics.workspace, path.join('~', 'ws'));
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });

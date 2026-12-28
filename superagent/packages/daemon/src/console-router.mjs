@@ -9,6 +9,7 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
+import { refreshRuntimePath } from './runtime-env.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
@@ -45,7 +46,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
   // even when the search path itself is unchanged.
   let pending;
   function discover() {
-    pending ??= Promise.resolve().then(() => available({ refresh: true })).finally(() => { pending = null; });
+    pending ??= refreshRuntimePath({ force: true })
+      .then(() => available({ refresh: true }))
+      .finally(() => { pending = null; });
     return pending;
   }
 

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.scheduler import TZ, CompileScheduler, next_slot
 from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
@@ -324,6 +324,7 @@ async def test_compile_submission_with_lost_state_lease(service, app, client, mo
             state = await store.get(*scope)
             assert state["task_first_create_time"] == created_at
             assert state["last_run_time"] == (None if index == 0 else run["created_at"])
+            assert state["last_task_id"] == (None if index == 0 else run["task_id"])
         assert sum("task_id" not in call.kwargs for call in scan.await_args_list) == 3
         assert all(call.args == scope for call in scan.await_args_list)
         assert first["meta"]["trigger"] == "initial"
@@ -356,6 +357,10 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         ),
         (
             {"auto_update": True, "update_schedule": {"frequency": "weekly", "weekday": True}},
+            "Invalid update_schedule:",
+        ),
+        (
+            {"update_schedule": {"frequency": "hourly", "interval_hours": 24}},
             "Invalid update_schedule:",
         ),
         (
@@ -502,6 +507,8 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
             (name, actor.user.user_id)
         ]
         assert configs[0]["executor_user_id"] == actor.user.user_id
+        assert configs[0]["last_task_id"] is None
+        assert configs[0]["last_task_status"] is None
         accepted = await client.post(
             "/api/v1/compile",
             json={"compile_name": name},
@@ -522,6 +529,9 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
         task = cancelled.json()["result"]
         run = await service.compile.get_run(name, task_ids[-1], actor)
         assert task["status"] == run["status"] == "cancelled"
+        configs = (await client.get("/api/v1/compile/configs")).json()["result"]["configs"]
+        assert configs[0]["last_task_id"] == task_ids[-1]
+        assert configs[0]["last_task_status"] == "cancelled"
         assert run["finished_at"] == task["updated_at"]
         assert (await client.post(cancel_path)).status_code == 200
         assert await service.compile.get_run(name, task_ids[-1], actor) == run
@@ -883,13 +893,21 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 
 
 @pytest.mark.parametrize(
-    ("role", "runtime_failure"),
-    [(role, None) for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
-    + [(Role.USER, ("cancel", 424))]
-    + [(Role.USER, (method, 404)) for method in ("create", "get", "cancel")],
+    "role,method,status,code",
+    [(role, None, None, "UNKNOWN") for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
+    + [
+        (Role.USER, "create", None, "UNAVAILABLE"),
+        (Role.USER, "create", 503, "CompileDependencyFailed"),
+        (Role.USER, "get", 404, "ResourceNotExist"),
+        (Role.USER, "get", 429, "ModelRateLimited"),
+        (Role.USER, "get", 202, "CompileDependencyFailed"),
+        (Role.USER, "get", 200, "ModelRateLimited"),
+        (Role.USER, "cancel", 424, "CompileDependencyFailed"),
+        (Role.USER, "archive", None, None),
+    ],
 )
 async def test_configuration_runs_full_isolation_and_failure_recovery(
-    service, app, client, monkeypatch, role, runtime_failure
+    service, app, client, monkeypatch, role, method, status, code
 ):
     ensure_target = service.fs.ensure_compile_target
     runtime_client = service.compile._client
@@ -926,35 +944,47 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert "Choose another directory" in nested.json()["error"]["message"]
     assert runtime.calls == []
 
-    async def execute(payload, key):
+    async def execute(payload, key, *, archive_cancel=False):
         response = await client.post(
             "/api/v1/compile", json=payload, headers={"Idempotency-Key": key}
         )
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
-        failure = runtime_failure if runtime.status == "failed" else None
-        cancelling = failure is not None and failure[0] == "cancel"
+        failure = method if runtime.status == "failed" else None
+        cancelling = archive_cancel or failure == "cancel" or (failure == "get" and status == 429)
         if cancelling:
             await tracker.register_work(task_id, "compile", "ExternalTask", **owner)
             await tracker.start_work(task_id, "compile", **owner)
 
-            async def interrupt_poll(*args, **kwargs):
-                await tracker.cancel(task_id, **owner)
-                raise asyncio.CancelledError()
+            async def request_stop(*args, **kwargs):
+                stopped = await client.post(f"/api/v1/tasks/{task_id}/cancel")
+                assert stopped.status_code == 200, stopped.text
+                if failure == "get":
+                    return cancelled
+                if failure == "cancel":
+                    raise asyncio.CancelledError()
 
-            runtime.get.side_effect = interrupt_poll
+            if archive_cancel:
+                runtime.archive.side_effect = request_stop
+            else:
+                stop_at = runtime.get if failure == "cancel" else runtime.cancel
+                stop_at.side_effect = request_stop
         with monkeypatch.context() as fault:
             if failure:
-                method, status = failure
-                code = "ResourceNotExist" if status == 404 else "CompileDependencyFailed"
-                body = {"error": {"code": code, "message": "Runtime request failed"}}
-                request = AsyncMock(return_value=httpx.Response(status, json=body))
-                fault.setattr(httpx.AsyncClient, "request", request)
+                if status is None:
+                    request = AsyncMock(side_effect=httpx.ReadTimeout("submit timeout"))
+                else:
+                    body = {"error": {"code": code, "message": "Runtime request failed"}}
+                    if status in (200, 202):
+                        body.update(status="failed", stage="failed")
+                    request = AsyncMock(return_value=httpx.Response(status, json=body))
+                fault.setattr(httpx.AsyncHTTPTransport, "handle_async_request", request)
                 fault.setattr(runtime, method, getattr(runtime_client(), method), raising=False)
             await service.compile._tasks.execute(task_id, **owner)
             if failure:
                 request.assert_awaited_once()
         if cancelling:
+            assert await tracker.is_cancellation_requested(task_id, **owner)
             await tracker.mark_work_done(task_id, "compile", **owner)
         for call in commit.await_args_list:
             executor = call.kwargs["ctx"]
@@ -1041,21 +1071,40 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
 
     preserved = await service.fs.read(f"{TARGET}/page.md", ctx)
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "another update", ctx=ctx)
-    runtime.status = "failed"
-    failed = await execute({"compile_name": compile_name}, "compile-failed-execution")
-    assert failed.status == "failed"
+    cancel_meta = {"token_usage": {"input_tokens": 31}, "model_id": "ep-test"}
+    if method == "get":
+        cancelled = CompileSessionStatus(status="cancelled", stage="cancelled", meta=cancel_meta)
+        runtime.cancel = AsyncMock(return_value=cancelled)
+    runtime.status = "completed" if method == "archive" else "failed"
+    failed = await execute(
+        {"compile_name": compile_name},
+        "compile-failed-execution",
+        archive_cancel=method == "archive",
+    )
+    expected_status = "cancelled" if method in {"cancel", "archive"} else "failed"
+    assert failed.status == expected_status
     after_failure = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert after_failure["progress"] == state_before_full["progress"]
     assert after_failure["last_run_time"] == failed.created_at
+    assert after_failure["last_task_id"] == failed.task_id
+    assert after_failure["last_task_status"] == expected_status
     assert await service.fs.read(f"{TARGET}/page.md", ctx) == preserved
     assert not await service.viking_fs.exists(f"{TARGET}/partial.md", ctx=ctx)
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)
-    assert failed_run["meta"]["finish_snapshot"] is not None
-
-    if runtime_failure:
-        assert failed_run["status"] == "failed"
-        reason = f"HTTP {runtime_failure[1]}"
-        assert reason in failed.error and reason in failed_run["error"]
+    assert failed_run["status"] == expected_status
+    assert failed_run["finished_at"] is not None and failed_run["meta"]["finish_snapshot"]
+    if code and method != "cancel":
+        assert failed.meta["error_code"] == failed_run["meta"]["error_code"] == code
+    if method == "get" and status == 200:
+        runtime.cancel.assert_not_awaited()
+        assert "Runtime request failed" in failed.error
+    elif status is not None and method != "cancel":
+        assert f"HTTP {status}" in failed.error and f"HTTP {status}" in failed_run["error"]
+        if method == "get":
+            runtime.cancel.assert_awaited_once()
+            assert cancel_meta.items() <= failed_run["meta"].items()
+    if method:
+        runtime.archive.side_effect = None
         runtime.status, runtime.get.side_effect = "completed", None
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")
         successor = await execute({"compile_name": compile_name}, "compile-after-runtime-failure")
@@ -1090,6 +1139,16 @@ def test_omitted_schedule_fields_spread_across_plans(rule):
     assert {slot["hour"] for slot in slots} == ({10} if "hour" in rule else set(range(4)))
     if rule["frequency"] == "weekly":
         assert {slot["weekday"] for slot in slots} == set(range(1, 8))
+
+
+def test_hourly_schedule_starts_at_next_matching_minute():
+    rule = {"frequency": "hourly", "interval_hours": 5}
+    key = ("account", "owner", "wiki")
+    schedule = parse_schedule(rule, key)
+    assert 0 <= schedule["minute"] <= 59 and parse_schedule(rule, key) == schedule
+    for minute, hour in ((10, 10), (15, 11), (50, 11)):
+        start = datetime(2026, 1, 1, 10, minute, tzinfo=TZ)
+        assert next_slot({**rule, "minute": 15}, start) == start.replace(hour=hour, minute=15)
 
 
 async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, app, monkeypatch):
@@ -1131,6 +1190,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     runs = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     assert len(runs) == 1 and runs[0]["meta"]["trigger"] == "initial"
     assert after["last_run_time"] == runs[0]["created_at"]
+    assert after["last_task_id"] == runs[0]["task_id"]
     assert runs[0]["actor"] == executor.user.user_id
     assert await store.get(ctx.account_id, executor.user.user_id, compile_name) is None
     assert runs[0]["task_id"] == retry.args[1]["task_id"]
@@ -1147,7 +1207,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
             == "not_due"
         )
     after = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    plan = {**before["update_schedule"], "hour": 9}
+    plan = {"frequency": "hourly", "interval_hours": 5, "minute": 15}
     other_owner = "another-owner"
     global_ctx = RequestContext(user=ctx.user, role=Role.GLOBAL)
     await service.compile.create_compile_task(
@@ -1161,11 +1221,15 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     )
     scheduled_identity = scheduler._expiry.report.await_args.args[0].identity
     assert scheduled_identity.user_id == other_owner
-    assert (await store.get(ctx.account_id, other_owner, compile_name))["updated_by"] == other_owner
-    assert (
-        await scheduler.trigger_if_due(ctx.account_id, other_owner, compile_name, due)
-        == "submitted"
-    )
+    scope = (ctx.account_id, other_owner, compile_name)
+    other = await store.get(*scope)
+    assert other["updated_by"] == other_owner
+    # A callback 26 hours late claims the latest five-hour slot across midnight.
+    first = datetime.fromisoformat(other["next_triggered_slot"])
+    assert await scheduler.trigger_if_due(*scope, first + timedelta(hours=26)) == "submitted"
+    other = await store.get(*scope)
+    assert other["last_triggered_slot"] == (first + timedelta(hours=25)).isoformat()
+    assert other["next_triggered_slot"] == (first + timedelta(hours=30)).isoformat()
     other_runs = await store.list_runs(ctx.account_id, other_owner, compile_name)
     assert len(other_runs) == 1 and other_runs[0]["task_id"] != runs[0]["task_id"]
     assert other_runs[0]["actor"] == executor.user.user_id
@@ -1175,6 +1239,20 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
         (other_runs[0]["task_id"], other_owner),
     ):
         assert await tracker.get(task_id, account_id=ctx.account_id, user_id=user_id) is not None
+    scope = (ctx.account_id, ctx.user.user_id, compile_name)
+    await tracker.start(runs[0]["task_id"], ctx.account_id, ctx.user.user_id)
+    for _ in range(2):
+        due += timedelta(days=1)
+        assert await scheduler.trigger_if_due(*scope, due) == "skipped"
+        next_due = due + timedelta(days=1)
+        after["next_triggered_slot"] = next_due.isoformat()
+        assert await store.get(*scope) == after
+        assert scheduler._expiry.report.await_args.args[0].due_at_ms == int(
+            next_due.timestamp() * 1000
+        )
+    assert await store.list_runs(*scope) == runs
+    await tracker.complete(runs[0]["task_id"], {}, ctx.account_id, ctx.user.user_id)
+    due += timedelta(days=1)
     with monkeypatch.context() as patch:
         patch.setattr(
             service.compile,
@@ -1182,10 +1260,9 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
             AsyncMock(side_effect=UnavailableError("compile", "queue unavailable")),
         )
         with pytest.raises(UnavailableError):
-            await scheduler.trigger_if_due(
-                ctx.account_id, ctx.user.user_id, compile_name, due + timedelta(days=1)
-            )
-    assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == after
+            await scheduler.trigger_if_due(*scope, due)
+    assert await store.get(*scope) == after
+    assert await scheduler.trigger_if_due(*scope, due) == "submitted"
     update = CompileConfigUpdate.model_validate(
         {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": other_owner}}
     )
@@ -1237,6 +1314,7 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
     assert updated["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert updated["task_first_create_time"] == created_at
     assert updated["last_run_time"] == task.created_at
+    assert updated["last_task_id"] == task.task_id
     assert updated["progress"] == {"source_commit": "old-success"}
     assert "conflict_num" not in updated
     assert updated["to"] == TARGET
@@ -1352,6 +1430,7 @@ async def test_owned_run_metadata_and_output_permissions(service, app, client, m
     assert run == await store.get_run(ctx.account_id, ctx.user.user_id, name, task.task_id)
     history = await compiler.list_runs(name, ctx, limit=20, cursor=None)
     assert config["to"] == TARGET
+    assert config["last_task_id"] == task.task_id
     assert history["runs"] == [run]
 
     for start, finish in ((None, "head"), ("base", None), ("base", "head")):

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import os from 'node:os';
+import { runtimeDirectories } from './runtime-path.mjs';
 import { spawn as nodeSpawn, execFile as nodeExecFile, execFileSync } from 'node:child_process';
 
 // Object spreads can retain Windows' inherited `Path` beside an explicit
@@ -30,6 +31,7 @@ function lookupPlan(command, env) {
     ? [...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), ''] : [''];
   const directories = paths.isAbsolute(command) || command.includes(paths.sep) || command.includes('/')
     ? [''] : String(env.PATH || '').split(';').filter(Boolean);
+  if (paths.basename(command) === command) directories.push(...runtimeDirectories(command, env.PATH));
   return { directories: directories.map(dir => dir.replace(/^"|"$/g, '')), extensions };
 }
 
