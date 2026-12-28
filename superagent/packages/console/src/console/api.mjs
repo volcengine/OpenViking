@@ -29,7 +29,7 @@ import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, r
 import { callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
-import { refreshRuntimePath } from '../../../daemon/src/platform/runtime-path.mjs';
+import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
 

@@ -4,7 +4,7 @@
 
 
 import { onShutdown } from './platform/index.mjs';
-import { refreshRuntimePath } from './platform/runtime-path.mjs';
+import { refreshRuntimePath } from './runtime-env.mjs';
 
 import fs from 'node:fs';
 import path from 'node:path';

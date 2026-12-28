@@ -8,7 +8,7 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
-import { refreshRuntimePath } from './platform/runtime-path.mjs';
+import { refreshRuntimePath } from './runtime-env.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
@@ -104,7 +104,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (body.generation !== generation || body.revision !== current.revision) {
       return { status: 409, body: { error: 'router_settings_changed' } };
     }
-    const local = await discover();
+    // Only a runtime switch needs a fresh installation check. Model and effort
+    // edits still validate the model catalogue in executeCommand.
+    const local = body.command === 'runtime' ? await discover() : await (pending ?? available());
     if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
       || (body.value !== current.runtime && !local[body.value]?.available))) {
       return { status: 400, body: { error: 'runtime_unavailable' } };

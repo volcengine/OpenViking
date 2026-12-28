@@ -4,7 +4,7 @@
 
 
 import { onShutdown } from '../../daemon/src/platform/index.mjs';
-import { refreshRuntimePath } from '../../daemon/src/platform/runtime-path.mjs';
+import { refreshRuntimePath } from '../../daemon/src/runtime-env.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureShortLauncher } from './publisher.mjs';

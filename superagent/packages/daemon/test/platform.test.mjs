@@ -1,6 +1,7 @@
 import test from 'node:test';
 import * as requireNative from 'node:child_process';
-import { readWindowsPath, refreshRuntimePath, windowsRuntimeOverrides } from '../src/platform/runtime-path.mjs';
+import { readWindowsPath } from '../src/platform/runtime-path.mjs';
+import { refreshRuntimePath, runtimeOverrides } from '../src/runtime-env.mjs';
 import { runtimeAvailability } from '../src/runtime-availability.mjs';
 import * as windows from '../src/platform/win32.mjs';
 import * as posix from '../src/platform/posix.mjs';
@@ -223,8 +224,8 @@ test('Windows refresh picks up CLI installs and removals without overriding pins
     assert.equal(findExecutable('other'), null);
     assert.equal(findExecutable('agy', { PATH: '' }), null);
     const pin = { AGY_BIN: path.join(root, 'missing.exe') };
-    assert.equal(runtimeAvailability(windowsRuntimeOverrides({}, pin)).agy.available, false);
-    assert.equal(runtimeAvailability(windowsRuntimeOverrides({ AGY_BIN: shim }, pin)).agy.available, true);
+    assert.equal(runtimeAvailability(runtimeOverrides({}, pin)).agy.available, false);
+    assert.equal(runtimeAvailability(runtimeOverrides({ AGY_BIN: shim }, pin)).agy.available, true);
     const first = path.join(root, 'agy.cmd');
     fs.copyFileSync(shim, first);
     assert.equal(findExecutable('agy').toLowerCase(), first.toLowerCase());

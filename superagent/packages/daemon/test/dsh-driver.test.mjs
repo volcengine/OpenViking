@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { dshNodeSupported } from './dsh-node-gate.mjs';
 import { findExecutable } from '../src/platform/index.mjs';
-import { refreshRuntimePath } from '../src/platform/runtime-path.mjs';
+import { refreshRuntimePath } from '../src/runtime-env.mjs';
 import { runtimeAvailability } from '../src/runtime-availability.mjs';
 import { probeProcess } from '../src/runtime/runtime-process.mjs';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';

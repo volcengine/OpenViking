@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { windowsRuntimeOverrides } from '../../../daemon/src/platform/runtime-path.mjs';
+import { runtimeOverrides } from '../../../daemon/src/runtime-env.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadDeploymentManifest, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
@@ -35,7 +35,7 @@ export const marks = (values) => values.map(() => '?').join(',');
 export function listInstances(env = process.env) {
   if (!fs.existsSync(resolveDeploymentManifestPath(env))) return [];
   const deployment = loadDeploymentManifest(env);
-  const runtimeConfig = windowsRuntimeOverrides(env, deployment.env);
+  const runtimeConfig = runtimeOverrides(env, deployment.env);
   return deployment.agents.map((agent) => ({
     id: agent.id,
     displayName: agent.displayName,
