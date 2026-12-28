@@ -36,7 +36,7 @@ from openviking.core.namespace import (
     uri_parts,
     visible_roots,
 )
-from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log, short_hash
+from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking.storage.acl import (
@@ -59,7 +59,6 @@ from openviking.storage.vector_migration import (
     uri_in_transfer_scope,
 )
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.result import UpdateResult
 from openviking.storage.vectordb.utils.logging_init import init_cpp_logging
 from openviking.storage.vectordb_adapters import create_collection_adapter
 from openviking.utils.tags import (
@@ -579,27 +578,6 @@ class _SingleAccountBackend:
             return self._adapter.upsert_prepared(prepared, acl_fields)
         return self._adapter.upsert({**payload, **acl_fields})
 
-    def _prepare_update_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Prepare a strict partial update without inventing omitted fields."""
-        self._validate_vector_dimension(data.get("vector"))
-        payload = self._filter_known_fields(
-            {key: value for key, value in data.items() if value is not None}
-        )
-        if "search_tags" in payload:
-            payload["search_tags"] = normalize_search_tags(
-                payload["search_tags"], discard_invalid=True
-            )
-        if self._adapter.USE_CONTENT_FIELD:
-            content = payload.get("content")
-            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
-            if callable(prepare_content) and "content" in payload:
-                payload["content"] = prepare_content(content)
-            elif isinstance(content, (str, bytes)):
-                payload["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
-        else:
-            payload.pop("content", None)
-        return payload
-
     def _validate_vector_dimension(self, vector) -> None:
         if vector is not None and self.vector_dim and len(vector) != self.vector_dim:
             raise ValueError(
@@ -880,92 +858,6 @@ class _SingleAccountBackend:
 
     async def end_bulk_ingest(self) -> None:
         await self._async_adapter.call("end_bulk_ingest")
-
-    @_backend_operation
-    async def update(self, data: Dict[str, Any] | Sequence[Dict[str, Any]]) -> UpdateResult:
-        """Strict partial update path for one or many existing records."""
-        data_list = [data] if isinstance(data, Mapping) else list(data)
-        if not data_list:
-            return UpdateResult(ok=True, ids=[], updated_count=0)
-        try:
-            logger.debug(
-                "Vector update account scope resolved",
-                extra=safe_log_fields({"account_id": self._bound_account_id}),
-            )
-            payloads: List[Dict[str, Any]] = []
-            seen_ids: set[str] = set()
-            for item in data_list:
-                payload = dict(item)
-                if self._bound_account_id:
-                    account_id = payload.get("account_id")
-                    if account_id and account_id != self._bound_account_id:
-                        raise ValueError(
-                            "record account_id does not match the request context account_id"
-                        )
-                    payload["account_id"] = self._bound_account_id
-
-                record_id = payload.get("id")
-                if not record_id:
-                    raise ValueError("id is required for update")
-                record_id_str = str(record_id)
-                if record_id_str in seen_ids:
-                    raise ValueError(f"duplicate record id for update: {record_id_str}")
-                seen_ids.add(record_id_str)
-
-                context_type = payload.get("context_type")
-                if (
-                    context_type
-                    and context_type not in VikingVectorIndexBackend.ALLOWED_CONTEXT_TYPES
-                ):
-                    allowed = sorted(VikingVectorIndexBackend.ALLOWED_CONTEXT_TYPES)
-                    raise ValueError(
-                        f"Invalid context_type: {context_type}. Must be one of {allowed}"
-                    )
-                payloads.append(payload)
-
-            prepared = await self._async_adapter.run(
-                lambda items: [self._prepare_update_payload(item) for item in items],
-                payloads,
-            )
-            ids = await self._async_adapter.call("update_data", prepared)
-            normalized_ids = [str(item) for item in (ids or []) if item is not None]
-            ok = len(normalized_ids) == len(prepared)
-            return UpdateResult(
-                ok=ok,
-                ids=normalized_ids,
-                updated_count=len(normalized_ids),
-                error_code=None if ok else "UPDATE_FAILED",
-                error_message=(
-                    None
-                    if ok
-                    else (
-                        "update completed without any updated ids"
-                        if not normalized_ids
-                        else f"update completed for {len(normalized_ids)} of {len(prepared)} records"
-                    )
-                ),
-            )
-        except ValueError as e:
-            _record_handled_vikingdb_error(e)
-            message = str(e)
-            error_code = "NOT_FOUND" if "not found" in message.lower() else "INVALID_ARGUMENT"
-            return UpdateResult(
-                ok=False,
-                ids=[],
-                updated_count=0,
-                error_code=error_code,
-                error_message=message,
-            )
-        except Exception as e:
-            logger.error("Error updating record: %s", type(e).__name__)
-            _record_handled_vikingdb_error(e)
-            return UpdateResult(
-                ok=False,
-                ids=[],
-                updated_count=0,
-                error_code="UPDATE_FAILED",
-                error_message=str(e),
-            )
 
     @_backend_operation
     async def get(self, ids: List[str]) -> List[Dict[str, Any]]:
@@ -1827,20 +1719,6 @@ class VikingVectorIndexBackend:
         if not self.acl_manager or not records:
             return records
         return await self.acl_manager.materialize_context_records(records, ctx, update=update)
-
-    async def update(
-        self, data: Dict[str, Any] | Sequence[Dict[str, Any]], *, ctx: RequestContext
-    ) -> UpdateResult:
-        """Strict partial update path for one or many existing records."""
-        data_list = [data] if isinstance(data, Mapping) else list(data)
-        if not data_list:
-            return UpdateResult(ok=True, ids=[], updated_count=0)
-        cleaned = [
-            {key: value for key, value in record.items() if key not in ACL_CONTEXT_FIELDS}
-            for record in data_list
-        ]
-        backend = await self._get_backend_for_context(ctx)
-        return await backend.update(cleaned)
 
     @asynccontextmanager
     async def bulk_ingest(self, *, ctx: RequestContext) -> AsyncIterator[None]:
