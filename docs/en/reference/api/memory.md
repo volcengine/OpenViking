@@ -33,7 +33,7 @@ Built-in Self memory categories (actual extraction depends on `memory_policy`, A
 | `tools` | `viking://user/{user_id}/memories/tools/` | Tool usage knowledge (disabled by default) |
 | `skills` | `viking://user/{user_id}/memories/skills/` | Skill workflow knowledge (disabled by default) |
 
-- The built-in template writes preferences directly under `preferences/`. The model uses the request's `user_id`, the recorded owner and the card content to decide which preferences it can merge within the same user or peer scope. It should leave cards with uncertain ownership untouched. Upgrading leaves existing files in place. See [Organize preferences by topic](../../features/memory-consolidation.md#upgrade-preferences).
+- Built-in preferences use the current user or peer scope. Routine extraction writes topic files. The first successful commit with preference extraction enabled in a scope triggers [background consolidation](../../features/memory-consolidation.md#upgrade-preferences). Review migration changes in the separate Compile task.
 - `memories/soul.md` holds static agent instructions initialized from defaults on workspace creation (or backfilled on the next self-memory commit if missing). Edit it via the [Content API](content.md); it is never auto-extracted or merged on commit, and existing `soul.md`/`identity.md` files stay untouched.
 - When Phase 2 long-term memory extraction completes on `POST /api/v1/sessions/{session_id}/commit`, OpenViking writes `<archive_uri>/memory_diff.json` (even when all counts are zero). Read it via the [Content API](content.md):
 

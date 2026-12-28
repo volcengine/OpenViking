@@ -479,6 +479,19 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
         return self._truncate_prefetch_query_text(query, _PREFETCH_SEARCH_QUERY_MAX_CHARS)
 
+    def _include_memory(self, uri: str, fields: dict) -> bool:
+        """Leave owner-keyed preferences to consolidation, including manually moved files."""
+        if getattr(self, "is_consolidation", False) or "/memories/preferences/" not in uri:
+            return True
+        schema = self._get_registry().get("preferences")
+        if not schema or not schema.is_flat_preferences():
+            return True
+        scope = classify_uri(uri)
+        if scope.scope != "user" or not scope.is_memory or scope.content_index is None:
+            return True
+        relative = scope.parts[scope.content_index + 1 :]
+        return relative[:1] != ("preferences",) or (len(relative) == 2 and "user" not in fields)
+
     def create_tool_context(self, default_search_uris=[]):
         extract_context = self.get_extract_context()
         tool_ctx = ToolContext(
@@ -488,6 +501,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             default_search_uris=default_search_uris,
             read_file_contents=self._read_file_contents,
             page_id_map=extract_context.page_id_map,
+            memory_filter=self._include_memory,
         )
         return tool_ctx
 

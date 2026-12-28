@@ -4,22 +4,11 @@ description: |
   Extract specific preferences, habits and standing instructions stated by the current user.
   Attribute first-person statements in user messages to the current user unless
   they quote or relay another speaker's words. A peer_id may identify a project.
-  Skip other people's choices and preferences with unclear ownership.
   The session provides the user or peer scope. Do not include the owner in the topic.
   Never infer a preference or habit from a one-off command.
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files, do not mix unrelated preferences.
-
-  When reading a legacy card, compare its legacy_owner or user field with the
-  Current user ID and check whose preferences the content describes. Merge only
-  the current user's cards within the same user or peer scope. If ownership,
-  topic or content is uncertain, leave the source untouched.
-  For each matching topic, update the existing topic card without an owner field
-  or create one if missing. Write the complete merged content, preserving every
-  distinct valid preference from both the destination and all matching sources.
-  Delete only fully covered sources, naming the destination as their replacement.
-  Editing a legacy source in place would keep its old path.
 directory: "viking://user/{{ user_space }}/memories/preferences"
 filename_template: "{{ topic|lower }}.md"
 abstract_template: >-

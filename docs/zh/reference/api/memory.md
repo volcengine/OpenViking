@@ -33,7 +33,7 @@ description: 长期记忆存储结构、记忆提取变更审计、规则入口�
 | `tools` | `viking://user/{user_id}/memories/tools/` | 工具使用知识（默认关闭） |
 | `skills` | `viking://user/{user_id}/memories/skills/` | 技能工作流知识（默认关闭） |
 
-- 内置模板直接按主题写入 `preferences/`。抽取时，模型结合当前请求的 `user_id`、旧卡片记录的归属和正文，判断能否将读到的偏好合入同一用户或 Peer 空间的主题文件。归属不明确的旧文件应保留。升级不会自动迁移旧文件，详见[按主题整理偏好](../../features/memory-consolidation.md#upgrade-preferences)。
+- 内置偏好按当前用户或 Peer 空间保存。日常抽取只写主题文件。升级后，每个空间首次成功提交并启用偏好抽取时，系统会在后台[整理旧版偏好](../../features/memory-consolidation.md#upgrade-preferences)。整理任务独立于会话提交，文件变更记录在对应的 Compile 任务中。
 - `memories/soul.md` 存放静态 Agent 指令，创建工作区时按默认正文初始化（老用户在下次 Self 记忆提取时缺失则自动补齐）。通过[内容 API](content.md)直接编辑，不参与会话提交的自动记忆提取或合并，已有 `soul.md`/`identity.md` 保持不变。
 - `POST /api/v1/sessions/{session_id}/commit` 的 Phase 2 长期记忆提取完成后，服务端会在归档目录写入 `<archive_uri>/memory_diff.json`（无变更时也会写入全零计数结构），可通过[内容 API](content.md)读取：
 

@@ -169,7 +169,13 @@ def _dm_write_uris(operations: ResolvedOperations) -> set[str]:
 
 
 def _make_directory_extraction(
-    monkeypatch, output_format="python", memory_types=("entities",), *, peer_id=None, user_id="u1"
+    monkeypatch,
+    output_format="python",
+    memory_types=("entities",),
+    *,
+    peer_id=None,
+    user_id="u1",
+    mock_search=True,
 ):
     config = SimpleNamespace(
         memory=SimpleNamespace(
@@ -222,7 +228,8 @@ def _make_directory_extraction(
         allowed_peer_ids={peer_id} if peer_id else None,
     )
     provider._isolation_handler = handler
-    provider.search_files = AsyncMock(return_value=[_DM_SOURCE_CARD])
+    if mock_search:
+        provider.search_files = AsyncMock(return_value=[_DM_SOURCE_CARD])
     requests = []
 
     async def run(*responses, max_iterations=3):
@@ -248,6 +255,8 @@ def _make_directory_extraction(
         fs=fs,
         ctx=ctx,
         registry=registry,
+        provider=provider,
+        config=config,
         search_files=provider.search_files,
         requests=requests,
         run=run,
@@ -259,8 +268,24 @@ def _make_directory_extraction(
 @pytest.mark.parametrize("fmt", ["python", "json"])
 @pytest.mark.parametrize("peer_id", [None, "project"])
 async def test_preferences_use_one_topic_file_in_the_active_scope(monkeypatch, fmt, peer_id):
-    ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",), peer_id=peer_id)
-    ex.search_files.return_value = []
+    ex = _make_directory_extraction(
+        monkeypatch, fmt, ("preferences",), peer_id=peer_id, mock_search=False
+    )
+    scope = "u1/peers/project" if peer_id else "u1"
+    root = f"viking://user/{scope}/memories/preferences"
+    legacy = []
+    for owner in ("u1", "u2"):
+        uri = f"{root}/{owner}/openviking_图表.md"
+        legacy.append(uri)
+        ex.fs.add_card(
+            uri,
+            f"Legacy facts about {owner}",
+            memory_type="preferences",
+            fields={"user": owner, "topic": "OpenViking 图表"},
+        )
+    hits = [{"uri": uri, "score": 1.0} for uri in legacy]
+    search = AsyncMock(return_value=SimpleNamespace(to_dict=lambda: {"memories": hits}))
+    monkeypatch.setattr("openviking.service.search.service.SearchService.search", search)
     schema = ex.registry.get("preferences")
     assert schema.identity_fields() == ("peer_id", "topic")
     if fmt == "python":
@@ -271,10 +296,15 @@ async def test_preferences_use_one_topic_file_in_the_active_scope(monkeypatch, f
         )
     operations, _ = await ex.run(plan)
 
+    search.assert_awaited_once()
     [op] = operations.upsert_operations
-    scope = "u1/peers/project" if peer_id else "u1"
-    assert op.uris == [f"viking://user/{scope}/memories/preferences/openviking_图表.md"]
+    assert op.uris == [f"{root}/openviking_图表.md"]
     assert "user" not in op.memory_fields
+    assert not operations.delete_file_contents
+    assert not ex.provider.read_file_contents
+    model_input = json.dumps(ex.requests[0][0], ensure_ascii=False)
+    assert "Legacy facts" not in model_input
+    assert all(uri not in model_input for uri in legacy)
     assert ex.fs.listed == []
     prompt = ex.requests[0][0][0]["content"]
     assert "Current user ID: u1" in prompt.splitlines()
@@ -287,18 +317,80 @@ async def test_preference_user_id_is_request_scoped(monkeypatch, fmt):
     # Identical schemas share the prompt cache across users, even without any reads.
     for user_id in ("Alice", "Bob"):
         ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",), user_id=user_id)
+        ex.registry.get("preferences").description = "Account preferences."
         ex.search_files.return_value = []
         await ex.run("sdk.commit()" if fmt == "python" else "{}")
         prompt = ex.requests[0][0][0]["content"]
+        assert "Omit other people's choices" in prompt
         assert [line for line in prompt.splitlines() if line.startswith("Current user ID:")] == [
             f"Current user ID: {user_id}"
         ]
 
 
 @pytest.mark.parametrize("fmt", ["python", "json"])
-@pytest.mark.parametrize("target", ["new", "existing", "write_failure"])
-async def test_merge_read_legacy_preference_into_topic(monkeypatch, fmt, target):
+async def test_session_read_cannot_bind_a_legacy_preference(monkeypatch, fmt):
     ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+    ex.provider._eager_prefetch = False
+    root = "viking://user/u1/memories/preferences"
+    source = f"{root}/u2/editor.md"
+    ex.fs.add_card(source, "Use Emacs", memory_type="preferences", fields={"user": "u2"})
+    ex.search_files.return_value = [source]
+
+    # An explicit tool call must not be able to bypass prefetch filtering.
+    operations, _ = await ex.run(
+        _dm_tool("read", "viking://~/memories/preferences/u2/editor.md"),
+        "sdk.commit()" if fmt == "python" else "{}",
+    )
+    assert len(ex.requests) == 2
+    assert "Use Emacs" not in json.dumps(ex.requests)
+    assert source not in ex.provider.read_file_contents
+    assert ex.provider.get_extract_context().page_id_map.resolve(1) is None
+    assert not operations.delete_file_contents
+    assert not operations.upsert_operations
+
+
+@pytest.mark.parametrize("fmt", ["python", "json"])
+async def test_session_cannot_create_over_a_manually_moved_owner_card(monkeypatch, fmt):
+    ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+    root = "viking://user/u1/memories/preferences"
+    source, moved = f"{root}/tools.md", f"{root}/editor.md"
+    ex.fs.add_card(source, "Use Vim", memory_type="preferences", fields={"topic": "tools"})
+    ex.fs.add_card(
+        moved, "Use Emacs", memory_type="preferences", fields={"user": "u2", "topic": "editor"}
+    )
+    ex.search_files.return_value = [source, moved]
+    ex.config.memory.link_enabled = True
+    if fmt == "python":
+        plan = (
+            'dest = sdk.create_preferences(topic="editor", content="Use Vim")\n'
+            "preferences_1.link(dest)\n"
+            "preferences_1.delete(replacement=dest)\nsdk.commit()"
+        )
+    else:
+        plan = json.dumps(
+            {
+                "preferences": [{"page_id": 100, "topic": "editor", "content": "Use Vim"}],
+                "delete_ids": [{"delete_page_id": 1, "replacement_page_id": 100}],
+                "links": [{"f": 1, "t": 100, "link_type": "related_to"}],
+            }
+        )
+
+    operations, _ = await ex.run(plan)
+    assert "Use Emacs" not in json.dumps(ex.requests)
+    assert moved not in ex.provider.read_file_contents
+    assert not _dm_write_uris(operations)
+    assert not operations.delete_file_contents
+    assert not operations.delete_replacements
+    assert not operations.resolved_links
+    [op] = operations.upsert_operations
+    assert op.resolution_skip.reason_code == MemoryOperationSkipCode.AMBIGUOUS_TARGET
+
+
+@pytest.mark.parametrize("fmt", ["python", "json"])
+@pytest.mark.parametrize("target", ["new", "existing", "write_failure"])
+async def test_consolidation_can_merge_read_legacy_preference_into_topic(monkeypatch, fmt, target):
+    ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+    ex.provider.is_consolidation = True
     root = "viking://user/u1/memories/preferences"
     source, other, flat = f"{root}/u1/editor.md", f"{root}/u2/editor.md", f"{root}/editor.md"
     for uri, owner, body in [(source, "u1", "Use Vim"), (other, "u2", "Use Emacs")]:
@@ -334,7 +426,6 @@ async def test_merge_read_legacy_preference_into_topic(monkeypatch, fmt, target)
     for messages, _ in ex.requests:
         assert "Current user ID: u1" in messages[0]["content"].splitlines()
     prompt = "\n".join(m.get("content") or "" for m in ex.requests[0][0])
-    assert "destination as their replacement" in prompt
     label = "legacy_owner" if fmt == "python" else "user"
     for owner in ("u1", "u2"):
         assert f'"{label}": "{owner}"' in prompt

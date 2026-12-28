@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar, List, Optional
@@ -343,6 +343,7 @@ class ToolContext:
     transaction_handle: Optional[Any] = None
     read_file_contents: Optional[Any] = None  # 用于记录已读取的文件内容
     page_id_map: Optional[Any] = None  # PageIdMap for annotating read results
+    memory_filter: Callable[[str, dict], bool] | None = None
 
     @property
     def user(self):

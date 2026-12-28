@@ -27,7 +27,11 @@ ov compile memory \
 
 旧版会在 `preferences/` 下再建一层人名目录。同一个人的偏好可能散落在账号名和昵称下。新版内置模板沿用当前用户或 Peer 的空间，直接按主题保存，方便你在一个文件里查看和修改同一类偏好。
 
-升级不会批量搬动旧文件。日常抽取只会处理当次读到的卡片。如果想主动整理已有偏好，可以单独对 `preferences/` 运行一次整理。
+**通常无需执行命令。** 升级后首次成功提交并完成含偏好的长期记忆抽取时，后台会为本次启用的个人空间和涉及的项目空间分别运行 `preferences_flatten_v2`。未使用的项目等下次使用时再整理。日常抽取只写根目录主题文件。提交完成时，后台任务可能仍在运行。
+
+系统在写入前保存快照。模型结合当前用户 ID、旧卡归属和原文判断每张卡属于谁。代码保留目标原文，追加本人旧卡内容并跳过整段完全相同的文字。不同措辞可能重复。发现新旧偏好冲突时应保留旧卡供核对。明确只描述他人的旧卡会单独删除，其关联不会转到本人卡。混合多人、归属冲突和依据不足的卡会留在原处。
+
+用 `ov task list --task-type compile` 找到任务，再用 `ov task status '<task_id>' -o json` 查看 `migration_id`、`snapshot_oid` 和待核对路径 `review`。整理完成或标记为待核对后，该版本不会再次自动运行。写入前失败可在后续提交重试，总共最多三次。写入中断或验证失败时，请核对受影响文件与快照。
 
 例如，当前用户是 `alice`，下表列出预期变化。路径均相对 `preferences/`。
 
@@ -35,7 +39,12 @@ ov compile memory \
 | --- | --- | --- |
 | `alice/editor.md` | 用 Vim，按 `jj` 退出插入模式 | 内容完整合入下方文件后删除旧卡 |
 | `editor.md` | 使用 Dracula 深色主题 | 保留主题设置，补入 Vim 和 `jj` 快捷键。文件不存在时新建 |
-| `bob/editor.md` | Bob 使用 Emacs | 保持原样 |
+| `bob/editor.md` | Bob 使用 Emacs | 确认整张卡属于 Bob 后单独删除 |
+| `guest/editor.md` | 使用 Sublime Text，未说明是谁 | 保留，列入待核对路径 |
+
+### 手动整理剩余文件（可选）
+
+确认旧卡的归属后，可以单独运行以下命令。手动整理使用你提供的指令。以下示例要求保留他人文件。
 
 **先核对范围并保存快照。** 用偏好所属用户的身份运行。整理项目偏好时，把 `target` 换成对应的 `viking://user/<user_id>/peers/<peer_id>/memories/preferences`。省略 `--to` 会扩大整理范围。
 
@@ -63,10 +72,10 @@ ov compile memory --to "$target" \
 ov task status '<task_id>' -o json --compact=false
 ov ls "$target" -r -s
 ov read "$target/editor.md"
-ov read "$target/bob/editor.md"
+ov read "$target/guest/editor.md"
 ```
 
-即使状态为 `completed` 且 `result.errors` 为空，也要核对 `adds`、`updates` 和 `deletes`。本例中，`deletes` 应包含 `alice/editor.md`，根目录的 `editor.md` 应保留三项设置，Bob 的文件应保持原样。旧人名目录可能留空。
+即使状态为 `completed` 且 `result.errors` 为空，也要核对 `adds`、`updates` 和 `deletes`。检查原有偏好是否全部保留，确认没有误删归属不明确的卡。
 
 如果合并方向或归属有误，先用 `ov snapshot restore '<commit_oid>' "$target" --dry-run` 预览[恢复范围](snapshots.md)，检查是否会覆盖快照后的其他修改。
 

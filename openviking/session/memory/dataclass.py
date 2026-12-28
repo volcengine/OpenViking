@@ -292,6 +292,15 @@ class MemoryTypeSchema(BaseModel):
             if template
         )
 
+    def is_flat_preferences(self) -> bool:
+        """Recognize the built-in topic-only layout, including account description overrides."""
+        return (
+            self.memory_type == "preferences"
+            and self.directory == "viking://user/{{ user_space }}/memories/preferences"
+            and self.filename_template == "{{ topic|lower }}.md"
+            and {field.name for field in self.fields} == {"topic", "content"}
+        )
+
     def filename_has_variables(self):
         return "{{" in self.filename_template and "}}" in self.filename_template
 
