@@ -920,23 +920,27 @@ impl QueueBackend for SQLiteQueueBackend {
         Self::require_queue_exists(&conn, queue_name)?;
         let mut stmt = conn
             .prepare(
-                "SELECT data FROM queue_messages
-                 WHERE queue_name = ?1 AND status IN ('pending', 'processing')
-                 ORDER BY id",
+                "SELECT id, data FROM queue_messages
+                 WHERE queue_name = ?1 AND status IN ('pending', 'processing')",
             )
             .map_err(|e| Error::internal(format!("sqlite list unacked prepare error: {}", e)))?;
         let rows = stmt
-            .query_map(params![queue_name], |row| read_sqlite_text(row, 0))
+            .query_map(params![queue_name], |row| {
+                Ok((row.get::<_, i64>(0)?, read_sqlite_text(row, 1)?))
+            })
             .map_err(|e| Error::internal(format!("sqlite list unacked query error: {}", e)))?;
 
         let mut messages = Vec::new();
         for row in rows {
-            let raw_data =
+            let (id, raw_data) =
                 row.map_err(|e| Error::internal(format!("sqlite list unacked row error: {}", e)))?;
             let stored: StoredMessage = serde_json::from_str(&raw_data)?;
-            messages.push(stored.into_message());
+            messages.push((id, stored.into_message()));
         }
-        Ok(messages)
+        // Sort here: ORDER BY id would make SQLite spill large backlogs to a temp file,
+        // so an unusable temp directory would fail startup recovery.
+        messages.sort_unstable_by_key(|(id, _)| *id);
+        Ok(messages.into_iter().map(|(_, message)| message).collect())
     }
 
     fn clear(&mut self, queue_name: &str) -> Result<()> {
