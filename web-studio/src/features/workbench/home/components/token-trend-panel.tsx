@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 
+import { ErrorMessage } from '#/shared/components/error-message'
 import { Skeleton } from '#/shared/ui/skeleton'
 
 import {
@@ -32,7 +33,7 @@ export function TokenTrendPanel({
   data,
   disabled: disabledProp,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   showTotal = false,
   t,
@@ -40,7 +41,7 @@ export function TokenTrendPanel({
   data: ConsoleSeries<TokenSeriesItem> | undefined
   disabled?: boolean
   disabledMessage?: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   showTotal?: boolean
   t: HomeT
@@ -63,7 +64,7 @@ export function TokenTrendPanel({
         description={showTotal ? undefined : t('tokenTrend.description')}
         title={t('tokenTrend.title')}
       />
-      {showTotal && !isLoading && !isError && !disabled ? (
+      {showTotal && !isLoading && !error && !disabled ? (
         <p className="mb-4 text-2xl font-semibold tabular-nums">
           {formatNumber(
             items.reduce(
@@ -77,8 +78,13 @@ export function TokenTrendPanel({
 
       {isLoading ? (
         <Skeleton className="h-72 w-full" />
-      ) : isError ? (
-        <EmptyState>{t('requestFailed')}</EmptyState>
+      ) : error ? (
+        <EmptyState>
+          <ErrorMessage
+            error={error.message.trim() ? error : t('requestFailed')}
+            className="min-w-0"
+          />
+        </EmptyState>
       ) : disabled ? (
         <EmptyState>{disabledMessage ?? t('usageDisabled')}</EmptyState>
       ) : items.length === 0 ? (

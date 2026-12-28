@@ -190,7 +190,7 @@ export function HomePage({
               data={summary?.context_counts}
               disabled={metricsUnavailable}
               disabledMessage={unavailableMessage}
-              isError={dashboard.isError}
+              error={dashboard.error}
               isLoading={isMetricsLoading}
               t={t}
             />
@@ -198,7 +198,7 @@ export function HomePage({
               data={summary?.today_tokens}
               disabled={metricsUnavailable}
               disabledMessage={unavailableMessage}
-              isError={dashboard.isError}
+              error={dashboard.error}
               isLoading={isMetricsLoading}
               t={t}
             />
@@ -206,7 +206,7 @@ export function HomePage({
               data={summary?.today_retrievals}
               disabled={metricsUnavailable}
               disabledMessage={unavailableMessage}
-              isError={dashboard.isError}
+              error={dashboard.error}
               isLoading={isMetricsLoading}
               t={t}
             />
@@ -217,7 +217,7 @@ export function HomePage({
             data={tokenSeries.data}
             disabled={identityUnavailable}
             disabledMessage={unavailableMessage}
-            isError={tokenSeries.isError}
+            error={tokenSeries.error}
             isLoading={isSeriesLoading}
             t={t}
           />
@@ -226,7 +226,7 @@ export function HomePage({
             data={contextCommits.data}
             disabled={identityUnavailable}
             disabledMessage={unavailableMessage}
-            isError={contextCommits.isError}
+            error={contextCommits.error}
             isLoading={isCommitsLoading}
             t={t}
           />

@@ -13,6 +13,7 @@ import type * as TanStackRouter from '@tanstack/react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { HomePage } from '#/features/workbench/home/page'
+import { OvClientError } from '#/shared/api/ov-client/errors'
 
 const state = vi.hoisted(() => ({
   role: 'user',
@@ -164,7 +165,7 @@ it.each(['loading', 'error'])(
     const close = await renderHome()
     try {
       await waitFor(() => expect(state.summary).toHaveBeenCalled())
-      if (stateName === 'error') await screen.findAllByText('requestFailed')
+      if (stateName === 'error') await screen.findAllByRole('alert')
       expect(screen.queryByText('contextData.files')).toBeNull()
       for (const panel of metricPanels())
         expect(panel.queryByText('0')).toBeNull()
@@ -173,3 +174,34 @@ it.each(['loading', 'error'])(
     }
   },
 )
+
+it('retains the diagnostic from each failed dashboard query', async () => {
+  state.summary.mockRejectedValue(
+    new OvClientError({ code: 'UNAUTHENTICATED', message: 'Missing API key.' }),
+  )
+  state.tokens.mockRejectedValue(new Error('<token history unavailable>'))
+  state.commits.mockRejectedValue(new Error('   '))
+  const close = await renderHome()
+  try {
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(5))
+    for (const panel of metricPanels()) {
+      const detail = panel.getByText(/Missing API key\./)
+      expect(detail.closest('details')?.open).toBe(false)
+    }
+    const tokenPanel = within(
+      screen
+        .getByRole('heading', { name: 'tokenTrend.title' })
+        .closest('section')!,
+    )
+    expect(tokenPanel.getByText('<token history unavailable>')).toBeTruthy()
+    const commitsPanel = within(
+      screen
+        .getByRole('heading', { name: 'contextCommits.title' })
+        .closest('section')!,
+    )
+    expect(commitsPanel.getByRole('alert').textContent).toBe('requestFailed')
+    expect(commitsPanel.getByRole('alert').querySelector('details')).toBeNull()
+  } finally {
+    close()
+  }
+})
