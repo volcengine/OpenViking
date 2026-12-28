@@ -104,6 +104,7 @@ class CollectionAdapter(ABC):
     # Remote glob can use this adapter's random-search post-processing path.
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
+    supports_indexed_tree: bool = False
     supports_item_search: bool = False
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.

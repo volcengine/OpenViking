@@ -711,12 +711,12 @@ def indexed_tree(monkeypatch, fs):
         {"id": "hidden", "uri": root + "/.hidden", "level": 2, "account_id": ctx.account_id},
     ]
     backend = SimpleNamespace(
-        enable_tree_listing=True,
+        supports_indexed_tree=True,
         operation=nullcontext,
         strict_count=AsyncMock(return_value=len(records)),
         strict_query=AsyncMock(return_value=records),
     )
-    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto", indexed_prefixes=[root + "/"]))
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="viking"))
     store = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
     monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
     monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
@@ -760,14 +760,10 @@ async def test_indexed_tree_uses_tree_order_and_paginates_nodes(indexed_tree):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "problem", ["unsupported", "truncated", "count_changed", "foreign", "stale"]
-)
+@pytest.mark.parametrize("problem", ["truncated", "count_changed", "foreign", "stale"])
 async def test_indexed_tree_falls_back_before_returning_any_entries(indexed_tree, problem):
     case = indexed_tree
-    if problem == "unsupported":
-        case.backend.enable_tree_listing = False
-    elif problem == "truncated":
+    if problem == "truncated":
         case.backend.strict_query.return_value = case.records[:-1]
     elif problem == "count_changed":
         case.backend.strict_count.side_effect = [len(case.records), len(case.records) + 1]

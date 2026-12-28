@@ -651,24 +651,7 @@ openviking-server --config /path/to/ov.conf
 
 ## 目录树引擎
 
-`ov tree` 默认使用 AGFS。对已经核对索引覆盖的资源子树，可把下面的配置合并到 `ov.conf` 启用索引目录树。
-
-```json
-{
-  "tree": {
-    "engine": "auto",
-    "indexed_prefixes": ["viking://resources/project"],
-    "max_records": 10000
-  },
-  "storage": {
-    "vectordb": { "enable_tree_listing": true }
-  }
-}
-```
-
-开关针对请求所属账户实际使用的向量后端。该后端需支持按 URI 前缀准确计数和标量查询。服务从索引结果重建目录遍历顺序，并从 AGFS 读取返回页的文件元数据。深度、可见节点上限、偏移和权限过滤沿用现有 `tree` 语义。
-
-仅对文件和目录已纳入索引的子树配置 `indexed_prefixes`。新条目入索引前可能暂时缺失。记录计数用于校验索引查询的返回是否完整。范围未启用、展示隐藏项、委托访问、超过记录预算，以及发现结果异常或过期时，使用 AGFS 目录树。
+`tree.engine` 默认是 `"fs"`，使用 AGFS。设为 `"viking"` 后，支持的向量后端会用索引枚举资源子树。文件和目录在入索引后可见。请求不适用、记录数超过 `tree.max_records`（默认 `10000`）或查询失败时，回退到 AGFS。
 
 ## 加密与日志（`encryption` / `log`）
 

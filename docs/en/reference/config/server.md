@@ -651,24 +651,7 @@ The database remains the source of truth. All account writers should use the sam
 
 ## Directory tree engine
 
-`ov tree` uses AGFS by default. To try the indexed tree on a resource subtree with verified index coverage, merge these settings into `ov.conf`:
-
-```json
-{
-  "tree": {
-    "engine": "auto",
-    "indexed_prefixes": ["viking://resources/project"],
-    "max_records": 10000
-  },
-  "storage": {
-    "vectordb": { "enable_tree_listing": true }
-  }
-}
-```
-
-The flag applies to the vector backend resolved for the request's account. That backend must support a strict count and scalar query under a URI prefix. The indexed tree reconstructs directory order from the result and reads the returned nodes' file metadata from AGFS. Depth, visible-node limits, offsets, and access control use the existing tree semantics.
-
-Use `indexed_prefixes` for subtrees where files and directories are known to be represented in the index. New entries can be absent while ingestion is pending. The record count checks the completeness of the index query. Requests outside enabled subtrees, hidden-file and delegated-access views, over-budget queries, and invalid or visibly stale results use the AGFS tree.
+`tree.engine` defaults to `"fs"` (AGFS). Set `"viking"` to use the index for resource subtrees on supported vector backends. Files and directories appear after indexing. Unsupported requests, queries above `tree.max_records` (default `10000`), and failed queries fall back to AGFS.
 
 ## Encryption and Logging (`encryption` / `log`)
 

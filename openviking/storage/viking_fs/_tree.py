@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Use the context index to enumerate an explicitly enabled resource subtree."""
+"""Use the context index to enumerate resource subtrees."""
 
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -29,14 +29,11 @@ async def read_indexed_tree(
     root = uri.rstrip("/")
     if (
         config is None
-        or config.engine != "auto"
+        or config.engine != "viking"
         or ctx.data_access is not None
         or level_limit is None
         or level_limit <= 0
         or not root.startswith("viking://resources/")
-        or not any(
-            root == prefix or root.startswith(prefix + "/") for prefix in config.indexed_prefixes
-        )
     ):
         return None
 
@@ -45,7 +42,7 @@ async def read_indexed_tree(
         return None
     try:
         backend = await store.get_account_backend(ctx.account_id)
-        if not backend.enable_tree_listing:
+        if not backend.supports_indexed_tree:
             return None
         scope = And([Eq("account_id", ctx.account_id), PathScope("uri", root, depth=level_limit)])
         async with backend.operation():
