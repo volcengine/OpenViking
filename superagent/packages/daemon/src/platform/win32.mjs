@@ -81,6 +81,7 @@ export async function prepareExecutableLookup(commands, source = process.env) {
   const env = normalizeEnvironment(source);
   const plans = new Map();
   const groups = new Map();
+  const wanted = new Set();
   for (const command of commands) {
     const plan = lookupPlan(command, env);
     // Short names, device syntax and unusual suffixes may not appear literally
@@ -88,17 +89,18 @@ export async function prepareExecutableLookup(commands, source = process.env) {
     if (!/^[a-z0-9_+-][a-z0-9_+.-]*$/i.test(command) || command.endsWith('.')
         || plan.extensions.some(ext => ext && !/^\.[a-z0-9_+-]+$/i.test(ext))) continue;
     plans.set(command, plan);
+    for (const ext of plan.extensions) wanted.add((command + ext).toLowerCase());
     for (const directory of plan.directories) {
       if (!groups.has(directory)) groups.set(directory, new Set());
-      const wanted = groups.get(directory);
-      for (const ext of plan.extensions) wanted.add((command + ext).toLowerCase());
+      groups.get(directory).add(command);
     }
   }
   const index = new Map();
   const pending = groups.entries();
   async function readDirectories() {
-    for (const [directory, wanted] of pending) {
-      if (wanted.size > 10) index.set(directory, await selectedNames(directory, wanted));
+    for (const [directory, names] of pending) {
+      // Count commands, not PATHEXT variants of the same command.
+      if (names.size > 2) index.set(directory, await selectedNames(directory, wanted));
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, groups.size) }, readDirectories));
