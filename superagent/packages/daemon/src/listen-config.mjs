@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { InstanceLock } from './lock.mjs';
+import { isRetryableFileReplace } from './platform/index.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 // `<dataDir>/listen.json`: which group lines wake the agent, per chat. The
@@ -154,7 +155,7 @@ function replaceListenFile(temporary, file, staged, original) {
       fs.renameSync(temporary, file);
       return;
     } catch (error) {
-      if (process.platform !== 'win32' || error.code !== 'EPERM' || attempt >= delays.length) throw error;
+      if (!isRetryableFileReplace(error, ['EPERM']) || attempt >= delays.length) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
       const source = listenBytes(temporary);
       const target = listenBytes(file);
