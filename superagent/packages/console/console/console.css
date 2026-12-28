@@ -1766,14 +1766,17 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   border-radius: 9px; background: var(--surface-inset); margin-inline-start: 12px;
 }
 .instance-settings-tabs a {
-  font-size: 13px; font-weight: 550; text-decoration: none; color: var(--muted);
-  white-space: nowrap; padding: 7px 13px; line-height: 18px; border-radius: 6px;
+  font-size: 13px; font-weight: 550; text-decoration: none; color: var(--text);
+  white-space: nowrap; padding: 6px 12px; line-height: 18px; border-radius: 6px;
+  border: 1px solid var(--line-2); background: var(--conv-elevated);
 }
 .instance-settings-tabs a[aria-current="page"] {
-  color: var(--conv-accent-text); background: var(--conv-elevated); box-shadow: 0 1px 4px #0002;
+  color: #fff; background: #2563eb; border-color: var(--blue);
 }
-.instance-settings-tabs a:hover { color: var(--conv-accent-text); }
-.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accent-text); outline-offset: 1px; }
+.instance-settings-tabs a:not([aria-current]):hover {
+  color: var(--conv-accent-text); background: var(--conv-accent-soft); border-color: var(--blue);
+}
+nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accent-text); outline-offset: 1px; }
 .gov-fields .gov-policy > .gov-model-row { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .gov-policy > section > .gov-line:first-child, .gov-persona-foot { justify-content: flex-start; flex-wrap: wrap; }
 .gov-line [data-save], .gov-model-row .gov-judge { margin-inline-start: auto; }
@@ -1814,7 +1817,12 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-fixed { font-size: var(--type-label); font-weight: 500; min-height: 23px; }
 .gov-fixed span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 400; }
 .gov-fixed .gov-icon { width: 14px; height: 14px; }
-.gov-policy { border-left: 1px solid var(--line); justify-content: space-between; gap: var(--gov-gap); }
+.gov-policy { border-left: 1px solid var(--line); gap: min(20px, var(--gov-gap)); }
+.gov-judge-current:not([hidden]) {
+  flex: 0 0 100%; min-width: 0; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 4px 14px; font-size: var(--type-label); line-height: 1.5;
+}
+.gov-judge-model { min-width: 0; overflow-wrap: anywhere; font-weight: 550; }
 .gov-policy > section { display: grid; flex: none; gap: clamp(5px, calc(3.5vh - 23px), 12px); min-width: 0; }
 .gov-policy > section + section { padding-top: clamp(8px, calc(5vh - 34px), 17px); border-top: 1px solid var(--line); }
 .gov-options { display: grid; gap: 6px; }
@@ -1881,11 +1889,24 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 @media (min-width: 1341px) and (min-height: 870px) {
   .gov-layout { --gov-gap: clamp(16px, 2.1vh, 28px); }
-  .gov-options { gap: 10px; }
+  /* Keep the model summary compact and align quotas with the persona footer. */
+  .gov-policy > section:has(.gov-options) { flex-grow: 2; grid-template-rows: max-content minmax(max-content, 5fr) repeat(2, minmax(max-content, 1fr)); }
+  .gov-policy > .gov-permissions { flex-grow: 1; grid-template-rows: max-content max-content auto; }
+  .gov-policy .gov-fixed { align-self: center; }
+
+  .gov-policy > .gov-permissions:has(.gov-policy-body[hidden]) { flex-grow: 0; }
+  .gov-options { gap: clamp(10px, 1.2vh, 24px); }
+  .gov-policy > section + section {
+    padding-top: clamp(17px, 4vh - 26px, 52px);
+    row-gap: clamp(12px, 3vh - 20px, 38px);
+  }
   .gov-description { font-size: var(--type-label); line-height: 20px; }
   .gov-fixed { min-height: 26px; }
   .gov-fields :is(.gov-add, .gov-pick) { height: 34px; font-size: 13px; }
   .gov-switch { padding-block: 3px; }
+}
+@media (min-width: 2100px) and (min-height: 1260px) {
+  .gov-layout { zoom: clamp(1, min(100vw / 1980px, 100vh / 1230px), 1.5); }
 }
 @media (max-height: 830px), (max-width: 1250px) {
   .gov-layout { --gov-gap: 11px; --gov-inset: 18px; }
@@ -1921,9 +1942,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   .gov-fields :is(input,textarea,button) { scroll-margin-top: 116px; }
 }
 @media (max-width: 600px) {
-  .page-head:has(.gov-actions) { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
-  .page-head .gov-actions { display: contents; }
-  .page-head .gov-feedback { grid-area: 1 / 2; justify-content: end; }
+  .page-head:has(.instance-settings-tabs) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .page-head:has(.instance-settings-tabs) .conv-shell-head-left, .page-head .gov-actions { display: contents; }
+  .instance-settings-tabs { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  .page-head .gov-actions .btn { grid-area: 1 / 3; }
+  .page-head .gov-draft { grid-column: 1 / -1; }
   .page-head .gov-actions .btn { padding-inline: 8px; }
   .gov-identity { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .gov-layout { --gov-inset: 13px; }
@@ -1948,6 +1971,23 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 @media (max-width: 360px) {
   .gov-stack > label > textarea { height: 223px; }
   .gov-editor .gov-modes .btn { padding-inline: 7px; }
+}
+
+/* Reserve room for reload while the settings tabs remain interactive. */
+@media (min-width: 601px) and (max-width: 970px) {
+  .page-head:has(.instance-settings-tabs) .conv-shell-head-right {
+    min-inline-size: 8rem; min-height: 38px; justify-content: flex-end;
+  }
+}
+@media (max-width: 760px) {
+  .app:has(.instance-settings-tabs) { grid-template-rows: max-content 1fr; }
+  .page-head:has(.instance-settings-tabs) { padding: 8px 0; }
+  .page-head:has(.instance-settings-tabs) .conv-shell-head-right,
+  .page-head:has(.instance-settings-tabs) .conv-shell-head-right .btn { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .page-head:has(.instance-settings-tabs) { grid-template-rows: minmax(44px, auto) auto; }
+  .page-head:has(.instance-settings-tabs) .conv-shell-head-right { grid-area: 1 / 3; }
 }
 
 .router-change { display: grid; gap: 11px; }

@@ -635,6 +635,7 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
       notify(fresh.judgeConfigured ? t("判定模型配置已生效，群聊策略未更改。") : t("判定模型配置已移除。"), fresh);
     }, () => silent.checked, runtimeUI);
   }, { class: 'btn small gov-judge', 'aria-haspopup': 'dialog' });
+  const judgeCurrent = h('div', { class: 'gov-judge-current', hidden: true });
   function syncJudge(fresh) {
     data.judgeConfigured = fresh.judgeConfigured;
     data.judgeSettings = fresh.judgeSettings;
@@ -642,9 +643,20 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
     proactive.querySelector('small').hidden = data.judgeConfigured;
     judgeButton.disabled = !data.judgeSettings;
     judgeButton.textContent = data.judgeConfigured ? t("管理判定模型") : t("配置判定模型");
-    judgeButton.title = data.judgeSettings?.current?.source === 'router'
-      ? [t("跟随 Router"), runtimeUI.runtimeLabel(data.judgeSettings.router?.runtime), data.judgeSettings.router?.model].filter(Boolean).join(' · ')
-      : data.judgeSettings?.current?.model ?? t("判断群消息是否需要唤醒助手");
+    const { current, router } = data.judgeSettings ?? {};
+    const follows = current?.source === 'router';
+    const model = follows ? router?.model : current?.model;
+    const runtime = follows ? router?.runtime : current?.source;
+    const source = follows ? t("跟随 Router") : runtime ? t("独立模型") : t("自定义 API");
+    judgeCurrent.hidden = !data.judgeConfigured || !current;
+    judgeCurrent.replaceChildren();
+    if (!judgeCurrent.hidden) {
+      judgeCurrent.append(h('span', { class: 'muted' }, source),
+        ...(runtime ? [h('span', { class: 'inline-value' }, runtimeUI.runtimeIcon(runtime), runtimeUI.runtimeLabel(runtime))] : []),
+        h('span', { class: 'gov-judge-model', dir: 'auto' }, model || t("暂无数据")));
+    }
+    judgeButton.title = judgeCurrent.hidden ? t("判断群消息是否需要唤醒助手")
+      : [source, runtime && runtimeUI.runtimeLabel(runtime), model].filter(Boolean).join(' · ');
   }
   syncJudge(data);
   const ack = toggle(data.preferReactionAck, t("轻量确认优先用表情回复"), t("收到指示或确认状态时用表情反馈，避免“收到”“好的”刷屏"));
@@ -674,7 +686,7 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
   const reserved = number(data.reservedSlots, 0, 4);
   const limit = number(data.routerToolLimit, 1, 20);
   const judge = h('section', { class: 'gov-line gov-model-row' },
-    heading('chat', t("旁听判定模型")), judgeButton);
+    heading('chat', t("旁听判定模型")), judgeButton, judgeCurrent);
   const behavior = h('section', {}, h('div', { class: 'gov-line' }, heading('quiet', t("群聊行为"))),
     proactive, ack.row, quiet.row);
   const permissions = h('section', { class: 'gov-permissions' },
