@@ -647,6 +647,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'timer' }),
         config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        timerWorkerState: (id) => this.tasks?.timerWorkerState(id),
         onStuck: this.config.timerStorage === 'sqlite' ? null : async ({ since }) => {
           const ref = `timer-storage:${since}`;
           this.recordSystemActivity('system.timers_unavailable', {

@@ -206,6 +206,8 @@ const TIMER_DELIVERY = {
     chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
   },
 };
+const WAIT_FOR_WORKER = { type: 'boolean', description: 'Only when requested, keep early completion checks silent while a delegated worker runs. The last check and final report still reach you. Default false.' };
+
 // Errors for create_timer that name the expected form; the schema's own
 // messages give only the field (see validateInput).
 const TIMER_INSTANT_NOTE = (field) => () => `${field} must be a valid ISO 8601 date and time: 2030-01-02T09:00:00 is local time in the schedule time zone; 2030-01-02T09:00:00+08:00 or 2030-01-02T01:00:00Z is that exact instant.`;
@@ -768,6 +770,7 @@ export const TOOLS = [
       text: { type: 'string', minLength: 1, maxLength: 4000 },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: TIMER_DELIVERY,
       ...OWNER_FIELDS,
@@ -826,6 +829,7 @@ export const TOOLS = [
       text: { type: 'string', minLength: 1, maxLength: 4000, description: 'create: reminder instructions and any dynamic conditions.' },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000, description: 'create: optional max trigger count.' },
       delivery: TIMER_DELIVERY,
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$', description: 'cancel: active timer id.' },
@@ -844,7 +848,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['title', 'text', 'schedule', 'delivery', 'decision_id'],
-        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'wait_for_worker', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       list: {
         required: ['decision_id'],

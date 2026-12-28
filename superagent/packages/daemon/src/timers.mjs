@@ -29,6 +29,7 @@ function timerRow(row) {
     nextRunAtMs: number(row.next_run_at_ms),
     schedule: JSON.parse(row.schedule_json),
     maxRuns: row.max_runs === null ? null : number(row.max_runs),
+    ...(row.wait_for_worker === 1 ? { waitForWorker: true } : {}),
     delivery: JSON.parse(row.delivery_json),
     createdFromEventId: row.created_from_event_id,
     createdFromSource: row.created_from_source,
@@ -292,6 +293,9 @@ export class TimerRepository {
       CREATE INDEX IF NOT EXISTS timer_occurrence_checks_next
         ON timer_occurrence_checks(next_check_at_ms);
     `);
+    if (!this.db.prepare('PRAGMA table_info(timers)').all().some((row) => row.name === 'wait_for_worker')) {
+      this.db.exec('ALTER TABLE timers ADD COLUMN wait_for_worker INTEGER');
+    }
   }
 
   prepare() {
@@ -299,8 +303,8 @@ export class TimerRepository {
       INSERT INTO timers(
         timer_id, title, text, timezone, next_run_at_ms, schedule_json, max_runs,
         delivery_json, created_from_event_id, created_from_source, created_at_ms,
-        last_run_at_ms, run_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+        last_run_at_ms, run_count, wait_for_worker
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
     `);
     this.getTimer = this.db.prepare('SELECT * FROM timers WHERE timer_id = ?');
     this.getByDecision = this.db.prepare('SELECT * FROM timers WHERE created_from_source = ? AND created_from_event_id = ?');
@@ -408,6 +412,7 @@ export class TimerRepository {
     schedule,
     nextRunAtMs,
     maxRuns,
+    waitForWorker = false,
     delivery,
     createdFromEventId,
     createdFromSource,
@@ -425,6 +430,7 @@ export class TimerRepository {
       createdFromEventId,
       createdFromSource,
       createdAtMs,
+      waitForWorker === true ? 1 : null,
     );
     return this.get(timerId);
   }
@@ -532,6 +538,14 @@ export function timerRecordUri(occurrenceId) {
   return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
+export function timerResumeUntil(check) {
+  const original = check.event.data?.timer?.resume_until_ms;
+  const cap = Number.isSafeInteger(original) ? original
+    : check.event.occurred_at + (MAX_OCCURRENCE_CHECK_ATTEMPTS + 1) * DEFAULT_OCCURRENCE_CHECK_DELAY_MS
+      + OCCURRENCE_CHECK_RETENTION_MS;
+  return check.status === 'exhausted' ? Math.min(cap, check.nextCheckAtMs + OCCURRENCE_CHECK_RETENTION_MS) : cap;
+}
+
 function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
@@ -560,6 +574,7 @@ function eventForTimer(timer, nowMs, config = null) {
         task_text: timer.text,
         schedule: timer.schedule,
         max_runs: timer.maxRuns,
+        ...(timer.waitForWorker === true ? { wait_for_worker: true } : {}),
         run_count: runCount,
         scheduled_time_ms: scheduledTimeMs,
         timezone: timer.timezone,
@@ -570,7 +585,7 @@ function eventForTimer(timer, nowMs, config = null) {
   };
 }
 
-function eventForOccurrenceCheck(check, nowMs, config = null) {
+function eventForOccurrenceCheck(check, nowMs, config, worker) {
   const attempt = check.attempt + 1;
   const original = check.event;
   const timer = original.data?.timer ?? {};
@@ -584,7 +599,8 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
     content: {
       ...original.content,
       text: [
-        `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
+        worker ? `Worker ${worker.taskId} for this occurrence: ${worker.phase} (${worker.reason}). Check its status and handle any pending report first. Do not duplicate work, answer for a person or finish while waiting.`
+          : `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
         refreshedBody,
       ].filter(Boolean).join('\n\n'),
     },
@@ -612,10 +628,12 @@ export class TimerConnector {
     config = null,
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
+    timerWorkerState = () => null,
     autoStart = true,
     onStuck = null,
     stuckAfterMs = STORAGE_STUCK_MS,
   }) {
+    this.timerWorkerState = timerWorkerState;
     this.onStuck = onStuck;
     this.stuckAfterMs = stuckAfterMs;
     this.outage = null;
@@ -705,6 +723,10 @@ export class TimerConnector {
     }
     if (!timer) return false;
     const event = eventForTimer(timer, nowMs, this.config);
+    // Anchor the retry horizon at first admission. A delayed check or restart
+    // cannot extend authority by moving nextCheckAtMs into the future.
+    event.data.timer.resume_until_ms = nowMs + (MAX_OCCURRENCE_CHECK_ATTEMPTS + 1)
+      * this.occurrenceCheckDelayMs + OCCURRENCE_CHECK_RETENTION_MS;
     const occurrenceId = event.data.timer.occurrence_id;
     const created = await this.repository.createOccurrenceCheck({
       occurrenceId,
@@ -742,10 +764,23 @@ export class TimerConnector {
       });
       return true;
     }
-    const event = eventForOccurrenceCheck(check, nowMs, this.config);
     const attempt = check.attempt + 1;
+    // A running worker wakes the router through its report. Spend the same
+    // bounded check budget silently, keeping the last nudge for a stuck worker.
+    const state = this.timerWorkerState(check.occurrenceId);
+    const worker = state && state.phase !== 'none' ? state : null;
+    if (worker?.phase === 'expired') {
+      this.logger?.warn?.('timer_worker_expired', { occurrenceId: check.occurrenceId, task: worker.taskId });
+      await this.repository.rescheduleOccurrenceCheck(check.occurrenceId, {
+        attempt: MAX_OCCURRENCE_CHECK_ATTEMPTS,
+        nextCheckAtMs: Number.isSafeInteger(worker.expiresAtMs) ? worker.expiresAtMs - OCCURRENCE_CHECK_RETENTION_MS : nowMs,
+      });
+      return true;
+    }
     try {
-      await this.submitEvent(event);
+      if (check.event.data?.timer?.wait_for_worker === true && worker?.phase === 'running'
+        && worker.trusted && attempt < MAX_OCCURRENCE_CHECK_ATTEMPTS) return true;
+      await this.submitEvent(eventForOccurrenceCheck(check, nowMs, this.config, worker));
     } catch (error) {
       this.logger?.warn?.('timer_check_submit_failed', {
         occurrenceId: check.occurrenceId,

@@ -14,6 +14,8 @@ import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
 import { answeredQuestions, bindParts, partBoundary, partSummary, reportDelivery, reportDestination } from './task-delivery.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
+import { timerRecordUri } from './timers.mjs';
+import { timerWorkerState } from './timer-worker.mjs';
 import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
@@ -315,6 +317,9 @@ const COLUMNS = [
   // (workerLine); the router is told with the report.
   ['task_reports', 'owner_input_id', 'INTEGER'],
   ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
+  // Only a live timer input routed to this round can grant one record write.
+  ['task_rounds', 'timer_resume', 'TEXT'],
+  ['task_rounds', 'timer_resume_state', 'TEXT'],
   // Interim updates of a round (extensions/task-progress.mjs): when the last
   // one reached the router and the last one went out, how many went out, and
   // the last one's text, so the router knows what it already said.
@@ -335,6 +340,7 @@ const INDEXES = `
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
   CREATE INDEX IF NOT EXISTS task_report_parts_outbox ON task_report_parts(outbox_id);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
+  CREATE INDEX IF NOT EXISTS task_rounds_timer ON task_rounds(timer_resume) WHERE timer_resume IS NOT NULL;
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
 
@@ -601,6 +607,54 @@ export class TaskManager {
     return rows.length === 1 ? rows[0] : null;
   }
 
+  timerWorkerState(occurrenceId) {
+    return timerWorkerState(this, occurrenceId);
+  }
+
+  hasRunningTimerWorker(occurrenceId) {
+    return this.timerWorkerState(occurrenceId).phase === 'running';
+  }
+
+  // Called in the same transaction as the new task or reopened round.
+  bindTimerRound(id, round, rows) {
+    const [row] = rows;
+    if (row.connector_instance !== 'timer' || row.kind !== 'reminder.due' || !this.timerContext) return;
+    const occurrence = JSON.parse(row.event_json).data?.timer?.occurrence_id;
+    if (!occurrence) return;
+    const { claim } = this.timerContext(occurrence);
+    const marker = rows.length !== 1 ? 'mixed' : this.get(id).work_key ? 'multiple'
+      : claim(row) ? null : 'unverified';
+    this.db.prepare('UPDATE task_rounds SET timer_resume = ?, timer_resume_state = ? WHERE task_id = ? AND round = ?')
+      .run(occurrence, marker, id, round);
+  }
+
+  timerReport(row, occurrenceId) {
+    const state = this.timerWorkerState(occurrenceId);
+    if (!state.canResume || state.originSeq !== row.seq || state.eventId !== row.event_id) return null;
+    return { id: state.reportId, task_id: state.taskId, round: state.round, state: state.reportState, structured: state.structured };
+  }
+
+  async writeTimerRecord(report, write) {
+    // A lost acknowledgement must survive restart. Only a definite rejection
+    // releases the claim; an unknown result needs reconciliation first.
+    const claim = this.db.prepare(`UPDATE task_rounds SET timer_resume_state = ?
+      WHERE task_id = ? AND round = ? AND timer_resume_state IS ?`);
+    const set = (next, previous) => claim.run(next, report.task_id, report.round, previous).changes;
+    if (!set('writing', null)) throw Object.assign(new Error('Record already claimed.'), { code: 'inactive_decision' });
+    try {
+      const result = await write();
+      set('written', 'writing');
+      return result;
+    } catch (error) {
+      if (['openviking_invalid_input', 'openviking_unauthorized', 'openviking_forbidden', 'openviking_not_found'].includes(error.code)) {
+        set(null, 'writing');
+      } else {
+        this.recordActivity('timer.record_uncertain', { summary: `Verify the occurrence record for ${report.task_id} before retrying.` });
+      }
+      throw error;
+    }
+  }
+
   workerFor(token) {
     return typeof token === 'string' && this.tokens.has(token) ? this.tokens.get(token) : null;
   }
@@ -627,7 +681,10 @@ export class TaskManager {
       : null;
     const draft = final?.draft ?? task.draft;
     const question = waitingQuestion ? final?.question ?? task.question : task.question;
+    const occurrence = this.roundOf(task).timer_resume;
+    const worker = occurrence && this.timerWorkerState(occurrence);
     return [head,
+      ...(worker ? [`timer: occurrence_id=${occurrence} phase=${worker.phase} reason=${worker.reason}`] : []),
       `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
       ...(delivery ? [`report_id=${delivery.reportId}${task.work_key ? ` work_key=${task.work_key}` : ''}`] : []),
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
@@ -932,6 +989,7 @@ export class TaskManager {
         workKey, requestKey,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
+      this.bindTimerRound(id, 1, rows);
       for (const row of rows) this.addInput(id, row, 'owner', 1);
       // The asked runtime cannot serve now: the task starts where a task
       // leaving it would go, as a move off it; the asked model waits for it.
@@ -982,6 +1040,14 @@ export class TaskManager {
     if (rows.length === 0) return task;
     const opened = this.transaction(() => {
       const round = ended ? this.openRound(task, rows[0], requester) : null;
+      if (round) this.bindTimerRound(taskId, round.round, rows);
+      // Another conversation or occurrence makes this a mixed request.
+      const resume = !ended && this.roundOf(task).timer_resume;
+      if (resume && rows.some((row) => row.connector_instance !== 'timer' || row.kind !== 'reminder.due'
+        || JSON.parse(row.event_json).data?.timer?.occurrence_id !== resume)) {
+        this.db.prepare("UPDATE task_rounds SET timer_resume_state = 'mixed' WHERE task_id = ? AND round = ?")
+          .run(taskId, task.round);
+      }
       for (const row of rows) this.addInput(taskId, row, role, round?.round ?? task.round);
       this.touch(taskId);
       if (role === 'owner' && task.status === 'waiting') this.setStatus(taskId, 'queued');
@@ -1478,6 +1544,16 @@ export class TaskManager {
       const [taskId] = this.pending.splice(index, 1);
       const task = this.get(taskId);
       if (!task || task.status === 'stopped') continue;
+      // Check again when a slot actually becomes available, including on
+      // restore and transient retries. Never restart a cancelled occurrence.
+      const round = this.roundOf(task);
+      if (round.timer_resume && round.timer_resume_state !== 'unverified') {
+        const state = this.timerWorkerState(round.timer_resume);
+        if (['unverified', 'expired', 'completed', 'cancelled'].includes(state.phase)) {
+          this.recordActivity('timer.recovery_held', { summary: `${task.id}: ${state.reason}`, inboundSeq: state.originSeq });
+          continue;
+        }
+      }
       void this.runTurn(task, { reserved: normal >= slots });
     }
   }
@@ -2041,6 +2117,7 @@ export class TaskManager {
   reportText(task, report, { again = false, working = false, audience } = {}) {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
+    const worker = origin.timer_resume && this.timerWorkerState(origin.timer_resume);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
     const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
@@ -2052,6 +2129,8 @@ export class TaskManager {
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
+      ...(worker?.trusted && !worker.recordWritten && worker.reportId === report.id && !working
+        ? [`Resume occurrence_id=${origin.timer_resume} if still pending. If a record is needed, before settling this report use openviking_write with decision_id=${origin.origin_event}, mode=replace and uri=${timerRecordUri(origin.timer_resume)}.`] : []),
       ...(again ? this.reportReminder(task, report) : []),
       `report_id=${report.id}`,
       // This is execution context, not a compact task-list preview. Keep the

@@ -754,15 +754,19 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     const first = rows(env, 'agent.turn_started')[0].metadata;
     assert.deepEqual(first.inboundSeqs, []);
     assert.deepEqual(first.taskReportIds, [17]);
+    assert.equal(env.runtime.hasTurnInput('task-report:17'), true);
     env.runtime.submit([{ text: '[task report] task=t1 state=done', seq: 1 }]);
     (await env.script.next('steer')).steer.taken();
     assert.deepEqual(rows(env, 'agent.steered')[0].metadata.taskReportIds, []);
     env.runtime.submit([{ text: 'next report', receiptId: 'task-report:18' }]);
     const { steer } = await env.script.next('steer');
     assert.equal(rows(env, 'agent.steered').length, 1);
+    assert.equal(env.runtime.hasTurnInput('task-report:18'), false);
     steer.taken();
+    assert.equal(env.runtime.hasTurnInput('task-report:18'), true);
     assert.deepEqual(rows(env, 'agent.steered')[1].metadata.taskReportIds, [18]);
     turn.ended({});
+    assert.equal(env.runtime.hasTurnInput('task-report:18'), false);
     await env.runtime.stop();
   });
 

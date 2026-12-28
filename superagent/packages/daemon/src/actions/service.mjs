@@ -17,7 +17,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, timerRecordUri, timerResumeUntil, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -372,6 +372,22 @@ export class ActionService {
     modelFor = () => null, models = async () => null, taskChoice = null,
   } = {}) {
     this.tasks = tasks;
+    tasks.timerContext = (id) => {
+      const check = this.timers?.getOccurrenceCheck(id);
+      const unavailable = !this.timers || this.timers.needsRefresh || this.timers.unconfirmed;
+      const now = this.clock();
+      return {
+        store: this.store, check, unavailable, now, hasTurnInput: this.hasTurnInput,
+        claim: (row) => {
+          // This runs in the local task transaction, before a worker can start.
+          // A historical trigger, including an already routed one, grants nothing.
+          if (!check || unavailable || !(now <= timerResumeUntil(check)) || !this.hasTurnInput(row.seq)
+            || this.store.decisionOutcome(row.seq) || this.store.acceptedRow(row.seq)?.event_id !== row.event_id
+            || this.pendingTimerCheck(row)?.occurrenceId !== id) return false;
+          return this.store.recordDecision({ row, outcome: 'silent' }).created;
+        },
+      };
+    };
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
@@ -548,6 +564,26 @@ export class ActionService {
     }
   }
 
+  // A check has a new event ID. It must not inadvertently start a second
+  // worker for the same run or answer a question on behalf of a person.
+  checkTimerAssignment(rows, target = null, independent = false) {
+    for (const row of rows) {
+      if (!this.isTimerReminder(row)) continue;
+      const id = JSON.parse(row.event_json).data?.timer?.occurrence_id;
+      if (!id) continue;
+      const state = this.tasks.timerWorkerState(id);
+      const check = this.timers?.getOccurrenceCheck(id);
+      if (!check || this.timers.needsRefresh || this.timers.unconfirmed || check.status === 'completed'
+        || !(this.clock() <= timerResumeUntil(check))) {
+        throw blocked('inactive_occurrence', 'This occurrence is no longer available for delegation.');
+      }
+      if (independent || state.phase === 'none' || state.phase === 'multiple') continue;
+      if (target?.id === state.taskId && (state.originSeq === row.seq || (this.hasTurnInput(row.seq)
+        && (state.canRetry || state.phase === 'ended' || state.reason === 'handed_off')))) continue;
+      throw blocked('task_exists', `Already assigned to ${state.taskId} (${state.reason}). Do not repeat this work.`);
+    }
+  }
+
   requireTasks() {
     if (!this.tasks) throw blocked('unsupported', `There are no workers on this instance. ${NO_ACTION}`);
     return this.tasks;
@@ -629,6 +665,10 @@ export class ActionService {
       throw blocked('task_exists', `Wait for ${input.follows} to finish before assigning work that depends on it.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
+    if (rows.some((row) => this.isTimerReminder(row))) {
+      this.assertAuthority(caller.authority);
+      this.checkTimerAssignment(rows, null, Boolean(input.work_key));
+    }
     const task = tasks.create({ rows, workKey, requestKey, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -660,6 +700,7 @@ export class ActionService {
       throw blocked('other_chat', `Not routed: ${foreign.map((row) => `event=${row.event_id}`).join(', ')} is from another chat than ${target.id}, and only the owner's lines may join a task across chats. Decide on it where it was written. ${NO_ACTION}`);
     }
     let task;
+    this.checkTimerAssignment(rows, target);
     const before = target?.round ?? 1;
     try {
       task = tasks.route(input.task_id, rows, input.role, { requester: senderLabel(this.store.inboundBySeq(rows[0].seq)) });
@@ -1338,13 +1379,28 @@ export class ActionService {
     return row;
   }
 
+  pendingTimerCheck(row, resuming = false) {
+    const envelope = JSON.parse(row.event_json);
+    const occurrence = envelope.data?.timer?.occurrence_id;
+    const check = envelope.connector === 'timer' && typeof occurrence === 'string'
+      ? this.timers?.getOccurrenceCheck(occurrence) : null;
+    if (!check || check.status === 'completed') return null;
+    // A retry is submitted before the scheduler persists its new attempt.
+    // Only a bound report may resume a retry after the checks advanced.
+    const attempt = envelope.data?.timer?.check_attempt;
+    const retry = Number.isSafeInteger(attempt) && attempt > 0
+      && (attempt === check.attempt || attempt === check.attempt + 1 || (resuming && attempt < check.attempt))
+      && row.event_id === `timer-check:${occurrence}:${attempt}`;
+    return row.event_id === check.eventId || retry ? check : null;
+  }
+
   // SOUL and recalled text are not authorization. Resolve the accepted event,
   // then use the connector's bound owner identity before reading private state
   // or issuing a write. Approval is a new owner input, not a model assertion.
   // decision_id is the freshness fence, as on any action; the checks below are
   // on the input the operation carries out, response_to_id (decision_id when
   // left out), so an owner request someone else wrote after still works.
-  ownerOrTimerDecision(input, caller) {
+  ownerOrTimerDecision(input, caller, { recordWrite = false } = {}) {
     let fence;
     try {
       fence = this.fence(input, caller);
@@ -1355,24 +1411,19 @@ export class ActionService {
     }
     const row = this.attribution(caller, input.response_to_id, fence);
     this.assertAuthority(caller.authority);
-    if (!this.hasTurnInput(row.seq) || this.store.decisionOutcome(row.seq)) {
+    const outcome = this.store.decisionOutcome(row.seq);
+    if (!this.hasTurnInput(row.seq) || outcome) {
+      if (recordWrite && outcome === 'silent' && row.seq === fence.seq && this.isTimerReminder(row)
+        && !this.timers?.needsRefresh && !this.timers?.unconfirmed) {
+        const check = this.pendingTimerCheck(row, true);
+        const report = check && this.tasks?.timerReport(row, check.occurrenceId);
+        if (report && this.hasTurnInput(`task-report:${report.id}`)) return { row, check, report };
+      }
       throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
     }
     if (this.isTimerReminder(row)) {
-      const envelope = JSON.parse(row.event_json);
-      const occurrence = envelope.data?.timer?.occurrence_id;
-      const check = envelope.connector === 'timer' && typeof occurrence === 'string'
-        ? this.timers?.getOccurrenceCheck(occurrence) : null;
-      // A retry is submitted before the scheduler persists its new attempt.
-      // Exhausted means there will be no more automated nudges; the last
-      // delivered nudge can still finish its work in its own turn.
-      const attempt = envelope.data?.timer?.check_attempt;
-      const retry = Number.isSafeInteger(attempt) && attempt > 0 && check
-        && (attempt === check.attempt || attempt === check.attempt + 1)
-        && row.event_id === `timer-check:${occurrence}:${attempt}`;
-      if (check && check.status !== 'completed' && (row.event_id === check.eventId || retry)) {
-        return { row, check };
-      }
+      const check = this.pendingTimerCheck(row);
+      if (check) return { row, check };
       throw blocked('inactive_occurrence', `This reminder occurrence is no longer pending. ${NO_ACTION}`);
     }
     const event = normalizeEvent(JSON.parse(row.event_json));
@@ -2923,7 +2974,12 @@ export class ActionService {
       throw blocked('invalid_input', error.message);
     }
     if (check && normalized.nextRunAtMs <= nowMs) throw blocked('invalid_input', 'Choose a future time for the deferred reminder.');
+    const wait = check ? check.event.data.timer.wait_for_worker === true : input.wait_for_worker === true;
+    if (check && input.wait_for_worker !== undefined && input.wait_for_worker !== wait) {
+      throw blocked('timer_scope', 'Deferring a reminder must keep its original waiting policy.');
+    }
     const definition = {
+      ...(wait ? { waitForWorker: true } : {}),
       title: check ? check.event.content.title : input.title,
       text: check ? deferredTaskText(check.event) : input.text,
       timezone: normalized.timezone,
@@ -2957,6 +3013,7 @@ export class ActionService {
       max_runs: timer.maxRuns,
       delivery: timer.delivery,
       run_count: timer.runCount,
+      ...(timer.waitForWorker ? { wait_for_worker: true } : {}),
       duplicate,
     };
     return {
@@ -2981,6 +3038,7 @@ export class ActionService {
       max_runs: timer.maxRuns,
       delivery: timer.delivery,
       run_count: timer.runCount,
+      ...(timer.waitForWorker ? { wait_for_worker: true } : {}),
     }));
     if (timers.length === 0) return { text: 'No active timers.', data: { timers } };
     const lines = timers.map((timer) => `- ${timer.timer_id} | ${timer.title} | next_run_at_ms=${timer.next_run_at_ms}`);
@@ -3003,6 +3061,21 @@ export class ActionService {
       text: cancelled ? `Timer cancelled: timer_id=${input.timer_id}.` : `Timer was not active: timer_id=${input.timer_id}.`,
       data: { timer_id: input.timer_id, cancelled },
     };
+  }
+
+  // Keep ordinary reminders on their existing path. A simultaneous check
+  // must not race the worker or take the place of an unanswered report.
+  guardWorkerCheck(id, finishing = false) {
+    const state = this.tasks?.timerWorkerState(id);
+    if (!state || ['none', 'multiple', 'mixed', 'stopped'].includes(state.phase)) return;
+    if (finishing && state.reason === 'missing_binding' && this.store.decisionOutcome(state.originSeq) === 'delivered') {
+      throw blocked('ambiguous_report', 'An earlier send does not confirm this worker report. Verify delivery before finishing.');
+    }
+    if (state.phase === 'unverified' || state.phase === 'expired') {
+      throw blocked('inactive_occurrence', `Check the delegated task before continuing: ${state.reason}.`);
+    }
+    if (finishing && (state.canResume || ['ended', 'failed', 'report_active'].includes(state.phase))) return;
+    if (state.phase !== 'completed') throw blocked('task_working', `Use the worker report for ${state.taskId} (${state.reason}).`);
   }
 
   async finishTimerOccurrence(input, caller) {
@@ -3037,6 +3110,7 @@ export class ActionService {
         data: { occurrence_id: input.occurrence_id, completed: true, duplicate: true },
       };
     }
+    this.guardWorkerCheck(input.occurrence_id, true);
     const prior = this.store.timerResult(actionKey(input.occurrence_id));
     if (prior && !input.delivery) {
       throw blocked('ambiguous_report', 'Verify the reserved timer delivery before finishing.');
@@ -3207,8 +3281,9 @@ export class ActionService {
 
   // One text file in OpenViking (the soul, notes), written whole or appended to.
   async openvikingWrite(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const { check, report } = this.ownerOrTimerDecision(input, caller, { recordWrite: true });
     if (check) {
+      if (!report) this.guardWorkerCheck(check.occurrenceId);
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
       if (input.uri !== uri || input.mode === 'append' || soul === uri) {
@@ -3216,7 +3291,8 @@ export class ActionService {
       }
     }
     caller.trace.invoked = true;
-    return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    const write = () => this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    return report ? this.tasks.writeTimerRecord(report, write) : write();
   }
 
   // What wakes the agent in a group (listen.json). Only the owner may change

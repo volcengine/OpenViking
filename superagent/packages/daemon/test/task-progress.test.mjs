@@ -499,7 +499,13 @@ async function timerRun(t, s, delivery = { mode: 'chat', source: 'lark', chat_id
   });
   let event;
   const connector = new TimerConnector({ repository, now: s.time.now, autoStart: false, logger,
-    submitEvent: value => { event = value; s.store.ingest(normalizeEvent(value)); } });
+    submitEvent: value => {
+      event = value;
+      const { inbound } = s.store.ingest(normalizeEvent(value));
+      // Simulate receipt of this timer input and its queued worker reports.
+      s.service.hasTurnInput = id => id === inbound.seq || s.inbox.entries.some(entry =>
+        entry.item.receiptId === id && typeof id === 'string' && id.startsWith('task-report:'));
+    } });
   t.after(() => connector.stop());
   assert.ok(await connector.fireDueOnce());
   const due = event.id;
