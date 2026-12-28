@@ -1927,6 +1927,13 @@ export class TaskManager {
     // even when the worker hands that line back and keeps other work.
     const returned = this.db.prepare(`SELECT 1 FROM task_inputs
       WHERE task_id = ? AND seq = ? AND handed_back_at_ms IS NOT NULL LIMIT 1`);
+    const matchesDestination = row => {
+      if (scope?.timerOrigin) {
+        return row.origin_instance === 'timer' && row.round === row.current_round && scope.timerOrigin(row.origin_seq);
+      }
+      if (by === 'notify_owner' && scope?.approvalSeq == null) return !row.origin_chat || this.reportsToOwner(row);
+      return reportDestination(this.db, row, scope);
+    };
     for (const key of named ? new Set(taskIds) : decided) {
       const retained = named ? decided.filter(seq => !returned.get(key, seq)) : decided;
       if (named && decided.length && !retained.length) {
@@ -1938,8 +1945,7 @@ export class TaskManager {
       }) : null;
       const rows = query.all(key).filter(row =>
         (named || !returned.get(row.task_id, key))
-        && (by === 'notify_owner' && scope?.approvalSeq == null
-          ? !row.origin_chat || this.reportsToOwner(row) : reportDestination(this.db, row, scope))
+        && matchesDestination(row)
         && (!rounds || rounds.includes(row.round) || (rounds.includes(null)
           && (!scopes.size || scopes.has(row.origin_scope) || scope?.threadId === row.origin_thread)))
         && (!reportIds.length || reportIds.includes(row.id)));

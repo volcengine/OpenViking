@@ -952,11 +952,11 @@ export class ActionService {
   // error with a `code`. Each call logs one `agent_tool` line whose seqs and
   // outbox id line up with connector_events/outbox; a blocked delivery is also
   // kept as a delivery.blocked activity.
-  async call(name, input = {}, { authority = null, via = null } = {}) {
+  async call(name, input = {}, { authority = null, via = null, finishingOccurrence = null } = {}) {
     const startedAt = Date.now();
     const tool = TOOLS.find((candidate) => candidate.name === name);
     const trace = { tool: name, ...(tool?.actionRules && typeof input?.action === 'string' ? { action: input.action } : {}), via };
-    const caller = { authority, trace };
+    const caller = { authority, trace, finishingOccurrence };
     // A refused stay_silent is shown like a blocked delivery.
     const silence = name === 'stay_silent';
     const isTaskCreate = name === 'task_create' || (name === 'task' && input?.action === 'create');
@@ -1650,6 +1650,38 @@ export class ActionService {
     return fence.connector_instance === 'timer' && fence.kind === 'reminder.due';
   }
 
+  // A daily timer shares its decision scope across runs. Only the nested
+  // final delivery may bind a report across connectors. Recheck after any
+  // asynchronous content preparation, immediately before reservation.
+  timerReportOrigin(caller, fence, inboundSeq, connector, scope) {
+    const occurrence = caller.finishingOccurrence;
+    const check = this.timers?.getOccurrenceCheck(occurrence);
+    const target = check?.event?.data?.timer?.delivery;
+    const matches = row => {
+      if (!row || !this.isTimerReminder(row) || row.scope_key !== fence.scope_key) return false;
+      const event = JSON.parse(row.event_json);
+      const timer = event.data?.timer;
+      if (event.connector !== 'timer' || timer?.occurrence_id !== occurrence) return false;
+      const attempt = timer.check_attempt;
+      return row.event_id === check.eventId || (Number.isSafeInteger(attempt) && attempt > 0
+        && attempt <= check.attempt + 1 && row.event_id === `timer-check:${occurrence}:${attempt}`);
+    };
+    const event = this.store.db.prepare(`SELECT connector_instance, kind, scope_key, event_id, event_json
+      FROM connector_events WHERE seq = ? AND status = 'DONE'`);
+    if (!check || check.status === 'completed' || !this.tasks || !matches(fence)
+      || !matches(event.get(inboundSeq)) || !caller.covers.every(matches)) {
+      throw blocked('inactive_occurrence', `The report must belong to this pending timer occurrence. ${NO_ACTION}`);
+    }
+    const authorized = target?.mode === 'owner'
+      ? caller.trace.tool === 'notify_owner' && connector === this.config.channel
+        && scope.owner && scope.owner === this.connectors.owner(connector)?.id
+      : target?.mode === 'chat' && connector === target.source && scope.chatId === target.chat_id
+        && !scope.unknown && !scope.threadId && !scope.inThread
+        && scope.convKey === conversationKeyFor(connector, { id: target.chat_id });
+    if (!authorized) throw blocked('timer_delivery_target', `The report must use the configured timer destination. ${NO_ACTION}`);
+    return seq => matches(event.get(seq));
+  }
+
   // Where a notice to the owner goes: the primary IM (config.channel), or the
   // IM a chat message named. Picking another IM when the primary is down
   // belongs here too.
@@ -1799,9 +1831,13 @@ export class ActionService {
     const part = caller.reportPart;
     const canSettle = caller.authority && fence && SETTLING.has(by);
     const select = this.tasks && canSettle && (final || caller.taskIds?.length);
+    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key, decisionSeq: fence?.seq, inThread: input.reply_in_thread };
+    if (caller.finishingOccurrence && caller.taskIds?.length) {
+      reportScope.timerOrigin = this.timerReportOrigin(caller, fence, inboundSeq, connector, reportScope);
+    }
     const reports = select ? this.tasks.reportTargets({
       taskIds: caller.taskIds, reportIds: caller.reportIds, by, strict: true,
-      scope: { ...scope, connector, decisionScope: fence.scope_key, decisionSeq: fence.seq, inThread: input.reply_in_thread },
+      scope: reportScope,
       seqs: (caller.covers ?? [fence]).map(row => row.seq),
     }) : [];
     const reportIds = reports.map(row => row.id);
@@ -1847,6 +1883,9 @@ export class ActionService {
     caller.trace.outboxId = reservation.id;
     if (!reservation.claimed) {
       if (reservation.status === 'SENT') {
+        if (reportScope.timerOrigin && reports.some(row => row.outbox_id !== reservation.id)) {
+          throw blocked('ambiguous_report', 'The earlier send was not bound to this report. Verify delivery before finishing.');
+        }
         this.settleDecision(caller, fence, final);
         return { ...reservation.result, duplicate: true };
       }
@@ -2878,7 +2917,8 @@ export class ActionService {
       try { validateInput(this.definition(tool).inputSchema, input.delivery.input); } catch (error) {
         throw blocked('invalid_input', error.message);
       }
-      if (input.delivery.input.interim || input.delivery.input.choices !== undefined) {
+      const part = input.delivery.input.report_part;
+      if (input.delivery.input.interim || input.delivery.input.choices !== undefined || (part && part.index < part.total)) {
         throw blocked('invalid_input', 'Use ordinary delivery tools for interim updates or questions with choices.');
       }
       const decision = this.resolveDecision(input.delivery.input, caller);
@@ -2901,7 +2941,7 @@ export class ActionService {
       delivery = await this.call(input.delivery.tool, {
         ...input.delivery.input,
         decision_instance: 'timer',
-      }, { authority: caller.authority, via: caller.trace.via });
+      }, { authority: caller.authority, via: caller.trace.via, finishingOccurrence: input.occurrence_id });
       if (delivery.data?.dry_run) {
         return {
           text: `Timer occurrence is not complete: delivery was simulated for occurrence_id=${input.occurrence_id}.`,

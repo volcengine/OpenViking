@@ -8,10 +8,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
 import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
+import { normalizeEvent } from '../src/event.mjs';
 import { isProgressOnlyTurn, PROGRESS_BRIEF, TaskProgress } from '../src/extensions/task-progress.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
 import { TaskManager } from '../src/tasks.mjs';
+import { TimerConnector, TimerRepository } from '../src/timers.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -485,6 +487,118 @@ function replyToReport(s, taskIds, fields) {
   return s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
     decision_id: s.accepted.eventId, ...(taskIds && { task_ids: taskIds }), ...fields });
 }
+
+async function timerRun(t, s, delivery = { mode: 'chat', source: 'lark', chat_id: GROUP }) {
+  const repository = new TimerRepository(s.store.db);
+  s.service.timers = repository;
+  const now = s.time.now();
+  repository.create({
+    timerId: 'tm_report', title: 'Report', text: 'Check', timezone: 'UTC', delivery,
+    schedule: { type: 'daily', time: '09:00', timezone: 'UTC' }, nextRunAtMs: now, maxRuns: null,
+    createdFromEventId: s.accepted.eventId, createdFromSource: 'lark', createdAtMs: now,
+  });
+  let event;
+  const connector = new TimerConnector({ repository, now: s.time.now, autoStart: false, logger,
+    submitEvent: value => { event = value; s.store.ingest(normalizeEvent(value)); } });
+  t.after(() => connector.stop());
+  assert.ok(await connector.fireDueOnce());
+  const due = event.id;
+  const occurrence = () => event.data.timer.occurrence_id;
+  const finish = (fields, tool = 'send_message') => s.call('timer', {
+    action: 'finish', occurrence_id: occurrence(), result_delivery: { tool, input: {
+      decision_id: event.id, ...(tool === 'send_message' && { source: 'lark', chat_id: GROUP }),
+      markdown: 'Results', ...fields,
+    } },
+  });
+  const check = async () => {
+    const prior = occurrence();
+    await s.time.advance(5 * MINUTE);
+    assert.ok(await connector.fireDueOnce());
+    assert.equal(occurrence(), prior);
+  };
+  const nextDay = async () => {
+    await s.call('timer', { action: 'finish', occurrence_id: occurrence(), reason: 'No delivery' });
+    await s.time.advance(24 * 60 * MINUTE);
+    assert.ok(await connector.fireDueOnce()); // Retire the completed occurrence's check.
+    assert.ok(await connector.fireDueOnce());
+    assert.notEqual(event.id, due);
+    return event.id;
+  };
+  return { due, finish, check, nextDay, status: () => repository.getOccurrenceCheck(occurrence()).status };
+}
+
+for (const explicit of [false, true]) {
+  test(`timer check binds its worker result to the authorized chat (report_ids: ${explicit})`, async t => {
+    const s = setup(t);
+    const timer = await timerRun(t, s);
+    const id = await finishReport(s, 'First', { trigger_ids: [timer.due] });
+    await timer.check();
+    const fields = { task_ids: [id], ...(explicit && { report_ids: [s.tasks.delivery(s.tasks.get(id)).reportId] }) };
+    assert.equal((await timer.finish(fields)).data.completed, true);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+    assert.equal((await timer.finish(fields)).data.duplicate, true);
+    assert.equal(s.connectors.calls.length, 1);
+    assert.equal(s.connectors.calls[0].input.chat_id, GROUP);
+  });
+}
+
+test('a timer finish cannot transfer a report to another chat, task or ordinary decision', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const id = await finishReport(s, 'Timer', { trigger_ids: [timer.due] });
+  const other = await finishReport(s, 'Chat');
+  const fields = { task_ids: [id] };
+  await assert.rejects(timer.finish({ ...fields, chat_id: 'oc_other' }), { code: 'timer_delivery_target' });
+  await assert.rejects(timer.finish({ task_ids: [other] }), { code: 'ambiguous_report' });
+  await assert.rejects(timer.finish({ ...fields, report_ids: [s.tasks.delivery(s.tasks.get(other)).reportId] }),
+    { code: 'ambiguous_report' });
+  await assert.rejects(s.call('send_message', { source: 'lark', chat_id: GROUP, markdown: 'Results',
+    decision_id: timer.due, ...fields }), { code: 'ambiguous_report' });
+  assert.equal(s.connectors.calls.length, 0);
+  assert.equal(timer.status(), 'pending');
+});
+
+test('the same daily timer cannot claim a previous occurrence or cover its inputs', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const old = await finishReport(s, 'Old', { trigger_ids: [timer.due] });
+  const next = await timer.nextDay();
+  const current = await finishReport(s, 'Today', { trigger_ids: [next] });
+  await assert.rejects(timer.finish({ task_ids: [old] }), { code: 'ambiguous_report' });
+  await assert.rejects(timer.finish({ task_ids: [current], covers: [timer.due] }), { code: 'inactive_occurrence' });
+  await assert.rejects(timer.finish({ task_ids: [current], response_to_id: timer.due }), { code: 'inactive_occurrence' });
+  assert.equal(s.connectors.calls.length, 0);
+  assert.equal((await timer.finish({ task_ids: [current] })).data.completed, true);
+  assert.equal(s.tasks.delivery(s.tasks.get(old)).state, 'offered');
+});
+
+test('a prior unbound send cannot prove a later timer report was delivered', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  await s.call('send_message', { decision_id: timer.due, source: 'lark', chat_id: GROUP, markdown: 'Results' });
+  const id = await finishReport(s, 'Later', { trigger_ids: [timer.due] });
+  await assert.rejects(timer.finish({ task_ids: [id] }), { code: 'ambiguous_report' });
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(timer.status(), 'pending');
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+});
+
+test('a timer for the owner refuses a partial finish and never retries an uncertain report', async t => {
+  const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
+  const timer = await timerRun(t, s, { mode: 'owner' });
+  const id = await finishReport(s, 'Private', { trigger_ids: [timer.due], report_to_owner: true });
+  const fields = { task_ids: [id] };
+  await assert.rejects(timer.finish(fields), { code: 'timer_delivery_target' });
+  await assert.rejects(timer.finish({ ...fields, report_part: { index: 1, total: 2 } }, 'notify_owner'),
+    { code: 'invalid_input' });
+  assert.equal(s.connectors.calls.length, 0);
+  await assert.rejects(timer.finish(fields, 'notify_owner'), /timeout/);
+  await timer.check();
+  await assert.rejects(timer.finish(fields, 'notify_owner'), { code: 'uncertain_not_retried' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(timer.status(), 'pending');
+});
 
 test('a reply to a numbered attachment follows its report even without journal metadata', async t => {
   const s = setup(t);
