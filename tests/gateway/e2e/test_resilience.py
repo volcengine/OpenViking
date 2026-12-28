@@ -382,8 +382,20 @@ def test_07_restart_without_aof_loses_capture_document_but_recreates_key(harness
     harness.kubectl("scale", "statefulset/redis", "--replicas=1")
     harness.kubectl("rollout", "status", "statefulset/redis", "--timeout=90s")
     assert harness.redis("DBSIZE") == "0"
-    chat(harness, pod, "fresh-after-restart", [{"role": "user", "content": "recreated credential"}])
-    assert credential_keys(harness, "key-a") and not document(harness, capture)
+
+    def credential_recovered():
+        # A quick Redis restart can finish inside the process credential cache's
+        # two-second TTL. A request after expiry must recreate the database record.
+        chat(
+            harness,
+            pod,
+            "fresh-after-restart",
+            [{"role": "user", "content": "recreated credential"}],
+        )
+        return credential_keys(harness, "key-a")
+
+    wait_for(credential_recovered, timeout=10)
+    assert not document(harness, capture)
     assert all(
         all(c["restartCount"] == 0 for c in p["status"]["containerStatuses"])
         for p in harness.pod_objects()

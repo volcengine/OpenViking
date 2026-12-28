@@ -120,7 +120,7 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 
 - **仅存元数据**：日志只记耗时、Token、状态与计数，**绝不**记录消息正文、记忆原文或密钥（`stdout` 输出为明文 JSON）。
 - **剥离内部头**：转发上游前剥离 `X-OpenViking-*`、客户端凭据与 Cookie；`/context/uploads` 和 `/context/downloads` 含一次性令牌，反代日志须过滤查询串。
-- **边界**：管理密钥仅能改上游和配置；账号管理员可替成员签发密钥；仅可信前置服务才开 `trusted_host_headers: true`。
+- **边界**：管理密钥仅能改上游和配置；账号管理员可替成员签发密钥；仅可信前置服务才开 `trusted_host_headers: true` 或 [`host_routing: true`](operations.md#host-routing)；用 [`upstream_egress: public`](operations.md#upstream-egress) 将上游限制为公网 HTTPS 地址。
 
 ### 保留期限、删除与备份 {#retention-and-backups}
 

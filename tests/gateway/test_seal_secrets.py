@@ -484,6 +484,14 @@ async def test_cache_sends_only_new_text_and_resends_on_revision(running_gateway
     assert record["seal_cache_hits"] >= 1
 
 
+def test_seal_cache_is_kept_per_resource():
+    # OpenViking servers behind one gateway may repeat account and user names.
+    sealer = sealing.Sealer(None)
+    credential = {"account": "tenant", "openviking_key": "k", "user_id": "alice"}
+    users = {sealer.session(credential, {"resource_id": r}).user for r in ("lib-a", "lib-b")}
+    assert len(users) == 2
+
+
 def test_cache_is_partitioned_by_gateway_account():
     # Key-partitioned tenancy: independent backends that all report the same account and
     # user, at the same privacy revision, must not answer from each other's cache.

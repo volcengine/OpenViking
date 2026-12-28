@@ -14,6 +14,7 @@ HTTP contract for configuring gateway upstreams, context profiles (`policies`), 
 | [Upstreams](#upstreams) | `/context/admin/upstreams` | [`GET` List](#list-upstreams) · [`GET` Get](#get-upstream) · [`PUT` Put](#put-upstream) · [`DELETE` Delete](#delete-upstream) · [`POST` Test](#test-upstream) · [`POST` Fetch Models](#fetch-upstream-models) · [`POST` Import Server VLM](#import-server-vlm-settings) |
 | [Context Profiles](#context-profiles) | `/context/admin/policies` | [`GET` List](#list-context-profiles) · [`GET` Get](#get-context-profile) · [`PUT` Put](#put-context-profile) · [`DELETE` Delete](#delete-context-profile) |
 | [Gateway Keys & Capture](#gateway-keys-capture) | `/context/admin/keys` | [`GET` List](#list-gateway-keys) · [`GET` Get](#get-gateway-key) · [`POST` Issue](#issue-gateway-key) · [`DELETE` Revoke](#revoke-gateway-key) · [`POST` Reset Capture](#reset-conversation-capture) |
+| [Host Upstream Checks](#host-upstream-checks) | `/context/host/upstreams` | `POST` Test · `POST` Fetch Models (only with `host_routing`) |
 | [Data Deletion](#data-deletion) | `/context/admin/users/{user_id}/data`, `/context/admin/account/data` | [`DELETE` User Data](#delete-user-gateway-data) · [`DELETE` Account Data](#delete-account-gateway-data) |
 
 ## Authentication & Scope
@@ -406,6 +407,7 @@ Creates or replaces an upstream under `{identifier}` (unknown fields fail with `
 | `headers` | Body | object | No | `{}` | Extra request headers (write-only) |
 | `models` / `aliases` | Body | array / object | No | `[]` / `{}` | Model list and alias map |
 | `priority` / `enabled` / `failover` | Body | integer / boolean / boolean | No | Stored or `0` / `true` / `false` | Routing order, active toggle, and failover-out flag (upgrade all replicas before sending `failover`) |
+| `accept_unlisted` | Body | boolean | No | `false` | Also serve unlisted models when no upstream lists the requested one |
 | `prices` / `currency` | Body | object / string | No | `{}` / `""` | Per-model pricing (`input`, `output`, `cache_read`, `cache_write`) and currency label; full schema in [Gateway Configuration](../config/gateway.md) |
 
 **Request**
@@ -441,7 +443,7 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
 }
 ```
 
-**Response fields**: Saved editable upstream view (`has_api_key`, `header_names`, `revision`). Errors: `403 management_key_required`, `422 invalid_configuration` (never echoes submitted secrets).
+**Response fields**: Saved editable upstream view (`has_api_key`, `header_names`, `revision`). Errors: `403 management_key_required`, `422 invalid_configuration` (never echoes submitted secrets), `422 upstream_address_blocked` ([upstream addresses](../../agents/gateway/operations.md#upstream-egress)).
 **SDK**: HTTP only.
 
 ### Delete Upstream
@@ -510,7 +512,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 }
 ```
 
-**Response fields**: `ok`, `kind` (`"connection"` / `"model"`), optional `status`, `reason`, `url`, and on failure `response` (`http_version`, `status`, `reason`, `headers`, `body` capped at 16 KiB, optional `truncated`). Connection `reason`: `passed` / `models_unavailable` / `rate_limited` (`ok: true`), or `exact_endpoint_untestable`, `upstream_key_missing`, `upstream_key_rejected`, `invalid_response`, `model_request_rejected`, `upstream_unavailable` (`ok: false`). Model tests also check `coding_plan_blocked` and return `ok: false` for `rate_limited` and `404`/`405`.
+**Response fields**: `ok`, `kind` (`"connection"` / `"model"`), optional `status`, `reason`, `url`, and on failure `response` (`http_version`, `status`, `reason`, `headers`, `body` capped at 16 KiB, optional `truncated`). Connection `reason`: `passed` / `models_unavailable` / `rate_limited` (`ok: true`), or `exact_endpoint_untestable`, `upstream_key_missing`, `upstream_key_rejected`, `invalid_response`, `model_request_rejected`, `upstream_address_blocked`, `upstream_unavailable` (`ok: false`). A model test passes on any well-formed reply of the protocol up to 1 MiB, including only reasoning, a tool call, or a reply cut at the token limit. Model tests also check `coding_plan_blocked` and return `ok: false` for `rate_limited` and `404`/`405`.
 **SDK**: HTTP only.
 
 ### Fetch Upstream Models
@@ -549,7 +551,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 }
 ```
 
-**Response fields**: `ok`, `reason`, `url`, `kind` (`"models"`), deduplicated `models` (`string[]`), optional `status`, and optional `truncated` (`true` on `has_more` or > 1 MiB body). Unlike connection tests, `models_unavailable` and `rate_limited` return `ok: false`. Returns `404 not_found` if absent.
+**Response fields**: `ok`, `reason`, `url`, `kind` (`"models"`), deduplicated `models` (`string[]`), optional `status`, and optional `truncated` (`true` on `has_more` or > 1 MiB body). Unlike connection tests, `models_unavailable` and `rate_limited` return `ok: false`; an address refused by `upstream_egress: public` returns `upstream_address_blocked`. Returns `404 not_found` if absent.
 **SDK**: HTTP only.
 
 ### Import Server VLM Settings
@@ -596,7 +598,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
 }
 ```
 
-**Response fields**: `imported`, `needs_confirmation` (Coding Plan upstreams awaiting `allow_coding_plan: true`), and `skipped` (`reason`: `"openai_codex"`, `"litellm_no_api_base"`, `"litellm_unsupported_route"`, or `"invalid_configuration"`). Errors: `404 vlm_import_unavailable` on standalone gateways, `403 vlm_import_forbidden` if unauthorized.
+**Response fields**: `imported`, `needs_confirmation` (Coding Plan upstreams awaiting `allow_coding_plan: true`), and `skipped` (`reason`: `"openai_codex"`, `"litellm_no_api_base"`, `"litellm_unsupported_route"`, `"upstream_address_blocked"`, or `"invalid_configuration"`). Errors: `404 vlm_import_unavailable` on standalone gateways, `403 vlm_import_forbidden` if unauthorized.
 **SDK**: HTTP only.
 
 ## Context Profiles
@@ -1033,6 +1035,46 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team
 **Response fields**: `deleted` (`true`). Returns `403 forbidden` for non-root callers.
 **SDK**: HTTP only.
 
+## Host Upstream Checks {#host-upstream-checks}
+
+`POST /context/host/upstreams/test` · `POST /context/host/upstreams/models` · Auth: `None (host only, by network policy)`
+
+With [`host_routing: true`](../../agents/gateway/operations.md#host-routing), a fronting service can check an upstream the gateway has not saved. The results match [Test Upstream](#test-upstream) and [Fetch Upstream Models](#fetch-upstream-models), except that no OpenViking tools are attached and a Claude subscription token is reported as `reason: "oauth_credential_unsupported"`. Nothing is written: no upstream, request record, or logged key.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `upstream` | Body | object | Yes | `—` | Fields of an `X-OpenViking-Upstreams` entry (`id` optional) |
+| `model` | Body | string | No | `null` | Run a model test instead of a connection test; ignored by `/models` |
+
+**Request**
+
+```bash
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/test" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}, "model": "example-model"}'
+
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}}'
+```
+
+**Response**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "url": "https://models.example.com/v1/chat/completions",
+  "kind": "model",
+  "reason": "passed"
+}
+```
+
+**Response fields**: As above. An invalid body returns `422 invalid_configuration`, naming at most the field.
+**SDK**: HTTP only.
+
 ## Error Reasons
 
 Match on stable top-level `reason`, not English `detail`. Unclassified errors use `openviking_http_<status>` or `gateway_http_<status>`; disabled gateways return `404`.
@@ -1047,6 +1089,7 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 | 404 | `not_found`, `vlm_import_unavailable` | Resource invisible/absent, or standalone VLM import attempted |
 | 409 | `in_use` (`key_count`), `user_key_unreadable` | Object referenced by keys, or hashed user key requires `openviking_key` |
 | 422 | `invalid_configuration` | Invalid body or `base_url` (never echoes submitted secrets) |
+| 422 | `upstream_address_blocked` | `upstream_egress: public` refuses a `base_url` or `models_url` that is not HTTPS or names a non-public IP |
 | 503 | `openviking_unavailable`, `openviking_unreachable`, `openviking_timeout`, `openviking_version_mismatch` (`required_version`) | OpenViking unreachable, timed out, or older than standalone gateway requires |
 
 ### Model Route Errors
@@ -1056,7 +1099,7 @@ Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/
 | Origin | HTTP & `reason` |
 |---|---|
 | `openviking` | `401` `openviking_key_invalid`, `openviking_identity_missing`; `402` `openviking_not_ordered`; `403` `openviking_forbidden`, `root_key_not_allowed`, `trusted_mode_unsupported`; `429` `openviking_rate_limited`; `503` `openviking_unavailable`, `openviking_timeout`, `openviking_version_mismatch`, `secret_seal_failed`; `502` `secret_unseal_failed`; varies `openviking_error` |
-| `gateway` | `400` `model_missing`, `context_override_invalid`, `peer_invalid`, `session_prefix_invalid`, `secret_seal_invalid_request`; `401` `gateway_key_invalid`, `credential_conflict`, `upstream_key_missing`; `403` `oauth_credential_unsupported`, `model_not_allowed`, `context_override_not_allowed`, `policy_unavailable`, `upstream_url_not_allowed`, `response_upstream_disallowed`, `coding_plan_disabled`; `404` `no_matching_upstream`, `upstream_endpoint_mismatch`, `response_unknown`; `413` `body_too_large`; `415` `compressed_body_unsupported`; `500` `internal_error`; `502` `tool_loop_limit`; `503` `store_unavailable`, `gateway_overloaded` (`Retry-After: 1`); `504` `tool_loop_timeout` |
+| `gateway` | `400` `model_missing`, `context_override_invalid`, `host_upstreams_invalid`, `host_profile_invalid`, `peer_invalid`, `session_prefix_invalid`, `secret_seal_invalid_request`; `401` `gateway_key_invalid`, `credential_conflict`, `upstream_key_missing`; `403` `oauth_credential_unsupported`, `model_not_allowed`, `context_override_not_allowed`, `policy_unavailable`, `upstream_url_not_allowed`, `upstream_address_blocked`, `response_upstream_disallowed`, `coding_plan_disabled`; `404` `no_matching_upstream`, `upstream_endpoint_mismatch`, `response_unknown`; `413` `body_too_large`; `415` `compressed_body_unsupported`; `500` `internal_error`; `502` `tool_loop_limit`; `503` `store_unavailable`, `gateway_overloaded` (`Retry-After: 1`); `504` `tool_loop_timeout` |
 | `upstream` | `502` `upstream_unreachable`, `upstream_disconnected`, `tool_upstream_invalid`, `tool_upstream_incomplete`, `tool_upstream_stream_error`, `tool_call_invalid`; `504` `upstream_timeout` |
 
 ## Related Documentation

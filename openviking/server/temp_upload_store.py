@@ -24,7 +24,7 @@ from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskTarget
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import (
@@ -188,32 +188,39 @@ def _admin_full_restore_dir_uri(upload_id: str) -> str:
     return f"{_ADMIN_FULL_RESTORE_ROOT}/{upload_id}"
 
 
+async def _write_upload_to_file(upload_file: Any, path: str | Path, max_size_bytes: int) -> int:
+    """Stream upload chunks to disk, closing the handle before cleanup on failure."""
+    total = 0
+    try:
+        f = await asyncio.to_thread(_open_binary_for_write, path)
+        try:
+            while True:
+                chunk = await upload_file.read(_CHUNK_SIZE)
+                if not chunk:
+                    return total
+                total += len(chunk)
+                if total > max_size_bytes:
+                    raise InvalidArgumentError(
+                        f"Upload exceeds size limit ({max_size_bytes} bytes)."
+                    )
+                # UploadFile reads already yield to the event loop. Local disk writes do
+                # not, so run each bounded write in the default executor rather than
+                # stalling the Core worker event loop on slow local storage.
+                await asyncio.to_thread(f.write, chunk)
+        finally:
+            await asyncio.to_thread(_close_file, f)
+    except BaseException:
+        # Windows cannot unlink an open file; unlink only after the handle is closed.
+        with suppress(OSError):
+            await asyncio.to_thread(os.unlink, path)
+        raise
+
+
 async def _stream_upload_to_local_temp(upload_file: Any, max_size_bytes: int) -> tuple[str, int]:
     suffix = Path(upload_file.filename or "upload.tmp").suffix or ".tmp"
     temp_path = await asyncio.to_thread(_create_temp_file, prefix="ov_http_upload_", suffix=suffix)
-    total = 0
-    f = None
-    try:
-        f = await asyncio.to_thread(_open_binary_for_write, temp_path)
-        while True:
-            chunk = await upload_file.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_size_bytes:
-                raise InvalidArgumentError(f"Upload exceeds size limit ({max_size_bytes} bytes).")
-            # UploadFile reads already yield to the event loop.  Local disk writes do
-            # not, so run each bounded write in the default executor rather than
-            # stalling the Core worker event loop on slow local storage.
-            await asyncio.to_thread(f.write, chunk)
-        return temp_path, total
-    except Exception:
-        with suppress(FileNotFoundError):
-            await asyncio.to_thread(os.unlink, temp_path)
-        raise
-    finally:
-        if f is not None:
-            await asyncio.to_thread(_close_file, f)
+    total = await _write_upload_to_file(upload_file, temp_path, max_size_bytes)
+    return temp_path, total
 
 
 class TempUploadStore:
@@ -409,23 +416,9 @@ class TempUploadStore:
         temp_filename = f"upload_{uuid.uuid4().hex}{file_ext}"
         temp_file_path = temp_dir / temp_filename
 
-        total = 0
-        f = await asyncio.to_thread(_open_binary_for_write, temp_file_path)
-        try:
-            while True:
-                chunk = await upload_file.read(_CHUNK_SIZE)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > self.temp_cfg.shared_max_size_bytes:
-                    with suppress(FileNotFoundError):
-                        await asyncio.to_thread(temp_file_path.unlink)
-                    raise InvalidArgumentError(
-                        f"Upload exceeds size limit ({self.temp_cfg.shared_max_size_bytes} bytes)."
-                    )
-                await asyncio.to_thread(f.write, chunk)
-        finally:
-            await asyncio.to_thread(_close_file, f)
+        await _write_upload_to_file(
+            upload_file, temp_file_path, self.temp_cfg.shared_max_size_bytes
+        )
 
         meta_path = temp_dir / f"{temp_filename}.ov_upload.meta"
         meta = {
@@ -574,12 +567,12 @@ class TempUploadStore:
             await vfs.write_file(marker_uri, today, ctx=ctx, auto_pathlock=False)
             try:
                 service = get_service_or_none()
-                if service is None or getattr(service, "fs", None) is None:
+                if service is None or getattr(service, "task_emitter", None) is None:
                     raise RuntimeError("OpenViking service is unavailable")
                 days = max(1, math.ceil(self.temp_cfg.ttl_seconds / 86400))
-                await service.fs.emit_directory_expire(
+                await service.task_emitter.emit_directory_expire(
                     ctx,
-                    scope=DirectoryTaskScope.TEMP,
+                    target=DirectoryTaskTarget.TEMP,
                     older_than=f"{days}d",
                 )
             except ConflictError:

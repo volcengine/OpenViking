@@ -1064,7 +1064,7 @@ fn task_emit_uses_generic_task_type_and_args() {
         "--task-type",
         "directory_expire",
         "--args",
-        "older_than:1d,scope:all",
+        "scope:account,target:all,older_than:1d",
     ])
     .expect("task emit should parse");
     let Commands::Task { action } = &cli.command else {
@@ -1074,7 +1074,7 @@ fn task_emit_uses_generic_task_type_and_args() {
         panic!("expected task emit command");
     };
     assert_eq!(task_type, "directory_expire");
-    assert_eq!(args.as_deref(), Some("older_than:1d,scope:all"));
+    assert_eq!(args.as_deref(), Some("scope:account,target:all,older_than:1d"));
     assert!(!cli.command.supports_sudo());
     assert!(
         Cli::try_parse_from([

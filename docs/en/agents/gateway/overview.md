@@ -120,7 +120,7 @@ Every gateway key calls OpenViking as its bound user; `tenancy: key` isolates ea
 
 - **Metadata-only logs**: record timing, tokens, status, and counts — **never** message text, memory text, or keys (`stdout` writes plain JSON).
 - **Header stripping**: all `X-OpenViking-*` headers, client credentials, and cookies are stripped before forwarding; strip query strings from proxy logs for `/context/uploads` and `/context/downloads`.
-- **Boundaries**: management keys edit upstreams/profiles only; account admins can issue keys for account members; enable `trusted_host_headers: true` only behind a trusted fronting proxy.
+- **Boundaries**: management keys edit upstreams/profiles only; account admins can issue keys for account members; enable `trusted_host_headers: true` or [`host_routing: true`](operations.md#host-routing) only behind a trusted fronting proxy; limit upstreams to public HTTPS addresses with [`upstream_egress: public`](operations.md#upstream-egress).
 
 ### Retention, deletion, and backups {#retention-and-backups}
 

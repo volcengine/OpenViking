@@ -57,19 +57,19 @@ def test_process_contract_and_profile_environment(external_provider, monkeypatch
     monkeypatch.setattr(bridge, "find_node", lambda: executable(home, """
 import json, os, sys
 print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': os.getcwd(), 'env': dict(os.environ),
-                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid()}))
+                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid()}, ensure_ascii=False))
 """))
-    result = json.loads(provider._flow.run("prompt", {"query": "tea"}))
+    result = json.loads(provider._flow.run("prompt", {"query": "茶 tea"}))
     assert result["event"] == "prompt"
     assert result["own_group"]  # a signal sent to Hermes's process group must not stop a write
-    assert result["payload"] == {"query": "tea"}
+    assert result["payload"] == {"query": "茶 tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
     assert not set(unrelated).intersection(env)
     assert {key: env[key] for key in runtime} == runtime
     assert env["HERMES_HOME"] == str(home)
     assert json.loads(env["OPENVIKING_EXTRA_HEADERS"]) == {"X-Gateway-Token": "resolved-profile-token"}
-    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.5"
+    assert env["OPENVIKING_INTEGRATION_VERSION"] == bridge.bridge_version()
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
     assert env["OPENVIKING_RECALL_TIMEOUT_MS"] == "4000"
@@ -116,6 +116,32 @@ def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monk
     assert "/api/v1/rules/search" in prompt
     assert "not connected" not in prompt
     assert provider.get_tool_schemas() == []
+
+
+@pytest.mark.parametrize(("platform", "callback"), [
+    ("desktop", "notice_callback"),
+    ("cli", "warning_callback"),  # Hermes before 1.0
+])
+def test_missing_bridge_is_shown_to_the_user_once(external_provider, monkeypatch, platform, callback):
+    home, provider, bridge = wired(external_provider)
+    shutil.rmtree(bridge.BRIDGE_DIR)
+    (home / ".env").write_text("OPENVIKING_ENDPOINT=http://openviking.test\n")
+    module = sys.modules[type(provider).__module__]
+    monkeypatch.setattr(bridge, "find_node", lambda: sys.executable)
+    monkeypatch.setattr(provider, "_build_client", lambda: None)
+    monkeypatch.setattr(module, "_classify_runtime_openviking_health", lambda *_: ("healthy", ""))
+    shown = []
+
+    def show(notice):
+        shown.append(getattr(notice, "text", notice))
+        raise RuntimeError("a broken UI must not break the turn")
+
+    provider.initialize("session", platform=platform, hermes_home=str(home), **{callback: show})
+    provider._flow_start_thread.join(5)
+    assert shown == []  # a gateway has no notice sink until the first turn
+    assert provider.prefetch("tea") == provider.prefetch("more tea") == ""
+    assert len(shown) == 1
+    assert "is not installed. Run `hermes memory setup openviking`" in shown[0]
 
 
 def test_timeout_kills_child_before_manager_deadline(external_provider, monkeypatch):

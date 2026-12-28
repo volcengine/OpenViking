@@ -418,6 +418,10 @@ impl MultiWriteWrappedFS {
         self.inner.primary.raw_backend.clone()
     }
 
+    pub(crate) fn primary_grep_backend(&self) -> &dyn FileSystem {
+        self.inner.primary.backend.as_ref()
+    }
+
     /// Return whether the primary encryption wrapper owns PathLock acquisition.
     pub(crate) fn encryption_handles_pathlock(&self) -> bool {
         let any = self.inner.primary.backend.as_ref() as &dyn std::any::Any;

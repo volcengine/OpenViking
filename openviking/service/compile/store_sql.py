@@ -27,6 +27,7 @@ from openviking.service.compile.targets import (
     CompileConfigKey,
     same_json_value,
     validate_compile_name,
+    validate_schedule,
     validate_task_id,
 )
 from openviking.storage.sql_runtime import (
@@ -40,7 +41,7 @@ from openviking_cli.utils.config.config_utils import normalize_service_name
 
 _PAGE_SIZE = 128
 _RUN_STATUSES = TERMINAL | {"queued", "running", "committing"}
-_SCHEDULE = ("frequency", "hour", "minute", "weekday")
+_SCHEDULE = ("frequency", "hour", "minute", "weekday", "interval_hours")
 _RUN_META = (
     "trigger",
     "mode",
@@ -49,6 +50,9 @@ _RUN_META = (
     "finish_snapshot",
     "skill_snapshot_id",
     "noop_reason",
+    "error_code",
+    "token_usage",
+    "model_id",
 )
 _CONFIG_COLUMNS = {key: (key,) for key in sorted(STATE_FIELDS)}
 _CONFIG_COLUMNS.update(
@@ -97,7 +101,11 @@ def _decode(row, fields, keys) -> dict:
                 if row[name] is not None
             } or None
         elif key == "meta":
-            result[key] = {name: row[name] for name in names}
+            result[key] = {
+                name: row[name]
+                for name in names
+                if name not in ("token_usage", "model_id", "error_code") or row[name] is not None
+            }
         else:
             result[key] = row[names[0]]
     return result
@@ -110,23 +118,14 @@ def _config_values(changes: Mapping[str, Any], owner: str) -> dict:
         if key == "execution_context" and value.get("owner_user_id") != owner:
             raise InvalidArgumentError("Compile configuration owner cannot change")
         if key == "update_schedule":
-            rule = {} if value is None else value
-            if value is not None:
-                frequency = rule.get("frequency")
-                if (
-                    rule.keys() - set(_SCHEDULE)
-                    or frequency not in ("daily", "weekly")
-                    or type(rule.get("hour")) is not int
-                    or not 0 <= rule["hour"] < 24
-                    or type(rule.get("minute")) is not int
-                    or not 0 <= rule["minute"] < 60
-                    or (
-                        frequency == "weekly"
-                        and (type(rule.get("weekday")) is not int or not 1 <= rule["weekday"] <= 7)
-                    )
-                    or (frequency == "daily" and "weekday" in rule)
-                ):
-                    raise InvalidArgumentError("Invalid Compile schedule")
+            rule: Mapping[str, Any] = {} if value is None else validate_schedule(value)
+            # Persist only resolved schedules so reloading never assigns a new time.
+            if rule and (
+                "minute" not in rule
+                or (rule["frequency"] != "hourly" and "hour" not in rule)
+                or (rule["frequency"] == "weekly" and "weekday" not in rule)
+            ):
+                raise InvalidArgumentError("Invalid Compile schedule")
             values.update({f"schedule_{part}": rule.get(part) for part in _SCHEDULE})
         else:
             values[_CONFIG_COLUMNS[key][0]] = value
@@ -595,6 +594,7 @@ class SQLCompileStore:
         changes: dict,
         expected: Mapping[str, Any] | None = None,
         replace: bool = False,
+        sync_status: bool = True,
     ) -> bool:
         if replace and RUN_FIELDS - changes.keys():
             raise InvalidArgumentError("Compile run replacement requires a complete record")
@@ -612,6 +612,19 @@ class SQLCompileStore:
                 _validate_id(changes["actor"], "user_id", validate_user_id)
             if values:
                 await session.execute(update(table).where(*where).values(**values))
+        if not sync_status:
+            return True
+        # A newer submission can already be queued when this Run finishes.
+        try:
+            await self.update_config(
+                account_id,
+                owner_user_id,
+                compile_name,
+                {"last_task_status": changes["status"]},
+                expected={"last_task_id": task_id},
+            )
+        except NotFoundError:
+            pass
         return True
 
     async def delete_run(

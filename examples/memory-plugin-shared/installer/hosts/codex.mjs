@@ -7,7 +7,8 @@
 import { removeHostJsonConfigs } from "../../lib/install/host-json-config.mjs";
 import { LEGACY_MARKETPLACE_NAME, PLUGIN_NAME } from "../catalog.mjs";
 import { removeSharedRuntimeIfUnused } from "../steps/agent-integration.mjs";
-import { binBasename, bundleDisplay, commandForUser, marketplaceName, pluginId, sameSource } from "./claude.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
+import { binBasename, bundleDisplay, marketplaceName, pluginId, sameSource, uninstallResult } from "./claude.mjs";
 
 const TRAE_BINS = new Set(["trae-cli", "traecli", "traex"]);
 const TRAE_MCP_TABLE = 'mcp_servers."openviking-memory"';
@@ -40,13 +41,14 @@ export function codexMarketplaceSource(raw, name) {
   }
 }
 
+const isTableHeader = (line, table) => line.replace(/\s+#.*$/u, "").trim() === `[${table}]`;
+
 function ensureSectionLine(src, section, key, value) {
   const lines = src.split(/\n/u);
-  const header = `[${section}]`;
-  const start = lines.findIndex((line) => line.replace(/\s+#.*$/u, "").trim() === header);
+  const start = lines.findIndex((line) => isTableHeader(line, section));
   if (start === -1) {
     const prefix = src.trimEnd();
-    return `${prefix}${prefix ? "\n\n" : ""}${header}\n${key} = ${value}\n`;
+    return `${prefix}${prefix ? "\n\n" : ""}[${section}]\n${key} = ${value}\n`;
   }
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i])) { end = i; break; }
@@ -100,8 +102,9 @@ export function stripTomlTable(text, target) {
   let started = false;
   let blank = false;
   for (const line of lines) {
-    if (/^\s*\[[^\]]+\]\s*$/u.test(line)) {
-      const name = line.replace(/^\s*\[/u, "").replace(/\]\s*$/u, "");
+    // Any header ends the table before it, `[x] # note` and `[[x]]` too.
+    if (/^\s*\[/u.test(line)) {
+      const name = line.replace(/\s+#.*$/u, "").trim().slice(1, -1);
       skip = name === target || name.startsWith(prefix);
     }
     if (skip) continue;
@@ -146,6 +149,10 @@ async function hasLegacyMarketplace(ctx, sel) {
   return `${listed.stdout}${listed.stderr}`.includes(LEGACY_MARKETPLACE_NAME);
 }
 
+function legacyMarketplaceLine(ctx, sel) {
+  return `${ctx.t("Removes the old marketplace", "移除旧 marketplace")} ${LEGACY_MARKETPLACE_NAME} (${sel.bin} plugin marketplace remove)`;
+}
+
 async function removeLegacyMarketplace(ctx, sel) {
   if (!(await hasLegacyMarketplace(ctx, sel))) return;
   ctx.info(`${ctx.t("Removing the OpenViking marketplace an earlier installer registered", "移除旧版安装器注册的 OpenViking marketplace")} (${LEGACY_MARKETPLACE_NAME})`);
@@ -164,6 +171,31 @@ async function unregister(ctx, bin) {
   await ctx.runCli(bin, ["plugin", "remove", id]);
   await ctx.runCli(bin, ["plugin", "uninstall", id]);
   await ctx.runCli(bin, ["plugin", "marketplace", "remove", marketplaceName(ctx.platform)]);
+}
+
+/**
+ * Codex and TraeCode CLI: from their config file, so a CLI that is missing or broken does not read as "not
+ * installed". Its tables, not the text: the hook trust records that stay behind also name the plugin.
+ */
+async function isRegistered(ctx, sel) {
+  const names = [marketplaceName(ctx.platform), LEGACY_MARKETPLACE_NAME];
+  const native = isNativeCodexBin(ctx.platform, sel.bin);
+  if (native || isTraeBin(ctx.platform, sel.bin)) {
+    const { config, traeToml } = codexFiles(ctx, sel);
+    const tables = names.flatMap((name) => [`marketplaces.${name}`, `plugins."${PLUGIN_NAME}@${name}"`]);
+    return (ctx.readText(native ? config : traeToml) ?? "").split("\n").some((line) => tables.some((table) => isTableHeader(line, table)));
+  }
+  const list = await ctx.runCli(sel.bin, ["plugin", "list"], { readOnly: true });
+  // A command that cannot answer may still have it: the uninstall reports it instead of passing it over.
+  return !ok(list) || names.some((name) => list.stdout.includes(`${PLUGIN_NAME}@${name}`)) || Boolean(await currentSource(ctx, sel.bin)) || hasLegacyMarketplace(ctx, sel);
+}
+
+/** Codex has only `plugin remove`, TraeCode CLI only `plugin uninstall`. */
+function uninstallArgs(ctx, sel) {
+  return [
+    ["plugin", isTraeBin(ctx.platform, sel.bin) ? "uninstall" : "remove", pluginId(ctx.platform)],
+    ["plugin", "marketplace", "remove", marketplaceName(ctx.platform)],
+  ];
 }
 
 /** Add or update the Codex marketplace. `quiet`: the git attempt's errors are not shown. */
@@ -205,7 +237,7 @@ function removeTraeCliConfigs(ctx, sel) {
   removeHostJsonConfigs({ hooksPath: files.traeCliHooks, mcpPath: "", os: ctx.platform.os });
   const toml = ctx.readText(files.traeToml);
   if (toml === null) return;
-  ctx.writeText(files.traeToml, stripTomlTable(toml, TRAE_MCP_TABLE), { mode: 0o600 });
+  ctx.writeText(files.traeToml, stripTomlTable(toml, TRAE_MCP_TABLE), { mode: 0o600, backup: "stamp" });
 }
 
 function removeLegacyTraeCli(ctx, sel) {
@@ -266,9 +298,7 @@ export default {
       lines.push(`${sel.bin} plugin marketplace add/upgrade ${bundle}`);
     }
     lines.push(`${sel.bin} plugin add ${id}`);
-    if (await hasLegacyMarketplace(ctx, sel)) {
-      lines.push(`${ctx.t("Removes the old marketplace", "移除旧 marketplace")} ${LEGACY_MARKETPLACE_NAME} (${sel.bin} plugin marketplace remove)`);
-    }
+    if (await hasLegacyMarketplace(ctx, sel)) lines.push(legacyMarketplaceLine(ctx, sel));
     const files = codexFiles(ctx, sel);
     if (isNativeCodexBin(ctx.platform, sel.bin)) lines.push(ctx.platform.shortPath(files.config));
     ctx.plan({ harness: "codex", label: sel.label, commands: lines });
@@ -345,18 +375,39 @@ export default {
     return { status: "done" };
   },
 
-  /** Only the legacy TraeCode CLI hooks are the installer's to remove. */
-  async uninstall(ctx, sel) {
-    if (sel.publicId !== "trae-cli") return { status: "skipped" };
-    try {
-      removeTraeCliConfigs(ctx, { ...sel, bin: sel.bin || "trae-cli" });
-    } catch (error) {
-      ctx.error(error.message);
-      return { status: "failed", fatal: true };
+  installed: async (ctx, sel) => hasLegacyTraeCli(ctx, sel) || isRegistered(ctx, sel),
+
+  async planUninstall(ctx, sel) {
+    const files = codexFiles(ctx, sel);
+    const hooks = hasLegacyTraeCli(ctx, sel);
+    const commands = [];
+    if (await isRegistered(ctx, sel)) {
+      commands.push(...uninstallArgs(ctx, sel).map((args) => `${sel.bin} ${args.join(" ")}`));
+      if (await hasLegacyMarketplace(ctx, sel)) commands.push(legacyMarketplaceLine(ctx, sel));
     }
-    ctx.remove(ctx.paths.integration("trae-cli"));
-    ctx.info(ctx.t("Removed TRAE CLI OpenViking hooks and MCP config.", "已移除 TRAE CLI OpenViking hooks 与 MCP 配置。"));
-    return { status: "done" };
+    planRemoval(ctx, sel, {
+      edited: hooks ? [files.traeCliHooks, files.traeToml] : [],
+      deleted: hooks ? [ctx.paths.integration("trae-cli")] : [],
+      commands,
+    });
+  },
+
+  /** config.toml keeps `[features] plugin_hooks`: it is for every plugin, and the user may have set it. */
+  async uninstall(ctx, sel) {
+    const registered = await isRegistered(ctx, sel);
+    const hooks = hasLegacyTraeCli(ctx, sel);
+    if (!registered && !hooks) return { status: "skipped" };
+    if (registered && ctx.hasCli(sel.bin)) {
+      await removeLegacyMarketplace(ctx, sel);
+      await unregister(ctx, sel.bin);
+    }
+    if (hooks) {
+      removeTraeCliConfigs(ctx, sel);
+      ctx.remove(ctx.paths.integration("trae-cli"));
+      ctx.info(ctx.t("Removed TRAE CLI OpenViking hooks and MCP config.", "已移除 TRAE CLI OpenViking hooks 与 MCP 配置。"));
+    }
+    if (!registered) return { status: "done" };
+    return uninstallResult(ctx, sel, await isRegistered(ctx, sel), await hasLegacyMarketplace(ctx, sel) ? null : uninstallArgs(ctx, sel));
   },
 
   async validate(ctx, sel) {
@@ -390,11 +441,7 @@ export default {
   nextSteps(ctx, sel) {
     if (!ctx.hasCli(sel.bin)) return null;
     const label = codexBinLabel(ctx, sel.bin);
-    const id = pluginId(ctx.platform);
-    // Codex has only `plugin remove`, TraeCode CLI only `plugin uninstall`.
-    const remove = isTraeBin(ctx.platform, sel.bin) ? "uninstall" : "remove";
     const automatic = (ctx.state.codexGitBins || []).includes(sel.bin);
-    const command = commandForUser(ctx, sel.bin);
     return {
       harness: sel.publicId || "codex",
       title: label,
@@ -407,9 +454,6 @@ export default {
         ? ctx.t(`automatic; ${label} upgrades the marketplace when it starts`, `自动；${label} 启动时升级 marketplace`)
         : ctx.t("re-run this installer", "重新运行本安装脚本"),
       verify: ctx.t("run the $ov-memory-doctor skill in a session", "在会话中运行 $ov-memory-doctor skill"),
-      // PowerShell 5.1 has no `&&`.
-      uninstall: [`${command} plugin ${remove} ${id}`, `${command} plugin marketplace remove ${marketplaceName(ctx.platform)}`]
-        .join(ctx.platform.isWindows ? "; " : " && "),
     };
   },
 };

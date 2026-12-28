@@ -105,6 +105,10 @@ class CollectionAdapter(ABC):
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
     supports_item_search: bool = False
+    # Whether upsert replaces omitted fields on existing primary keys.
+    # Adapters whose upsert preserves omitted columns must delete overwritten
+    # target rows before transfer writes so stale fields do not survive.
+    upsert_replaces_record: bool = True
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False
@@ -463,40 +467,6 @@ class CollectionAdapter(ABC):
         size = self._DATA_BATCH_SIZE or len(normalized) or 1
         for start in range(0, len(normalized), size):
             yield normalized[start : start + size]
-
-    def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
-        """Extract updated primary keys from a backend update_data response."""
-        if not isinstance(result, dict) and hasattr(result, "ids"):
-            values = result.ids
-            if isinstance(values, list):
-                return [str(item) for item in values if item is not None]
-            return []
-        if isinstance(result, dict):
-            for key in ("primary_keys", "ids"):
-                values = result.get(key)
-                if isinstance(values, list):
-                    return [str(item) for item in values if item is not None]
-            updated = result.get("updated")
-            if isinstance(updated, int) and not isinstance(updated, bool) and updated == len(batch):
-                return [str(item["id"]) for item in batch if item.get("id") is not None]
-            return []
-        if isinstance(result, list):
-            return [str(item) for item in result if item is not None]
-        return []
-
-    def update_data(self, data_list: list[Dict[str, Any]]) -> list[str]:
-        if not data_list:
-            return []
-        normalized = [self._normalize_record_for_write(item) for item in data_list]
-        coll = self.get_collection()
-        batch_size = self._DATA_BATCH_SIZE
-        if not batch_size or len(normalized) <= batch_size:
-            return self._extract_update_ids(coll.update_data(normalized), normalized)
-        updated_ids: list[str] = []
-        for start in range(0, len(normalized), batch_size):
-            batch = normalized[start : start + batch_size]
-            updated_ids.extend(self._extract_update_ids(coll.update_data(batch), batch))
-        return updated_ids
 
     def get(
         self, ids: list[str], *, output_fields: Optional[list[str]] = None

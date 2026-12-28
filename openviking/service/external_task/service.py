@@ -31,8 +31,6 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _ACTIVE_STATUSES = frozenset({"pending", "running", "cancelling"})
-# Local stage for a Compile submission that exhausted retries.
-SUBMIT_EXHAUSTED = "submit_exhausted"
 # Persisted on a task when submission fails before the queue accepts it.
 ENQUEUE_FAILURE = "Failed to enqueue external task"
 _CREDENTIAL_PROVIDER = "encrypted_external_task"
@@ -86,9 +84,8 @@ class ExternalTaskSnapshot:
 class CompileDependencyFailure(ExternalTaskError):
     """A Compile Runtime failure that ends remote polling and requires local rollback."""
 
-    def __init__(self, code: str, message: str, *, http_status: int) -> None:
-        super().__init__(code, message, transient=False)
-        self.http_status = http_status
+    def __init__(self, code: str, message: str, *, http_status: int | None = None) -> None:
+        super().__init__(code, message, transient=False, http_status=http_status)
 
 
 @dataclass(frozen=True)
@@ -486,17 +483,34 @@ class ExternalTaskService:
             message = sanitize_error(
                 original.get("message") or str(failure) or type(failure).__name__
             )
+            await tracker.patch_task(
+                task_id,
+                TaskPatch(meta={"error_code": code}),
+                account_id=account_id,
+                user_id=user_id,
+            )
+            result = None
             lifecycle = getattr(self._providers.get("compile"), "lifecycle", None)
             if lifecycle is not None:
                 try:
-                    await lifecycle.record_run_failure(task, message)
+                    outcome = await lifecycle.fail_unfinished_run(
+                        task,
+                        ExternalTaskSnapshot(
+                            status="failed", error_code=code, error_message=message
+                        ),
+                    )
+                    result = outcome.result
                 except Exception as exc:
                     logger.warning(
                         "Failed to update Compile run history",
                         extra={"task_id": task_id, "error_type": type(exc).__name__},
                     )
             await tracker.fail(
-                task_id, self._format_error(code, message), account_id=account_id, user_id=user_id
+                task_id,
+                self._format_error(code, message),
+                result=result,
+                account_id=account_id,
+                user_id=user_id,
             )
             return True
         except Exception:
@@ -530,20 +544,19 @@ class ExternalTaskService:
         auth = await self._task_auth(task_id, account_id, user_id)
         task.auth = auth
         terminal = auth.get("external_terminal_snapshot")
-        if task.has_compile_dependency_failure() or (
-            auth.get("external_cleanup_failure") and terminal is None
-        ):
+        if auth.get("external_cleanup_failure") and terminal is None:
             await self.cancel_recovered(task_id, account_id, user_id)
             return True
         if terminal is not None:
+            snapshot = ExternalTaskSnapshot(**terminal)
             while not await self._apply_snapshot(
-                ExternalTaskSnapshot(**terminal),
+                snapshot,
                 task_id=task_id,
                 account_id=account_id,
                 user_id=user_id,
                 auth=auth,
             ):
-                await asyncio.sleep(provider.poll_interval_seconds)
+                await asyncio.sleep(self._finish_delay(provider, snapshot))
             return True
         try:
             started = await provider.on_start(task)
@@ -562,10 +575,17 @@ class ExternalTaskService:
                 auth=auth,
             )
             if not finished:
-                await asyncio.sleep(provider.poll_interval_seconds)
+                await asyncio.sleep(self._finish_delay(provider, started))
             return finished
         await self._execute_task(task, provider, payload, account_id, user_id)
         return True
+
+    @staticmethod
+    def _finish_delay(provider: ExternalTaskProvider, snapshot: ExternalTaskSnapshot) -> float:
+        """Compile rollback already backs off on locks. Do not add a full Runtime poll interval."""
+        if provider.task_type == "compile" and snapshot.status in {"failed", "cancelled"}:
+            return 0.2
+        return provider.poll_interval_seconds
 
     async def _execute_task(
         self,
@@ -590,40 +610,27 @@ class ExternalTaskService:
             user_id=user_id,
             stage="polling" if external_task_id else "submitting",
         )
-        snapshot = None
         if external_task_id is None:
-            try:
-                external_task_id = await self._retry(
-                    lambda: provider.submit(task_id, payload, private_payload, connection),
-                    task_id=task_id,
-                    operation_name="submit",
-                    poll_interval=provider.poll_interval_seconds,
-                    max_attempts=provider.poll_max_attempts,
-                )
-            except ExternalTaskRetryExhaustedError as exc:
-                if task.task_type != "compile":
-                    raise
-                # Runtime may have accepted a timed-out submission.
-                snapshot = ExternalTaskSnapshot(
-                    status="failed",
-                    stage=SUBMIT_EXHAUSTED,
-                    error_code=exc.code,
-                    error_message=str(exc),
-                )
-            else:
-                await tracker.patch_task(
-                    task_id,
-                    TaskPatch(
-                        auth={"external_task_id": external_task_id},
-                        meta=provider.submission_meta(external_task_id),
-                    ),
-                    account_id=account_id,
-                    user_id=user_id,
-                )
-                auth["external_task_id"] = external_task_id
+            external_task_id = await self._retry(
+                lambda: provider.submit(task_id, payload, private_payload, connection),
+                task_id=task_id,
+                operation_name="submit",
+                poll_interval=provider.poll_interval_seconds,
+                max_attempts=provider.poll_max_attempts,
+            )
+            await tracker.patch_task(
+                task_id,
+                TaskPatch(
+                    auth={"external_task_id": external_task_id},
+                    meta=provider.submission_meta(external_task_id),
+                ),
+                account_id=account_id,
+                user_id=user_id,
+            )
+            auth["external_task_id"] = external_task_id
+        snapshot = None
         while True:
             if snapshot is None or snapshot.status in _ACTIVE_STATUSES:
-                assert external_task_id is not None
                 snapshot = await self._retry(
                     lambda: provider.get(
                         external_task_id,
@@ -636,24 +643,11 @@ class ExternalTaskService:
                     poll_interval=provider.poll_interval_seconds,
                     max_attempts=provider.poll_max_attempts,
                 )
-            try:
-                finished = await self._apply_snapshot(
-                    snapshot,
-                    task_id=task_id,
-                    account_id=account_id,
-                    user_id=user_id,
-                    auth=auth,
-                )
-            except Exception as exc:
-                if external_task_id is None:
-                    # Keep the delivery open for local recovery.
-                    raise ExternalTaskResultSaveError(
-                        "Could not settle the failed Compile submission"
-                    ) from exc
-                raise
-            if finished:
+            if await self._apply_snapshot(
+                snapshot, task_id=task_id, account_id=account_id, user_id=user_id, auth=auth
+            ):
                 return
-            await asyncio.sleep(provider.poll_interval_seconds)
+            await asyncio.sleep(self._finish_delay(provider, snapshot))
 
     async def cancel_recovered(
         self, task_id: str, account_id: str, user_id: str, *, failure: Exception | None = None
@@ -668,29 +662,7 @@ class ExternalTaskService:
                 return
             auth = await self._task_auth(task_id, account_id, user_id)
             saved_failure = auth.get("external_cleanup_failure")
-            if isinstance(failure, CompileDependencyFailure):
-                await self._record_dependency_failure(task_id, account_id, user_id, failure)
-                session_id = auth.get("external_task_id")
-                if session_id and failure.http_status != 404:
-                    task = await tracker.get(task_id, account_id=account_id, user_id=user_id)
-                    if task is not None:
-                        try:
-                            await self._provider(task.task_type).on_cancel(
-                                task,
-                                external_task_id=session_id,
-                                failure=failure,
-                                **self._session_request(task, auth),
-                            )
-                        except ExternalTaskError as exc:
-                            if isinstance(exc, CompileDependencyFailure) and exc.http_status == 404:
-                                await self._record_dependency_failure(
-                                    task_id, account_id, user_id, exc
-                                )
-                            logger.info(
-                                "Compile session cancellation failed; continuing recovered cleanup",
-                                extra={"task_id": task_id, "error_type": type(exc).__name__},
-                            )
-            elif saved_failure:
+            if saved_failure:
                 failure = ExternalTaskError(
                     saved_failure["code"],
                     saved_failure["message"],
@@ -726,12 +698,12 @@ class ExternalTaskService:
                         max_attempts=3,
                     )
                     return
-                except CompileDependencyFailure as exc:
-                    await self._record_dependency_failure(task_id, account_id, user_id, exc)
                 except ExternalTaskRetryExhaustedError as exc:
                     task = await tracker.get(task_id, account_id=account_id, user_id=user_id)
                     if task is None:
                         return
+                    if task.task_type == "compile":
+                        raise
                     cleanup_error = sanitize_error(str(exc))
                     if task.meta.get("cleanup_error") != cleanup_error:
                         await tracker.patch_task(
@@ -759,28 +731,6 @@ class ExternalTaskService:
                 user_id=user_id,
             )
             raise
-
-    @staticmethod
-    async def _record_dependency_failure(
-        task_id: str, account_id: str, user_id: str, failure: CompileDependencyFailure
-    ) -> None:
-        """Persist the redacted failure so recovery can resume local rollback."""
-        snapshot = ExternalTaskSnapshot(
-            status="failed",
-            error_code=sanitize_error(failure.code),
-            error_message=sanitize_error(str(failure)),
-        )
-        patch = TaskPatch(
-            meta={"compile_runtime_http_status": failure.http_status},
-            auth={"external_terminal_snapshot": asdict(snapshot)},
-        )
-        saved = await run_to_completion(
-            lambda: get_task_tracker().patch_task(
-                task_id, patch, account_id=account_id, user_id=user_id
-            )
-        )
-        if not saved.is_applied:
-            raise failure
 
     def _session_request(self, task: TaskRecord, auth: dict[str, Any]) -> dict[str, Any]:
         """Restore the original session arguments and account identity for cancellation and polling."""
@@ -825,11 +775,10 @@ class ExternalTaskService:
         provider = self._provider(task.task_type)
         request = self._session_request(task, auth)
         terminal = auth.get("external_terminal_snapshot")
-        if task.has_compile_dependency_failure() or (
+        if (
             task.task_type == "compile"
-            and not auth.get("external_task_id")
             and terminal
-            and terminal.get("status") == "failed"
+            and terminal["status"] in {"failed", "cancelled"}
         ):
             cancellation = ExternalTaskCancellation(
                 auth.get("external_task_id"),
@@ -858,7 +807,11 @@ class ExternalTaskService:
                 "failed",
                 "cancelled",
             }:
-                snapshot = cancellation.terminal_snapshot
+                # Terminal metadata wins on duplicate keys.
+                terminal = cancellation.terminal_snapshot
+                if snapshot.meta:
+                    terminal = replace(terminal, meta={**snapshot.meta, **(terminal.meta or {})})
+                snapshot = terminal
             if await self._apply_snapshot(
                 snapshot,
                 task_id=task_id,
@@ -867,7 +820,7 @@ class ExternalTaskService:
                 auth=auth,
             ):
                 return
-            await asyncio.sleep(provider.poll_interval_seconds)
+            await asyncio.sleep(self._finish_delay(provider, snapshot))
             if snapshot.status not in _ACTIVE_STATUSES:
                 continue
             if external_task_id is None:
@@ -981,33 +934,34 @@ class ExternalTaskService:
             )
         if task is not None:
             terminal = asdict(snapshot)
-            if auth.get("external_terminal_snapshot") != terminal:
-                await tracker.patch_task(
-                    task_id,
-                    TaskPatch(auth={"external_terminal_snapshot": terminal}),
-                    account_id=account_id,
-                    user_id=user_id,
-                )
-                auth["external_terminal_snapshot"] = terminal
-            task.auth = dict(auth)
-            # Persist failure intent before a deferred rollback.
+            first_finish = auth.get("external_terminal_snapshot") != terminal
+            checkpoint = {"external_terminal_snapshot": terminal} if first_finish else {}
+            failure_meta = None
+            if task.task_type == "compile" and snapshot.status == "failed":
+                code = snapshot.error_code or "UNKNOWN"
+                if task.meta.get("error_code") != code:
+                    failure_meta = {"error_code": code}
+                    task.meta.update(failure_meta)
             if snapshot.status == "failed":
+                # The failure and its terminal snapshot must survive the same interruption.
                 cleanup_failure = {
                     "code": snapshot.error_code or "UNKNOWN",
                     "message": sanitize_error(snapshot.error_message or "External task failed"),
                     "http_status": (auth.get("external_cleanup_failure") or {}).get("http_status"),
                 }
                 if auth.get("external_cleanup_failure") != cleanup_failure:
-                    result = await run_to_completion(
-                        lambda: tracker.patch_task(
-                            task_id,
-                            TaskPatch(auth={"external_cleanup_failure": cleanup_failure}),
-                            account_id=account_id,
-                            user_id=user_id,
-                        )
+                    checkpoint["external_cleanup_failure"] = cleanup_failure
+            if checkpoint or failure_meta:
+                await run_to_completion(
+                    lambda: tracker.patch_task(
+                        task_id,
+                        TaskPatch(auth=checkpoint, meta=failure_meta),
+                        account_id=account_id,
+                        user_id=user_id,
                     )
-                    if result.is_applied:
-                        auth["external_cleanup_failure"] = cleanup_failure
+                )
+                auth.update(checkpoint)
+            task.auth = dict(auth)
             snapshot = await self._provider(task.task_type).on_finish(task, snapshot)
             if snapshot.status in _ACTIVE_STATUSES:
                 stage = snapshot.stage or snapshot.status
@@ -1022,6 +976,17 @@ class ExternalTaskService:
 
         async def finalize() -> None:
             if snapshot.status == "failed":
+                if (
+                    task is not None
+                    and task.task_type == "compile"
+                    and task.meta.get("error_code") != (snapshot.error_code or "UNKNOWN")
+                ):
+                    await tracker.patch_task(
+                        task_id,
+                        TaskPatch(meta={"error_code": snapshot.error_code or "UNKNOWN"}),
+                        account_id=account_id,
+                        user_id=user_id,
+                    )
                 await tracker.fail(
                     task_id,
                     self._format_error(

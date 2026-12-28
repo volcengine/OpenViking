@@ -368,10 +368,10 @@ class AsyncAGFSClient:
     ) -> Dict[str, Any]:
         """Stat a path; refresh also bypasses application metadata caches.
 
-        For regular LocalFS files, refresh uses read-only open + fstat and requires
-        read permission. It adds open/close overhead and depends on NFS/EFS mount
-        semantics; it does not guarantee an atomic metadata/content snapshot.
-        Other path types follow platform open semantics. S3 uses uncached metadata.
+        On non-Windows LocalFS, refresh uses read-only open + fstat, requiring read
+        permission and adding open/close overhead. Windows keeps path metadata.
+        Refresh depends on mount semantics and does not guarantee an atomic
+        metadata/content snapshot. S3 uses uncached metadata.
         """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
         if bypass_cache or refresh:
@@ -465,6 +465,15 @@ class AsyncAGFSClient:
             if isinstance(path, str):
                 kwargs["ctx"] = fs_ctx_from_agfs_path(path)
         return await self.run("grep", **kwargs)
+
+    async def grep_files(self, paths: list[str], **kwargs: Any) -> Dict[str, Any]:
+        if "ctx" not in kwargs or kwargs["ctx"] is None:
+            contexts = [fs_ctx_from_agfs_path(path) for path in paths]
+            if contexts and any(ctx != contexts[0] for ctx in contexts[1:]):
+                raise ValueError("grep_files paths must share one filesystem context")
+            if contexts:
+                kwargs["ctx"] = contexts[0]
+        return await self.run("grep_files", paths=paths, **kwargs)
 
     async def tree_directory(
         self,

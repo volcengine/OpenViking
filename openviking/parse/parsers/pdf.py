@@ -25,6 +25,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from pdfminer.layout import LTChar, LTLayoutContainer
+from pdfminer.pdfinterp import PDFPageInterpreter
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfminer.pdftypes import resolve1
 from pdfminer.psparser import LIT, PSEOF
@@ -82,6 +84,54 @@ _CJK_RADICAL_TABLE = {
     },
     **{cp: ord(unicodedata.normalize("NFKC", chr(cp))) for cp in range(0x2F00, 0x2FD6)},
 }
+
+
+def _prepare_actual_text_layout(page: Any) -> None:
+    """Use Chromium's per-glyph ActualText before pdfplumber builds words and tables."""
+    from pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
+
+    if not isinstance(page, Page) or hasattr(page, "_layout"):
+        return
+
+    class ActualTextAggregator(PDFPageAggregatorWithMarkedContent):
+        candidate: Optional[tuple[LTLayoutContainer, int, str]] = None
+
+        def begin_tag(self, tag, props=None):
+            super().begin_tag(tag, props)
+            # A nested tag invalidates the outer span. Never distribute a replacement
+            # across multiple glyphs or reuse it for other occurrences of the glyph.
+            self.candidate = None
+            raw = props.get("ActualText") if isinstance(props, dict) else None
+            if (
+                not isinstance(raw, bytes)
+                or len(raw) not in (4, 6)
+                or not raw.startswith(b"\xfe\xff")
+            ):
+                return
+            text = raw[2:].decode("utf-16-be", errors="replace")
+            if len(text) == 1 and unicodedata.name(text, "").startswith("CJK UNIFIED IDEOGRAPH-"):
+                self.candidate = self.cur_item, len(self.cur_item), text
+
+        def end_tag(self):
+            super().end_tag()
+            if self.candidate is None:
+                return
+            parent, start, text = self.candidate
+            self.candidate = None
+            if parent is not self.cur_item or len(parent) != start + 1:
+                return
+            char = parent._objs[-1]
+            if not isinstance(char, LTChar):
+                return
+            original = char.get_text()
+            if len(original) == 1 and ord(original) in _CJK_RADICAL_TABLE:
+                char._text = text
+
+    # Populate the same page-local cache as Page.layout. Page.close() releases
+    # it after each pass, and other PDF conversions keep their own interpreter.
+    device = ActualTextAggregator(page.pdf.rsrcmgr, page.page_number, page.pdf.laparams)
+    PDFPageInterpreter(page.pdf.rsrcmgr, device).process_page(page.page_obj)
+    page._layout = device.get_result()
 
 
 class PDFParser(BaseParser):
@@ -366,6 +416,7 @@ class PDFParser(BaseParser):
                             parts.append(f"\n{heading_prefix} {title}\n")
 
                         # Extract text
+                        _prepare_actual_text_layout(page)
                         text = page.extract_text()
                         if text and text.strip():
                             # Add page marker as HTML comment
@@ -671,8 +722,9 @@ class PDFParser(BaseParser):
                 )
 
             for page in pdf.pages:
+                _prepare_actual_text_layout(page)
                 try:
-                    page_num = page.page_number + 1
+                    page_num = page.page_number
                     chars = sorted(page.chars, key=lambda c: (c["top"], c["x0"]))
 
                     current_line_chars: list = []

@@ -1,8 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import ipaddress
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from aiohttp.helpers import is_ip_address
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -21,12 +23,56 @@ KEY_PLACEHOLDER = "{api_key}"
 JSON_INT_MAX = 2**53
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def routable(host: str) -> bool:
+    """Whether an IP address is globally routable; ValueError for a host name. An IPv6
+    address that carries an IPv4 one (mapped, NAT64, 6to4, Teredo) is judged by that."""
+    address = ipaddress.ip_address(host)
+    if address.version == 6:
+        address = (
+            address.ipv4_mapped
+            or (ipaddress.IPv4Address(int(address) & 0xFFFFFFFF) if address in NAT64 else None)
+            or address.sixtofour
+            or (address.teredo or (None, None))[1]
+            or address
+        )
+    return address.is_global and not address.is_multicast
+
+
+def egress_problem(url: str) -> str | None:
+    """Why upstream_egress "public" refuses ``url`` before any lookup, or None: on saving
+    and again on connecting."""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https":
+        return "must use https"
+    host = parsed.hostname or ""
+    try:
+        if not routable(host):
+            return "must not name a private, loopback or reserved address"
+    except ValueError:
+        # The HTTP client connects to short and decimal IPv4 forms (127.1, 2130706433)
+        # without a lookup; a host name is checked against its DNS answer on connecting.
+        if is_ip_address(host):
+            return "must not name a private, loopback or reserved address"
+    return None
+
+
 def validation_detail(error: ValidationError) -> str:
     """Each problem with the field it concerns, without echoing submitted values."""
     return "; ".join(
         ".".join(map(str, item["loc"])) + ": " + item["msg"] if item["loc"] else item["msg"]
         for item in error.errors(include_input=False, include_context=False)
     )
+
+
+def host_validation_detail(error: ValidationError, schema: type[BaseModel], location: str) -> str:
+    """Report only a schema field; unknown names and dictionary keys may contain credentials."""
+    path = error.errors(include_input=False, include_context=False)[0]["loc"]
+    if path and path[0] in schema.model_fields:
+        location += "." + path[0]
+    return "Invalid field at " + location
 
 
 class CaptureReset(BaseModel):
@@ -67,6 +113,8 @@ class Policy(BaseModel):
     # Fallback when the upstream lists no window for the model; 1M is assumed when unset.
     context_window: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
     gateway_tools: bool = True
+    # Offer only the MCP tools the catalog marks read-only (readOnlyHint, not destructiveHint).
+    tools_read_only: bool = False
     # MCP tool names; tools the server adds later stay enabled.
     disabled_tools: list[str] = Field(default_factory=list)
     # None means no limit, as in an agent harness's own tool loop.
@@ -135,6 +183,8 @@ class Upstream(BaseModel):
     priority: int = 0
     enabled: bool = True
     failover: bool = False
+    # Also serve models ``models`` does not name, when no upstream names them.
+    accept_unlisted: bool = False
     vendor: Literal["generic", "anthropic", "openai", "deepseek", "ark", "byteplus"] = "generic"
     allow_gateway_tools: bool = True
     # Send back the reasoning a client dropped from replies the gateway relayed.
@@ -197,6 +247,13 @@ class Upstream(BaseModel):
             )
         return self
 
+    def egress_problem(self) -> str | None:
+        """Why upstream_egress "public" refuses an address the upstream names, or None."""
+        for field in ("base_url", "models_url"):
+            if (url := getattr(self, field)) and (problem := egress_problem(url)):
+                return f"{field} {problem}"
+        return None
+
     @field_validator("headers")
     @classmethod
     def validate_headers(cls, value: dict[str, str]) -> dict[str, str]:
@@ -210,9 +267,38 @@ class Upstream(BaseModel):
         return value
 
 
+HostUpstreamId = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
+
+
+class DraftHostUpstream(Upstream):
+    """A credentialed upstream the trusted host may check before assigning a routing id."""
+
+    id: HostUpstreamId | None = None
+    name: str = ""
+    auth_mode: Literal["managed"] = "managed"
+    api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
+
+    @field_validator("base_url", "models_url")
+    @classmethod
+    def validate_ascii_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and not value.isascii():
+            raise ValueError(f"{info.field_name} must be ASCII")
+        return value
+
+
+class HostUpstream(DraftHostUpstream):
+    """A request's routing candidates each require a stable id."""
+
+    id: HostUpstreamId
+
+
 class UpstreamTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class HostUpstreamCheck(UpstreamTestRequest):
+    upstream: DraftHostUpstream
 
 
 class KeyRequest(BaseModel):
