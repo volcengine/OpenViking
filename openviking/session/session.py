@@ -3764,10 +3764,6 @@ class Session:
         output_language = resolve_output_language_from_conversation(
             language_conversation, output_language_override=output_language_override
         )
-        # The compact rewrite sees only the Working Memory, not the user's messages.
-        rewrite_language = (
-            output_language_override or ""
-        ).strip() or "the same language and script as the supplied Working Memory"
         checkpoint_instructions = wm.checkpoint_prompt_instructions(len(checkpoint_requests))
         session_window_context = max(1, int(session_window_context or 128_000))
         summary_budget_tokens = max(1, int(session_window_context * float(summary_token_ratio)))
@@ -3853,7 +3849,7 @@ class Session:
                 "Rewrite the supplied complete Working Memory as a more compact complete "
                 "Working Memory. Return only the full summary text, not tool calls or "
                 "section update operations. "
-                f"Write the summary in {rewrite_language}. Merge duplicate wording, "
+                f"Write the summary in {output_language}. Merge duplicate wording, "
                 "remove low-priority process details, resolved issues that no longer "
                 "matter, and non-essential URLs or media lists. Preserve current state, "
                 "open issues, concrete decisions, dates, numbers, file paths, and user "

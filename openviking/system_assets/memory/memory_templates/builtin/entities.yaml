@@ -51,13 +51,13 @@ fields:
     type: string
     description: |
       Category written in {{ language }}.
-      Keep it concise and natural; do not translate it into English. Only for English content, use lowercase with underscores, max 3 words.
+      {% if language == 'en' %}Use lowercase with underscores, max 3 words.{% else %}Keep it concise and natural in {{ language }}.{% endif %}
     merge_op: replace
 
   - name: name
     type: string
     description: |
-      - Entity name as the user writes it, without translating it. Only for English names, use lowercase with underscores, max 3 words.
+      - Entity name as written in the source. If English, use lowercase with underscores, max 3 words.
     merge_op: replace
 
   - name: content

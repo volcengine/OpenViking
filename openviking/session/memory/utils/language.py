@@ -61,6 +61,18 @@ _LATIN_ACCENT_BONUSES = {
     "de": r"[äöüß]",
     "pt": r"[áâãàçéêíóôõú]",
 }
+# Used in prompts in place of a language code when detection has no reliable answer.
+_FOLLOW_SOURCE = "the same language and script as the source content"
+_VIETNAMESE_RE = re.compile(r"[\u0103\u0111\u01a1\u01b0\u1ea0-\u1ef9]")
+_KNOWN_SCRIPT_RE = re.compile(
+    r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff\u0400-\u04ff\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+)
+_TRADITIONAL_RE = re.compile(
+    r"[這個們來對時會說與學國為過還進開關點實發應問題當無從現種產業體統內識員動設權門專將]"
+)
+_SIMPLIFIED_RE = re.compile(
+    r"[这个们来对时会说与学国为过还进开关点实发应问题当无从现种产业体统内识员动设权门专将]"
+)
 _LATIN_HINT_LANGUAGES = {"it", "fr", "es", "de", "pt"}
 
 _LOCALE_LANGUAGE_PREFIXES = {
@@ -324,6 +336,8 @@ def _detect_latin_language(text: str, fallback_language: str) -> str:
             and (_language_allowed_by_fallback(language, fallback_language) or strong_latin)
         ):
             return language
+    if len(words) >= 8 and stopword_scores["en"] < 0.05 * len(words):
+        return _FOLLOW_SOURCE
     return "en"
 
 
@@ -334,6 +348,11 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
 
     if not user_text:
         return fallback
+
+    letters = [char for char in user_text if char.isalpha()]
+    unsupported = sum(not _KNOWN_SCRIPT_RE.match(char) for char in letters)
+    if _passes_threshold(unsupported + len(_VIETNAMESE_RE.findall(user_text)) * 2, len(letters)):
+        return _FOLLOW_SOURCE
 
     counts = {
         "zh-CN": len(re.findall(r"[\u4e00-\u9fff]", user_text)),
@@ -370,6 +389,10 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
         _language_allowed_by_fallback(language, fallback)
         or _is_strong_dominant(score, signal_total)
     ):
+        if language == "zh-CN" and len(_TRADITIONAL_RE.findall(user_text)) > len(
+            _SIMPLIFIED_RE.findall(user_text)
+        ):
+            return "zh-TW"
         return language
 
     if counts["latin"] > 0:
@@ -377,72 +400,15 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
     return fallback
 
 
-def _clearly_identified_language(text: str) -> str:
-    """Return a language code only when the evidence leaves little doubt, else ``""``.
-
-    Scripts shared by several languages need a letter check: Persian and Urdu also
-    use Arabic script, and Ukrainian and Bulgarian also use Cyrillic.
-    """
-    letters = "".join(char for char in text if char.isalpha())
-
-    def dominant(pattern: str) -> bool:
-        return _is_strong_dominant(len(re.findall(pattern, letters)), len(letters))
-
-    kana = len(re.findall(r"[\u3040-\u30ff]", letters))
-    if kana >= 0.3 * len(letters) and dominant(r"[\u3040-\u30ff\u4e00-\u9fff]"):
-        return "ja"
-    if dominant(r"[\uac00-\ud7af]"):
-        return "ko"
-    if dominant(r"[\u0600-\u06ff]") and not re.search(r"[پچژگکیےٹڈڑں]", letters):
-        return "ar"
-    if dominant(r"[а-яА-ЯёЁ]") and re.search(r"[ыэЫЭ]", letters):
-        return "ru"
-    if not dominant(r"[A-Za-z\u00c0-\u024f]"):
-        return ""
-    words = _LATIN_WORD_RE.findall(text.lower())
-    hits = {
-        language: sum(word in stopwords for word in words)
-        for language, stopwords in _LATIN_STOPWORDS.items()
-    }
-    language = max(hits, key=hits.__getitem__)
-    best = hits.pop(language)
-    if best >= 3 and best >= 0.2 * len(words) and best > 1.5 * max(hits.values()):
-        return language
-    return ""
-
-
-def _follow_source_language(text: str, source: str, fallback_language: str) -> str:
-    """Name a clearly identified language, else tell the model to follow ``source``.
-
-    Small models follow a named language more reliably, but a wrong name forces a
-    translation. The model reads the source itself, so it handles the languages and
-    mixed text that the heuristics cannot. ``fallback_language`` covers text without
-    any words, such as numbers or an image-only message.
-    """
-    text = strip_language_detection_noise(text)
-    if not any(char.isalpha() for char in text):
-        return fallback_language
-    if identified := _clearly_identified_language(text):
-        return identified
-    language = f"the same language and script as {source}"
-    # Models tend to simplify Traditional Chinese. Naming Chinese in every prompt would
-    # instead pull English sources towards it, so say this only for mostly-Han text.
-    han_chars = len(re.findall(r"[\u4e00-\u9fff]", text))
-    has_kana = re.search(r"[\u3040-\u30ff]", text) is not None
-    if han_chars > len(_LATIN_WORD_RE.findall(text)) and not has_kana:
-        language += " (keep Traditional or Simplified Chinese characters as the source has them)"
-    return language
-
-
 def resolve_with_override(
-    config, resolve: Callable[[], str], *, output_language_override: str | None = None
+    config, detect: Callable[[], str], *, output_language_override: str | None = None
 ) -> str:
-    """Return config override if set, else call `resolve()`.
+    """Return config override if set, else call `detect()`.
 
-    The callable returns the output language to name in prompts, letting callers
-    choose how to derive it without duplicating the override resolution logic.
-    An explicit string takes precedence over config; ``""`` follows the source,
-    while ``None`` retains the legacy config lookup.
+    The callable returns the detected output language, letting callers choose
+    the detector (text vs conversation vs messages) without duplicating the
+    override resolution logic. An explicit string takes precedence over config;
+    ``""`` enables detection, while ``None`` retains the legacy config lookup.
     """
     if output_language_override is None:
         if config is None:
@@ -451,22 +417,17 @@ def resolve_with_override(
     override = (output_language_override or "").strip()
     if override:
         return override
-    return resolve()
+    return detect()
 
 
 def resolve_output_language_from_text(
     text: str,
     config=None,
     *,
-    source: str = "the source content",
     fallback_language: str = "en",
     output_language_override: str | None = None,
 ) -> str:
-    """Resolve the output language to name in a prompt for ``text``.
-
-    Without an override this is a phrase pointing the model at ``source``, which
-    must describe where ``text`` appears in the prompt. ``fallback_language`` is
-    used only when the text contains no words.
+    """Resolve output language from text with an explicit fallback language.
 
     Unlike ``resolve_output_language``, this helper does not consult locale or
     timezone. Use it when an empty or low-signal text should not inherit the
@@ -475,7 +436,7 @@ def resolve_output_language_from_text(
     fallback = (fallback_language or "en").strip() or "en"
     return resolve_with_override(
         config,
-        lambda: _follow_source_language(text, source, fallback),
+        lambda: _detect_language_from_text(text, fallback),
         output_language_override=output_language_override,
     )
 
@@ -487,18 +448,13 @@ def strip_language_detection_noise(text: str) -> str:
 
 
 def resolve_output_language(
-    text: str,
-    config=None,
-    *,
-    source: str = "the source content",
-    output_language_override: str | None = None,
+    text: str, config=None, *, output_language_override: str | None = None
 ) -> str:
-    """Like ``resolve_output_language_from_text``, with a locale/timezone fallback."""
+    """Resolve output language from text, honoring config override before detection."""
     fallback = _resolve_system_fallback_language("en")
     return resolve_output_language_from_text(
         text,
         config=config,
-        source=source,
         fallback_language=fallback,
         output_language_override=output_language_override,
     )
@@ -507,20 +463,27 @@ def resolve_output_language(
 def resolve_output_language_from_conversation(
     conversation: str, config=None, *, output_language_override: str | None = None
 ) -> str:
-    """Resolve the output language to name in a prompt about a conversation."""
-    return resolve_output_language(
-        _user_text_from_conversation(conversation),
-        config=config,
-        source="the user's messages",
+    """Resolve output language from a conversation, honoring config override.
+
+    When no override is set, uses `detect_language_from_conversation` which
+    scopes detection to user-role content only.
+    """
+    fallback = _resolve_system_fallback_language("en")
+    return resolve_with_override(
+        config,
+        lambda: detect_language_from_conversation(conversation, fallback),
         output_language_override=output_language_override,
     )
 
 
-def _user_text_from_conversation(conversation: str) -> str:
-    """Return user messages only, or the whole conversation when there are none.
+def detect_language_from_conversation(conversation: str, fallback_language: str = "en") -> str:
+    """Detect dominant language from user messages in conversation.
 
-    Assistant/system text must not bias the output language of stored memories.
+    We intentionally scope detection to user role content so assistant/system
+    text does not bias the target output language for stored memories.
     """
+    fallback = (fallback_language or "en").strip() or "en"
+
     # Try to extract user messages from conversation string.
     # Supports "[user]: ...", "User: ...", and indexed headers like
     # "[0][user][alice]: ...".
@@ -540,19 +503,10 @@ def _user_text_from_conversation(conversation: str) -> str:
                 if content:
                     user_lines.append(content)
 
-    return "\n".join(user_lines) or conversation
+    user_text = "\n".join(user_lines)
 
+    # If no user messages found, use the whole conversation as fallback
+    if not user_text:
+        user_text = conversation
 
-def detect_language_from_conversation(conversation: str, fallback_language: str = "en") -> str:
-    """Detect dominant language from user messages in conversation."""
-    fallback = (fallback_language or "en").strip() or "en"
-    return _detect_language_from_text(_user_text_from_conversation(conversation), fallback)
-
-
-def detect_language(text: str, *, output_language_override: str | None = None) -> str:
-    """Best-effort language code for text rendered without a model, such as fixed headings.
-
-    Prompts should use the ``resolve_*`` helpers, which do not depend on detection.
-    """
-    override = (output_language_override or "").strip()
-    return override or _detect_language_from_text(text, _resolve_system_fallback_language("en"))
+    return _detect_language_from_text(user_text, fallback)

@@ -130,8 +130,6 @@ clean, non-redundant, and conforms to each memory type's own schema.
 
 ## Target Output Language
 All memory content MUST be written in {output_language}.
-When following a source text, go by its prose, not by code, identifiers, URLs, logs, tool output or the
-language of these instructions, and do not translate or convert its script. This includes names and categories.
 {extra}
 {MEMORY_MERGE_POLICY}
 """
@@ -229,7 +227,6 @@ language of these instructions, and do not translate or convert its script. This
                 samples.append(_MEMORY_FIELDS_START.split(text, maxsplit=1)[0])
         self._output_language = resolve_output_language_from_text(
             "\n".join(samples),
-            source="the existing memories",
             output_language_override=self._output_language_override,
             fallback_language="en",
         )

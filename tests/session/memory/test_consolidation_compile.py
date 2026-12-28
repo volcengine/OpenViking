@@ -511,15 +511,7 @@ def language_config(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "override, expected, account_override",
-    [
-        (
-            "en",
-            "the same language and script as the existing memories "
-            "(keep Traditional or Simplified Chinese characters as the source has them)",
-            "",
-        ),
-        ("en", "ja", "ja"),
-    ],
+    [("en", "zh-CN", ""), ("en", "ja", "ja")],
 )
 async def test_compile_resolves_language_before_prompt_and_schema(
     monkeypatch, language_config, override, expected, account_override

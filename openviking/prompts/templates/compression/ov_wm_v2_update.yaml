@@ -54,7 +54,7 @@ template: |
 
   # RULE 0 — Produce a continuation-grade Working Memory.
 
-  Write all generated section content in {{ output_language }}. When following the user's messages, go by their prose, not by code, logs, tool output or the language of these instructions, and do not convert the script. Keep the 7 canonical English section headers unchanged because the update parser relies on them.
+  Write all generated section content in {{ output_language }}. Keep the 7 canonical English section headers unchanged because the update parser relies on them.
 
   The goal is a document that lets a future assistant seamlessly continue the
   conversation. Concrete facts (names, dates, decisions, relationships, exact
@@ -212,7 +212,6 @@ template: |
      that future answers actually depend on; summarize broad image/search/result
      URL lists instead of preserving each raw URL.
   - Do not fabricate information not grounded in <new_content> or <current_wm>.
-  - Write the section content in {{ output_language }}, even though the headings are in English.
   - You MUST call `update_working_memory` exactly once. No freeform text
     outside the tool call.
   {% if checkpoint_instructions %}

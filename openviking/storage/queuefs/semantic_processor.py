@@ -1414,10 +1414,7 @@ class SemanticProcessor(DequeueHandlerBase):
     ):
         from openviking.config.generation import get_output_language_override
         from openviking.server.error_mapping import is_not_found_error
-        from openviking.session.memory.utils.language import (
-            detect_language,
-            resolve_output_language,
-        )
+        from openviking.session.memory.utils.language import resolve_output_language
         from openviking.storage.queuefs.semantic_ops.directory_generation import (
             DirectoryGeneration,
             generate_directory_semantics,
@@ -1515,7 +1512,10 @@ class SemanticProcessor(DequeueHandlerBase):
         override = await get_output_language_override(
             self._runtime_config_manager, ctx.account_id, cluster_config=config
         )
-        summaries = "\n".join(f"- {name}: {entry['summary']}" for name, entry in entries.items())
+        language = resolve_output_language(
+            "\n".join(f"- {name}: {entry['summary']}" for name, entry in entries.items()),
+            output_language_override=override,
+        )
 
         async def complete(prompt: str) -> str:
             vlm = await self._get_vlm_config(ctx)
@@ -1529,12 +1529,7 @@ class SemanticProcessor(DequeueHandlerBase):
             entries,
             previous=previous,
             config=config.semantic,
-            language=detect_language(summaries, output_language_override=override),
-            output_language=resolve_output_language(
-                "\n".join(entry["summary"] for entry in entries.values()),
-                source="the node summaries",
-                output_language_override=override,
-            ),
+            language=language,
             complete=complete,
             max_concurrent_llm=self.max_concurrent_llm,
             total_entries=total_entries,

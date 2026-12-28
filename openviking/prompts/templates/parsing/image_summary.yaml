@@ -24,7 +24,6 @@ template: |
   3. Any text visible in the image
   4. Key visual elements and their relationships
 
-  Write in the main language and script of the text visible in the image; if there is no text, write in English.
   Keep the description clear and detailed, suitable for semantic search and understanding.
 
 llm_config:

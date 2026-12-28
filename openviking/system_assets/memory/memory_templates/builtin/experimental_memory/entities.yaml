@@ -21,13 +21,13 @@ fields:
   - name: category
     type: string
     description: |
-      - Category name written in {{ language }}. Only for English content, use lowercase with underscores, max 3 words.
+      - Category name in Chinese or English. If English, use lowercase with underscores, max 3 words.
     merge_op: replace
 
   - name: name
     type: string
     description: |
-      - Entity name as the user writes it, without translating it. Only for English names, use lowercase with underscores, max 3 words.
+      - Entity name in Chinese or English. If English, use lowercase with underscores, max 3 words.
     merge_op: replace
 
   - name: content

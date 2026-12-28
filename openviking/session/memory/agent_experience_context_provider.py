@@ -35,7 +35,6 @@ class AgentExperienceContextProvider(SessionExtractContextProvider):
     """Phase 2 provider: consolidate the new trajectory into experience memories."""
 
     split_long_text_messages_for_extraction = False
-    language_source = "the new trajectory"
 
     def __init__(
         self,

@@ -303,7 +303,7 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     assert language in rendered
     assert "{{ language }}" not in python_contract
     assert "{% if language" not in python_contract
-    assert "Only for English content, use lowercase with underscores" in rendered
+    assert ("Use lowercase with underscores" in rendered) == (language == "en")
     assert (
         next(field.description for field in schema.fields if field.name == field_name) == original
     )

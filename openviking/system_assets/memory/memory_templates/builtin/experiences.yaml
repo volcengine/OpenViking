@@ -17,7 +17,7 @@ fields:
     description: |
       Name the generalizable pattern, not the specific instance.
       Must be written in {{ language }}.
-      Use a concise noun phrase, max 15 characters; do not translate it into English. Only for English content, use lowercase snake_case, max 5 words.
+      {% if language == 'en' %}Use lowercase snake_case, max 5 words.{% else %}Use a concise noun phrase, max 15 characters.{% endif %}
     merge_op: immutable
 
   - name: reasoning

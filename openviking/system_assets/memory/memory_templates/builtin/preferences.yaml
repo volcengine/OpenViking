@@ -50,7 +50,7 @@ fields:
     type: string
     description: |
       Preference topic written in {{ language }}.
-      Keep the topic concise and natural; do not translate it into English. Only for English content, use lowercase with underscores, max 3 words.
+      {% if language == 'en' %}Use lowercase with underscores, max 3 words.{% else %}Keep the topic concise and natural in {{ language }}.{% endif %}
       Preference topic used to uniquely identify this preference memory.
       Should be a semantic topic description such as "Python code style", "Communication style", "Food preference", "Commute preference", etc.
       This topic is an identity component together with user. Merge only true aliases for

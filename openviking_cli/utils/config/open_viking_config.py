@@ -444,10 +444,10 @@ class OpenVikingConfig(BaseModel):
     output_language_override: str = Field(
         default="",
         description=(
-            "When non-empty, memory extraction and semantic summaries/overviews are written in "
-            "this language instead of following the language of each source. Use when your "
+            "When non-empty, bypasses content-based language detection for memory extraction "
+            "and semantic summaries/overviews and forces this language instead. Use when your "
             "corpus is mixed-language but you want summaries pinned to a single language "
-            "(e.g., 'en', 'zh-CN', 'ja'). Leave empty (default) to follow each source's language."
+            "(e.g., 'en', 'zh-CN', 'ja'). Leave empty (default) to auto-detect per content."
         ),
     )
 

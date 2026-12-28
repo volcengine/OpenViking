@@ -47,7 +47,6 @@ async def test_directory_batch_generation_retains_successful_summaries(budget, r
         total_entries=3,
         config=config,
         language="en",
-        output_language="en",
         complete=complete,
         max_concurrent_llm=2,
     )
@@ -78,7 +77,6 @@ async def test_single_oversized_file_summary_is_truncated_before_summarizing():
         total_entries=1,
         config=SemanticConfig(max_overview_prompt_chars=4_000),
         language="en",
-        output_language="en",
         complete=complete,
         max_concurrent_llm=2,
     )
