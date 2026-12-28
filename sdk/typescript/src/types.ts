@@ -272,8 +272,7 @@ export interface FindOptions {
   timeField?: string;
   level?: number[];
   tags?: string[];
-  extraFields?: Array<"tags" | "metadata" | "provenance">;
-  /** @deprecated Prefer extraFields: ["provenance"]. */
+  extraFields?: Array<"tags" | "metadata">;
   includeProvenance?: boolean;
   readContent?: boolean;
   eventsTimeDecayProtection?: string | null;

@@ -885,7 +885,7 @@ pub(crate) enum Commands {
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
-        /// Comma-separated extra fields to include (tags,metadata,provenance)
+        /// Comma-separated extra fields to include (tags,metadata)
         #[arg(
             short = 'f',
             long = "fields",
@@ -996,7 +996,7 @@ pub(crate) enum Commands {
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
-        /// Comma-separated extra fields to include (tags,metadata,provenance; list mode only)
+        /// Comma-separated extra fields to include (tags,metadata; list mode only)
         #[arg(
             short = 'f',
             long = "fields",

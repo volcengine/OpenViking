@@ -49,7 +49,8 @@ description: 语义查找（find）、会话感知与上下文组装检索（sea
 | `search_as_item` | Body | `boolean` | 否 | `false` | 开启 [Item Search](#item-search-preview) |
 | `args` | Body | `object` | 否 | `null` | Item 聚合选项，如 `{"aggregation":"sum"}`（默认 `"max"`） |
 | `events_time_decay_protection` | Body | `string \| null` | 否 | `null` | 事件时间衰减保护期（`null`、`"0"`、`"7d"`）；须配合 `query` 或 `image_url` |
-| `extra_fields` | Body | `string[]` | 否 | `null` | 按需附加字段：`tags`、`metadata`、`provenance`（仅 `mode="list"` 支持，`search_as_item=true` 不支持） |
+| `include_provenance` | Body | `boolean` | 否 | `false` | 在响应中附带 provenance 信息 |
+| `extra_fields` | Body | `string[]` | 否 | `null` | 按需附加字段：`tags`、`metadata`（仅 `mode="list"` 支持，`search_as_item=true` 不支持） |
 | `read_content` | Body | `boolean` | 否 | `false` | 按可见内容语义内联每条命中的完整正文为 `content`（请用 `limit` 控制大小） |
 | `telemetry` | Body | `boolean \| object` | 否 | `false` | 在响应中附带操作遥测摘要 |
 
@@ -230,7 +231,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 - 通过[文件系统 API（`mkdir`）](filesystem.md)、[资源 API（`add_resource`）](resources.md)或[技能 API（`add_skill`）](skills.md)（默认关闭）传入 `as_item=true` 及可选字符串键值对 `item_attrs` 声明 Item 目录。重导或在可索引目录间移动时保留 `item_uuid`；移入 `viking://system` 会清理源子树声明。
 - 在 `POST /api/v1/search/find` 或 `POST /api/v1/search/search`（`mode="list"`）中传 `search_as_item=true`；搭配 `level: [2]` 匹配正文文件并归并至 `level=0` Item 根，按 `args.aggregation`（默认 `"max"` 或 `"sum"`）聚合后应用 `score_threshold`。
-- 须提供 `query` 或 `image_url`（不支持纯过滤），直接使用引擎分数，跳过会话上下文，且 `read_content`、`extra_fields` 与 `events_time_decay_protection` 须保持默认值。
+- 须提供 `query` 或 `image_url`（不支持纯过滤），直接使用引擎分数，跳过会话上下文，且 `read_content`、`include_provenance`、`extra_fields` 与 `events_time_decay_protection` 须保持默认值。
 
 ```json
 {

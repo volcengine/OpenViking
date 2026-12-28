@@ -49,7 +49,8 @@ Runs a single global vector search without session intent analysis or reranking.
 | `search_as_item` | Body | `boolean` | No | `false` | Enable [Item Search](#item-search-preview) |
 | `args` | Body | `object` | No | `null` | Item aggregation options, e.g. `{"aggregation":"sum"}` (default `"max"`) |
 | `events_time_decay_protection` | Body | `string \| null` | No | `null` | Event decay window (`null`, `"0"`, `"7d"`); requires `query` or `image_url` |
-| `extra_fields` | Body | `string[]` | No | `null` | Optional fields to attach: `tags`, `metadata`, `provenance` (`list` mode only; not supported with `search_as_item=true`) |
+| `include_provenance` | Body | `boolean` | No | `false` | Include provenance metadata in response |
+| `extra_fields` | Body | `string[]` | No | `null` | Optional fields to attach: `tags`, `metadata` (`list` mode only; not supported with `search_as_item=true`) |
 | `read_content` | Body | `boolean` | No | `false` | Inline full visible file content as `content` per hit (bound with `limit`) |
 | `telemetry` | Body | `boolean \| object` | No | `false` | Attach operation telemetry summary |
 
@@ -230,7 +231,7 @@ Available on commercial VikingDB collections configured with Item fields (`accou
 
 - Declare an Item directory with `as_item=true` (and optional string map `item_attrs`) in [Filesystem API (`mkdir`)](filesystem.md), [Resources API (`add_resource`)](resources.md), or [Skills API (`add_skill`)](skills.md) (off by default). Reimporting or moving between indexed directories preserves `item_uuid`; moving to `viking://system` clears source subtree declarations.
 - Query with `search_as_item=true` on `POST /api/v1/search/find` or `POST /api/v1/search/search` (`mode="list"`). Pass `level: [2]` to match files and return their `level=0` Item roots aggregated by `args.aggregation` (`"max"` default or `"sum"`; `score_threshold` applies post-aggregation).
-- Requires `query` or `image_url` (no filter-only queries), uses engine scores directly, skips session context, and requires default values for `read_content`, `extra_fields`, and `events_time_decay_protection`.
+- Requires `query` or `image_url` (no filter-only queries), uses engine scores directly, skips session context, and requires default values for `read_content`, `include_provenance`, `extra_fields`, and `events_time_decay_protection`.
 
 ```json
 {

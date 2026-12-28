@@ -382,18 +382,17 @@ type FindOptions struct {
 	NodeLimit                 *int
 	ScoreThreshold            *float64
 	Filter                    map[string]any
-	ContextType any
-	// Deprecated: prefer ExtraFields with "provenance".
-	IncludeProvenance *bool
-	ReadContent       *bool
-	Telemetry         any
-	Since             string
-	Until             string
-	TimeField         string
-	Level             []int
-	Tags              []string
-	ExtraFields       []string
-	Extra             map[string]any
+	ContextType               any
+	IncludeProvenance         *bool
+	ReadContent               *bool
+	Telemetry                 any
+	Since                     string
+	Until                     string
+	TimeField                 string
+	Level                     []int
+	Tags                      []string
+	ExtraFields               []string
+	Extra                     map[string]any
 }
 
 // SearchOptions controls Search.
@@ -408,17 +407,16 @@ type SearchOptions struct {
 	ScoreThreshold            *float64
 	Filter                    map[string]any
 	ContextType               any
-	// Deprecated: prefer ExtraFields with "provenance".
-	IncludeProvenance *bool
-	ReadContent       *bool
-	Telemetry         any
-	Since             string
-	Until             string
-	TimeField         string
-	Level             []int
-	Tags              []string
-	ExtraFields       []string
-	Extra             map[string]any
+	IncludeProvenance         *bool
+	ReadContent               *bool
+	Telemetry                 any
+	Since                     string
+	Until                     string
+	TimeField                 string
+	Level                     []int
+	Tags                      []string
+	ExtraFields               []string
+	Extra                     map[string]any
 }
 
 // SearchContextOptions controls server-side context assembly.

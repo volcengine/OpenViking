@@ -119,7 +119,7 @@ def _resolve_image_url(
     return resolved
 
 
-_RETRIEVAL_EXTRA_FIELDS = frozenset({"tags", "metadata", "provenance"})
+_RETRIEVAL_EXTRA_FIELDS = frozenset({"tags", "metadata"})
 _GREP_EXTRA_FIELDS = frozenset({"tags"})
 
 
@@ -134,15 +134,10 @@ class _RetrievalRequestBase(BaseModel):
     node_limit: Optional[int] = Field(default=None, ge=1)
     score_threshold: Optional[float] = None
     filter: Optional[Dict[str, Any]] = None
-    # Legacy compatibility alias; prefer extra_fields=["provenance"].
-    include_provenance: bool = Field(
-        default=False,
-        deprecated=True,
-        description="Deprecated compatibility parameter; prefer extra_fields=['provenance'].",
-    )
+    include_provenance: bool = False
     tags: Optional[List[str]] = None
     extra_fields: Optional[list[str]] = Field(
-        default=None, description="Extra fields to include: tags, metadata, provenance"
+        default=None, description="Extra fields to include: tags, metadata"
     )
     since: Optional[str] = None
     until: Optional[str] = None
@@ -160,8 +155,7 @@ class _RetrievalRequestBase(BaseModel):
             unknown = sorted(set(self.extra_fields) - _RETRIEVAL_EXTRA_FIELDS)
             if unknown:
                 raise ValueError(
-                    f"unknown extra_fields: {', '.join(unknown)}; "
-                    "allowed: metadata, provenance, tags"
+                    f"unknown extra_fields: {', '.join(unknown)}; allowed: metadata, tags"
                 )
             if self.extra_fields and mode != "list":
                 raise ValueError("extra_fields is only supported in mode='list'")
@@ -430,12 +424,9 @@ async def find(
         ),
     )
     result = execution.result
-    want_provenance = request.include_provenance or bool(
-        request.extra_fields and "provenance" in request.extra_fields
-    )
     if hasattr(result, "to_dict"):
         result = result.to_dict(
-            include_provenance=want_provenance,
+            include_provenance=request.include_provenance,
             **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
         )
     if request.read_content:
@@ -569,12 +560,9 @@ async def search(
         fn=_search,
     )
     result = execution.result
-    want_provenance = request.include_provenance or bool(
-        request.extra_fields and "provenance" in request.extra_fields
-    )
     if hasattr(result, "to_dict"):
         result = result.to_dict(
-            include_provenance=want_provenance,
+            include_provenance=request.include_provenance,
             **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
         )
     if request.read_content:
