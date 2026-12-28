@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Access control, URI/path conversion, and visibility mixin for VikingFS."""
 
+import asyncio
 import hashlib
 import inspect
 import re
@@ -381,7 +382,10 @@ class _AccessMixin:
             and acl_manager is not None
             and await acl_manager.is_enabled(real_ctx.account_id)
         )
-        for uri in remaining:
+        for index, uri in enumerate(remaining, start=1):
+            if index % 1000 == 0:
+                # Let other requests run while a large directory is checked.
+                await asyncio.sleep(0)
             if not acl_enabled or not is_acl_uri(uri) or is_watch_task_control_uri(uri):
                 result[uri] = AclLevel.MANAGE if self._is_accessible(uri, real_ctx) else None
             elif real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):

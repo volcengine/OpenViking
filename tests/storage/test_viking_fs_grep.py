@@ -422,48 +422,36 @@ async def _fake_stat(uri, ctx=None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("entry_count", "expected_offsets"),
-    [
-        pytest.param(999, [0], id="short-page"),
-        pytest.param(1000, [0, 1000], id="full-final-page"),
-        pytest.param(1001, [0, 1000], id="match-on-second-page"),
-    ],
-)
-async def test_grep_fallback_finds_last_file_at_directory_page_boundaries(
-    monkeypatch, entry_count, expected_offsets
-):
+async def test_grep_fallback_lists_a_large_directory_once(monkeypatch):
     viking_fs = VikingFS(agfs=_DummyAgfs())
     root = "viking://user/test/sessions/session-1/history"
-    entries = [
-        {"name": f"archive_{index:04d}.jsonl", "isDir": False} for index in range(entry_count)
-    ]
-    target = f"{root}/{entries[-1]['name']}"
-    offsets = []
+    names = [f"archive_{index:04d}.jsonl" for index in range(1001)]
+    ls = AsyncMock(return_value=[{"name": name, "isDir": False} for name in names])
 
-    async def fake_ls(uri, node_limit, offset, ctx=None):
-        assert uri == root
-        offsets.append(offset)
-        return entries[offset : offset + node_limit]
-
-    async def fake_read(uri, ctx=None):
-        return b"needle" if uri == target else b"haystack"
+    def fake_agfs_read(path):
+        name = path.rsplit("/", 1)[-1]
+        if name == names[500]:
+            raise OSError("unreadable")
+        return b"needle" if name in (names[40], names[-1]) else b"haystack"
 
     stat = AsyncMock(return_value={"isDir": True})
     monkeypatch.setattr(viking_fs, "stat", stat)
-    monkeypatch.setattr(viking_fs, "ls", fake_ls)
-    monkeypatch.setattr(viking_fs, "_read_bytes", fake_read)
+    monkeypatch.setattr(viking_fs, "ls", ls)
+    monkeypatch.setattr(viking_fs.agfs, "read", fake_agfs_read, raising=False)
 
     result = await viking_fs._grep_encrypted(root, pattern="needle", level_limit=1)
 
-    assert result["matches"] == [{"line": 1, "uri": target, "content": "needle", "size": 6}]
-    assert result["files_scanned"] == entry_count
-    assert offsets == expected_offsets
+    assert result["matches"] == [
+        {"line": 1, "uri": f"{root}/{name}", "content": "needle", "size": 6}
+        for name in (names[40], names[-1])
+    ]
+    assert result["files_scanned"] == len(names)
+    ls.assert_awaited_once_with(root, node_limit=None, ctx=None)
     stat.assert_awaited_once_with(root, ctx=None)
 
 
 @pytest.mark.asyncio
-async def test_collect_grep_files_preserves_dfs_order_across_pages(monkeypatch):
+async def test_collect_grep_files_preserves_dfs_order(monkeypatch):
     viking_fs = VikingFS(agfs=_DummyAgfs())
     entries = {
         "viking://resources": [
@@ -476,10 +464,9 @@ async def test_collect_grep_files_preserves_dfs_order_across_pages(monkeypatch):
         ],
     }
 
-    async def fake_ls(uri, node_limit, offset, ctx=None):
-        return entries.get(uri, [])[offset : offset + node_limit]
+    async def fake_ls(uri, node_limit, ctx=None):
+        return entries.get(uri, [])
 
-    monkeypatch.setattr(grep_module, "_GREP_LS_PAGE_SIZE", 2)
     monkeypatch.setattr(viking_fs, "stat", AsyncMock(return_value={"isDir": True}))
     monkeypatch.setattr(viking_fs, "ls", fake_ls)
 
@@ -499,7 +486,7 @@ async def test_collect_grep_files_skips_acl_denied_subtrees(monkeypatch):
     viking_fs = VikingFS(agfs=_DummyAgfs())
     listed = []
 
-    async def fake_ls(uri, node_limit, offset, ctx=None):
+    async def fake_ls(uri, node_limit, ctx=None):
         listed.append(uri)
         if uri == "viking://resources":
             return [
@@ -542,40 +529,18 @@ async def test_collect_grep_files_propagates_root_acl_denial(monkeypatch, uri):
 
 
 @pytest.mark.asyncio
-async def test_collect_grep_files_propagates_later_page_failure(monkeypatch):
+async def test_collect_grep_files_propagates_listing_failure(monkeypatch):
     viking_fs = VikingFS(agfs=_DummyAgfs())
 
-    async def fake_ls(uri, node_limit, offset, ctx=None):
-        if offset:
-            raise RuntimeError("page 2 failed")
-        return [{"name": f"file_{index:04d}.md", "isDir": False} for index in range(node_limit)]
-
-    monkeypatch.setattr(viking_fs, "stat", AsyncMock(return_value={"isDir": True}))
-    monkeypatch.setattr(viking_fs, "ls", fake_ls)
-
-    with pytest.raises(RuntimeError, match="page 2 failed"):
-        await viking_fs._collect_grep_files(
-            "viking://resources",
-            excluded_prefix=None,
-            level_limit=1,
-        )
-
-
-@pytest.mark.asyncio
-async def test_collect_grep_files_propagates_later_page_acl_denial(monkeypatch):
-    viking_fs = VikingFS(agfs=_DummyAgfs())
-
-    async def fake_ls(uri, node_limit, offset, ctx=None):
+    async def fake_ls(uri, node_limit, ctx=None):
         if uri == "viking://resources":
             return [{"name": "child", "isDir": True}]
-        if offset:
-            raise PermissionDeniedError("access revoked", resource=uri)
-        return [{"name": f"file_{index:04d}.md", "isDir": False} for index in range(node_limit)]
+        raise RuntimeError("listing failed")
 
     monkeypatch.setattr(viking_fs, "stat", AsyncMock(return_value={"isDir": True}))
     monkeypatch.setattr(viking_fs, "ls", fake_ls)
 
-    with pytest.raises(PermissionDeniedError, match="access revoked"):
+    with pytest.raises(RuntimeError, match="listing failed"):
         await viking_fs._collect_grep_files(
             "viking://resources",
             excluded_prefix=None,

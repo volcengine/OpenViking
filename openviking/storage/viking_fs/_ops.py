@@ -2994,7 +2994,7 @@ class _OpsMixin:
         include_overview: bool = False,
         overview_limit: int = 4000,
         show_all_hidden: bool = False,
-        node_limit: int = 1000,
+        node_limit: Optional[int] = 1000,
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
@@ -3012,7 +3012,7 @@ class _OpsMixin:
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)
-            node_limit: int = 1000 (maximum number of nodes to list)
+            node_limit: Maximum number of nodes to list; None lists them all
             sort_by: Optional sort field, "name" or "mtime"
             sort_order: Sort direction, "asc" or "desc"
             extra_fields: optional list of extra fields to include: "locked", "id", "count"
@@ -3057,7 +3057,7 @@ class _OpsMixin:
         self,
         uri: str,
         show_all_hidden: bool = False,
-        node_limit: int = 1000,
+        node_limit: Optional[int] = 1000,
         offset: int = 0,
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
