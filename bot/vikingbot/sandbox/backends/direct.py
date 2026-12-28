@@ -206,6 +206,38 @@ async def _translate_windows_posix(command: str, cwd: str) -> str | None:
     return None
 
 
+async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
+    """Stop the shell and its descendants so timed-out commands cannot keep pipes open."""
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        return
+    try:
+        killer = await asyncio.create_subprocess_exec(
+            "taskkill",
+            "/PID",
+            str(process.pid),
+            "/T",
+            "/F",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await killer.wait()
+    except OSError:
+        pass
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass
+
+
 @register_backend("direct")
 class DirectBackend(SandboxBackend):
     """Direct backend that executes commands directly on the host."""
@@ -256,13 +288,7 @@ class DirectBackend(SandboxBackend):
                 stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
             except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
                 # Stop the command and its children before task workspace cleanup.
-                try:
-                    if os.name == "posix":
-                        os.killpg(process.pid, signal.SIGKILL)
-                    else:
-                        process.kill()
-                except ProcessLookupError:
-                    pass
+                await _terminate_process_tree(process)
                 await process.wait()
                 if isinstance(exc, asyncio.CancelledError):
                     raise
