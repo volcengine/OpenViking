@@ -6,7 +6,6 @@ import asyncio
 import json
 import uuid
 from collections import Counter
-from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -85,25 +84,12 @@ class Pipeline:
             )
         return text
 
-    @contextmanager
-    def _worker_usage(self):
-        """Count worker tokens once across retries, including interrupted turns."""
-        usage: dict[str, int] = {}
-        try:
-            yield usage
-        finally:
-            for name, value in usage.items():
-                self.usage[name] = self.usage.get(name, 0) + value
-
     async def run_agent(
         self, stage, registry, messages, *, on_plain_text=None, max_iterations=None, **worker
     ):
         """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
         metadata = {"stage": stage, **worker}
-        with (
-            self._worker_usage() as usage,
-            self.loop.capture_system_prompts(self.session_key, **metadata),
-        ):
+        with self.loop.capture_system_prompts(self.session_key, **metadata):
             final, *_ = await self.loop._run_agent_loop(
                 messages=messages,
                 session_key=self.session_key,
@@ -116,7 +102,7 @@ class Pipeline:
                 agent_id=worker.get("worker", stage),
                 channel_metadata=metadata,
                 on_plain_text=on_plain_text,
-                token_usage=usage,
+                token_usage=self.usage,
             )
         return final
 

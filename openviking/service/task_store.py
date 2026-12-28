@@ -402,7 +402,6 @@ class TaskWorkStore(Protocol):
         *,
         account_id: str,
         user_id: str,
-        bypass_cache: bool = False,
     ) -> Optional[TaskStatus]: ...
 
 
@@ -1119,11 +1118,7 @@ class PersistentTaskStore(TaskWorkStore):
         *,
         account_id: str,
         user_id: str,
-        bypass_cache: bool = False,
     ) -> Optional[TaskStatus]:
-        if bypass_cache:
-            task = await self.get_durable_task(task_id, account_id=account_id, user_id=user_id)
-            return task.status if task is not None else None
         task = await self._load_task(task_id, account_id, user_id)
         if task is None:
             return None

@@ -80,7 +80,6 @@ async def test_vlm_adapter_streams_openai_content_deltas():
         prompt_tokens=3,
         completion_tokens=2,
         total_tokens=5,
-        cache_creation_input_tokens=1,
         prompt_tokens_details=None,
         completion_tokens_details=None,
     )
@@ -117,7 +116,6 @@ async def test_vlm_adapter_streams_openai_content_deltas():
         "prompt_tokens": 3,
         "completion_tokens": 2,
         "total_tokens": 5,
-        "cache_creation_input_tokens": 1,
     }
     assert completions.calls[0]["stream"] is True
     assert completions.calls[0]["stream_options"] == {"include_usage": True}

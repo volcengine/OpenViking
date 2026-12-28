@@ -309,9 +309,12 @@ class TaskRecord:
             "updated_at_iso": datetime.fromtimestamp(self.updated_at, tz=timezone.utc).isoformat(),
         }
 
-    def has_compile_failure(self) -> bool:
+    def has_compile_dependency_failure(self) -> bool:
         """A checkpointed Runtime failure takes precedence over a Compile cancellation."""
-        return self.task_type == "compile" and bool(self.meta.get("error_code"))
+        return self.task_type == "compile" and self.meta.get("compile_runtime_http_status") in (
+            404,
+            424,
+        )
 
     def is_terminal(self) -> bool:
         return self.status in TERMINAL_TASK_STATUSES
@@ -514,8 +517,6 @@ def resolve_task_error_code(
         if isinstance(result, dict)
         else (task.result if isinstance(task.result, dict) else {})
     )
-    if task.task_type == "compile" and task.meta.get("error_code"):
-        return task.meta["error_code"]
     raw_code = effective_result.get("code")
     if isinstance(raw_code, str) and raw_code:
         return raw_code
@@ -561,7 +562,7 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         and task.result.get("rollback_incomplete") is True
     )
     if task.status == TaskStatus.CANCELLING and not (
-        task.error and (task.has_compile_failure() or rollback_failed)
+        task.error and (task.has_compile_dependency_failure() or rollback_failed)
     ):
         task.status = TaskStatus.CANCELLED
     else:

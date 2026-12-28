@@ -57,11 +57,9 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 
 创建接口校验输入和权限，必要时创建 `to`，无需等待目标标签可查询。创建配置不会执行 Compile，也不会产生运行记录。
 
-调度控制与 Runtime 参数分开保存。非空计划默认开启自动更新，除非显式指定 `auto_update=false`。计划必填 `frequency`（`daily`、`weekly` 或 `hourly`），使用北京时间（`Asia/Shanghai`）。
+调度控制与 Runtime 参数分开保存。非空计划默认开启自动更新，除非显式指定 `auto_update=false`。计划必填 `frequency`（`daily` 或 `weekly`），使用北京时间（`Asia/Shanghai`）。
 
-按小时调度时，`interval_hours` 必填，取值为 1–23。若省略 `minute`，服务端会在 0–59 中随机分配一个固定分钟。首次运行从下一个匹配的分钟开始，后续按固定间隔调度。上一次定时任务尚未结束时，跳过本次执行。
-
-按天或按周调度只传频率时，服务端在 00:00–03:59 中为计划分配固定时间。每周计划省略 `weekday` 时也会分配固定执行日（1 为周一，7 为周日）。只传 `hour`（0–23）时，在该小时内分配固定分钟，例如 `hour: 10` 对应 10:00–10:59。只传 `minute`（0–59）时，小时取 0。查询配置的 `update_schedule` 可查看分配结果。
+只传频率时，服务端在 00:00–03:59 中为计划分配固定时间。每周计划省略 `weekday` 时也会分配固定执行日（1 为周一，7 为周日）。只传 `hour`（0–23）时，在该小时内分配固定分钟，例如 `hour: 10` 对应 10:00–10:59。只传 `minute`（0–59）时，小时取 0。查询配置的 `update_schedule` 可查看分配结果。
 
 定时执行要求开启 `compile_api.scheduler_enabled=true`，并通过
 `expiry.cache.instance` 选择 Redis CacheRuntime。凭据加密保存，每次触发时重新验证
@@ -245,7 +243,6 @@ Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功�
 
 - `task_first_create_time` 记录 `POST /api/v1/compile/create` 保存配置的时间，保存后保持固定。
 - `last_run_time` 记录最近一次成功受理的新 task 的 `created_at`。首次受理前为 null。后续失败或取消不回退，幂等重放不刷新。
-- `last_task_id` 和 `last_task_status` 分别记录最近受理的任务 ID 和状态。首次运行前或历史配置缺少字段时为 null。状态可为 `queued`, `running`, `committing`, `completed`, `failed`, `cancelled`。
 
 手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 仅用于调度，手动执行不推进 slot。
 
@@ -260,9 +257,6 @@ run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、
 | `finish_snapshot` | 发布或回滚完成后保留的目标快照；尚未提交时为 null |
 | `skill_snapshot_id` | 恒为 null；Compile 不再为 Skill 创建快照，早前的 run 保留原值 |
 | `noop_reason` | 仅 noop 运行存在：`empty_sources` 表示符合下述源目录跳过条件，`no_changes` 表示增量计划没有变化 |
-| `model_id` | Runtime 最近一次上报的非空模型或接入点 ID，未上报时省略 |
-| `token_usage` | 累计用量，包括 `input_tokens`、`output_tokens`、`cache_read_input_tokens` 和 `cache_creation_input_tokens`。失败或取消的任务也可包含用量，未采集时省略 |
-| `error_code` | 执行失败时记录的错误码 |
 
 无变化时可复用开始快照。没有成功基线，且所有 `from` 目录的文件索引计数为 0 且目录为空或仅包含以 `.` 开头的文件时，跳过编译。运行直接以 `completed` 结束，`result.completion_status` 为 `noop`，不会提交 Runtime。已有成功基线时仍会计算增量计划，以便处理删除。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。
 
@@ -407,10 +401,6 @@ OV 通过 `X-API-Key` 传递当前用户的 OV API Key；配置 `compile_api.gat
 
 同一用户的相同 `Idempotency-Key` 必须返回同一个 `session_id`，不能重复执行。`session_id` 用于执行端查询和取消；应用查询 OV 任务时使用 `task_id`。
 
-创建成功返回 HTTP `202` 和非空 `session_id`。查询、取消和归档成功返回 HTTP `200`。查询返回 `200` 仅说明请求成功，任务结果由响应体的 `status` 决定。
-
-创建或查询超时、HTTP 状态码不符合约定、响应无效或查询得到 `failed` 时，内核停止请求执行进度，按开始快照回滚目标目录，不推进增量进度。Task 和运行记录通过 `meta.error_code` 保留错误码。用户停止任务时，内核只对已知会话尝试一次取消，即使 Runtime 仍返回 `cancelling` 也继续本地回滚。
-
 ### 查询与取消执行任务
 
 ```http
@@ -446,7 +436,7 @@ POST /runtime/v1/tasks/archive
 
 请求体包含必填的 `session_id` 和可选的原始任务 `args`，沿用状态查询的鉴权和任务归属校验。该接口为空操作占位：返回 `200 OK` 和 `{}`，不修改或删除任务，允许重复调用。
 
-OpenViking 在提交或回滚本地更改前尝试归档已知会话。归档失败不影响任务结果。
+Compile 的 Runtime session 进入 `completed`、`failed` 或 `cancelled` 时，OV 调用该接口；没有 Runtime session 的任务不触发归档。归档采用尽力通知方式，请求失败不影响任务终态。
 
 ## 相关文档
 

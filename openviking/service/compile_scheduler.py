@@ -20,9 +20,6 @@ from openviking.crypto.encryptor import build_credential_encryptor as build_cred
 from openviking.observability.log_safety import short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile_targets import CompileStore, validate_compile_name
-from openviking.service.external_task_service import submission_task_id
-from openviking.service.task_domain import TERMINAL_TASK_STATUSES
-from openviking.service.task_tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -44,13 +41,11 @@ def now_iso(now: Optional[datetime] = None) -> str:
 
 
 def _period(schedule: Dict[str, Any]) -> timedelta:
-    if schedule["frequency"] == "hourly":
-        return timedelta(hours=schedule["interval_hours"])
     return timedelta(days=7 if schedule["frequency"] == "weekly" else 1)
 
 
 def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
-    """Most recent daily or weekly Beijing-time trigger not after ``now``."""
+    """Most recent Beijing-time trigger of ``schedule`` not after ``now``."""
     local = now.astimezone(TZ)
     slot = local.replace(hour=schedule["hour"], minute=schedule["minute"], second=0, microsecond=0)
     if schedule["frequency"] == "weekly":
@@ -59,35 +54,18 @@ def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
 
 
 def next_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
-    """Return the first slot after activation. Hourly schedules start at the next matching minute."""
-    if schedule["frequency"] == "hourly":
-        local = now.astimezone(TZ)
-        slot = local.replace(minute=schedule["minute"], second=0, microsecond=0)
-        return slot if slot > local else slot + timedelta(hours=1)
     return current_slot(schedule, now) + _period(schedule)
-
-
-def _due_slot(record: Dict[str, Any], now: datetime) -> Optional[datetime]:
-    """Return the latest unclaimed slot by advancing the saved time over missed periods."""
-    if not record.get("auto_update") or not record.get("next_triggered_slot"):
-        return None
-    due = datetime.fromisoformat(record["next_triggered_slot"])
-    if due > now:
-        return None
-    period = _period(record["update_schedule"])
-    slot = due + ((now - due) // period) * period
-    previous = record.get("last_triggered_slot")
-    return slot if previous is None or datetime.fromisoformat(previous) < slot else None
 
 
 def is_due(record: Dict[str, Any], now: datetime) -> bool:
     """Return whether the saved schedule has an unclaimed slot at or before ``now``."""
-    return _due_slot(record, now) is not None
-
-
-def _schedule_key(owner_user_id: str, compile_name: str, slot_iso: str) -> str:
-    """Use the exact persisted slot string for both task submission and lookup."""
-    return f"compile-schedule:{owner_user_id}:{compile_name}:{slot_iso}"
+    if not record.get("auto_update") or not record.get("next_triggered_slot"):
+        return False
+    if datetime.fromisoformat(record["next_triggered_slot"]) > now:
+        return False
+    slot = current_slot(record["update_schedule"], now)
+    previous = record.get("last_triggered_slot")
+    return previous is None or datetime.fromisoformat(previous) < slot
 
 
 async def encrypt_credential(encryptor: Any, ctx: RequestContext) -> Dict[str, str]:
@@ -236,22 +214,6 @@ class CompileScheduler:
                     "compile scheduler", "Cannot register scheduled Compile"
                 ) from exc
 
-    async def _previous_task_active(
-        self, account_id: str, owner_user_id: str, compile_name: str, previous: str
-    ) -> bool:
-        """Look up the owner's task for the previous slot. Missing or terminal tasks allow a run."""
-        owner = RequestContext(user=UserIdentifier(account_id, owner_user_id), role=Role.USER)
-        task_id = submission_task_id(
-            owner,
-            self._compile.task_type,
-            self._compile.task_id_prefix,
-            _schedule_key(owner_user_id, compile_name, previous),
-        )
-        status = await get_task_tracker().get_task_status(
-            task_id, account_id=account_id, user_id=owner_user_id, bypass_cache=True
-        )
-        return status is not None and status not in TERMINAL_TASK_STATUSES
-
     async def trigger_if_due(
         self,
         account_id: str,
@@ -259,11 +221,10 @@ class CompileScheduler:
         compile_name: str,
         now: Optional[datetime] = None,
     ) -> str:
-        """Submit or skip the latest due slot under the configuration lock.
+        """Submit the latest due slot and advance its schedule under the configuration lock.
 
-        Skips advance only the next slot so consecutive checks track the same active task.
-        A changed or re-enabled schedule does not wait for the previous task to finish.
-        A failed lookup or submission leaves the slot due for retry.
+        A failed submission leaves the slot due. Retries by the same executor reuse its
+        slot-specific idempotency key; a different executor has a separate task namespace.
         """
         from openviking.service.compile_service import CompileRequest
 
@@ -271,38 +232,27 @@ class CompileScheduler:
         async with self._compile._require_lifecycle().edit_config(
             account_id, owner_user_id, compile_name
         ) as record:
-            slot = _due_slot(record, now)
-            if slot is None:
+            if not is_due(record, now):
                 await self.reschedule(
                     account_id, owner_user_id, compile_name, record, raise_on_error=True
                 )
                 return "not_due"
-            previous = record.get("last_triggered_slot")
-            if previous and await self._previous_task_active(
-                account_id, owner_user_id, compile_name, previous
-            ):
-                logger.info(
-                    "compile schedule skipped: previous task active name_hash=%s",
-                    short_hash(compile_name),
-                )
-                result = "skipped"
-            else:
-                slot_iso = slot.isoformat()
-                ctx, connection = await self._executor(record)
-                await self._compile.create(
-                    CompileRequest(compile_name=compile_name),
-                    ctx=ctx,
-                    connection=connection,
-                    idempotency_key=_schedule_key(owner_user_id, compile_name, slot_iso),
-                    trigger="scheduled",
-                    locked_record=record,
-                    scheduled_slot=slot_iso,
-                )
-                record["last_triggered_slot"] = slot_iso
-                result = "submitted"
-            record["next_triggered_slot"] = (slot + _period(record["update_schedule"])).isoformat()
+            slot = current_slot(record["update_schedule"], now)
+            slot_iso = slot.isoformat()
+            ctx, connection = await self._executor(record)
+            await self._compile.create(
+                CompileRequest(compile_name=compile_name),
+                ctx=ctx,
+                connection=connection,
+                idempotency_key=f"compile-schedule:{owner_user_id}:{compile_name}:{slot_iso}",
+                trigger="scheduled",
+                locked_record=record,
+                scheduled_slot=slot_iso,
+            )
+            record["last_triggered_slot"] = slot_iso
+            record["next_triggered_slot"] = next_slot(record["update_schedule"], now).isoformat()
         await self.reschedule(account_id, owner_user_id, compile_name, record, raise_on_error=True)
-        return result
+        return "submitted"
 
     async def _executor(self, record: Dict[str, Any]) -> tuple[RequestContext, Dict[str, Any]]:
         """Verify the saved key and load the executor's current account groups.
