@@ -31,6 +31,18 @@ Follow this order before upgrading any self-hosted deployment:
 
 ## Recent Action-Required Migrations
 
+### Session and Compile scheduling defaults {#expiry-backend}
+
+An explicit `memory.session_auto_commit.idle_backend` or `compile_api.scheduler_backend` still takes
+priority for that feature. An omitted selector now inherits the store selected by `expiry.sqlite` or
+`expiry.cache.instance`. Without either store, the previous defaults apply. Enabled Expiry consumers
+must use the same store; `local` Session scanning can run independently.
+
+If you previously enabled Session idle commits **without** specifying `idle_backend` and already have
+a top-level Expiry store, set `idle_backend: "local"` before upgrading to keep the scanner until you
+can stop the deployment and backfill its pending timers. Changing the config alone does not register
+sessions that receive no further messages. A fresh wizard config has no timers to migrate.
+
 ### Upgrading Compile with HTTP Task Service {#compile-http-task-service}
 
 When `storage.meta_store.provider="http"`, upgrade in this order. Older Task Service instances may reject requests containing `sync_status` with HTTP 422 or leave the latest task status at `queued`.

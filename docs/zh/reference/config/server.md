@@ -529,6 +529,11 @@ openviking-server --config /path/to/ov.conf
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 
+首次运行 `openviking-server init` 新建配置时，向导会为单机调度写入 `expiry.sqlite: {}`。
+要启用 Session 空闲提交，设置 `memory.session_auto_commit.enabled=true`；要启用 Compile 定时调度，
+设置 `compile_api.scheduler_enabled=true`。两者均默认关闭，开启后共用该存储。多机部署可改用
+`expiry.cache.instance` 选择共享 Redis。重新运行向导会保留已有调度配置，升级前请查看[兼容说明](../../operate/deployment/upgrade.md#expiry-backend)。
+
 ```json
 {
   "retrieval": {
@@ -541,8 +546,9 @@ openviking-server --config /path/to/ov.conf
     "extraction_enabled": true,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
-    "session_auto_commit": { "enabled": false, "idle_backend": "local" }
+    "session_auto_commit": { "enabled": false }
   },
+  "expiry": { "sqlite": {} },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
     "add_resource": { "max_concurrent": 4 },
@@ -601,8 +607,8 @@ openviking-server --config /path/to/ov.conf
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>
-      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
-      <td><code>idle_backend: "redis"</code> 时必填顶层 <code>expiry</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>开启会话空闲自动提交。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>expiry.*</code></td>

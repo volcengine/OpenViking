@@ -2610,6 +2610,7 @@ def run_init() -> int:
         return 0
 
     if data is None:
+        config_dict.setdefault("expiry", {"sqlite": {}})
         config_dict.setdefault("storage", {})["meta_store"] = {
             "provider": "sqlite",
             "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
