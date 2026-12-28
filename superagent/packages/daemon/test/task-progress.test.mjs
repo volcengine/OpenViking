@@ -477,6 +477,21 @@ test('multipart files require a confirmed predecessor and bind the final receipt
   assert.equal(s.replies().length, 2);
 });
 
+test('a confirmed part keeps the draft marked as partial when the journal loses report IDs', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'First and second');
+  const card = () => s.tasks.card(s.tasks.get(id), { detail: true });
+  assert.match(card(), /draft never sent/);
+  await replyToReport(s, [id], { markdown: 'First', report_part: { index: 1, total: 2 } });
+  assert.match(card(), /Already sent: First/);
+  s.store.db.exec("UPDATE cognition_journal SET detail_json = json_remove(detail_json, '$.reportIds') WHERE kind = 'outbound'");
+  const detail = card();
+  assert.match(detail, /1 of 2 parts confirmed/);
+  assert.match(detail, /original draft, check prior parts/);
+  assert.doesNotMatch(detail, /draft never sent|Already sent:/);
+  assert.equal(s.replies().length, 1);
+});
+
 test('numbered parts survive restore, with no speculative send on an unconfirmed outcome', async t => {
   let attempts = 0;
   const s = setup(t, { connectorSend: () => {
