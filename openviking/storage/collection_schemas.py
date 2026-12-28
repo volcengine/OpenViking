@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType
+from openviking.core.context import ContextLevel, ContextType
 from openviking.core.index_metadata import (
     FileInfo,
     IndexMetadata,
@@ -28,6 +28,7 @@ from openviking.core.index_metadata import (
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
+from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.domain import make_work_error, resolve_work_errors_code
@@ -703,13 +704,32 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
     async def _upsert_directory_refresh(
         self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
-    ) -> str:
+    ) -> str | None:
+        """Write a directory record, or return None if the directory was deleted."""
         from openviking.storage.viking_fs import get_viking_fs
 
         fs = get_viking_fs()
+        # The summary file is written before its record is queued. Unlike the
+        # directory, it is never recreated by the filesystem lock provider.
+        name = ".abstract.md" if data["level"] == ContextLevel.ABSTRACT else ".overview.md"
+        source_path = fs._uri_to_path(f"{data['uri'].rstrip('/')}/{name}", ctx=ctx)
+
+        async def source_exists() -> bool:
+            # Only a missing path means deleted. Any other error must fail the
+            # write, because a wrong skip would drop a live directory. VikingFS.exists
+            # also accepts errors whose text merely says "not found".
+            try:
+                await fs._async_agfs.stat(source_path, bypass_cache=True)
+            except AGFSNotFoundError:
+                return False
+            return True
 
         @asynccontextmanager
         async def commit_guard():
+            # Locking a deleted path can recreate its parents, so check first.
+            if not await source_exists():
+                yield False
+                return
             # SetACL takes a tree lock. Only the latest ACL lookup and commit
             # need serialization; payload and SQL preparation precede this lease.
             lease = await fs._async_agfs.pathlock_acquire_exact(
@@ -717,14 +737,18 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
             )
             try:
-                yield
+                # Directory deletes clean the index under a tree lock, so none can
+                # start before the commit. A late write must not restore deleted records.
+                yield await source_exists()
             finally:
                 await fs._async_agfs.pathlock_release(lease)
 
         if options.partial_update or options.acl_update is not None:
             # Explicit ACL updates may also converge descendant records. Preserve
             # their existing lock scope rather than treating them as refresh-only.
-            async with commit_guard():
+            async with commit_guard() as writable:
+                if not writable:
+                    return None
                 return await self._vikingdb.upsert(data, ctx=ctx, options=options)
 
         return await self._vikingdb.upsert(
@@ -1025,6 +1049,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 inserted_data, ctx, upsert_options
                             )
                         )
+                        if result is None:
+                            logger.info(
+                                "Directory index write skipped; summary file is gone: %s",
+                                self._embedding_delivery_log_context(embedding_msg),
+                            )
+                            self._merge_request_stats(queue_stats_id, processed=1)
+                            return ProcessResult.success()
                     elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
                         # Keep this task active until that write has settled.

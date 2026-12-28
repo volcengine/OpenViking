@@ -761,9 +761,9 @@ class _SingleAccountBackend:
         data: Dict[str, Any],
         options: UpsertOptions | Mapping[str, Any] | None = None,
         *,
-        _commit_guard: Callable[[], AsyncContextManager[None]] | None = None,
+        _commit_guard: Callable[[], AsyncContextManager[bool]] | None = None,
         _materialize_acl: Callable[[], Awaitable[Dict[str, Any]]] | None = None,
-    ) -> str:
+    ) -> str | None:
         options = normalize_upsert_options(options)
         try:
             payload = self._bind_upsert_payload(data)
@@ -805,7 +805,9 @@ class _SingleAccountBackend:
             prepared = (
                 await self._async_adapter.run(prepare, payload) if prepare is not None else None
             )
-            async with _commit_guard():
+            async with _commit_guard() as writable:
+                if not writable:
+                    return None  # Skipped on purpose; "" means rejected.
                 acl_data = await _materialize_acl()
                 # Only grants resolved under the lease can enter this commit.
                 ids = await self._async_adapter.run(
@@ -1620,14 +1622,16 @@ class VikingVectorIndexBackend:
         *,
         ctx: RequestContext,
         options: UpsertOptions | Mapping[str, Any] | None = None,
-        _commit_guard: Callable[[], AsyncContextManager[None]] | None = None,
-    ) -> str:
+        _commit_guard: Callable[[], AsyncContextManager[bool]] | None = None,
+    ) -> str | None:
         """Main write entrypoint.
 
         With the default ``options.partial_update=False``, this preserves the legacy
         full-record upsert behavior. When ``options.partial_update=True``, the backend
         first reads the current record and preserves unspecified existing
         fields before issuing the final upsert.
+
+        Returns None only if ``_commit_guard`` yields False and the write is skipped.
         """
         options = normalize_upsert_options(options)
         logger.debug(

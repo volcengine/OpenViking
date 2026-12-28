@@ -9,13 +9,14 @@ import threading
 from contextlib import asynccontextmanager
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
 from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
+from openviking.metrics.datasources.vikingdb import VikingDBEventDataSource
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import ModelError, ModelErrorKind, brief_for
 from openviking.observability.events import (
@@ -25,6 +26,11 @@ from openviking.observability.events import (
 )
 from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.pyagfs.exceptions import (
+    AGFSIoError,
+    AGFSMountPointNotFoundError,
+    AGFSNotFoundError,
+)
 from openviking.server.identity import RequestContext, Role, UserIdentifier
 from openviking.service.resource.service import ResourceService
 from openviking.service.task.work_index import bind_task_context
@@ -1185,16 +1191,17 @@ async def test_embedding_handler_treats_shutdown_write_lock_as_success(monkeypat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("task_type", "level", "fail_write", "needs_lock"),
+    ("task_type", "level", "fail_write", "needs_lock", "deleted"),
     [
-        ("semantic_refresh", 0, False, True),
-        ("semantic_refresh", 1, False, True),
-        ("semantic_refresh", 0, True, True),
-        ("content_write", 0, False, False),
+        ("semantic_refresh", 0, False, True, False),
+        ("semantic_refresh", 1, False, True, False),
+        ("semantic_refresh", 0, True, True, False),
+        ("semantic_refresh", 0, False, True, True),
+        ("content_write", 0, False, False, False),
     ],
 )
 async def test_directory_refresh_locks_only_its_index_commit(
-    monkeypatch, task_type, level, fail_write, needs_lock
+    monkeypatch, task_type, level, fail_write, needs_lock, deleted
 ):
     uri = "viking://resources/team"
     path = "/local/default/resources/team"
@@ -1215,9 +1222,18 @@ async def test_directory_refresh_locks_only_its_index_commit(
         assert actual_lease is lease
         events.append("unlock")
 
+    async def stat(actual_path, *, bypass_cache):
+        name = ".abstract.md" if level == 0 else ".overview.md"
+        assert actual_path == f"{path}/{name}" and bypass_cache
+        # Deleted after the first check, before the lock.
+        if deleted and events[-1] == "lock":
+            raise AGFSNotFoundError(actual_path)
+
     fs = SimpleNamespace(
         _uri_to_path=lambda u, ctx: f"/local/{ctx.account_id}/{u.removeprefix('viking://')}",
-        _async_agfs=SimpleNamespace(pathlock_acquire_exact=acquire, pathlock_release=release),
+        _async_agfs=SimpleNamespace(
+            pathlock_acquire_exact=acquire, pathlock_release=release, stat=stat
+        ),
     )
     monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
 
@@ -1231,7 +1247,9 @@ async def test_directory_refresh_locks_only_its_index_commit(
 
         if guard := kwargs.get("_commit_guard"):
             events.append("prepare")
-            async with guard():
+            async with guard() as writable:
+                if not writable:
+                    return None
                 await write()
         else:
             await write()
@@ -1247,7 +1265,8 @@ async def test_directory_refresh_locks_only_its_index_commit(
     with bind_task_context("task", "default", "user", task_type=task_type):
         result = await handler.on_dequeue({"data": msg.to_json()})
     assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
-    assert events == (["prepare", "lock", "write", "unlock"] if needs_lock else ["write"])
+    committed = [] if deleted else ["write"]
+    assert events == (["prepare", "lock", *committed, "unlock"] if needs_lock else ["write"])
 
     if task_type == "semantic_refresh" and level == 0 and not fail_write:
         from openviking.storage.acl import AclSpec, AclUpdate
@@ -1257,12 +1276,77 @@ async def test_directory_refresh_locks_only_its_index_commit(
             UpsertOptions(partial_update=True),
             UpsertOptions(acl_update=AclUpdate(uri=uri, acl=AclSpec(entries=()))),
         ):
-            events.clear()
-            assert (
-                await handler._upsert_directory_refresh({"id": "record", "uri": uri}, ctx, options)
-                == "record"
-            )
-            assert events == ["lock", "write", "unlock"]
+            events[:] = ["start"]
+            assert await handler._upsert_directory_refresh(
+                {"id": "record", "uri": uri, "level": level}, ctx, options
+            ) == (None if deleted else "record")
+            assert events == ["start", "lock", *committed, "unlock"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delete_before_lock", [False, True])
+async def test_late_directory_refresh_does_not_restore_deleted_tree(
+    tmp_path, monkeypatch, delete_before_lock
+):
+    from openviking.storage.viking_fs import VikingFS
+    from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
+    from openviking_cli.utils.config.agfs_config import AGFSConfig
+
+    config = AGFSConfig(path=str(tmp_path), backend="local")
+    fs = VikingFS(agfs=create_agfs_client(RagfsBindingConfig(agfs=config)))
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+    ctx = RequestContext(user=UserIdentifier("default", "u"), role=Role.ROOT, bypass_acl=True)
+    parent, child = "viking://resources/a", "viking://resources/a/b"
+    for uri in (parent, child):
+        await fs.write_file(f"{uri}/.abstract.md", "summary", ctx=ctx)
+    written = []
+
+    async def upsert(data, *, ctx, options, _commit_guard):
+        async with _commit_guard() as writable:
+            if not writable:
+                return None
+            written.append(data["uri"])
+            return "record"
+
+    handler = SimpleNamespace(_vikingdb=SimpleNamespace(upsert=upsert))
+
+    async def refresh(uri):
+        data = {"uri": uri, "level": 0}
+        return await TextEmbeddingHandler._upsert_directory_refresh(
+            handler, data, ctx, UpsertOptions()
+        )
+
+    assert await refresh(child) == "record"
+
+    # A storage error is not a deletion, even if its text says "not found".
+    stat = fs._async_agfs.stat
+    for error in (AGFSMountPointNotFoundError("mount not found"), AGFSIoError("timeout")):
+
+        async def broken_stat(*args, _error=error, **kwargs):
+            raise _error
+
+        monkeypatch.setattr(fs._async_agfs, "stat", broken_stat)
+        with pytest.raises(type(error)):
+            await refresh(child)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat)
+
+    acquire = fs._async_agfs.pathlock_acquire_exact
+
+    async def delete_then_acquire(*args, **kwargs):
+        monkeypatch.setattr(fs._async_agfs, "pathlock_acquire_exact", acquire)
+        await fs.rm(parent, recursive=True, ctx=ctx)
+        return await acquire(*args, **kwargs)
+
+    if delete_before_lock:
+        monkeypatch.setattr(fs._async_agfs, "pathlock_acquire_exact", delete_then_acquire)
+    else:
+        await fs.rm(parent, recursive=True, ctx=ctx)
+    # Locking the child can recreate the parent directory with the default provider.
+    assert await refresh(child) is None
+    assert await refresh(parent) is None
+    assert written == [child]
+    if not delete_before_lock:
+        assert not await fs.exists(parent, ctx=ctx, bypass_cache=True)
 
 
 @pytest.mark.asyncio
@@ -2546,13 +2630,15 @@ async def test_single_account_backend_upsert_without_partial_update_keeps_legacy
     vdb._get_backend_for_context = AsyncMock(return_value=bound)
     ctx = SimpleNamespace(account_id="acc1")
 
+    writable = True
+
     @asynccontextmanager
     async def guard():
         nonlocal locked
         events.append("lock")
         locked = True
         try:
-            yield
+            yield writable
         finally:
             locked = False
             events.append("unlock")
@@ -2598,6 +2684,15 @@ async def test_single_account_backend_upsert_without_partial_update_keeps_legacy
     assert events == ["prepare", "lock", "acl", "commit", "unlock"]
     assert written[ACL_GRANT_FIELDS[0]] == ["latest"]
     assert written[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT] and "unknown_acl" not in written
+
+    writable = False
+    events.clear()
+    # A skipped write is no backend error in the metrics.
+    with patch.object(VikingDBEventDataSource, "_emit") as emit:
+        assert await vdb.upsert(rec, ctx=ctx, _commit_guard=guard) is None
+    assert [call.args[1]["outcome"] for call in emit.call_args_list] == ["success"]
+    assert events == ["prepare", "lock", "unlock"]
+    writable = True
 
     def fail_prepare(_data):
         raise RuntimeError("prepare boom")
