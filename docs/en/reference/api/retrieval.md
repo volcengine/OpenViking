@@ -263,7 +263,7 @@ Searches file content line-by-line using Rust `regex` syntax (lookaround and bac
 | `files_with_matches` | Body | `boolean` | No | `false` | Return deduplicated matching file URIs only (`files`, `count`, `files_scanned`); `node_limit` counts files and context lines are ignored |
 | `before_context` | Body | `integer` | No | `0` | Context lines returned before each match (`>= 0`) |
 | `after_context` | Body | `integer` | No | `0` | Context lines returned after each match (`>= 0`) |
-| `extra_fields` | Body | `string[]` | No | `null` | Attach optional fields on each match (`tags`) without filtering |
+| `extra_fields` | Body | `string[]` | No | `null` | Attach optional fields on each match (`tags`, `metadata`) without filtering |
 | `node_limit` | Body | `integer` | No | `256` | Max matched lines returned (or max files when `files_with_matches=true`) |
 | `level_limit` | Body | `integer` | No | `10` | Max directory depth to traverse |
 | `strict` | Body | `boolean` | No | `false` | Bypass full-text index candidate retrieval and scan filesystem directly (`node_limit`, `level_limit`, and ACL still apply) |
@@ -299,7 +299,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 }
 ```
 
-**Response fields**: Default mode returns `matches[]` (`uri`, `line`, `size` — full file content size in bytes, decrypted size for encrypted files, `null` when unavailable, `content`, optional `before_context`/`after_context`, optional `tags`) and `count`; `files_with_matches=true` (CLI `-l` / `--files-with-matches`) returns deduplicated `files[]`, `count`, and `files_scanned` without `matches` or line contents (retaining `limit_reached`/`candidate_limit_reached`/`notice`). Optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
+**Response fields**: Default mode returns `matches[]` (`uri`, `line`, `size` — full file content size in bytes, decrypted size for encrypted files, `null` when unavailable, `content`, optional `before_context`/`after_context`, optional `tags`/`metadata`) and `count`; `files_with_matches=true` (CLI `-l` / `--files-with-matches`) returns deduplicated `files[]`, `count`, and `files_scanned` without `matches` or line contents (retaining `limit_reached`/`candidate_limit_reached`/`notice`). Optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 Common errors: `400 INVALID_ARGUMENT` (invalid regex, >10 URIs, invalid URI/tags), `404 NOT_FOUND`.

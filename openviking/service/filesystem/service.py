@@ -1602,10 +1602,15 @@ class FSService:
         strict: bool = False,
         # Keep legacy positional arguments stable; new output options follow.
         files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
+        fields = extra_fields or []
+        unsupported_fields = {"tags", "metadata"}.intersection(fields)
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
+        project_tags = include_tags or bool(normalized_tags) or "tags" in fields
+        project_metadata = "metadata" in fields
         tag_filter = None
         if normalized_tags:
             from openviking.utils.tags import build_search_tags_filter
@@ -1621,7 +1626,7 @@ class FSService:
         kwargs.update(
             before_context=0 if files_with_matches else before_context,
             after_context=0 if files_with_matches else after_context,
-            include_tags=include_tags or bool(normalized_tags),
+            include_tags=project_tags,
             node_limit=node_limit,
             level_limit=level_limit,
         )
@@ -1655,10 +1660,19 @@ class FSService:
             ),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
+            unsupported_fields=unsupported_fields,
             run_batch=grep_batch,
         )
-        if include_tags and not normalized_tags and any("tags" not in m for m in matches):
-            matches = await self._attach_tags(matches, ctx)
+        if not files_with_matches and (project_tags or project_metadata):
+            need_tags = project_tags and any("tags" not in m for m in matches)
+            need_metadata = project_metadata and any("metadata" not in m for m in matches)
+            if need_tags or need_metadata:
+                matches = await self._attach_tags(
+                    matches,
+                    ctx,
+                    include_tags=need_tags,
+                    include_metadata=need_metadata,
+                )
         modes = {scope.pop("search_mode", None) for scope in results}
         if len(results) == 1 and not truncated:
             result = {**results[0], "matches": matches, "count": len(matches)}

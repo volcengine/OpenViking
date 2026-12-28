@@ -883,13 +883,14 @@ pub async fn grep(
     files_with_matches: bool,
     before_context: i32,
     after_context: i32,
-    show_tags: bool,
+    fields: Option<Vec<String>>,
     node_limit: i32,
     level_limit: i32,
     strict: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .grep(
             uri,
@@ -900,7 +901,8 @@ pub async fn grep(
             files_with_matches,
             before_context,
             after_context,
-            show_tags || !tags.is_empty(),
+            false,
+            fields.as_deref(),
             node_limit,
             level_limit,
             strict,
@@ -1081,6 +1083,17 @@ fn render_grep_match_card(
         lines.push(format!(
             "{SEARCH_INDENT}{}",
             theme::muted(format!("tags: {tags}"))
+        ));
+    }
+    if let Some(meta) = object
+        .and_then(|object| object.get("metadata"))
+        .and_then(Value::as_object)
+        .filter(|meta| !meta.is_empty())
+    {
+        let rendered_meta = Value::Object(meta.clone()).to_string();
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("metadata: {rendered_meta}"))
         ));
     }
 }

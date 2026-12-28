@@ -1082,7 +1082,7 @@ pub(crate) enum Commands {
             help_heading = "Output options"
         )]
         after_context: i32,
-        /// Fields to include in output (currently: tags)
+        /// Fields to include in output (tags,metadata)
         #[arg(
             short = 'f',
             long = "fields",

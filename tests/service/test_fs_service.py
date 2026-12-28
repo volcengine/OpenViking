@@ -476,7 +476,9 @@ async def test_write_forwards_tags_and_tag_mode_to_content_coordinator(
             seen.update(kwargs)
             return {"uri": kwargs["uri"]}
 
-    monkeypatch.setattr("openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator
+    )
     service = FSService(viking_fs=object())
 
     await service.write(
@@ -740,6 +742,23 @@ async def test_grep_skips_tag_projection_without_tags_or_include_tags(request_co
     result = await service.grep("viking://resources", "needle", ctx=request_context)
 
     assert result["matches"] == matches
+
+    class MetaVikingDB:
+        async def filter(self, **_kwargs):
+            return [
+                {
+                    "uri": "viking://resources/a.md",
+                    "level": 2,
+                    "search_tags": ["team=search"],
+                    "description": '{"doc_id":"g1"}',
+                }
+            ]
+
+    meta_res = await FSService(viking_fs=viking_fs, vikingdb=MetaVikingDB()).grep(
+        "viking://resources", "needle", ctx=request_context, extra_fields=["tags", "metadata"]
+    )
+    assert meta_res["matches"][0]["tags"] == ["team=search"]
+    assert meta_res["matches"][0]["metadata"] == {"doc_id": "g1"}
 
 
 @pytest.mark.asyncio

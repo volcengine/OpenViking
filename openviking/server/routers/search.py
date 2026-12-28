@@ -120,7 +120,6 @@ def _resolve_image_url(
 
 
 _RETRIEVAL_EXTRA_FIELDS = frozenset({"tags", "metadata"})
-_GREP_EXTRA_FIELDS = frozenset({"tags"})
 
 
 class _RetrievalRequestBase(BaseModel):
@@ -344,7 +343,7 @@ class GrepRequest(BaseModel):
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
     extra_fields: Optional[list[str]] = Field(
-        default=None, description="Extra fields to include: tags"
+        default=None, description="Extra fields to include: tags, metadata"
     )
     # Legacy compatibility alias; prefer extra_fields=["tags"].
     include_tags: bool = Field(
@@ -362,9 +361,11 @@ class GrepRequest(BaseModel):
     @model_validator(mode="after")
     def _validate_extra_fields(self) -> "GrepRequest":
         if self.extra_fields is not None:
-            unknown = sorted(set(self.extra_fields) - _GREP_EXTRA_FIELDS)
+            unknown = sorted(set(self.extra_fields) - _RETRIEVAL_EXTRA_FIELDS)
             if unknown:
-                raise ValueError(f"unknown extra_fields: {', '.join(unknown)}; allowed: tags")
+                raise ValueError(
+                    f"unknown extra_fields: {', '.join(unknown)}; allowed: metadata, tags"
+                )
         return self
 
 
@@ -598,8 +599,8 @@ async def grep(
         files_with_matches=request.files_with_matches,
         before_context=request.before_context,
         after_context=request.after_context,
-        include_tags=request.include_tags
-        or bool(request.extra_fields and "tags" in request.extra_fields),
+        include_tags=request.include_tags,
+        extra_fields=request.extra_fields,
         node_limit=request.node_limit,
         level_limit=request.level_limit,
         strict=request.strict,

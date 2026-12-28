@@ -263,7 +263,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | `files_with_matches` | Body | `boolean` | 否 | `false` | 只返回去重的匹配文件 URI（`files`、`count`、`files_scanned`）；`node_limit` 按文件数计数，忽略上下文与行内容 |
 | `before_context` | Body | `integer` | 否 | `0` | 每条命中前返回的上下文行数（`>= 0`） |
 | `after_context` | Body | `integer` | 否 | `0` | 每条命中后返回的上下文行数（`>= 0`） |
-| `extra_fields` | Body | `string[]` | 否 | `null` | 不过滤时按需在每条命中中附加字段（当前支持 `tags`） |
+| `extra_fields` | Body | `string[]` | 否 | `null` | 不过滤时按需在每条命中中附加字段（支持 `tags`、`metadata`） |
 | `node_limit` | Body | `integer` | 否 | `256` | 最大返回命中行数（`files_with_matches=true` 时为最大文件数） |
 | `level_limit` | Body | `integer` | 否 | `10` | 最大目录遍历深度 |
 | `strict` | Body | `boolean` | 否 | `false` | 跳过全文索引候选召回，直接扫描文件系统原文（仍受 `node_limit`、`level_limit` 和 ACL 约束） |
@@ -299,7 +299,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 }
 ```
 
-**返回字段说明**：默认返回 `matches[]`（`uri`、`line`、`size`——完整文件字节数，加密文件为解密后字节数，不可用时为 `null`、`content`，可选 `before_context`/`after_context`、`tags`）与 `count`；设置 `files_with_matches=true`（CLI `-l` / `--files-with-matches`）时仅返回去重的 `files[]`、`count`、`files_scanned`（不返回 `matches` 与行内容，仍保留 `limit_reached`/`candidate_limit_reached`/`notice`）。可选 `limit_reached`（原生文件系统 grep 在 ACL 过滤前应用 `node_limit`，截断时为 `true`）、可选 `candidate_limit_reached`（BM25 候选达上限时为 `true`）及可选 `notice`。只要使用了索引候选召回，无论是否命中或达到上限，响应均携带 `result.notice`（文件系统直扫及 `strict=true` 省略）：
+**返回字段说明**：默认返回 `matches[]`（`uri`、`line`、`size`——完整文件字节数，加密文件为解密后字节数，不可用时为 `null`、`content`，可选 `before_context`/`after_context`、`tags`/`metadata`）与 `count`；设置 `files_with_matches=true`（CLI `-l` / `--files-with-matches`）时仅返回去重的 `files[]`、`count`、`files_scanned`（不返回 `matches` 与行内容，仍保留 `limit_reached`/`candidate_limit_reached`/`notice`）。可选 `limit_reached`（原生文件系统 grep 在 ACL 过滤前应用 `node_limit`，截断时为 `true`）、可选 `candidate_limit_reached`（BM25 候选达上限时为 `true`）及可选 `notice`。只要使用了索引候选召回，无论是否命中或达到上限，响应均携带 `result.notice`（文件系统直扫及 `strict=true` 省略）：
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 常见错误：`400 INVALID_ARGUMENT`（非法正则、超过 10 条 URI、非法 URI/标签）、`404 NOT_FOUND`。

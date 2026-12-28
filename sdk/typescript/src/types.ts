@@ -322,7 +322,7 @@ export interface GrepOptions {
   levelLimit?: number;
   excludeUri?: string;
   tags?: string[];
-  extraFields?: Array<"tags">;
+  extraFields?: Array<"tags" | "metadata">;
   /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }

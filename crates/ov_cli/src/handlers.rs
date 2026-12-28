@@ -2341,7 +2341,7 @@ pub async fn handle_grep(
         files_with_matches,
         before_context,
         after_context,
-        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        fields,
         node_limit,
         level_limit,
         strict,
