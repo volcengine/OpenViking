@@ -601,6 +601,56 @@ test('a timer retry after completion persistence failed reuses only the bound re
   assert.equal(s.connectors.calls.length, 1);
 });
 
+test('a timer receipt covers exactly its original aggregate, even after another check', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const first = await finishReport(s, 'First', { trigger_ids: [timer.due], work_key: 'one' });
+  const second = await finishReport(s, 'Second', { trigger_ids: [timer.due], work_key: 'two' });
+  const ids = [first, second];
+  const reports = ids.map(id => s.tasks.delivery(s.tasks.get(id)).reportId);
+  const repository = s.service.timers;
+  const complete = repository.markOccurrenceCompleted;
+  repository.markOccurrenceCompleted = () => { throw new Error('storage unavailable'); };
+  await assert.rejects(timer.finish({ task_ids: ids }), /storage unavailable/);
+  repository.markOccurrenceCompleted = complete;
+  await timer.check();
+  await assert.rejects(timer.finish({ task_ids: [first] }), { code: 'ambiguous_report' });
+  await assert.rejects(timer.finish({}), { code: 'ambiguous_report' });
+  await assert.rejects(timer.finish({ task_ids: ids, markdown: 'New result' }), { code: 'ambiguous_report' });
+  const { db } = s.store;
+  db.prepare('UPDATE tasks SET round = round + 1 WHERE id = ?').run(second);
+  await assert.rejects(timer.finish({ task_ids: ids, report_ids: reports }), { code: 'ambiguous_report' });
+  db.prepare('UPDATE tasks SET round = round - 1 WHERE id = ?').run(second);
+  const extra = await finishReport(s, 'Third', { trigger_ids: [timer.due], work_key: 'three' });
+  await assert.rejects(timer.finish({ task_ids: [...ids, extra] }), { code: 'ambiguous_report' });
+  assert.equal(s.tasks.delivery(s.tasks.get(extra)).state, 'offered');
+  assert.equal(timer.status(), 'pending');
+  s.connectors.available = () => false;
+  const retry = await timer.finish({ task_ids: [second, first], report_ids: reports, idempotency_key: 'retry' });
+  assert.equal(retry.data.completed, true);
+  assert.equal(retry.data.duplicate, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a timer rechecks runtime authority and the original owner after sending', async t => {
+  const s = setup(t, { connectorSend: () => {
+    s.store.initializeCognition('claude', 'new-test-turn');
+    return { message_id: 'om_timer_owner' };
+  } });
+  const timer = await timerRun(t, s, { mode: 'owner' });
+  const id = await finishReport(s, 'Owner', { trigger_ids: [timer.due], report_to_owner: true });
+  const finish = () => timer.finish({ task_ids: [id] }, 'notify_owner');
+  await assert.rejects(finish(), { code: 'authority_revoked' });
+  s.store.initializeCognition('codex', TOKEN);
+  const owner = s.connectors.owner;
+  s.connectors.owner = () => ({ id: 'ou_other' });
+  await assert.rejects(finish(), { code: 'timer_delivery_target' });
+  assert.equal(timer.status(), 'pending');
+  s.connectors.owner = owner;
+  assert.equal((await finish()).data.completed, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
 test('a timer for the owner refuses a partial finish and never retries an uncertain report', async t => {
   const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
   const timer = await timerRun(t, s, { mode: 'owner' });
@@ -612,6 +662,8 @@ test('a timer for the owner refuses a partial finish and never retries an uncert
   assert.equal(s.connectors.calls.length, 0);
   await assert.rejects(timer.finish(fields, 'notify_owner'), /timeout/);
   await timer.check();
+  await assert.rejects(timer.finish({ markdown: 'Another attempt', idempotency_key: 'new' }, 'notify_owner'),
+    { code: 'uncertain_not_retried' });
   await assert.rejects(timer.finish(fields, 'notify_owner'), { code: 'uncertain_not_retried' });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'uncertain');
   assert.equal(s.connectors.calls.length, 1);
