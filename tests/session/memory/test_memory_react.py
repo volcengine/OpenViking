@@ -169,7 +169,7 @@ def _dm_write_uris(operations: ResolvedOperations) -> set[str]:
 
 
 def _make_directory_extraction(
-    monkeypatch, output_format="python", memory_types=("entities",), *, peer_id=None
+    monkeypatch, output_format="python", memory_types=("entities",), *, peer_id=None, user_id="u1"
 ):
     config = SimpleNamespace(
         memory=SimpleNamespace(
@@ -196,7 +196,7 @@ def _make_directory_extraction(
     monkeypatch.setattr(
         "openviking.session.memory.extract_loop.memory_directory_entries", physical_listing
     )
-    ctx = RequestContext(user=UserIdentifier("acc", "u1"), role=Role.USER)
+    ctx = RequestContext(user=UserIdentifier("acc", user_id), role=Role.USER)
     registry = MemoryTypeRegistry(load_schemas=False)
     registry.load_from_directory(str(builtin_memory_templates_dir()))
     provider = SessionExtractContextProvider(
@@ -277,8 +277,22 @@ async def test_preferences_use_one_topic_file_in_the_active_scope(monkeypatch, f
     assert "user" not in op.memory_fields
     assert ex.fs.listed == []
     prompt = ex.requests[0][0][0]["content"]
+    assert "Current user ID: u1" in prompt.splitlines()
     assert "### preferences directory rules" not in prompt
     assert "sdk.merge_dirs(" not in prompt
+
+
+@pytest.mark.parametrize("fmt", ["python", "json"])
+async def test_preference_user_id_is_request_scoped(monkeypatch, fmt):
+    # Identical schemas share the prompt cache across users, even without any reads.
+    for user_id in ("Alice", "Bob"):
+        ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",), user_id=user_id)
+        ex.search_files.return_value = []
+        await ex.run("sdk.commit()" if fmt == "python" else "{}")
+        prompt = ex.requests[0][0][0]["content"]
+        assert [line for line in prompt.splitlines() if line.startswith("Current user ID:")] == [
+            f"Current user ID: {user_id}"
+        ]
 
 
 @pytest.mark.parametrize("fmt", ["python", "json"])
@@ -317,6 +331,8 @@ async def test_merge_read_legacy_preference_into_topic(monkeypatch, fmt, target)
 
     operations, _ = await ex.run(plan(False), plan(True))
     assert len(ex.requests) == (2 if target == "existing" else 1)
+    for messages, _ in ex.requests:
+        assert "Current user ID: u1" in messages[0]["content"].splitlines()
     prompt = "\n".join(m.get("content") or "" for m in ex.requests[0][0])
     assert "destination as their replacement" in prompt
     label = "legacy_owner" if fmt == "python" else "user"
@@ -456,6 +472,7 @@ fields:
         assert "Merge equivalent project note collections." in initial[0]["content"]
         assert "### entities directory rules" not in initial[0]["content"]
         assert "### preferences directory rules" not in initial[0]["content"]
+        assert "Current user ID:" not in initial[0]["content"]
         inventory = next(
             message["content"].partition("\n")[2]
             for message in initial
@@ -1386,6 +1403,7 @@ class TestExtractLoopFinalJsonRetry:
         ]
         assert system_prompts
         initial_system_prompt = system_prompts[0]
+        assert "Current user ID:" not in initial_system_prompt
         assert "`delete_ids` deletes the whole item" in initial_system_prompt
         assert "only if every substantive fact is in scope" in initial_system_prompt
         assert "rewrite the complete affected field" in initial_system_prompt

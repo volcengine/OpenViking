@@ -388,6 +388,11 @@ class ExtractLoop:
         )
         output_contract = self._output_protocol.render_contract(self._output_context)
         context_rules = self._output_protocol.render_context_rules(self._output_context)
+        # Bind the preference owner per request, outside the shared schema cache.
+        user_context = ""
+        user_id = getattr(getattr(self.ctx, "user", None), "user_id", None)
+        if user_id and any(schema.memory_type == "preferences" for schema in schemas):
+            user_context = f"\n\nCurrent user ID: {user_id}"
         messages.append(
             {
                 "role": "system",
@@ -395,7 +400,7 @@ class ExtractLoop:
 {provider_instruction}
 {reference_rules}
 {context_rules}
-{output_contract}
+{output_contract}{user_context}
         """,
             }
         )
