@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">多渠道接入、统一会话与主渠道路由</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">多个聊天工具各自运行独立子进程并共享一份记忆；普通回复原路返回，主动提醒和审批发往主渠道私聊</text>
+<rect x="40" y="108" width="380" height="512" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="230" y="138" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="middle">各渠道独立 Connector 子进程</text>
+<text x="230" y="158" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">单渠道断线重连不影响其他渠道</text>
+<rect x="62" y="174" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="230.0" y="196.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">飞书 / Lark</text>
+<text x="230.0" y="217.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">私聊 · 群聊 · 文档评论 · 卡片 · 会议</text>
+<rect x="62" y="246" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="230.0" y="268.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Slack</text>
+<text x="230.0" y="289.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">私聊 · 频道 · Socket Mode（含外部频道）</text>
+<rect x="62" y="318" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="230.0" y="340.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">微信 / QQ 官方 / Telegram</text>
+<text x="230.0" y="361.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">私聊 · 扫码或口令绑定主人</text>
+<rect x="62" y="390" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+<text x="230.0" y="412.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">QQ（OneBot）/ 钉钉群</text>
+<text x="230.0" y="433.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">进群协作 · 钉钉作为副渠道仅支持内部群</text>
+<rect x="62" y="462" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.3"/>
+<text x="230.0" y="484.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">邮件（IMAP / SMTP）</text>
+<text x="230.0" y="505.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">只读收信 + 审批后发信 · 需搭配主渠道</text>
+<rect x="62" y="534" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.3"/>
+<text x="230.0" y="556.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">自定义 External Connector</text>
+<text x="230.0" y="577.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">externalConnectors 指向本地可执行程序</text>
+<rect x="476" y="158" width="454" height="412" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="703" y="192" font-size="16.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">单一全局会话 + 统一记忆</text>
+<rect x="504" y="214" width="398" height="108" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="703.0" y="242.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">统一消息格式与身份认定</text>
+<text x="703.0" y="263.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">NDJSON 标准化所有渠道事件</text>
+<text x="703.0" y="281.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">由渠道绑定确定 owner=1，不看显示名</text>
+<text x="703.0" y="299.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">群聊统一走同一套门控规则（listen.json）</text>
+<rect x="504" y="340" width="398" height="96" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="703.0" y="371.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">跨渠道上下文自然衔接</text>
+<text x="703.0" y="392.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">例：白天在飞书群里安排查一个构建问题</text>
+<text x="703.0" y="410.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">晚上在微信私聊问“查得怎么样了”直接能接上</text>
+<rect x="504" y="454" width="398" height="92" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="703.0" y="483.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">OpenViking 长期记忆</text>
+<text x="703.0" y="504.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">对话、偏好、邮件与会议纪要统一存一份</text>
+<text x="703.0" y="522.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">不同渠道切换、重启或 /new 都不丢历史</text>
+<polyline points="420,364 474,364" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="474.0,364.0 465.0,368.7 465.0,359.3" fill="#7F3BF5"/>
+<rect x="986" y="108" width="454" height="240" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1213" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">路径 A · 普通回复：原路返回</text>
+<rect x="1014" y="162" width="398" height="162" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1213.0" y="207.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">从哪个对话问，就回到哪个对话</text>
+<text x="1213.0" y="228.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">飞书群里问 → 回同一个飞书群/话题</text>
+<text x="1213.0" y="247.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Slack 频道问 → 回同一个 Slack 频道</text>
+<text x="1213.0" y="265.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">飞书文档评论 @ 它 → 直接回在该评论下</text>
+<text x="1213.0" y="284.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">与哪个渠道设为主渠道无关</text>
+<rect x="986" y="376" width="454" height="244" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="1213" y="408" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="middle">路径 B · 主动通知：发往主渠道私聊</text>
+<rect x="1014" y="430" width="398" height="168" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="1213.0" y="478.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">用 /primary 随时指定主渠道</text>
+<text x="1213.0" y="499.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 重要邮件到达提醒</text>
+<text x="1213.0" y="518.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 外发邮件审批卡片 / 编号确认</text>
+<text x="1213.0" y="536.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 重启、升级结果与异常告警通知</text>
+<text x="1213.0" y="555.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 他人代建定时器的主人确认请求</text>
+<polyline points="930,250 984,250" fill="none" stroke="#1D9358" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="984.0,250.0 975.0,254.7 975.0,245.3" fill="#1D9358"/>
+<polyline points="930,480 984,480" fill="none" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="984.0,480.0 975.0,484.7 975.0,475.3" fill="#D97706"/>
+</svg>

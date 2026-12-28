@@ -1,0 +1,17 @@
+{
+  "what": "userPromptSubmitted: the prompt, and the session id as the transcript reference",
+  "read": {
+    "event": "userPromptSubmitted",
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "timestamp": 1796272265181,
+      "cwd": "/home/dev/proj",
+      "prompt": "original prompt text"
+    }
+  },
+  "expect": {
+    "prompt": "original prompt text",
+    "transcript": "c285a019-a144-4f74-8b8f-fb04514beea2",
+    "resumed": ""
+  }
+}

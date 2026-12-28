@@ -1,15 +1,29 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { FileTreeHandle } from '../file-tree/types.js';
-import type { ContextPickerProps } from './types.js';
+import type { PickerPanelProps } from './types.js';
 
-export const normalizeUri = (uri: string) => uri.replace(/\/+$/, '');
-
+import { normalizeUri, selectionOf } from './selection.js';
+const ancestorOf = (parent: string, child: string) =>
+  child !== parent &&
+  child.startsWith(parent === 'viking://' ? parent : parent + '/');
 /** 只发出树导航意图；目录数据、权限与请求均由宿主维护。 */
 export function useContextReveal(
-  props: ContextPickerProps,
+  props: PickerPanelProps,
   tree: RefObject<FileTreeHandle | null>,
 ) {
-  const initial = useRef(props.value.map((entry) => normalizeUri(entry.uri)));
+  // A directory to open when nothing is selected yet. Captured once, like the selection.
+  const fallback = useRef(
+    props.defaultRevealUri && !props.value.length
+      ? normalizeUri(props.defaultRevealUri)
+      : undefined,
+  ).current;
+  const initial = useRef(
+    fallback
+      ? [fallback]
+      : selectionOf(props.value, props.multiple).map((entry) =>
+          normalizeUri(entry.uri),
+        ),
+  );
   const stopped = useRef(false);
   const done = useRef(false);
   const attempts = useRef(new Set<string>());
@@ -17,14 +31,12 @@ export function useContextReveal(
   // 清理滚动计时器；不发请求、不保存服务端数据；手动导航会停止自动定位。
   useEffect(() => {
     if (
-      props.autoReveal === false ||
       stopped.current ||
       done.current ||
       !initial.current.length ||
       props.query?.trim() ||
       props.loading ||
-      props.isReady === false ||
-      props.disabled ||
+      props.treeLoading ||
       props.confirming
     )
       return;
@@ -33,13 +45,17 @@ export function useContextReveal(
       initial.current.some(
         (selected) =>
           selected === normalizeUri(uri) ||
-          selected.startsWith(`${normalizeUri(uri)}/`),
+          ancestorOf(normalizeUri(uri), selected),
       );
     const ancestor = entries.find(
       (row) =>
-        initial.current.some((uri) =>
-          uri.startsWith(`${normalizeUri(row.uri)}/`),
+        initial.current.some(
+          (uri) =>
+            ancestorOf(normalizeUri(row.uri), uri) ||
+            // A fallback directory is opened to browse it, so expand it as well.
+            (fallback !== undefined && uri === normalizeUri(row.uri)),
         ) &&
+        row.type === 'directory' &&
         !row.expanded &&
         row.hasChildren !== false &&
         !row.disabled &&
@@ -76,7 +92,12 @@ export function useContextReveal(
       }
       return;
     }
-    const first = selected[0];
+    // A fallback directory is scrolled to by its own row; a selection by its first entry.
+    const first =
+      selected[0] ??
+      (fallback
+        ? entries.find((row) => normalizeUri(row.uri) === fallback)
+        : undefined);
     if (!first) return;
     const timer = setTimeout(() => {
       if (
@@ -86,7 +107,7 @@ export function useContextReveal(
         done.current = true;
     }, 300);
     return () => clearTimeout(timer);
-  }, [props, tree]);
+  }, [props, tree, fallback]);
   return () => {
     stopped.current = true;
   };

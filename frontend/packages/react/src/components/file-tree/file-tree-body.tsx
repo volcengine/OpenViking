@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { useMemo, type ReactNode } from 'react';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
 import { FileTreeRowView } from './file-tree-entry-row.js';
 import { FileTreeStateRow } from './file-tree-state-row.js';
@@ -18,7 +18,9 @@ function isWholeTreeError(rows: readonly FileTreeRow[]) {
 
 export interface FileTreeBodyProps {
   rows: readonly FileTreeRow[];
-  isReady: boolean;
+  selectedKey?: string | null;
+  selectedKeys?: readonly string[];
+  treeLoading: boolean;
   text: ResolvedLabels;
   loadingFallback?: ReactNode;
   errorFallback?: ReactNode;
@@ -33,14 +35,20 @@ export interface FileTreeBodyProps {
  */
 export function FileTreeBody({
   rows,
-  isReady,
+  selectedKey,
+  selectedKeys,
+  treeLoading,
   text,
   loadingFallback,
   errorFallback,
   emptyFallback,
   ctx,
 }: FileTreeBodyProps) {
-  if (!isReady) {
+  const selectedKeySet = useMemo(
+    () => (selectedKeys ? new Set(selectedKeys) : null),
+    [selectedKeys],
+  );
+  if (treeLoading) {
     return (
       <div className="ov-file-tree__state">
         {loadingFallback ?? (
@@ -65,7 +73,11 @@ export function FileTreeBody({
     return (
       <div className="ov-file-tree__state">
         {emptyFallback ?? (
-          <Empty size="compact" illustration="folder" title={text.empty} />
+          <IllustratedEmpty
+            size="compact"
+            illustration="folder"
+            title={text.empty}
+          />
         )}
       </div>
     );
@@ -75,7 +87,16 @@ export function FileTreeBody({
     <div role="group" className="ov-file-tree__rows">
       {rows.map((row) =>
         row.kind === 'entry' ? (
-          <FileTreeRowView key={row.id} row={row} ctx={ctx} />
+          <FileTreeRowView
+            key={row.id}
+            row={row}
+            isSelected={
+              selectedKeySet
+                ? selectedKeySet.has(row.id)
+                : selectedKey === row.id
+            }
+            ctx={ctx}
+          />
         ) : (
           <FileTreeStateRow key={row.id} row={row} ctx={ctx} />
         ),

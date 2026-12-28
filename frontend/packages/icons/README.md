@@ -2,6 +2,11 @@
 
 React imports these SVG files directly during its build. This file records where each asset comes from and under which license it ships. `svg/agent-connect/`, `svg/dashboards/`, `svg/file-preview/` and `svg/file-type/` also have their own README.
 
+- `svg/notice/check-circle-fill.svg` — unchanged `IconCheckCircleFill` artwork
+  from `@arco-design/web-react` 2.66.15, used by the AML notification.
+  It retains the 48 × 48 viewBox and path and follows the MIT license in
+  [LICENSE.arco-design](../react/LICENSE.arco-design).
+
 - `svg/command-console/cli-title.svg` — the first-party OpenViking CLI title artwork.
   The 245 × 40 viewBox, paths and cursor are unchanged; fills use `currentColor`
   for the host theme. CommandConsole bundles it inline.
@@ -22,14 +27,10 @@ React imports these SVG files directly during its build. This file records where
 - `svg/console/history-empty.svg` is an original geometric tray illustration
   based on a supplied screenshot of the console. It follows this repository's license;
   its outline and background follow theme colors.
-- `svg/empty/` — original empty-state illustrations drawn for this workspace in
-  the style of `svg/file-browser/search-empty.svg`: the same 258 × 140 dashed
-  grid, a `--ov-ui-color-border-3` shape behind and a `currentColor` shape in
-  front. `folder.svg` is an empty folder, `chart.svg` a chart card,
-  `people.svg` two people, `conversation.svg` two message bubbles and
-  `crash.svg` a card split by a jagged crack. They
-  follow the repository license and are bundled inline by the internal `Empty`
-  primitive.
+- `svg/empty/` — `folder.svg`, `chart.svg`, `people.svg`, `conversation.svg` and
+  `crash.svg` use the 258 × 140 dashed grid of `svg/file-browser/search-empty.svg`.
+  They follow the repository license and are bundled inline by the internal
+  `Empty` primitive.
 - `svg/arrow-right.svg` — the static artwork of `IconRightArrow`, which
   CommandConsole's quick commands render as `ArrowRightIcon`. Extracted from
   `@arco-design/iconbox-react-viking` 0.0.121, whose package metadata declares
@@ -49,7 +50,7 @@ React imports these SVG files directly during its build. This file records where
   `search.svg`, `space.svg` and `user.svg` are drawn for this workspace in the
   same 14/16 outline style. All of them render as inline `svg` through `?react`,
   so they inherit `currentColor` and never appear as a scalable image element.
-  They follow this repository's license and are bundled by ScopeSwitcher; no
+  They follow this repository's license and are bundled by ScopeCascade; no
   private IconBox dependency is used.
   `space.svg` and `user.svg` are the default level icons exported as `SpaceIcon`
   and `UserIcon`. The library level icon has no glyph — the design draws a round
@@ -98,10 +99,7 @@ React imports these SVG files directly during its build. This file records where
 
 - `svg/viking-bot/tool.svg` — unchanged `IconTool` artwork from the public MIT-licensed `@arco-design/web-react` 2.66.18.
 
-- `svg/directory-tour/` — the folder and up-right arrow artwork supplied by the
-  designer for the team experience introduction.
-  The documentation demo uses `DirectoryTourFolderIcon` and `ArrowUpRightIcon`
-  from `@openviking/react/icons`; the design's paths and colors are unchanged. They follow this repository's license.
+- `svg/dashboards/arrow-up-right.svg` supplies `ArrowUpRightIcon` for dashboard links. The original design follows the repository license.
 
 - `svg/file-preview/` — toolbar, menu and warning artwork supplied by the designer
   (the menu and the deletion dialog designs). Paths and viewBoxes are
@@ -115,4 +113,6 @@ React imports these SVG files directly during its build. This file records where
 
 `file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT); see [Arco Design license](../react/LICENSE.arco-design).
 
-- `svg/empty/documents.svg`: document empty-state illustration supplied by the project owner on 2026-11-23 for Wiki conflicts. Original 258 × 140 geometry is retained; paints follow host theme tokens.
+- `svg/empty/documents.svg` — transparent 68 × 73 artwork supplied by Wang Ladi
+  on 2026-11-24 for the Wiki conflict empty state. It retains the original
+  geometry, follows host theme tokens and uses this repository's license.

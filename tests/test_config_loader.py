@@ -14,6 +14,7 @@ from openviking_cli.utils.config import (
     OPENVIKING_CONFIG_ENV,
 )
 from openviking_cli.utils.config.config_loader import (
+    UnsetEnvironmentReferenceError,
     load_json_config,
     require_config,
     resolve_config_path,
@@ -109,6 +110,42 @@ class TestLoadJsonConfig:
 
         assert data == {"api_key": "sk-test-123"}
 
+    def test_unset_environment_reference_fails_with_name_and_key(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_KEY", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text(
+            '{"server": {"root_api_key": "${OV_TEST_MISSING_KEY}"},'
+            ' "items": [{"api_key": "${OV_TEST_MISSING_KEY}"}]}'
+        )
+        with pytest.raises(UnsetEnvironmentReferenceError) as excinfo:
+            load_json_config(conf)
+        message = str(excinfo.value)
+        assert "OV_TEST_MISSING_KEY (at server.root_api_key)" in message
+
+    def test_unset_reference_in_unquoted_value_names_key(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_NUM", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text('{"server": {"workers": ${OV_TEST_MISSING_NUM}}}')
+        with pytest.raises(ValueError, match=r"OV_TEST_MISSING_NUM \(at server\.workers\)"):
+            load_json_config(conf)
+
+    def test_unset_bare_and_defaulted_references_are_not_errors(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_UNSET_A", raising=False)
+        monkeypatch.delenv("OV_TEST_UNSET_B", raising=False)
+        conf = tmp_path / "ov.conf"
+        conf.write_text('{"a": "$OV_TEST_UNSET_A", "b": "${OV_TEST_UNSET_B:-fallback}"}')
+        data = load_json_config(conf)
+        assert data["a"] == "$OV_TEST_UNSET_A"
+        assert data["b"] == "${OV_TEST_UNSET_B:-fallback}"
+
+    def test_unset_reference_in_inline_reporting_stays_literal(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("OV_TEST_MISSING_REPORT", raising=False)
+        reporting = {"kafka": {"password": "${OV_TEST_MISSING_REPORT}"}}
+        conf = tmp_path / "ov.conf"
+        conf.write_text(json.dumps({"server": {"observability": {"reporting": reporting}}}))
+        data = load_json_config(conf)
+        assert data["server"]["observability"]["reporting"] == reporting
+
     def test_only_inline_reporting_uses_literal_values(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TEST_API_KEY", "expanded-key")
         reporting = {"kafka": {"password": "${TEST_API_KEY}", "$TEST_API_KEY": "$TEST_API_KEY"}}
@@ -187,6 +224,7 @@ class TestRequireConfig:
 def test_runtime_concurrency_uses_scope_specific_defaults():
     config = OpenVikingConfig.from_dict({})
 
+    assert config.queue_workers.idle_poll_interval_seconds == 0.2
     assert config.queue_workers.external_parse.max_concurrent == 4
     assert config.queue_workers.add_resource.max_concurrent == 4
     assert config.queue_workers.reindex.max_concurrent == 4
@@ -207,6 +245,7 @@ def test_runtime_concurrency_accepts_separate_values():
     config = OpenVikingConfig.from_dict(
         {
             "queue_workers": {
+                "idle_poll_interval_seconds": 5,
                 "external_parse": {"max_concurrent": 9},
                 "add_resource": {"max_concurrent": 7},
                 "reindex": {"max_concurrent": 6},
@@ -216,6 +255,7 @@ def test_runtime_concurrency_accepts_separate_values():
         }
     )
 
+    assert config.queue_workers.idle_poll_interval_seconds == 5
     assert config.queue_workers.external_parse.max_concurrent == 9
     assert config.queue_workers.add_resource.max_concurrent == 7
     assert config.queue_workers.reindex.max_concurrent == 6
@@ -231,6 +271,12 @@ def test_queue_worker_concurrency_rejects_non_positive_value(value):
         QueueWorkersConfig(reindex={"max_concurrent": value})
 
     assert exc_info.value.errors()[0]["type"] == "greater_than"
+
+
+@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
+def test_queue_worker_idle_interval_requires_a_positive_finite_number(value):
+    with pytest.raises(ValueError, match="idle_poll_interval_seconds"):
+        QueueWorkersConfig(idle_poll_interval_seconds=value)
 
 
 def test_parser_and_compile_api_validation():

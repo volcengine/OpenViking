@@ -7,8 +7,8 @@ import {
   createRef,
   useState,
 } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
+import { OpenVikingProvider } from './helpers/internal-hooks.mjs';
+import { FileBrowserActionBar } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
 import { exposureObserver } from './helpers/exposure-observer.mjs';
 
@@ -34,7 +34,7 @@ for (const hostRef of [false, true]) {
         },
         h(FileBrowserActionBar, {
           onImportResources() {},
-          renderImportResources: (trigger) =>
+          importResources: ({ trigger }) =>
             h(Delayed, {
               trigger: hostRef
                 ? cloneElement(trigger, { ref: anchor })

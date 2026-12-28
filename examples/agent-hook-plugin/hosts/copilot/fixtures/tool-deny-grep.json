@@ -1,0 +1,21 @@
+{
+  "what": "grep whose paths name a viking:// directory is denied",
+  "tool": {
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "cwd": "/home/dev/proj",
+      "toolCallId": "call_6",
+      "toolName": "grep",
+      "toolArgs": {
+        "pattern": "todo",
+        "paths": [
+          "viking://user/me/memories/"
+        ]
+      }
+    }
+  },
+  "expect": {
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP grep or search instead.\nExample: openviking-grep(uri=\"viking://user/me/memories/\", pattern=\"todo\")"
+  }
+}

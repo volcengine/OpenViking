@@ -3,7 +3,7 @@ import Bulb from '../../../icons/svg/viking-bot/bulb.svg?react';
 import Book from '../../../icons/svg/viking-bot/book.svg?react';
 import Video from '../../../icons/svg/viking-bot/video.svg?react';
 import Report from '../../../icons/svg/viking-bot/report.svg?react';
-import History from '../../../icons/svg/viking-bot/history.svg?react';
+import History from '../../../icons/svg/file-preview/history.svg?react';
 import NewSession from '../../../icons/svg/viking-bot/new-session.svg?react';
 import Remove from '../../../icons/svg/viking-bot/remove.svg?react';
 import Tool from '../../../icons/svg/viking-bot/tool.svg?react';
@@ -34,12 +34,27 @@ export type VikingBotIconName =
   | 'contextFolder'
   | 'contextClose';
 
-/** Reference artwork and the local remove glyph. See packages/icons/README.md. */
+/**
+ * 使用 name 枚举选图，独立语义图标提供可访问名称。
+ * Choose a named icon and label it when meaningful.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotIcon } from '@openviking/react/icons'
+ *
+ * function Demo() {
+ *   return <VikingBotIcon name="book" aria-label="Notes" />
+ * }
+ * ```
+ */
 export function VikingBotIcon({
   name,
   'aria-label': ariaLabel,
   ...props
-}: SVGProps<SVGSVGElement> & { name: VikingBotIconName }) {
+}: SVGProps<SVGSVGElement> & {
+  /** 内置图标名。Built-in icon name. */
+  name: VikingBotIconName;
+}) {
   const Icon = icons[name];
   return (
     <Icon

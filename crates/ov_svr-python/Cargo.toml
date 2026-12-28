@@ -1,0 +1,31 @@
+[package]
+name = "ov-svr-python"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91.1"
+authors = ["OpenViking Contributors"]
+description = "Unified Python bindings for the ov_svr family of Rust crates"
+license = "AGPL-3.0"
+repository = "https://github.com/OpenViking/openviking"
+publish = false
+
+[lib]
+# Single native module for the whole ov_svr family: `import ov_svr_python`,
+# then `ov_svr_python.<name>.*` per submodule. The `_python` suffix keeps the
+# maturin artifact flat (ov_svr_python.abi3.so), exactly like ragfs_python.
+# Layout convention:
+#   crates/ov_svr/<name>/               pure Rust core
+#   crates/ov_svr-python/src/<name>.rs  PyO3 bindings, registered in lib.rs
+name = "ov_svr_python"
+# rlib lets `cargo test`/`clippy` link a test binary against this crate;
+# cdylib is what maturin packages as the Python extension.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ov-svr-volcengine = { path = "../ov_svr/volcengine" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+pyo3 = { version = "0.27", features = ["abi3", "abi3-py310"] }
+
+[features]
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]

@@ -5,17 +5,23 @@
 //! different storage backends.
 
 use async_trait::async_trait;
+use grep_matcher::Matcher;
+use grep_regex::RegexMatcher;
 use regex::Regex;
 use std::any::Any;
 use std::cmp::Ordering;
 use std::path::{Component, Path};
+use std::sync::Arc;
 
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
+use super::grep::{candidate_matcher, is_candidate_scan, read_or_skip, CANDIDATE_SCAN};
+use super::internal_names::is_hidden_internal_name;
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
-    TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepContentCallback, GrepFilesResult, GrepMatch, GrepOptions,
+    GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
+use crate::shape::SHAPE_MANIFEST_PATH;
 
 /// Reject virtual paths that can escape a mounted backend lexically.
 pub(crate) fn validate_virtual_path(path: &str) -> Result<()> {
@@ -132,6 +138,11 @@ pub(crate) fn is_excluded_path(path: &str, exclude_path: &str) -> bool {
             .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
+/// Return true for internal files whose content is not user search data.
+pub(crate) fn is_internal_grep_name(name: &str) -> bool {
+    name == SHAPE_MANIFEST_PATH.trim_start_matches('/') || is_hidden_internal_name(name)
+}
+
 /// Convert an absolute/plugin path to a query-root-relative grep match path.
 ///
 /// Contract:
@@ -174,9 +185,8 @@ pub(crate) fn relative_depth(rel: &str) -> usize {
 
 /// Compile a grep pattern into a `Regex`, applying the case-insensitive `(?i)` prefix.
 ///
-/// Shared by the trait's default `grep` and by `EncryptionWrappedFS::grep`, so the regex setup
-/// lives in exactly one place (no copy-paste drift between the two call sites).
-pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
+/// Used by the binding for matching already-read text.
+pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
     let regex_pattern = if case_insensitive {
         format!("(?i){}", pattern)
     } else {
@@ -185,6 +195,99 @@ pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Resul
     Regex::new(&regex_pattern)
         .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))
 }
+
+/// Apply content callbacks in order and match lines for a single file's bytes.
+pub(crate) fn grep_content_bytes(
+    matcher: &RegexMatcher,
+    callback_path: &str,
+    rel_file: String,
+    mut content: Vec<u8>,
+    callbacks: &[GrepContentCallback],
+    limit: usize,
+    context: (usize, usize),
+) -> Result<Vec<GrepMatch>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    for callback in callbacks {
+        let Some(transformed) = read_or_skip(callback(callback_path, content))? else {
+            return Ok(Vec::new());
+        };
+        content = transformed;
+    }
+
+    let text = String::from_utf8_lossy(&content);
+    let lines: Vec<_> = text.lines().collect();
+    let (before, after) = context;
+    Ok(lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| matcher.is_match(line.as_bytes()).unwrap_or(false))
+        .take(limit)
+        .map(|(index, _)| {
+            GrepMatch::from_lines(rel_file.clone(), content.len() as u64, &lines, index, before, after)
+        })
+        .collect())
+}
+
+/// Read one file from `fs`, apply any content callbacks off the async worker, and return matches.
+pub(crate) async fn grep_file_content(
+    fs: &(impl FileSystem + ?Sized),
+    base_path: &str,
+    path: &str,
+    matcher: &RegexMatcher,
+    options: GrepOptions<'_>,
+    limit: usize,
+) -> Result<Vec<GrepMatch>> {
+    grep_file_content_with_read(base_path, path, matcher, options, limit, fs.read(path, 0, 0))
+        .await
+}
+
+/// Match a single file using a backend-specific read when one is available.
+pub(crate) async fn grep_file_content_with_read(
+    base_path: &str,
+    path: &str,
+    matcher: &RegexMatcher,
+    options: GrepOptions<'_>,
+    limit: usize,
+    read: impl std::future::Future<Output = Result<Vec<u8>>>,
+) -> Result<Vec<GrepMatch>> {
+    let limit = if options.files_with_matches { limit.min(1) } else { limit };
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    if !options.content_callbacks.is_empty()
+        && is_internal_grep_name(path.rsplit('/').next().unwrap_or(path))
+    {
+        return Ok(Vec::new());
+    }
+
+    let Some(content) = read_or_skip(read.await)? else {
+        return Ok(Vec::new());
+    };
+    let rel_file = relative_match_file(base_path, path);
+    let context = if options.files_with_matches {
+        (0, 0)
+    } else {
+        (options.before_context, options.after_context)
+    };
+    if options.content_callbacks.is_empty() {
+        return grep_content_bytes(matcher, path, rel_file, content, &[], limit, context);
+    }
+
+    let matcher = matcher.clone();
+    let callback_path = path.to_string();
+    let callbacks = options.content_callbacks.to_vec();
+    let candidate_scan = is_candidate_scan();
+    tokio::task::spawn_blocking(move || {
+        CANDIDATE_SCAN.sync_scope(candidate_scan, || {
+            grep_content_bytes(&matcher, &callback_path, rel_file, content, &callbacks, limit, context)
+        })
+    })
+    .await
+    .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))?
+}
+
 
 /// Core filesystem abstraction trait
 ///
@@ -435,14 +538,24 @@ pub trait FileSystem: Send + Sync + Any {
     ///
     /// # Errors
     /// * `Error::NotFound` - If the path doesn't exist
-    /// * `Error::Regex` - If the pattern is invalid
+    /// * `Error::InvalidOperation` - If the pattern is invalid for line matching
     async fn grep(
         &self,
         path: &str,
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        let re = compile_grep_regex(pattern, options.case_insensitive)?;
+        let re = match candidate_matcher(pattern, options.case_insensitive) {
+            Some(matcher) => matcher,
+            None => {
+                let matcher = if options.case_insensitive {
+                    RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+                } else {
+                    RegexMatcher::new_line_matcher(pattern)
+                };
+                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))?
+            }
+        };
 
         let mut result = GrepResult::new();
         let normalized_path = normalize_prefix_path(path);
@@ -464,12 +577,30 @@ pub trait FileSystem: Send + Sync + Any {
         Ok(result)
     }
 
+    /// Search only the supplied files and report full input paths.
+    /// The default implementation scans in input order. Mount-aware implementations
+    /// may submit parallel results in completion order.
+    ///
+    /// Serial scans delegate to each backend's single-file grep. Mount-aware parallel
+    /// scans use the LocalFS directory grep switch and the same content transformations.
+    /// Unreadable files and files with failed content callbacks are skipped.
+    /// Already-started scans settle before returning.
+    /// Recursive and depth options do not apply to an explicit file list.
+    async fn grep_files(
+        self: Arc<Self>,
+        paths: &[String],
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepFilesResult> {
+        super::grep::grep_files(self.as_ref(), None, paths, pattern, options).await
+    }
+
     /// Internal recursive grep helper
     async fn grep_internal(
         &self,
         base_path: &str,
         current_path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
@@ -486,7 +617,9 @@ pub trait FileSystem: Send + Sync + Any {
             }
         }
 
-        let stat = self.stat(current_path).await?;
+        let Some(stat) = read_or_skip(self.stat(current_path).await)? else {
+            return Ok(());
+        };
 
         if stat.is_dir {
             if !options.recursive && current_path != base_path {
@@ -542,43 +675,16 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         base_path: &str,
         path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        if options
+        let remaining = options
             .node_limit
-            .is_some_and(|limit| result.count >= limit)
-        {
-            return Ok(());
-        }
-
-        let content = self.read(path, 0, 0).await?;
-
-        let content_str = String::from_utf8_lossy(&content);
-        let rel_file = relative_match_file(base_path, path);
-        let lines: Vec<_> = content_str.lines().collect();
-
-        for (line_index, line) in lines.iter().enumerate() {
-            if options
-                .node_limit
-                .is_some_and(|limit| result.count >= limit)
-            {
-                break;
-            }
-
-            if re.is_match(line) {
-                result.matches.push(GrepMatch::from_lines(
-                    rel_file.clone(),
-                    &lines,
-                    line_index,
-                    options.before_context,
-                    options.after_context,
-                ));
-                result.count += 1;
-            }
-        }
-
+            .map_or(usize::MAX, |limit| limit.saturating_sub(result.count));
+        let matches = grep_file_content(self, base_path, path, re, options, remaining).await?;
+        result.count += matches.len();
+        result.matches.extend(matches);
         Ok(())
     }
 
@@ -980,6 +1086,7 @@ mod tests {
 
         assert_eq!(out.count, 1);
         let matched = &out.matches[0];
+        assert_eq!(matched.size, b"first\nbefore\nhit\nafter\n".len() as u64);
         assert_eq!(matched.line, 3);
         let before = matched.before_context.as_ref().unwrap();
         assert_eq!(before.len(), 2);

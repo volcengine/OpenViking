@@ -284,7 +284,7 @@ async def test_viking_client_search_preserves_serialized_group_results(monkeypat
             "resources": [
                 {
                     "context_type": "resource",
-                    "uri": "viking://resources/解释信-杜涛/解释信-杜涛.md",
+                    "uri": "viking://resources/示例文档/示例文档.md",
                     "abstract": "resource hit",
                     "score": 0.4,
                 }
@@ -302,16 +302,16 @@ async def test_viking_client_search_preserves_serialized_group_results(monkeypat
 
     monkeypatch.setattr(client.client, "search", _search)
 
-    result = await client.search("解释信", target_uri="", limit=10)
+    result = await client.search("示例文档", target_uri="", limit=10)
 
     assert result["total"] == 3
-    assert result["query"] == "解释信"
+    assert result["query"] == "示例文档"
     assert result["target_uri"] == ""
     assert [item["uri"] for item in result["memories"]] == [
         "viking://user/default/memories/profile.md"
     ]
     assert [item["uri"] for item in result["resources"]] == [
-        "viking://resources/解释信-杜涛/解释信-杜涛.md"
+        "viking://resources/示例文档/示例文档.md"
     ]
     assert [item["uri"] for item in result["skills"]] == ["viking://user/default/skills/planner.md"]
 
@@ -2697,7 +2697,10 @@ async def test_context_loads_profiles_for_memory_peers(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(monkeypatch):
+@pytest.mark.parametrize("chat_id", ["chat", "user:vikingbot-web-1", "user%3Avikingbot-web-1"])
+async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
+    monkeypatch, chat_id
+):
     tool = VikingMemoryCommitTool()
     calls = []
 
@@ -2713,10 +2716,11 @@ async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
 
     monkeypatch.setattr(tool, "_get_client", _fake_get_client)
 
+    key = SessionKey(type="cli", channel_id="default", chat_id=chat_id)
     tool_context = SimpleNamespace(
         workspace_id="workspace",
         sender_id="alice",
-        session_key=SimpleNamespace(safe_name=lambda: "session-1"),
+        session_key=key,
         openviking_connection=None,
     )
     result = await tool.execute(
@@ -2743,10 +2747,13 @@ async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
         "alice",
     )
     assert payload["session_id"] == payload["memory_commit_session_id"]
-    assert payload["source_session_id"] == "session-1"
-    assert payload["memory_commit_session_id"].startswith("session-1__memory_commit__")
-    assert second_payload["source_session_id"] == "session-1"
-    assert second_payload["memory_commit_session_id"].startswith("session-1__memory_commit__")
+    expected_prefix = (
+        make_openviking_storage_session_id(key.safe_name()) if ":" in chat_id else key.safe_name()
+    )
+    for commit in (payload, second_payload):
+        assert commit["source_session_id"] == key.safe_name()
+        assert commit["memory_commit_session_id"].startswith(f"{expected_prefix}__memory_commit__")
+        assert ":" not in commit["memory_commit_session_id"]
     assert second_payload["memory_commit_session_id"] != payload["memory_commit_session_id"]
 
 
@@ -2830,12 +2837,17 @@ async def test_openviking_request_connection_client_is_closed_after_tool_call(mo
 @pytest.mark.asyncio
 async def test_experience_reminder_follows_direct_case_experience_links(monkeypatch, tmp_path):
     from openviking.session.memory.dataclass import MemoryFile, StoredLink
-    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
     from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+    from openviking.system_assets import builtin_memory_templates_dir
 
     case_uri = "viking://user/admin/memories/cases/case1.md"
     exp_uri = "viking://user/admin/memories/experiences/exp 10%#(1).md"
     direct_exp_uri = "viking://user/admin/memories/experiences/direct.md"
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "cases.yaml"))
+    case_schema = registry.get("cases")
+    assert case_schema is not None
     case_content = MemoryFileUtils.write(
         MemoryFile(
             uri=case_uri,
@@ -2859,7 +2871,7 @@ async def test_experience_reminder_follows_direct_case_experience_links(monkeypa
                 ).model_dump()
             ],
         ),
-        content_template=get_default_registry().get("cases").content_template,
+        content_template=case_schema.content_template,
     )
 
     class _FakeClient:

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getI18n } from '@openviking/react/i18n';
 import { act, key } from './helpers/command-console-dom.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 
@@ -16,7 +17,7 @@ for (const outcome of ['success', 'error']) {
         signal = init.signal;
         return new Promise((resolve) => (finish = resolve));
       },
-      { modes: ['command'], commandOptions: { allowAdminCommands: true } },
+      { modes: ['command'], commandOptions: { adminCommandsEnabled: true } },
     );
     try {
       await host.execute('ov health');
@@ -39,10 +40,11 @@ for (const outcome of ['success', 'error']) {
       await key(host.input, 'Enter', { ctrlKey: true });
       assert.equal(requests, 1);
 
+      await act(() => getI18n().changeLanguage('zh'));
       await host.render({
         modes: ['command'],
         locale: 'zh-CN',
-        commandOptions: { allowAdminCommands: true },
+        commandOptions: { adminCommandsEnabled: true },
       });
       assert.equal(
         host.records[0]
@@ -84,11 +86,11 @@ for (const outcome of ['success', 'error']) {
       assert.equal(host.records[1].dataset.status, 'success');
       await host.render({
         modes: ['command'],
-        commandOptions: { allowAdminCommands: false },
+        commandOptions: { adminCommandsEnabled: false },
       });
       assert.equal(host.records.length, 2);
       await host.execute('ov backup sample.ovpack');
-      assert.match(host.records[2].textContent, /unavailable/i);
+      assert.match(host.records[2].textContent, /当前工作台不支持命令：backup/);
       assert.equal(requests, 2);
     } finally {
       await host.dispose();

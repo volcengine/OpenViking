@@ -3,6 +3,8 @@
 """One hidden-tool lifecycle shared by native model protocol adapters."""
 
 import asyncio
+import re
+import sys
 import time
 
 import async_timeout
@@ -19,6 +21,14 @@ from .tool_protocols.common import PREFIX, ToolLoopError, ToolRound, add_usage
 from .windows import ALONE, NEW_CONTEXT, window_number
 
 REFUSED = "OpenViking tools are unavailable for the rest of this request; continue without them."
+# A gateway tool called from the code a client tool runs, such as Codex's exec. Models
+# also guess a prefix there (tools.mcp__openviking_search), so the name only has to end it.
+NESTED = re.compile(r"\btools(?:\.|\[[\"'])\w*(" + PREFIX + r"\w+)(?:[\"']\])?\s*\(")
+RETURNED = (
+    "Not run: {} is an OpenViking Gateway tool. The gateway runs it, so it does not exist "
+    "inside this tool. Call openviking_* tools directly as function calls and send this "
+    "call again without them; if it only mentions the name, send it again unchanged."
+)
 STREAM_ERROR_MESSAGE = "Model stream failed"
 # Transport failures of the model provider; a stream error event carries them as its type.
 TRANSPORT_REASONS = {"upstream_timeout", "upstream_disconnected", "upstream_unreachable"}
@@ -50,10 +60,14 @@ def public_stream_error(value):
 
 
 class HiddenToolLoop:
-    def __init__(self, prepared, executor, store, capture, saver=None):
-        """``saver`` is the kernel's capture pipeline; without one a cut is not saved early."""
+    def __init__(self, prepared, executor, store, capture, saver=None, unsealer=None):
+        """``saver`` is the kernel's capture pipeline; without one a cut is not saved early.
+
+        ``unsealer`` puts values in the client's copy of its tool calls; the loop's own
+        history and records keep the references.
+        """
         self.prepared, self.executor, self.store, self.capture = prepared, executor, store, capture
-        self.saver = saver
+        self.saver, self.unsealer = saver, unsealer
         self.protocol = prepared.protocol
         self.adapter = tool_protocol(self.protocol)(prepared.body)
         self.body = {
@@ -64,15 +78,36 @@ class HiddenToolLoop:
         # A request without gateway tools comes here only to show the recall notice: every
         # call is the client's, nothing runs, and the reply takes as long as it takes.
         self.allowed = executor.allowed if prepared.tools_active else set()
+        self.adapter.gateway_tools = self.allowed
         seconds = self.policy.get("tool_total_seconds")
         self.deadline = time.monotonic() + seconds if prepared.tools_active and seconds else None
         self.adapter.lead_with(prepared.reply_lead)
         self.transcript, self.usage, self.counted = [], {}, {}
-        self.final, self.hidden, self.window = None, False, None
+        # ``sent`` is ``final`` as the client gets it.
+        self.final = self.sent = None
+        self.hidden, self.window = False, None
         self.rounds, self.token_cost, self.refused = 0, 0, False
+        self.returned = False
         self.round = ToolRound([], [], {}, False)
+        self.observe_upstream = None
+        self.failed_response = None
+        self.upstream_failed = False
 
     async def read(self, response):
+        error = None
+        try:
+            async for event in self.read_round(response):
+                yield event
+        except BaseException as failure:
+            error = failure
+            self.failed_response = response
+            self.upstream_failed = True
+            raise
+        finally:
+            if self.observe_upstream and error is None:
+                self.observe_upstream(self.adapter, response, None)
+
+    async def read_round(self, response):
         adapter = self.adapter
         adapter.begin()
         if response.status >= 300:
@@ -118,6 +153,7 @@ class HiddenToolLoop:
             if value is None:
                 continue
             if "error" in value or value.get("type") == "error":
+                self.adapter.accumulate(value)
                 raise ToolLoopError(
                     STREAM_ERROR_MESSAGE,
                     event=public_stream_error(value),
@@ -148,21 +184,45 @@ class HiddenToolLoop:
         # Adapters update visible history either way; only streams send events.
         return [self.adapter.encode(e) for e in events] if self.body.get("stream") else []
 
-    async def execute(self, calls):
-        """Run gateway-owned calls, yielding the visible notice for each one.
-
-        In a closed request, or once rounds or tokens run out, the calls are refused so
-        the model goes on with the client's tools; calling again right after a refused
-        round ends the request.
-        """
+    def closed(self):
         budget = self.policy.get("tool_total_tokens") or float("inf")
         rounds = self.policy.get("tool_max_rounds") or float("inf")
-        closed = (
+        return (
             self.prepared.tools_closed
             or self.adapter.tool_choice(self.body) == "none"
             or self.rounds >= rounds
             or self.token_cost >= budget
         )
+
+    def nested(self, calls):
+        """Each client call with the gateway tool it reaches for from inside its code.
+
+        The client cannot run such a call: gateway tools exist only here. The gateway
+        answers instead, once per request and only when it can answer every client call
+        of the round; otherwise the calls go to the client as written. Only a call whose
+        input is free text can be code: JSON arguments quote a command far more often.
+        """
+        if not self.allowed or self.returned or not self.round.tool_stop or self.closed():
+            return []
+        found = []
+        for call in calls:
+            names = NESTED.findall(call["function"]["arguments"]) if call.get("custom") else ()
+            name = next((name for name in names if name in self.allowed), None)
+            if not name:
+                return []
+            found.append((call, name))
+        return found
+
+    async def execute(self, calls, returned=()):
+        """Run gateway-owned calls, yielding the visible notice for each one.
+
+        In a closed request, or once rounds or tokens run out, the calls are refused so
+        the model goes on with the client's tools; calling again right after a refused
+        round ends the request. ``returned`` are the client calls ``nested`` found: they
+        get an answer that names the gateway tool, and no notice.
+        """
+        budget = self.policy.get("tool_total_tokens") or float("inf")
+        closed = self.closed()
         if closed and self.refused:
             raise ToolLoopError(
                 "Model exceeded the hidden tool round limit", code="tool_loop_limit"
@@ -170,7 +230,7 @@ class HiddenToolLoop:
         self.refused = closed
         if not self.rounds:
             self.token_cost += added_tokens(calls)
-        show = self.policy.get("show_tool_calls", True)
+        show = self.policy.get("show_tool_calls", True) and bool(calls)
         events = self.adapter.open_notice() if show else []
         results, window = [], None
         # A new window replaces the whole context, so it cannot share a round.
@@ -186,6 +246,13 @@ class HiddenToolLoop:
                     yield event
             if skipped:
                 result = {"role": "tool", "tool_call_id": call["id"], "content": REFUSED}
+            elif call.get("invalid_arguments"):
+                result = {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": "Invalid tool arguments. Send a valid JSON object.",
+                    "failed": True,
+                }
             elif crowded:
                 result = {
                     "role": "tool",
@@ -196,6 +263,7 @@ class HiddenToolLoop:
             else:
                 result = await self.executor.execute(call)
             window = result.pop("cut", window)
+            skipped = result.pop("skipped", False) or skipped
             if show:
                 events = self.adapter.notice(tool_tail(result.get("failed", False), skipped))
             results.append(result)
@@ -204,6 +272,17 @@ class HiddenToolLoop:
             events.extend([*self.adapter.notice("\n\n"), *self.adapter.close_notice()])
             for event in self.stream(events):
                 yield event
+        for call, name in returned:
+            result = {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "content": RETURNED.format(name),
+                "failed": True,
+                "custom": True,
+            }
+            results.append(result)
+            self.token_cost += added_tokens(result)
+            self.returned = True
         if window:
             self.reset(*window)
             # Later rounds of this request may search the part the cut replaced.
@@ -305,24 +384,40 @@ class HiddenToolLoop:
                                 "Model called an unavailable gateway tool", code="tool_call_invalid"
                             )
                         (owned if name in self.allowed else client).append(call)
-                    if owned:
-                        if not self.round.tool_stop:
-                            raise ToolLoopError(
-                                "Gateway tool call has an invalid stop reason",
-                                code="tool_call_invalid",
-                            )
-                        async for event in self.execute(owned):
+                    if owned and not self.round.tool_stop:
+                        raise ToolLoopError(
+                            "Gateway tool call has an invalid stop reason",
+                            code="tool_call_invalid",
+                        )
+                    returned = self.nested(client)
+                    if returned:
+                        client = []
+                    if owned or returned:
+                        async for event in self.execute(owned, returned):
                             yield event
-                    for event in self.stream(self.adapter.publish_calls(client)):
+                    published = self.adapter.publish_calls(client)
+                    if self.unsealer and published and self.body.get("stream"):
+                        published = await self.unsealer.events(self.protocol, published)
+                    for event in self.stream(published):
                         yield event
-                    if client or not owned:
+                    if client or not (owned or returned):
                         await self.persist()
+                        self.sent = self.final
+                        if self.unsealer:
+                            self.sent = await self.unsealer.reply(self.protocol, self.final)
+                            self.prepared.metrics["secrets_unsealed"] = self.unsealer.unsealed
                         if self.body.get("stream"):
-                            for event in self.adapter.terminal(self.final):
+                            for event in self.adapter.terminal(self.sent):
                                 yield self.adapter.encode(event)
                         return
                     remaining = self.deadline and max(0.01, self.deadline - time.monotonic())
-                    response = await send(self.body, remaining)
+                    try:
+                        response = await send(self.body, remaining)
+                    except BaseException:
+                        self.upstream_failed = True
+                        self.failed_response = None
+                        self.adapter.begin()
+                        raise
         except (ValueError, TypeError, KeyError, IndexError) as error:
             raise ToolLoopError("Invalid model tool response") from error
         except asyncio.TimeoutError as error:
@@ -338,4 +433,8 @@ class HiddenToolLoop:
                 "Hidden tool request timed out", 504, code="tool_loop_timeout"
             ) from error
         finally:
+            if self.observe_upstream and self.upstream_failed:
+                self.observe_upstream(self.adapter, self.failed_response, sys.exc_info()[1])
+                self.failed_response = None
+                self.upstream_failed = False
             response.close()

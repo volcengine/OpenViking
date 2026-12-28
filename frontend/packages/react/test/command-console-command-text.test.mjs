@@ -13,7 +13,7 @@ const commands = [
     usage: 'host read <uri>',
   },
 ];
-const props = { records: [], value: '', commands, onValueChange() {} };
+const props = { records: [], value: '', commands, onChange() {} };
 const commandText =
   '<span class="ov-command-console__command-prefix">host </span><span class="ov-command-console__command-name">read</span>';
 
@@ -61,7 +61,7 @@ test('command presentation preserves single and multiword host command text', ()
     assert.ok(editor.includes(`ov-command-console__command-name">${name}`));
     assert.match(
       html,
-      /<textarea[^>]*> {2}(?:read|tool config read all) viking:\/\/demo<\/textarea>/,
+      /<textarea(?:[^>"']|"[^"]*"|'[^']*')*> {2}(?:read|tool config read all) viking:\/\/demo<\/textarea>/,
     );
   }
 });

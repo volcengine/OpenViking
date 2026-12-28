@@ -78,7 +78,8 @@ async def test_update_lock_blocks_same_package_until_failed_update_finishes(
                 method(endpoint, json={"data": _skill_md(name, "Concurrent"), "wait": True}),
                 5,
             )
-        assert competing.status_code != 200, competing.text
+        assert competing.status_code == 409, competing.text
+        assert competing.json()["error"]["code"] == "CONFLICT"
         # Holding this package must not lock the entire skills namespace.
         await _add_skill(client, f"unrelated-{competing_operation}", "Independent")
         resume.set()
@@ -86,7 +87,7 @@ async def test_update_lock_blocks_same_package_until_failed_update_finishes(
         assert failed.status_code == 500, failed.text
         assert await fs.read_file_bytes(f"{root}/SKILL.md", ctx=_ctx()) == original_definition
         assert not await fs.exists(hidden_uri, ctx=_ctx())
-        assert await fs.vector_store.get_context_by_uri(root, level=0, ctx=_ctx()) == []
+        assert await fs.vector_store.get_context_by_uri(root, level=0, ctx=_ctx())
         assert (
             await fs.vector_store.get_context_by_uri(f"{root}/SKILL.md", level=2, ctx=_ctx()) == []
         )

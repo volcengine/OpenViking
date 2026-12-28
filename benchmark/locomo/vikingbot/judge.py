@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from chat_worker import is_valid_answer
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from progress_utils import (
@@ -86,7 +87,7 @@ def load_answers(input_path: str) -> tuple[list[dict], list[str]]:
 
     with open(input_path, "r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
-        fieldnames = reader.fieldnames.copy()
+        fieldnames = list(reader.fieldnames or [])
         # 新增reasoning列如果不存在
         if "reasoning" not in fieldnames:
             fieldnames.append("reasoning")
@@ -140,6 +141,10 @@ async def main():
 
     # 加载数据
     rows, fieldnames = load_answers(args.input)
+    if not rows or any(not is_valid_answer(row.get("response")) for row in rows):
+        parser.error(
+            "Found failed or empty answers. Rerun run_eval.py with --skip-done on this CSV before grading."
+        )
     total = len(rows)
     # 筛选未评分的行
     ungraded = [i for i, row in enumerate(rows) if not row.get("result")]

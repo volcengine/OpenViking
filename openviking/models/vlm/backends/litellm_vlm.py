@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """LiteLLM VLM Provider implementation with multi-provider support."""
 
-import base64
 import json
 import os
 import time
@@ -20,7 +19,7 @@ from litellm.utils import ProviderConfigManager
 from openviking.models.model_error import model_error_boundary
 from openviking.telemetry import tracer
 from openviking.utils.message_format import format_messages, sanitize_openai_messages
-from openviking.utils.multimodal import redact_image_data_urls
+from openviking.utils.multimodal import detect_image_format, prepare_image, redact_image_data_urls
 from openviking_cli.utils import get_logger
 
 from ..base import ToolCall, ToolResultMediaMode, VLMBase, VLMResponse
@@ -269,61 +268,10 @@ class LiteLLMVLMProvider(VLMBase):
         return not _has_litellm_prefix(model, NATIVE_AUTH_LITELLM_PREFIXES)
 
     def _detect_image_format(self, data: bytes) -> str:
-        """Detect image format from magic bytes.
-
-        Supported formats: PNG, JPEG, GIF, WebP
-        """
-        if len(data) < 8:
-            logger.info(
-                "image input too small; using png format total=%d degraded=true",
-                len(data),
-                extra={"total": len(data), "degraded": True},
-            )
-            return "image/png"
-
-        if data[:8] == b"\x89PNG\r\n\x1a\n":
-            return "image/png"
-        if data[:2] == b"\xff\xd8":
-            return "image/jpeg"
-        if data[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-        if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
-            return "image/webp"
-
-        logger.info(
-            "image format unknown; using png format degraded=true", extra={"degraded": True}
-        )
-        return "image/png"
+        return detect_image_format(data, logger)
 
     def _prepare_image(self, image: Union[str, Path, bytes]) -> Dict[str, Any]:
-        """Prepare image data for vision completion."""
-        if isinstance(image, bytes):
-            b64 = base64.b64encode(image).decode("utf-8")
-            mime_type = self._detect_image_format(image)
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        if isinstance(image, Path) or (
-            isinstance(image, str) and not image.startswith(("http://", "https://"))
-        ):
-            path = Path(image)
-            suffix = path.suffix.lower()
-            mime_type = {
-                ".png": "image/png",
-                ".jpg": "image/jpeg",
-                ".jpeg": "image/jpeg",
-                ".gif": "image/gif",
-                ".webp": "image/webp",
-            }.get(suffix, "image/png")
-            with open(path, "rb") as f:
-                data = f.read()
-            b64 = base64.b64encode(data).decode("utf-8")
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        return {"type": "image_url", "image_url": {"url": image}}
+        return prepare_image(image, self._detect_image_format)
 
     def _build_kwargs(
         self,

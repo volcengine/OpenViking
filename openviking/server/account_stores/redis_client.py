@@ -10,7 +10,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.agfs_config import RedisCacheConfig
+
+logger = get_logger(__name__)
 
 
 def _secret(value: str, env_name: str, field_name: str) -> str | None:
@@ -83,6 +86,12 @@ def create_redis_client(raw_params: dict[str, object], **options: Any) -> RedisC
         "cache.params.sentinel_password",
     )
     scheme = urlparse(config.endpoints[0]).scheme
+    if scheme == "rediss" and config.tls_insecure_skip_verify:
+        logger.info(
+            "redis tls certificate verification disabled by config "
+            "(tls_insecure_skip_verify=true); rediss:// connections are exposed "
+            "to man-in-the-middle attacks"
+        )
     common: dict[str, Any] = {
         "decode_responses": True,
         "socket_connect_timeout": config.connect_timeout_ms / 1000,

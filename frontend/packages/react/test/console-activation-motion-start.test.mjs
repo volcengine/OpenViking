@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { changeLanguage, mount } from './helpers/console-activation-dom.mjs';
 import {
   motionEnvironment,
   motionEvents,
@@ -11,9 +11,8 @@ import {
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: async () => true,
@@ -70,21 +69,22 @@ for (const event of motionStartEvents) {
 test('identity replacement and unmount cancel both the start recheck and announcement frames', async () => {
   const env = motionEnvironment();
   const scope = new AbortController();
-  const props = propsFor({ requestOptions: { signal: scope.signal } });
-  const host = await mount(unexpected, props);
+  const props = propsFor();
+  const host = await mount(unexpected, props, { signal: scope.signal });
   try {
     const root = host.container.querySelector('.ov-console');
     const status = root.querySelector('.ov-console-activation__announcement');
     await act(() => env.emit(root, 'transitionstart'));
     assert.equal(env.frames.size, 1);
-    await host.render({ ...props, locale: 'zh-CN', scopeKey: 'replacement' });
+    await changeLanguage('zh');
+    await host.render({ ...props, scopeKey: 'replacement' });
     assert.equal(env.frames.size, 0);
     await act(() => env.emit(root, 'animationstart'));
     env.setVisible(true);
     await env.flush();
     assert.equal(env.frames.size, 1);
     assert.equal(status.textContent, '');
-    await host.render({ ...props, locale: 'en-US', scopeKey: 'replacement' });
+    await changeLanguage('en');
     await act(() => scope.abort());
     await env.flush();
     assert.equal(status.textContent, 'VikingBot status check cancelled.');

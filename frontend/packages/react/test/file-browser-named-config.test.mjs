@@ -1,5 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
 import {
   act,
   fixture,
@@ -12,6 +10,11 @@ import {
   button,
   ok,
 } from './helpers/preview-native-dom.mjs';
+import assert from 'node:assert/strict';
+import test, { beforeEach } from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
+
+beforeEach(() => initI18n('en'));
 
 const config = (name) => ({
   compile_name: name,
@@ -28,11 +31,9 @@ function backend(configs) {
     if (call.path.endsWith('/fs/attrs') && call.uri === target)
       return ok({ attrs: { tags: ['compile_target=true'] } });
     if (call.path.endsWith('/compile/configs')) {
+      const start = call.query.cursor ? 1 : 0;
       return ok({
-        configs: configs.slice(
-          call.query.cursor ? 1 : 0,
-          call.query.cursor ? 2 : 1,
-        ),
+        configs: configs.slice(start, start + 1),
         next_cursor: !call.query.cursor && configs.length > 1 ? 'alpha' : null,
       });
     }
@@ -82,7 +83,7 @@ test('named configuration tabs select the first item, query by name and preserve
     await select('beta');
     assert.match(workflow().textContent, /resources\/beta/);
     await click(document.querySelector('[aria-label="Update schedule"]'));
-    const edit = document.querySelector('.ov-compile-config [role="dialog"]');
+    const edit = document.querySelector('.ov-compile-config[role="dialog"]');
     await click(button('Save', edit));
     const saved = fetch.calls.find((call) =>
       call.path.endsWith('/compile/config/update'),
@@ -100,6 +101,43 @@ test('named configuration tabs select the first item, query by name and preserve
         { compile_name: 'beta' },
         { compile_name: 'alpha' },
       ],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('Skill editing policy follows the selected configuration and preserves its Skill on other edits', async () => {
+  const team = {
+    ...config('team'),
+    skill: 'viking://system/compile/global/team-compile/SKILL.md',
+  };
+  const fetch = backend([team, config('personal')]);
+  const view = await mount(
+    tree(fetch, target, {
+      readOnly: (target) =>
+        target.kind === 'compileSkill' && target.skillUri === team.skill,
+    }),
+  );
+  const skillButton = () =>
+    workflow().querySelector('button[aria-label="Compilation Skill"]');
+  try {
+    await openAction('Compile configuration');
+    assert.equal(skillButton(), null);
+    assert.ok(workflow().textContent.includes(team.skill));
+
+    await click(workflow().querySelector('[aria-label="Update schedule"]'));
+    await click(button('Save'));
+    const saved = fetch.calls.find((call) =>
+      call.path.endsWith('/compile/config/update'),
+    );
+    assert.deepEqual(saved.body, team);
+
+    await select('personal');
+    await click(skillButton());
+    assert.equal(
+      document.querySelector('.ov-context-picker__title')?.textContent,
+      'Select compilation Skill',
     );
   } finally {
     await view.unmount();

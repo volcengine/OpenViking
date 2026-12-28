@@ -4,4 +4,5 @@ export type {
   ContextPickerEntry,
   ContextPickerLabels,
   ContextPickerSlots,
+  ContextPickerConfirmSlotProps,
 } from './types.js';

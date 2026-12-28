@@ -4,6 +4,7 @@
 """Tests for resource management endpoints."""
 
 import asyncio
+import json
 import zipfile
 from datetime import datetime
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.resources import AddResourceRequest
 from openviking.storage.queuefs.named_queue import QueueError, QueueStatus
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
@@ -26,15 +28,21 @@ def test_add_resource_request_defaults_processing_mode():
     assert request.is_active is True
 
 
-def test_add_resource_request_accepts_declared_add_type():
-    request = AddResourceRequest(
-        path="https://example.com/space",
-        add_type=" feishu ",
-        to="viking://resources/feishu",
+async def test_add_resource_request_accepts_declared_add_type(client: httpx.AsyncClient):
+    response = await client.post(
+        "/api/v1/resources",
+        json={"path": "space:home", "add_type": " feishu ", "to": "viking://resources/feishu"},
     )
 
-    assert request.add_type == "feishu"
-    assert request.to == "viking://resources/feishu"
+    assert response.status_code == 400, response.text
+    assert response.json()["error"] == {
+        "code": "INVALID_ARGUMENT",
+        "message": (
+            "add_type 'feishu' requires the Connector integration, "
+            "which is disabled or does not allow this source type."
+        ),
+        "details": {},
+    }
 
 
 @pytest.mark.parametrize(
@@ -53,6 +61,8 @@ def test_add_resource_request_accepts_paused_watch_with_target(target):
     )
 
     assert request.is_active is False
+    for key, value in target.items():
+        assert getattr(request, key) == value
 
 
 @pytest.mark.parametrize(
@@ -95,15 +105,6 @@ def test_add_resource_request_rejects_add_type_with_parent():
             to="viking://resources/feishu",
             parent="viking://resources/imports",
         )
-
-
-def test_require_remote_resource_source_allows_declared_add_type():
-    from openviking.server.local_input_guard import require_remote_resource_source
-
-    assert (
-        require_remote_resource_source("space:home", declared_connector_add_type="feishu")
-        == "space:home"
-    )
 
 
 async def _wait_task_terminal(client: httpx.AsyncClient, task_id: str, timeout: float = 10.0):
@@ -266,43 +267,39 @@ async def test_add_resource_refresh_applies_tag_intent(client: httpx.AsyncClient
         assert set(entry.get("tags", [])) == expected
 
 
-@pytest.mark.usefixtures("public_resource_dns")
-async def test_add_resource_preserves_create_parent_field_presence(
+async def test_add_resource_respects_create_parent(
     client: httpx.AsyncClient,
-    service,
-    monkeypatch,
+    sample_markdown_file,
+    upload_temp_dir,
 ):
-    calls = []
+    parent = "viking://resources/create-parent-example"
+    payload = {"temp_file_id": sample_markdown_file.name, "parent": parent, "wait": True}
+    for options in ({}, {"create_parent": False}):
+        denied = await client.post("/api/v1/resources", json={**payload, **options})
+        assert denied.status_code == 404, denied.text
+        assert denied.json()["error"]["code"] == "NOT_FOUND", denied.text
+        stat = await client.get("/api/v1/fs/stat", params={"uri": parent})
+        assert stat.status_code == 404, stat.text
 
-    async def fake_add_resource(**kwargs):
-        calls.append(kwargs)
-        return {"status": "success", "root_uri": "viking://resources/demo"}
-
-    monkeypatch.setattr(service.resources, "add_resource", fake_add_resource)
-
-    omitted = await client.post(
-        "/api/v1/resources",
-        json={"path": "https://example.com/demo.md", "to": "viking://resources/demo.md"},
+    created = await client.post("/api/v1/resources", json={**payload, "create_parent": True})
+    assert created.status_code == 200, created.text
+    root = created.json()["result"]["root_uri"]
+    assert root == f"{parent}/{sample_markdown_file.stem}"
+    read = await client.get(
+        "/api/v1/content/read", params={"uri": f"{root}/{sample_markdown_file.name}"}
     )
-    explicit_false = await client.post(
-        "/api/v1/resources",
-        json={
-            "path": "https://example.com/demo.md",
-            "to": "viking://resources/demo.md",
-            "create_parent": False,
-        },
-    )
-
-    assert omitted.status_code == 200
-    assert explicit_false.status_code == 200
-    assert "create_parent" not in calls[0]
-    assert calls[1]["create_parent"] is False
+    assert read.status_code == 200, read.text
+    assert read.json()["result"].strip() == sample_markdown_file.read_text().strip()
 
 
+@pytest.mark.parametrize(
+    "telemetry", [pytest.param(True, id="boolean"), pytest.param({"summary": True}, id="summary")]
+)
 async def test_add_resource_with_telemetry_wait(
     client: httpx.AsyncClient,
     sample_markdown_file,
     upload_temp_dir,
+    telemetry,
 ):
     resp = await client.post(
         "/api/v1/resources",
@@ -310,12 +307,14 @@ async def test_add_resource_with_telemetry_wait(
             "temp_file_id": sample_markdown_file.name,
             "reason": "telemetry resource",
             "wait": True,
-            "telemetry": True,
+            "telemetry": telemetry,
         },
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
+    assert set(body["telemetry"]) == {"id", "summary"}
+    assert body["telemetry"]["id"]
     telemetry_summary = body["telemetry"]["summary"]
     assert telemetry_summary["operation"] == "resources.add_resource"
     assert "usage" not in body
@@ -374,43 +373,6 @@ async def test_add_skill_invalid_content_returns_invalid_argument(
     assert message in body["error"]["message"]
 
 
-async def test_add_skill_empty_dict_returns_invalid_argument(client: httpx.AsyncClient):
-    resp = await client.post(
-        "/api/v1/skills",
-        json={"data": {}, "wait": True},
-    )
-
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-    assert "name" in body["error"]["message"]
-
-
-async def test_add_resource_with_summary_only_telemetry(
-    client: httpx.AsyncClient,
-    sample_markdown_file,
-    upload_temp_dir,
-):
-    resp = await client.post(
-        "/api/v1/resources",
-        json={
-            "temp_file_id": sample_markdown_file.name,
-            "reason": "summary only telemetry resource",
-            "wait": True,
-            "telemetry": {"summary": True},
-        },
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert "summary" in body["telemetry"]
-    assert "usage" not in body
-    assert "events" not in body["telemetry"]
-    assert "truncated" not in body["telemetry"]
-    assert "dropped" not in body["telemetry"]
-
-
 async def test_add_resource_rejects_events_only_telemetry(
     client: httpx.AsyncClient,
     sample_markdown_file,
@@ -433,21 +395,26 @@ async def test_add_resource_rejects_events_only_telemetry(
 
 
 async def test_add_resource_with_to(
-    client: httpx.AsyncClient, sample_markdown_file, upload_temp_dir
+    client: httpx.AsyncClient, service, sample_markdown_file, upload_temp_dir
 ):
-    target = "viking://resources/custom/sample"
-    content = sample_markdown_file.read_text()
+    target = "viking://resources/custom/nested/sample"
     response = await client.post(
         "/api/v1/resources",
         json={"temp_file_id": sample_markdown_file.name, "to": target, "wait": True},
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"]["root_uri"] == target
-    response = await client.get(
+    assert response.status_code == 200 and response.json()["result"]["root_uri"] == target
+    read = await client.get(
         "/api/v1/content/read", params={"uri": f"{target}/{sample_markdown_file.name}"}
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"].strip() == content.strip()
+    assert read.status_code == 200
+    assert read.json()["result"].strip() == sample_markdown_file.read_text().strip()
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.resources.wait_processed()
+    ids = [
+        vector_record_id(ctx.account_id, f"viking://resources/{p}", level=0)
+        for p in ("custom", "custom/nested")
+    ]
+    assert len(await service.vikingdb_manager.get_strict(ids, ctx=ctx)) == 2
 
 
 @pytest.mark.parametrize("archive_state", ["valid", "invalid", "bad_crc", "io_error"])
@@ -519,6 +486,15 @@ async def test_add_resource_with_home_alias_resources_parent_initializes_root(
     archive_path = upload_temp_dir / "user_short_docs.zip"
     with zipfile.ZipFile(archive_path, "w") as zf:
         zf.writestr("user_short_docs/readme.md", "# hello\n")
+    (upload_temp_dir / f"{archive_path.name}.ov_upload.meta").write_text(
+        json.dumps(
+            {
+                "account": "default",
+                "user": "default",
+                "original_filename": archive_path.name,
+            }
+        )
+    )
 
     resp = await client.post(
         "/api/v1/resources",
@@ -579,6 +555,9 @@ async def test_add_resource_with_resources_root_to_keeps_single_file_directory(
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["root_uri"] == "viking://resources/aa"
+    read = await client.get("/api/v1/content/read", params={"uri": "viking://resources/aa/aa.md"})
+    assert read.status_code == 200, read.text
+    assert read.json()["result"].strip() == "hello world"
 
 
 async def test_add_resource_non_wait_same_name_preserves_both_files(
@@ -622,7 +601,9 @@ async def test_add_resource_non_wait_same_name_preserves_both_files(
         assert response.json()["result"].strip() == content
 
 
-async def test_wait_processed_separates_account_work_from_runtime(client, monkeypatch):
+async def test_wait_processed_separates_account_work_from_runtime(client, app, monkeypatch):
+    from openviking.server.auth import get_request_context
+
     path = "/api/v1/system/wait"
     queue_status = {
         "Semantic": QueueStatus(
@@ -633,23 +614,29 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     }
     manager = SimpleNamespace(
         check_status=AsyncMock(return_value=queue_status),
-        wait_complete=AsyncMock(return_value={}),
+        wait_complete=AsyncMock(return_value=queue_status),
     )
     has_work = AsyncMock(side_effect=[True, False, RuntimeError("private storage error")])
-    monkeypatch.setattr("openviking.service.resource_service.get_queue_manager", lambda: manager)
+    monkeypatch.setattr("openviking.service.resource.service.get_queue_manager", lambda: manager)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: SimpleNamespace(has_work=has_work),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.asyncio", SimpleNamespace(sleep=AsyncMock())
+        "openviking.service.resource.service.asyncio", SimpleNamespace(sleep=AsyncMock())
     )
 
     runtime = await client.post(path, json={})
-    assert runtime.status_code == 200
-    assert runtime.json()["result"] == {}
+    assert runtime.status_code == 200, runtime.text
+    assert runtime.json()["result"]["Semantic"]["errors"] == [{"message": "private queue error"}]
+    manager.wait_complete.assert_awaited_once()
 
-    account = await client.post(path, json={"scope": "account"})
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_request_context,
+        lambda: RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER),
+    )
+    account = await client.post(path, json={})
     assert account.status_code == 200, account.text
     assert account.json()["result"]["Semantic"] == {
         "processed": 4,
@@ -660,7 +647,7 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     has_work.assert_awaited_with(account_id="default", exclude_inline=True)
     manager.check_status.assert_awaited_once_with(account_id="default")
 
-    failed = await client.post(path, json={"scope": "account"})
+    failed = await client.post(path, json={})
     assert failed.status_code == 503, failed.text
     assert "private storage error" not in failed.text
 
@@ -714,25 +701,39 @@ async def test_add_resource_rejects_direct_local_path(client: httpx.AsyncClient)
     assert body["error"]["code"] == "PERMISSION_DENIED"
 
 
-async def test_add_resource_accepts_temp_uploaded_file(client: httpx.AsyncClient, upload_temp_dir):
+async def test_local_index_rejects_item_import_and_allows_ordinary_import(
+    client: httpx.AsyncClient, upload_temp_dir
+):
     content = "# Uploaded resource"
-    uploaded = await client.post(
-        "/api/v1/resources/temp_upload",
-        files={"file": ("sample.md", content, "text/markdown")},
+    target = "viking://resources/sample"
+
+    async def upload_sample():
+        uploaded = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": ("sample.md", content, "text/markdown")},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        body = uploaded.json()
+        assert body["status"] == "ok"
+        assert "telemetry" not in body
+        file_id = body["result"]["temp_file_id"]
+        assert file_id.endswith(".md") and "/" not in file_id
+        return file_id
+
+    temp_file_id = await upload_sample()
+    failed = await client.post(
+        "/api/v1/resources",
+        json={"temp_file_id": temp_file_id, "to": target, "as_item": True, "wait": False},
     )
-    assert uploaded.status_code == 200, uploaded.text
-    body = uploaded.json()
-    assert body["status"] == "ok"
-    assert "telemetry" not in body
-    temp_file_id = body["result"]["temp_file_id"]
-    assert temp_file_id.endswith(".md")
-    assert "/" not in temp_file_id
+    assert failed.status_code == 501, failed.text
+    assert failed.json()["error"]["code"] == "UNIMPLEMENTED"
 
     imported = await client.post(
-        "/api/v1/resources", json={"temp_file_id": temp_file_id, "wait": True}
+        "/api/v1/resources", json={"temp_file_id": await upload_sample(), "wait": True}
     )
     assert imported.status_code == 200, imported.text
     root = imported.json()["result"]["root_uri"]
+    assert root == target
     read = await client.get("/api/v1/content/read", params={"uri": f"{root}/sample.md"})
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content
@@ -740,12 +741,12 @@ async def test_add_resource_accepts_temp_uploaded_file(client: httpx.AsyncClient
 
 async def test_shared_temp_upload_can_be_added_repeatedly(
     client: httpx.AsyncClient,
-    service,
+    app,
 ):
+    app.state.config.temp_upload.default_mode = "shared"
     upload_resp = await client.post(
         "/api/v1/resources/temp_upload",
         files={"file": ("shared.md", b"# shared upload\n", "text/markdown")},
-        data={"upload_mode": "shared"},
     )
     assert upload_resp.status_code == 200
     temp_file_id = upload_resp.json()["result"]["temp_file_id"]
@@ -865,7 +866,7 @@ async def test_shared_temp_upload_failed_consume_is_retryable(
     read_bytes = service.viking_fs.read_file_bytes
 
     async def fail_shared_read(uri, **kwargs):
-        if uri.startswith("viking://upload/"):
+        if uri.startswith("viking://buckets/temp/"):
             raise OSError("shared content temporarily unavailable")
         return await read_bytes(uri, **kwargs)
 

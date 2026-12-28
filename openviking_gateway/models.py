@@ -1,9 +1,19 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import ipaddress
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from aiohttp.helpers import is_ip_address
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from openviking.core.peer_id import normalize_peer_id
 
@@ -13,12 +23,56 @@ KEY_PLACEHOLDER = "{api_key}"
 JSON_INT_MAX = 2**53
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def routable(host: str) -> bool:
+    """Whether an IP address is globally routable; ValueError for a host name. An IPv6
+    address that carries an IPv4 one (mapped, NAT64, 6to4, Teredo) is judged by that."""
+    address = ipaddress.ip_address(host)
+    if address.version == 6:
+        address = (
+            address.ipv4_mapped
+            or (ipaddress.IPv4Address(int(address) & 0xFFFFFFFF) if address in NAT64 else None)
+            or address.sixtofour
+            or (address.teredo or (None, None))[1]
+            or address
+        )
+    return address.is_global and not address.is_multicast
+
+
+def egress_problem(url: str) -> str | None:
+    """Why upstream_egress "public" refuses ``url`` before any lookup, or None: on saving
+    and again on connecting."""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https":
+        return "must use https"
+    host = parsed.hostname or ""
+    try:
+        if not routable(host):
+            return "must not name a private, loopback or reserved address"
+    except ValueError:
+        # The HTTP client connects to short and decimal IPv4 forms (127.1, 2130706433)
+        # without a lookup; a host name is checked against its DNS answer on connecting.
+        if is_ip_address(host):
+            return "must not name a private, loopback or reserved address"
+    return None
+
+
 def validation_detail(error: ValidationError) -> str:
     """Each problem with the field it concerns, without echoing submitted values."""
     return "; ".join(
         ".".join(map(str, item["loc"])) + ": " + item["msg"] if item["loc"] else item["msg"]
         for item in error.errors(include_input=False, include_context=False)
     )
+
+
+def host_validation_detail(error: ValidationError, schema: type[BaseModel], location: str) -> str:
+    """Report only a schema field; unknown names and dictionary keys may contain credentials."""
+    path = error.errors(include_input=False, include_context=False)[0]["loc"]
+    if path and path[0] in schema.model_fields:
+        location += "." + path[0]
+    return "Invalid field at " + location
 
 
 class CaptureReset(BaseModel):
@@ -47,18 +101,20 @@ class Policy(BaseModel):
     recall_peer_scope: Literal["all", "actor"] = "all"
     # Start each turn's reply with a summary of what OpenViking injected; the model never sees it.
     show_recall: bool = False
-    commit_tokens: int = Field(default=20000, ge=1, le=JSON_INT_MAX)
+    commit_tokens: int = Field(default=100000, ge=1, le=JSON_INT_MAX)
     keep_recent_messages: int = Field(default=10, ge=0, le=1000)
     # Memory types OpenViking extracts from saved conversations: None means every enabled
     # type, an empty list none.
     capture_memory_types: list[str] | None = None
-    idle_seconds: float = Field(default=600, ge=1)
+    idle_seconds: float = Field(default=1800, ge=1)
     compaction: bool = True
     compaction_threshold: float = Field(default=0.9, ge=0.5, le=0.98)
     summary_max_tokens: int = Field(default=8000, ge=1000, le=32000)
     # Fallback when the upstream lists no window for the model; 1M is assumed when unset.
     context_window: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
     gateway_tools: bool = True
+    # Offer only the MCP tools the catalog marks read-only (readOnlyHint, not destructiveHint).
+    tools_read_only: bool = False
     # MCP tool names; tools the server adds later stay enabled.
     disabled_tools: list[str] = Field(default_factory=list)
     # None means no limit, as in an agent harness's own tool loop.
@@ -72,6 +128,14 @@ class Policy(BaseModel):
     agent_windows: bool = False
     window_soft_ratio: float = Field(default=0.7, ge=0.3, le=0.95)
     window_hard_ratio: float = Field(default=0.85, ge=0.4, le=0.97)
+    # Registered secrets reach the model only as references, typed new tokens are enrolled,
+    # and references in client tool-call arguments are unsealed; a request or reply that
+    # cannot be sealed fails. The current profile's value applies, also to earlier sessions,
+    # and X-OpenViking-Context cannot set it.
+    seal_secrets: bool = False
+    # With seal_secrets: also enroll new tokens from tool results and blocks the client
+    # attached to user messages, in every turn. Read like seal_secrets; the header cannot set it.
+    enroll_tool_secrets: bool = False
     # Clients may override the other fields per conversation with X-OpenViking-Context.
     client_overrides: bool = True
 
@@ -94,12 +158,22 @@ class Policy(BaseModel):
         return self
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
+
+
 class Upstream(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     protocol: ProtocolName
     base_url: str
     append_endpoint_path: bool = True
+    # Full address of the model list; None derives it from base_url.
+    models_url: str | None = None
     api_key: str = ""
     key_header: Literal["authorization", "api-key", "x-api-key"] = "authorization"
     auth_mode: Literal["managed", "passthrough"] = "managed"
@@ -108,6 +182,9 @@ class Upstream(BaseModel):
     aliases: dict[str, str] = Field(default_factory=dict)
     priority: int = 0
     enabled: bool = True
+    failover: bool = False
+    # Also serve models ``models`` does not name, when no upstream names them.
+    accept_unlisted: bool = False
     vendor: Literal["generic", "anthropic", "openai", "deepseek", "ark", "byteplus"] = "generic"
     allow_gateway_tools: bool = True
     # Send back the reasoning a client dropped from replies the gateway relayed.
@@ -117,6 +194,15 @@ class Upstream(BaseModel):
     allow_coding_plan: bool = False
     cache_min_tokens: int = Field(default=1024, ge=0)
     context_windows: dict[str, int] = Field(default_factory=dict)
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+    currency: str = Field(default="", max_length=16)
+
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, value: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        if any(not name.strip() for name in value):
+            raise ValueError("price model names must not be empty")
+        return value
 
     @field_validator("context_windows")
     @classmethod
@@ -125,9 +211,11 @@ class Upstream(BaseModel):
             raise ValueError("model context windows must be at least 1024 tokens")
         return value
 
-    @field_validator("base_url")
+    @field_validator("base_url", "models_url")
     @classmethod
-    def validate_url(cls, value: str) -> str:
+    def validate_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
         parsed = urlsplit(value)
         if (
             parsed.scheme not in {"http", "https"}
@@ -139,7 +227,11 @@ class Upstream(BaseModel):
             raise ValueError("expected an HTTP(S) upstream URL without credentials or fragment")
         rest = value.replace(KEY_PLACEHOLDER, "")
         if "{" in rest or "}" in rest or "{" in parsed.netloc:
-            raise ValueError("base_url may only use the {api_key} placeholder, outside the host")
+            raise ValueError(
+                f"{info.field_name} may only use the {KEY_PLACEHOLDER} placeholder, outside the host"
+            )
+        if info.field_name == "models_url":
+            return value
         base, mark, query = value.partition("?")
         return base.rstrip("/") + mark + query
 
@@ -155,6 +247,13 @@ class Upstream(BaseModel):
             )
         return self
 
+    def egress_problem(self) -> str | None:
+        """Why upstream_egress "public" refuses an address the upstream names, or None."""
+        for field in ("base_url", "models_url"):
+            if (url := getattr(self, field)) and (problem := egress_problem(url)):
+                return f"{field} {problem}"
+        return None
+
     @field_validator("headers")
     @classmethod
     def validate_headers(cls, value: dict[str, str]) -> dict[str, str]:
@@ -168,9 +267,38 @@ class Upstream(BaseModel):
         return value
 
 
+HostUpstreamId = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
+
+
+class DraftHostUpstream(Upstream):
+    """A credentialed upstream the trusted host may check before assigning a routing id."""
+
+    id: HostUpstreamId | None = None
+    name: str = ""
+    auth_mode: Literal["managed"] = "managed"
+    api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
+
+    @field_validator("base_url", "models_url")
+    @classmethod
+    def validate_ascii_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and not value.isascii():
+            raise ValueError(f"{info.field_name} must be ASCII")
+        return value
+
+
+class HostUpstream(DraftHostUpstream):
+    """A request's routing candidates each require a stable id."""
+
+    id: HostUpstreamId
+
+
 class UpstreamTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class HostUpstreamCheck(UpstreamTestRequest):
+    upstream: DraftHostUpstream
 
 
 class KeyRequest(BaseModel):

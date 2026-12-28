@@ -5,12 +5,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { ForwardedRef, RefObject } from 'react';
+import type { Ref, RefObject } from 'react';
 import type { FileTreeHandle } from '../../components/file-tree/index.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
 import type { FileBrowserHandle } from './types.js';
 import { toError } from '../../shared/request/fs-errors.js';
 
+import { confirmResource } from './preview-open-uri.js';
 import { resolveResourceNavigation } from './resource-navigation.js';
 
 interface ScrollRequest {
@@ -20,22 +21,28 @@ interface ScrollRequest {
 
 export function useFileBrowserHandle(
   browser: FileBrowserApi,
-  ref: ForwardedRef<FileBrowserHandle>,
+  ref: Ref<FileBrowserHandle>,
+  previewRef: RefObject<
+    import('../../components/file-preview/index.js').FilePreviewHandle | null
+  >,
   rootUri: string,
-  controlledUri: string | undefined,
+  controlledUri: string | null | undefined,
   reportedUri: RefObject<string | undefined>,
-  choosePackFile: FileBrowserHandle['choosePackFile'],
-  restoreSelection: boolean,
+  choosePackFile: NonNullable<FileBrowserHandle['choosePackFile']>,
+  confirmLeave: NonNullable<FileBrowserHandle['confirmLeave']>,
+  initialSelection: 'reveal' | 'preserve',
 ) {
   const treeRef = useRef<FileTreeHandle>(null);
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const active = useRef<ScrollRequest | null>(null);
   const [scroll, setScroll] = useState<ScrollRequest | null>(null);
-  const { openResource: open, reveal, cancelReveal } = browser.actions;
+  const { openResource: open, reveal, cancelReveal, refresh } = browser.actions;
   const { rows, currentUri, selectedId, identifyUri, isReady } = browser;
   const previousUri = useRef(controlledUri);
-  const pendingUri = useRef(restoreSelection ? controlledUri : undefined);
-  const preserveInitialExpansion = useRef(restoreSelection);
+  const pendingUri = useRef(controlledUri);
+  const initialMode = useRef<typeof initialSelection | undefined>(
+    initialSelection,
+  );
   const cancelScroll = useCallback(() => {
     active.current?.resolve(false);
     active.current = null;
@@ -65,46 +72,63 @@ export function useFileBrowserHandle(
     },
     [cancelScroll],
   );
-  const openResource = useCallback<FileBrowserHandle['openResource']>(
-    (uri, options) =>
-      navigate(
+  const navigateTo = useCallback(
+    async (
+      uri: string,
+      options?: Parameters<FileBrowserHandle['openResource']>[1],
+      onSelected?: (target: string) => void,
+    ) => {
+      const { allowed, current } = confirmResource(browser, uri, options);
+      if ((allowed !== true && !(await allowed)) || !current()) return false;
+      return navigate(
         resolveResourceNavigation(uri).uri,
-        () => open(uri, options),
+        () => open(uri, options, onSelected),
         options?.reveal !== false,
-      ),
-    [navigate, open],
+      );
+    },
+    [browser, navigate, open],
   );
-  useImperativeHandle(ref, () => ({ openResource, choosePackFile }), [
-    openResource,
-    choosePackFile,
-  ]);
+  const openResource: FileBrowserHandle['openResource'] = navigateTo;
+  const openSearchResult = (
+    uri: string,
+    onSelected: (target: string) => void,
+  ) => navigateTo(uri, undefined, onSelected);
+  useImperativeHandle(
+    ref,
+    () => ({
+      getEditor: () => previewRef.current?.getEditor(),
+      openResource,
+      choosePackFile,
+      confirmLeave,
+      refresh,
+    }),
+    [previewRef, openResource, choosePackFile, confirmLeave, refresh],
+  );
   // Sync the tree with a selection committed by an external owner. The host
   // can change the prop without a FileBrowser event. A newer selection or
   // scope supersedes the outstanding navigation and scroll.
   useEffect(() => {
     if (previousUri.current !== controlledUri) {
       previousUri.current = controlledUri;
-      preserveInitialExpansion.current = false;
+      initialMode.current = undefined;
       const fromBrowser =
         controlledUri !== undefined && reportedUri.current === controlledUri;
       reportedUri.current = undefined;
       pendingUri.current = undefined;
       if (fromBrowser) return;
-      if (!controlledUri || !isReady) {
-        cancelReveal();
-        cancelScroll();
-      }
+      cancelReveal();
+      cancelScroll();
       pendingUri.current = controlledUri || undefined;
     }
     const target = pendingUri.current;
     if (!target || !isReady) return;
     pendingUri.current = undefined;
     // The preview already follows the prop. Listing failures are rendered in the tree.
-    const preserveExpansion = preserveInitialExpansion.current;
-    preserveInitialExpansion.current = false;
-    void navigate(target, () => reveal(target, preserveExpansion)).catch(
-      () => {},
-    );
+    const mode = initialMode.current;
+    initialMode.current = undefined;
+    void navigate(target, () =>
+      reveal(target, mode === 'preserve', mode !== undefined),
+    ).catch(() => {});
   }, [
     controlledUri,
     isReady,
@@ -143,5 +167,5 @@ export function useFileBrowserHandle(
   // The public command is tied to a mounted network scope. On scope change or
   // unmount, settle its pending result; the tree loader aborts network requests.
   useEffect(() => cancelScroll, [open, cancelScroll]);
-  return { treeRef, treeScrollRef, openResource };
+  return { treeRef, treeScrollRef, openSearchResult };
 }

@@ -29,7 +29,7 @@ test('VikingBot reference picker browses and navigates roots in context tree ord
           type: 'directory',
           depth: 0,
         })),
-        selected: [],
+        value: [],
         onChange() {},
       },
       onSelect: (reference) => (selected = reference.uri),

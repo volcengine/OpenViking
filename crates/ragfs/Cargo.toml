@@ -127,6 +127,9 @@ grep-matcher = "0.1.8"
 grep-regex = "0.1.14"
 grep-searcher = "0.1.16"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
@@ -134,7 +137,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 tempfile = "3.12"
 criterion = "0.5"
-tokio = { version = "1.38", features = ["full"] }
+tokio = { version = "1.38", features = ["full", "test-util"] }
 toml = "0.8"
 # Used by the S3/TOS git integration tests (crates/ragfs/tests/git_s3_integration.rs)
 gix-hash = "0.14"
@@ -148,5 +151,5 @@ default = []
 cache = ["dep:fred", "dep:libloading", "dep:native-tls"]
 test-utils = []
 s3 = ["aws-sdk-s3", "aws-config", "aws-types"]
-postgres = ["dep:postgres", "dep:postgres-native-tls", "dep:native-tls"]
+postgres = ["dep:postgres", "dep:postgres-native-tls", "dep:native-tls", "sqlx/postgres", "sqlx/tls-native-tls"]
 full = ["s3", "cache", "postgres"]

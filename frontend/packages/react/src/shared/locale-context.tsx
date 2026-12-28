@@ -1,24 +1,17 @@
-import { createContext, useContext } from 'react';
-import type { ReactNode } from 'react';
+import { useSyncExternalStore } from 'react';
+import {
+  getI18nLocale,
+  getI18nRevision,
+  subscribeI18n,
+} from '../i18n/instance.js';
 import type { Locale } from './locale.js';
 
-const LocaleContext = createContext<Locale>('en-US');
-
-/** A local prop overrides the nearest language scope without changing requests. */
-export function useLocale(locale?: Locale): Locale {
-  const inherited = useContext(LocaleContext);
-  return locale ?? inherited;
+export function useI18nRevision() {
+  return useSyncExternalStore(subscribeI18n, getI18nRevision, getI18nRevision);
 }
 
-export function LocaleProvider({
-  locale,
-  children,
-}: {
-  locale?: Locale;
-  children?: ReactNode;
-}) {
-  const value = useLocale(locale);
-  return (
-    <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>
-  );
+/** Formatting, layout and copy always follow the same application language. */
+export function useLocale(): Locale {
+  useI18nRevision();
+  return getI18nLocale();
 }

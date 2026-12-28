@@ -1,0 +1,436 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-3d-viewer {
+  --agentic-3d-accent: rgb(var(--success-6));
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: @agentic-3d-viewer-min-height;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(
+    60.68% 60.68% at 50% 50%,
+    color-mix(in srgb, var(--color-text-1) 6%, var(--color-bg-1)) 0%,
+    color-mix(in srgb, var(--color-text-1) 3%, var(--color-bg-1)) 40%,
+    var(--color-bg-1) 72%,
+    var(--color-bg-1) 100%
+  );
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+}
+
+.@{agentic-prefix}-3d-viewer__mount,
+.@{agentic-prefix}-3d-viewer__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.@{agentic-prefix}-3d-viewer__canvas {
+  touch-action: none;
+  outline: none;
+}
+
+.@{agentic-prefix}-3d-viewer--with-toolbar {
+  display: flex;
+  flex-direction: column;
+
+  .@{agentic-prefix}-3d-viewer__mount {
+    flex: 1;
+    min-height: 0;
+    height: 0;
+  }
+
+  .@{agentic-prefix}-3d-viewer__stats {
+    top: auto;
+    right: 20px;
+    bottom: 20px;
+    left: auto;
+  }
+
+  .@{agentic-prefix}-3d-viewer__panel {
+    top: 64px;
+  }
+}
+
+.@{agentic-prefix}-3d-viewer__toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: @agentic-space-1;
+  padding: @agentic-space-2;
+  border-bottom: @agentic-border-width solid var(--color-border-2);
+  background: var(--color-bg-2);
+}
+
+.@{agentic-prefix}-3d-viewer__toolbar-item {
+  display: inline-flex;
+}
+
+.@{agentic-prefix}-3d-viewer:focus-visible {
+  outline: 2px solid var(--agentic-3d-accent);
+  outline-offset: -2px;
+}
+
+.@{agentic-prefix}-3d-viewer__state {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--color-bg-1) 30%, transparent);
+}
+
+.@{agentic-prefix}-3d-viewer__progress {
+  position: relative;
+  width: 160px;
+  height: 160px;
+}
+.@{agentic-prefix}-3d-viewer__loading {
+  flex-direction: column;
+  gap: @agentic-space-3;
+}
+.@{agentic-prefix}-3d-viewer__phase {
+  color: var(--color-text-2);
+  font-size: @agentic-font-size;
+}
+.@{agentic-prefix}-3d-viewer__progress svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.@{agentic-prefix}-3d-viewer__progress circle {
+  transition: stroke-dasharray @agentic-duration-slow ease-out;
+}
+.@{agentic-prefix}-3d-viewer__progress span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-1);
+  font-size: @agentic-3d-viewer__progress-font-size;
+  font-weight: @agentic-3d-viewer__progress-font-weight;
+}
+
+.@{agentic-prefix}-3d-viewer__error {
+  flex-direction: column;
+  gap: @agentic-3d-viewer__error-gap;
+  padding: @agentic-3d-viewer__error-padding;
+  text-align: center;
+  background: var(--color-bg-1);
+}
+.@{agentic-prefix}-3d-viewer__error svg {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: rgb(var(--danger-6));
+  stroke-width: 1.6;
+}
+.@{agentic-prefix}-3d-viewer__error strong {
+  font-size: @agentic-3d-viewer__error-font-size;
+  font-weight: @agentic-3d-viewer__error-font-weight;
+}
+.@{agentic-prefix}-3d-viewer__error span {
+  max-width: 440px;
+  color: color-mix(in srgb, var(--color-text-1) 45%, transparent);
+  font-size: @agentic-3d-viewer__error-font-size-2;
+  line-height: @agentic-3d-viewer__error-line-height;
+}
+
+.@{agentic-prefix}-3d-viewer__hint {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  width: 42px;
+  height: 42px;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: @agentic-3d-viewer__hint-padding;
+  border: @agentic-border-width solid
+    color-mix(in srgb, var(--color-border-1) 10%, transparent);
+  border-radius: @agentic-3d-viewer__hint-border-radius;
+  background: color-mix(in srgb, var(--color-bg-1) 92%, transparent);
+  box-shadow: @agentic-three-d-file-viewer-shadow-geometry-1
+    color-mix(in srgb, var(--color-black) 32%, transparent);
+  backdrop-filter: blur(20px);
+  transition:
+    width @agentic-duration-slow ease-out,
+    border-radius @agentic-duration-slow ease-out;
+  white-space: nowrap;
+}
+
+.@{agentic-prefix}-3d-viewer__hint:hover,
+.@{agentic-prefix}-3d-viewer__hint:focus-within {
+  width: 285px;
+  border-radius: @agentic-3d-viewer__hint-border-radius-2;
+}
+.@{agentic-prefix}-3d-viewer__bulb {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  fill: var(--agentic-3d-accent);
+}
+.@{agentic-prefix}-3d-viewer__hint-details {
+  display: flex;
+  align-items: center;
+  gap: @agentic-3d-viewer__hint-details-gap;
+  margin-left: @agentic-3d-viewer__hint-details-margin-left;
+  opacity: 0;
+  transition: opacity 180ms ease-out 70ms;
+}
+.@{agentic-prefix}-3d-viewer__hint:hover
+  .@{agentic-prefix}-3d-viewer__hint-details,
+.@{agentic-prefix}-3d-viewer__hint:focus-within
+  .@{agentic-prefix}-3d-viewer__hint-details {
+  opacity: 1;
+}
+.@{agentic-prefix}-3d-viewer__hint-details i {
+  width: 4px;
+  height: 16px;
+  border-radius: @agentic-3d-viewer__hint-details-border-radius;
+  background: color-mix(in srgb, var(--color-bg-1) 75%, transparent);
+}
+.@{agentic-prefix}-3d-viewer__hint-details span {
+  display: flex;
+  align-items: center;
+  gap: @agentic-3d-viewer__hint-details-gap-2;
+  color: color-mix(in srgb, var(--color-text-1) 85%, transparent);
+  font-size: @agentic-3d-viewer__hint-details-font-size;
+  font-weight: @agentic-3d-viewer__hint-details-font-weight;
+}
+
+.@{agentic-prefix}-3d-viewer__mouse {
+  width: 12px;
+  height: 16px;
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-text-1) 60%, transparent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.25;
+}
+
+.@{agentic-prefix}-3d-viewer__stats {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: @agentic-3d-viewer__stats-gap;
+  height: 32px;
+  padding: @agentic-3d-viewer__stats-padding;
+  border: @agentic-border-width solid
+    color-mix(in srgb, var(--color-border-1) 9%, transparent);
+  border-radius: @agentic-3d-viewer__stats-border-radius;
+  background: color-mix(in srgb, var(--color-bg-1) 88%, transparent);
+  box-shadow: @agentic-three-d-file-viewer-shadow-geometry-2
+    color-mix(in srgb, var(--color-black) 22%, transparent);
+  backdrop-filter: blur(16px);
+  color: color-mix(in srgb, var(--color-text-1) 72%, transparent);
+  font-size: @agentic-3d-viewer__stats-font-size;
+}
+
+.@{agentic-prefix}-3d-viewer__stats i {
+  width: 1px;
+  height: 12px;
+  background: color-mix(in srgb, var(--color-bg-1) 12%, transparent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 30;
+  width: 300px;
+  overflow: hidden;
+  border: @agentic-border-width solid
+    color-mix(in srgb, var(--color-border-1) 10%, transparent);
+  border-radius: @agentic-3d-viewer__panel-border-radius;
+  background: color-mix(in srgb, var(--color-bg-1) 96%, transparent);
+  box-shadow: @agentic-three-d-file-viewer-shadow-geometry-3
+    color-mix(in srgb, var(--color-black) 36%, transparent);
+  backdrop-filter: blur(20px);
+}
+
+.@{agentic-prefix}-3d-viewer__panel.is-collapsed {
+  width: 164px;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content {
+  display: grid;
+  gap: @agentic-3d-viewer__panel-content-gap;
+  padding: @agentic-3d-viewer__panel-content-padding;
+  border-top: 1px solid
+    color-mix(in srgb, var(--color-border-1) 8%, transparent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content label {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: @agentic-3d-viewer__panel-content-gap-2;
+  color: color-mix(in srgb, var(--color-text-1) 58%, transparent);
+  font-size: @agentic-3d-viewer__panel-content-font-size;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content select,
+.@{agentic-prefix}-3d-viewer__panel-content input {
+  min-width: 0;
+  accent-color: var(--agentic-3d-accent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content select {
+  grid-column: 2 / 4;
+  height: 28px;
+  padding: @agentic-3d-viewer__panel-content-padding-2;
+  border: @agentic-border-width solid
+    color-mix(in srgb, var(--color-border-1) 8%, transparent);
+  border-radius: @agentic-3d-viewer__panel-content-border-radius;
+  outline: none;
+  background: color-mix(in srgb, var(--color-bg-1) 7%, transparent);
+  color: color-mix(in srgb, var(--color-text-1) 86%, transparent);
+  font-size: @agentic-3d-viewer__panel-content-font-size;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content output {
+  grid-column: 3;
+  color: color-mix(in srgb, var(--color-text-1) 82%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content input[type='range'] {
+  --agentic-3d-range-progress: 33.333%;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  grid-column: 2 / 4;
+  width: 100%;
+  height: 18px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: linear-gradient(
+      to right,
+      var(--agentic-3d-accent) 0,
+      var(--agentic-3d-accent) var(--agentic-3d-range-progress),
+      color-mix(in srgb, var(--color-bg-1) 14%, transparent)
+        var(--agentic-3d-range-progress),
+      color-mix(in srgb, var(--color-bg-1) 14%, transparent) 100%
+    )
+    center / 100% 4px no-repeat;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: @agentic-3d-viewer__panel-content-border-radius-2;
+  background: transparent;
+  box-shadow: none;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  margin-top: @agentic-3d-viewer__panel-content-margin-top;
+  border: 2px solid var(--color-border-4);
+  border-radius: 50%;
+  background: var(--agentic-3d-accent);
+  box-shadow: @agentic-three-d-file-viewer-shadow-geometry-4
+    var(--agentic-3d-accent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']::-moz-range-track {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: @agentic-3d-viewer__panel-content-border-radius-2;
+  background: color-mix(in srgb, var(--color-bg-1) 14%, transparent);
+  box-shadow: none;
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: @agentic-3d-viewer__panel-content-border-radius-2;
+  background: var(--agentic-3d-accent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']::-moz-range-thumb {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--color-border-4);
+  border-radius: 50%;
+  background: var(--agentic-3d-accent);
+  box-shadow: @agentic-three-d-file-viewer-shadow-geometry-4
+    var(--agentic-3d-accent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    @agentic-three-d-file-viewer-shadow-geometry-4 var(--agentic-3d-accent),
+    @agentic-three-d-file-viewer-shadow-geometry-5
+      color-mix(in srgb, rgb(var(--success-6)) 25%, transparent);
+}
+
+.@{agentic-prefix}-3d-viewer__panel-content
+  input[type='range']:focus-visible::-moz-range-thumb {
+  box-shadow:
+    @agentic-three-d-file-viewer-shadow-geometry-4 var(--agentic-3d-accent),
+    @agentic-three-d-file-viewer-shadow-geometry-5
+      color-mix(in srgb, rgb(var(--success-6)) 25%, transparent);
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+  .@{agentic-prefix}-3d-viewer__hint {
+    bottom: 12px;
+    left: 12px;
+  }
+
+  .@{agentic-prefix}-3d-viewer__hint:focus {
+    width: min(285px, calc(100vw - 24px));
+  }
+
+  .@{agentic-prefix}-3d-viewer__panel {
+    top: 12px;
+    right: 12px;
+    width: min(300px, calc(100% - 24px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .@{agentic-prefix}-3d-viewer__progress circle,
+  .@{agentic-prefix}-3d-viewer__hint,
+  .@{agentic-prefix}-3d-viewer__hint-details {
+    transition: none;
+  }
+}

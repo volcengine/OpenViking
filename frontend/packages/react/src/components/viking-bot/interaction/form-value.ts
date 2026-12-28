@@ -12,14 +12,20 @@ export type FormError = 'required' | 'timeInvalid' | 'weekdayRequired';
 export function initialAnswer(
   request: FormRequest,
 ): VikingBotInteractionAnswer | undefined {
-  if (request.kind === 'choice') return undefined;
+  if (request.kind === 'choice') {
+    const value = request.defaultValue;
+    // A value outside the options is the custom entry's answer — a directory the
+    // user typed, restored by "previous". The caller drops a stale suggestion
+    // before this point, so keeping it here is safe.
+    return value !== undefined ? { kind: 'choice', value } : undefined;
+  }
   if (request.kind === 'text')
-    return { kind: 'text', value: request.initialValue ?? '' };
+    return { kind: 'text', value: request.defaultValue ?? '' };
   if (request.kind === 'repair')
-    return request.initialValue === undefined
+    return request.defaultValue === undefined
       ? undefined
-      : { kind: 'repair', value: request.initialValue };
-  const value = request.initialValue;
+      : { kind: 'repair', value: request.defaultValue };
+  const value = request.defaultValue;
   return {
     kind: 'schedule',
     value:
@@ -36,9 +42,7 @@ export function validateAnswer(
   if (!answer || answer.kind !== request.kind) return 'required';
   if (request.kind === 'choice' && answer.kind === 'choice') {
     if (request.options.some((option) => option.value === answer.value)) return;
-    return request.allowCustomInput && answer.value.trim()
-      ? undefined
-      : 'required';
+    return request.customOption && answer.value.trim() ? undefined : 'required';
   }
   if (request.kind === 'repair' && answer.kind === 'repair')
     return request.options.some((option) => option.id === answer.value)

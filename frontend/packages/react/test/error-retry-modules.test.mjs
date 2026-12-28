@@ -37,6 +37,7 @@ const browser = () => ({
   treeMonitoring: [],
   dashboards: new Map(),
   isReady: true,
+  identifyUri: (uri) => uri,
   actions: {
     refresh: async () => {},
     select: noop,
@@ -90,8 +91,10 @@ for (const [name, view, preserve] of [
           defaultMode: 'conversation',
           conversation: {
             messages: [],
-            messageList: h(f.Content),
-            composer: h('input', { 'data-conversation-input': true }),
+            slots: {
+              messageList: h(f.Content),
+              composer: h('input', { 'data-conversation-input': true }),
+            },
           },
         }),
       ),
@@ -106,7 +109,6 @@ for (const [name, view, preserve] of [
           browser: { ...browser(), dashboardError: error(f) },
           entries: {},
           rootUri: 'viking://resources',
-          treeRef: { current: null },
           locale: 'en-US',
         }),
       ),
@@ -135,12 +137,10 @@ for (const [name, view, preserve] of [
 test('FileBrowser search results retry preserves the search field and its current query', async (t) => {
   t.mock.method(console, 'error', () => {});
   const failure = fault();
-  const transport = fixture(target, false, (call) =>
-    call.path.endsWith('/search/find')
-      ? Response.json({
-          status: 'ok',
-          result: { resources: [{ uri: target, abstract: 'Search result' }] },
-        })
+  const result = { resources: [{ uri: target, abstract: 'Search result' }] };
+  const transport = fixture(target, false, ({ path }) =>
+    path.endsWith('/search/find')
+      ? Response.json({ status: 'ok', result })
       : undefined,
   );
   const content = () =>

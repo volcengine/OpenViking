@@ -31,7 +31,8 @@ for (const [command, status, recordStatus] of [
           root_uri: 'viking://resources/demo',
         });
       },
-      { requestOptions: { userId: 'task-user' }, locale: 'zh-CN' },
+      { locale: 'zh-CN' },
+      { userId: 'task-user' },
     );
     try {
       await host.execute(command);
@@ -76,13 +77,15 @@ test('Console custom task adapter is isolated and aborts on identity switch', as
     getTask: (id, signal) =>
       new Promise((resolve) => pending.push({ id, signal, resolve })),
   };
-  const props = { taskService, requestOptions: { userId: 'first' } };
-  const host = await mount(async () => ok({ task_id: 'same' }), props);
+  const props = { tasks: { service: taskService } };
+  const host = await mount(async () => ok({ task_id: 'same' }), props, {
+    userId: 'first',
+  });
   try {
     await host.execute('ov add-resource https://example.com/resource');
     await tick();
     assert.equal(pending.length, 1);
-    await host.render({ ...props, requestOptions: { userId: 'second' } });
+    await host.render(props, { userId: 'second' });
     assert.equal(pending[0].signal.aborted, true);
     await host.execute('ov add-resource https://example.com/next');
     await tick();
@@ -116,8 +119,7 @@ test('a completed resource import keeps its output and opens the final URI witho
           }),
     {
       locale: 'zh-CN',
-      onOpenUri: () => assert.fail('The command callback takes precedence'),
-      command: { onOpenUri: (uri) => opened.push(uri) },
+      onOpenUri: (uri) => opened.push(uri),
     },
   );
   try {
@@ -174,7 +176,7 @@ test('CLI task query failures stay inline without cancelling tracking', async ()
     },
   };
   const host = await mount(async () => ok({ task_id: 'query-failure' }), {
-    taskService,
+    tasks: { service: taskService },
     locale: 'en-US',
   });
   try {

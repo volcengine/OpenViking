@@ -7,6 +7,24 @@ const root = new URL(
 const catalog = JSON.parse(
   await readFile(new URL('catalog.json', root), 'utf8'),
 );
+const retiredOwners = new Set([
+  'ContextPicker',
+  'ExperienceDashboard',
+  'FileBrowserActionBar',
+  'ScopeSelector',
+  'ScopeSwitcher',
+  'WikiDashboard',
+]);
+const retiredEntries = catalog.filter((entry) =>
+  retiredOwners.has(entry.owner),
+);
+if (retiredEntries.length > 0) {
+  throw new Error(
+    `Monitoring catalog contains retired component owners: ${retiredEntries
+      .map((entry) => entry.owner)
+      .join(', ')}`,
+  );
+}
 const profiles = new Map();
 for (const file of ['views.ts', 'transport.ts', 'poll.ts', 'fault.ts']) {
   const source = await readFile(new URL(file, root), 'utf8');
@@ -57,15 +75,26 @@ for (const lang of ['zh', 'en']) {
       .map((entry) => {
         if (!profiles.has(entry.profile))
           throw new Error(`Unknown profile: ${entry.profile}`);
-        return `| ${code(entry.name)} | ${code(entry.owner)} | ${code(entry.region ?? (lang === 'zh' ? '所属组件区域' : 'Owned region'))} | ${code(entry.profile)} | ${entry[lang]} |`;
+        const region =
+          entry.region ?? (lang === 'zh' ? '所属组件区域' : 'Owned region');
+        const fields = `[${code(entry.profile)}](#${entry.profile.toLowerCase()})`;
+        return `| <span id="${entry.name}" />${code(entry.name)}<br />${code(entry.owner)} · ${code(region)} | ${entry[lang]}<br />params · ${fields} |`;
       });
-    return (
-      `## ${titles[lang === 'zh' ? 0 : 1]}\n\n| ${lang === 'zh' ? '事件 / source.component / region / params 字段组 / 触发口径' : 'Event / source.component / region / params group / Occurrence'}`.replaceAll(
-        ' / ',
-        ' | ',
-      ) + ` |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`
-    );
+    const header =
+      lang === 'zh'
+        ? '事件与来源 | 触发条件与字段'
+        : 'Event and source | When it fires and fields';
+    return `## ${titles[lang === 'zh' ? 0 : 1]}\n\n| ${header} |\n| --- | --- |\n${rows.join('\n')}`;
   });
+  const links = Object.values(groups).map((titles) => {
+    const title = titles[lang === 'zh' ? 0 : 1];
+    return `[${title}](#${title.toLowerCase().replaceAll(' ', '-')})`;
+  });
+  const source =
+    lang === 'zh'
+      ? '事件名下方依次列出 `source.component` 与 `region`。选择字段组名称查看 `params` 的类型。'
+      : 'Each event is followed by `source.component` and `region`. Select the field group to see the type of `params`.';
+  parts.unshift(links.join(' · '), source);
   parts.push(
     lang === 'zh'
       ? '## params 字段组\n\n`Ready` 包含 `durationMs`（毫秒）和 `visibility`。`Fault` 包含 `errorKind`、配对的 `code`、`observedAt`、`incidentId`、`faultRole`、`causeEventId`、`elapsedMs` 和 `traceSnapshot`。公共字段含义见[前端监控](./monitoring)。'

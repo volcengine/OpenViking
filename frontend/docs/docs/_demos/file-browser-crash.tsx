@@ -1,9 +1,10 @@
+import { Button } from '@arco-design/web-react';
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
-import { Button } from '#demo-controls';
+
 import { usePreviewControls } from '#file-browser-preview-controls';
 import { MEMORIES } from '#file-browser-basic-data';
 
@@ -22,18 +23,16 @@ function Browser({
   const preview = usePreviewControls(locale);
   return (
     <OpenVikingProvider fetch={preview.fetch}>
-      <div style={{ height: 480, display: 'flex' }}>
+      <div style={{ height: 800, display: 'flex' }}>
         <FileBrowser
-          locale={locale}
-          defaultExpandedUri={MEMORIES}
+          defaultExpansion={MEMORIES}
           defaultUri={PROFILE}
           onImportResources={() => undefined}
-          renderImportResources={(trigger) =>
-            target === 'tree' ? <Fault>{trigger}</Fault> : trigger
-          }
-          previewSlots={{
-            // 预览操作区由组件内的错误边界接住，和目录树是两个独立区域。
-            actions:
+          slots={{
+            importResources: ({ trigger }) =>
+              target === 'tree' ? <Fault>{trigger}</Fault> : trigger,
+            // 预览区由组件内的错误边界接住，和目录树是两个独立区域。
+            footerMeta:
               target === 'preview'
                 ? () => (
                     <Fault>

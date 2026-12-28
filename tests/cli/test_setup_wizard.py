@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
+from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -435,29 +438,35 @@ class TestConfigWriting:
 
     def test_run_init_writes_to_env_config_path(self, tmp_path):
         config_path = tmp_path / "runtime" / "ov.conf"
-        config = {
-            "embedding": {"dense": {"provider": "ollama", "model": "qwen", "dimension": 1024}},
-            "storage": {"workspace": str(config_path.parent / "data")},
-        }
+        workspace = str(config_path.parent / "data")
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=2),
-            patch("openviking_cli.setup_wizard._wizard_ollama", return_value=(config, True)),
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[2, 1, 2]),
+            patch(
+                "openviking_cli.setup_wizard._wizard_ollama",
+                side_effect=lambda: (
+                    _build_ollama_config(EMBEDDING_PRESETS[0], VLM_PRESETS[0], workspace),
+                    True,
+                ),
+            ),
             patch("openviking_cli.setup_wizard._wizard_query_planner", return_value=None),
             patch(
                 "openviking_cli.setup_wizard._wizard_server",
                 return_value={"host": "127.0.0.1"},
             ),
             patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
-            patch("openviking_cli.setup_wizard._write_config", return_value=True) as mock_write,
             patch("openviking_cli.setup_wizard._post_save_actions", return_value=None),
             patch("builtins.print"),
         ):
             assert run_init() == 0
+            first = json.loads(config_path.read_text())
+            meta = first["storage"]["meta_store"]
+            assert first["storage"]["workspace"] == workspace and meta["provider"] == "sqlite"
+            assert len(base64.b64decode(meta["params"]["encryption_key"], validate=True)) == 32
 
-        expected = dict(config)
-        expected["server"] = {"host": "127.0.0.1"}
-        mock_write.assert_called_once_with(expected, config_path)
+            assert run_init() == 0
+        assert json.loads(config_path.read_text())["storage"] == first["storage"]
+        assert json.loads(config_path.with_suffix(".conf.bak").read_text()) == first
 
 
 # ---------------------------------------------------------------------------
@@ -959,9 +968,7 @@ class TestServerWizard:
 
         assert result is not None
         key = result["root_api_key"]
-        # 64-char hex, matching the repo's root-key convention (token_hex(32)).
-        assert len(key) == 64
-        int(key, 16)  # raises if not hex
+        assert re.fullmatch(r"ovrk_[0-9a-f]{64}", key)
         assert result == {"host": "0.0.0.0", "port": 1933, "root_api_key": key}
         # The full key must be displayed to the user exactly once.
         output = "\n".join(
@@ -1022,7 +1029,7 @@ class TestServerWizardCurrentDefaults:
 
         assert result is not None
         assert result["root_api_key"] != self.CURRENT["root_api_key"]
-        assert len(result["root_api_key"]) == 64
+        assert re.fullmatch(r"ovrk_[0-9a-f]{64}", result["root_api_key"])
 
 
 class TestGatewayWizard:
@@ -1178,7 +1185,8 @@ class TestGatewayWizard:
         # Shown once when generated; never in the summary.
         assert output.count(key) == 1
         assert "root-secret" not in output
-        assert "Gateway:       enabled on server port · management key required" in output
+        assert written["storage"]["meta_store"]["params"]["encryption_key"] not in output
+        assert "Context API:   enabled on server port · management key required" in output
 
 
 class TestCurrentConfigSeeding:
@@ -1234,27 +1242,96 @@ class TestCurrentConfigSeeding:
         assert _vlm_option_index_for({"provider": "openai", "api_base": "https://my.proxy"}) == 7
         assert _vlm_option_index_for({"provider": "litellm", "model": "ollama/qwen3.6:27b"}) == 8
 
-    def test_run_init_menu_shows_current_values(self, tmp_path):
+    async def test_run_init_menu_shows_current_values(self, tmp_path, monkeypatch):
+        from openviking.resource.watch_types import WatchTask
+        from openviking.server.config import load_server_config
+        from openviking_cli.utils.config.config_loader import load_json_config
+        from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
         config_path = tmp_path / "ov.conf"
-        config_path.write_text(json.dumps(_existing_config()), encoding="utf-8")
+        monkeypatch.setenv("OPENVIKING_CONFIG_FILE", str(config_path))
+        monkeypatch.setenv("OV_TEST_WATCH_KEY", base64.b64encode(b"k" * 32).decode("ascii"))
+        original = _existing_config()
+        original["vlm"]["api_key"] = "old-test-only"
+        original["service_name"] = "original-instance"
+        original["storage"] = {
+            "workspace": str(tmp_path / "old-data"),
+            "watch_store": {
+                "provider": "sqlite",
+                "params": {
+                    "path": str(tmp_path / "custom.db"),
+                    "credential_encryption_key": "${OV_TEST_WATCH_KEY}",
+                },
+            },
+            "agfs": {"coordination": {"provider": "cache"}},
+        }
+        original["cache"] = {"instances": {"default": {"provider": "redis"}}}
+        original["server"] = {
+            "host": "0.0.0.0",
+            "root_api_key": "test-root",
+            "roles": ["api"],
+            "account_store": {"provider": "file", "params": {"read_only": True}},
+        }
+        original["gateway"] = {"enabled": True, "management_key": "g" * 32}
+        original["query_planner"] = _build_query_planner_config(QUERY_PLANNER_PRESETS[0])
+        config_path.write_text(json.dumps(original), encoding="utf-8")
+
+        @asynccontextmanager
+        async def open_watch():
+            config = OpenVikingConfig.from_dict(load_json_config(config_path))
+            store = config.storage.build_watch_store(
+                service_name=config.service_name, viking_fs=None
+            )
+            try:
+                await store.initialize()
+                yield store
+            finally:
+                await store.close()
+
+        task = WatchTask(
+            path="https://example.org/doc",
+            to_uri="viking://resources/doc",
+            auth_state={"token": "test-only"},
+        )
+        async with open_watch() as store:
+            await store.create_task(task)
+
+        cloud = {"provider": "openai", "model": "new-vlm", "api_key": "test-only"}
         with (
-            patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=6) as mock_choice,
+            patch(
+                "openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 1, 1]
+            ) as mock_choice,
+            patch(
+                "openviking_cli.setup_wizard._wizard_two_step",
+                return_value=({**_existing_config(), "vlm": cloud}, None),
+            ),
+            patch("openviking_cli.setup_wizard._prompt_required_int", return_value=1933),
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[False, True, True]),
+            patch("openviking_cli.setup_wizard._post_save_actions"),
             patch("builtins.print") as mock_print,
         ):
             assert run_init() == 0
 
         # Action menu descriptions carry the current values.
-        options = mock_choice.call_args.args[1]
+        options = mock_choice.call_args_list[0].args[1]
         labels = dict(options)
         assert "openai · old-vlm" in labels["Update VLM"]
         assert "ollama · qwen" in labels["Update embedding"]
-        assert "127.0.0.1" in labels["Update server & auth"]
+        assert "0.0.0.0" in labels["Update server & auth"]
         # And the current-configuration block is printed above the menu.
         output = "\n".join(
             " ".join(str(arg) for arg in call.args) for call in mock_print.call_args_list
         )
         assert "Current configuration" in output
+        updated = json.loads(config_path.read_text())
+        assert updated["vlm"] == cloud and "query_planner" not in updated
+        assert updated["storage"] == original["storage"] and updated["cache"] == original["cache"]
+        assert updated["gateway"] == {"enabled": True}
+        server = load_server_config(str(config_path))
+        assert server.account_store.provider == "file" and server.account_store.params["read_only"]
+        assert server.get_effective_auth_mode() == "dev" and server.roles == ["api"]
+        async with open_watch() as reopened:
+            assert (await reopened.get_task(task.task_id)).auth_state == task.auth_state
 
     def test_update_section_shows_change_diff(self, tmp_path):
         config_path = tmp_path / "ov.conf"
@@ -1541,8 +1618,15 @@ class TestPartialUpdate:
     def test_unreadable_config_returns_error(self, tmp_path):
         config_path = tmp_path / "ov.conf"
         config_path.write_text("{not json", encoding="utf-8")
-        with patch("builtins.print"):
+        with (
+            patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}),
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 1]),
+            patch("builtins.print"),
+        ):
             assert _update_existing_config(config_path, "vlm") == 1
+            assert run_init() == 1
+        assert config_path.read_text() == "{not json"
+        assert not config_path.with_suffix(".conf.bak").exists()
 
 
 class TestRunInitExistingConfigMenu:
