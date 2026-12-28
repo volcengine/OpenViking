@@ -346,6 +346,7 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    ovTimerCas: boolEnv('OV_SUPERAGENT_OV_TIMER_CAS', false),
     compactTools: boolEnv('OV_SUPERAGENT_COMPACT_TOOLS', true),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
