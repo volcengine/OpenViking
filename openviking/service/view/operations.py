@@ -160,7 +160,7 @@ async def read(service, native, ctx, *, uri, **options):
     if bound.mount.grant and "bypass_acl" in options:
         options.update(user_settings=None, bypass_acl=False)
     if bound.mount.grant and "restore" in options:
-        # Private values belong to the source user. A subscriber sees only the references.
+        # Do not restore references to the source user's private values.
         options["restore"] = False
     if table.unnamed(uri):
         # The read still reports a missing file or a rejected source.

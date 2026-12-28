@@ -174,7 +174,7 @@ async def test_read_and_write_use_only_visible_paths(mixed):
     assert await read(api, HOME + FILE, view=False) == "updated"
 
 
-async def test_a_subscriber_reads_no_secret_and_runs_no_tool(users, service):
+async def test_a_subscriber_gets_references_unrestored_and_runs_no_tool(users, service):
     api, create = users
     ctx = RequestContext(user=UserIdentifier("team", "work"), role=Role.USER)
     await service.privacy_configs.upsert(ctx, "credential", "db", {"password": "SECRET"})
