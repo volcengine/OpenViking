@@ -18,7 +18,9 @@ it('get_time reports the daemon local date and offset at the requested instant',
     action: 'create', title: 'Stretch', text: 'Stretch', decision_id: 'evt-timer-request',
     delivery: { mode: 'owner' }, schedule: { type: 'daily', time: '09:30' }, ...fields,
   });
-  await assert.rejects(create({ timezone: 'Etc/Unknown' }), { code: 'invalid_input' });
+  for (const timezone of ['Etc/Unknown', ':UTC', 'UTC0', '<+08>-8']) {
+    await assert.rejects(create({ timezone }), { code: 'invalid_input' });
+  }
   await assert.rejects(create({ schedule: { type: 'daily', time: '09:30', timezone: 'Invalid/Zone' } }), { code: 'invalid_input' });
   assert.equal(repository.listActive().length, 0);
   const { data: timer } = await create();
@@ -67,4 +69,55 @@ it('get_time reports the daemon local date and offset at the requested instant',
   assert.equal(TimerSchedule.normalize(daily, { nowMs: now, timezone: '-03:30' }).timezone, '-03:30');
   assert.equal(TimerSchedule.normalize({ ...daily, timezone: 'America/New_York' }, { nowMs: now }).timezone, 'America/New_York');
   assert.equal(TimerSchedule.nextAfter(stored.schedule, timer.next_run_at_ms), Date.parse('2030-01-03T01:30:00Z'));
+});
+
+it('honors configured TZ when ICU silently falls back to a non-UTC host', async (t) => {
+  // Simulate a New York host even on UTC CI. Explicit Intl zones still use real rules.
+  const NativeFormat = Intl.DateTimeFormat;
+  t.mock.method(Intl, 'DateTimeFormat', function (locale, options) {
+    return new NativeFormat(locale, { timeZone: 'America/New_York', ...options });
+  });
+  const now = Date.parse('2030-01-02T01:00:00Z');
+  const { call, acceptChat, repository } = setup(t, { now });
+  const daily = { type: 'daily', time: '09:30' };
+  delete process.env.TZ;
+  assert.equal((await call('get_time')).data.timezone, 'America/New_York');
+  process.env.TZ = '';
+  assert.equal((await call('get_time')).data.timezone, 'America/New_York');
+  assert.equal(TimerSchedule.normalize(daily, { nowMs: now }).nextRunAtMs, Date.parse('2030-01-02T14:30:00Z'));
+  for (const [tz, zone, utc] of [
+    ['<+08>-8', '+08:00', '01:30'], ['<-0330>3:30', '-03:30', '13:00'],
+    ['IST-5:30', '+05:30', '04:00'], ['CST-08:00', '+08:00', '01:30'],
+    ['GMT+8', '+08:00', '01:30'], ['GMT-0330', '-03:30', '13:00'], ['+05:45', '+05:45', '03:45'],
+    [':UTC', 'UTC', '09:30'], [':Etc/UTC', 'UTC', '09:30'], [':Etc/GMT', 'UTC', '09:30'],
+    [':Asia/Shanghai', 'Asia/Shanghai', '01:30'],
+    ['UTC0', '+00:00', '09:30'], ['UTC+0', '+00:00', '09:30'], ['<+00>0', '+00:00', '09:30'],
+  ]) {
+    process.env.TZ = tz;
+    const { data } = await call('get_time');
+    const timer = TimerSchedule.normalize(daily, { nowMs: now });
+    assert.equal(data.timezone, zone, tz);
+    assert.equal(timer.schedule.timezone, zone, tz);
+    assert.equal(timer.nextRunAtMs, Date.parse(`2030-01-02T${utc}:00Z`), tz);
+  }
+
+  acceptChat();
+  const create = () => call('timer', {
+    action: 'create', title: 'Stretch', text: 'Stretch', decision_id: 'evt-timer-request',
+    delivery: { mode: 'owner' }, schedule: daily,
+  });
+  for (const tz of [
+    '<+08>-8:60', '+25:00', 'EST5EDT,M3.2.0,M11.1.0', 'GMT+0800:00',
+    ':Invalid/Zone', '::UTC', ':', ':+08:00', '   ',
+  ]) {
+    process.env.TZ = tz;
+    await assert.rejects(call('get_time'), /daemon timezone/, tz);
+    await assert.rejects(create(), { code: 'invalid_input' }, tz);
+  }
+  assert.equal(repository.listActive().length, 0);
+  process.env.TZ = 'UTC0';
+  await create();
+  const [stored] = repository.listActive();
+  assert.equal(stored.timezone, '+00:00');
+  assert.equal(stored.schedule.timezone, '+00:00');
 });

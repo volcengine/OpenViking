@@ -50,34 +50,33 @@ function occurrenceCheckRow(row) {
   };
 }
 
-function usableTimezone(zone) {
-  if (typeof zone !== 'string' || !zone) return false;
+function intlTimezone(zone) {
+  if (typeof zone !== 'string' || !zone) return null;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone });
-    return true;
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export function defaultTimezone() {
-  const tz = process.env.TZ?.trim();
-  // ICU can return Etc/Unknown, no name, or even UTC for an unsupported TZ.
-  // Keep usable ICU names and offsets (including GMT+8), but don't mistake
-  // a fixed-offset setting for UTC just because ICU didn't recognize it.
-  if (tz && /^[+-]/.test(tz) && usableTimezone(tz)) return tz;
-  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const ambiguousUTC = resolved === 'UTC' && tz && !usableTimezone(tz);
-  if (!ambiguousUTC && usableTimezone(resolved)) return resolved;
-  if (usableTimezone(tz)) return tz;
+  // ICU can silently fall back to any host zone for an unsupported TZ.
+  // Consult the host only for an unset or empty TZ. A colon is allowed
+  // for named zones in TZ, never for an explicit timer timezone.
+  const configured = process.env.TZ;
+  const tz = configured ? configured.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const named = intlTimezone(tz?.replace(/^:(?=[A-Za-z])/, ''));
+  if (named) return named;
 
-  // A fixed POSIX TZ gives the offset *to* UTC: <+08>-8 means +08:00.
-  // Never reduce a zone with daylight saving rules to today's offset.
-  const fixed = /^(?:<[A-Za-z0-9+-]{3,}>|[A-Za-z]{3,})([+-]?)(\d{1,2})(?::([0-5]\d)(?::00)?)?$/.exec(tz);
+  // Preserve ICU's signed GMT offsets (GMT+8 means +08:00). Fixed POSIX
+  // offsets instead give the distance *to* UTC (<+08>-8 means +08:00).
+  const normalized = tz?.replace(/^(GMT[+-]\d{1,2})(\d{2})$/i, '$1:$2');
+  const fixed = /^(<[A-Za-z0-9+-]{3,}>|[A-Za-z]{3,})([+-]?)(\d{1,2})(?::([0-5]\d)(?::00)?)?$/.exec(normalized);
   if (fixed) {
-    const [, sign, hours, minutes = '00'] = fixed;
-    const offset = `${sign === '-' ? '+' : '-'}${hours.padStart(2, '0')}:${minutes}`;
-    if (usableTimezone(offset)) return offset;
+    const [, label, sign, hours, minutes = '00'] = fixed;
+    const east = label.toUpperCase() === 'GMT' && sign ? sign === '+' : sign === '-';
+    const offset = intlTimezone(`${east ? '+' : '-'}${hours.padStart(2, '0')}:${minutes}`);
+    if (offset) return offset;
   }
   throw new Error('Cannot determine the daemon timezone. Set TZ to an IANA time zone or specify a timer timezone.');
 }
@@ -85,7 +84,7 @@ export function defaultTimezone() {
 function validateTimezone(value) {
   if (value == null) return defaultTimezone();
   const timezone = typeof value === 'string' && value.trim();
-  if (!usableTimezone(timezone)) throw new Error('timezone is invalid');
+  if (!intlTimezone(timezone)) throw new Error('timezone is invalid');
   return timezone;
 }
 
