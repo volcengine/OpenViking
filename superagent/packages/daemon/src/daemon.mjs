@@ -17,7 +17,8 @@ import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { runtimeAvailability } from './runtime-availability.mjs';
+import { probeRuntimeAvailability, runtimeAvailability } from './runtime-availability.mjs';
+import { supportsBatchLookup } from './platform/index.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -688,7 +689,7 @@ export class PersonalAgentDaemon {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: () => this.runtimesAvailableHere(),
+            available: () => this.consoleRuntimes(),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
@@ -992,6 +993,14 @@ export class PersonalAgentDaemon {
         .map(([id]) => id),
       judge: this.harness?.listen.judgeStatus() ?? null,
     };
+  }
+
+  // Explicit console probes bypass the command snapshot, but keep it current.
+  async consoleRuntimes() {
+    if (!supportsBatchLookup) return this.runtimesAvailableHere();
+    const value = await probeRuntimeAvailability(this.config);
+    this._runtimesHere = { at: Date.now(), value };
+    return value;
   }
 
   // Whether each runtime in the catalogue can start here

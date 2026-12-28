@@ -15,6 +15,10 @@ export function binName(name) { return name; }
 export function expandHome(value, home) { return value === '~' ? home : value.replace(/^~(?=\/)/, home); }
 export function linkConfig(from, to) { try { fs.symlinkSync(from, to); } catch { /* raced or unsupported: skip */ } }
 export function onShutdown() {}
+export const supportsBatchLookup = false;
+export async function prepareExecutableLookup(commands, env = process.env) {
+  return command => findExecutable(command, env);
+}
 export function findExecutable(command, env = process.env) {
   for (const directory of String(env.PATH || '').split(path.delimiter).filter(Boolean)) {
     const candidate = path.join(directory, command);

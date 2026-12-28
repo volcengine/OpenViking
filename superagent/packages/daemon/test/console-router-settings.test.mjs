@@ -70,6 +70,7 @@ test('optional header cannot bypass authentication, readiness or scheduler requi
 test('parallel reads agree and a failed probe does not poison a later request', async t => {
   const f = fixture(t);
   const batch = await Promise.all([f.get(), f.get(), f.get()]);
+  assert.equal(f.state.scans, 1);
   assert(batch.every(r => r.body.initialWorker?.runtime === 'claude'));
   f.state.discover = () => { throw Error('discovery'); };
   await assert.rejects(f.get(), /discovery/);
@@ -77,6 +78,7 @@ test('parallel reads agree and a failed probe does not poison a later request', 
   f.local.claude.available = false;
   f.data.set('worker_runtime', 'pi');
   const live = (await f.get()).body;
+  assert.equal(f.state.scans, 3);
   assert.equal(live.initialWorker.runtime, 'pi');
   assert.deepEqual(live.initialWorker.models, []);
 });
@@ -120,6 +122,9 @@ test('models follow the effective target, read defaults once and keep new overri
   assert.equal(result.defaults.slots, 5);
   assert.deepEqual(result.defaults, (await consoleWorkers(f.args)).body);
   assert.deepEqual(result.models, models);
+  const standalone = await consoleWorkers({ ...f.args, body: { action: 'models', runtime: 'codex' },
+    available: async () => f.local, modelsFor: async () => models });
+  assert.deepEqual(standalone.body.models, result.models);
 });
 
 test('a slow, malformed or superseded Worker model list is omitted, missing runtimes are never launched', async t => {

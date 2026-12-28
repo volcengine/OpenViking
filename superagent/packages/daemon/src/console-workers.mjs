@@ -169,7 +169,7 @@ export async function consoleWorkers({ config, settings, tasks, generation, body
   if (!settings || !tasks || config.scheduler !== 'workers') return failure('tasks_disabled');
   if (body === undefined) return ok(defaults(settings, generation));
   if (body?.action === 'models') {
-    if (!isWorkerRuntime(body.runtime) || !available()[body.runtime]?.available) return ok({ models: [] });
+    if (!isWorkerRuntime(body.runtime) || !(await available())[body.runtime]?.available) return ok({ models: [] });
     const models = await modelsFor(body.runtime, config);
     return ok({ models: models ?? [] });
   }

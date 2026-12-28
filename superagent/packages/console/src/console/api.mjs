@@ -28,6 +28,8 @@ import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readOpenVikingConnection, readInputMemoryDetail } from './openviking.mjs';
 import { callWorker, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
+import { probeRuntimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
+import { supportsBatchLookup } from '../../../daemon/src/platform/index.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -70,7 +72,7 @@ const ROUTES = [
     return quality(agent, range);
   }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
-  ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
+  ['runtime', ({ agent, query, runtime }) => runtime(agent, query)],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
   // At most one of: before (older page), after (newer rows), seq (one message's turn).
   ['activity', ({ agent, query }) => {
@@ -243,6 +245,31 @@ export function createConsoleApi({
   channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
   instanceCreator = createInstanceCreator({ env, fetchImpl, jobs, channelFlows }),
 } = {}) {
+  // Return settings immediately when the client can fill in the flags later.
+  // Share overlapping checks only. A new request always sees a fresh PATH scan.
+  const pending = new Map();
+  async function runtime(agent, query) {
+    const flagsOnly = query.get('flags') === '1';
+    if (!supportsBatchLookup && !flagsOnly) return readRuntime(agent, { env });
+    if (!flagsOnly && query.get('defer') === '1') {
+      const view = readRuntime(agent, { env, availability: {} });
+      for (const item of view.runtimes) item.available = null;
+      return { ...view, availabilityPending: true };
+    }
+    const key = JSON.stringify([agent.id, env.PATH ?? env.Path, env.PATHEXT]);
+    if (!pending.has(key)) {
+      const check = probeRuntimeAvailability({}, { env });
+      pending.set(key, check.finally(() => pending.delete(key)));
+    }
+    const availability = await pending.get(key);
+    // A deferred view already owns its settings. Only send the fresh flags
+    // and never read the instance database a second time to populate them.
+    if (flagsOnly) {
+      return { runtimes: Object.entries(availability).map(([id, item]) => ({ id, available: Boolean(item?.available) })) };
+    }
+    return readRuntime(agent, { env, availability });
+  }
+
   const quality = qualityReader(archiveWindow);
   const history = qualityAnalysis && historyService({...qualityAnalysis,archive:archiveWindow});
   async function route(url, { method, body }) {
@@ -336,7 +363,7 @@ export function createConsoleApi({
       const match = pattern.exec(url.pathname);
       if (!match) continue;
       const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
-      return handler({ agent, quality, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
+      return handler({ agent, quality, runtime, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');
   }

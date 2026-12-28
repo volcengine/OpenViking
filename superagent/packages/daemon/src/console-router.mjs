@@ -41,7 +41,15 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  function settings(snapshot, local = available()) {
+  // Share only overlapping probes. A new request must see file changes
+  // even when the search path itself is unchanged.
+  let pending;
+  function discover() {
+    pending ??= Promise.resolve().then(() => available()).finally(() => { pending = null; });
+    return pending;
+  }
+
+  function settings(snapshot, local) {
     const { runtime: id, effort, revision } = snapshot;
     const { model, resolvedModel, defaultEffort } = resolveRouterModel(snapshot);
     const pattern = modelIdPattern(id);
@@ -65,7 +73,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (pathname === CONSOLE_WORKER_PATH) {
       if (!['GET', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
       const body = request.method === 'POST' ? await readRequest(request, 64 * 1024) : undefined;
-      return consoleWorkers({ config, settings: workerSettings, tasks, generation, body, available, changed: onWorkerChange, record });
+      return consoleWorkers({ config, settings: workerSettings, tasks, generation, body, available: discover, changed: onWorkerChange, record });
     }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
     if (stopTaskId) {
@@ -88,7 +96,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
     }
     if (request.method === 'GET') {
-      const local = await available();
+      const local = await discover();
       const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
       const body = settings(snapshot, local);
       if (request.headers['x-superagent-router-settings'] === '1' && config.scheduler === 'workers') {
@@ -116,8 +124,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (body.generation !== generation || body.revision !== current.revision) {
       return { status: 409, body: { error: 'router_settings_changed' } };
     }
+    const local = await discover();
     if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
-      || (body.value !== current.runtime && !available()[body.value]?.available))) {
+      || (body.value !== current.runtime && !local[body.value]?.available))) {
       return { status: 400, body: { error: 'runtime_unavailable' } };
     }
     let outcome;
@@ -131,6 +140,6 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     record(body.command, outcome.ok);
     const latest = await runtime.snapshot({ catalog: 'cached' });
-    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest) } };
+    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest, local) } };
   };
 }

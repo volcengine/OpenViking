@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
-import { runtimeAvailability } from '../src/runtime-availability.mjs';
+import { findExecutable, prepareExecutableLookup } from '../src/platform/index.mjs';
+import { probeRuntimeAvailability, runtimeAvailability } from '../src/runtime-availability.mjs';
 
 // The bundled runtime is an absolute path inside the install (Pi's bundle entry),
 // so the stub matches it by file name; the rest are bare
@@ -45,6 +48,34 @@ describe('runtime availability', () => {
     const absolute = path.join(path.sep, 'opt', 'missing', 'codex');
     assert.equal(runtimeAvailability({ codexBin: absolute }, machine({ commands: ['codex'] })).codex.available, false);
   });
+
+  it('a fresh batch sees file changes on the same PATH and falls back in launch order',
+    { skip: process.platform !== 'win32' }, async (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime 目录 '));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const second = path.join(root, 'other');
+      fs.mkdirSync(second);
+      const env = { Path: [root, second].join(';'), Pathext: '.EXE;.CMD' };
+      const probe = async () => (await probeRuntimeAvailability({}, { env })).agy.available;
+      assert.equal(await probe(), false);
+      const first = path.join(root, 'agy.CMD');
+      fs.writeFileSync(first, '');
+      assert.equal(await probe(), true);
+      fs.unlinkSync(first);
+      assert.equal(await probe(), false);
+      fs.writeFileSync(first, '');
+      fs.writeFileSync(path.join(second, 'agy.EXE'), '');
+      fs.mkdirSync(path.join(root, 'agy.EXE'));
+      assert.deepEqual(await probeRuntimeAvailability({}, { env }), runtimeAvailability({}, { env }));
+      const open = fs.promises.opendir;
+      t.mock.method(fs.promises, 'opendir', async (dir, options) => {
+        if (dir === root) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        return open(dir, options);
+      });
+      const lookup = await prepareExecutableLookup(['agy', 'claude', 'codex', 'dsh'], env);
+      assert.equal(lookup('agy'), findExecutable('agy', env));
+      assert.equal(lookup('agy'), first);
+    });
 
   it('answers unavailable for a bundled runtime the install cannot resolve', () => {
     // A tree without its dependencies does not resolve Pi's entry point;
