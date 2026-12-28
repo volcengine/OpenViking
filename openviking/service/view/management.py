@@ -67,7 +67,8 @@ def repository(request) -> ViewStore:
         path = config.params.get("path") or (
             Path(get_openviking_config().storage.workspace) / "_system" / "accounts.db"
         )
-        state.view_store = ViewStore(Path(path).expanduser(), state.service_name)
+        timeout = config.params.get("busy_timeout_ms", 5000) / 1000
+        state.view_store = ViewStore(Path(path).expanduser(), state.service_name, timeout)
     return state.view_store
 
 

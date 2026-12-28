@@ -25,42 +25,49 @@ _TABLE = """CREATE TABLE IF NOT EXISTS ov_workspace_views (
 
 
 class ViewStore:
-    """Keep version checks and cache replacement in one worker-thread critical section."""
+    """Store views and cache their mount tables. `select` checks the cached version each time."""
 
-    def __init__(self, path: Path, service: str):
+    def __init__(self, path: Path, service: str, timeout: float):
         self.service = service
         self.path = path
+        self.timeout = timeout
+        # Writes queue on their own lock and connection, so waiting for SQLite never blocks a read.
+        self._write_lock = Lock()
         self._lock = Lock()
         self._tables: OrderedDict[Key, tuple[str, MountTable]] = OrderedDict()
-        self._db = None
+        self._dbs: dict[bool, sqlite3.Connection] = {}
 
-    def _connection(self):
-        if self._db is None:
+    def _connection(self, write=False):
+        if write not in self._dbs:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            db = sqlite3.connect(self.path, check_same_thread=False, timeout=5)
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute(_TABLE)
-            self._db = db
-        return self._db
+            db = sqlite3.connect(self.path, check_same_thread=False, timeout=self.timeout)
+            try:
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute(_TABLE)
+            except Exception:
+                db.close()
+                raise
+            self._dbs[write] = db
+        return self._dbs[write]
 
     _active = """SELECT u.user_pk FROM ov_accounts_users u JOIN ov_accounts a
                  USING (service_name, account_pk) WHERE u.service_name=?
-                 AND a.deletion_task_id IS NULL AND u.deletion_task_id IS NULL"""
+                 AND a.deletion_task_id IS NULL AND u.deletion_task_id IS NULL
+                 AND u.user_pk=?"""
 
     @contextmanager
     def _transaction(self, owner, *, write=False):
         # The identity fence and the definition must use the same SQLite snapshot.
-        with self._connection() as db:
+        with self._connection(write) as db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            if not db.execute(self._active + " AND u.user_pk=?", (self.service, owner)).fetchone():
+            if not db.execute(self._active, (self.service, owner)).fetchone():
                 raise PermissionDeniedError("View owner unavailable")
             yield db
 
     def close(self):
-        with self._lock:
-            if self._db is not None:
-                self._db.close()
-                self._db = None
+        with self._write_lock, self._lock:
+            while self._dbs:
+                self._dbs.popitem()[1].close()
             self._tables.clear()
 
     def _remember(self, key, version, table):
@@ -73,12 +80,12 @@ class ViewStore:
         version = uuid4().hex
         payload = [json.dumps(value, ensure_ascii=False) for value in (definition, grantors)]
         created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._write_lock, self._transaction(key[0], write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO ov_workspace_views VALUES (?,?,?,?,?,?,?)",
+                (self.service, *key, version, *payload, created_at),
+            )
         with self._lock:
-            with self._transaction(key[0], write=True) as db:
-                db.execute(
-                    "INSERT OR REPLACE INTO ov_workspace_views VALUES (?,?,?,?,?,?,?)",
-                    (self.service, *key, version, *payload, created_at),
-                )
             self._remember(key, version, table)
 
     def select(self, key: Key, account: str, user: str) -> MountTable:
@@ -93,7 +100,7 @@ class ViewStore:
                     "SELECT v.version, CASE WHEN v.version=? THEN NULL ELSE v.definition END,"
                     " CASE WHEN v.version=? THEN NULL ELSE v.grantors END FROM ("
                     + self._active
-                    + " AND u.user_pk=?) owner LEFT JOIN ov_workspace_views v ON v.user_pk=owner.user_pk"
+                    + ") owner LEFT JOIN ov_workspace_views v ON v.user_pk=owner.user_pk"
                     " AND v.service_name=? AND v.name=?",
                     (known, known, self.service, key[0], self.service, key[1]),
                 )
@@ -129,11 +136,11 @@ class ViewStore:
         return [row[0] for row in rows]
 
     def delete(self, key: Key):
+        with self._write_lock, self._transaction(key[0], write=True) as db:
+            if not db.execute(
+                "DELETE FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
+                (self.service, *key),
+            ).rowcount:
+                raise NotFoundError(key[1], "view")
         with self._lock:
-            with self._transaction(key[0], write=True) as db:
-                if not db.execute(
-                    "DELETE FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
-                    (self.service, *key),
-                ).rowcount:
-                    raise NotFoundError(key[1], "view")
             self._tables.pop(key, None)
