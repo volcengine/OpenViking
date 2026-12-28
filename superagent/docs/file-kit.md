@@ -51,6 +51,8 @@ The command accepts simple filenames in the current directory. It rejects linked
 
 ## Installation and verification
 
+The standalone `file-kit/artifacts.mjs` CLI runs with its local modules and npm dependencies. To also use the Worker hint (`file-kit/artifact-command.mjs`), keep the sibling `platform/` directory from the same release. The hint uses the platform adapter's coding shell to quote both paths.
+
 The release includes production dependencies from the daemon manifest and workspace lock. No local Office, Python or system browser is required. Browser-based previews, HTML checks, PDF reading and printing require a compatible managed Chromium headless shell. With permission, run the CLI once with `--prepare-browser` under the runtime account after installation or a browser revision change. This explicit step needs network access and system browser libraries. Rendering reuses the browser in a batch with separate offline contexts and blocked requests. It never triggers an automatic download. Other functions work without Chromium.
 
 From the SuperAgent source directory run `node --test packages/daemon/test/file-kit.test.mjs`. Set `OVSA_TEST_RENDERER=1` after preparing the browser to include offline rendering tests.

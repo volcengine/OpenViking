@@ -10,6 +10,7 @@ import * as termux from './termux.mjs';
 export const interfaceKeys = Object.freeze([
   'codingShell',
   'spawn',
+  'canRetrySpawnWithShorterArgs',
   'execFile',
   'spawnDetached',
   'processOptions',
@@ -43,6 +44,7 @@ const implementation = process.platform === 'win32' ? win32 : process.platform =
 export const {
   codingShell,
   spawn,
+  canRetrySpawnWithShorterArgs,
   execFile,
   spawnDetached,
   processOptions,

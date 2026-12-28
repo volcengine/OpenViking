@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
+import { canRetrySpawnWithShorterArgs, spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
@@ -599,10 +599,8 @@ export class WorkerExecutor {
         try {
           child = launch(args);
         } catch (error) {
-          // Windows counts the fully quoted command, including policy and launcher args.
           // Only a synchronous spawn rejection guarantees no worker has started.
-          if (process.platform !== 'win32' || error?.code !== 'ENAMETOOLONG' || error.syscall !== 'spawn' ||
-              !fileHelp || args.at(-1) !== turnPrompt) throw error;
+          if (!fileHelp || args.at(-1) !== turnPrompt || !canRetrySpawnWithShorterArgs(error)) throw error;
           child = launch([...args.slice(0, -1), basePrompt]);
         }
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);

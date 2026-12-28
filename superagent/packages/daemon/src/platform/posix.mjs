@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 export { spawn, execFile } from 'node:child_process';
+// ENAMETOOLONG on POSIX describes a path, not the argument list.
+export function canRetrySpawnWithShorterArgs() { return false; }
 export const spawnDetached = true;
 export const processOptions = Object.freeze({});
 export function normalizeEnvironment(env = process.env) { return env; }

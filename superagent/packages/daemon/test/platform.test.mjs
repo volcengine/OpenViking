@@ -8,6 +8,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findExecutable, executableInvocation, normalizeEnvironment, execFile, localSocketPath, isNamedPipe } from '../src/platform/index.mjs';
+import * as termux from '../src/platform/termux.mjs';
+
+test('only a Windows spawn command overflow permits shortening the argument list', () => {
+  const overflow = { code: 'ENAMETOOLONG', syscall: 'spawn' };
+  assert.equal(windows.canRetrySpawnWithShorterArgs(overflow), true);
+  for (const adapter of [posix, termux]) assert.equal(adapter.canRetrySpawnWithShorterArgs(overflow), false);
+  for (const error of [undefined, {}, { ...overflow, syscall: 'stat' }, { ...overflow, code: 'EACCES' }]) {
+    assert.equal(windows.canRetrySpawnWithShorterArgs(error), false);
+  }
+});
 
 test('pipe identity is stable, case insensitive and scoped to the instance directory', () => {
   const one = windows.localSocketPath('C:\\Users\\Alice\\.ov-superagent\\primary', 'actions');

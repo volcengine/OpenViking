@@ -118,6 +118,11 @@ export function spawn(command, args = [], options = {}) {
   return nodeSpawn(invocation.command, invocation.args, { windowsHide: true, ...options, env: normalizeEnvironment(env) });
 }
 
+// Only for synchronous spawn failures, before a child has been returned.
+export function canRetrySpawnWithShorterArgs(error) {
+  return error?.syscall === 'spawn' && error.code === 'ENAMETOOLONG';
+}
+
 export function execFile(command, args, options, callback) {
   if (typeof args === 'function') { callback = args; args = []; options = {}; }
   else if (!Array.isArray(args)) { callback = typeof options === 'function' ? options : callback; options = args ?? options ?? {}; args = []; }

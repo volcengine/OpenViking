@@ -161,6 +161,25 @@ describe('WorkerExecutor', () => {
     }
   });
 
+  it('never relaunches a returned child on an asynchronous command length error', async (t) => {
+    const { config, task } = setup(t);
+    config.codexBin = 'fake-codex';
+    let launches = 0;
+    const spawn = (_, args) => {
+      launches++;
+      assert.match(args.at(-1), /artifacts\.mjs/);
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => child.emit('error', Object.assign(new Error('ENAMETOOLONG'), { code: 'ENAMETOOLONG', syscall: 'spawn' })));
+      return child;
+    };
+    const executor = new WorkerExecutor({ config, spawn });
+    const result = await executor.start({ task: task({ runtime: 'codex' }), prompt: 'Report.xlsx', authority: 'mock' }).done;
+    assert.match(result.error, /ENAMETOOLONG/);
+    assert.equal(launches, 1);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';

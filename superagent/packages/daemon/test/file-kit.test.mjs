@@ -7,7 +7,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { artifactHint } from '../src/file-kit/artifact-command.mjs';
+import { artifactCommand, artifactHint } from '../src/file-kit/artifact-command.mjs';
 
 function fixture(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa file test '));
@@ -33,6 +33,15 @@ test('portable hint respects skills and is absent from ordinary conversations', 
   assert.equal(artifactHint('tell me a joke'), '');
   assert.match(artifactHint('做一份幻灯片'), /artifacts\.mjs/);
   assert.match(artifactHint('Make a .docx'), /skill instructions first/);
+  const cli = fileURLToPath(new URL('../src/file-kit/artifacts.mjs', import.meta.url));
+  const shell = process.platform === 'win32' ? 'powershell' : 'bash';
+  assert.ok(artifactHint('Make a .docx').includes(artifactCommand(process.execPath, cli, shell) + ' --help'));
+});
+
+test('file commands quote both executable and CLI paths for the coding shell', () => {
+  const node = "O'Brien & Co/node", cli = "阅读/$dir's tools/artifacts.mjs";
+  assert.equal(artifactCommand(node, cli, 'powershell'), "& 'O''Brien & Co/node' '阅读/$dir''s tools/artifacts.mjs'");
+  assert.equal(artifactCommand(node, cli, 'bash'), "'O'\\''Brien & Co/node' '阅读/$dir'\\''s tools/artifacts.mjs'");
 });
 
 test('configurable reading log, validation, formulas and copy-only patches', async t => {
