@@ -3,13 +3,9 @@
 """Shared mount database persistence, account isolation, and concurrency."""
 
 import asyncio
-import json
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
-from dataclasses import astuple, replace
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
@@ -21,7 +17,6 @@ from openviking.storage.live_context_mount_store import (
 )
 from openviking.storage.ovpack.live_context import parse_mounts, serialize_mounts
 from openviking_cli.session.user_id import UserIdentifier
-from scripts.maintenance.live_context_mount_store.migrate_to_shared import migrate
 
 URI = "viking://resources/live.md"
 TOOL = "viking://agent/tools/weather/current.json"
@@ -274,118 +269,3 @@ async def test_concurrent_accounts_and_store_instances_preserve_all_records(stor
         assert connection.execute("SELECT COUNT(*) FROM live_context_nodes").fetchone()[0] == 8
         columns = connection.execute("PRAGMA index_info(idx_live_context_nodes_tool)").fetchall()
         assert [column[2] for column in columns] == ["account_id", "mcp_name", "tool_name"]
-
-
-async def _seed_legacy_database(watch_vfs, tmp_path, account, record):
-    database = tmp_path / f"{account}.sqlite3"
-    with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute(
-            """CREATE TABLE live_context_nodes (
-                node_uri TEXT PRIMARY KEY, mcp_name TEXT NOT NULL, tool_name TEXT NOT NULL,
-                tool_uri TEXT NOT NULL, input_revision TEXT NOT NULL, args_json TEXT NOT NULL,
-                data TEXT NOT NULL, created_at TEXT NOT NULL
-            )"""
-        )
-        connection.execute(
-            "INSERT INTO live_context_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            astuple(record)[:-1],
-        )
-    path = f"/local/{account}/_system/live_context_nodes.dat"
-    raw = database.read_bytes()
-    await watch_vfs._async_agfs.ensure_parent_dirs(path)
-    await watch_vfs._async_agfs.write(path, raw)
-    return path, raw
-
-
-async def test_migration_checks_then_merges_accounts_and_retains_sources(
-    watch_vfs, tmp_path, db_path
-):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    accounts = ("first", "second")
-    sources = [
-        await _seed_legacy_database(watch_vfs, tmp_path, account, record) for account in accounts
-    ]
-    agfs = watch_vfs._async_agfs
-    assert await migrate(agfs, db_path, list(accounts), execute=False) == {"first": 1, "second": 1}
-    assert not db_path.exists()
-    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
-    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
-    store = SQLiteLiveContextMountStore(db_path)
-    for account in accounts:
-        ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
-        assert await store.get(URI, ctx) == record
-    for path, raw in sources:
-        assert await agfs.read(path) == raw
-
-
-async def test_migration_conflict_leaves_shared_database_unchanged(
-    watch_vfs, tmp_path, store, db_path
-):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    for account in ("first", "second"):
-        await _seed_legacy_database(watch_vfs, tmp_path, account, record)
-    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
-    current = replace(record, input_revision="current")
-    await store.upsert(current, second)
-    for execute in (False, True):
-        with pytest.raises(ValueError, match="conflicts with source"):
-            await migrate(watch_vfs._async_agfs, db_path, ["first", "second"], execute=execute)
-    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    assert await store.get(URI, first) is None
-    assert await store.get(URI, second) == current
-
-
-async def test_migration_cli_loads_config_and_writes_shared_database(watch_vfs, tmp_path, db_path):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    await _seed_legacy_database(watch_vfs, tmp_path, "first", record)
-    config = tmp_path / "ov.conf"
-    config.write_text(
-        json.dumps(
-            {
-                "storage": {"workspace": str(tmp_path / "agfs"), "agfs": {"backend": "local"}},
-                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "test-key"},
-                "embedding": {
-                    "dense": {
-                        "provider": "openai",
-                        "model": "test-embedder",
-                        "api_key": "test-key",
-                        "dimension": 1024,
-                    }
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    command = [
-        sys.executable,
-        "-m",
-        "scripts.maintenance.live_context_mount_store.migrate_to_shared",
-        "--config",
-        str(config),
-        "--account-id",
-        "first",
-    ]
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    store = SQLiteLiveContextMountStore(db_path)
-    for execute in (False, True):
-        result = await asyncio.to_thread(
-            subprocess.run,
-            command + (["--execute"] if execute else []),
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "first: 1 mount records" in result.stdout
-        assert str(db_path) in result.stdout
-        if execute:
-            assert await store.get(URI, ctx) == record
-        else:
-            assert not db_path.exists()
