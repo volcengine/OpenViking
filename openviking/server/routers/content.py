@@ -206,7 +206,7 @@ async def read(
         meta = read_result.meta if with_meta else None
         if not raw:
             if offset == 0 and limit == -1:
-                live_result = await service.mcps.read_live_context(result, _ctx)
+                live_result = await service.mcps.read_live_context(resolved, result, _ctx)
                 if live_result is not None:
                     result = live_result
                     if with_meta:

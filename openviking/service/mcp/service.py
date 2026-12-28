@@ -1984,9 +1984,13 @@ class MCPService:
 
     async def read_live_context(
         self,
+        uri: str,
         content: str,
         ctx: RequestContext,
     ) -> str | None:
+        if ctx.view and ctx.view.subscribed(uri):
+            # Another user's file must not run a tool as the reader.
+            return None
         invocation = self._parse_live_context_node(content)
         if invocation is None:
             return None

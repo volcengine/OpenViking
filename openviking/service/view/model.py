@@ -460,6 +460,11 @@ class RequestView:
         """Whether a directory is the owner's at its original path, with no mount inside."""
         return self.covers(uri) and path_key(uri) not in self.table.children
 
+    def subscribed(self, uri: str) -> bool:
+        """Whether a readable file is another user's. A record ID only names the owner's files."""
+        mount = self.table.lookup(uri) if uri.startswith(ROOT) else None
+        return bool(mount and mount.grant)
+
     async def preload_source_users(self, grants) -> None:
         users = dict.fromkeys(grant.source_user for grant in grants if grant)
         missing = [user for user in users if user not in self._source_users]

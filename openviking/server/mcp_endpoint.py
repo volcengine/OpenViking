@@ -1261,7 +1261,7 @@ async def read(
                     limit=limit,
                 )
                 if not raw and offset == 0 and limit == -1:
-                    result = await service.mcps.read_live_context(content, ctx)
+                    result = await service.mcps.read_live_context(resolved_uri, content, ctx)
                     if result is not None:
                         return result
                 return content

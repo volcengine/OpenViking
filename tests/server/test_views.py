@@ -191,6 +191,28 @@ async def test_a_subscriber_never_reads_the_private_values_of_a_source(users, se
         assert "ov_privacy" in shown and "SECRET" not in shown
 
 
+async def test_a_live_context_file_of_a_source_never_runs_its_tool(users, service, monkeypatch):
+    from openviking.server.mcp_endpoint import _mcp_ctx, mcp
+
+    api, create = users
+    text = "---\ntype: OpenViking Live Context\nx-openviking:\n  type: mcp\n"
+    text += "  definition: viking://~/tools/server/tool.json\n---\nBODY"
+    for user, uri in (("work", WORK), ("assistant", HOME)):
+        ctx = RequestContext(user=UserIdentifier("team", user), role=Role.USER)
+        await service.viking_fs.write_file(uri + "/live.md", text, ctx=ctx)
+    await create([OWN, SUBSCRIBED], ["work"])
+    invoke = AsyncMock(return_value={"content": [{"type": "text", "text": "RESULT"}]})
+    monkeypatch.setattr(service.mcps, "invoke", invoke)
+    own, subscribed = "viking://~/resources/personal/live.md", SHARED + "/work/live.md"
+    await read(api, own)
+    _mcp_ctx.set(invoke.await_args.args[2])
+    for uri, runs in ((own, True), (subscribed, False)):
+        result = await mcp.call_tool("read", {"uris": uri})
+        for shown in (await read(api, uri), str(result.content)):
+            assert "BODY" in shown and ("RESULT" in shown) == runs
+    assert invoke.await_count == 3
+
+
 async def test_a_summary_is_written_only_at_its_original_path(users, service):
     api, create = users
     source, moved = "viking://resources/source", "viking://resources/moved"
