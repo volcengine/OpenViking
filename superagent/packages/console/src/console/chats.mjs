@@ -107,6 +107,28 @@ export function readChats(agent, { now = Date.now() } = {}) {
       entry.week += chat.week;
       if (chat.lastAt != null && (entry.lastAt == null || chat.lastAt > entry.lastAt)) entry.lastAt = chat.lastAt;
     }
+    // Mail has a thread subject, not a chat_id. Count it on the channel card only.
+    const mailboxes = agent.emailAccounts?.map(({ id }) => id);
+    if (mailboxes?.length) {
+      // A sender's clock can be ahead. Bound the mail date by receipt so a
+      // future-dated message cannot re-enter the window when that date arrives.
+      const mail = reader.all(`
+        SELECT connector_instance, MAX(mail_at) AS last_at,
+               SUM(CASE WHEN mail_at >= ? THEN 1 ELSE 0 END) AS week
+        FROM (
+          SELECT connector_instance,
+                 CASE WHEN create_time_ms > received_at_ms THEN received_at_ms
+                      ELSE ${EVENT_AT} END AS mail_at
+          FROM connector_events
+          WHERE chat_id IS NULL AND source = 'email' AND kind IN ('email.received', 'email.list')
+            AND connector_instance IN (${marks(mailboxes)})
+        )
+        WHERE mail_at <= ?
+        GROUP BY connector_instance`, now - WEEK_MS, ...mailboxes, now);
+      for (const row of mail) {
+        sources[row.connector_instance] = { groups: 0, direct: 0, documents: 0, week: row.week, lastAt: row.last_at };
+      }
+    }
     return { chats: list, sources };
   });
 }

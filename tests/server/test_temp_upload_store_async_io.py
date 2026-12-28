@@ -22,6 +22,7 @@ from openviking.service.task.handlers.directory_expire.memory import MemoryBucke
 from openviking.service.task.handlers.directory_expire.message import DirectoryTaskMessage
 from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
 from openviking.service.task.handlers.directory_expire.targets import (
+    DIRECTORY_TASK_ACCOUNT_RESOURCE_ID,
     DIRECTORY_TASK_RESOURCE_ID,
     DirectoryTaskTarget,
     TargetStats,
@@ -29,7 +30,7 @@ from openviking.service.task.handlers.directory_expire.targets import (
 from openviking.service.task.handlers.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker, set_task_tracker
-from openviking_cli.exceptions import PermissionDeniedError
+from openviking_cli.exceptions import ConflictError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
 
@@ -199,11 +200,20 @@ async def test_cleanup_full_restore_uploads_after_success(
 async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     vfs = local_viking_fs(tmp_path / "agfs")
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
-    ctx = _ctx()
-    old = "viking://buckets/temp/alice/2026/12/20/up-old"
-    live = "viking://buckets/temp/alice/2026/12/21/up-live"
-    await vfs.write_file(f"{old}/content", "old", ctx=ctx)
-    await vfs.write_file(f"{live}/content", "live", ctx=ctx)
+    alice, bob, carol = _ctx("alice"), _ctx("bob"), _ctx("carol")
+    admin_a = RequestContext(user=UserIdentifier("account-a", "admin-a"), role=Role.ADMIN)
+    admin_b = RequestContext(user=UserIdentifier("account-a", "admin-b"), role=Role.ADMIN)
+    old_a = "viking://buckets/temp/alice/2026/12/20/up-old"
+    live_a = "viking://buckets/temp/alice/2026/12/21/up-live"
+    old_b = "viking://buckets/temp/bob/2026/12/20/up-old"
+    old_c = "viking://user/carol/memories/events/2026/12/20"
+    for uri, ctx in (
+        (f"{old_a}/content", alice),
+        (f"{live_a}/content", alice),
+        (f"{old_b}/content", bob),
+        (f"{old_c}/evt.md", carol),
+    ):
+        await vfs.write_file(uri, "x", ctx=ctx)
 
     enqueued: list[dict] = []
     set_task_tracker(TaskTracker(store=FileTaskWorkStore(vfs._async_agfs)))
@@ -215,21 +225,60 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
             enqueue=AsyncMock(side_effect=lambda _q, payload: enqueued.append(payload)),
         ),
     )
+    emitter = TaskEmitter(vfs)
+    members = [
+        {"user_id": "admin-a", "role": "admin"},
+        {"user_id": "alice", "role": "user"},
+        {"user_id": "bob", "role": "user"},
+        {"user_id": "carol", "role": "user"},
+        {"user_id": "global-ro", "role": "global"},
+    ]
+    fs = FSService(viking_fs=vfs)
+    real_ls = fs.ls
+
+    async def flaky_sessions_ls(uri, *args, **kwargs):
+        if uri == "viking://user/bob/sessions":
+            raise RuntimeError("session root unavailable")
+        return await real_ls(uri, *args, **kwargs)
+
+    monkeypatch.setattr(fs, "ls", flaky_sessions_ls)
+    processor = DirectoryTaskProcessor(
+        fs,
+        vfs,
+        sessions=SimpleNamespace(delete=AsyncMock()),
+        list_users_page=AsyncMock(return_value={"users": members, "total": len(members)}),
+    )
     try:
-        task = await TaskEmitter(vfs).emit_directory_expire(
-            ctx, target=DirectoryTaskTarget.TEMP, older_than="1d"
+        with pytest.raises(PermissionDeniedError):
+            await emitter.emit_directory_expire(alice, target="temp", older_than="1d", scope="account")
+        acct = await emitter.emit_directory_expire(
+            admin_a, target="all", older_than="1d", scope="account"
         )
-        assert task.resource_id == DIRECTORY_TASK_RESOURCE_ID
-        assert task.meta["target"] == "temp"
-        assert enqueued[-1]["target"] == "temp"
+        assert acct.resource_id == DIRECTORY_TASK_ACCOUNT_RESOURCE_ID
+        with pytest.raises(ConflictError):
+            await emitter.emit_directory_expire(
+                admin_b, target="all", older_than="1d", scope="account"
+            )
+        user_task = await emitter.emit_directory_expire(
+            alice, target=DirectoryTaskTarget.TEMP, older_than="1d"
+        )
+        assert user_task.resource_id == DIRECTORY_TASK_RESOURCE_ID
 
         cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
-        msg = DirectoryTaskMessage.from_dict({**enqueued[-1], "cutoff_ms": cutoff_ms})
-        res = await DirectoryTaskProcessor(FSService(viking_fs=vfs), vfs).execute(msg)
-        assert res["target"] == "temp"
-        assert res["targets"]["temp"]["deleted"] == 1
-        assert not await vfs.exists(old, ctx=ctx)
-        assert await vfs.exists(live, ctx=ctx)
+        u_msg = DirectoryTaskMessage.from_dict({**enqueued[-1], "cutoff_ms": cutoff_ms})
+        u_res = await processor.execute(u_msg)
+        assert u_res["scope"] == "user" and "users" not in u_res
+        assert u_res["targets"]["temp"]["deleted"] == 1
+        assert not await vfs.exists(old_a, ctx=alice) and await vfs.exists(old_b, ctx=bob)
+
+        a_msg = DirectoryTaskMessage.from_dict({**enqueued[0], "cutoff_ms": cutoff_ms})
+        a_res = await processor.execute(a_msg)
+        assert a_res["scope"] == "account" and a_res["users"] == {"scanned": 4, "failed": 1}
+        assert a_res["targets"]["events"]["failed"] == 0
+        assert a_res["targets"]["sessions"]["failed"] == 1
+        assert a_res["targets"]["temp"]["deleted"] == 1 and a_res["targets"]["events"]["deleted"] == 1
+        assert not await vfs.exists(old_b, ctx=bob) and not await vfs.exists(old_c, ctx=carol)
+        assert await vfs.exists(live_a, ctx=alice)
     finally:
         set_task_tracker(None)
 

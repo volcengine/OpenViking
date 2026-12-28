@@ -7,20 +7,23 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Optional
 
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.service.task.handlers.directory_expire.message import DirectoryTaskMessage
 from openviking.service.task.handlers.directory_expire.targets import (
     DIRECTORY_EXPIRE_TASK_TYPE,
+    DIRECTORY_TASK_ACCOUNT_RESOURCE_ID,
     DIRECTORY_TASK_RESOURCE_ID,
+    DirectoryTaskScope,
     DirectoryTaskTarget,
     compute_cutoff_ms,
+    normalize_scope,
     normalize_target,
     parse_older_than_days,
 )
 from openviking.service.task.tracker import TaskAlreadyActive, TaskRecord, get_task_tracker
 from openviking.service.task.work_index import bind_task_context
 from openviking.storage.queuefs import get_queue_manager
-from openviking_cli.exceptions import ConflictError, NotInitializedError
+from openviking_cli.exceptions import ConflictError, NotInitializedError, PermissionDeniedError
 
 if TYPE_CHECKING:
     from openviking.storage.viking_fs import VikingFS
@@ -41,6 +44,7 @@ class TaskEmitter:
         *,
         target: DirectoryTaskTarget | str = DirectoryTaskTarget.ALL,
         older_than: str,
+        scope: DirectoryTaskScope | str = DirectoryTaskScope.USER,
     ) -> TaskRecord:
         """Create one durable directory expiration task and enqueue its Work."""
         if self._viking_fs is None:
@@ -50,29 +54,49 @@ class TaskEmitter:
         except RuntimeError as exc:
             raise NotInitializedError("QueueManager") from exc
 
+        selected_scope = normalize_scope(scope)
+        if selected_scope is DirectoryTaskScope.ACCOUNT and ctx.role != Role.ADMIN:
+            raise PermissionDeniedError("Account directory_expire requires ADMIN")
+
         selected_target = normalize_target(target)
         days = parse_older_than_days(older_than)
         cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
         tracker = get_task_tracker()
+        resource_id = (
+            DIRECTORY_TASK_ACCOUNT_RESOURCE_ID
+            if selected_scope is DirectoryTaskScope.ACCOUNT
+            else DIRECTORY_TASK_RESOURCE_ID
+        )
+        meta = {
+            "scope": selected_scope.value,
+            "target": selected_target.value,
+            "older_than": older_than,
+            "older_than_days": days,
+            "cutoff_ms": cutoff_ms,
+        }
 
+        if selected_scope is DirectoryTaskScope.ACCOUNT and await tracker.has_running(
+            DIRECTORY_EXPIRE_TASK_TYPE,
+            resource_id,
+            account_id=ctx.account_id,
+        ):
+            raise ConflictError(
+                "A directory task is already active",
+                details={"task_type": DIRECTORY_EXPIRE_TASK_TYPE, "scope": selected_scope.value},
+            )
         try:
             task = await tracker.create(
                 DIRECTORY_EXPIRE_TASK_TYPE,
-                DIRECTORY_TASK_RESOURCE_ID,
+                resource_id,
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                meta={
-                    "target": selected_target.value,
-                    "older_than": older_than,
-                    "older_than_days": days,
-                    "cutoff_ms": cutoff_ms,
-                },
+                meta=meta,
                 reject_if_active=True,
             )
         except TaskAlreadyActive as exc:
             raise ConflictError(
                 "A directory task is already active",
-                details={"task_type": DIRECTORY_EXPIRE_TASK_TYPE},
+                details={"task_type": DIRECTORY_EXPIRE_TASK_TYPE, "scope": selected_scope.value},
             ) from exc
 
         message = DirectoryTaskMessage(
@@ -82,6 +106,7 @@ class TaskEmitter:
             cutoff_ms=cutoff_ms,
             account_id=ctx.account_id,
             user_id=ctx.user.user_id,
+            scope=selected_scope.value,
         )
         try:
             with bind_task_context(

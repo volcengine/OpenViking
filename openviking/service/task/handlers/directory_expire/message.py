@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict
 
+from openviking.service.task.handlers.directory_expire.targets import DirectoryTaskScope
+
 
 @dataclass
 class DirectoryTaskMessage:
@@ -16,6 +18,7 @@ class DirectoryTaskMessage:
     cutoff_ms: int
     account_id: str
     user_id: str
+    scope: str = DirectoryTaskScope.USER.value
     _task_work_id: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -45,5 +48,6 @@ class DirectoryTaskMessage:
             cutoff_ms=cutoff_ms,
             account_id=str(payload["account_id"]),
             user_id=str(payload["user_id"]),
+            scope=str(payload.get("scope") or DirectoryTaskScope.USER.value),
             _task_work_id=str(data.get("_task_work_id") or ""),
         )
