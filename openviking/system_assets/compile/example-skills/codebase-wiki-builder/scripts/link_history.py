@@ -18,7 +18,7 @@ def line_range(start, end):
 
 
 def module_index(facts, document):
-    meta = json.loads((facts / "meta.json").read_text())
+    meta = json.loads((facts / "meta.json").read_text(encoding="utf-8"))
     if meta["schema_version"] != "repository-outline-v1":
         raise ValueError("--facts must be an extract_facts.py outline package")
     if document.get("repo_id") != meta["repo_id"] or document.get("revision") != meta["revision"]:
@@ -101,7 +101,7 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
     for source in (facts.resolve(), module_file.resolve(), event_file.resolve()):
         if output == source or output in source.parents or source in output.parents:
             raise ValueError("Output must be separate from the input files and facts directory")
-    document = json.loads(module_file.read_text())
+    document = json.loads(module_file.read_text(encoding="utf-8"))
     meta, modules, by_path, by_symbol = module_index(facts, document)
     events = {}
     for row in load_rows(event_file):

@@ -6,6 +6,8 @@ import asyncio
 import os
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from vikingbot.compile.sandbox import _CompileSandbox
@@ -31,7 +33,7 @@ def windows_backend(tmp_path, monkeypatch):
     calls = []
 
     async def fake_create_subprocess_shell(command, **kwargs):
-        calls.append((command, kwargs.get("env")))
+        calls.append((command, kwargs.get("env"), kwargs.get("cwd")))
         return _FakeProcess()
 
     monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_create_subprocess_shell)
@@ -78,7 +80,7 @@ async def test_initialize_and_execute_use_child_env(windows_backend, monkeypatch
     result = await sandbox.execute('python -c "print(123)"')
 
     assert result == "ok"
-    command, env = calls[-1]
+    command, env, _cwd = calls[-1]
     assert command == 'python -c "print(123)"'
     assert "unset" not in command and "OPENVIKING_CLI_CONFIG_FILE=" not in command
     assert env["OPENVIKING_CLI_CONFIG_FILE"] == sandbox._config_path
@@ -86,7 +88,7 @@ async def test_initialize_and_execute_use_child_env(windows_backend, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_direct_execute_moves_env_prefix_into_child_env(windows_backend):
+async def test_direct_execute_moves_env_prefix_into_child_env(windows_backend, monkeypatch):
     backend, calls = windows_backend
     command = (
         "unset OPENVIKING_URL OPENVIKING_API_KEY; "
@@ -94,13 +96,29 @@ async def test_direct_execute_moves_env_prefix_into_child_env(windows_backend):
         'python -c "print(123)"'
     )
 
-    result = await backend.execute(command)
+    result = await backend.execute(command, working_dir="sub dir")
 
     assert result == "ok"
-    captured, env = calls[-1]
+    captured, env, cwd = calls[-1]
     assert captured == 'python -c "print(123)"'
     assert env["OPENVIKING_CLI_CONFIG_FILE"] == r"C:\work\ovcli.conf"
     assert "OPENVIKING_URL" not in env and "OPENVIKING_API_KEY" not in env
+    assert cwd == str(backend.workspace / "sub dir")
+
+    exec_mock = AsyncMock(return_value=SimpleNamespace(wait=AsyncMock(return_value=0)))
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_mock)
+    live = SimpleNamespace(pid=4321, returncode=None, kill=Mock())
+    await direct._terminate_process_tree(live)
+    assert list(exec_mock.await_args.args[1:]) == ["/PID", "4321", "/T", "/F"]
+    live.kill.assert_not_called()
+
+    await direct._terminate_process_tree(SimpleNamespace(pid=4322, returncode=0, kill=Mock()))
+    assert exec_mock.await_count == 1
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(side_effect=FileNotFoundError))
+    fallback = SimpleNamespace(pid=4323, returncode=None, kill=Mock())
+    await direct._terminate_process_tree(fallback)
+    fallback.kill.assert_called_once()
 
 
 @pytest.mark.asyncio
