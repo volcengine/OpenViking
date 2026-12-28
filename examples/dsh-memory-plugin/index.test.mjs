@@ -5,7 +5,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { pluginMessage } from "./host.mjs";
 import { apply } from "./index.mjs";
+import { RECALL_CONTEXT_TEMPLATE } from "./shared/recall-core.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
 const message = text => ({ role: "user", content: [{ type: "text", text }], source: { kind: "user" } });
@@ -109,6 +111,166 @@ test("a session runs through the flow: profile at startup, recall per prompt, or
   onEvent(agent.session, { type: "user/message", data: message("third") });
   await Promise.all(agent.ctx.disposers.map(dispose => dispose()));
   assert.equal(requests.filter(r => r.path === "/api/v1/sessions/dsh-s1/commit").length, 2);
+});
+
+const memory = name => `<memory uri="viking://user/${name}" type="preferences" score="1.00" detail="abstract">\nBody of ${name}\n</memory>`;
+const recall = body => pluginMessage(RECALL_CONTEXT_TEMPLATE.replace("{context}", body), { form: "recall" });
+
+function recallSession(agent, history) {
+  const events = history.map((data, seq) => ({ seq, type: "user/message", data }));
+  const nodes = events.map(event => event.seq);
+  const replaced = [];
+  Object.assign(agent.session, {
+    surface: { nodes }, seq: events.length - 1,
+    isOwnSeq: seq => seq !== 0,
+    eventAt: seq => events[seq],
+    deriveEventMessage: event => event.data,
+    append(type, data, { surfaceOp, sourceEventSeqs }) {
+      const seq = surfaceOp.startSeq;
+      assert.deepEqual(surfaceOp, { op: "replace", startSeq: seq, endSeq: seq });
+      assert.deepEqual(sourceEventSeqs, [seq]);
+      replaced.push(seq);
+      nodes[nodes.indexOf(seq)] = ++this.seq;
+      events.push({ type, data, seq: this.seq });
+    },
+  });
+  return { replaced, events };
+}
+
+test("recall window on resume folds only older full recalls and preserves adjoining context", async t => {
+  const { handlers } = setup(t, { recallWindow: 2 });
+  const agent = agentFor("old-recalls");
+  const profile = '<openviking-context source="session-start">\n<available-skills>tools</available-skills>\n</openviking-context>';
+  const history = '<openviking-context source="session-history">\nlookup\n</openviking-context>';
+  const mixed = recall([memory("mysql"), memory("redis")].join("\n"));
+  const original = mixed.content[0].text;
+  const other = { ...mixed, source: { kind: "plugin", plugin: "other", form: "recall" } };
+  const { events, replaced } = recallSession(agent, [
+    mixed, message(original), other,
+    pluginMessage([profile, original, history].join("\n\n"), { form: "recall" }),
+    recall(memory("second")), recall(memory("third")), recall(memory("fourth")),
+    pluginMessage(profile, { form: "recall" }),
+    recall('<memory uri="viking://user/existing" type="preferences" score="1.00" detail="uri" />'),
+  ]);
+  await handlers.get("agent/created")({ agent, source: "resume" });
+  const enter = async () => ({ kind: "enter", messages: [message("ok")] });
+  const step = () => handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+  await step();
+  assert.deepEqual(replaced.sort(), [3, 4]);
+  const folded = events[agent.session.surface.nodes[3]].data.content[0].text;
+  assert.ok(folded.startsWith(profile + "\n\n") && folded.endsWith("\n\n" + history));
+  assert.ok(folded.includes("viking://user/mysql") && folded.includes("viking://user/redis"));
+  assert.doesNotMatch(folded, /Body of/);
+  let reads = 0;
+  agent.session.eventAt = seq => {
+    reads++;
+    return events[seq];
+  };
+  await step();
+  assert.equal(reads, 0);
+  assert.equal(replaced.length, 2);
+});
+
+test("recall window counts a new block once before the current model request", async t => {
+  const { handlers } = setup(t, { recallWindow: 2 });
+  const agent = agentFor("rolling");
+  const { replaced } = recallSession(agent, [message("prior"), recall(memory("a")), recall(memory("b"))]);
+  const reads = [];
+  agent.session.readEvents = async seq => {
+    reads.push(seq);
+    return [agent.session.eventAt(seq)];
+  };
+  const enter = async () => ({ kind: "enter", messages: [message("which database?")], startsRequestSeries: true });
+  globalThis.fetch = async () => Response.json({ status: "ok", result: { rendered: memory("c") + "\n" + memory("d") } });
+  const result = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+  assert.equal(result.startsRequestSeries, true);
+  assert.match(result.messages.at(-1).content[0].text, /Body of d/);
+  assert.deepEqual(replaced, [1]);
+  assert.deepEqual(reads, [2, 1]);
+});
+
+test("recall window retries a cancelled sweep and folds cited digests and scored fallback results", async t => {
+  const { handlers } = setup(t, { recallWindow: 1 });
+  const agent = agentFor("interrupted");
+  const { replaced, events } = recallSession(agent, [
+    message("start"),
+    recall("OpenViking memory digest:\n- Use metric units (source: viking://user/metric)"),
+    recall("- [memory 80%] viking://user/color\n- [memory 80%] indigo"),
+    recall(memory("newest")),
+    recall("Unknown format"),
+    recall("- [skill 70%] viking://agent/skills/example"),
+  ]);
+  await handlers.get("agent/created")({ agent, source: "resume" });
+  const abort = new AbortController();
+  const enter = async () => ({ kind: "enter", messages: [message("ok")] });
+  agent.session.readEvents = async seq => {
+    if (seq === 1) abort.abort();
+    return [events[seq]];
+  };
+  await handlers.get("agent/pre-step")({ agent, signal: abort.signal }, enter);
+  assert.deepEqual(replaced, []);
+  await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+  assert.deepEqual(replaced, [2, 1]);
+  const pointers = events.slice(6).map(event => event.data.content[0].text).join("\n");
+  assert.match(pointers, /viking:\/\/user\/color/);
+  assert.match(pointers, /viking:\/\/user\/metric/);
+  assert.doesNotMatch(pointers, /indigo|Use metric units/);
+});
+
+test("recall window accepts inline entries and leaves damaged envelopes untouched", async t => {
+  const { handlers } = setup(t, { recallWindow: 1 });
+  const agent = agentFor("inline");
+  const inline = '<memory uri="viking://user/mysql" type="events">Uses MySQL</memory>';
+  const { replaced, events } = recallSession(agent, [
+    message("start"),
+    recall(inline + '\n<memory uri="viking://user/redis" />'),
+    recall(memory("broken") + "\nunrelated text\n</memory>"),
+    recall("- [memory 80%] viking://user/color\nunknown data"),
+    recall(memory("latest")),
+  ]);
+  await handlers.get("agent/created")({ agent, source: "resume" });
+  const enter = async () => ({ kind: "enter", messages: [message("ok")] });
+  await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+  assert.deepEqual(replaced, [1]);
+  const pointers = events.at(-1).data.content[0].text;
+  assert.ok(pointers.includes("viking://user/mysql") && pointers.includes("viking://user/redis"));
+  assert.doesNotMatch(pointers, /Uses MySQL/);
+});
+
+test("default window retains ten full recalls and a partial sweep retries safely", async t => {
+  const { handlers } = setup(t);
+  const agent = agentFor("default-window");
+  const recalls = Array.from({ length: 12 }, (_, i) => recall(memory("item-" + i)));
+  const { replaced, events } = recallSession(agent, [message("start"), ...recalls]);
+  const append = agent.session.append;
+  agent.session.append = function (...args) {
+    if (replaced.length === 1) throw new Error("interrupted write");
+    return append.apply(this, args);
+  };
+  await handlers.get("agent/created")({ agent, source: "resume" });
+  const enter = async () => ({ kind: "enter", messages: [message("ok")] });
+  const step = () => handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+  await step();
+  assert.deepEqual(replaced, [2]);
+  agent.session.append = append;
+  await step();
+  assert.deepEqual(replaced, [2, 1]);
+  const visible = agent.session.surface.nodes.map(seq => events[seq].data);
+  assert.deepEqual(visible.slice(-10), recalls.slice(-10));
+});
+
+test("zero window, disabled recall and bypassed sessions skip folding", async t => {
+  for (const input of [{ recallWindow: 0 }, { autoRecall: false, recallWindow: 1 }, { bypassSession: true, recallWindow: 1 }]) {
+    await t.test(JSON.stringify(input), async t => {
+      const { handlers } = setup(t, input);
+      const agent = agentFor("disabled");
+      const { replaced } = recallSession(agent, [message("start"), ...Array.from({ length: 11 }, () => recall(memory("old")))]);
+      await handlers.get("agent/created")({ agent, source: "resume" });
+      const enter = async () => ({ kind: "enter", messages: [message("ok")] });
+      await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
+      assert.deepEqual(replaced, []);
+    });
+  }
 });
 
 test("an older DSH gets one unsupported line and nothing else", async t => {

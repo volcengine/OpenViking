@@ -86,6 +86,8 @@ export const KNOBS = [
   // Magpie sends its own context requests without the shared hook's older-server retry.
   { name: "recallEventsDecayProtection", type: "string", default: "30d", harness: { magpie: "" }, env: "OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION", capability: "recall" },
   { name: "recallDedupTurns", type: "int", default: 5, min: 0, max: 20, env: "OPENVIKING_RECALL_DEDUP_TURNS", workspace: "recall.dedup_turns", capability: "recall" },
+  // DSH only: how many full recall messages to keep on the model-visible surface.
+  { name: "recallWindow", type: "int", default: 0, harness: { dsh: 10 }, min: 0, env: "OPENVIKING_RECALL_WINDOW", capability: "recall" },
   { name: "recallMaxTokens", type: "int", default: 1600, min: 64, max: 200000, env: "OPENVIKING_RECALL_MAX_TOKENS", sendOnlyWhenConfigured: true, capability: "recall" },
   { name: "recallQueryExpansion", type: "enum", values: ["auto", "off"], default: "auto", env: "OPENVIKING_RECALL_QUERY_EXPANSION", sendOnlyWhenConfigured: true, capability: "recall" },
   { name: "recallTimeoutMs", type: "int", default: 120000, min: 1000, max: 600000, env: "OPENVIKING_RECALL_TIMEOUT_MS", capability: "recall" },
