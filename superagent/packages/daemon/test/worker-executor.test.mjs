@@ -9,6 +9,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
+import { artifactHint } from '../src/file-kit/artifact-command.mjs';
 import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
 import { rolePresetText, assembleWorkerPolicy, workerPreferencesContext } from '../src/conversation-policy.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
@@ -111,6 +112,53 @@ describe('WorkerExecutor', () => {
     await executor.start({ task: task(), prompt: 'Continue your task.', authority: 'x' }).done;
     assert.doesNotMatch(calls(dir, 'pi')[1].argv.at(-1), /openviking_skills/);
     assert.equal(asked.length, 1);
+  });
+
+  it('drops only the optional File hint when Windows rejects a full resume command', { skip: process.platform !== 'win32' }, async (t) => {
+    const { config, task } = setup(t);
+    config.codexBin = 'fake-codex';
+    const resumed = task({ runtime: 'codex', native_session: 'th_file', turns: 2, model: 'model', effort: 'high' });
+    const prompt = 'Update "记录.xlsx" ' + 'a'.repeat(8400);
+    const base = turnInput(prompt) + '\n\nchosen skills';
+    const attempts = [];
+    const spawn = (command, args, options) => {
+      attempts.push({ command, args, options });
+      if (attempts.length === 1) throw Object.assign(new Error('spawn ENAMETOOLONG'), { code: 'ENAMETOOLONG', syscall: 'spawn' });
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => {
+        child.stdout.end(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok' } }) + '\n');
+        child.emit('close', 0, null);
+      });
+      return child;
+    };
+    const executor = new WorkerExecutor({ config, spawn, skills: async () => 'chosen skills' });
+    const result = await executor.start({ task: resumed, prompt, skillQuery: 'query', authority: 'mock' }).done;
+    assert.equal(result.text, 'ok');
+    assert.equal(attempts.length, 2);
+    const [first, second] = attempts;
+    assert.deepEqual(first.args.slice(-3), ['resume', 'th_file', base + '\n\n' + artifactHint(prompt)]);
+    assert.deepEqual(second, { ...first, args: [...first.args.slice(0, -1), base] });
+    assert.equal(second.options.env.PERSONAL_AGENT_AUTHORITY, 'mock');
+  });
+
+  it('does not retry unrelated failures or truncate an oversized unhinted turn', async (t) => {
+    const { config, task } = setup(t);
+    config.codexBin = 'fake-codex';
+    for (const [prompt, code] of [['Report.xlsx', 'EACCES'], ['Continue', 'ENAMETOOLONG'], ['Report.xlsx', 'ENAMETOOLONG']]) {
+      const attempts = [];
+      const spawn = (_, args) => {
+        attempts.push(args.at(-1));
+        throw Object.assign(new Error(code), { code, syscall: 'spawn' });
+      };
+      const executor = new WorkerExecutor({ config, spawn });
+      await assert.rejects(executor.start({ task: task({ runtime: 'codex' }), prompt, authority: 'mock' }).done, { code });
+      const base = turnInput(prompt);
+      const expected = [[base, artifactHint(prompt)].filter(Boolean).join('\n\n')];
+      if (process.platform === 'win32' && code === 'ENAMETOOLONG' && artifactHint(prompt)) expected.push(base);
+      assert.deepEqual(attempts, expected);
+    }
   });
 
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {

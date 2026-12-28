@@ -573,8 +573,7 @@ export class WorkerExecutor {
       }
       const basePrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       const fileHelp = artifactHint(prompt);
-      const turnPrompt = fileHelp && (process.platform !== 'win32' || basePrompt.length + fileHelp.length < 24000)
-        ? basePrompt + '\n\n' + fileHelp : basePrompt;
+      const turnPrompt = fileHelp ? basePrompt + '\n\n' + fileHelp : basePrompt;
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
@@ -594,9 +593,18 @@ export class WorkerExecutor {
       }
       let stderr = '';
       return await new Promise((resolve) => {
-        child = this.spawn(command, args, {
+        const launch = (argv) => this.spawn(command, argv, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
+        try {
+          child = launch(args);
+        } catch (error) {
+          // Windows counts the fully quoted command, including policy and launcher args.
+          // Only a synchronous spawn rejection guarantees no worker has started.
+          if (process.platform !== 'win32' || error?.code !== 'ENAMETOOLONG' || error.syscall !== 'spawn' ||
+              !fileHelp || args.at(-1) !== turnPrompt) throw error;
+          child = launch([...args.slice(0, -1), basePrompt]);
+        }
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);
