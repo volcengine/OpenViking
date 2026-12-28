@@ -338,7 +338,7 @@ class MemoryCompileRunner:
                 result = {"to": target, "skill": "memory", "trace_id": trace_id, **result}
                 if result["errors"]:
                     if migration:
-                        result["review"] = sorted(set(migration.review) | migration.after.keys())
+                        result.update(migration.recovery_info())
                         await tracker.fail(
                             task_id,
                             "MEMORY_MIGRATION_FAILED: Review partial changes",
@@ -399,19 +399,24 @@ class MemoryCompileRunner:
                 )
                 return result
         except asyncio.CancelledError:
-            if migration:
-                raise
-            return None
+            if migration is None:
+                return None
+            # Closing the service cancels its in-flight migrations. Preserve the
+            # recovery point for task clients before unregistering inline work.
+            if migration.snapshot_oid:
+                await tracker.fail(
+                    task_id,
+                    "MEMORY_MIGRATION_INTERRUPTED: Check the listed paths against the snapshot",
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                    result=migration.recovery_info(),
+                )
+            raise
         except Exception as exc:  # noqa: BLE001 - surface any failure as task error
             tracer.error(f"Memory-mode compile failed: {exc}")
             failure = mapped_error_result(exc)
             if migration:
-                failure = {
-                    **(failure or {}),
-                    "migration_id": migration.migration.migration_id,
-                    "snapshot_oid": migration.snapshot_oid,
-                    "review": sorted(set(migration.review) | migration.after.keys()),
-                }
+                failure = {**(failure or {}), **migration.recovery_info()}
             await tracker.fail(
                 task_id,
                 f"MEMORY_CONSOLIDATION_FAILED: {exc}",
@@ -546,11 +551,12 @@ class MemoryCompileRunner:
         _validate_operation_targets(operations, target, ctx)
 
         if migration:
-            migration.snapshot_oid = await commit_snapshot(
+            oid = await commit_snapshot(
                 viking_fs, [target], f"Before {migration.migration.migration_id}", ctx
             )
-            if not migration.snapshot_oid:
+            if not oid:
                 raise RuntimeError("Memory migration requires a recovery snapshot")
+            await migration.verify_snapshot(viking_fs, ctx, oid)
         lease = await acquire_memory_operation_lease(operations, viking_fs, ctx)
         try:
             if migration:
@@ -558,7 +564,7 @@ class MemoryCompileRunner:
                 await migration.claim.before_write(
                     migration.task_id,
                     migration.snapshot_oid,
-                    sorted(set(migration.review) | migration.after.keys()),
+                    migration.recovery_info()["review"],
                 )
             updater = MemoryUpdater(
                 registry=registry,
@@ -570,6 +576,7 @@ class MemoryCompileRunner:
                 ctx,
                 extract_context=extract_context,
                 isolation_handler=isolation_handler,
+                raise_on_enqueue_failure=migration is not None,
             )
             if migration and not apply_result.errors:
                 await migration.verify(viking_fs, ctx, written=True)

@@ -58,12 +58,32 @@ class MigrationRun:
     snapshot_oid: str | None = None
     task_id: str = ""
 
+    def recovery_info(self) -> dict:
+        return {
+            "migration_id": self.migration.migration_id,
+            "snapshot_oid": self.snapshot_oid,
+            "review": sorted(set(self.review) | self.after.keys()),
+        }
+
+    async def verify_snapshot(self, fs, ctx, oid: str) -> None:
+        # .ovgitignore can exclude a card even when commit returns a valid OID.
+        # Check only originals the plan will replace or remove. Unrelated ignored
+        # files in this directory do not prevent a migration.
+        for uri, original in self.before.items():
+            if original is None:
+                continue
+            if await fs.show(oid, path=uri, ctx=ctx) != original.encode("utf-8"):
+                raise RuntimeError("Memory migration snapshot does not match its inputs")
+        self.snapshot_oid = oid
+
     async def verify(self, fs, ctx, *, written: bool) -> None:
         await self.claim.check_lease()
         values = self.after if written else self.before
         for uri, expected in values.items():
             try:
-                raw = await fs.read_file(uri, ctx=ctx)
+                # A different worker can update a file without invalidating our
+                # process-local text cache. Verify the storage bytes under lease.
+                raw = (await fs.read_file_bytes(uri, ctx=ctx)).decode("utf-8")
             except (NotFoundError, FileNotFoundError):
                 actual = None
             else:

@@ -31,7 +31,8 @@ def compile_env(fs, language_config, monkeypatch):
     language_config.output_language_override = "en"
     language_config.vlm.get_vlm_instance = lambda: SimpleNamespace(model="test")
     fs.commit = AsyncMock(return_value={"commit_oid": "snapshot"})
-    fs.read_file = AsyncMock()
+    fs.read_file_bytes = AsyncMock(return_value=b"before")
+    fs.show = AsyncMock(return_value=b"before")
     service = SimpleNamespace(
         ensure_write_access=AsyncMock(),
         stat=AsyncMock(return_value={"isDir": True}),
@@ -169,11 +170,11 @@ async def test_compile_checks_snapshot_and_verifies_writes(compile_env, fs, case
             )
         )
 
-    fs.read_file.side_effect = {
+    fs.read_file_bytes.side_effect = {
         "missing_source": [NotFoundError(uri)],
-        "changed_source": ["edited"],
-        "incorrect_write": ["before", "different"],
-    }.get(case, ["before", "after"])
+        "changed_source": [b"edited"],
+        "incorrect_write": [b"before", b"different"],
+    }.get(case, [b"before", b"after"])
     compile_env.apply.return_value.add_written(uri)
     if case == "no_snapshot":
         fs.commit.return_value = {}
@@ -191,6 +192,7 @@ async def test_compile_checks_snapshot_and_verifies_writes(compile_env, fs, case
         await _schedule(MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)]))
         assert compile_env.apply.await_count == 1
     if case == "success":
+        assert compile_env.apply.await_args.kwargs["raise_on_enqueue_failure"]
         assert task.status == TaskStatus.COMPLETED
         assert task.result["updates"] == [uri]
         assert task.result["snapshot_oid"] == "snapshot"
@@ -198,3 +200,96 @@ async def test_compile_checks_snapshot_and_verifies_writes(compile_env, fs, case
         assert task.result["errors"] == ["partial write"]
     else:
         assert task.status == TaskStatus.FAILED
+
+
+async def test_shutdown_during_apply_keeps_recovery_details_on_public_task(compile_env, fs):
+    uri = f"{SELF}/editor.md"
+    applying = asyncio.Event()
+
+    async def plan(run, **kwargs):
+        run.before[uri] = "before"
+        run.after[uri] = "after"
+        run.operations.upsert_operations.append(
+            ResolvedOperation(
+                memory_type="preferences", uris=[uri], memory_fields={"content": "after"}
+            )
+        )
+
+    async def interrupted_write(*args, **kwargs):
+        applying.set()
+        await asyncio.Event().wait()
+
+    compile_env.apply.side_effect = interrupted_write
+    manager = MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)])
+    manager.schedule(CTX, self_enabled=True, peer_ids=set(), memory_types={"preferences"})
+    try:
+        await asyncio.wait_for(applying.wait(), timeout=5)
+    finally:
+        await manager.close()
+    record = await _receipt(fs)
+    assert record["status"] == "needs_review"
+    task = await compile_env.tracker.get(record["task_id"], account_id="test", user_id="alice")
+    assert task.status == TaskStatus.FAILED
+    assert task.result and task.result["snapshot_oid"] == record["snapshot_oid"] == "snapshot"
+    assert task.result["review"] == record["review"] == [uri]
+
+
+@pytest.mark.parametrize("case", ["ignored", "concurrent_edit", "unrelated_ignore"])
+async def test_only_apply_with_a_restorable_and_current_source(compile_env, tmp_path, case):
+    from openviking.pyagfs import get_binding_client
+    from openviking.server.identity import RequestContext, Role
+    from openviking.session.memory.dataclass import MemoryFile
+    from openviking.storage.viking_fs import VikingFS
+    from tests.agfs.test_viking_fs_git import _write_workspace
+
+    config, root = _write_workspace(tmp_path)
+    client = get_binding_client()[0](git_config_path=str(config))
+    try:
+        client.mount("localfs", "/local", {"local_dir": str(root)})
+        vfs = VikingFS(
+            agfs=client,
+            content_cache_config=SimpleNamespace(
+                enabled=True, ttl_seconds=600, max_entries=8, max_entry_bytes=65536
+            ),
+        )
+        compile_env.runner._fs._ensure_initialized = lambda: vfs
+        uri = f"{SELF}/editor.md"
+        await vfs.write_file(uri, "before", ctx=CTX)
+        await vfs.write_file(f"{SELF}/unrelated.txt", "unrelated", ctx=CTX)
+        await vfs.set_gitignore(
+            "*.md\n" if case == "ignored" else "*.txt\n",
+            ctx=RequestContext(CTX.user, Role.ROOT),
+        )
+
+        async def plan(run, **kwargs):
+            run.before[uri] = await vfs.read_file(uri, ctx=CTX)
+            run.after[uri] = None
+            run.operations.delete_file_contents.append(
+                MemoryFile(uri=uri, content="before", memory_type="preferences")
+            )
+
+        async def apply(*args, **kwargs):
+            await vfs.rm(uri, ctx=CTX)
+            return MemoryUpdateResult()
+
+        compile_env.apply.side_effect = apply
+        if case == "concurrent_edit":
+            commit = vfs.commit
+
+            async def concurrent_commit(**kw):
+                result = await commit(**kw)
+                # A different process edited the file after the snapshot.
+                (root / "test/user/alice/memories/preferences/editor.md").write_text("new")
+                return result
+
+            vfs.commit = concurrent_commit
+
+        await _schedule(MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)]))
+        if case == "unrelated_ignore":
+            compile_env.apply.assert_awaited_once()
+            assert (await _receipt(vfs))["status"] == "completed"
+        else:
+            compile_env.apply.assert_not_awaited()
+            assert (await _receipt(vfs))["status"] == "failed"
+    finally:
+        client.close()
