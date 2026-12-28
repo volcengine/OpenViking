@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Regression tests for agent command access and working directories."""
 
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -37,6 +38,8 @@ async def test_exec_tool_runs_in_selected_directory(tmp_path, relative_dir, allo
     workspace = tmp_path / "workspace"
     working_dir = workspace / relative_dir if relative_dir else workspace
     working_dir.mkdir(parents=True)
+    script = tmp_path / "print_cwd.py"
+    script.write_text("import os\nprint(os.getcwd())\n", encoding="utf-8")
     session_key = SessionKey(type="cli", channel_id="default", chat_id="exec-test")
     sandbox = DirectBackend(config.sandbox, session_key, workspace)
     await sandbox.start()
@@ -44,7 +47,7 @@ async def test_exec_tool_runs_in_selected_directory(tmp_path, relative_dir, allo
         result = await registry.execute(
             "exec",
             {
-                "command": "python3 -c 'import os; print(os.getcwd())'",
+                "command": f'"{sys.executable}" "{script}"',
                 **({"working_dir": relative_dir} if relative_dir else {}),
             },
             session_key=session_key,

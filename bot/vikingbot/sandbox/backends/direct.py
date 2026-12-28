@@ -210,6 +210,8 @@ async def _translate_windows_posix(command: str, cwd: str) -> str | None:
 class DirectBackend(SandboxBackend):
     """Direct backend that executes commands directly on the host."""
 
+    supports_working_dir = True
+
     def __init__(self, config: "SandboxConfig", session_key: SessionKey, workspace: Path):
         super().__init__()
         self.config = config
@@ -231,7 +233,11 @@ class DirectBackend(SandboxBackend):
 
         logger.info("[Direct] Executing: {}", repr(command))
 
-        cwd = kwargs.get("working_dir", str(self._workspace))
+        raw_working_dir = kwargs.get("working_dir")
+        cwd = str(self._workspace)
+        if raw_working_dir:
+            candidate = Path(str(raw_working_dir))
+            cwd = str(candidate if candidate.is_absolute() else self._workspace / candidate)
 
         child_env = None
         if os.name == "nt":
