@@ -272,6 +272,8 @@ export interface FindOptions {
   timeField?: string;
   level?: number[];
   tags?: string[];
+  extraFields?: Array<"tags" | "metadata" | "provenance">;
+  /** @deprecated Prefer extraFields: ["provenance"]. */
   includeProvenance?: boolean;
   readContent?: boolean;
   eventsTimeDecayProtection?: string | null;
@@ -321,12 +323,16 @@ export interface GrepOptions {
   levelLimit?: number;
   excludeUri?: string;
   tags?: string[];
+  extraFields?: Array<"tags">;
+  /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }
 /** File glob options. */
 export interface GlobOptions {
   nodeLimit?: number;
+  extraFields?: string[];
   tags?: string[];
+  /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }
 /** Directory listing options. */
@@ -335,7 +341,9 @@ export interface ListOptions {
   recursive?: boolean;
   output?: string;
   absLimit?: number;
+  /** @deprecated Prefer extraFields: ["abstract"]. */
   includeAbstract?: boolean;
+  /** @deprecated Prefer extraFields: ["overview"]. */
   includeOverview?: boolean;
   overviewLimit?: number;
   showAllHidden?: boolean;
@@ -344,15 +352,20 @@ export interface ListOptions {
   limit?: number;
   sortBy?: "name" | "mtime";
   sortOrder?: "asc" | "desc";
-  extraFields?: Array<"locked" | "id" | "count">;
+  extraFields?: Array<
+    "locked" | "id" | "count" | "abstract" | "overview" | "tags" | "metadata"
+  >;
   tags?: string[];
+  /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }
 /** Directory tree options. */
 export interface TreeOptions {
   output?: string;
   absLimit?: number;
+  /** @deprecated Prefer extraFields: ["abstract"]. */
   includeAbstract?: boolean;
+  /** @deprecated Prefer extraFields: ["overview"]. */
   includeOverview?: boolean;
   overviewLimit?: number;
   showAllHidden?: boolean;
@@ -361,8 +374,11 @@ export interface TreeOptions {
   levelLimit?: number;
   offset?: number;
   limit?: number;
-  extraFields?: Array<"locked" | "id" | "count">;
+  extraFields?: Array<
+    "locked" | "id" | "count" | "abstract" | "overview" | "tags" | "metadata"
+  >;
   tags?: string[];
+  /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }
 /** Directory listing page with pagination metadata. */
@@ -493,6 +509,7 @@ export interface MatchedContext {
   time_score?: number | null;
   tags?: string[];
   size?: number | null;
+  metadata?: JsonObject;
   [key: string]: unknown;
 }
 /** Grouped semantic retrieval results. */

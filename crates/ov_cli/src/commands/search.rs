@@ -155,6 +155,7 @@ pub async fn find(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -175,6 +176,7 @@ pub async fn find(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
@@ -207,6 +209,7 @@ pub async fn search(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -230,6 +233,7 @@ pub async fn search(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
@@ -598,6 +602,18 @@ fn render_search_result_card(
         for line in wrapped {
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
+    }
+
+    if let Some(meta) = object
+        .and_then(|object| object.get("metadata"))
+        .and_then(Value::as_object)
+        .filter(|meta| !meta.is_empty())
+    {
+        let rendered_meta = Value::Object(meta.clone()).to_string();
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("metadata: {rendered_meta}"))
+        ));
     }
 
     if let Some(content) = object
@@ -1132,10 +1148,8 @@ pub async fn glob(
     } else {
         None
     };
-    let include_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"))
-        || !tags.is_empty();
     let result = client
-        .glob(pattern, uri, node_limit, extra, tags, include_tags)
+        .glob(pattern, uri, node_limit, extra, tags, false)
         .await?;
     if simple && !has_fields && tags.is_empty() {
         super::filesystem::print_uri_blob_per_line(&result);

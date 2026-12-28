@@ -22,8 +22,10 @@ class FindOptions(_ExtraOptions, total=False):
     score_threshold: float
     filter: Dict[str, Any]
     context_type: Any
+    # Deprecated compatibility parameter; prefer extra_fields=["provenance"].
     include_provenance: bool
     tags: List[str]
+    extra_fields: List[str]
     since: str
     until: str
     time_field: TimeField

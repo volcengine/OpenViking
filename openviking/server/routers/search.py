@@ -119,6 +119,10 @@ def _resolve_image_url(
     return resolved
 
 
+_RETRIEVAL_EXTRA_FIELDS = frozenset({"tags", "metadata", "provenance"})
+_GREP_EXTRA_FIELDS = frozenset({"tags"})
+
+
 class _RetrievalRequestBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -130,8 +134,16 @@ class _RetrievalRequestBase(BaseModel):
     node_limit: Optional[int] = Field(default=None, ge=1)
     score_threshold: Optional[float] = None
     filter: Optional[Dict[str, Any]] = None
-    include_provenance: bool = False
+    # Legacy compatibility alias; prefer extra_fields=["provenance"].
+    include_provenance: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['provenance'].",
+    )
     tags: Optional[List[str]] = None
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: tags, metadata, provenance"
+    )
     since: Optional[str] = None
     until: Optional[str] = None
     time_field: Optional[TimeField] = None
@@ -144,6 +156,15 @@ class _RetrievalRequestBase(BaseModel):
 
     def _validate_common(self, *, search_type: SearchType = "semantic", mode: str = "list") -> None:
         validate_event_time_decay_request(self.events_time_decay_protection)
+        if self.extra_fields is not None:
+            unknown = sorted(set(self.extra_fields) - _RETRIEVAL_EXTRA_FIELDS)
+            if unknown:
+                raise ValueError(
+                    f"unknown extra_fields: {', '.join(unknown)}; "
+                    "allowed: metadata, provenance, tags"
+                )
+            if self.extra_fields and mode != "list":
+                raise ValueError("extra_fields is only supported in mode='list'")
         if self.search_as_item:
             validate_item_search_options(
                 query=self.query,
@@ -152,6 +173,7 @@ class _RetrievalRequestBase(BaseModel):
                 read_content=self.read_content,
                 include_provenance=self.include_provenance,
                 events_time_decay_protection=self.events_time_decay_protection,
+                extra_fields=self.extra_fields,
             )
         if search_type == "keywords":
             if not self.query.strip():
@@ -327,13 +349,29 @@ class GrepRequest(BaseModel):
     )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
-    include_tags: bool = False
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: tags"
+    )
+    # Legacy compatibility alias; prefer extra_fields=["tags"].
+    include_tags: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    )
     node_limit: Optional[int] = 256
     level_limit: int = 10
     strict: bool = Field(
         default=False,
         description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
     )
+
+    @model_validator(mode="after")
+    def _validate_extra_fields(self) -> "GrepRequest":
+        if self.extra_fields is not None:
+            unknown = sorted(set(self.extra_fields) - _GREP_EXTRA_FIELDS)
+            if unknown:
+                raise ValueError(f"unknown extra_fields: {', '.join(unknown)}; allowed: tags")
+        return self
 
 
 class GlobRequest(BaseModel):
@@ -342,9 +380,16 @@ class GlobRequest(BaseModel):
     pattern: str
     uri: PatternSearchURI = "viking://"
     node_limit: Optional[int] = 256
-    extra_fields: Optional[list[str]] = None
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: locked, id, count, tags, metadata"
+    )
     tags: Optional[List[str]] = None
-    include_tags: bool = False
+    # Legacy compatibility alias; prefer extra_fields=["tags"].
+    include_tags: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    )
 
 
 @router.post("/find")
@@ -385,8 +430,14 @@ async def find(
         ),
     )
     result = execution.result
+    want_provenance = request.include_provenance or bool(
+        request.extra_fields and "provenance" in request.extra_fields
+    )
     if hasattr(result, "to_dict"):
-        result = result.to_dict(include_provenance=request.include_provenance)
+        result = result.to_dict(
+            include_provenance=want_provenance,
+            **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
+        )
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)
@@ -518,8 +569,14 @@ async def search(
         fn=_search,
     )
     result = execution.result
+    want_provenance = request.include_provenance or bool(
+        request.extra_fields and "provenance" in request.extra_fields
+    )
     if hasattr(result, "to_dict"):
-        result = result.to_dict(include_provenance=request.include_provenance)
+        result = result.to_dict(
+            include_provenance=want_provenance,
+            **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
+        )
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)
@@ -553,7 +610,8 @@ async def grep(
         files_with_matches=request.files_with_matches,
         before_context=request.before_context,
         after_context=request.after_context,
-        include_tags=request.include_tags,
+        include_tags=request.include_tags
+        or bool(request.extra_fields and "tags" in request.extra_fields),
         node_limit=request.node_limit,
         level_limit=request.level_limit,
         strict=request.strict,

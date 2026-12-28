@@ -49,11 +49,17 @@ async def ls(
     recursive: bool = Query(False, description="List all subdirectories recursively"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     node_limit: int = Query(1000, description="Maximum number of nodes to list"),
@@ -65,10 +71,15 @@ async def ls(
     ),
     sort_order: Literal["asc", "desc"] = Query("asc", description="Sort direction"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """List a directory's children or return the file itself."""
@@ -111,11 +122,17 @@ async def tree(
     uri: str = Query(..., description="File or directory Viking URI"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     directories_only: bool = Query(False, description="Only include directory entries"),
@@ -124,10 +141,15 @@ async def tree(
     limit: Optional[int] = Query(None, ge=1, description="Alias for node_limit"),
     level_limit: int = Query(3, description="Maximum depth level to traverse"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """List directory descendants or return a file as a single-node tree."""

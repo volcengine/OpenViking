@@ -675,9 +675,26 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
             json={"uri": file_uri, "metadata": {"extra": {"b": None}}},
         )
     ).status_code == 200
+    expected_file_meta = {**internal_expected, "doc_id": "biz-1", "extra": {"a": 1}}
     assert (await client.get("/api/v1/fs/attrs", params={"uri": file_uri})).json()["result"][
         "attrs"
-    ]["metadata"] == {**internal_expected, "doc_id": "biz-1", "extra": {"a": 1}}
+    ]["metadata"] == expected_file_meta
+    for ep in ("/api/v1/fs/ls", "/api/v1/fs/tree"):
+        listed = (
+            await client.get(ep, params={"uri": root, "extra_fields": ["tags", "metadata"]})
+        ).json()["result"]
+        by_uri = {entry["uri"]: entry for entry in listed}
+        assert by_uri[file_uri]["metadata"] == expected_file_meta
+        assert "team=search" in by_uri[file_uri]["tags"]
+    glob_matches = (
+        await client.post(
+            "/api/v1/search/glob",
+            json={"pattern": "*.md", "uri": root, "extra_fields": ["tags", "metadata"]},
+        )
+    ).json()["result"]["matches"]
+    glob_by_uri = {m["uri"]: m for m in glob_matches}
+    assert glob_by_uri[file_uri]["metadata"] == expected_file_meta
+    assert "team=search" in glob_by_uri[file_uri]["tags"]
 
     batch_res = (
         await client.patch(

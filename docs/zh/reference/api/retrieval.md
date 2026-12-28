@@ -49,7 +49,7 @@ description: 语义查找（find）、会话感知与上下文组装检索（sea
 | `search_as_item` | Body | `boolean` | 否 | `false` | 开启 [Item Search](#item-search-preview) |
 | `args` | Body | `object` | 否 | `null` | Item 聚合选项，如 `{"aggregation":"sum"}`（默认 `"max"`） |
 | `events_time_decay_protection` | Body | `string \| null` | 否 | `null` | 事件时间衰减保护期（`null`、`"0"`、`"7d"`）；须配合 `query` 或 `image_url` |
-| `include_provenance` | Body | `boolean` | 否 | `false` | 在响应中附带 provenance 信息 |
+| `extra_fields` | Body | `string[]` | 否 | `null` | 按需附加字段：`tags`、`metadata`、`provenance`（仅 `mode="list"` 支持，`search_as_item=true` 不支持） |
 | `read_content` | Body | `boolean` | 否 | `false` | 按可见内容语义内联每条命中的完整正文为 `content`（请用 `limit` 控制大小） |
 | `telemetry` | Body | `boolean \| object` | 否 | `false` | 在响应中附带操作遥测摘要 |
 
@@ -163,7 +163,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 **请求参数**
 
-共用列表模式的 `query`、`search_type`、`image_url`、`context_type`、`limit`（仅无配额模式）、`node_limit`、`score_threshold`、`filter`、`tags`、`since`、`until`、`time_field`、`events_time_decay_protection` 与 `telemetry`（传入 `target_uri`、`read_content=true` 或 `args` 返回 `400`；`level` 会被忽略），另增：
+共用列表模式的 `query`、`search_type`、`image_url`、`context_type`、`limit`（仅无配额模式）、`node_limit`、`score_threshold`、`filter`、`tags`、`since`、`until`、`time_field`、`events_time_decay_protection` 与 `telemetry`（传入 `target_uri`、`read_content=true`、`extra_fields` 或 `args` 返回 `400`；`level` 会被忽略），另增：
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
@@ -230,7 +230,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 - 通过[文件系统 API（`mkdir`）](filesystem.md)、[资源 API（`add_resource`）](resources.md)或[技能 API（`add_skill`）](skills.md)（默认关闭）传入 `as_item=true` 及可选字符串键值对 `item_attrs` 声明 Item 目录。重导或在可索引目录间移动时保留 `item_uuid`；移入 `viking://system` 会清理源子树声明。
 - 在 `POST /api/v1/search/find` 或 `POST /api/v1/search/search`（`mode="list"`）中传 `search_as_item=true`；搭配 `level: [2]` 匹配正文文件并归并至 `level=0` Item 根，按 `args.aggregation`（默认 `"max"` 或 `"sum"`）聚合后应用 `score_threshold`。
-- 须提供 `query` 或 `image_url`（不支持纯过滤），直接使用引擎分数，跳过会话上下文，且 `read_content`、`include_provenance` 与 `events_time_decay_protection` 须保持默认值。
+- 须提供 `query` 或 `image_url`（不支持纯过滤），直接使用引擎分数，跳过会话上下文，且 `read_content`、`extra_fields` 与 `events_time_decay_protection` 须保持默认值。
 
 ```json
 {
@@ -262,7 +262,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | `files_with_matches` | Body | `boolean` | 否 | `false` | 只返回去重的匹配文件 URI（`files`、`count`、`files_scanned`）；`node_limit` 按文件数计数，忽略上下文与行内容 |
 | `before_context` | Body | `integer` | 否 | `0` | 每条命中前返回的上下文行数（`>= 0`） |
 | `after_context` | Body | `integer` | 否 | `0` | 每条命中后返回的上下文行数（`>= 0`） |
-| `include_tags` | Body | `boolean` | 否 | `false` | 不过滤时也在每条命中中返回 `tags` |
+| `extra_fields` | Body | `string[]` | 否 | `null` | 不过滤时按需在每条命中中附加字段（当前支持 `tags`） |
 | `node_limit` | Body | `integer` | 否 | `256` | 最大返回命中行数（`files_with_matches=true` 时为最大文件数） |
 | `level_limit` | Body | `integer` | 否 | `10` | 最大目录遍历深度 |
 | `strict` | Body | `boolean` | 否 | `false` | 跳过全文索引候选召回，直接扫描文件系统原文（仍受 `node_limit`、`level_limit` 和 ACL 约束） |
@@ -317,9 +317,8 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 | `pattern` | Body | `string` | 是 | — | Glob 模式（如 `**/*.md`） |
 | `uri` | Body | `string \| string[]` | 否 | `"viking://"` | 单条或 1–10 条起始根 URI |
 | `node_limit` | Body | `integer` | 否 | `256` | 最大返回匹配数 |
-| `extra_fields` | Body | `string[]` | 否 | `null` | 附加 `name`、`uri`、`path`、`type`、`size`、`mode`、`mtime`、`locked`、`id`、`count`（传入后 `matches` 由 URI 字符串变为条目对象） |
+| `extra_fields` | Body | `string[]` | 否 | `null` | 附加 `name`、`uri`、`path`、`type`、`size`、`mode`、`mtime`、`locked`、`id`、`count`、`tags`、`metadata`（传入后 `matches` 由 URI 字符串变为条目对象） |
 | `tags` | Body | `string[]` | 否 | `null` | 按全部 `k=v` 标签过滤（AND；返回含 `tags` 的条目对象） |
-| `include_tags` | Body | `boolean` | 否 | `false` | 不过滤时也在每条命中中返回 `tags`（返回条目对象） |
 
 **请求示例**
 
@@ -327,7 +326,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 curl -X POST http://localhost:1933/api/v1/search/glob \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"pattern":"**/*.md","uri":"viking://resources","tags":["team=search"],"include_tags":true}'
+  -d '{"pattern":"**/*.md","uri":"viking://resources","tags":["team=search"],"extra_fields":["tags","metadata"]}'
 ```
 
 **返回示例**
@@ -339,7 +338,10 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
     "matches": [
       {
         "uri": "viking://resources/docs/api.md",
-        "tags": ["team=search"]
+        "tags": ["team=search"],
+        "metadata": {
+          "file_info": {"size": 2048, "created_by": "u_alice", "updated_by": "u_alice"}
+        }
       }
     ],
     "count": 1
@@ -347,7 +349,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 }
 ```
 
-**返回字段说明**：`matches`（默认返回 URI 字符串数组；指定 `extra_fields`、`tags` 或 `include_tags=true` 时返回含 `uri` 及所请求字段的条目对象数组）与 `count`。常见错误：`400 INVALID_ARGUMENT`（超过 10 条 URI、非法 URI/标签）、`404 NOT_FOUND`。
+**返回字段说明**：`matches`（默认返回 URI 字符串数组；指定 `extra_fields` 或 `tags` 时返回含 `uri` 及所请求字段的条目对象数组）与 `count`。常见错误：`400 INVALID_ARGUMENT`（超过 10 条 URI、非法 URI/标签）、`404 NOT_FOUND`。
 **SDK**：Python `client.glob(pattern, uri=..., ...)` · TypeScript `client.glob(pattern, uri, options)` · Go `client.Glob(ctx, pattern, uri, opts)` / `client.GlobMulti(ctx, pattern, uris, opts)`
 
 ## 相关文档

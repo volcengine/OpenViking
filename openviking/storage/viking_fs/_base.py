@@ -114,6 +114,7 @@ def build_matched_context_from_record(record: Dict[str, Any]) -> Any:
     ``score`` is left at 0: a filter-only lookup has no similarity ranking, and
     fabricating a score would let callers sort on a meaningless number.
     """
+    from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
     from openviking.utils.tags import normalize_search_tags
     from openviking_cli.retrieve import ContextType, MatchedContext
 
@@ -138,6 +139,8 @@ def build_matched_context_from_record(record: Dict[str, Any]) -> Any:
         score=0.0,
         match_reason="filter",
         search_tags=normalize_search_tags(record.get("search_tags"), discard_invalid=True),
+        size=file_size_from_metadata(record.get("description")),
+        metadata=deserialize_index_metadata(record.get("description")),
     )
 
 

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextLevel
-from openviking.core.index_metadata import file_size_from_metadata
+from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.rerank import RerankClient
@@ -327,6 +327,7 @@ class HierarchicalRetriever:
                     origin_score=c.get("_origin_score"),
                     time_score=c.get("_time_score"),
                     size=file_size_from_metadata(c.get("description")),
+                    metadata=deserialize_index_metadata(c.get("description")),
                 )
             )
 
