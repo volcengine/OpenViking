@@ -50,7 +50,8 @@ ON CONFLICT(account_id, node_uri) DO UPDATE SET
     input_revision = excluded.input_revision,
     args_json = excluded.args_json,
     data = excluded.data,
-    created_at = excluded.created_at
+    created_at = excluded.created_at,
+    user_id = excluded.user_id
 """
 
 

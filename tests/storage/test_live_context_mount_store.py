@@ -19,6 +19,7 @@ from openviking.storage.live_context_mount_store import (
     SQLiteLiveContextMountStore,
     resolve_mount_database_path,
 )
+from openviking.storage.ovpack.live_context import parse_mounts, serialize_mounts
 from openviking_cli.session.user_id import UserIdentifier
 from scripts.maintenance.live_context_mount_store.migrate_to_shared import migrate
 
@@ -133,7 +134,8 @@ async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
     assert await store.get(URI, ctx) == record
 
 
-async def test_reads_shared_mount_database(store, db_path):
+@pytest.mark.parametrize("previous_user_id", ["alice", None])
+async def test_reads_shared_mount_database(store, db_path, previous_user_id):
     ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
     assert db_path.parts[-3:] == ("_system", "live_context", "live_context_nodes.db")
     with closing(sqlite3.connect(db_path)) as connection, connection:
@@ -145,25 +147,32 @@ async def test_reads_shared_mount_database(store, db_path):
                 URI,
                 "weather",
                 "current",
-                TOOL,
+                "viking://user/alice/tools/weather/current.json",
                 "v1",
                 '{"city":"北京"}',
-                '{"title":"Weather"}',
+                '{"title":"Weather","description":null,"timeout_seconds":60}',
                 "original",
-                "alice",
+                previous_user_id,
             ),
         )
     record = await store.get(URI, ctx)
     assert record is not None
     assert record.created_at == "original"
     assert record.args_json == '{"city":"北京"}'
-    assert record.user_id == "alice"
+    assert record.user_id == previous_user_id
     editor = RequestContext(user=UserIdentifier("default", "bob"), role=Role.ROOT)
+    updated = replace(
+        record,
+        input_revision="v2",
+        tool_uri="viking://user/bob/tools/weather/current.json",
+        user_id="bob",
+    )
     async with store.lock(editor):
-        await store.upsert(replace(record, input_revision="v2", user_id="bob"), editor)
+        await store.upsert(updated, editor)
     reopened = SQLiteLiveContextMountStore(db_path)
     await reopened.initialize()
-    assert await reopened.get(URI, ctx) == replace(record, input_revision="v2")
+    assert await reopened.get(URI, ctx) == updated
+    assert parse_mounts(serialize_mounts(await reopened.snapshot(editor))) == [updated]
 
 
 async def test_same_uri_is_isolated_by_account(store):
