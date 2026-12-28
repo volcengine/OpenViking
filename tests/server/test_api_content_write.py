@@ -447,7 +447,7 @@ async def test_api_create_mode_invalid_extension_400(client):
     assert "extension" in body["error"]["message"].lower()
 
 
-async def test_api_create_mode_empty_content_success(client):
+async def test_api_create_mode_empty_content_success(client, service, request_context):
     """Test create mode with empty content should succeed."""
     resp = await client.post(
         "/api/v1/content/write",
@@ -462,6 +462,44 @@ async def test_api_create_mode_empty_content_success(client):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["mode"] == "create"
+    assert not await service.vikingdb_manager.fetch_by_uri(
+        "viking://user/default/memories/empty.md", ctx=request_context
+    )
+
+
+@pytest.mark.parametrize(("batch", "content", "clear"), [(False, "", True), (True, "  \n", False)])
+async def test_clearing_memory_refreshes_index(
+    client, service, request_context, batch, content, clear
+):
+    root = "viking://user/default/memories/preferences"
+    uri = f"{root}/refund.md"
+    original = "Refund within 7 days"
+    tags = ["type=policy"]
+    created = await client.post(
+        "/api/v1/content/write",
+        json={"uri": uri, "content": original, "tags": tags, "wait": True},
+    )
+    assert created.status_code == 200, created.text
+    before = await service.vikingdb_manager.fetch_by_uri(uri, ctx=request_context)
+    assert before["abstract"] == original
+    assert before["search_tags"] == tags
+
+    operation = {"uri": uri, "mode": "replace", "content": content}
+    if clear:
+        operation["tag_mode"] = "clear"
+    if batch:
+        response = await client.post(
+            "/api/v1/content/batch-write",
+            json={"root_uri": root, "operations": [operation], "wait": True},
+        )
+    else:
+        response = await client.post("/api/v1/content/write", json={**operation, "wait": True})
+    assert response.status_code == 200, response.text
+    read = await client.get("/api/v1/content/read", params={"uri": uri})
+    assert read.status_code == 200 and not read.json()["result"].strip()
+    after = await service.vikingdb_manager.fetch_by_uri(uri, ctx=request_context)
+    assert after["abstract"] == ""
+    assert after["search_tags"] == ([] if clear else tags)
 
 
 async def test_set_tags_omitted_tags_is_noop(client_with_resource):
