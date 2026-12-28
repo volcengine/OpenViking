@@ -54,7 +54,13 @@ async def run(runtime, node, groups):
                 + transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
-                "Read selected historical files before updating; preserve unrelated content.",
+                "Read selected historical files before updating; preserve unrelated content."
+                + (
+                    " If updating an existing page would make it overly long (>20 KB), you may "
+                    "split it into an overview page at the original path plus focused subtopic pages."
+                    if historical_files
+                    else ""
+                ),
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {

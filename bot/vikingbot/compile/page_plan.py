@@ -24,9 +24,14 @@ from vikingbot.compile.renderer import output_title_key
 
 # Characters of a document's first file kept when the document has no L0 or L1.
 HEAD_CHARS = 600
+# Compact summary budget used when a wave has multiple planning batches.
+COMPACT_HEAD_CHARS = 250
 # Documents per clustering request. A request holds each document's abstract, so its size
 # grows with the number of documents, not with the size of the corpus.
-PLAN_BATCH = 120
+PLAN_BATCH = 250
+# Above this document count in one wave (e.g. thousands of tiny fragments), skip per-document
+# LLM planning and rely on path-ordered sharding plus Shuffle semantic routing on drafts.
+PLAN_MAX_DOCS = 600
 # Source text one topic cluster should hold before splitting into sub-topics so that each
 # sub-topic fits comfortably inside one worker shard.
 CLUSTER_SOURCE_CHARS = 28_000
@@ -561,8 +566,10 @@ def clusters_for(
 
 __all__ = [
     "CLUSTER_SOURCE_CHARS",
+    "COMPACT_HEAD_CHARS",
     "HEAD_CHARS",
     "PLAN_BATCH",
+    "PLAN_MAX_DOCS",
     "SourcePlan",
     "TopicCluster",
     "clusters_for",

@@ -465,8 +465,17 @@ class CompileConfig(BaseModel):
             "share one shard; a longer file is split at headings."
         ),
     )
+    wave_max_chars: int = Field(
+        default=5_000_000,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum source characters processed in one incremental Wave; corpora above this "
+            "budget are automatically partitioned into sequential Waves merged into the target."
+        ),
+    )
     plan_batch_size: int = Field(
-        default=120,
+        default=250,
         ge=1,
         strict=True,
         description=(

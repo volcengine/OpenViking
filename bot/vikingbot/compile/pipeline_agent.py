@@ -473,6 +473,14 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         await sandbox.write_file(f"{root}/{path}", content)
         assignment["summary_inventory_file"] = path
         files[path] = content
+    if "previous_reports" in assignment:
+        staged_prev: dict[str, str] = {}
+        for report_path, report_text in assignment.pop("previous_reports").items():
+            staged = f"inputs/previous/{report_path}"
+            await sandbox.write_file(f"{root}/{staged}", report_text)
+            files[staged] = report_text
+            staged_prev[report_path] = staged
+        assignment["previous_summary_files"] = staged_prev
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]

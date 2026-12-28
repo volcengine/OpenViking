@@ -36,6 +36,9 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops import summary as summary_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import (
+    COMPACT_HEAD_CHARS,
+    HEAD_CHARS,
+    PLAN_MAX_DOCS,
     SourcePlan,
     clusters_for,
     covers,
@@ -117,6 +120,7 @@ class Pipeline:
         self.skill_target = classify_uri(self.target).context_type == "skill"
         self.target_has_content = False
         self.exec_enabled = bool(exec_enabled)
+        self._agent_runner_url = agent_runner_url
         self.files = TaskFiles(sandbox)
         self.loop, self.session_key, self.connection = loop, session_key, connection
         self.runner = (
@@ -149,6 +153,22 @@ class Pipeline:
         self.shard_topics: list[list[dict[str, Any]]] = []
         self.split_cluster_ids: set[str] = set()
         self.existing_target_uris: dict[str, str] = {}
+
+    def for_next_wave(self) -> Pipeline:
+        """Return a fresh Pipeline sharing task I/O, session and token counters for the next Wave."""
+        return Pipeline(
+            client=self.client,
+            sandbox=self.files.sandbox,
+            loop=self.loop,
+            session_key=self.session_key,
+            connection=self.connection,
+            limits=self.limits,
+            request=self.request,
+            skill=self.skill,
+            usage=self.usage,
+            exec_enabled=self.exec_enabled,
+            agent_runner_url=self._agent_runner_url,
+        )
 
     async def prepare_skill(self) -> None:
         """Activate the Skill once and put its files on disk for every worker of this task.
@@ -681,11 +701,24 @@ class Pipeline:
             or (sizes is not None and sum(sizes.values()) <= self.limits.shard_chars)
         ):
             return None
+        doc_count = len({document_id(uri, self.request.from_) for uri in (*uris, *deleted)})
+        if doc_count > PLAN_MAX_DOCS:
+            logger.info(
+                "Skipping source_plan for high-fragmentation wave: task={} docs={} limit={}",
+                self.session_key.chat_id,
+                doc_count,
+                PLAN_MAX_DOCS,
+            )
+            return None
+        head_chars = (
+            COMPACT_HEAD_CHARS if doc_count > self.limits.plan_batch_size else HEAD_CHARS
+        )
         described = await describe_documents(
             self.client,
             uris,
             deleted=deleted,
             roots=self.request.from_,
+            head_chars=head_chars,
             concurrency=self.limits.io_concurrency,
             heads=heads,
             sizes=sizes,

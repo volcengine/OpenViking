@@ -30,9 +30,10 @@ from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from vikingbot.agent.loop import AgentLoop
 from vikingbot.compile import file_ops
-from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import (
+    COMPILE_DRAFT_ROOT,
     COMPILE_STAGING_ROOT,
     DEFAULT_COMPILE_INSTRUCTION,
     LOOP_TURN_FLOOR,
@@ -49,6 +50,7 @@ from vikingbot.compile.models import (
     utc_now,
 )
 from vikingbot.compile.ops.finalize import publish
+from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
@@ -204,6 +206,39 @@ class _CompileProvider(LLMProvider):
         return self._provider.get_default_model()
 
 
+def partition_waves(
+    ordered: list[str],
+    sizes: Mapping[str, int],
+    roots: list[str] | tuple[str, ...],
+    max_chars: int,
+) -> list[list[str]]:
+    """Group ordered source URIs into whole-document Waves bounded by max_chars."""
+    if not ordered:
+        return [[]]
+    by_doc: dict[str, list[str]] = {}
+    doc_order: list[str] = []
+    for uri in ordered:
+        doc = document_id(uri, roots)
+        if doc not in by_doc:
+            by_doc[doc] = []
+            doc_order.append(doc)
+        by_doc[doc].append(uri)
+    waves: list[list[str]] = []
+    current: list[str] = []
+    used = 0
+    for doc in doc_order:
+        members = by_doc[doc]
+        doc_size = sum(max(0, int(sizes.get(uri, 0))) for uri in members)
+        if current and used + doc_size > max_chars:
+            waves.append(current)
+            current, used = [], 0
+        current.extend(members)
+        used += doc_size
+    if current:
+        waves.append(current)
+    return waves or [[]]
+
+
 class BotCompileService:
     def __init__(
         self,
@@ -223,6 +258,7 @@ class BotCompileService:
         compile_concurrency = self.config.compile.worker_concurrency
         self.limits = limits or CompileLimits(
             shard_chars=self.config.compile.shard_chars,
+            wave_max_chars=self.config.compile.wave_max_chars,
             plan_batch_size=self.config.compile.plan_batch_size,
             source_concurrency=self.config.compile.map_concurrency or compile_concurrency,
             shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
@@ -870,6 +906,205 @@ class BotCompileService:
                 drafts_preserved=drafts_preserved,
             )
 
+    async def _run_multi_wave_pipeline(
+        self,
+        *,
+        task_id: str,
+        pipeline: Pipeline,
+        waves: list[list[str]],
+        deleted_notices: list[dict[str, Any]],
+        make_source_shards: Callable[..., AsyncIterator[Any]],
+        record_metrics: Callable[[CompileTask], None],
+        unsupported: set[str],
+    ) -> tuple[bool, bool]:
+        """Execute bounded sequential Waves, publishing and indexing between Waves."""
+        request = pipeline.request
+        total_waves = len(waves)
+        all_created: list[str] = []
+        all_updated: list[str] = []
+        all_unchanged: list[str] = []
+        all_conflicts: list[dict[str, Any]] = []
+        all_warnings: list[str] = []
+        all_failures: list[str] = []
+        all_published: set[str] = set()
+        published_drafts: dict[str, str] = {}
+        total_links = 0
+        partial = False
+        used_receipt = False
+        last_pipeline = pipeline
+
+        # Load any previously completed wave checkpoints for conversation resume.
+        completed_waves: dict[str, dict[str, Any]] = {}
+        try:
+            session = await pipeline.loop.sessions.get_or_create(pipeline.loop.conversation_key)
+            for msg in getattr(session, "messages", ()) or ():
+                meta = msg.get("metadata") if isinstance(msg, dict) else None
+                if (
+                    isinstance(meta, dict)
+                    and meta.get("kind") == "wave_checkpoint"
+                    and isinstance(meta.get("inputs_hash"), str)
+                ):
+                    try:
+                        completed_waves[meta["inputs_hash"]] = json.loads(msg.get("content") or "{}")
+                    except ValueError:
+                        pass
+        except Exception:
+            pass
+
+        for wave_idx, wave_files in enumerate(waves, 1):
+            current_task = await self.store.get(task_id)
+            if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
+                raise asyncio.CancelledError()
+            wave_hash = digest(wave_files)
+            is_last = wave_idx == total_waves
+            wave_notices = deleted_notices if is_last else []
+
+            def _mark_wave(task, idx=wave_idx):
+                record_metrics(task)
+                task.meta.setdefault("pipeline", {})["waves"] = {
+                    "current": idx,
+                    "total": total_waves,
+                }
+
+            await self.store.update(task_id, _mark_wave)
+            if wave_hash in completed_waves and not wave_notices:
+                saved = completed_waves[wave_hash]
+                all_created.extend(saved.get("created") or [])
+                all_updated.extend(saved.get("updated") or [])
+                all_unchanged.extend(saved.get("unchanged") or [])
+                all_published.update(saved.get("published") or [])
+                used_receipt = True
+                logger.info(
+                    "Compile {} reusing completed wave {}/{} ({})",
+                    task_id,
+                    wave_idx,
+                    total_waves,
+                    wave_hash[:12],
+                )
+                continue
+
+            wave_pipeline = pipeline if wave_idx == 1 else pipeline.for_next_wave()
+            last_pipeline = wave_pipeline
+            logger.info(
+                "Compile {} starting wave {}/{} ({} files)",
+                task_id,
+                wave_idx,
+                total_waves,
+                len(wave_files),
+            )
+            wave_rendered = await wave_pipeline.run(
+                make_source_shards(wave_pipeline, wave_files, wave_notices),
+                notices=wave_notices,
+            )
+            current_task = await self.store.get(task_id)
+            if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
+                raise asyncio.CancelledError()
+            wave_result = {"created": [], "updated": [], "unchanged": [], "conflicts": []}
+            if wave_rendered.operations:
+                wave_result = await publish(
+                    wave_pipeline, wave_rendered, wait_for_index=not is_last
+                )
+            wave_conflicts = wave_result.get("conflicts", [])
+            for conflict in wave_conflicts:
+                wave_pipeline.warnings.append(
+                    f"Unresolved target conflict: {conflict['uri']}: {conflict['message']}"
+                )
+            wave_pub = {
+                *wave_result.get("created", []),
+                *wave_result.get("updated", []),
+                *wave_result.get("unchanged", []),
+                *wave_rendered.unchanged,
+            }
+            all_created.extend(wave_result.get("created", []))
+            all_updated.extend(wave_result.get("updated", []))
+            all_unchanged.extend(
+                [*wave_rendered.unchanged, *wave_result.get("unchanged", [])]
+            )
+            all_conflicts.extend(wave_conflicts)
+            all_published.update(wave_pub)
+            all_warnings.extend(wave_pipeline.warnings)
+            all_failures.extend(wave_pipeline.failures)
+            total_links += wave_rendered.link_count
+            used_receipt = used_receipt or wave_rendered.used_publication_receipt
+            expected_wave = (
+                set(wave_files) | {notice["uri"] for notice in wave_notices}
+            ) - unsupported
+            if (
+                wave_pipeline.failures
+                or wave_conflicts
+                or not wave_pipeline.fully_published(
+                    expected_wave, wave_pub, wave_rendered.deleted_on_resume
+                )
+            ):
+                partial = True
+            for doc in wave_pipeline.artifacts:
+                uri = safe_join_viking_uri(request.to, doc.path)
+                if uri in wave_pub:
+                    published_drafts[uri] = doc.workspace_path
+            if not wave_pipeline.failures and not wave_conflicts:
+                await wave_pipeline.loop.record(
+                    wave_pipeline.session_key,
+                    json.dumps(
+                        {
+                            "wave": wave_idx,
+                            "created": wave_result.get("created", []),
+                            "updated": wave_result.get("updated", []),
+                            "unchanged": wave_result.get("unchanged", []),
+                            "published": sorted(wave_pub),
+                        },
+                        ensure_ascii=False,
+                    ),
+                    inputs_hash=wave_hash,
+                    kind="wave_checkpoint",
+                    stage="wave",
+                    worker=f"wave-{wave_idx}",
+                )
+            if not is_last:
+                try:
+                    await wave_pipeline.files.sandbox.remove_tree(COMPILE_DRAFT_ROOT)
+                except Exception:
+                    pass
+
+        pipeline.failures[:] = list(dict.fromkeys(all_failures))
+        pipeline.warnings[:] = list(dict.fromkeys(all_warnings))
+        compiled = CompileResult(
+            from_=request.from_,
+            to=request.to,
+            skill=request.skill,
+            created=list(dict.fromkeys(all_created)),
+            updated=list(dict.fromkeys(all_updated)),
+            conflicts=all_conflicts,
+            unchanged=list(dict.fromkeys(all_unchanged)),
+            page_count=len(all_published),
+            link_count=total_links,
+            warnings=pipeline.warnings,
+            completion_status="partial" if partial else None,
+            recovery_proof=None,
+        )
+
+        def complete(task):
+            if task.status not in TERMINAL_STATUSES and task.status != "cancelling":
+                record_metrics(task)
+                task.meta.setdefault("pipeline", {})["waves"] = {
+                    "current": total_waves,
+                    "total": total_waves,
+                }
+                task.meta["drafts_preserved"] = True
+                completed = bool(all_published or all_conflicts or used_receipt)
+                task.status = "completed" if completed else "failed"
+                task.stage = "completed" if completed else "writing"
+                task.result = compiled
+                task.error = (
+                    CompileErrorInfo(
+                        code="COMPILE_INCOMPLETE", message="No output was acknowledged."
+                    )
+                    if not completed
+                    else None
+                )
+
+        await self._finish_task(task_id, complete, published_drafts=published_drafts)
+        return bool(partial or last_pipeline.failures), True
+
     async def _run_pipeline(
         self, task_id, pipeline, source_files=None, source_notices=None
     ) -> tuple[bool, bool]:
@@ -905,61 +1140,104 @@ class BotCompileService:
         source_limits = self.limits
         recovery = (request.changes or {}).get("recovery_sources")
         source_hashes: dict[str, str] = {}
-        packer = SourceShards(source_limits)
         unsupported: set[str] = set()
 
-        async def source_shards():
-            """Seed bounded shards, then plan pages from the successfully read inputs."""
-            ordered, deleted = await source_inventory()
-            readable = []
-            heads: dict[str, str] = {}
-            sizes: dict[str, int] = {}
-            for start in range(0, len(ordered), 8):
-                uris = ordered[start : start + 8]
-                contents = await asyncio.gather(
-                    *(read_source(client, uri) for uri in uris),
-                    return_exceptions=True,
+        def make_source_shards(wave_pipeline, wave_ordered, wave_deleted):
+            packer = SourceShards(source_limits)
+
+            async def _gen():
+                """Seed bounded shards, then plan pages from the successfully read inputs."""
+                readable = []
+                heads: dict[str, str] = {}
+                sizes: dict[str, int] = {}
+                for start in range(0, len(wave_ordered), 8):
+                    uris = wave_ordered[start : start + 8]
+                    contents = await asyncio.gather(
+                        *(read_source(client, uri) for uri in uris),
+                        return_exceptions=True,
+                    )
+                    for uri, content in zip(uris, contents, strict=True):
+                        if isinstance(content, UnsupportedSource):
+                            unsupported.add(uri)
+                        elif isinstance(content, Exception):
+                            wave_pipeline.failures.append(
+                                f"Source read failed: {uri}: {str(content)[:400]}"
+                            )
+                        elif isinstance(content, BaseException):
+                            raise content
+                        else:
+                            readable.append(uri)
+                            if isinstance(content, str):
+                                heads[uri] = content[:2000]
+                                sizes[uri] = len(content)
+                            elif content.representation == IMAGE_ABSTRACT_REPRESENTATION:
+                                heads[uri] = content.content[:2000]
+                                sizes[uri] = len(content.content)
+                            if recovery and isinstance(content, str):
+                                source_hashes[uri] = content_hash(content)
+                            for shard in packer.add(uri, content):
+                                yield shard
+                if unsupported:
+                    warning = (
+                        f"Skipped {len(unsupported)} unsupported sources "
+                        "(binary/media or missing image abstract): "
+                        + ", ".join(sorted(unsupported)[:3])
+                    )
+                    if len(unsupported) == len(wave_ordered) and not wave_deleted:
+                        raise CompileFailure("SOURCE_READ_FAILED", warning, stage="pipeline")
+                    if warning not in wave_pipeline.warnings:
+                        wave_pipeline.warnings.append(warning)
+                for shard in packer.flush():
+                    yield shard
+                await wave_pipeline.plan_sources(
+                    readable,
+                    deleted=[notice["uri"] for notice in wave_deleted],
+                    heads=heads,
+                    sizes=sizes,
                 )
-                for uri, content in zip(uris, contents, strict=True):
-                    if isinstance(content, UnsupportedSource):
-                        unsupported.add(uri)
-                    elif isinstance(content, Exception):
-                        pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
-                    elif isinstance(content, BaseException):
-                        raise content
-                    else:
-                        readable.append(uri)
-                        if isinstance(content, str):
-                            heads[uri] = content[:2000]
-                            sizes[uri] = len(content)
-                        elif content.representation == IMAGE_ABSTRACT_REPRESENTATION:
-                            heads[uri] = content.content[:2000]
-                            sizes[uri] = len(content.content)
-                        if recovery and isinstance(content, str):
-                            source_hashes[uri] = content_hash(content)
-                        for shard in packer.add(uri, content):
-                            yield shard
-            if unsupported:
-                warning = (
-                    f"Skipped {len(unsupported)} unsupported sources "
-                    "(binary/media or missing image abstract): "
-                    + ", ".join(sorted(unsupported)[:3])
-                )
-                if len(unsupported) == len(ordered) and not deleted:
-                    raise CompileFailure("SOURCE_READ_FAILED", warning, stage="pipeline")
-                pipeline.warnings.append(warning)
-            for shard in packer.flush():
-                yield shard
-            await pipeline.plan_sources(
-                readable,
-                deleted=[notice["uri"] for notice in deleted],
-                heads=heads,
-                sizes=sizes,
-            )
+            return _gen()
+
+        async def plan_waves(ordered: list[str]) -> list[list[str]]:
+            """Partition source files into bounded sequential waves by whole-document byte budget."""
+            if (
+                classify_uri(request.to).context_type != "resource"
+                or len(ordered) <= 1
+                or self.limits.wave_max_chars <= 0
+            ):
+                return [ordered]
+            gate = asyncio.Semaphore(max(1, self.limits.io_concurrency))
+
+            async def stat_size(uri: str) -> tuple[str, int]:
+                try:
+                    async with gate:
+                        info = await client.stat(uri)
+                        return uri, int((info or {}).get("size") or 0)
+                except Exception:
+                    return uri, 0
+
+            pairs = await asyncio.gather(*(stat_size(uri) for uri in ordered))
+            sizes = dict(pairs)
+            if sum(sizes.values()) <= self.limits.wave_max_chars:
+                return [ordered]
+            return partition_waves(ordered, sizes, request.from_, self.limits.wave_max_chars)
 
         try:
             source_files, deleted_notices = await source_inventory()
-            rendered = await pipeline.run(source_shards(), notices=deleted_notices)
+            waves = await plan_waves(source_files)
+            if len(waves) > 1:
+                return await self._run_multi_wave_pipeline(
+                    task_id=task_id,
+                    pipeline=pipeline,
+                    waves=waves,
+                    deleted_notices=deleted_notices,
+                    make_source_shards=make_source_shards,
+                    record_metrics=record_metrics,
+                    unsupported=unsupported,
+                )
+            rendered = await pipeline.run(
+                make_source_shards(pipeline, source_files, deleted_notices),
+                notices=deleted_notices,
+            )
             expected = (
                 set(source_files) | {notice["uri"] for notice in deleted_notices}
             ) - unsupported

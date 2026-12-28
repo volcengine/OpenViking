@@ -57,12 +57,18 @@ async def run(runtime, documents):
         runtime.failures.append("Wiki summary paths overlap with prepared topic pages.")
         return documents
     revisions = {}
+    previous_reports: dict[str, str] = {}
     try:
         for path in paths:
             current = await read_existing(
                 runtime.client, safe_join_viking_uri(runtime.target, path)
             )
             revisions[path] = content_hash(current) if current is not None else None
+            if current is not None:
+                try:
+                    previous_reports[path] = current.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
     except Exception as exc:
         runtime.failures.append(f"Could not read current Wiki summary revisions: {str(exc)[:400]}")
         return documents
@@ -84,22 +90,43 @@ async def run(runtime, documents):
         except Exception:
             pass
         inventory.append(entry)
-    inventory.extend(
-        {"path": relative_uri_path(runtime.target, uri), "unchanged": True, "sources": []}
+    unchanged_uris = [
+        relative_uri_path(runtime.target, uri)
         for key, uri in existing.items()
         if key not in occupied | report_keys
-    )
+    ]
+    if not previous_reports:
+        inventory.extend(
+            {"path": rel, "unchanged": True, "sources": []}
+            for rel in unchanged_uris
+        )
     refs = sorted({ref for doc in documents for ref in doc.source_refs})
+    incremental_hint = (
+        " Previous report(s) are staged in previous_summary_files; update them by integrating "
+        "the newly processed pages in summary_inventory while preserving still-relevant themes "
+        "and keeping the report concise."
+        if previous_reports
+        else ""
+    )
+    payload = {
+        "summary_inventory": inventory,
+        "summary_paths": paths,
+        "draft_only": True,
+        **({"previous_reports": previous_reports, "unchanged_page_count": len(unchanged_uris)} if previous_reports else {}),
+    }
     try:
         reports = await runtime.generate(
             "wiki-summary",
             "Read assignment.json and the finished page inventory. Write fresh Markdown "
             "reports using summary_paths when present, distinguishing unchanged pages from "
             "newly processed ones. Include valid YAML frontmatter (type, title, description, "
-            "tags), link only to page paths listed in summary_inventory, and end with an empty "
-            "CONFLICTS_CONTENT comment. Do not rewrite topic pages or the root index.\n"
+            "tags), link only to page paths listed in summary_inventory or retained from "
+            "previous_summary_files, and end with an empty CONFLICTS_CONTENT comment. Do not "
+            "rewrite topic pages or the root index."
+            + incremental_hint
+            + "\n"
             + transform.instructions,
-            {"summary_inventory": inventory, "summary_paths": paths, "draft_only": True},
+            payload,
             refs,
             stage="summary",
         )

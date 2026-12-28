@@ -21,6 +21,7 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
+    is_root_index,
     normalize_resource_markdown,
     output_path_key,
     render_root_index,
@@ -39,6 +40,50 @@ _PROTECTED_BLOCK = re.compile(
 )
 _CONFLICT_BLOCK = re.compile(r"^(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)$", re.DOTALL)
 _JSON_WS = re.compile(r"[ \t\r\n]*")
+PUBLISH_BATCH_FILES = 50
+PUBLISH_BATCH_BYTES = 3_000_000
+
+
+def _chunk_publish_operations(
+    operations: list[dict],
+    target_root: str,
+    *,
+    max_files: int = PUBLISH_BATCH_FILES,
+    max_bytes: int = PUBLISH_BATCH_BYTES,
+) -> list[list[dict]]:
+    """Split batch-write operations by file count and byte budget, placing index.md last."""
+    if not operations:
+        return []
+    regular: list[dict] = []
+    index_ops: list[dict] = []
+    for op in operations:
+        rel = relative_uri_path(target_root, op["uri"])
+        if rel and is_root_index(rel):
+            index_ops.append(op)
+        else:
+            regular.append(op)
+    chunks: list[list[dict]] = []
+    current: list[dict] = []
+    used = 0
+    for op in regular:
+        size = len((op.get("content") or "").encode("utf-8"))
+        if current and (len(current) >= max_files or used + size > max_bytes):
+            chunks.append(current)
+            current, used = [], 0
+        current.append(op)
+        used += size
+    if current:
+        chunks.append(current)
+    if index_ops:
+        idx_size = sum(len((op.get("content") or "").encode("utf-8")) for op in index_ops)
+        if chunks and len(chunks[-1]) + len(index_ops) <= max_files and (
+            sum(len((op.get("content") or "").encode("utf-8")) for op in chunks[-1]) + idx_size
+            <= max_bytes
+        ):
+            chunks[-1].extend(index_ops)
+        else:
+            chunks.append(index_ops)
+    return chunks
 
 
 def _rejection(uri, draft):
@@ -336,17 +381,22 @@ async def run(runtime, documents, overrides: dict[str, str] | None = None):
     return bundle
 
 
-async def publish(runtime, bundle):
+async def publish(runtime, bundle, *, wait_for_index: bool = False):
     """Return confirmed writes and unresolved conflicts after one retry per conflicted URI."""
 
-    async def write(batch):
+    async def write(batch, *, wait: bool = False):
         return await runtime.client.batch_write(
-            root_uri=runtime.target, operations=batch, wait=False, skip_conflicts=True
+            root_uri=runtime.target, operations=batch, wait=wait, skip_conflicts=True
         )
 
     # Batch indexing can lock even skipped URIs.
     batch = [op for op in bundle.operations if op["uri"] not in bundle.conflicting_uris]
-    result = await write(batch) if batch else {"created": [], "updated": [], "unchanged": []}
+    chunks = _chunk_publish_operations(batch, runtime.target)
+    result: dict[str, list] = {"created": [], "updated": [], "unchanged": [], "conflicts": []}
+    for chunk in chunks:
+        chunk_res = await write(chunk, wait=wait_for_index)
+        for field in ("created", "updated", "unchanged", "conflicts"):
+            result[field].extend(chunk_res.get(field, []))
     conflicts = [
         {"uri": uri, "code": "CONFLICT", "message": "Target changed before publication"}
         for uri in sorted(bundle.conflicting_uris)
@@ -393,7 +443,7 @@ async def publish(runtime, bundle):
             if classify_uri(uri).context_type == "resource":
                 retry_op["tags"] = conflict_tags_from_content(content)
                 retry_op["tag_mode"] = "append"
-            receipt = await write([retry_op])
+            receipt = await write([retry_op], wait=wait_for_index)
             if not receipt.get("conflicts") and not any(
                 uri in receipt.get(field, []) for field in ("created", "updated", "unchanged")
             ):

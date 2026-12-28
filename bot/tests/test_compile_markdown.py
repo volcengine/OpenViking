@@ -2136,3 +2136,80 @@ async def test_existing_targets_skips_dotfiles_and_binary_and_retries_rate_limit
     assert list(files.keys()) == ["target/a.md"]
     assert list(revisions.keys()) == [f"{target}/a.md"]
     assert attempts["a.md"] == 2
+
+
+def test_chunk_publish_operations_and_partition_waves():
+    from vikingbot.compile.ops.finalize import _chunk_publish_operations
+    from vikingbot.compile.service import partition_waves
+
+    root = "viking://resources/wiki"
+    ops = [
+        {"uri": f"{root}/index.md", "content": "# Index\n"},
+        *({"uri": f"{root}/p{i}.md", "content": "x" * 100} for i in range(5)),
+    ]
+    chunks = _chunk_publish_operations(ops, root, max_files=2, max_bytes=1000)
+    assert len(chunks) == 3
+    assert chunks[-1][-1]["uri"] == f"{root}/index.md"
+    assert sum(len(c) for c in chunks) == 6
+
+    ordered = [
+        "viking://resources/src/doc1/p1.md",
+        "viking://resources/src/doc1/p2.md",
+        "viking://resources/src/doc2/p1.md",
+        "viking://resources/src/doc3/p1.md",
+    ]
+    sizes = {
+        ordered[0]: 600,
+        ordered[1]: 600,
+        ordered[2]: 900,
+        ordered[3]: 800,
+    }
+    waves = partition_waves(ordered, sizes, ["viking://resources/src"], max_chars=1500)
+    assert waves == [
+        [ordered[0], ordered[1]],
+        [ordered[2]],
+        [ordered[3]],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_plan_sources_skips_llm_for_high_fragmentation_wave(pipeline):
+    uris = [f"viking://resources/source/frag_{i}.md" for i in range(605)]
+    sizes = dict.fromkeys(uris, 1000)
+    pipeline.ask = AsyncMock()
+    plan = await pipeline.plan_sources(uris, sizes=sizes)
+    assert plan is None
+    pipeline.ask.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_incremental_summary_passes_previous_report_and_skips_unchanged_inventory(pipeline):
+    from vikingbot.compile.ops import summary as summary_op
+    from vikingbot.compile.plan import Summary
+
+    pipeline.contract = contract(True).model_copy(
+        update={"summary": Summary(instructions="Update report.", paths=["open-questions.md"])}
+    )
+    pipeline.existing_target_uris = {
+        "concept/old.md": f"{pipeline.target}/concept/old.md",
+        "open-questions.md": f"{pipeline.target}/open-questions.md",
+    }
+    pipeline.client.download_bytes = AsyncMock(
+        return_value=b"---\ntype: analysis\ntitle: \"Old\"\n---\n# Old report\n"
+    )
+    await pipeline.files.sandbox.write_file("out/concept/new.md", "---\ntype: concept\ntitle: \"New\"\n---\n# New\n")
+    captured = {}
+
+    async def fake_generate(name, instructions, data, refs, *, stage):
+        captured["data"] = data
+        captured["instructions"] = instructions
+        return [Document("open-questions.md", "out/open-questions.md", refs)]
+
+    pipeline.generate = AsyncMock(side_effect=fake_generate)
+    docs = [Document("concept/new.md", "out/concept/new.md", [])]
+    out = await summary_op.run(pipeline, docs)
+    assert any(d.path == "open-questions.md" for d in out)
+    assert "previous_reports" in captured["data"]
+    assert captured["data"]["unchanged_page_count"] == 1
+    assert [item["path"] for item in captured["data"]["summary_inventory"]] == ["concept/new.md"]
+
