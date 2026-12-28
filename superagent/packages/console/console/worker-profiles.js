@@ -8,6 +8,13 @@ const field = (label, input) => h('label', {}, label, input);
 const selectField = (label, ...nodes) => h('div', { class: 'worker-field' }, h('span', {}, label), nodes);
 const button = (label, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn small', onclick, ...attrs }, label);
 
+// Keep short Chinese line endings together without inserting characters into copied text.
+function instructionText(text) {
+  const parts = text.split(/(\p{Script=Han}{3,8}[。！？]?[”’」』）】]?)(?=[ \t]*$)/gmu);
+  return h('div', { class: 'role-instruction-text' },
+    parts.map((part, i) => i % 2 ? h('span', { class: 'role-instruction-tail' }, part) : part));
+}
+
 function skillPicker(client, initial, errorText) {
   const selected = new Set(initial);
   const tags = h('div', { class: 'skill-tags' });
@@ -449,7 +456,7 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
         h('h3', {}, policyLabel),
         h('div', { class: 'role-instruction-scroll' },
           h('div', { role: 'region', tabindex: 0, 'aria-label': policyLabel },
-            policy ? h('div', { class: 'role-instruction-text' }, policy) : h('span', { class: 'muted' }, t("未设置角色指令"))))));
+            policy ? instructionText(policy) : h('span', { class: 'muted' }, t("未设置角色指令"))))));
     }
     const current = profiles.find((p) => p.id === selectedId) ?? profiles[0];
     filter();

@@ -1754,9 +1754,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .role-title h3 { overflow-wrap: anywhere; }
 .role-title .btn { min-height: 30px; padding: 4px 10px; }
-.role-values { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
-.role-values .inline-value { min-width: 0; max-width: 100%; gap: 4px 7px; }
-.role-values .muted { font-size: var(--type-meta); }
+.role-values { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.role-values .inline-value { min-width: 0; max-width: 100%; gap: 4px 8px; }
+.role-values .muted, .role-skills .muted { font-size: var(--type-meta); font-weight: 500; }
+.role-values .chip:not(.warn), .role-skills .chip { color: var(--text); }
 .role-source { font-size: var(--type-meta); color: var(--conv-accent-text); }
 .role-header .role-create, .role-empty-head .role-create {
   background: var(--blue); border-color: var(--blue); color: var(--on-primary); font-weight: 600;
@@ -1771,6 +1772,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-index, .role-detail { gap: 8px; }
 @container settings (min-width: 681px) {
   .role-detail { contain: size; min-height: 150px; overflow: auto; scrollbar-width: thin; }
+  /* Reserve the thin scrollbar in the workspace padding when switching between short and long profiles. */
+  @supports (scrollbar-gutter: stable) {
+    .role-detail { scrollbar-gutter: stable; margin-inline-end: -10px; }
+  }
   .role-brief p { max-height: 5.1em; overflow-y: auto; scrollbar-width: thin; }
   .role-detail > * { flex-shrink: 0; }
 }
@@ -1810,7 +1815,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-choice:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .role-id { display: flex; min-width: 0; max-width: 100%; white-space: nowrap; }
 .role-id > span { overflow: hidden; text-overflow: ellipsis; }
-.role-brief p { margin: 0; line-height: 1.7; font-size: var(--type-body); max-width: 76em; text-wrap: pretty; overflow-wrap: anywhere; }
+.role-brief p { margin: 0; line-height: 1.7; font-size: var(--type-body); text-wrap: pretty; overflow-wrap: anywhere; }
 .role-skills { max-height: 82px; overflow: auto; scrollbar-width: thin; }
 .role-instruction-box {
   flex: 1 0 auto; display: flex; flex-direction: column;
@@ -1818,9 +1823,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 .role-instruction-box h3 { padding: 6px 12px 2px; font-size: var(--type-label); }
 .role-instruction-scroll > div {
-  padding: 3px 12px 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  padding: 3px 8px 10px 12px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
-.role-instruction-text { max-inline-size: 68em; font-size: 14px; }
+.role-instruction-text { font-size: 14px; text-wrap: pretty; }
+.role-instruction-tail { word-break: keep-all; }
 .role-values .chip, .settings-value .chip, .role-skills .chip, .role-side .skill-tags .chip {
   white-space: normal; overflow-wrap: anywhere; max-width: 100%; min-height: 22px; height: auto; line-height: 1.5;
 }
