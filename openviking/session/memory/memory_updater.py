@@ -1059,8 +1059,12 @@ class MemoryUpdater:
                         task_id=getattr(resolved_op.source, "task_id", None),
                         source_task_ids=getattr(resolved_op.source, "task_ids", None),
                     ):
+                        op = resolved_op.model_copy(update={"uris": [uri]})
+                        if uri in uri_memory_type_map:
+                            # This batch already created the target itself.
+                            op.missing_uris = set()
                         await self._apply_upsert(
-                            resolved_op.model_copy(update={"uris": [uri]}),
+                            op,
                             ctx,
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
@@ -1891,9 +1895,8 @@ class MemoryUpdater:
                         and field.merge_op == MergeOp.PATCH
                         and isinstance(patch_value, str)
                         and patch_value
-                        and source_content is not None
-                        and source_content.uri == uri
-                        and current_value not in (patch_value, source_content.plain_content())
+                        and current_value != patch_value
+                        and resolved_op.content_changed(uri, current_value)
                     ):
                         raise ConflictError(
                             "Memory changed before full replacement. Re-read it before updating.",

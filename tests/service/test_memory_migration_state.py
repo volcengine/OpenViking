@@ -12,6 +12,7 @@ import pytest
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile.migration_state import (
+    MigrationBlocked,
     MigrationBusy,
     MigrationExhausted,
     MigrationStateStore,
@@ -58,6 +59,19 @@ async def test_terminal_state_is_durable_and_does_not_lock_again(fs, monkeypatch
     )
     async with MigrationStateStore(fs).claim(CTX, SELF + "/", VERSION) as replay:
         assert replay is None
+
+
+async def test_worker_that_read_before_completion_rechecks_under_lock(fs, monkeypatch):
+    # B's first read saw no receipt. A already finished by the time B gets the lease.
+    first, second = MigrationStateStore(fs), MigrationStateStore(fs)
+    async with first.claim(CTX, SELF, VERSION) as claim:
+        await claim.finish()
+    path = second._path(CTX, SELF, VERSION)
+    saved = await second._records.read_json(path)
+    monkeypatch.setattr(second._records, "read_json", AsyncMock(side_effect=[None, saved]))
+    async with second.claim(CTX, SELF, VERSION) as replay:
+        assert replay is None
+    assert not await fs._async_agfs.pathlock_is_locked(path)
 
 
 async def test_competing_workers_and_independent_scopes(fs):
@@ -128,9 +142,12 @@ async def test_crash_after_write_boundary_retains_snapshot_for_review(fs):
         interrupted = json.loads(await fs._async_agfs.read(path))
     # Simulate a hard stop with no opportunity to run cleanup.
     await fs._async_agfs.write(path, json.dumps(interrupted).encode())
-    async with store.claim(CTX, SELF, VERSION) as claim:
-        assert claim is None
+    for _ in range(2):
+        with pytest.raises(MigrationBlocked):
+            async with store.claim(CTX, SELF, VERSION):
+                pytest.fail("An unverified write must block subsequent versions")
     record = json.loads(await fs._async_agfs.read(path))
     assert record["status"] == "needs_review"
+    assert record["review_reason"] == "unverified_write"
     assert record["snapshot_oid"] == "snap1"
     assert record["review"] == [SELF + "/item.md"]

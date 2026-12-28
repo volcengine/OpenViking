@@ -235,23 +235,25 @@ class MemoryCompileRunner:
             },
         )
         run.task_id = task.task_id
-        result = await self._run(
-            task_id=task.task_id,
-            target=target,
-            memory_type=memory_type,
-            peer_id=peer_id,
-            instruction=None,
-            ctx=ctx,
-            migration=run,
-        )
-        if result is None or result["errors"]:
+        try:
+            result = await self._run(
+                task_id=task.task_id,
+                target=target,
+                memory_type=memory_type,
+                peer_id=peer_id,
+                instruction=None,
+                ctx=ctx,
+                migration=run,
+            )
+            if result is None or result["errors"]:
+                raise RuntimeError("Memory migration did not complete")
+        except (Exception, asyncio.CancelledError):
             await run.claim.finish("failed", task_id=task.task_id, snapshot_oid=run.snapshot_oid)
-            raise RuntimeError("Memory migration did not complete")
+            raise
         await run.claim.finish(
             "needs_review" if run.review else "completed",
             task_id=task.task_id,
-            snapshot_oid=run.snapshot_oid,
-            review=run.review,
+            **run.task_details(),
         )
 
     async def _normalize_target(
@@ -286,23 +288,23 @@ class MemoryCompileRunner:
         migration: MigrationRun | None = None,
     ) -> dict[str, Any] | None:
         tracker = get_task_tracker()
-        running_work_id = await tracker.register_running_task(
-            task_id,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-        )
         root_token = None
-        if bind_root_observability_context is not None:
-            root_attrs = create_root_span_attributes(
-                http_method="TASK",
-                http_route="/compile/memory",
-                request_id=task_id,
-                url_path=target,
-            )
-            root_attrs.account_id = ctx.account_id
-            root_attrs.user_id = ctx.user.user_id
-            root_token = bind_root_observability_context(root_attrs)
         try:
+            running_work_id = await tracker.register_running_task(
+                task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+            if bind_root_observability_context is not None:
+                root_attrs = create_root_span_attributes(
+                    http_method="TASK",
+                    http_route="/compile/memory",
+                    request_id=task_id,
+                    url_path=target,
+                )
+                root_attrs.account_id = ctx.account_id
+                root_attrs.user_id = ctx.user.user_id
+                root_token = bind_root_observability_context(root_attrs)
             with tracer.start_as_current_span(name="compile.memory.consolidate"):
                 trace_id = tracer.get_trace_id() or ""
                 await tracker.start(
@@ -330,15 +332,10 @@ class MemoryCompileRunner:
                             migration=migration,
                         )
                 if migration:
-                    result.update(
-                        migration_id=migration.migration.migration_id,
-                        review=migration.review,
-                        snapshot_oid=migration.snapshot_oid,
-                    )
+                    result.update(migration.task_details(failed=bool(result["errors"])))
                 result = {"to": target, "skill": "memory", "trace_id": trace_id, **result}
                 if result["errors"]:
                     if migration:
-                        result.update(migration.recovery_info())
                         await tracker.fail(
                             task_id,
                             "MEMORY_MIGRATION_FAILED: Review partial changes",
@@ -401,22 +398,25 @@ class MemoryCompileRunner:
         except asyncio.CancelledError:
             if migration is None:
                 return None
-            # Closing the service cancels its in-flight migrations. Preserve the
-            # recovery point for task clients before unregistering inline work.
-            if migration.snapshot_oid:
-                await tracker.fail(
-                    task_id,
-                    "MEMORY_MIGRATION_INTERRUPTED: Check the listed paths against the snapshot",
-                    account_id=ctx.account_id,
-                    user_id=ctx.user.user_id,
-                    result=migration.recovery_info(),
-                )
+            details = migration.task_details(failed=True)
+            message = (
+                "Check the listed paths against the snapshot"
+                if details["review"]
+                else "Stopped before writing"
+            )
+            await tracker.fail(
+                task_id,
+                f"MEMORY_MIGRATION_INTERRUPTED: {message}",
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                result=details,
+            )
             raise
         except Exception as exc:  # noqa: BLE001 - surface any failure as task error
             tracer.error(f"Memory-mode compile failed: {exc}")
             failure = mapped_error_result(exc)
             if migration:
-                failure = {**(failure or {}), **migration.recovery_info()}
+                failure = {**(failure or {}), **migration.task_details(failed=True)}
             await tracker.fail(
                 task_id,
                 f"MEMORY_CONSOLIDATION_FAILED: {exc}",
@@ -490,12 +490,24 @@ class MemoryCompileRunner:
         }
         if not memory_types:
             return result
+        if migration:
+            schema = registry.get(memory_type)
+            if not schema or not schema.enabled or (peer_id and not schema.peer_enabled):
+                return result
         config = get_openviking_config()
         vlm = (
             await self._vlm_resolver.get_vlm(ctx.account_id)
             if self._vlm_resolver is not None
             else config.vlm.get_vlm_instance()
         )
+        if migration:
+            await migration.migration.plan(
+                migration, fs=viking_fs, target=target, ctx=ctx, schema=schema, vlm=vlm
+            )
+            migration.validate()
+            if not migration.after:
+                return result
+
         from openviking.config.generation import get_output_language_override
 
         output_language_override = await get_output_language_override(
@@ -521,15 +533,6 @@ class MemoryCompileRunner:
         isolation_handler.prepare_messages()
         provider.bind_isolation_handler(isolation_handler)
         if migration:
-            schema = registry.get(memory_type)
-            if not schema or not schema.enabled or (peer_id and not schema.peer_enabled):
-                return result
-            await migration.migration.plan(
-                migration, fs=viking_fs, target=target, ctx=ctx, schema=schema, vlm=vlm
-            )
-            migration.validate()
-            if not migration.after:
-                return result
             operations = migration.operations
         else:
             await provider.prepare_extraction_messages()
@@ -564,7 +567,7 @@ class MemoryCompileRunner:
                 await migration.claim.before_write(
                     migration.task_id,
                     migration.snapshot_oid,
-                    migration.recovery_info()["review"],
+                    sorted(set(migration.review) | migration.after.keys()),
                 )
             updater = MemoryUpdater(
                 registry=registry,

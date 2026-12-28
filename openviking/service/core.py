@@ -829,17 +829,15 @@ class OpenVikingService:
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
-        memory_runner = self._compile_service.configure_memory_runner(
+        self._memory_runner = self._compile_service.configure_memory_runner(
             vikingdb=self._vikingdb_manager,
             runtime_config_manager=self._runtime_config_manager,
             vlm_resolver=self._vlm_resolver,
         )
-        self._memory_migrations = MemoryMigrationManager(memory_runner)
         self._session_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             viking_fs=self._viking_fs,
             session_compressor=self._session_compressor,
-            memory_migrations=self._memory_migrations,
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
@@ -1082,6 +1080,10 @@ class OpenVikingService:
     async def start_queue_worker(self) -> None:
         """Start queue workers after guards are installed."""
         if self._queue_manager is not None:
+            # Commit workers dispatch migrations on the current service loop.
+            if self._memory_migrations is None:
+                self._memory_migrations = MemoryMigrationManager(self._memory_runner)
+                self._session_service.set_memory_migrations(self._memory_migrations)
             self._queue_manager.start()
 
     async def start_background(self, *, queue_worker: bool = True, scheduler: bool = True) -> None:
@@ -1150,6 +1152,10 @@ class OpenVikingService:
         """Stop callbacks, then drain writers while reporting remains available."""
         if getattr(self, "_expiry_runtime", None) is not None:
             await self._expiry_runtime.stop_roles(keep_reporting=True)
+        if getattr(self, "_memory_migrations", None) is not None:
+            self._session_service.set_memory_migrations(None)
+            await self._memory_migrations.close()
+            self._memory_migrations = None
         if self._queue_manager:
             await asyncio.to_thread(self._queue_manager.stop_workers)
             logger.info("Queue workers stopped")
@@ -1158,9 +1164,6 @@ class OpenVikingService:
         """Drain execution and reporting, retaining borrowed storage resources."""
         self._initialized = False
         await self.stop_scheduler()
-        if getattr(self, "_memory_migrations", None) is not None:
-            await self._memory_migrations.close()
-            self._memory_migrations = None
         await self._resource_service.close_background_tasks()
         await self.stop_queue_worker()
 

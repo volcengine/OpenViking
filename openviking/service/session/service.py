@@ -124,7 +124,6 @@ class SessionService:
         vlm_resolver: Optional["VLMResolver"] = None,
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
-        memory_migrations: Optional["MemoryMigrationManager"] = None,
     ) -> None:
         """Set dependencies (for deferred initialization)."""
         self._vikingdb = vikingdb
@@ -133,7 +132,10 @@ class SessionService:
         self._vlm_resolver = vlm_resolver
         self._privacy_config_service = privacy_config_service
         self._privacy_sanitizer = privacy_sanitizer
-        self._memory_migrations = memory_migrations
+
+    def set_memory_migrations(self, manager: Optional["MemoryMigrationManager"]) -> None:
+        """Bind new sessions to the active commit worker's migration manager."""
+        self._memory_migrations = manager
 
     def set_tool_output_externalization_config(
         self, config: ToolOutputExternalizationConfig

@@ -83,6 +83,21 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
         OpenVikingConfigSingleton.reset_instance()
 
 
+async def test_memory_migrations_follow_queue_worker_lifetime(service, request_context) -> None:
+    first = service.sessions.session(request_context)._memory_migrations
+    assert first is not None
+
+    await service.stop_background()
+    await service.start_background(queue_worker=False, scheduler=False)
+    assert service.sessions.session(request_context)._memory_migrations is None
+
+    await service.stop_background()
+    await service.start_background(queue_worker=True, scheduler=False)
+    restarted = service.sessions.session(request_context)._memory_migrations
+    assert restarted is not None and restarted is not first
+    assert restarted is service._memory_migrations
+
+
 async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
     tmp_path, monkeypatch
 ) -> None:

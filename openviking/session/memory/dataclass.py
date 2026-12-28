@@ -411,9 +411,17 @@ class ResolvedOperation(BaseModel):
     # event-memory auto-tagging. Not persisted in the memory file content.
     search_tags: Optional[List[str]] = None
     directory_migration: bool = Field(default=False, exclude=True)
+    # A target that was never read is still an unconditional upsert.
+    missing_uris: set[str] = Field(default_factory=set, exclude=True)
 
     def is_edit(self):
         return self.old_memory_file_content is not None
+
+    def content_changed(self, uri: str, current: Optional[str]) -> bool:
+        if uri in self.missing_uris:
+            return current is not None
+        old = self.old_memory_file_content
+        return old is not None and old.uri == uri and old.plain_content() != current
 
 
 class DirectoryOperation(BaseModel):

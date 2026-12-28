@@ -13,9 +13,8 @@ from openviking.core.namespace import canonical_user_root
 from openviking.server.identity import RequestContext
 from openviking.service.compile.memory_migrations import registered_migrations
 from openviking.service.compile.migration_state import (
-    MigrationBusy,
+    MigrationBlocked,
     MigrationClaim,
-    MigrationExhausted,
     MigrationStateStore,
 )
 from openviking.session.memory.dataclass import ResolvedOperations
@@ -58,12 +57,17 @@ class MigrationRun:
     snapshot_oid: str | None = None
     task_id: str = ""
 
-    def recovery_info(self) -> dict:
-        return {
+    def task_details(self, *, failed: bool = False) -> dict:
+        details = {
             "migration_id": self.migration.migration_id,
             "snapshot_oid": self.snapshot_oid,
-            "review": sorted(set(self.review) | self.after.keys()),
+            "review": self.review,
         }
+        if failed:
+            details.update(self.claim.failure_details())
+        elif self.review:
+            details["review_reason"] = "unresolved_items"
+        return details
 
     async def verify_snapshot(self, fs, ctx, oid: str) -> None:
         # .ovgitignore can exclude a card even when commit returns a valid OID.
@@ -133,6 +137,13 @@ class MigrationRun:
         ops = self.operations
         writes = [uri for op in ops.upsert_operations for uri in op.uris]
         deletes = [card.uri for card in ops.delete_file_contents]
+        # A URI change causes a delete in the writer. Require the original
+        # in the plan so even an implicit rename cannot bypass the snapshot.
+        sources = {
+            op.old_memory_file_content.uri
+            for op in ops.upsert_operations
+            if op.old_memory_file_content
+        }
         if (
             ops.errors
             or ops.directory_merges
@@ -141,6 +152,7 @@ class MigrationRun:
             or set(writes) != {uri for uri, value in self.after.items() if value is not None}
             or set(deletes) != {uri for uri, value in self.after.items() if value is None}
             or self.before.keys() != self.after.keys()
+            or any(self.before.get(uri) is None for uri in sources.union(deletes))
             or not set(ops.delete_replacements).issubset(deletes)
             or not set(ops.delete_replacements.values()).issubset(writes)
         ):
@@ -198,7 +210,7 @@ class MemoryMigrationManager:
                         continue
                     run = MigrationRun(migration, claim)
                     await self._runner.run_migration(target, ctx, run)
-            except (MigrationBusy, MigrationExhausted):
+            except MigrationBlocked:
                 blocked.add(migration.memory_type)
             except Exception as exc:
                 logger.warning(

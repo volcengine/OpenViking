@@ -23,13 +23,18 @@ from openviking.storage.pathlock_recovery import is_compile_lock_conflict
 
 _MAX_ATTEMPTS = 3
 _TERMINAL = {"completed", "needs_review"}
+_UNVERIFIED_WRITE = "unverified_write"
 
 
-class MigrationBusy(RuntimeError):
+class MigrationBlocked(RuntimeError):
+    """Later migrations of this type must wait for this version."""
+
+
+class MigrationBusy(MigrationBlocked):
     """Another worker owns this migration."""
 
 
-class MigrationExhausted(RuntimeError):
+class MigrationExhausted(MigrationBlocked):
     """No more automatic attempts are allowed for this migration."""
 
 
@@ -50,6 +55,12 @@ class MigrationClaim:
     @property
     def attempts(self) -> int:
         return self._record["attempts"]
+
+    def failure_details(self) -> dict[str, Any]:
+        # A snapshot alone does not mean that the writer was allowed to start.
+        if paths := self._record.get("pending_writes"):
+            return {"review": paths, "review_reason": _UNVERIFIED_WRITE}
+        return {"review": []}
 
     async def check_lease(self) -> None:
         """Check ownership again before applying a plan built during a long model call."""
@@ -76,9 +87,9 @@ class MigrationClaim:
 
         async def publish() -> None:
             record = {**details, **self._record, "status": status, "finished_at": time.time()}
-            pending = record.pop("pending_writes", [])
+            pending = record.pop("pending_writes", None)
             if status == "failed" and pending:
-                record.update(status="needs_review", review=pending)
+                record.update(status="needs_review", **self.failure_details())
             await self._store._records.write_json(self._path, record, self._lease)
             self._record = record
 
@@ -101,19 +112,25 @@ class MigrationStateStore:
         root = migration_user_root(ctx.account_id, ctx.user.user_id)
         return f"{root}/{scope}/{migration_id}.json"
 
+    @staticmethod
+    def _settled(saved: dict[str, Any] | None) -> bool:
+        if not saved:
+            return False
+        if saved.get("review_reason") == _UNVERIFIED_WRITE:
+            raise MigrationBlocked(saved["migration_id"])
+        if saved["status"] == "failed" and saved["attempts"] >= _MAX_ATTEMPTS:
+            raise MigrationExhausted(saved["migration_id"])
+        return saved["status"] in _TERMINAL
+
     @asynccontextmanager
     async def claim(
         self, ctx: RequestContext, target: str, migration_id: str
     ) -> AsyncIterator[MigrationClaim | None]:
         """Return None for a settled migration. Abandoned attempts count towards the limit."""
         path = self._path(ctx, target, migration_id)
-        saved = await self._records.read_json(path)
-        if saved is not None and saved["status"] in _TERMINAL:
+        if self._settled(await self._records.read_json(path)):
             yield None
             return
-
-        if saved and saved["status"] == "failed" and saved["attempts"] >= _MAX_ATTEMPTS:
-            raise MigrationExhausted(migration_id)
 
         # RAGFS refreshes owned leases until release or worker exit. Taking the
         # lease proves that a persisted "running" attempt is no longer active.
@@ -125,13 +142,12 @@ class MigrationStateStore:
             raise
         try:
             saved = await self._records.read_json(path)
-            if saved is not None and saved["status"] in _TERMINAL:
+            if self._settled(saved):
                 yield None
                 return
             if saved and saved.get("pending_writes"):
                 await MigrationClaim(self, path, lease, saved).finish("failed")
-                yield None
-                return
+                raise MigrationBlocked(migration_id)
             attempts = saved["attempts"] if saved is not None else 0
             if attempts >= _MAX_ATTEMPTS:
                 raise MigrationExhausted(migration_id)

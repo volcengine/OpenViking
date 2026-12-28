@@ -1909,7 +1909,9 @@ class ExtractLoop:
                     content = await self.context_provider.execute_tool(
                         ToolCall(id="", name="read", arguments={"uri": uri})
                     )
-                    # 读取出错表示文件不存在（error dict 含 "error" key）
+                    # Only a confirmed miss gives this upsert a create precondition.
+                    if isinstance(content, dict) and content.get("error_code") == "NOT_FOUND":
+                        operation.missing_uris.add(uri)
                     if isinstance(content, Dict) and "error" in content:
                         continue
 

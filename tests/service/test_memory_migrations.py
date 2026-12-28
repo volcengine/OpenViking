@@ -15,7 +15,7 @@ from openviking.service.compile.migration_state import MigrationStateStore
 from openviking.service.compile.migrations import MemoryMigrationManager
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
-from openviking.session.memory.dataclass import ResolvedOperation
+from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation
 from openviking.session.memory.memory_updater import MemoryUpdateResult
 from openviking_cli.exceptions import NotFoundError
 from tests.service.test_memory_migration_state import CTX, PEER, SELF
@@ -131,6 +131,7 @@ async def test_failed_version_defers_next_version_and_review_is_terminal(compile
     assert receipt["status"] == "needs_review"
     assert receipt["attempts"] == 2
     assert receipt["review"] == [f"{SELF}/unknown/food.md"]
+    assert receipt["review_reason"] == "unresolved_items"
     next_plan.assert_awaited_once()
     compile_env.apply.assert_not_awaited()
     fs.commit.assert_not_awaited()
@@ -186,11 +187,26 @@ async def test_compile_checks_snapshot_and_verifies_writes(compile_env, fs, case
     assert receipt["status"] == status
     assert receipt["snapshot_oid"] == (None if case == "no_snapshot" else "snapshot")
     task = await compile_env.tracker.get(receipt["task_id"], account_id="test", user_id="alice")
+    assert task.result["review"] == ([uri] if status == "needs_review" else [])
     if status == "needs_review":
         assert receipt["review"] == [uri]
+        assert task.result["review_reason"] == receipt["review_reason"] == "unverified_write"
         assert task.status == TaskStatus.FAILED
-        await _schedule(MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)]))
+        later, unrelated = AsyncMock(), AsyncMock()
+        restarted = MemoryMigrationManager(
+            compile_env.runner,
+            [
+                _migration("v1", plan),
+                _migration("v2", later),
+                _migration("v3", unrelated, "entities"),
+            ],
+        )
+        restarted.schedule(CTX, self_enabled=True, peer_ids=set(), memory_types=None)
+        await asyncio.sleep(0)
+        await asyncio.gather(*restarted._pending)
         assert compile_env.apply.await_count == 1
+        later.assert_not_awaited()
+        unrelated.assert_awaited_once()
     if case == "success":
         assert compile_env.apply.await_args.kwargs["raise_on_enqueue_failure"]
         assert task.status == TaskStatus.COMPLETED
@@ -202,7 +218,45 @@ async def test_compile_checks_snapshot_and_verifies_writes(compile_env, fs, case
         assert task.status == TaskStatus.FAILED
 
 
-async def test_shutdown_during_apply_keeps_recovery_details_on_public_task(compile_env, fs):
+async def test_registration_failure_settles_the_public_task(compile_env, fs, monkeypatch):
+    monkeypatch.setattr(
+        compile_env.tracker, "register_running_task", AsyncMock(side_effect=OSError("unavailable"))
+    )
+    await _schedule(MemoryMigrationManager(compile_env.runner, [_migration("v1", AsyncMock())]))
+    record = await _receipt(fs)
+    assert record["status"] == "failed"
+    task = await compile_env.tracker.get(record["task_id"], account_id="test", user_id="alice")
+    assert task.status == TaskStatus.FAILED
+    assert task.result["review"] == []
+    compile_env.apply.assert_not_awaited()
+
+
+async def test_implicit_rename_cannot_delete_an_undeclared_source(compile_env, fs):
+    uri = f"{SELF}/editor.md"
+
+    async def plan(run, **kwargs):
+        run.before[uri] = None
+        run.after[uri] = "Vim"
+        run.operations.upsert_operations.append(
+            ResolvedOperation(
+                memory_type="preferences",
+                uris=[uri],
+                memory_fields={"content": "Vim"},
+                old_memory_file_content=MemoryFile(
+                    uri=f"{SELF}/alice/editor.md", content="Vim", memory_type="preferences"
+                ),
+            )
+        )
+
+    fs.read_file_bytes.side_effect = [NotFoundError(uri), b"Vim"]
+    await _schedule(MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)]))
+    compile_env.apply.assert_not_awaited()
+    fs.commit.assert_not_awaited()
+    assert (await _receipt(fs))["status"] == "failed"
+
+
+@pytest.mark.parametrize("during_apply", [False, True])
+async def test_shutdown_only_reports_recovery_paths_after_checkpoint(compile_env, fs, during_apply):
     uri = f"{SELF}/editor.md"
     applying = asyncio.Event()
 
@@ -219,7 +273,10 @@ async def test_shutdown_during_apply_keeps_recovery_details_on_public_task(compi
         applying.set()
         await asyncio.Event().wait()
 
-    compile_env.apply.side_effect = interrupted_write
+    if during_apply:
+        compile_env.apply.side_effect = interrupted_write
+    else:
+        fs.read_file_bytes.side_effect = interrupted_write
     manager = MemoryMigrationManager(compile_env.runner, [_migration("v1", plan)])
     manager.schedule(CTX, self_enabled=True, peer_ids=set(), memory_types={"preferences"})
     try:
@@ -227,18 +284,22 @@ async def test_shutdown_during_apply_keeps_recovery_details_on_public_task(compi
     finally:
         await manager.close()
     record = await _receipt(fs)
-    assert record["status"] == "needs_review"
+    assert record["status"] == ("needs_review" if during_apply else "failed")
     task = await compile_env.tracker.get(record["task_id"], account_id="test", user_id="alice")
     assert task.status == TaskStatus.FAILED
     assert task.result and task.result["snapshot_oid"] == record["snapshot_oid"] == "snapshot"
-    assert task.result["review"] == record["review"] == [uri]
+    if during_apply:
+        assert task.result["review"] == record["review"] == [uri]
+        assert record["review_reason"] == task.result["review_reason"] == "unverified_write"
+    else:
+        assert task.result["review"] == []
+        compile_env.apply.assert_not_awaited()
 
 
 @pytest.mark.parametrize("case", ["ignored", "concurrent_edit", "unrelated_ignore"])
 async def test_only_apply_with_a_restorable_and_current_source(compile_env, tmp_path, case):
     from openviking.pyagfs import get_binding_client
     from openviking.server.identity import RequestContext, Role
-    from openviking.session.memory.dataclass import MemoryFile
     from openviking.storage.viking_fs import VikingFS
     from tests.agfs.test_viking_fs_git import _write_workspace
 

@@ -63,7 +63,12 @@ Completed tasks return file URI lists (`adds`, `updates`, `deletes`), counts, `m
 
 If a release includes a migration, keep using your sessions as usual. After a successful commit that enables long-term extraction for the affected memory type, OpenViking schedules the migration in the background. Personal memories and each Peer space are handled separately. A project you have not used yet waits for its own eligible commit. You do not need to run `ov compile memory`.
 
-OpenViking requires a recovery snapshot before changing files. A failed migration leaves the session commit intact. Failures before writing can retry on later eligible commits, up to three attempts in total. If a write was interrupted or could not be verified, the system keeps the snapshot ID and flags affected paths for review. A completed migration stays complete across restarts. If the migration sets files aside for review, it records `needs_review` and stops retrying that version.
+OpenViking verifies each original file in a recovery snapshot before writing. A failed migration leaves the session commit intact. Failures before writing can retry on later eligible commits, up to three attempts in total. Migration progress survives restarts.
+
+OpenViking does not automatically retry a version marked `needs_review`. Check `review_reason` to see what happens next.
+
+- `unresolved_items` means the migration left uncertain items in place. Later versions can proceed.
+- `unverified_write` means a write was interrupted or could not be verified. OpenViking retains the snapshot ID and affected paths and blocks later versions for this directory. Other directories can still migrate.
 
 Use `ov task list --task-type compile` to find the background task and `ov task status <task_id> -o json` to inspect its result. Check `migration_id`, `review`, `errors`, and the recovery snapshot ID in `snapshot_oid`.
 
