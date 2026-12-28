@@ -274,8 +274,6 @@ impl FileSystem for MemFileSystem {
         match entries.get_mut(&normalized) {
             Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
             Some(entry) => {
-                entry.touch();
-
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
                         entry.data = data.to_vec();
@@ -299,6 +297,7 @@ impl FileSystem for MemFileSystem {
                     }
                 }
 
+                entry.touch();
                 Ok(data.len() as u64)
             }
             None => {

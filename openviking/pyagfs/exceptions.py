@@ -51,6 +51,10 @@ class AGFSAlreadyExistsError(AGFSClientError):
     pass
 
 
+class AGFSConditionalWriteConflictError(AGFSClientError):
+    """A concurrent storage operation prevented evaluation of a write condition."""
+
+
 class AGFSFileExistsError(AGFSAlreadyExistsError):
     """File already exists (alias for AGFSAlreadyExistsError)"""
 

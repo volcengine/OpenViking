@@ -381,9 +381,12 @@ impl FileSystem for EncryptionWrappedFS {
                 "encrypted write only supports whole-file write (offset must be 0)",
             ));
         }
-        if !matches!(flags, WriteFlag::Create | WriteFlag::Truncate) {
+        if !matches!(
+            flags,
+            WriteFlag::Create | WriteFlag::Truncate | WriteFlag::CreateNew
+        ) {
             return Err(Error::internal(
-                "encrypted write requires whole-blob replacement (flags must be Create or Truncate)",
+                "encrypted write requires a whole-file create or replacement",
             ));
         }
         let account_id = self.require_account_id()?;
@@ -396,38 +399,38 @@ impl FileSystem for EncryptionWrappedFS {
         let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
         let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
         let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
-        let temp_root = Self::encrypted_temp_root(path);
-        let temp_path = Self::encrypted_temp_path(path);
-
-        // Ensure temp root exists before acquiring locks (lock resolver needs stat).
-        let now = Instant::now();
-        let temp_root_ready = self
-            .temp_root_ready
-            .read()
-            .unwrap()
-            .get(&temp_root)
-            .is_some_and(|seen_at| Self::temp_root_cache_is_fresh(*seen_at, now));
-        if !temp_root_ready {
-            self.create_temp_root(&temp_root).await?;
-        }
-
-        // Acquire dual-path exact lock only when no outer PathLock already covers the final path.
-        let final_lock_path = self.backend_lock_path(path);
-        let temp_lock_path = self.backend_lock_path(&temp_path);
         let final_request = PathLockRequest {
-            path: final_lock_path,
+            path: self.backend_lock_path(path),
             kind: PathLockKind::Exact,
         };
-        let requests = vec![
-            PathLockRequest {
-                path: temp_lock_path,
-                kind: PathLockKind::Exact,
-            },
-            final_request.clone(),
-        ];
+        let mut requests = vec![final_request.clone()];
+        let temp_path = if flags == WriteFlag::CreateNew {
+            // The backend publishes the complete envelope only if the final path is absent.
+            None
+        } else {
+            let temp_root = Self::encrypted_temp_root(path);
+            let ready = self
+                .temp_root_ready
+                .read()
+                .unwrap()
+                .get(&temp_root)
+                .is_some_and(|seen_at| Self::temp_root_cache_is_fresh(*seen_at, Instant::now()));
+            if !ready {
+                self.create_temp_root(&temp_root).await?;
+            }
+            let temp = Self::encrypted_temp_path(path);
+            requests.insert(
+                0,
+                PathLockRequest {
+                    path: self.backend_lock_path(&temp),
+                    kind: PathLockKind::Exact,
+                },
+            );
+            Some(temp)
+        };
         let action = self
             .pathlock_manager
-            .resolve_auto_pathlock_action(&[final_request])
+            .resolve_auto_pathlock_action(std::slice::from_ref(&final_request))
             .await
             .map_err(|error| {
                 Error::internal(format!("encrypted write lock context error: {error}"))
@@ -437,7 +440,7 @@ impl FileSystem for EncryptionWrappedFS {
             AutoPathLockAction::Covered(_) => "covered",
             AutoPathLockAction::Acquire => "acquire",
         };
-        debug!(path = %path, temp_path = %temp_path, final_lock_path = %requests[1].path, temp_lock_path = %requests[0].path, action = %action_name, "encrypted write resolved pathlock action");
+        debug!(path = %path, temp_path = ?temp_path, final_lock_path = %final_request.path, action = %action_name, "encrypted write resolved pathlock action");
         let lock_guard = match action {
             AutoPathLockAction::Disabled => None,
             AutoPathLockAction::Covered(_) => None,
@@ -448,20 +451,21 @@ impl FileSystem for EncryptionWrappedFS {
             ),
         };
 
-        // Release lock on error. On success, release after replace.
-        let result = self
-            .encrypted_write_inner(path, &temp_path, &envelope)
-            .await;
-        let replace_result = match result {
-            Ok(written) => self.inner.replace(&temp_path, path).await.map(|_| written),
-            Err(e) => Err(e),
+        let publish_result = match temp_path {
+            Some(temp) => match self.encrypted_write_inner(path, &temp, &envelope).await {
+                Ok(written) => self.inner.replace(&temp, path).await.map(|_| written),
+                Err(e) => Err(e),
+            },
+            None => {
+                self.inner.write(path, &envelope, 0, WriteFlag::CreateNew).await
+            }
         };
-        // Release an acquired dual-path lock even if replace fails.
+        // Release the acquired lock even when publication fails or collides.
         let release_result = match lock_guard.as_ref() {
             Some(guard) => self.pathlock_manager.release(guard).await,
             None => Ok(()),
         };
-        match (replace_result, release_result) {
+        match (publish_result, release_result) {
             (Err(error), _) => Err(error),
             (Ok(written), Ok(())) => Ok(written),
             (Ok(_), Err(error)) => Err(Error::internal(format!(

@@ -213,8 +213,8 @@ where
     }
 }
 
-/// Return true when an S3 SDK service error represents a failed conditional request.
-fn is_s3_conditional_failure<E, R>(sdk_err: &SdkError<E, R>) -> bool
+/// Keep a failed precondition distinct from a racing conditional request.
+fn s3_conditional_status<E, R>(sdk_err: &SdkError<E, R>) -> Option<u16>
 where
     E: ProvideErrorMetadata,
     R: 'static,
@@ -222,19 +222,17 @@ where
     use std::any::Any;
 
     let SdkError::ServiceError(service_err) = sdk_err else {
-        return false;
+        return None;
     };
 
-    if matches!(
-        service_err.err().code(),
-        Some("PreconditionFailed" | "ConditionalRequestConflict")
-    ) {
-        return true;
+    match service_err.err().code() {
+        Some("PreconditionFailed") => Some(412),
+        Some("ConditionalRequestConflict") => Some(409),
+        _ => (service_err.raw() as &dyn Any)
+            .downcast_ref::<HttpResponse>()
+            .map(|response| response.status().as_u16())
+            .filter(|status| matches!(status, 409 | 412)),
     }
-
-    (service_err.raw() as &dyn Any)
-        .downcast_ref::<HttpResponse>()
-        .is_some_and(|response| matches!(response.status().as_u16(), 409 | 412))
 }
 
 fn format_generic_s3_error(
@@ -752,16 +750,14 @@ impl S3Client {
             }
         }
 
-        request.send().await.map_err(|e| {
-            if is_s3_conditional_failure(&e) {
-                Error::already_exists(key)
-            } else {
-                format_sdk_s3_error(
-                    "PutObjectCreateNew",
-                    &format!("bucket={} key={key}", self.bucket),
-                    &e,
-                )
-            }
+        request.send().await.map_err(|e| match s3_conditional_status(&e) {
+            Some(412) => Error::already_exists(key),
+            Some(409) => Error::would_block(format!("concurrent conditional write: {key}")),
+            _ => format_sdk_s3_error(
+                "PutObjectCreateNew",
+                &format!("bucket={} key={key}", self.bucket),
+                &e,
+            ),
         })?;
 
         Ok(())
@@ -784,7 +780,7 @@ impl S3Client {
         }
 
         request.send().await.map_err(|e| {
-            if is_s3_conditional_failure(&e) {
+            if s3_conditional_status(&e).is_some() {
                 Error::AlreadyExists(key.to_string())
             } else {
                 format_sdk_s3_error(
@@ -831,7 +827,7 @@ impl S3Client {
             .send()
             .await
             .map_err(|e| {
-                if is_s3_conditional_failure(&e) {
+                if s3_conditional_status(&e).is_some() {
                     Error::AlreadyExists(key.to_string())
                 } else {
                     format_sdk_s3_error(
@@ -1448,6 +1444,32 @@ mod tests {
                 assert!(message.contains("raw=service error"));
             }
             other => panic!("expected internal error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn exclusive_put_distinguishes_existing_object_from_contention() {
+        for (code, status, expected) in [
+            (Some("PreconditionFailed"), 412u16, Some(412)),
+            (Some("ConditionalRequestConflict"), 409, Some(409)),
+            (None, 412, Some(412)),
+            (None, 409, Some(409)),
+            (Some("AccessDenied"), 403, None),
+            (None, 503, None),
+        ] {
+            let mut meta = ErrorMetadata::builder();
+            if let Some(code) = code {
+                meta = meta.code(code);
+            }
+            let err = FakeServiceError {
+                raw: "service error",
+                meta: meta.build(),
+            };
+            let response = HttpResponse::new(status.try_into().unwrap(), "".into());
+            assert_eq!(
+                s3_conditional_status(&SdkError::service_error(err, response)),
+                expected
+            );
         }
     }
 

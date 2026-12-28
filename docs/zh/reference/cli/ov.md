@@ -82,7 +82,7 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 | `ov abstract` | `ov abstract <directory-uri>` | 读取 L0 摘要 |
 | `ov overview` | `ov overview <directory-uri>` | 读取 L1 目录概览 |
 | `ov get` | `ov get <uri> <local-path>` | 下载文件（支持图片/二进制）至尚不存在的本地路径 |
-| `ov write` | `ov write <uri> (--content <text> \| --from-file <path>) [--append \| --mode replace\|append\|create] [--wait] [--use-snapshot] [--processing-mode semantic_and_vectors\|vectors_only] [--defer-processing] [--tags k=v,...] [--tag-mode replace\|append\|clear] [--acl <json>]` | 写入或追加文本内容到文件 URI |
+| `ov write` | `ov write <uri> (--content <text> \| --from-file <path>) [--append \| --mode replace\|append\|create] [--wait] [--use-snapshot] [--processing-mode semantic_and_vectors\|vectors_only] [--defer-processing] [--tags k=v,...] [--tag-mode replace\|append\|clear] [--acl <json>]` | 默认 `replace`（覆盖或创建）；`--mode create` 仅创建，文件已存在时报 `ALREADY_EXISTS` |
 | `ov mkdir` | `ov mkdir <uri> [--description <text>] [--as-item] [--item-attrs <json>] [--acl <json>]` | 创建目录 |
 | `ov rm`（`del`、`delete`） | `ov rm <uri> [-r/--recursive] [--wait]` | 删除文件或目录 |
 | `ov cp` | `ov cp <source> <target> [-r/--recursive]` | 复制文件或目录 |

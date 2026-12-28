@@ -36,10 +36,13 @@ from openviking.observability.reporting.facts import (
     report_indexed_descendant_moves,
 )
 from openviking.pyagfs.exceptions import (
+    AGFSAlreadyExistsError,
     AGFSClientError,
+    AGFSConditionalWriteConflictError,
     AGFSDirectoryNotEmptyError,
     AGFSHTTPError,
     AGFSIsADirectoryError,
+    AGFSNotSupportedError,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -65,12 +68,15 @@ from openviking.storage.viking_fs._base import (
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
     OpenVikingError,
     PermissionDeniedError,
     ResourceExhaustedError,
+    UnimplementedError,
 )
 from openviking_cli.utils.uri import VikingURI
 
@@ -1421,6 +1427,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         *,
         refresh: bool = False,
+        strict_not_found: bool = False,
     ) -> Dict[str, Any]:
         """Read physical AGFS metadata without resource ACL, vector count, or lock lookups.
 
@@ -1448,7 +1455,7 @@ class _OpsMixin:
         try:
             result = await self._async_agfs.stat(path, refresh=refresh)
         except Exception as exc:
-            if is_not_found_error(exc):
+            if is_not_found_error(exc, allow_text=not strict_not_found):
                 raise NotFoundError(uri, "file") from exc
             raise
         if (
@@ -2895,6 +2902,8 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         lease_ref: Dict[str, Any] | None = None,
         auto_pathlock: bool = True,
+        *,
+        create_only: bool = False,
     ) -> None:
         """Write single binary file. Encryption lock handled internally by EncryptionWrappedFS.
 
@@ -2906,14 +2915,29 @@ class _OpsMixin:
         path = self._uri_to_path(uri, ctx=ctx)
         await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
 
-        existed = await file_exists_before(self, path)
+        existed = False if create_only else await file_exists_before(self, path)
+        write = self._async_agfs.write_new if create_only else self._async_agfs.write
         try:
-            await self._async_agfs.write(
+            await write(
                 path,
                 content,
                 fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
                 auto_pathlock=auto_pathlock,
             )
+        except (AGFSAlreadyExistsError, FileExistsError) as exc:
+            if not create_only:
+                raise
+            raise AlreadyExistsError(uri, "file") from exc
+        except AGFSConditionalWriteConflictError as exc:
+            raise ConflictError(
+                f"Concurrent conditional write: {uri}",
+                resource=uri,
+                details={"conflict_type": "conditional_write_conflict", "retryable": True},
+            ) from exc
+        except AGFSNotSupportedError as exc:
+            if not create_only:
+                raise
+            raise UnimplementedError(str(exc)) from exc
         finally:
             _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)

@@ -82,7 +82,7 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 | `ov abstract` | `ov abstract <directory-uri>` | Read L0 abstract summary |
 | `ov overview` | `ov overview <directory-uri>` | Read L1 directory overview |
 | `ov get` | `ov get <uri> <local-path>` | Download file (including binaries/images) to a new local path |
-| `ov write` | `ov write <uri> (--content <text> \| --from-file <path>) [--append \| --mode replace\|append\|create] [--wait] [--use-snapshot] [--processing-mode semantic_and_vectors\|vectors_only] [--defer-processing] [--tags k=v,...] [--tag-mode replace\|append\|clear] [--acl <json>]` | Write or append text content to a file URI |
+| `ov write` | `ov write <uri> (--content <text> \| --from-file <path>) [--append \| --mode replace\|append\|create] [--wait] [--use-snapshot] [--processing-mode semantic_and_vectors\|vectors_only] [--defer-processing] [--tags k=v,...] [--tag-mode replace\|append\|clear] [--acl <json>]` | Defaults to `replace` (overwrite or create); `--mode create` fails with `ALREADY_EXISTS` if the file exists |
 | `ov mkdir` | `ov mkdir <uri> [--description <text>] [--as-item] [--item-attrs <json>] [--acl <json>]` | Create a directory |
 | `ov rm` (`del`, `delete`) | `ov rm <uri> [-r/--recursive] [--wait]` | Delete a file or directory |
 | `ov cp` | `ov cp <source> <target> [-r/--recursive]` | Copy a file or directory |

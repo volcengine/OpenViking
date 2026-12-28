@@ -512,7 +512,10 @@ impl FileSystem for QueueFileSystem {
         }
     }
 
-    async fn write(&self, path: &str, data: &[u8], _offset: u64, _flags: WriteFlag) -> Result<u64> {
+    async fn write(&self, path: &str, data: &[u8], _offset: u64, flags: WriteFlag) -> Result<u64> {
+        if flags == WriteFlag::CreateNew {
+            return Err(Error::not_supported("queue commands do not support exclusive creation"));
+        }
         let parsed = Self::parse_queue_path(path)?;
 
         let queue_name = parsed

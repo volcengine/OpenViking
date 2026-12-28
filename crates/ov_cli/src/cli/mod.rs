@@ -735,7 +735,7 @@ pub(crate) enum Commands {
         #[arg(value_name = "directory-uri")]
         uri: String,
     },
-    /// [Data] Write text content to an existing file
+    /// [Data] Write text content to a file
     Write {
         /// Viking URI
         #[arg(value_name = "uri")]
@@ -759,7 +759,7 @@ pub(crate) enum Commands {
         /// Append instead of replacing the file
         #[arg(long, help_heading = "Common options")]
         append: bool,
-        /// Write mode: replace, append, or create (default: replace)
+        /// Write mode: replace (default), append, or create (fails if the file exists)
         #[arg(
             long,
             value_name = "replace|append|create",

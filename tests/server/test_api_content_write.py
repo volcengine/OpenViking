@@ -3,7 +3,9 @@
 
 """Tests for content write endpoint."""
 
+import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -78,6 +80,12 @@ async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
     )
     assert overview_resp.status_code == 200
     assert overview_resp.json()["result"]["vector_status"] == "complete"
+    for sidecar in (f"{uri}/.overview.md", f"{uri}/missing/.abstract.md"):
+        rejected = await client.post(
+            "/api/v1/content/write", json={"uri": sidecar, "content": "x", "mode": "create"}
+        )
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     records = await service.vikingdb_manager.get_strict(
         [vector_record_id(ctx.account_id, uri, level=1)], ctx=ctx
@@ -387,7 +395,7 @@ async def test_write_rejects_removed_semantic_flags(client_with_resource):
     assert resp.status_code == 400
 
 
-async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(client):
+async def test_write_modes_update_persisted_tags_and_metadata(client):
     uri = "viking://resources/write-contract/page.md"
 
     for options, text, tags, expected_ext_meta in (
@@ -399,7 +407,7 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         ),
         (
             {
-                "mode": "create",
+                "mode": "replace",
                 "tags": ["env=prod"],
                 "tag_mode": "append",
                 "metadata": {"v": 2, "owner": "infra"},
@@ -410,7 +418,7 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
             {"doc_id": "d1", "v": 2, "owner": "infra"},
         ),
         (
-            {"mode": "replace"},
+            {},
             "plain replace",
             {"env=prod", "Team=Search"},
             {"doc_id": "d1", "v": 2, "owner": "infra"},
@@ -427,11 +435,11 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
             json={"uri": uri, "content": text, "wait": True, **options},
         )
         assert written.status_code == 200, written.text
-        assert written.json()["result"]["mode"] == options["mode"]
+        assert written.json()["result"]["mode"] == options.get("mode", "replace")
         result = await client.get("/api/v1/content/read", params={"uri": uri})
         assert result.status_code == 200, result.text
         assert result.json()["result"] == (
-            "plain replace\naddition" if options["mode"] == "append" else text
+            "plain replace\naddition" if options.get("mode") == "append" else text
         )
         attrs = await client.get("/api/v1/fs/attrs", params={"uri": uri})
         assert attrs.status_code == 200, attrs.text
@@ -443,6 +451,168 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         assert {k: v for k, v in meta.items() if k != "file_info" and not k.startswith("__")} == (
             expected_ext_meta
         )
+
+
+def _simulate_missing_precheck(service, monkeypatch, uri):
+    from openviking_cli.exceptions import NotFoundError
+
+    stat = service.viking_fs.stat_raw
+
+    async def stale_stat(target, *args, **kwargs):
+        if target == uri and kwargs.get("refresh"):
+            raise NotFoundError(uri, "file")
+        return await stat(target, *args, **kwargs)
+
+    monkeypatch.setattr(service.viking_fs, "stat_raw", stale_stat)
+
+
+@pytest.mark.parametrize("stale_precheck", [False, True], ids=["existing", "false-missing"])
+async def test_create_conflict_preserves_content_version_and_attributes(
+    client, service, monkeypatch, stale_precheck
+):
+    from openviking.service.task.tracker import get_task_tracker
+
+    uri = "viking://resources/create-only/nested/file.md"
+    write_url = "/api/v1/content/write"
+    request = {"uri": uri, "mode": "create", "content": "original", "wait": True}
+    await service.runtime_config_manager.patch_account(
+        service.user.account_id, {"acl": {"enabled": True}}
+    )
+    created = await client.post(
+        write_url, json={**request, "tags": ["team=search"], "metadata": {"rev": 1}}
+    )
+    assert created.status_code == 200, created.text
+    read_params = {"uri": uri, "with_meta": True}
+    before = (await client.get("/api/v1/content/read", params=read_params)).json()
+    attrs = (await client.get("/api/v1/fs/attrs", params={"uri": uri})).json()["result"]["attrs"]
+    original_acl = (await client.get("/api/v1/acl", params={"uri": uri})).json()["result"]
+    if stale_precheck:
+        _simulate_missing_precheck(service, monkeypatch, uri)
+    publish = AsyncMock(wraps=service.viking_fs._async_agfs.write_new)
+    monkeypatch.setattr(service.viking_fs._async_agfs, "write_new", publish)
+    snapshot = AsyncMock(wraps=service.viking_fs.commit)
+    new_task = AsyncMock(wraps=get_task_tracker().create)
+    monkeypatch.setattr(service.viking_fs, "commit", snapshot)
+    monkeypatch.setattr(get_task_tracker(), "create", new_task)
+
+    rejected = await client.post(
+        write_url,
+        json={
+            **request,
+            "content": "replacement",
+            "tags": ["team=other"],
+            "metadata": {"rev": 2},
+            "acl": {"acl_mode": "restricted", "entries": []},
+            "use_snapshot": True,
+            "wait": False,
+        },
+    )
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["error"]["code"] == "ALREADY_EXISTS"
+    assert publish.await_count == int(stale_precheck)
+    snapshot.assert_not_awaited()
+    new_task.assert_not_awaited()
+    after = (await client.get("/api/v1/content/read", params=read_params)).json()
+    assert after["result"] == before["result"] == "original"
+    assert after["meta"]["timestamp_version"] == before["meta"]["timestamp_version"]
+    after_attrs = (await client.get("/api/v1/fs/attrs", params={"uri": uri})).json()["result"][
+        "attrs"
+    ]
+    assert after_attrs["tags"] == attrs["tags"]
+    assert after_attrs["metadata"] == attrs["metadata"]
+    assert (await client.get("/api/v1/acl", params={"uri": uri})).json()["result"] == original_acl
+
+
+@pytest.mark.parametrize(
+    ("uri", "defer"),
+    [
+        ("viking://resources/create-only/unindexed.md", True),
+        ("viking://user/default/memories/preferences/pref.md", False),
+        ("viking://system/memory/memory_templates/custom/demo/a.md", False),
+    ],
+)
+async def test_create_only_physical_write_survives_false_missing(
+    client, service, monkeypatch, uri, defer
+):
+    from openviking.server.identity import RequestContext, Role
+
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "keep original", ctx=ctx)
+    _simulate_missing_precheck(service, monkeypatch, uri)
+    response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": uri,
+            "content": "new",
+            "mode": "create",
+            "wait": True,
+            "defer_processing": defer,
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "ALREADY_EXISTS"
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "keep original"
+
+
+async def test_create_does_not_treat_backend_host_not_found_as_file_absence(
+    client, service, monkeypatch
+):
+    from openviking.pyagfs import AGFSConnectionError
+
+    uri = "viking://resources/create-only/unreachable.md"
+    agfs = service.viking_fs._async_agfs
+    stat = agfs.stat
+
+    async def failed_stat(path, *args, **kwargs):
+        if path.endswith("/unreachable.md") and kwargs.get("refresh"):
+            raise AGFSConnectionError("storage host not found")
+        return await stat(path, *args, **kwargs)
+
+    publish = AsyncMock(wraps=agfs.write_new)
+    monkeypatch.setattr(agfs, "stat", failed_stat)
+    monkeypatch.setattr(agfs, "write_new", publish)
+    rejected = await client.post(
+        "/api/v1/content/write", json={"uri": uri, "mode": "create", "content": "x"}
+    )
+    assert rejected.status_code == 503, rejected.text
+    publish.assert_not_awaited()
+
+
+async def test_concurrent_creates_keep_only_the_winners_content(client):
+    uri = "viking://resources/create-only/race.md"
+    request = {"uri": uri, "mode": "create", "defer_processing": True}
+    bodies = ("first writer", "second writer")
+    responses = await asyncio.gather(
+        *(
+            client.post("/api/v1/content/write", json={**request, "content": text})
+            for text in bodies
+        )
+    )
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    winner = next(
+        text
+        for text, response in zip(bodies, responses, strict=True)
+        if response.status_code == 200
+    )
+    error = next(r for r in responses if r.status_code == 409).json()["error"]
+    # The other writer can arrive while the winner still holds the lock.
+    assert error["code"] == "ALREADY_EXISTS" or (
+        error["code"] == "CONFLICT" and error["details"]["conflict_type"] == "path_busy"
+    )
+    assert (await client.get("/api/v1/content/read", params={"uri": uri})).json()[
+        "result"
+    ] == winner
+
+
+async def test_create_rejects_timestamp_condition_even_when_zero(client):
+    uri = "viking://resources/create-only/missing.md"
+    response = await client.post(
+        "/api/v1/content/write",
+        json={"uri": uri, "mode": "create", "content": "x", "expected_timestamp_version": 0},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    assert (await client.get("/api/v1/content/read", params={"uri": uri})).status_code == 404
 
 
 async def test_api_create_mode_invalid_extension_400(client):

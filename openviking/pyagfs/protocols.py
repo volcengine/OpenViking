@@ -253,6 +253,9 @@ class AGFSSyncClientProtocol(Protocol):
     ) -> str:
         """Write file content to AGFS and return the backend result."""
 
+    def write_new(self, path: str, data: bytes, ctx: Dict[str, str] | None = None) -> str:
+        """Create with content; never open or truncate an existing file."""
+
     def mkdir(self, path: str, mode: str = "755") -> Dict[str, Any]:
         """Create a directory in AGFS."""
 

@@ -14,6 +14,7 @@ from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, Union
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
+from .exceptions import AGFSNotSupportedError
 from .leader import LeaderCandidate, leader_candidate
 from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol
 
@@ -309,6 +310,25 @@ class AsyncAGFSClient:
             if max_retries == 3:
                 return await self.run("write", path, data, ctx=ctx)
             return await self.run("write", path, data, max_retries=max_retries, ctx=ctx)
+        finally:
+            self._notify_mutation(self._client, "write", path)
+
+    async def write_new(
+        self,
+        path: str,
+        data: bytes,
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        auto_pathlock: bool = True,
+    ) -> str:
+        write_new = getattr(self._client, "write_new", None)
+        if not callable(write_new):
+            raise AGFSNotSupportedError("Exclusive file creation requires an updated RAGFS binding")
+        ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
+        try:
+            return await run_to_completion(
+                lambda: asyncio.to_thread(write_new, path, data, ctx=ctx)
+            )
         finally:
             self._notify_mutation(self._client, "write", path)
 

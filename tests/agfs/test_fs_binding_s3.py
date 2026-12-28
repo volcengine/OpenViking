@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from openviking.storage.viking_fs import VikingFS
+from openviking_cli.exceptions import AlreadyExistsError
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 
@@ -66,6 +67,17 @@ def viking_fs_binding_s3_instance(tmp_path_factory):
 @pytest.mark.asyncio
 class TestVikingFSBindingS3:
     """Test VikingFS operations with binding mode (S3 backend)."""
+
+    async def test_create_only_keeps_existing_object(self, viking_fs_binding_s3_instance):
+        fs = viking_fs_binding_s3_instance
+        uri = f"viking://temp/create-only-{uuid.uuid4().hex}.txt"
+        await fs.write_file_bytes(uri, b"original", create_only=True)
+        try:
+            with pytest.raises(AlreadyExistsError):
+                await fs.write_file_bytes(uri, b"replacement", create_only=True)
+            assert await fs.read(uri) == b"original"
+        finally:
+            await fs.rm(uri)
 
     async def test_s3_nested_directory_lifecycle_preserves_file_bytes(
         self, viking_fs_binding_s3_instance

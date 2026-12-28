@@ -1,3 +1,31 @@
+impl RAGFSBindingClient {
+    fn write_with_flag(
+        &self,
+        py: Python<'_>,
+        path: String,
+        data: Vec<u8>,
+        ctx: Option<HashMap<String, String>>,
+        flag: WriteFlag,
+    ) -> PyResult<String> {
+        self.write_hooks
+            .check(&path, &data)
+            .map_err(|error| global_policy::write_hook_error(py, error))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let len = data.len();
+        self.run_scoped(py, fs_ctx, move || async move {
+            top.write(&path, &data, 0, flag).await
+        })
+        .map_err(|e| match e {
+            ragfs::core::Error::WouldBlock(_) if flag == WriteFlag::CreateNew => {
+                new_py_err("AGFSConditionalWriteConflictError", e.to_string())
+            }
+            _ => to_py_err(e),
+        })?;
+        Ok(format!("Written {} bytes", len))
+    }
+}
+
 #[pymethods]
 impl RAGFSBindingClient {
     /// List directory contents.
@@ -113,18 +141,19 @@ impl RAGFSBindingClient {
         ctx: Option<HashMap<String, String>>,
     ) -> PyResult<String> {
         let _ = max_retries; // not applicable for local binding
-        self.write_hooks
-            .check(&path, &data)
-            .map_err(|error| global_policy::write_hook_error(py, error))?;
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        let len = data.len();
-        self.run_scoped(py, fs_ctx, move || async move {
-            top.write(&path, &data, 0, WriteFlag::Create).await
-        })
-        .map_err(to_py_err)?;
+        self.write_with_flag(py, path, data, ctx, WriteFlag::Create)
+    }
 
-        Ok(format!("Written {} bytes", len))
+    /// Publish data only if the path is absent, with the same hooks and context as write.
+    #[pyo3(signature = (path, data, ctx=None))]
+    fn write_new(
+        &self,
+        py: Python<'_>,
+        path: String,
+        data: Vec<u8>,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<String> {
+        self.write_with_flag(py, path, data, ctx, WriteFlag::CreateNew)
     }
 
     /// Create a new empty file.

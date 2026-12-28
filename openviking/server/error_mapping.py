@@ -382,13 +382,15 @@ def mapped_error_result(exc: Exception) -> dict[str, Any] | None:
     return payload
 
 
-def is_not_found_error(exc: Exception) -> bool:
+def is_not_found_error(exc: Exception, *, allow_text: bool = True) -> bool:
     if isinstance(exc, FileNotFoundError):
         return True
     if isinstance(exc, AGFSNotFoundError):
         return True
     if isinstance(exc, AGFSHTTPError) and exc.status_code == 404:
         return True
+    if not allow_text:
+        return False
     message = str(exc).lower()
     return any(
         marker in message

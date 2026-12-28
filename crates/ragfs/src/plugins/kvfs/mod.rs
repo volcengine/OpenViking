@@ -187,8 +187,6 @@ impl FileSystem for KVFileSystem {
 
         match store.get_mut(&key) {
             Some(entry) => {
-                entry.touch();
-
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
                         entry.value = data.to_vec();
@@ -211,6 +209,7 @@ impl FileSystem for KVFileSystem {
                     }
                 }
 
+                entry.touch();
                 Ok(data.len() as u64)
             }
             None => {
