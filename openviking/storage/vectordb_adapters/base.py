@@ -108,6 +108,10 @@ class CollectionAdapter(ABC):
     # One query can search several accounts, each named inside an OR. Set this only for a
     # backend that has run such a filter: partitions and approximate indexes need one each.
     supports_cross_account_query: bool = False
+    # Whether upsert replaces omitted fields on existing primary keys.
+    # Adapters whose upsert preserves omitted columns must delete overwritten
+    # target rows before transfer writes so stale fields do not survive.
+    upsert_replaces_record: bool = True
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False

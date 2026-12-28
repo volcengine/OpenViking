@@ -1,8 +1,9 @@
-"""Plan the Wiki pages of a compile before any worker reads source text.
+"""Group source documents by topic before workers read full source text.
 
-A page plan assigns every source document to one page. Workers then write the pages they were
-assigned instead of choosing page names from one shard's view, so pages about one topic keep one
-path across shards.
+Clustering keeps documents about the same topic in the same Map shard when they fit, and
+marks shards that share an oversized topic with one cluster ID so Shuffle can bring their
+drafts together for Reduce. Planning knows nothing about output directories, file names,
+or page types: those belong exclusively to the Skill.
 """
 
 from __future__ import annotations
@@ -17,112 +18,99 @@ from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
-from vikingbot.compile.renderer import (
-    output_path_key,
-    output_title_key,
-    validate_relative_file_path,
-)
+from vikingbot.compile.renderer import output_title_key
 
 # Characters of a document's first file kept when the document has no L0 or L1.
 HEAD_CHARS = 600
-# Documents per planning request. A request holds each document's abstract, so its size
+# Documents per clustering request. A request holds each document's abstract, so its size
 # grows with the number of documents, not with the size of the corpus.
 PLAN_BATCH = 120
-# Source text one page may hold. A page with more is split when the pages are planned, so a
-# reader gets a page about one subject and a worker writes a page that fits one reply.
-PAGE_SOURCE_CHARS = 28_000
-PAGE_TYPES = ("entity", "concept", "method", "comparison", "analysis")
+# Source text one topic cluster should hold before splitting into sub-topics so that each
+# sub-topic fits comfortably inside one worker shard.
+CLUSTER_SOURCE_CHARS = 28_000
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _FRONTMATTER_TITLE = re.compile(r"^title:[ \t]*(.+?)[ \t]*$", re.M)
 _TITLE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*\r?$", re.M)
 _WS = re.compile(r"\s+")
 _SEPARATOR_LINES = {"---", "..."}
 
-_PLANNER = """You plan the pages of a Wiki from a catalog of source documents.
-Work in two steps. First list the subjects the documents are about, then assign every document
-to the one subject it is about. A subject is what a group of documents have in common, named
-by a short noun phrase: a product, a feature area of a product, or a concept. Documents about
-one product or feature area share one page even when their titles describe different tasks:
-"Editor X: Adding an Accordion" and "Editor X: Changing a Section Background" both belong to
-the subject "Editor X". Most documents have such a subject; a document whose subject no other
-document shares joins the page of the closest subject, or gets a page of its own when none is
-close. A page usually gathers several documents. Name a page after its subject, not after one
-document's task. Give each page a type: entity for a product or feature area, concept for a
-reusable idea, method for a procedure that is a subject of its own, comparison or analysis when
-the page compares or answers a question across sources. The file path is <type>/<name>.md with
-spaces replaced by hyphens. A page listed in existing_pages that the documents extend keeps its
-path and title, and a subject that is already listed joins that page even when this is the first
-document of it in this batch. A document with deleted_files is a deletion notice for those
-sources, not source text: assign it to the existing page whose subject it belongs to so that
-page is revised to remove or update content derived from the deleted sources. Return one JSON
-object: {"pages": [{"path": "...", "title": "...", "type": "...", "documents":
-["<document number>"]}]}, where a document is named by its number in documents, such as "d17".
+_PLANNER = """You group source documents by topic before workers read the full source text.
+Work in two steps. First identify the topics the documents are about, then assign every
+document to the one topic it belongs to. A topic is what a group of documents have in common,
+named by a short noun phrase: a product, a feature area, a system, or a concept. Documents
+about one product or feature area share one cluster even when their titles describe different
+tasks: "Editor X: Adding an Accordion" and "Editor X: Changing a Section Background" both
+belong to the topic "Editor X". A document whose topic no other document shares joins the
+closest cluster, or forms a cluster of its own when none is close.
+When existing_topics lists topics already formed in earlier batches, reuse the exact topic
+name for documents that belong to that topic.
+A document with deleted_files is a deletion notice for those sources, not source text: assign
+it to the cluster whose topic it belongs to.
+Return one JSON object: {"clusters": [{"topic": "...", "documents": ["<document number>"]}]},
+where a document is named by its number in documents, such as "d17".
 """
 
-_SPLIT = """You planned the Wiki pages below. Some pages hold too many documents to be read and
-summarized well: the source text of each is longer than the page budget. Split each page that
-is over the budget into smaller pages by feature area, so that each new page holds source text
-within the budget and keeps a name a reader would look up. Keep every document on exactly one
-page. A page that is within the budget stays as it is. Return the pages of this batch again as
-one JSON object: {"pages": [{"path": "...", "title": "...", "type": "...", "documents":
+_SPLIT = """You grouped the source documents below into one topic cluster, but the total
+source text exceeds the worker budget. Split this cluster into smaller sub-topic clusters so
+that each new cluster holds source text within the budget and groups closely related documents
+together. Keep every document in exactly one cluster. A cluster that cannot be split cleanly
+stays as it is. Return one JSON object: {"clusters": [{"topic": "...", "documents":
 ["<document number>"]}]}.
 """
 
 
-class Page(BaseModel):
-    """One planned Wiki page and the documents assigned to it."""
+class TopicCluster(BaseModel):
+    """One topic cluster of source documents."""
 
     model_config = ConfigDict(extra="forbid")
 
-    path: str
-    title: str
-    type: str
+    topic: str = Field(min_length=1)
     documents: list[str] = Field(min_length=1)
 
-    @field_validator("path")
+    @field_validator("topic")
     @classmethod
-    def _path(cls, value: str) -> str:
-        path = value.strip("/")
-        return validate_relative_file_path(path if path.lower().endswith(".md") else path + ".md")
-
-    @field_validator("type")
-    @classmethod
-    def _type(cls, value: str) -> str:
-        if value not in PAGE_TYPES:
-            raise ValueError(f"page type must be one of {PAGE_TYPES}")
-        return value
+    def _topic(cls, value: str) -> str:
+        cleaned = _WS.sub(" ", value).strip()
+        if not cleaned:
+            raise ValueError("topic must not be blank")
+        return cleaned
 
     @field_validator("documents")
     @classmethod
     def _documents(cls, value: list[str]) -> list[str]:
         if len(set(value)) != len(value):
-            raise ValueError("a document is listed twice on one page")
+            raise ValueError("a document is listed twice in one cluster")
         return value
 
+    @property
+    def cluster_id(self) -> str:
+        """Stable identifier for this topic cluster across shards."""
+        return digest(output_title_key(self.topic) or self.topic.casefold())[:16]
 
-class PagePlan(BaseModel):
-    """Pages of one compile. Every planned document belongs to exactly one page."""
+
+class SourcePlan(BaseModel):
+    """Topic clusters of one compile. Every planned document belongs to exactly one cluster."""
 
     model_config = ConfigDict(extra="forbid")
 
-    pages: list[Page] = Field(min_length=1)
+    clusters: list[TopicCluster] = Field(min_length=1)
 
     @property
-    def assignment(self) -> dict[str, Page]:
-        """Map each document ID to its page."""
-        return {document: page for page in self.pages for document in page.documents}
+    def assignment(self) -> dict[str, TopicCluster]:
+        """Map each document ID to its topic cluster."""
+        return {document: cluster for cluster in self.clusters for document in cluster.documents}
 
-    def assigned(self, document: str) -> Page | None:
-        """Return the page a document was assigned to, or None."""
+    def assigned(self, document: str) -> TopicCluster | None:
+        """Return the cluster a document was assigned to, or None."""
         return self.assignment.get(document)
 
 
 class _Reply(BaseModel):
-    """Shape of one planning reply; validation of the whole plan happens after merging."""
+    """Shape of one clustering reply; validation of the whole plan happens after merging."""
 
     model_config = ConfigDict(extra="forbid")
 
-    pages: list[Page]
+    clusters: list[TopicCluster]
 
 
 def document_id(uri: str, roots: Iterable[str] = ()) -> str:
@@ -304,30 +292,27 @@ def resolve_document(name: str, numbers: dict[str, str], known: Iterable[str]) -
     return below[0] if len(below) == 1 else None
 
 
-async def plan_pages(
+async def plan_clusters(
     ask: Callable[[str, str, dict[str, Any], type[_Reply]], Awaitable[_Reply]],
-    documents: dict[str, dict[str, str]],
+    documents: dict[str, dict[str, Any]],
     *,
-    existing: list[dict[str, str]] | None = None,
     batch_size: int = PLAN_BATCH,
-) -> PagePlan:
-    """Return a page plan that assigns every described document to one page.
+) -> SourcePlan:
+    """Return a source plan that assigns every described document to one topic cluster.
 
-    Documents are planned in batches. Each batch is shown the pages planned so far, so a topic
-    keeps one path across batches; pages of different batches that share a path are one page.
-    Each document is named by a short number in the request and the answer, because copying a
-    long ID character for character is error-prone.
+    Documents are clustered in batches. Each batch sees the topics already formed so that
+    documents about the same topic share one cluster across batches.
     """
     ids = sorted(documents)
-    pages: dict[str, dict[str, Any]] = {}
+    clusters: dict[str, dict[str, Any]] = {}
     for start in range(0, len(ids), batch_size):
         batch = {key: documents[key] for key in ids[start : start + batch_size]}
         numbers = {f"d{index}": key for index, key in enumerate(batch, 1)}
         planned: dict[str, dict[str, Any]] = {}
         # A reply may leave a document out or list one twice. The documents left out are
-        # planned again against the pages this batch already has.
+        # clustered again against the topics this batch already has.
         for _ in range(2):
-            assigned = {key for page in planned.values() for key in page["documents"]}
+            assigned = {key for cluster in planned.values() for key in cluster["documents"]}
             left = [key for key in batch if key not in assigned]
             if not left:
                 break
@@ -337,91 +322,89 @@ async def plan_pages(
                     for number, key in numbers.items()
                     if key in left
                 },
-                "existing_pages": [
-                    *(existing or []),
-                    *({"path": page["path"], "title": page["title"]} for page in pages.values()),
-                    *({"path": page["path"], "title": page["title"]} for page in planned.values()),
-                ],
+                "existing_topics": list(
+                    dict.fromkeys(
+                        [
+                            *(cluster["topic"] for cluster in clusters.values()),
+                            *(cluster["topic"] for cluster in planned.values()),
+                        ]
+                    )
+                ),
             }
-            reply = await ask("page_plan", _PLANNER, data, _Reply)
+            reply = await ask("source_plan", _PLANNER, data, _Reply)
             taken: set[str] = set()
-            for page in reply.pages:
-                resolved = [resolve_document(name, numbers, left) for name in page.documents]
+            for cluster in reply.clusters:
+                resolved = [resolve_document(name, numbers, left) for name in cluster.documents]
                 entry = planned.setdefault(
-                    output_path_key(page.path),
+                    cluster.cluster_id,
                     {
-                        "path": page.path,
-                        "title": page.title,
-                        "type": page.type,
+                        "topic": cluster.topic,
                         "documents": [],
                     },
                 )
-                # A document named on two pages of one reply stays on the first of them.
+                # A document named in two clusters of one reply stays in the first of them.
                 for key in resolved:
                     if key is not None and key in left and key not in taken:
                         taken.add(key)
                         entry["documents"].append(key)
-        # A page left without a document is not planned.
+        # A cluster left without a document is not kept.
         for key, entry in planned.items():
             if entry["documents"]:
-                merged = pages.setdefault(key, {**entry, "documents": []})
+                merged = clusters.setdefault(key, {**entry, "documents": []})
                 merged["documents"].extend(entry["documents"])
-    plan = PagePlan.model_validate({"pages": list(pages.values())})
+    plan = SourcePlan.model_validate({"clusters": list(clusters.values())})
     assigned = plan.assignment
     missing = [key for key in ids if key not in assigned]
     if missing:
         raise CompileFailure(
             "PIPELINE_ERROR",
-            f"The page plan must list every document once: missing={missing[:3]}",
+            f"The source plan must list every document once: missing={missing[:3]}",
             stage="pipeline",
         )
     return plan
 
 
-def plan_batches(pages: list[Page], max_chars: int, sizes: dict[str, int]) -> list[Page]:
-    """Split pages whose documents exceed one worker's budget into parts of that budget.
+def plan_batches(
+    clusters: list[TopicCluster], max_chars: int, sizes: dict[str, int]
+) -> list[TopicCluster]:
+    """Split clusters whose documents exceed one worker's budget into parts of that budget.
 
-    A part holds whole documents in the page's document order. A single document longer than
+    A part holds whole documents in the cluster's document order. A single document longer than
     the budget stays alone in its part and is split into ranges when the shard is packed.
     """
-    parts: list[Page] = []
-    for page in pages:
+    parts: list[TopicCluster] = []
+    for cluster in clusters:
         current, size = [], 0
-        for document in page.documents:
+        for document in cluster.documents:
             document_size = sizes.get(document, 0)
             if current and size + document_size > max_chars:
-                parts.append(page.model_copy(update={"documents": current}))
+                parts.append(cluster.model_copy(update={"documents": current}))
                 current, size = [], 0
             current.append(document)
             size += document_size
-        if current or not page.documents:
-            parts.append(page.model_copy(update={"documents": current}))
+        if current or not cluster.documents:
+            parts.append(cluster.model_copy(update={"documents": current}))
     return parts
 
 
-def shard_pages(
-    pages: list[Page], sizes: dict[str, int], max_chars: int
+def shard_clusters(
+    clusters: list[TopicCluster], sizes: dict[str, int], max_chars: int
 ) -> list[list[dict[str, Any]]]:
-    """Group planned pages into shards of at most max_chars for the Map workers.
+    """Group topic clusters into shards of at most max_chars for the Map workers.
 
-    Sources of one page stay together. A page larger than the budget is split into parts that
-    each hold whole documents; the parts share the page path, so the pipeline merges them.
-    Small pages share a shard up to the budget. Each shard lists its pages with the documents
-    of the page that the shard holds.
+    Sources of one cluster stay together. A cluster larger than the budget is split into parts
+    that share one cluster_id so Shuffle can bring their drafts together. Small clusters share
+    a shard up to the budget.
     """
     shards: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
     size = 0
-    for page in pages:
-        parts = plan_batches([page], max_chars, sizes)
-        for part_number, part in enumerate(parts, 1):
+    for cluster in clusters:
+        for part in plan_batches([cluster], max_chars, sizes):
             entry = {
-                "path": part.path,
-                "title": part.title,
-                "type": part.type,
+                "cluster_id": cluster.cluster_id,
+                "topic": part.topic,
                 "documents": list(part.documents),
-                "part": part_number,
-                "parts": len(parts),
             }
             part_size = sum(sizes.get(document, 0) for document in part.documents)
             if current and size + part_size > max_chars:
@@ -434,93 +417,61 @@ def shard_pages(
     return shards
 
 
-def assign_volumes(shards: list[list[dict]], limit: int) -> None:
-    """Number drafts in place, reserving planned paths and titles before naming extra volumes."""
-    by_path: dict[str, list[dict]] = {}
-    titles = set()
-    for shard in shards:
-        for page in shard:
-            by_path.setdefault(output_path_key(page["path"]), []).append(page)
-            titles.add(output_title_key(page["title"]))
-
-    reserved = set(by_path)
-    for entries in by_path.values():
-        stem = entries[0]["path"].rsplit(".", 1)[0]
-        volume = 1
-        for start in range(0, len(entries), limit):
-            batch = entries[start : start + limit]
-            if start:
-                while True:
-                    volume += 1
-                    path = f"{stem}-part-{volume}.md"
-                    title = f"{entries[0]['title']} (Part {volume})"
-                    if (
-                        output_path_key(path) not in reserved
-                        and output_title_key(title) not in titles
-                    ):
-                        break
-                reserved.add(output_path_key(path))
-                titles.add(output_title_key(title))
-                for entry in batch:
-                    entry.update(path=path, title=title)
-            for index, entry in enumerate(batch, 1):
-                entry.update(part=index, parts=len(batch))
-
-
-def oversize_pages(plan: PagePlan, sizes: dict[str, int], budget: int) -> list[Page]:
-    """Return the planned pages whose documents hold more source text than the budget."""
+def oversize_clusters(plan: SourcePlan, sizes: dict[str, int], budget: int) -> list[TopicCluster]:
+    """Return the clusters whose documents hold more source text than the budget."""
     return [
-        page
-        for page in plan.pages
-        if sum(sizes.get(document, 0) for document in page.documents) > budget
+        cluster
+        for cluster in plan.clusters
+        if sum(sizes.get(document, 0) for document in cluster.documents) > budget
     ]
 
 
-async def split_oversize_pages(
+async def split_oversize_clusters(
     ask: Callable[[str, str, dict[str, Any], type[_Reply]], Awaitable[_Reply]],
-    plan: PagePlan,
+    plan: SourcePlan,
     documents: dict[str, dict[str, Any]],
     *,
-    budget: int = PAGE_SOURCE_CHARS,
+    budget: int = CLUSTER_SOURCE_CHARS,
     concurrency: int = 1,
-) -> PagePlan:
-    """Return the plan with every page over the budget replaced by smaller pages.
+) -> SourcePlan:
+    """Return the plan with every cluster over the budget split into smaller sub-topic clusters.
 
-    The documents of each oversize page are planned again on their own, with their sizes.
-    A document the answer leaves out is asked for again with the pages the answer made. A page
-    the answer keeps whole, or that is still over the budget, stays as planned: one document
-    alone can exceed the budget.
+    The documents of each oversize cluster are clustered again on their own, with their sizes.
+    A cluster the answer keeps whole stays as planned: shard packing will still split its
+    sources into parts sharing one cluster_id.
     """
     sizes = {key: int(details.get("size") or 0) for key, details in documents.items()}
     candidates = {
-        page.path for page in oversize_pages(plan, sizes, budget) if len(page.documents) > 1
+        cluster.cluster_id
+        for cluster in oversize_clusters(plan, sizes, budget)
+        if len(cluster.documents) > 1
     }
     if not candidates:
         return plan
 
-    async def split_batch(page: Page) -> list[Page]:
+    async def split_batch(cluster: TopicCluster) -> list[TopicCluster]:
         """Keep the original assignment unless the split covers each document exactly once."""
-        if page.path not in candidates or len(page.documents) == 1:
-            return [page]
-        numbers = {f"d{index}": key for index, key in enumerate(page.documents, 1)}
-        parts: list[Page] = []
+        if cluster.cluster_id not in candidates or len(cluster.documents) == 1:
+            return [cluster]
+        numbers = {f"d{index}": key for index, key in enumerate(cluster.documents, 1)}
+        parts: list[TopicCluster] = []
         for _ in range(2):
             placed = {key for part in parts for key in part.documents}
-            left = [key for key in page.documents if key not in placed]
+            left = [key for key in cluster.documents if key not in placed]
             if not left:
                 break
             data = {
-                "page": page.model_dump(),
+                "cluster": cluster.model_dump(),
                 "budget_chars": budget,
                 "documents": {
                     number: {**documents[key], "id": key}
                     for number, key in numbers.items()
                     if key in left
                 },
-                "planned_pages": [part.model_dump() for part in parts],
+                "planned_clusters": [part.model_dump() for part in parts],
             }
-            reply = await ask("page_split", _SPLIT, data, _Reply)
-            for part in reply.pages:
+            reply = await ask("source_split", _SPLIT, data, _Reply)
+            for part in reply.clusters:
                 kept = [
                     key
                     for key in (resolve_document(name, numbers, left) for name in part.documents)
@@ -528,94 +479,87 @@ async def split_oversize_pages(
                 ]
                 if kept:
                     parts.append(part.model_copy(update={"documents": kept}))
-        # A page the planner keeps whole stays as planned; the worker budget still splits
-        # its sources when the page is written.
         assigned = [key for part in parts for key in part.documents]
-        if len(parts) > 1 and sorted(assigned) == sorted(page.documents):
+        if len(parts) > 1 and sorted(assigned) == sorted(cluster.documents):
             return parts
-        return [page]
+        return [cluster]
 
-    # bounded_jobs preserves plan order even when batches finish out of order.
     batches = []
-    for page in plan.pages:
-        if page.path not in candidates:
-            batches.append(page)
+    for cluster in plan.clusters:
+        if cluster.cluster_id not in candidates:
+            batches.append(cluster)
             continue
-        for start in range(0, len(page.documents), PLAN_BATCH):
-            documents_in_batch = page.documents[start : start + PLAN_BATCH]
-            batches.append(page.model_copy(update={"documents": documents_in_batch}))
+        for start in range(0, len(cluster.documents), PLAN_BATCH):
+            documents_in_batch = cluster.documents[start : start + PLAN_BATCH]
+            batches.append(cluster.model_copy(update={"documents": documents_in_batch}))
     groups = await bounded_jobs(batches, split_batch, concurrency=concurrency)
-    return PagePlan(pages=[part for group in groups for part in group])
+    return SourcePlan(clusters=[part for group in groups for part in group])
 
 
-def plan_digest(ids: list[str], described: dict[str, dict[str, str]]) -> str:
-    """Return the digest of the inputs a page plan was made from."""
+def plan_digest(ids: list[str], described: dict[str, dict[str, Any]]) -> str:
+    """Return the digest of the inputs a source plan was made from."""
     return digest({"ids": ids, "documents": described})
 
 
-def covers(plan: PagePlan, described: dict[str, dict[str, str]]) -> bool:
+def covers(plan: SourcePlan, described: dict[str, dict[str, Any]]) -> bool:
     """Return whether a plan assigns exactly the described documents."""
     assigned = plan.assignment
     return len(assigned) == len(described) and all(key in described for key in assigned)
 
 
-def plan_from_json(content: str) -> PagePlan | None:
-    """Return a page plan recorded in a session, or None when the record is not a valid plan."""
+def plan_from_json(content: str) -> SourcePlan | None:
+    """Return a source plan recorded in a session, or None when the record is not a valid plan."""
     try:
-        return PagePlan.model_validate_json(content)
+        return SourcePlan.model_validate_json(content)
     except ValueError:
         return None
 
 
-def pages_for(plan: PagePlan, uris: list[str], roots: Iterable[str] = ()) -> list[dict[str, Any]]:
-    """Return the planned pages a group of source URIs contributes to, in plan order.
-
-    Each entry carries the page and the documents of the group that belong to it. A document
-    that is not in the plan is reported under its own ID so the caller can fail the task.
-    """
+def clusters_for(
+    plan: SourcePlan, uris: list[str], roots: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """Return the topic clusters a group of source URIs contributes to, in plan order."""
     grouped: dict[str, list[str]] = {}
     for uri in uris:
         grouped.setdefault(document_id(uri, roots), []).append(uri)
     result = []
-    for page in plan.pages:
-        documents = [document for document in page.documents if document in grouped]
+    for cluster in plan.clusters:
+        documents = [document for document in cluster.documents if document in grouped]
         if documents:
             result.append(
                 {
-                    "path": page.path,
-                    "title": page.title,
-                    "type": page.type,
+                    "cluster_id": cluster.cluster_id,
+                    "topic": cluster.topic,
                     "documents": documents,
-                    "all_documents": len(page.documents),
                 }
             )
     unplanned = [document for document in grouped if plan.assigned(document) is None]
     if unplanned:
         raise CompileFailure(
             "PIPELINE_ERROR",
-            f"Sources without a planned page: {unplanned[:3]}",
+            f"Sources without a planned cluster: {unplanned[:3]}",
             stage="pipeline",
         )
     return result
 
 
 __all__ = [
+    "CLUSTER_SOURCE_CHARS",
     "HEAD_CHARS",
-    "PAGE_TYPES",
     "PLAN_BATCH",
-    "Page",
-    "PagePlan",
+    "SourcePlan",
+    "TopicCluster",
+    "clusters_for",
+    "covers",
     "describe_documents",
     "document_id",
     "document_title",
-    "pages_for",
+    "oversize_clusters",
     "plan_batches",
-    "shard_pages",
-    "plan_from_json",
+    "plan_clusters",
     "plan_digest",
-    "covers",
-    "oversize_pages",
-    "plan_pages",
-    "split_oversize_pages",
+    "plan_from_json",
     "resolve_document",
+    "shard_clusters",
+    "split_oversize_clusters",
 ]

@@ -375,7 +375,11 @@ class TaskWorkStore(Protocol):
     async def get_task_statuses(
         self,
         items: Sequence[tuple[str, str, str]],
-    ) -> dict[tuple[str, str, str], TaskStatus]: ...
+        *,
+        bypass_cache: bool = False,
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        """Return existing task statuses without reading or updating local caches when bypassed."""
+        ...
 
 
 # Compatibility name for integrations that only annotate the constructor.

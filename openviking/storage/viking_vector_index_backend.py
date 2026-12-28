@@ -1975,22 +1975,14 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         return await backend.fetch_by_uri(uri)
 
-    async def update_search_tags(
+    async def _resolve_scalar_update_record_ids(
         self,
         uri: Optional[str],
-        tags: List[str],
         *,
-        mode: str,
         levels: Optional[List[int]] = None,
         targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
         ctx: RequestContext,
-    ) -> List[Dict[str, Any]]:
-        """Update search tags for one URI, a directory subtree, or an explicit target batch."""
-        if mode not in {"replace", "append"}:
-            raise ValueError(f"unsupported tag mode: {mode}")
-
-        from openviking.utils.tags import merge_search_tags
-
+    ) -> List[str]:
         if targets is None:
             if not uri:
                 return []
@@ -2041,10 +2033,22 @@ class VikingVectorIndexBackend:
                     allowed = set(target_levels)
                     records.extend(r for r in uri_records if r.get("level") in allowed)
 
-        record_ids = list(
-            dict.fromkeys(str(record["id"]) for record in records if record.get("id"))
-        )
+        return list(dict.fromkeys(str(record["id"]) for record in records if record.get("id")))
 
+    async def _update_records_by_targets(
+        self,
+        uri: Optional[str],
+        *,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+        transform: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]],
+        error_message: str,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
+    ) -> List[Dict[str, Any]]:
+        record_ids = await self._resolve_scalar_update_record_ids(
+            uri, levels=levels, targets=targets, ctx=ctx
+        )
         if not record_ids:
             return []
         full_records = await self.get(record_ids, ctx=ctx)
@@ -2052,10 +2056,52 @@ class VikingVectorIndexBackend:
             str(record["id"]): record for record in full_records if record.get("id") is not None
         }
         updated_records: List[Dict[str, Any]] = []
+        failed_uris: set[str] = set()
         for record_id_str in record_ids:
             full_record = full_records_by_id.get(record_id_str)
             if not full_record:
                 continue
+            record_uri = str(full_record.get("uri") or "")
+            if errors_by_uri is not None and record_uri in failed_uris:
+                continue
+            try:
+                updated = transform(full_record)
+            except InvalidArgumentError as exc:
+                if errors_by_uri is None:
+                    raise
+                failed_uris.add(record_uri)
+                errors_by_uri.setdefault(record_uri, exc)
+                continue
+            if updated is not None:
+                updated_records.append(updated)
+        if failed_uris:
+            updated_records = [
+                r for r in updated_records if str(r.get("uri") or "") not in failed_uris
+            ]
+        if not updated_records:
+            return []
+        written_ids = await self.upsert_many(updated_records, ctx=ctx)
+        if len(written_ids) != len(updated_records):
+            raise RuntimeError(error_message)
+        return updated_records
+
+    async def update_search_tags(
+        self,
+        uri: Optional[str],
+        tags: List[str],
+        *,
+        mode: str,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+    ) -> List[Dict[str, Any]]:
+        """Update search tags for one URI, a directory subtree, or an explicit target batch."""
+        if mode not in {"replace", "append"}:
+            raise ValueError(f"unsupported tag mode: {mode}")
+
+        from openviking.utils.tags import merge_search_tags
+
+        def _transform(full_record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             existing_tags = full_record.get("search_tags")
             try:
                 next_tags = (
@@ -2071,15 +2117,50 @@ class VikingVectorIndexBackend:
                     safe_uri_for_log(str(full_record.get("uri") or "")),
                     type(exc).__name__,
                 )
-                continue
-            updated_records.append({**full_record, "search_tags": next_tags})
+                return None
+            return {**full_record, "search_tags": next_tags}
 
-        if not updated_records:
-            return []
-        written_ids = await self.upsert_many(updated_records, ctx=ctx)
-        if len(written_ids) != len(updated_records):
-            raise RuntimeError("Failed to update search tags")
-        return updated_records
+        return await self._update_records_by_targets(
+            uri,
+            levels=levels,
+            targets=targets,
+            ctx=ctx,
+            transform=_transform,
+            error_message="Failed to update search tags",
+        )
+
+    async def update_index_metadata(
+        self,
+        uri: Optional[str],
+        metadata: Dict[str, Any],
+        *,
+        mode: str,
+        levels: Optional[List[int]] = None,
+        targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
+        ctx: RequestContext,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Update external index metadata (description JSON) without touching internal keys."""
+        if mode not in {"merge", "replace"}:
+            raise ValueError(f"unsupported metadata mode: {mode}")
+
+        from openviking.core.index_metadata import merge_index_metadata, serialize_index_metadata
+
+        incoming_json = serialize_index_metadata(metadata)
+        return await self._update_records_by_targets(
+            uri,
+            levels=levels,
+            targets=targets,
+            ctx=ctx,
+            transform=lambda rec: {
+                **rec,
+                "description": merge_index_metadata(
+                    rec.get("description"), incoming_json, external_mode=mode
+                ),
+            },
+            error_message="Failed to update index metadata",
+            errors_by_uri=errors_by_uri,
+        )
 
     async def query(
         self,
@@ -3610,17 +3691,23 @@ class VikingVectorIndexBackend:
         ctx: RequestContext,
         affected_ids: Sequence[str],
         target_payloads: Sequence[Dict[str, Any]],
-    ) -> None:
-        """Delete overwritten target records while preserving destination Item identities."""
+    ) -> int:
+        """Delete stale target records while preserving destination Item identities."""
         ids = list(affected_ids)
         if not ids:
-            return
+            return 0
         backend = await self._get_backend_for_context(ctx)
-        if not (
-            isinstance(backend, _SingleAccountBackend) and backend._adapter.supports_item_search
-        ):
-            await self._delete_vector_transfer_ids(ctx, ids)
-            return
+        adapter = backend._adapter if isinstance(backend, _SingleAccountBackend) else None
+        new_ids = (
+            {str(payload["id"]) for payload in target_payloads}
+            if adapter is None or adapter.upsert_replaces_record
+            else set()
+        )
+        if not (adapter is not None and adapter.supports_item_search):
+            stale_ids = [record_id for record_id in ids if record_id not in new_ids]
+            if not stale_ids:
+                return 0
+            return await self._delete_vector_transfer_ids(ctx, stale_ids)
         fetched = await backend.get_strict(ids, output_fields=list(ITEM_ROOT_FIELDS))
         replacements_by_id = {str(p["id"]): p for p in target_payloads}
         preserved: set[str] = set()
@@ -3636,9 +3723,14 @@ class VikingVectorIndexBackend:
             elif not payload.get("item_uuids"):
                 payload["item_uuids"] = record["item_uuids"]
                 payload["item_attrs"] = record.get("item_attrs") or []
-        delete_ids = [record_id for record_id in ids if record_id not in preserved]
-        if delete_ids:
-            await self._delete_vector_transfer_ids(ctx, delete_ids, records=fetched)
+        delete_ids = [
+            record_id
+            for record_id in ids
+            if record_id not in new_ids and record_id not in preserved
+        ]
+        if not delete_ids:
+            return 0
+        return await self._delete_vector_transfer_ids(ctx, delete_ids, records=fetched)
 
     async def _delete_vector_transfer_ids(
         self,
@@ -3662,12 +3754,6 @@ class VikingVectorIndexBackend:
                 else None
             )
             batch_deleted = await self._strict_transfer_delete(ctx, batch, records=batch_records)
-            residual = await self._strict_transfer_get(ctx, batch)
-            if residual:
-                raise RuntimeError(
-                    f"Vector cleanup deleted {batch_deleted} of {len(batch)} records and left "
-                    f"{len(residual)} records"
-                )
             if batch_deleted != len(batch):
                 logger.debug(
                     "Vector cleanup removed %s of %s attempted IDs; remaining IDs were never written",
@@ -3707,6 +3793,7 @@ class VikingVectorIndexBackend:
         target_entry_exists: Callable[[str], Awaitable[bool]] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
         target_exists: bool = True,
+        preserve_target_summary_uris: Optional[Iterable[str]] = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
@@ -3735,6 +3822,11 @@ class VikingVectorIndexBackend:
             source_expected_levels = {
                 resolve_uri(uri).uri: levels for uri, levels in source_expected_levels.items()
             }
+        preserve_summary_uris = {
+            resolve_uri(uri).uri.rstrip("/")
+            for uri in (preserve_target_summary_uris or ())
+            if isinstance(uri, str) and uri
+        }
         if use_manifest_scan:
             source_scope = And(
                 [Eq("account_id", ctx.account_id), PathScope("uri", source_uri, depth=-1)]
@@ -3913,7 +4005,37 @@ class VikingVectorIndexBackend:
                     entry_uris=target_entries[offset : offset + 100],
                 )
                 target_records.extend(records)
+        preserved_summary_ids: set[str] = set()
+        if preserve_summary_uris and target_records:
+            preserved_summary_records = [
+                record
+                for record in target_records
+                if record.get("level") in (0, 1)
+                and str(record.get("uri", "")).rstrip("/") in preserve_summary_uris
+            ]
+            if preserved_summary_records:
+                preserved_summary_keys = {
+                    (str(record["uri"]).rstrip("/"), int(record["level"]))
+                    for record in preserved_summary_records
+                }
+                preserved_summary_ids = {str(record["id"]) for record in preserved_summary_records}
+                source_records = [
+                    record
+                    for record in source_records
+                    if not (
+                        record.get("level") in (0, 1)
+                        and (
+                            rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri).rstrip(
+                                "/"
+                            ),
+                            int(record["level"]),
+                        )
+                        in preserved_summary_keys
+                    )
+                ]
         for record in target_records:
+            if str(record["id"]) in preserved_summary_ids:
+                continue
             if record["uri"] not in preserved_acl_uris and not await is_independent_target(
                 str(record["uri"])
             ):
@@ -3990,15 +4112,16 @@ class VikingVectorIndexBackend:
                 if acl_fields is not None:
                     payload.update(acl_fields)
 
+        result.deleted += await self._clear_transfer_targets(
+            ctx, prepared.affected_target_ids, target_payloads
+        )
+
         if not target_payloads:
             return result
 
-        await self._clear_transfer_targets(ctx, prepared.affected_target_ids, target_payloads)
-        attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
                 payload_batch = target_payloads[offset : offset + 100]
-                attempted_target_ids.extend(str(payload["id"]) for payload in payload_batch)
                 written_ids = (
                     await self._upsert_many_raw(payload_batch, ctx=ctx)
                     if target_acl_fields
@@ -4009,22 +4132,11 @@ class VikingVectorIndexBackend:
                         f"Vector copy wrote {len(written_ids)} of {len(payload_batch)} records"
                     )
                 result.written += len(written_ids)
-        except Exception as transfer_error:
-            try:
-                await self._delete_vector_transfer_ids(ctx, attempted_target_ids)
-            except Exception as rollback_error:
-                diagnostic_suffix = ""
-                try:
-                    residual_count = len(await self._strict_transfer_get(ctx, attempted_target_ids))
-                except Exception as diagnostic_error:
-                    residual_count = len(attempted_target_ids)
-                    diagnostic_suffix = f"; residual scan failed: {diagnostic_error}"
-                raise VectorTransferRollbackError(
-                    f"Vector copy failed and target cleanup failed: {rollback_error}"
-                    f"{diagnostic_suffix}",
-                    phase="copy_target_cleanup",
-                    residual_count=residual_count,
-                ) from transfer_error
+        except Exception:
+            logger.info(
+                "Vector copy failed; leaving target records as-is total=%s",
+                len(target_payloads),
+            )
             raise
         return result
 

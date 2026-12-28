@@ -3,6 +3,7 @@
 
 import pytest
 
+from openviking.core.index_metadata import deserialize_index_metadata
 from openviking.server.identity import RequestContext, Role
 from openviking.storage import vector_migration
 from openviking.storage.abstract_overview import parse_abstract_overview
@@ -38,6 +39,11 @@ def test_rewrite_vector_record_for_copy_preserves_payload_and_resets_metadata():
         "sparse_vector": {"7": 0.8},
         "content": "chunk",
         "tags": ["team=a"],
+        "description": (
+            '{"file_info":{"size":42,"created_by":"bob","updated_by":"bob"},'
+            '"__source":{"kind":"feishu","uri":"https://feishu.cn/docx/1"},'
+            '"doc_id":"biz-1"}'
+        ),
         "created_at": 10,
         "updated_at": 11,
         "active_count": 9,
@@ -64,6 +70,11 @@ def test_rewrite_vector_record_for_copy_preserves_payload_and_resets_metadata():
     assert result["updated_at"] == 123
     assert result["active_count"] == 0
     assert result["owner_user_id"] == "alice"
+    assert deserialize_index_metadata(result["description"]) == {
+        "file_info": {"size": 42, "created_by": "alice", "updated_by": "alice"},
+        "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
+        "doc_id": "biz-1",
+    }
 
 
 @pytest.mark.parametrize("level", [0, 1, 2])
@@ -73,6 +84,11 @@ def test_rewrite_vector_record_for_move_preserves_metadata(level):
         "uri": "viking://resources/src",
         "level": level,
         "vector": [0.1],
+        "description": (
+            '{"file_info":{"size":42,"created_by":"bob","updated_by":"bob"},'
+            '"__source":{"kind":"git","uri":"https://example.com/repo"},'
+            '"doc_id":"biz-2"}'
+        ),
         "created_at": 10,
         "updated_at": 11,
         "active_count": 9,
@@ -92,6 +108,11 @@ def test_rewrite_vector_record_for_move_preserves_metadata(level):
     assert result["created_at"] == 10
     assert result["updated_at"] == 11
     assert result["active_count"] == 9
+    assert deserialize_index_metadata(result["description"]) == {
+        "file_info": {"size": 42, "created_by": "bob", "updated_by": "alice"},
+        "__source": {"kind": "git", "uri": "https://example.com/repo"},
+        "doc_id": "biz-2",
+    }
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])

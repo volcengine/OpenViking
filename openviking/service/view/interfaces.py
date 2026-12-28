@@ -139,6 +139,7 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             "console": "*",
             "debug": "*",
             "bot": "*",
+            "filesystem": "attrs_update_metadata",
             "pack": "backup_ovpack restore_ovpack backup_full_dump upload_full_restore"
             " restore_full_dump",
             "snapshot": "get_ignore set_ignore delete_ignore",
