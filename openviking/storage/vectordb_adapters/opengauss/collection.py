@@ -20,6 +20,7 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
+from openviking.storage.vectordb.utils.validation import validate_json_field_value
 from openviking_cli.exceptions import FailedPreconditionError, UnimplementedError
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.vectordb_config import (
@@ -46,6 +47,7 @@ from .sql import (
     _VECTOR_OPS,
     _bounded_identifier,
     _build_where_clause,
+    _coerce_json,
     _coerce_sparse_vector,
     _coerce_vector,
     _date_time_to_epoch_ms,
@@ -137,6 +139,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
       - Index metadata persisted in ``_ov_index_{collection_name}`` table
     """
 
+    _json_fields: frozenset[str] | set[str] = frozenset()
+
     def __init__(
         self,
         conn,
@@ -180,6 +184,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in meta.get("Fields", [])
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in meta.get("Fields", [])
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         # Verified physical indexes and requested indexes waiting for data.
         self._indexes: Dict[str, Dict[str, Any]] = {}
@@ -462,6 +471,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 record[column] = _coerce_vector(value)
             elif column == "sparse_vector":
                 record[column] = _coerce_sparse_vector(value)
+            elif column in self._json_fields:
+                record[column] = _coerce_json(value)
             else:
                 record[column] = value
         if explicitly_empty and "content" in record and record["content"] is None:
@@ -507,6 +518,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in fields
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in fields
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         self._sparse_maintenance_checks = (
             "sparse_vector" in self._field_names and not self._distributed
@@ -1612,9 +1628,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     from .retrieval import _validate_sparse_vector
 
                     field_value = _validate_sparse_vector(field_value)
+                if field_name in self._json_fields and field_value is not None:
+                    field_value = validate_json_field_value(field_value)
                 if column_type == "jsonb":
                     placeholders.append("%s::jsonb")
-                    field_value = json.dumps(field_value, ensure_ascii=False)
+                    if field_value is not None:
+                        field_value = json.dumps(field_value, ensure_ascii=False, allow_nan=False)
                 else:
                     placeholders.append("%s")
                 values.append(field_value)

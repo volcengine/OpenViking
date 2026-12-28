@@ -17,8 +17,10 @@ from openviking.storage.vectordb_adapters.opengauss.connection import _PooledCon
 from openviking.storage.vectordb_adapters.opengauss.sql import (
     _bounded_identifier,
     _build_where_clause,
+    _coerce_json,
     _coerce_sparse_vector,
     _coerce_vector,
+    _field_to_column_ddl,
     _index_meta_table_name,
     _is_undefined_table_error,
     _validate_identifier,
@@ -567,16 +569,46 @@ def test_row_to_dict_normalizes_psycopg_vector_payloads():
     collection = OpenGaussCollection.__new__(OpenGaussCollection)
     collection._distributed = False
     collection._distance = "cosine"
+    collection._dim = 3
+    collection._date_time_fields = set()
+    collection._json_fields = {"metadata"}
     record = collection._row_to_dict(
-        ("row-1", "[0.25, 0.5, 1]", '{"3": 0.75}'),
-        ["id", "vector", "sparse_vector"],
+        ("row-1", "[0.25, 0.5, 1]", '{"3": 0.75}', '{"owner": "search", "empty": {}}'),
+        ["id", "vector", "sparse_vector", "metadata"],
     )
     assert record["id"] == "row-1"
     assert record["vector"] == [0.25, 0.5, 1.0]
     assert record["sparse_vector"] == {"3": 0.75}
+    assert record["metadata"] == {"owner": "search", "empty": {}}
+    assert (
+        _field_to_column_ddl({"FieldName": "metadata", "FieldType": "json"}) == '"metadata" JSONB'
+    )
     assert _coerce_vector(None) is None
     assert _coerce_vector([1, 2]) == [1.0, 2.0]
     assert _coerce_sparse_vector({"1": 1.0}) == {"1": 1.0}
+    assert _coerce_json("[1, null]") == [1, None]
+    assert _coerce_json({"k": "v"}) == {"k": "v"}
+
+    prepared = collection._prepare_upsert_records(
+        [{"id": "row-1", "metadata": {"k": None, "empty": {}}}],
+        frozenset({"id", "metadata"}),
+        {"id": "character varying", "metadata": "jsonb"},
+    )
+    assert prepared == [
+        ("row-1", ["id", "metadata"], ["%s", "%s::jsonb"], ["row-1", '{"k": null, "empty": {}}'])
+    ]
+    with pytest.raises(ValueError, match="json"):
+        collection._prepare_upsert_records(
+            [{"id": "row-1", "metadata": '{"raw": true}'}],
+            frozenset({"id", "metadata"}),
+            {"id": "character varying", "metadata": "jsonb"},
+        )
+    with pytest.raises(ValueError, match="invalid json"):
+        collection._prepare_upsert_records(
+            [{"id": "row-1", "metadata": {"bad": float("nan")}}],
+            frozenset({"id", "metadata"}),
+            {"id": "character varying", "metadata": "jsonb"},
+        )
 
 
 def test_long_collection_name_fits_physical_sql_identifiers():
