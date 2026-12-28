@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from openviking.core.context import ContextLevel
+from openviking.pyagfs.exceptions import AGFSIoError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import (
     freshness_metadata,
@@ -39,6 +40,7 @@ class _FakeVikingFS:
         self._async_agfs = self
 
     def _norm(self, path):
+        path = path.replace("/local/acc1/", "viking://")
         if "://" not in path:
             return path
         scheme, rest = path.split("://", 1)
@@ -47,6 +49,11 @@ class _FakeVikingFS:
 
     async def ls(self, uri, node_limit=None, ctx=None):
         return self._tree.get(self._norm(uri), [])
+
+    async def stat(self, path, bypass_cache=False):
+        if self._norm(path) not in self._file_contents:
+            raise AGFSNotFoundError(path)
+        return {}
 
     async def stat_raw(self, uri, ctx=None):
         content = self._file_contents.get(self._norm(uri), "")
@@ -1069,6 +1076,109 @@ async def test_directory_refresh_uses_only_existing_summaries(monkeypatch):
     }
     assert overview.metadata["freshness"]["missing_summary_entries"] == 2
     assert overview.metadata["freshness"]["pending_child_changes"] == 0
+
+
+@pytest.fixture
+def refresh_on_disk(tmp_path, monkeypatch):
+    """Refresh one directory on the real local filesystem and its path locks."""
+    from tests.utils.watch_fixtures import local_viking_fs
+
+    fs = local_viking_fs(tmp_path)
+    ctx = RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.ROOT, bypass_acl=True)
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
+
+    async def refresh(uri):
+        processor = _FakeProcessor(fs)
+        executor = SemanticTreeExecutor(
+            processor=processor,
+            context_type="resource",
+            max_concurrent_llm=2,
+            ctx=ctx,
+            target_uri=uri,
+            recursive=False,
+            generation_trigger="directory_refresh",
+        )
+        await executor.run(uri)
+        written = await fs.exists(f"{uri}/.overview.md", ctx=ctx)
+        assert written == (not executor.stale)
+        return written
+
+    return fs, ctx, refresh
+
+
+@pytest.mark.asyncio
+async def test_directory_refresh_does_not_restore_deleted_tree(refresh_on_disk):
+    fs, ctx, refresh = refresh_on_disk
+    top, middle = "viking://resources/top", "viking://resources/top/a"
+    bottom = f"{middle}/b"
+    for uri in (top, middle, bottom):
+        await fs.write_file(f"{uri}/f.md", "text", ctx=ctx)
+    acquire = fs._async_agfs.pathlock_acquire_exact_batch
+
+    async def delete_before_lock(paths, **kwargs):
+        # The directory was still there at the check before the lock.
+        fs._async_agfs.pathlock_acquire_exact_batch = acquire
+        await fs.rm(top, recursive=True, ctx=ctx)
+        return await acquire(paths, **kwargs)
+
+    fs._async_agfs.pathlock_acquire_exact_batch = delete_before_lock
+    assert not await refresh(bottom)
+    # The lock of the skipped refresh left empty directories behind.
+    assert await fs.exists(bottom, ctx=ctx)
+    assert not await refresh(middle)
+    assert not await refresh(top)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("files", "written"),
+    [
+        (["f.md"], True),  # Its summaries were removed by hand.
+        ([".hidden"], True),
+        (["f.unsupported"], True),
+        (["sub/deep/f.md"], True),
+        ([".abstract.md"], True),
+        ([], False),
+        (["sub/deep/.exact.ovlock.f.md.0"], False),
+    ],
+)
+async def test_directory_refresh_requires_a_real_file(refresh_on_disk, tmp_path, files, written):
+    fs, ctx, refresh = refresh_on_disk
+    uri = "viking://resources/made-by-hand"
+    root = tmp_path / "viking" / fs._uri_to_path(uri, ctx=ctx).removeprefix("/local/")
+    (root / "sub" / "deep").mkdir(parents=True)
+    for name in files:
+        (root / name).write_text("text")
+    assert await fs.exists(uri, ctx=ctx)
+
+    assert await refresh(uri) is written
+    assert all((root / name).exists() for name in files)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["stat", "ls"])
+async def test_directory_refresh_does_not_take_an_error_for_a_delete(
+    refresh_on_disk, monkeypatch, call
+):
+    fs, ctx, refresh = refresh_on_disk
+    uri = "viking://resources/live"
+    await fs.write_file(f"{uri}/f.md", "text", ctx=ctx)
+    real = getattr(fs._async_agfs, call)
+    root = fs._uri_to_path(uri, ctx=ctx)
+
+    async def broken(path, *args, **kwargs):
+        # exists() and the listing for the summary itself pass other arguments.
+        if (
+            call == "stat" and path == f"{root}/.abstract.md" and kwargs == {"bypass_cache": True}
+        ) or (call == "ls" and path == root and not args and not kwargs):
+            raise AGFSIoError("file not found on a broken disk")
+        return await real(path, *args, **kwargs)
+
+    monkeypatch.setattr(fs._async_agfs, call, broken)
+    with pytest.raises(AGFSIoError):
+        await refresh(uri)
+    monkeypatch.setattr(fs._async_agfs, call, real)
+    assert await refresh(uri)
 
 
 @pytest.mark.asyncio

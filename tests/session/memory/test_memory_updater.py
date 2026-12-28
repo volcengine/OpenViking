@@ -13,7 +13,7 @@ import pytest
 
 from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart, ToolPart
-from openviking.pyagfs.exceptions import AGFSIoError
+from openviking.pyagfs.exceptions import AGFSIoError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
     DirectoryOperation,
@@ -470,6 +470,11 @@ class TestMemoryUpdater:
                     if uri not in self.files:
                         raise FileNotFoundError(uri)
                     return self.files[uri]
+
+                async def stat(self, path, bypass_cache=False):
+                    if path not in self.files:
+                        raise AGFSNotFoundError(path)
+                    return {}
 
             fs = MemoryFS({file_uri: content})
             fs.exists = AsyncMock(return_value=True)

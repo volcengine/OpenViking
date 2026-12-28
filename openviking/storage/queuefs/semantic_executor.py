@@ -18,6 +18,7 @@ from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
     get_dashboard_token_source_type,
 )
+from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import TaskPatch, make_work_error
@@ -39,6 +40,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.context_update_plan import FileVectorSource, SemanticAction
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.index_action import FieldPatch
+from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get_current_telemetry
@@ -1527,6 +1529,33 @@ class SemanticTreeExecutor:
             self._coalesce_key, self._coalesce_version, agfs=self._viking_fs._async_agfs
         )
 
+    async def _has_content(self, dir_uri: str) -> bool:
+        """Tell a live directory from a deleted one that a path lock created again.
+
+        Its summaries are normally there, so directories are rarely listed.
+        """
+        agfs = self._viking_fs._async_agfs
+        root = self._viking_fs._uri_to_path(dir_uri, ctx=self._ctx).rstrip("/")
+        for name in (".abstract.md", ".overview.md"):
+            try:
+                await agfs.stat(f"{root}/{name}", bypass_cache=True)
+                return True
+            except AGFSNotFoundError:
+                continue
+        pending = [root]
+        while pending:
+            path = pending.pop()
+            try:
+                entries = await agfs.ls(path)
+            except AGFSNotFoundError:
+                continue
+            for entry in entries:
+                if entry["isDir"]:
+                    pending.append(f"{path}/{entry['name']}")
+                elif not is_storage_internal_name(entry["name"]):
+                    return True
+        return False
+
     async def _write_directory_semantics(
         self,
         dir_uri: str,
@@ -1544,6 +1573,15 @@ class SemanticTreeExecutor:
         ):
             self._stale = True
             return AbstractOverviewWriteResult(wrote=False)
+
+        async def is_stale() -> bool:
+            # Also runs under the sidecar locks. The filesystem lock provider creates
+            # missing directories, so exists() cannot detect a delete there.
+            return await self._is_stale() or (
+                self._generation_trigger == "directory_refresh"
+                and not await self._has_content(dir_uri)
+            )
+
         metadata: Dict[str, Any] = {
             "generated_by": {
                 "component": "SemanticProcessor",
@@ -1581,7 +1619,7 @@ class SemanticTreeExecutor:
                 overview=overview,
                 abstract=abstract,
                 ctx=self._ctx,
-                is_stale=self._is_stale,
+                is_stale=is_stale,
                 metadata=metadata,
                 consume_pending=self._nodes[dir_uri].pending_snapshot,
                 lock=self._lock,
