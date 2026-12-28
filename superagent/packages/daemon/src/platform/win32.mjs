@@ -240,6 +240,9 @@ export function linkConfig(from, to) {
   if (fs.statSync(from).isDirectory()) fs.symlinkSync(path.resolve(from), to, 'junction');
   else fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
 }
+export function isRetryableFileReplace(error, codes) {
+  return typeof error?.code === 'string' && Array.isArray(codes) && codes.includes(error.code);
+}
 export function onShutdown(handler) {
   process.on('message', message => {
     if (message === 'shutdown') void handler('shutdown').then(() => {
@@ -295,6 +298,7 @@ export function urlOpenCommand() { return 'explorer.exe'; }
 export const maxCommandLineLength = 32767;
 export const supportsPosixSignals = false;
 export const supportsFileModes = false;
+export const supportsFileReplaceRetry = true;
 export const supportsShellScripts = false;
 export const pathDelimiter = ';';
 // No service manager to register with: `ovsa autostart` writes the user's own

@@ -14,6 +14,7 @@ export function homeDir(env = process.env) { return env.HOME; }
 export function binName(name) { return name; }
 export function expandHome(value, home) { return value === '~' ? home : value.replace(/^~(?=\/)/, home); }
 export function linkConfig(from, to) { try { fs.symlinkSync(from, to); } catch { /* raced or unsupported: skip */ } }
+export function isRetryableFileReplace() { return false; }
 export function onShutdown() {}
 export const supportsBatchLookup = false;
 export async function prepareExecutableLookup(commands, env = process.env) {
@@ -71,6 +72,7 @@ export function urlOpenCommand(env = process.env) {
 export const maxCommandLineLength = null;
 export const supportsPosixSignals = true;
 export const supportsFileModes = true;
+export const supportsFileReplaceRetry = false;
 export const supportsShellScripts = true;
 export const pathDelimiter = ':';
 export const loginService = process.platform === 'darwin' ? 'launchd' : 'systemd';
