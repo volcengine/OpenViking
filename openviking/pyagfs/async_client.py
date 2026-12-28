@@ -9,7 +9,7 @@ import logging
 import weakref
 from collections.abc import Iterator
 from threading import Lock
-from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, Union
+from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, TypeVar, Union
 
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
@@ -18,6 +18,7 @@ from .leader import LeaderCandidate, leader_candidate
 from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol
 
 _SYSTEM_ACCOUNT_ID = "_system"
+_T = TypeVar("_T")
 _MutationObserver = Callable[[str, Tuple[str, ...]], None]
 _MutationObserverEntry = tuple[
     weakref.ReferenceType[Any],
@@ -271,6 +272,30 @@ class AsyncAGFSClient:
         if stream:
             kwargs["stream"] = stream
         return await self.run("read", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+
+    async def read_each(self, paths: List[str], handle: Callable[[int, Any], _T]) -> List[_T]:
+        """Read whole files in one worker thread and hand each to ``handle`` there.
+
+        ``handle`` gets the index of the file and its content, or the error that
+        reading it raised.
+        """
+
+        def read_all() -> List[_T]:
+            results: List[_T] = []
+            for index, path in enumerate(paths):
+                try:
+                    try:
+                        content = self._client.read(path, ctx=_fs_ctx_or_default(path, None))
+                    except TypeError as exc:
+                        if "unexpected keyword argument 'ctx'" not in str(exc):
+                            raise
+                        content = self._client.read(path)
+                except Exception as exc:
+                    content = exc
+                results.append(handle(index, content))
+            return results
+
+        return await run_to_completion(lambda: asyncio.to_thread(read_all))
 
     async def cat(
         self,

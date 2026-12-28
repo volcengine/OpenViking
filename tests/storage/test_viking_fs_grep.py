@@ -446,13 +446,13 @@ async def test_grep_fallback_finds_last_file_at_directory_page_boundaries(
         offsets.append(offset)
         return entries[offset : offset + node_limit]
 
-    async def fake_read(uri, ctx=None):
-        return b"needle" if uri == target else b"haystack"
+    def fake_agfs_read(path):
+        return b"needle" if path.endswith(entries[-1]["name"]) else b"haystack"
 
     stat = AsyncMock(return_value={"isDir": True})
     monkeypatch.setattr(viking_fs, "stat", stat)
     monkeypatch.setattr(viking_fs, "ls", fake_ls)
-    monkeypatch.setattr(viking_fs, "_read_bytes", fake_read)
+    monkeypatch.setattr(viking_fs.agfs, "read", fake_agfs_read, raising=False)
 
     result = await viking_fs._grep_encrypted(root, pattern="needle", level_limit=1)
 
@@ -1266,7 +1266,7 @@ async def test_grep_in_files_generates_context_from_single_read(monkeypatch):
 async def test_grep_parallel_limits_context_construction_per_file(monkeypatch):
     fs = VikingFS(agfs=_DummyAgfs())
     lines = ["hit"] * 400
-    monkeypatch.setattr(fs, "read", AsyncMock(return_value="\n".join(lines)))
+    monkeypatch.setattr(fs.agfs, "read", lambda path: "\n".join(lines).encode(), raising=False)
 
     build_calls = 0
     original_build_match = fs._build_grep_match
@@ -1332,6 +1332,30 @@ async def test_grep_parallel_reads_respect_concurrency_limit(monkeypatch):
     assert result["files_scanned"] == 12
     assert max_active_reads > 1
     assert max_active_reads <= min(12, _DEFAULT_GREP_FILE_CONCURRENCY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("node_limit", "expected_reads"), [(1, 32), (33, 100), (None, 100)])
+async def test_grep_fallback_reads_little_more_than_its_limit(
+    monkeypatch, node_limit, expected_reads
+):
+    viking_fs = VikingFS(agfs=_DummyAgfs())
+    reads = []
+
+    def fake_agfs_read(path):
+        reads.append(path)
+        return b"needle"
+
+    monkeypatch.setattr(viking_fs.agfs, "read", fake_agfs_read, raising=False)
+    uris = [f"viking://resources/{index:03d}.md" for index in range(100)]
+
+    matches, files_scanned = await viking_fs._grep_files_parallel(
+        uris, compiled_pattern=compile_grep_pattern("needle", False), node_limit=node_limit
+    )
+
+    assert [match["uri"] for match in matches] == uris[:node_limit]
+    assert files_scanned == len(matches)
+    assert len(reads) == expected_reads
 
 
 @pytest.mark.asyncio

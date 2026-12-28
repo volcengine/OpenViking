@@ -21,6 +21,8 @@ from openviking_cli.utils.uri import VikingURI
 
 _GREP_LS_PAGE_SIZE = 1000
 _FULLTEXT_UNSUPPORTED_CACHE_TTL = 60.0
+# Handing a file to a worker thread costs more than reading and matching a small one.
+_GREP_FILES_PER_WORKER = 4
 
 
 def _pkg():
@@ -745,7 +747,8 @@ class _GrepMixin:
                 continue
 
             remaining_limit = node_limit - len(results) if node_limit else None
-            matches = await self._grep_matching_lines(
+            matches = await asyncio.to_thread(
+                self._match_lines,
                 file_uri,
                 content.splitlines(),
                 compiled_pattern,
@@ -1024,7 +1027,6 @@ class _GrepMixin:
             **({"files_with_matches": True} if files_with_matches else {}),
             before_context=before_context,
             after_context=after_context,
-            authorized=True,
         )
 
         return {
@@ -1178,80 +1180,82 @@ class _GrepMixin:
         files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
-        *,
-        authorized: bool = False,
     ) -> tuple[List[Dict[str, Any]], int]:
         results: List[Dict[str, Any]] = []
         files_scanned = 0
         concurrency = _pkg()._DEFAULT_GREP_FILE_CONCURRENCY
-        for start in range(0, len(file_uris), concurrency):
-            batch_uris = file_uris[start : start + concurrency]
+        start = 0
+        # The first files go one to a worker, so that a search which soon reaches
+        # its limit reads no more than it needs.
+        files_per_worker = 1
+        while start < len(file_uris):
+            batch_uris = file_uris[start : start + concurrency * files_per_worker]
             remaining_limit = node_limit - len(results) if node_limit else None
             batch_jobs = [
-                self._grep_single_file(
-                    entry_uri,
+                self._grep_file_group(
+                    batch_uris[index : index + files_per_worker],
                     compiled_pattern,
                     ctx,
                     node_limit=1 if files_with_matches else remaining_limit,
                     content_transform=content_transform,
                     before_context=0 if files_with_matches else before_context,
                     after_context=0 if files_with_matches else after_context,
-                    authorized=authorized,
                 )
-                for entry_uri in batch_uris
+                for index in range(0, len(batch_uris), files_per_worker)
             ]
-            batch_results = await asyncio.gather(*batch_jobs)
-            for matches, scanned_count in batch_results:
-                files_scanned += scanned_count
-                for match in matches:
-                    results.append(match)
-                    if node_limit and len(results) >= node_limit:
-                        return results, files_scanned
+            for group_matches in await asyncio.gather(*batch_jobs):
+                for matches in group_matches:
+                    files_scanned += 1
+                    for match in matches:
+                        results.append(match)
+                        if node_limit and len(results) >= node_limit:
+                            return results, files_scanned
+            start += len(batch_uris)
+            files_per_worker = _GREP_FILES_PER_WORKER
 
         return results, files_scanned
 
-    async def _grep_single_file(
+    async def _grep_file_group(
         self,
-        entry_uri: str,
+        file_uris: List[str],
         compiled_pattern,
-        ctx: Optional[RequestContext] = None,
-        node_limit: Optional[int] = None,
-        content_transform: Optional[Callable[[str, str], str]] = None,
-        before_context: int = 0,
-        after_context: int = 0,
-        *,
-        authorized: bool = False,
-    ) -> tuple[List[Dict[str, Any]], int]:
-        try:
-            content = (
-                await self._read_bytes(entry_uri, self._ctx_or_default(ctx))
-                if authorized
-                else await self.read(entry_uri, ctx=ctx)
-            )
-            size = len(content)
-            if isinstance(content, bytes):
-                content = content.decode("utf-8", errors="replace")
-            if content_transform is not None:
-                content = content_transform(content, entry_uri)
+        ctx: Optional[RequestContext],
+        node_limit: Optional[int],
+        content_transform: Optional[Callable[[str, str], str]],
+        before_context: int,
+        after_context: int,
+    ) -> List[List[Dict[str, Any]]]:
+        """Return the matches of each already authorized file, off the event loop."""
+        real_ctx = self._ctx_or_default(ctx)
+        paths = [self._uri_to_path(uri, ctx=real_ctx) for uri in file_uris]
 
-            matches = await self._grep_matching_lines(
-                entry_uri,
-                content.splitlines(),
-                compiled_pattern,
-                node_limit,
-                before_context,
-                after_context,
-            )
+        def match_file(index: int, raw: Any) -> List[Dict[str, Any]]:
+            uri = file_uris[index]
+            try:
+                if isinstance(raw, Exception):
+                    raise raw
+                raw = self._handle_agfs_read(raw)
+                content = raw.decode("utf-8", errors="replace")
+                if content_transform is not None:
+                    content = content_transform(content, uri)
+                matches = self._match_lines(
+                    uri,
+                    content.splitlines(),
+                    compiled_pattern,
+                    node_limit,
+                    before_context,
+                    after_context,
+                )
+            except Exception as e:
+                logger.debug("Failed to grep %s: %s", safe_uri_for_log(uri), type(e).__name__)
+                return []
             for match in matches:
-                match["size"] = size
-            return matches, 1
-        except Exception as e:
-            logger.debug(
-                "Failed to grep %s: %s", safe_uri_for_log(str(entry_uri)), type(e).__name__
-            )
-            return [], 1
+                match["size"] = len(raw)
+            return matches
 
-    async def _grep_matching_lines(
+        return await self._async_agfs.read_each(paths, match_file)
+
+    def _match_lines(
         self,
         uri: str,
         lines: List[str],
@@ -1261,10 +1265,9 @@ class _GrepMixin:
         after_context: int,
     ) -> List[Dict[str, Any]]:
         limit = min(len(lines), max(1, node_limit)) if node_limit else len(lines)
-        indices = await asyncio.to_thread(compiled_pattern.matching_lines, lines, limit)
         return [
             self._build_grep_match(uri, lines, index, before_context, after_context)
-            for index in indices
+            for index in compiled_pattern.matching_lines(lines, limit)
         ]
 
     @staticmethod
