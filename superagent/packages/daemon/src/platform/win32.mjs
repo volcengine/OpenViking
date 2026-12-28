@@ -232,6 +232,7 @@ export function urlOpenCommand() { return 'explorer.exe'; }
 export const maxCommandLineLength = 32767;
 export const supportsPosixSignals = false;
 export const supportsFileModes = false;
+export const supportsFileReplaceRetry = true;
 export const supportsShellScripts = false;
 export const pathDelimiter = ';';
 // No service manager to register with: `ovsa autostart` writes the user's own

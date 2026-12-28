@@ -68,6 +68,7 @@ export function urlOpenCommand(env = process.env) {
 export const maxCommandLineLength = null;
 export const supportsPosixSignals = true;
 export const supportsFileModes = true;
+export const supportsFileReplaceRetry = false;
 export const supportsShellScripts = true;
 export const pathDelimiter = ':';
 export const loginService = process.platform === 'darwin' ? 'launchd' : 'systemd';
