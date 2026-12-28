@@ -38,6 +38,17 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 
+def _validate_if_absent(request: "WriteContentRequest | BatchWriteOperation") -> None:
+    if not request.if_absent:
+        return
+    if request.expected_sha256 is not None:
+        raise ValueError("if_absent cannot be combined with expected_sha256")
+    if request.expected_timestamp_version is not None:
+        raise ValueError("if_absent cannot be combined with expected_timestamp_version")
+    if request.mode == "append":
+        raise ValueError("if_absent cannot be combined with append mode")
+
+
 class WriteContentRequest(BaseModel):
     """Request to write, append, or create text content to a file."""
 
@@ -61,7 +72,16 @@ class WriteContentRequest(BaseModel):
     # Mark this edit as conflict resolution.
     resolve_conflicts: bool = False
     defer_processing: bool = False
+    # Optional byte revision, checked under the write lock before anything is written.
+    expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
+    # Atomically create only when the target does not exist.
+    if_absent: bool = False
+
+    @model_validator(mode="after")
+    def validate_conditions(self) -> "WriteContentRequest":
+        _validate_if_absent(self)
+        return self
 
 
 class BatchWriteOperation(BaseModel):
@@ -85,12 +105,7 @@ class BatchWriteOperation(BaseModel):
     def validate_content_shape(self) -> "BatchWriteOperation":
         if (self.content is None) == (self.content_base64 is None):
             raise ValueError("exactly one of content or content_base64 is required")
-        if self.if_absent and self.expected_sha256 is not None:
-            raise ValueError("if_absent cannot be combined with expected_sha256")
-        if self.if_absent and self.expected_timestamp_version is not None:
-            raise ValueError("if_absent cannot be combined with expected_timestamp_version")
-        if self.if_absent and self.mode == "append":
-            raise ValueError("if_absent cannot be combined with append mode")
+        _validate_if_absent(self)
         return self
 
 
@@ -322,7 +337,9 @@ async def write(
             resolve_conflicts=request.resolve_conflicts,
             use_snapshot=request.use_snapshot,
             defer_processing=request.defer_processing,
+            expected_sha256=request.expected_sha256,
             expected_timestamp_version=request.expected_timestamp_version,
+            if_absent=request.if_absent,
         ),
     )
     return Response(

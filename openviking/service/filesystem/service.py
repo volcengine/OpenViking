@@ -1714,6 +1714,8 @@ class FSService:
         use_snapshot: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        expected_sha256: str | None = None,
+        if_absent: bool = False,
     ) -> Dict[str, Any]:
         """Write content with optional snapshots; restores supply their own commit callback."""
         viking_fs = self._ensure_initialized()
@@ -1740,6 +1742,8 @@ class FSService:
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
             expected_timestamp_version=expected_timestamp_version,
+            expected_sha256=expected_sha256,
+            if_absent=if_absent,
         )
         return await write()
 

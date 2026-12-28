@@ -9,6 +9,9 @@ const MAX_CONFLICTS = 3;
 const UNSUPPORTED = 'Timers need OpenViking 0.5.4 or later: this server cannot write a file conditionally, so nothing was saved.';
 const unsupportedError = () => Object.assign(new OVUnavailableError(UNSUPPORTED), { unsupported: true });
 
+// OpenViking forbids fields it does not know instead of ignoring them.
+const unknownFields = (error) => [400, 422].includes(error.httpStatus) && /Extra inputs are not permitted/i.test(error.message);
+
 const digest = (content) => createHash('sha256').update(content, 'utf8').digest('hex');
 function parseState(content) {
   const state = JSON.parse(content);
@@ -43,6 +46,8 @@ export class OVTimerRepository {
     this.snapshotPersisted = false;
     this.missing = false;
     this.conditionsUnsupported = false;
+    // OpenViking before `content/write` took conditions: only batch-write has them.
+    this.batchOnly = false;
     this.needsRefresh = false;
     this.barrier = Promise.resolve();
   }
@@ -140,7 +145,7 @@ export class OVTimerRepository {
   // probe no valid storage target even if a server ignores unknown fields.
   async supportsConditions() {
     try {
-      await this.sendBatch('', { uri: '', content: '', mode: 'replace', if_absent: true, expected_sha256: '0'.repeat(64) });
+      await this.send('', { uri: '', content: '', mode: 'replace', if_absent: true, expected_sha256: '0'.repeat(64) });
     } catch (error) {
       if (error.unsupported) {
         this.conditionsUnsupported = true;
@@ -156,28 +161,42 @@ export class OVTimerRepository {
   }
 
   // The scheduler never searches this file. Do not hold the write lock for indexing.
+  async send(root, operation) {
+    if (!this.batchOnly) {
+      try {
+        return await this.client.json('/api/v1/content/write', { ...operation, defer_processing: true, wait: false });
+      } catch (error) {
+        if (!unknownFields(error)) throw error;
+        // Refused with the request body, so nothing was written.
+      }
+    }
+    const result = await this.sendBatch(root, operation);
+    this.batchOnly = true;
+    return result;
+  }
+
   async sendBatch(root, operation) {
     try {
       return await this.client.json('/api/v1/content/batch-write', {
         root_uri: root, operations: [operation], defer_processing: true, wait: false,
       });
     } catch (error) {
-      const unknownFields = [400, 422].includes(error.httpStatus) && /Extra inputs are not permitted/i.test(error.message);
-      if (error.routeNotFound || unknownFields) throw unsupportedError();
+      if (error.routeNotFound || unknownFields(error)) throw unsupportedError();
       throw error;
     }
   }
 
   async write(operation) {
     try {
-      return await this.sendBatch(this.root, operation);
+      return await this.send(this.root, operation);
     } catch (error) {
-      // Only a storage NOT_FOUND on the first write warrants creating the directory.
+      // Only batch-write needs an existing directory, and only a storage
+      // NOT_FOUND on the first write warrants creating it.
       if (!operation.if_absent || error.httpStatus !== 404 || error.ovCode !== 'NOT_FOUND') throw error;
       await this.client.json('/api/v1/fs/mkdir', { uri: this.root }).catch((failure) => {
         if (failure.httpStatus !== 409) throw failure;
       });
-      return this.sendBatch(this.root, operation);
+      return this.send(this.root, operation);
     }
   }
 
