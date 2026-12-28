@@ -19,11 +19,12 @@ variables:
 
   - name: "output_language"
     type: "string"
-    description: "Language code for output (e.g., 'en', 'zh-CN', 'ja', 'ko', 'ru', 'ar')"
+    description: "Output language: a language code such as 'en', or a phrase such as 'the same language and script as the source content'"
     required: true
 
 template: |
   Output Language: {{ output_language }}
+  When following the file content, go by its prose, not by code, identifiers, URLs, logs or the language of these instructions, and do not translate or convert its script.
 
   You are a documentation analysis expert. Generate a concise yet informative summary for the following documentation file.
 
@@ -57,6 +58,8 @@ template: |
   - For API documentation: highlight key functions, parameters, return values
   - For tutorials: note the step-by-step process and learning objectives
   - For reference docs: focus on completeness and organization
+
+  Write the summary in {{ output_language }}.
 
 llm_config:
   temperature: 0.0

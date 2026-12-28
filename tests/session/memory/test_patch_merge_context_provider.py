@@ -482,8 +482,9 @@ def test_patch_merge_context_provider_detects_language_from_patch_content(monkey
         ],
     )
 
-    assert provider.get_output_language() == "en"
-    assert "All memory content must be written in en." in provider.instruction()
+    expected = "the same language and script as the proposed memory changes"
+    assert provider.get_output_language() == expected
+    assert f"All memory content must be written in {expected}." in provider.instruction()
 
 
 def test_patch_merge_context_provider_empty_patches_fallback_to_english(monkeypatch):
@@ -520,4 +521,8 @@ def test_patch_merge_context_provider_ignores_before_file_language(monkeypatch):
         ],
     )
 
-    assert provider.get_output_language() == "en"
+    # The Chinese-only hint would appear if the before-file were considered.
+    assert (
+        provider.get_output_language()
+        == "the same language and script as the proposed memory changes"
+    )

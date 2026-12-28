@@ -24,7 +24,7 @@ fields:
     description: |
       Name the complete task directly and stably, not an individual tool effect or a generalized rule.
       Must be written in {{ language }}.
-      {% if language == 'en' %}Use lowercase snake_case, max 5 words.{% else %}Use a concise noun phrase, max 15 characters.{% endif %}
+      Use a concise noun phrase, max 15 characters; do not translate it into English. Only for English content, use lowercase snake_case, max 5 words.
       Do not create near-duplicate names for the same task.
       Good: "duplicate_request_resolution", "async_task_hang_fix", "重复请求处理".
     merge_op: immutable

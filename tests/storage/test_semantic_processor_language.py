@@ -171,8 +171,12 @@ class TestOverviewGenerationFlow:
     @pytest.mark.parametrize(
         "description,override,expected_language",
         [
-            ("", "", "en"),
-            ("这是用于查询任务状态和统计运行时间的客户端代码。", "", "zh-CN"),
+            ("", "", "the same language and script as the node summaries"),
+            (
+                "这是用于查询任务状态和统计运行时间的客户端代码。",
+                "",
+                "the same language and script as the node summaries",
+            ),
             (
                 "Este documento descreve as preferências do usuário e o projeto para completar. "
                 "Ele reúne informações importantes sobre funcionalidades e configuração.",
@@ -250,7 +254,7 @@ class LanguageAwareMockVLM:
             "readme.md",
             "这是需要总结的中文技术说明。",
             "en_US.UTF-8",
-            "zh-CN",
+            "the same language and script as the source content",
             id="chinese-document",
         ),
         pytest.param(
@@ -276,7 +280,7 @@ class LanguageAwareMockVLM:
         ),
     ],
 )
-async def test_text_summary_passes_detected_content_language_to_model(
+async def test_text_summary_tells_model_which_language_to_write(
     monkeypatch, file_name, content, locale, expected_language
 ):
     from openviking.storage.queuefs import semantic_processor
@@ -314,18 +318,18 @@ class TestOutputLanguageOverride:
         config.language_fallback = fallback
         return config
 
-    def test_override_unset_detects_from_content(self):
+    def test_override_unset_follows_content(self):
         config = self._make_config(override="")
         with patch.dict(os.environ, {"LC_ALL": "ja_JP.UTF-8"}):
             result = resolve_output_language("これは日本語のテキストです", config=config)
         assert result == "ja"
 
-    def test_override_unset_uses_english_for_latin_text(self):
+    def test_override_unset_follows_low_signal_latin_text(self):
         config = self._make_config(override="", fallback="en")
         result = resolve_output_language(
             "Plain English text with no special scripts", config=config
         )
-        assert result == "en"
+        assert result == "the same language and script as the source content"
 
     async def test_override_set_bypasses_detection(self, monkeypatch):
         from openviking.config.binding import manager_over_source
@@ -375,7 +379,10 @@ class TestOutputLanguageOverride:
         await processor._generate_directory_semantics(
             "viking://resources/project", [summaries[1]], [], ctx=contexts[0], total_entries=1
         )
-        assert "Output Language: zh-CN" in vlm.prompts_received[-1]
+        assert (
+            "Output Language: the same language and script as the node summaries"
+            in vlm.prompts_received[-1]
+        )
         assert cluster.output_language_override == "en"
 
     def test_override_set_wins_over_fallback(self):
@@ -521,7 +528,7 @@ class TestOutputLanguageOverride:
         config = self._make_config(override="")
         with patch.dict(os.environ, {"LC_ALL": "zh_CN.UTF-8"}, clear=True):
             result = resolve_output_language(
-                "This is an English document for testing language detection",
+                "This is an English document for testing the language of a summary",
                 config=config,
             )
         assert result == "en"
@@ -534,7 +541,7 @@ class TestOutputLanguageOverride:
             clear=True,
         ):
             result = resolve_output_language(
-                "This is an English document for testing language detection",
+                "This is an English document for testing the language of a summary",
                 config=config,
             )
         assert result == "en"
@@ -547,7 +554,7 @@ class TestOutputLanguageOverride:
             clear=True,
         ):
             result = resolve_output_language("Use Vim", config=config)
-        assert result == "en"
+        assert result == "the same language and script as the source content"
 
     def test_conversation_override_set_bypasses_detection(self):
         config = self._make_config(override="en")
@@ -555,15 +562,56 @@ class TestOutputLanguageOverride:
         result = resolve_output_language_from_conversation(conversation, config=config)
         assert result == "en"
 
-    def test_conversation_override_unset_detects_from_user_content(self):
+    def test_conversation_follows_user_messages(self):
         config = self._make_config(override="")
-        conversation = "[user]: これは日本語のメッセージです\n[assistant]: reply"
-        with patch.dict(os.environ, {"LC_ALL": "ja_JP.UTF-8"}):
-            result = resolve_output_language_from_conversation(conversation, config=config)
-        assert result == "ja"
-
-    def test_indexed_conversation_detects_user_content(self):
-        config = self._make_config(override="")
-        conversation = "[0][user][alice]: 请使用中文\n[1][assistant][bot]: 한국어 응답"
+        assistant = "This is the answer to the question and it is for the user. " * 20
+        conversation = f"[0][user][alice]: สรุปเอกสารนี้ให้หน่อย\n[1][assistant][bot]: {assistant}"
         result = resolve_output_language_from_conversation(conversation, config=config)
-        assert result == "zh-CN"
+        assert result == "the same language and script as the user's messages"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "यह परियोजना कंपनी के आंतरिक ज्ञान को व्यवस्थित करती है।",
+            "โครงการนี้เป็นระบบสำหรับจัดระเบียบความรู้ภายในบริษัท",
+            "Dự án này là một hệ thống giúp sắp xếp kiến thức nội bộ của công ty.",
+            "Proyek ini adalah sistem untuk mengatur pengetahuan internal perusahaan.",
+            "Projek ini ialah sistem untuk menyusun pengetahuan dalaman syarikat.",
+            "این پروژه سامانه‌ای برای سازماندهی دانش داخلی شرکت و جستجوی آسان است.",
+            "Цей проєкт допомагає впорядкувати внутрішні знання компанії.",
+        ],
+    )
+    def test_languages_are_not_guessed(self, text):
+        code = (
+            "\nfor item in items:\n    with open(item) as handle:\n        print(handle.read())\n"
+        )
+        for source in (text, text + code):
+            result = resolve_output_language(source, config=self._make_config())
+            assert result == "the same language and script as the source content"
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("本プロジェクトは社内の知識を整理するためのシステムです。", "ja"),
+            ("이 프로젝트는 사내 지식을 정리하는 시스템입니다.", "ko"),
+            ("هذا المشروع نظام لتنظيم المعرفة الداخلية في الشركة", "ar"),
+            ("Этот проект помогает упорядочить внутренние данные компании.", "ru"),
+            ("This is a system for the documents of the company.", "en"),
+            ("Ce projet est un système pour les documents de la société.", "fr"),
+        ],
+    )
+    def test_clearly_identified_languages_are_named(self, text, expected):
+        assert resolve_output_language(text, config=self._make_config()) == expected
+
+    @pytest.mark.parametrize(
+        "text,keeps_characters",
+        [
+            ("本專案是用來整理公司內部知識的系統。", True),
+            ("本项目是用来整理公司内部知识的系统。", True),
+            ("本プロジェクトは社内の知識を整理するシステムです。", False),
+            ("Ask 王小明 about the deployment steps", False),
+        ],
+    )
+    def test_chinese_text_keeps_its_script(self, text, keeps_characters):
+        result = resolve_output_language(text, config=self._make_config())
+        assert ("Traditional or Simplified" in result) == keeps_characters

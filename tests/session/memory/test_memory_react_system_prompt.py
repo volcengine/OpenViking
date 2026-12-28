@@ -282,7 +282,9 @@ class TestSessionConversationToolFiltering:
 
         provider = SessionExtractContextProvider(messages=messages)
 
-        assert provider._detect_language() == "zh-CN"
+        assert provider._detect_language().startswith(
+            "the same language and script as the user's messages"
+        )
 
     async def test_prepare_extraction_messages_replaces_image_part_with_vlm_description(self):
         class FakeVisionVLM:
@@ -404,7 +406,6 @@ class TestSessionConversationToolFiltering:
         assert any(isinstance(part, ImagePart) for part in messages[0].parts)
         assert provider.messages is not messages
 
-
     async def test_prepare_extraction_messages_uses_bucket_image_bytes_for_vlm(self, tmp_path):
         class FakeVisionVLM:
             def __init__(self):
@@ -422,9 +423,7 @@ class TestSessionConversationToolFiltering:
             user=UserIdentifier("account-a", "alice"),
             role=Role.USER,
         )
-        bucket_uri = (
-            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
-        )
+        bucket_uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
         image_bytes = b"\x89PNG\r\n\x1a\n" + b"tiny"
         await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
         messages = [
@@ -452,9 +451,7 @@ class TestSessionConversationToolFiltering:
         assert f"[Image]({bucket_uri})" in prompt_message["content"]
         assert "A tiny bucket image." in prompt_message["content"]
         image_items = [
-            item
-            for item in fake_vlm.messages[0]["content"]
-            if item.get("type") == "image_url"
+            item for item in fake_vlm.messages[0]["content"] if item.get("type") == "image_url"
         ]
         assert len(image_items) == 1
         assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]

@@ -73,6 +73,8 @@ class SessionExtractContextProvider(ExtractContextProvider):
 
     include_tool_parts_in_conversation: bool = False
     split_long_text_messages_for_extraction: bool = True
+    # How the extraction prompt refers to the text whose language memories follow.
+    language_source: str = "the user's messages"
 
     def __init__(
         self,
@@ -206,7 +208,9 @@ class SessionExtractContextProvider(ExtractContextProvider):
 
         text_parts = user_text_parts or all_text_parts
         return resolve_output_language(
-            "\n".join(text_parts), output_language_override=self._output_language_override
+            "\n".join(text_parts),
+            source=self.language_source if user_text_parts else "the conversation",
+            output_language_override=self._output_language_override,
         )
 
     def get_output_language(self) -> str:
@@ -307,6 +311,8 @@ class SessionExtractContextProvider(ExtractContextProvider):
 
 ## Target Output Language
 All memory content MUST be written in {output_language}.
+When following a source text, go by its prose, not by code, identifiers, URLs, logs, tool output or the
+language of these instructions, and do not translate or convert its script. This includes names and categories.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.

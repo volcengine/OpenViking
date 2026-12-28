@@ -88,6 +88,7 @@ def _resolve_patch_output_language(
 ) -> str:
     return resolve_output_language_from_text(
         _patch_language_text(patches),
+        source="the proposed memory changes",
         output_language_override=output_language_override,
         fallback_language="en",
     )
@@ -178,6 +179,8 @@ You are given original memory files and structured memory-file field diffs. Merg
 Do not call tools. Output JSON only.
 
 All memory content must be written in {output_language}.
+When following a source text, go by its prose, not by code, identifiers, URLs, logs, tool output or the
+language of these instructions, and do not translate or convert its script. This includes names and categories.
 
 Reconcile independent extraction patch proposals. Apply this policy before
 choosing a canonical file or deleting any proposal:
@@ -188,7 +191,7 @@ Normalize URI/path variants for directory/filename fields. Treat path segment
 fields as stable schema identifiers, not free-form labels. Reuse existing
 equivalent directories across singular/plural, synonym, or language/script
 variants. For new segments, use singular snake_case for English and one concise
-canonical term for Chinese; e.g. book not books, 书籍 not 书/图书. If a loser URI
+canonical term for Chinese and other languages; e.g. book not books, 书籍 not 书/图书. If a loser URI
 is a verified duplicate existing file, put it in delete_ids with the fact-complete
 canonical replacement; if it is only a duplicate new proposal, omit it.
 """

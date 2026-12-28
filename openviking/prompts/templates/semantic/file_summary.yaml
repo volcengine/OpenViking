@@ -19,11 +19,12 @@ variables:
 
   - name: "output_language"
     type: "string"
-    description: "Language code for output (e.g., 'en', 'zh-CN', 'ja', 'ko', 'ru', 'ar')"
+    description: "Output language: a language code such as 'en', or a phrase such as 'the same language and script as the source content'"
     required: true
 
 template: |
   Output Language: {{ output_language }}
+  When following the file content, go by its prose, not by code, identifiers, URLs, logs or the language of these instructions, and do not translate or convert its script.
 
   Please generate a summary for the following file:
 
@@ -41,6 +42,8 @@ template: |
   Faithfulness rules:
   - Describe only what the file content states; do not invent entities, facts, or relationships not present in it.
   - Do not introduce entity names not present in the file content (such as names of people, organizations, companies, products, projects, brands, or places); omit unstated entity relationships rather than guessing.
+
+  Write the summary in {{ output_language }}.
 
 llm_config:
   temperature: 0.0

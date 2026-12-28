@@ -157,12 +157,17 @@ async def generate_directory_semantics(
     total_entries: int,
     config: SemanticConfig,
     language: str,
+    output_language: str,
     complete: Callable[[str], Awaitable[str]],
     max_concurrent_llm: int,
     navigation_renderer: Callable[[list[str]], str] | None = None,
     preset_abstract: str | None = None,
 ) -> DirectoryGeneration:
-    """Build L0 and L1 from the same directory summary."""
+    """Build L0 and L1 from the same directory summary.
+
+    ``language`` selects the fixed L1 headings; ``output_language`` is the wording
+    the prompt uses for the generated summary.
+    """
     manual = previous is not None and previous.is_manual_abstract
     # A template-backed directory has a fixed purpose. Preserve any existing
     # L0, or seed the template text on the first refresh of a populated folder.
@@ -182,7 +187,7 @@ async def generate_directory_semantics(
                     "material": "\n".join(material),
                     "sampled_entries": len(entries),
                     "total_entries": total_entries,
-                    "output_language": language,
+                    "output_language": output_language,
                 },
             )
             return (await complete(prompt)).strip()

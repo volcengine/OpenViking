@@ -2317,7 +2317,7 @@ async def test_force_merge_does_not_drop_add_only_delete():
 
 
 @pytest.mark.asyncio
-async def test_patch_merge_uses_original_messages_for_output_language(monkeypatch):
+async def test_patch_merge_follows_the_proposed_changes_language(monkeypatch):
     _patch_language_config(monkeypatch)
     existing_uri = "viking://user/u/memories/notes/code.md"
     old_file = MemoryFile(
@@ -2377,7 +2377,7 @@ async def test_patch_merge_uses_original_messages_for_output_language(monkeypatc
         output_language_override="",
     )
 
-    assert captured_languages == ["zh-CN"]
+    assert captured_languages == ["the same language and script as the proposed memory changes"]
 
 
 class TestFilterValidLinksTransientErrors:

@@ -50,7 +50,7 @@ template: |
   Output a complete Working Memory using the 7-section structure below.
 
   RULES:
-  - Write all section content in {{ output_language }}. Keep the 7 canonical English section headers and italic descriptions unchanged so existing Working Memory archives remain machine-detectable.
+  - Write all section content in {{ output_language }}. When following the user's messages, go by their prose, not by code, logs, tool output or the language of these instructions, and do not convert the script. Keep the 7 canonical English section headers and italic descriptions unchanged so existing Working Memory archives remain machine-detectable.
   - All 7 section headers and italic descriptions must appear unchanged.
   - Write INFO-DENSE content: names, numbers, dates, locations, exact values.
   - Conversation content is grouped into <turn created_at="YYYY-MM-DD"> blocks.
@@ -98,6 +98,8 @@ template: |
 
   ## Open Issues
   _Unresolved questions, blockers, follow-ups, risks, or topics to revisit._
+
+  (Write everything under these English headings, including the title text, in {{ output_language }}.)
 
   {% if checkpoint_instructions %}
   Put the complete document above in the `working_memory` field, satisfy the

@@ -10,9 +10,10 @@ variables:
   - {name: material, description: "Selected node summaries or partial summaries", type: string, required: true}
   - {name: sampled_entries, description: "Number of represented direct entries", type: integer, required: true}
   - {name: total_entries, description: "Total direct entries in the directory", type: integer, required: true}
-  - {name: output_language, description: "Output language code", type: string, required: true}
+  - {name: output_language, description: "Output language code, or a phrase telling the model which text to follow", type: string, required: true}
 template: |
   Output Language: {{ output_language }}
+  When following the node summaries, go by their prose, not by code, identifiers, URLs, logs or the language of these instructions, and do not translate or convert their script.
   Describe this directory in one plain-text paragraph of 50-150 words, with no heading or commentary.
 
   Directory: {{ dir_name }}
@@ -29,5 +30,7 @@ template: |
   - Include core keywords from the provided summaries for easy searching
   - Who it's suitable for, if stated in the provided summaries
   - Do not include entry counts, sample counts, unsampled counts, or other coverage statistics; keep this paragraph useful as a standalone retrieval abstract.
+
+  Write the paragraph in {{ output_language }}.
 llm_config:
   temperature: 0.0

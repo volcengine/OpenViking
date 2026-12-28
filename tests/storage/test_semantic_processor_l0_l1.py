@@ -36,6 +36,7 @@ async def test_directory_generation_uses_the_same_summary_for_l0_and_l1():
         total_entries=513,
         config=SemanticConfig(abstract_max_chars=17),
         language="en",
+        output_language="en",
         complete=complete,
         max_concurrent_llm=2,
     )
@@ -81,6 +82,7 @@ async def test_manual_l0_survives_generation_and_rejects_public_metadata_changes
         total_entries=1,
         config=SemanticConfig(),
         language="en",
+        output_language="en",
         complete=complete,
         max_concurrent_llm=2,
     )
@@ -134,6 +136,7 @@ async def test_overview_truncates_an_overlong_summary_and_keeps_the_access_guide
         total_entries=3,
         config=config,
         language="en",
+        output_language="en",
         complete=AsyncMock(return_value=full_abstract),
         max_concurrent_llm=2,
     )
@@ -159,6 +162,7 @@ async def test_empty_directory_skips_model_and_renders_navigation():
         total_entries=0,
         config=SemanticConfig(),
         language="zh-CN",
+        output_language="zh-CN",
         complete=complete,
         max_concurrent_llm=2,
     )
@@ -183,6 +187,7 @@ async def test_generation_failure_uses_a_placeholder(response):
         total_entries=1,
         config=SemanticConfig(),
         language="en",
+        output_language="en",
         complete=complete,
         max_concurrent_llm=2,
     )

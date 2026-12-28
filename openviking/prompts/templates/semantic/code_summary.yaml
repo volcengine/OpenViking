@@ -19,11 +19,12 @@ variables:
 
   - name: "output_language"
     type: "string"
-    description: "Language code for output (e.g., 'en', 'zh-CN', 'ja', 'ko', 'ru', 'ar')"
+    description: "Output language: a language code such as 'en', or a phrase such as 'the same language and script as the source content'"
     required: true
 
 template: |
   Output Language: {{ output_language }}
+  When following the file content, go by its prose, not by code, identifiers, URLs, logs or the language of these instructions, and do not translate or convert its script.
 
   You are a code analysis expert. Generate a concise yet informative summary for the following code file.
 
@@ -48,6 +49,8 @@ template: |
   2. Key components (classes, functions, data structures)
   3. Important relationships or dependencies
   4. Role in the larger codebase context
+
+  Write the summary in {{ output_language }}.
 
 llm_config:
   temperature: 0.0
