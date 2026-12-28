@@ -486,6 +486,34 @@ function replyToReport(s, taskIds, fields) {
     decision_id: s.accepted.eventId, ...(taskIds && { task_ids: taskIds }), ...fields });
 }
 
+test('a reply to a numbered attachment follows its report even without journal metadata', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'First', { work_key: 'first' });
+  await s.time.advance(1000);
+  await finishReport(s, 'Second', { work_key: 'second' });
+  const matches = reply => s.tasks.tasksForMessage({ ...s.accepted, parentId: reply.data.message_id });
+  fs.writeFileSync(path.join(s.tasks.config.workspace, 'proof.txt'), 'Proof');
+  const file = await replyToReport(s, [id], { file_path: 'proof.txt', report_part: { index: 1, total: 2 } });
+  s.store.db.exec("UPDATE cognition_journal SET detail_json = '{}' WHERE kind = 'outbound'");
+  assert.deepEqual(matches(file), [id]);
+  const last = await replyToReport(s, [id], { markdown: 'Final', report_part: { index: 2, total: 2 } });
+  s.store.db.exec("UPDATE cognition_journal SET detail_json = '{' WHERE kind = 'outbound'");
+  assert.deepEqual(matches(last), [id]);
+  assert.deepEqual(matches(file), [id]);
+});
+
+test('a reply to a shared part identifies all and only the selected tasks', async t => {
+  const s = setup(t);
+  const first = await finishReport(s, 'First', { work_key: 'first' });
+  await finishReport(s, 'Second', { work_key: 'second' });
+  const third = await finishReport(s, 'Third', { work_key: 'third' });
+  const part = await replyToReport(s, [first, third], { markdown: 'Shared', report_part: { index: 1, total: 2 } });
+  s.store.db.exec("DELETE FROM cognition_journal WHERE kind = 'outbound'");
+  const hits = s.tasks.candidatesFor({ ...s.accepted, parentId: part.data.message_id });
+  const matches = hits.filter(hit => hit.reasons.includes('replies to its message'));
+  assert.deepEqual(matches.map(hit => hit.task.id).sort(), [first, third]);
+});
+
 test('named delivery, silence and identical content keep independent reports separate', async t => {
   const s = setup(t);
   const a = await finishReport(s, 'First');
