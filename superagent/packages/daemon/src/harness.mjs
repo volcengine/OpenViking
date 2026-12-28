@@ -9,11 +9,10 @@ import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
 
-// What recall (ov-recall.mjs) shows after a line. The owner's preferences go
-// with every line: they are the owner's standing instructions, and whether to
-// speak at all is decided on lines that address no one. The sender's go with
-// what a person wrote. Both are cached, so a line rarely waits on OV for
-// them. The context search reads OV on the ingress path, which every later
+// What to fetch for a line. The owner's standing instructions apply even
+// when deciding whether to speak. The sender's apply to what a person wrote.
+// Both are cached. At delivery the runtime decides which blocks to repeat.
+// The context search reads OV on the ingress path, which every later
 // line waits behind, so it runs only where the agent is likely to answer:
 // direct chats, lines that @mention it, document comments, and events outside
 // chats such as mail. Pushed Skills (agents[].ovSkillRecall) go the same
@@ -342,13 +341,7 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
-    // Bounded like the warm-up above, and never rejects.
-    const { recall, skills } = this.recall
-      ? await this.recall.forEventResult(event, {
-        owner, ...recallScope(event, mention),
-        report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
-      })
-      : { recall: '', skills: '' };
+    const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
@@ -368,10 +361,44 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block, recall].filter(Boolean).join('\n'),
-      ...(skills ? { skills } : {}),
+      text: [line, hint, block].filter(Boolean).join('\n'),
+      ...memory,
     }),
       inputMeta(event, { owner, mention }));
+  }
+
+  async deliveryMemory(event, seq, scope) {
+    if (!this.recall) return {};
+    let candidates;
+    const { recall, skills, preferences } = await this.recall.forEventResult(event, {
+      ...scope, report: (attached) => { candidates = attached; },
+    });
+    const onAttached = (ownerShown, senderShown) => this.recordAttachedMemory(event, seq, {
+      ...candidates,
+      ownerFiles: ownerShown ? candidates.ownerFiles : 0,
+      senderFiles: senderShown ? candidates.senderFiles : 0,
+    });
+    return {
+      ...(recall ? { recall } : {}),
+      ...(preferences ? { preferences } : {}),
+      ...(candidates ? { onAttached } : {}),
+      ...(skills ? { skills } : {}),
+    };
+  }
+
+  // The receiving runtime may never have seen these inputs. Restore standing
+  // preferences without repeating search, Skills, group padding or wake logic.
+  async resumeItem(row) {
+    const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
+    try {
+      const memory = await this.deliveryMemory(row, row.seq, {
+        owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
+      });
+      return { ...item, ...memory };
+    } catch {
+      this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
+      return item;
+    }
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was

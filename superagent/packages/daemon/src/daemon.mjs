@@ -253,10 +253,19 @@ export class PersonalAgentDaemon {
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
-        : new OVTimerRepository(ovClient, this.config.instanceId);
+        : new OVTimerRepository(ovClient, this.config.instanceId, {
+          store: this.store, logger: this.logger.child({ component: 'timers' }),
+        });
       if (this.config.timerStorage !== 'sqlite') {
         try {
           await this.timers.load();
+          if (await this.timers.supportsConditions() === false) {
+            this.logger.warn('timer_storage_unsupported');
+            this.recordSystemActivity('system.timers_unavailable', {
+              summary: 'OpenViking 版本过低：定时器需要 0.5.4 或更高版本，升级前不能新建，也不会触发',
+              status: 'DEGRADED',
+            });
+          }
         } catch (error) {
           const status = error.httpStatus;
           if (!(error instanceof OVUnavailableError)
@@ -357,7 +366,7 @@ export class PersonalAgentDaemon {
         listen: this.listenFile,
         onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
-        onTimersChanged: () => this.timerConnector?.wake(),
+        onTimersChanged: () => this.timerConnector?.wakeForChange(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
         // An added or removed Skill: ask OV afresh whether there are any.
@@ -642,6 +651,19 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'timer' }),
         config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        onStuck: this.config.timerStorage === 'sqlite' ? null : async ({ since }) => {
+          const ref = `timer-storage:${since}`;
+          this.recordSystemActivity('system.timers_unavailable', {
+            summary: '定时器存储持续不可用：定时任务暂停，恢复前不会触发', status: 'DEGRADED',
+          }, ref);
+          const notice = await this.actions.notifyOwnerOf(ref,
+            '定时任务存储已连续 10 分钟不可用，恢复前不会触发。请查看本机日志了解原因。', 'timer-storage');
+          if (notice.ok) return true;
+          this.logger.warn('timer_storage_notice_failed', { stage: notice.stage, ...(notice.error ? { error: safeError(notice.error) } : {}) });
+          // Reuse the same outbox key. If the outbox refuses another attempt,
+          // do not bypass it: an uncertain send may already have arrived.
+          return ['uncertain_not_retried', 'delivery_failed'].includes(notice.error?.code);
+        },
       });
       void this.meeting.start().catch((error) => {
         this.logger.warn('meeting_plugin_start_failed', { error: safeError(error) });

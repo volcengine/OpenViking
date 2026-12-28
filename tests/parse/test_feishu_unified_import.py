@@ -114,6 +114,12 @@ async def test_folder_remote_doc_and_empty_directory(monkeypatch):
     monkeypatch.setattr(
         accessor, "_fetch_document", AsyncMock(side_effect=AssertionError("no Markdown conversion"))
     )
+    with pytest.raises(InvalidArgumentError, match="requires the internal Feishu parser"):
+        await accessor.access(
+            "https://example.feishu.cn/drive/folder/root",
+            _feishu_use_understanding=True,
+            feishu_expand_mentions=True,
+        )
     resource = await accessor.access(
         "https://example.feishu.cn/drive/folder/root", _feishu_use_understanding=True
     )
@@ -427,6 +433,12 @@ async def test_checkpoint_is_written_before_polling():
 
     api = _understanding_api_for_parse()
     api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
+    with pytest.raises(InvalidArgumentError, match="requires the internal Feishu parser"):
+        await api.submit_url(
+            "https://example.feishu.cn/docx/doc",
+            feishu_expand_mentions=True,
+        )
+    api._create_response_for_url.assert_not_awaited()
     saved = []
 
     async def record(response_id):

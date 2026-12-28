@@ -17,9 +17,12 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskScope,
+    DirectoryTaskTarget,
+)
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
@@ -65,8 +68,12 @@ class DirectoryExpireTaskArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scope: DirectoryTaskScope = Field(
-        DirectoryTaskScope.ALL,
-        description="Data area to clean: events, sessions, temp, memory_bucket, or all",
+        DirectoryTaskScope.USER,
+        description="Ownership scope: user (caller only) or account (all users, ADMIN only)",
+    )
+    target: DirectoryTaskTarget = Field(
+        DirectoryTaskTarget.ALL,
+        description="Data target to clean: events, sessions, temp, memory_bucket, or all",
     )
     older_than: str = Field(
         ...,
@@ -114,10 +121,19 @@ async def emit_task(
             details={"task_type": body.task_type},
         )
     args = _parse_directory_expire_args(body)
-    task = await get_service().fs.emit_directory_expire(
+    if (
+        args.scope is DirectoryTaskScope.ACCOUNT
+        and _ctx.role == Role.ADMIN
+        and getattr(request.app.state, "api_key_manager", None) is None
+    ):
+        raise FailedPreconditionError(
+            "Account-scoped directory_expire requires an initialized account store"
+        )
+    task = await get_service().task_emitter.emit_directory_expire(
         _ctx,
-        scope=args.scope,
+        target=args.target,
         older_than=args.older_than,
+        scope=args.scope,
     )
     return Response(status="ok", result=task.to_dict())
 

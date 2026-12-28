@@ -29,7 +29,6 @@ from openviking.service.compile.service import CompileService
 from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
 from openviking.service.debug.service import DebugService
 from openviking.service.external_task.service import ExternalTaskService, set_external_task_service
-from openviking.service.filesystem.directory_expire.processor import DirectoryTaskProcessor
 from openviking.service.filesystem.service import FSService
 from openviking.service.mcp.service import MCPService
 from openviking.service.pack.service import PackService
@@ -41,6 +40,8 @@ from openviking.service.rule.service import RuleService
 from openviking.service.search.service import SearchService
 from openviking.service.session.auto_commit import SessionAutoCommitScheduler
 from openviking.service.session.service import SessionService
+from openviking.service.task.emit import TaskEmitter
+from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
 from openviking.service.task.tracker import get_task_tracker, set_task_tracker
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
@@ -163,6 +164,7 @@ class OpenVikingService:
             resolve_mount_database_path(config.storage.workspace)
         )
         self._fs_service = FSService()
+        self._task_emitter = TaskEmitter()
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._pack_tasks.full_dump_factory = self._create_full_dump
@@ -173,6 +175,9 @@ class OpenVikingService:
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
+        self._directory_task_processor = DirectoryTaskProcessor(
+            self._fs_service, sessions=self._session_service
+        )
         self._debug_service = DebugService()
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
@@ -519,6 +524,11 @@ class OpenVikingService:
         return self._fs_service
 
     @property
+    def task_emitter(self) -> TaskEmitter:
+        """Get TaskEmitter instance for emitted background tasks."""
+        return self._task_emitter
+
+    @property
     def mcps(self) -> MCPService:
         """Get MCP server registry service."""
         return self._mcp_service
@@ -616,6 +626,9 @@ class OpenVikingService:
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
+        self._directory_task_processor.list_users_page = (
+            manager.list_users_page if manager is not None else None
+        )
         if self._compile_scheduler is not None:
             self._compile_scheduler.set_identity_resolver(
                 manager.resolve_identity if manager is not None else None,
@@ -632,6 +645,7 @@ class OpenVikingService:
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
+        self._directory_task_processor.list_users_page = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
             self._compile_service.lifecycle.creation_guard = None
@@ -795,8 +809,8 @@ class OpenVikingService:
             semantic_processor=self._queue_manager.semantic_processor
             if self._queue_manager
             else None,
-            sessions=self._session_service,
         )
+        self._task_emitter.set_viking_fs(self._viking_fs)
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
             vector_store=self._vikingdb_manager,
@@ -895,9 +909,10 @@ class OpenVikingService:
             self._compile_service.configure_scheduler(self._compile_scheduler)
 
         if self._queue_manager:
+            self._directory_task_processor.set_viking_fs(self._viking_fs)
             self._queue_manager.get_queue(
                 self._queue_manager.DIRECTORY_TASK,
-                dequeue_handler=DirectoryTaskProcessor(self._fs_service),
+                dequeue_handler=self._directory_task_processor,
                 allow_create=True,
             )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)

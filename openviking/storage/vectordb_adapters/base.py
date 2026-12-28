@@ -105,6 +105,10 @@ class CollectionAdapter(ABC):
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
     supports_item_search: bool = False
+    # Whether upsert replaces omitted fields on existing primary keys.
+    # Adapters whose upsert preserves omitted columns must delete overwritten
+    # target rows before transfer writes so stale fields do not survive.
+    upsert_replaces_record: bool = True
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False

@@ -209,9 +209,9 @@ Async APIs return an AGFS-persisted `task_id`. Non-terminal statuses are `pendin
 
 `POST /api/v1/tasks/emit` · Auth: `USER / ADMIN` (non-dev tenant identity)
 
-Creates a durable single-run `directory_expire` task for the authenticated caller. The task targets only the caller's own directory and accepts no target account or user parameter. Outside dev mode, ROOT API keys and trusted-mode requests without a tenant identity are rejected. `events` covers the caller's own and own peers' event-memory calendar directories (`YYYY/MM/DD`); only whole day directories strictly earlier than the cutoff date are deleted, while the cutoff day is retained. `sessions` covers whole caller-owned session directories, including archives, on a best-effort basis without an outer session tree lock. `temp` covers the caller's `viking://buckets/temp/{user_id}` day buckets; expired whole-day directories are removed, while days still referenced by active OVPack tasks are retained. The default temp TTL is 2 days; `older_than` remains at least 1 day. A successful shared temp upload also triggers the `temp` scope at most once per user per UTC day via a marker under the user temp directory; the marker prevents repeated scans within the day. `memory_bucket` covers the caller's `viking://buckets/user/{user_id}/memory` day buckets (multimodal memory images); only whole-day directories strictly earlier than the cutoff date are removed, with no automatic expiry check and cleanup handled solely by this task. `all` expands to the implemented scopes.
+Creates a durable single-run `directory_expire` task for the authenticated caller (`scope="user"`, the default) or for active non-`GLOBAL` users registered in the caller's current account (`scope="account"`, `ADMIN` only; no arbitrary account or user ID parameter is accepted). Outside dev mode, ROOT API keys and trusted-mode requests without a tenant identity are rejected. `events` covers each target user's own and peers' event-memory calendar directories (`YYYY/MM/DD`); only whole day directories strictly earlier than the cutoff date are deleted, while the cutoff day is retained. `sessions` covers whole target-user session directories, including archives, on a best-effort basis without an outer session tree lock. `temp` covers each target user's `viking://buckets/temp/{user_id}` day buckets; expired whole-day directories are removed, while days still referenced by active OVPack tasks are retained. The default temp TTL is 2 days; `older_than` remains at least 1 day. A successful shared temp upload also triggers the caller's `temp` target at most once per user per UTC day via a marker under the user temp directory; the marker prevents repeated scans within the day. `memory_bucket` covers each target user's `viking://buckets/user/{user_id}/memory` day buckets (multimodal memory images); only whole-day directories strictly earlier than the cutoff date are removed, with no automatic expiry check and cleanup handled solely by this task. `all` expands to the implemented targets.
 
-`older_than` accepts a positive whole number of days (for example `1d`); the cutoff is frozen at submission so retries do not recalculate it. Tasks do not maintain a TTL index or rely on a built-in scheduler. Completion reports `result.scopes.<scope>` with `scanned`, `deleted`, `skipped`, and `failed` (plus up to 20 `errors`). Use the task query/cancel APIs for progress and cancellation. CLI: `ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`.
+`older_than` accepts a positive whole number of days (for example `1d`); the cutoff is frozen at submission so retries do not recalculate it. Tasks do not maintain a TTL index or rely on a built-in scheduler. Completion reports `result.targets.<target>` with `scanned`, `deleted`, `skipped`, and `failed` (plus up to 20 `errors`); `scope="account"` also includes `result.users` (`scanned` and `failed`). Use the task query/cancel APIs for progress and cancellation. CLI: `ov task emit --task-type directory_expire --args '{"target":"all","older_than":"1d"}'` or `ov task emit --task-type directory_expire --args 'scope:account,older_than:30d'` (ADMIN).
 
 **Parameters**
 
@@ -224,7 +224,8 @@ For `directory_expire`, `args` contains:
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `scope` | string | No | `all` | Scope to clean: `events`, `sessions`, `temp`, `memory_bucket`, or `all` |
+| `scope` | string | No | `user` | Ownership scope: `user` (caller only) or `account` (active non-`GLOBAL` users in the current account, `ADMIN` only) |
+| `target` | string | No | `all` | Target to clean: `events`, `sessions`, `temp`, `memory_bucket`, or `all` |
 | `older_than` | string | Yes | — | Positive whole days in `Nd` format, for example `1d` |
 
 **Request**
@@ -233,7 +234,13 @@ For `directory_expire`, `args` contains:
 curl -X POST http://localhost:1933/api/v1/tasks/emit \
   -H "X-API-Key: your-key" \
   -H "Content-Type: application/json" \
-  -d '{"task_type":"directory_expire","args":{"scope":"all","older_than":"1d"}}'
+  -d '{"task_type":"directory_expire","args":{"target":"all","older_than":"1d"}}'
+
+# ADMIN: clean expired data for active non-GLOBAL users in the current account
+curl -X POST http://localhost:1933/api/v1/tasks/emit \
+  -H "X-API-Key: your-admin-key" \
+  -H "Content-Type: application/json" \
+  -d '{"task_type":"directory_expire","args":{"scope":"account","target":"all","older_than":"30d"}}'
 ```
 
 **Response**
@@ -250,7 +257,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/emit \
 }
 ```
 
-**Response fields**: Returns HTTP `202` with a task record; use `result.task_id` for later status queries or cancellation. The completion result is described under Get Task. Unknown top-level fields and unknown fields inside `args` are rejected rather than ignored. Errors: `403 PERMISSION_DENIED` for ROOT outside dev mode or a trusted request without tenant identity; `400 INVALID_ARGUMENT` for an unsupported `task_type` or invalid task arguments; validation errors for malformed/unknown fields use the standard validation response.
+**Response fields**: Returns HTTP `202` with a task record (`resource_id` is `directory_task:account` when `scope="account"`); use `result.task_id` for later status queries or cancellation. The completion result is described under Get Task. Unknown top-level fields and unknown fields inside `args` are rejected rather than ignored. Errors: `403 PERMISSION_DENIED` for ROOT outside dev mode, a trusted request without tenant identity, or a non-`ADMIN` caller requesting `scope="account"`; `409 CONFLICT` when an active cleanup task already exists for the same scope; `400 INVALID_ARGUMENT` for an unsupported `task_type` or invalid task arguments; validation errors for malformed/unknown fields use the standard validation response.
 
 ### Get Task
 

@@ -42,7 +42,7 @@ class CompileLimits(BaseModel):
     # Per-task Shuffle routing workers and embedding batches.
     shuffle_concurrency: int = Field(default=6, ge=1)
     # Maximum primary Markdown drafts per routing request.
-    shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
+    shuffle_batch_size: int = Field(default=8, ge=1, strict=True)
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
     # Maximum source shards placed in one planned Map volume.

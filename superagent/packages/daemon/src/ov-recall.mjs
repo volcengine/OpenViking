@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { metadataTag, renderPreferences } from './runtime-input.mjs';
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, personId, scanPeople } from './ov-person.mjs';
 import { SKILLS_ROOT, SKILL_QUERY_MAX_CHARS, SKILL_SCORE_THRESHOLD, skillSummary, validSkills } from './ov-skills.mjs';
@@ -75,6 +76,7 @@ export class OVRecall {
     this.skillCacheTtlMs = skillCacheTtlMs;
     this.clock = clock;
     this.cache = new Map();
+    this.preferenceRevision = 0;
   }
 
   // The instance's connection, built on first use so a daemon whose OV config
@@ -84,17 +86,13 @@ export class OVRecall {
     return this.connectionValue;
   }
 
-  // The blocks to show after an event's line, or '' when there are none:
-  // preferences, then what the search found. `sender: false` leaves out the
-  // sender's preferences (another bot's line, a reaction), `search: false`
-  // the search. `report`, when given, is told what was attached (the console's
-  // memory page shows it): how many preference files of the owner and of the
-  // sender, and how the search went with what it found. `skills: false` leaves
-  // out the pushed Skills (agents[].ovSkillRecall), which go apart from the
-  // line, in `skills`, for the turn to merge (runtime-input.mjs). Never rejects.
+  // Keep preferences separate until prompt composition. Report candidate file
+  // counts here; only the runtime knows which blocks it will actually attach.
+  // sender, search and pushed Skills can each be disabled per line.
   async forEventResult(event, { owner = false, sender: withSender = true, search: withSearch = true, skills: withSkills = true,
     report = null } = {}) {
     const query = String(event.content ?? '').trim();
+    const revision = this.preferenceRevision;
     const sender = owner || !withSender ? null : personId(event);
     const senderDirectory = sender ? personDirectory(event) : null;
     const searching = withSearch && this.autoRecall && query.length >= MIN_QUERY_CHARS;
@@ -117,15 +115,23 @@ export class OVRecall {
       hits: entries.map((entry) => ({ uri: String(entry.uri), category: String(entry.category ?? ''), score: Number(entry.score) || 0 })),
       ...(skillCandidates.length ? { skills: skillCandidates.map((skill) => String(skill.name)) } : {}),
     });
+    // OV directory ids alone do not distinguish connector instances. Require
+    // a complete authenticated identity for reuse, never a display name.
+    const identity = [event.source, event.connectorInstance, event.tenantKey, event.senderType, event.senderId];
+    const senderKey = sender && event.senderType === 'user'
+      && identity.every((id) => typeof id === 'string' && id.trim() && id !== 'unknown')
+      ? JSON.stringify(identity) : null;
+    const line = event.messageId ? `message_id=${metadataTag(event.messageId)}` : `event=${metadataTag(event.eventId)}`;
     return {
-      recall: this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries }),
+      preferences: { line, revision, owner: ownerPreferences?.text, sender: senderPreferences?.text, senderKey },
+      recall: this.renderSearch(line, sender, entries),
       skills: skillSummary(skillCandidates, { limit: SKILL_LIMIT }) ?? '',
     };
   }
 
   async forEvent(event, options = {}) {
-    const { recall, skills } = await this.forEventResult(event, options);
-    return [recall, skills].filter(Boolean).join('\n');
+    const { preferences, recall, skills } = await this.forEventResult(event, options);
+    return [renderPreferences(preferences), recall, skills].filter(Boolean).join('\n');
   }
 
   // A worker's Standing preferences (worker-executor.mjs): the owner's, and the
@@ -245,6 +251,7 @@ export class OVRecall {
 
   // Preferences changed (openviking_remember): read them afresh next time.
   forgetPreferences() {
+    this.preferenceRevision += 1;
     for (const key of this.cache.keys()) if (key.startsWith('preferences:')) this.cache.delete(key);
   }
 
@@ -258,8 +265,10 @@ export class OVRecall {
   async cached(key, load) {
     const hit = this.cache.get(key);
     if (hit && this.clock() - hit.atMs < CACHE_TTL_MS) return hit.value;
+    // A read started before forgetPreferences must not repopulate the cache.
+    const revision = this.preferenceRevision;
     const value = await load();
-    this.cache.set(key, { value, atMs: this.clock() });
+    if (revision === this.preferenceRevision) this.cache.set(key, { value, atMs: this.clock() });
     return value;
   }
 
@@ -344,15 +353,7 @@ export class OVRecall {
     return match[1];
   }
 
-  render(event, { sender, ownerPreferences, senderPreferences, entries }) {
-    const line = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
-    const preferences = [];
-    if (ownerPreferences) {
-      preferences.push(`<memory who="owner" type="preferences">\n${ownerPreferences}\n</memory>`);
-    }
-    if (senderPreferences) {
-      preferences.push(`<memory who="sender" type="preferences">\n${senderPreferences}\n</memory>`);
-    }
+  renderSearch(line, sender, entries) {
     const memories = [];
     for (const entry of entries) {
       const who = this.who(entry.uri, { sender });
@@ -361,9 +362,6 @@ export class OVRecall {
       const text = String(entry.text ?? '').trim();
       memories.push(text ? `<memory ${attributes}>\n${text}\n</memory>` : `<memory ${attributes} />`);
     }
-    return [
-      ...(preferences.length ? [`[daemon preferences ${line}: standing preferences for this line]`, ...preferences] : []),
-      ...(memories.length ? [`[daemon recall ${line}: OpenViking memory that may bear on this line]`, ...memories] : []),
-    ].join('\n');
+    return memories.length ? [`[daemon recall ${line}: OpenViking memory that may bear on this line]`, ...memories].join('\n') : '';
   }
 }
