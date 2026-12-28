@@ -212,7 +212,6 @@ curl -X POST http://localhost:1933/api/v1/content/write \
   -d '{
     "uri": "viking://resources/docs/api.md",
     "content": "# Updated API\n\nFresh content.",
-    "mode": "replace",
     "expected_timestamp_version": 1796601600123,
     "tags": ["team=search", "env=prod"],
     "tag_mode": "replace"
