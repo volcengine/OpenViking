@@ -115,6 +115,7 @@ export class Harness {
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
       submit: (items, options) => this.runtime.submit(items, options),
+      recheckQueuedItem: item => this.recheckQueuedItem(item),
       isConnected: () => this.runtime.snapshot().session.connected,
       isTurnInProgress: () => this.runtime.snapshot().work.turnInProgress,
     });
@@ -436,11 +437,20 @@ export class Harness {
     return this.recheckResumeItem(event, { ...item, ...memory });
   }
 
-  recheckResumeItem(row, item) {
+  // A backend can return an input with only its seq identifying the audience.
+  // Reuse the persisted connector event without starting another recall.
+  recheckQueuedItem(item, { undecided = false } = {}) {
+    if (!this.config.governance || item.seq == null || (item.chatType && item.chatType !== 'group')) return item;
+    const row = this.store.inboundBySeq(item.seq);
+    if (!row) return null;
+    return this.recheckResumeItem(row, item, { undecided });
+  }
+
+  recheckResumeItem(row, item, { undecided = false } = {}) {
     const event = this.admittedEvent(row);
     if (!event) return null;
     if (groupAccess(this.config.governance, event) !== 'external_redacted') return item;
-    return this.redelivery(event, { seq: row.seq, undecided: false }).item;
+    return this.redelivery(event, { seq: row.seq, undecided }).item;
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was

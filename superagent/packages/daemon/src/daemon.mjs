@@ -438,6 +438,7 @@ export class PersonalAgentDaemon {
         }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
+        recheckQueuedItem: item => this.harness.recheckQueuedItem(item),
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
           ? (runtime) => updateRuntimePreference(this.config, runtime)
           : null,
@@ -468,6 +469,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
+        recheckQueuedItem: (item, meta) => this.harness.recheckQueuedItem(item, meta),
         isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
           || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;

@@ -386,6 +386,52 @@ describe('loop-stopped turn recovery', () => {
   });
 });
 
+describe('group inputs waiting across a transition', () => {
+  for (const mode of ['wake', 'check', 'drain', 'notify', 'burst']) {
+    it(`rechecks queued inputs before ${mode} without repeating recall`, t => {
+      const { store, policy, submitted, ingest } = setup(t);
+      const { harness } = policy;
+      const post = (chatId, messageId, external = false) => ingest({ chatType: 'group', chatId, messageId, external });
+      const denied = post('revoked', 'm1');
+      const changed = post('changed', 'm2');
+      const allowed = post('allowed', 'm3');
+      harness.config.governance = { internalAccess: 'delegate', whitelist: [denied, changed, allowed] };
+      harness.recall = { forEventResult() { assert.fail('queued inputs must not recall again'); } };
+      const options = {
+        db: store.db, runtime: harness.runtime, capabilities: () => ({ agentTools: 'core', activeInput: 'steer' }),
+        recheckQueuedItem: (item, meta) => harness.recheckQueuedItem(item, meta),
+      };
+      if (mode !== 'burst') harness.inbox = new MessageInbox(options);
+      for (const row of [denied, changed, allowed]) {
+        const { item, meta } = harness.redelivery(row, { seq: row.seq, undecided: false });
+        harness.route({ ...item, recall: 'old memory', skills: 'old skill' }, meta);
+      }
+      if (harness.inbox) {
+        harness.inbox.stop();
+        harness.inbox = new MessageInbox(options);
+        assert.equal(harness.inbox.restore(), 3);
+      }
+      harness.config.governance.whitelist = [changed, allowed];
+      post('changed', 'm4', true);
+      if (mode === 'notify') {
+        harness.runtime.snapshot = () => ({ work: { turnInProgress: true } });
+        harness.inbox.notify();
+        assert.equal(submitted.length, 1);
+        assert.doesNotMatch(submitted[0].text, /revoked/);
+        assert.match(submitted[0].text, /waiting=2/);
+        return;
+      }
+      if (mode === 'burst') harness.flushBufferedIngress();
+      else harness.inbox[mode]();
+      assert.deepEqual(submitted.map(item => item.seq), [changed.seq, allowed.seq]);
+      assert.match(submitted[0].text, /external=true/);
+      assert.equal(submitted[0].recall, undefined);
+      assert.equal(submitted[0].skills, undefined);
+      assert.equal(submitted[1].recall, 'old memory');
+    });
+  }
+});
+
 describe('inputs a /runtime switch cut off', () => {
   it('rechecks Lark groups on resume and reminders, including while other preferences are pending', async t => {
     const { policy, ingest, submitted, activities } = setup(t);
