@@ -795,10 +795,12 @@ export class Store {
     start.setHours(0, 0, 0, 0);
     const startMs = start.getTime();
     const scalar = (sql, ...params) => number(this.db.prepare(sql).get(...params).count);
+    // Legacy acknowledgements stay in the timeline and raw outbox statistics.
     return {
-      attention: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'UNCERTAIN'`),
+      attention: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'UNCERTAIN' AND caller IS NOT 'receipt'`),
       receivedToday: scalar(`SELECT COUNT(*) AS count FROM connector_events WHERE received_at_ms >= ?`, startMs),
-      sentToday: scalar(`SELECT COUNT(*) AS count FROM outbox WHERE status = 'SENT' AND sent_at_ms >= ?`, startMs),
+      sentToday: scalar(`SELECT COUNT(*) AS count FROM outbox
+        WHERE status = 'SENT' AND sent_at_ms >= ? AND caller IS NOT 'receipt'`, startMs),
     };
   }
 
