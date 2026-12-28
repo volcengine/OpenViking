@@ -15,14 +15,14 @@ The assignment's `topics` groups related source documents in this shard when pre
 | `entity` | role, capabilities, constraints, rules, relationships of a named system, product, service or organization |
 | `concept` | definition, scope, how it works, constraints of a reusable idea or mechanism |
 | `method` | when to use it, prerequisites, ordered steps, verification, failure modes of a transferable procedure |
-| `comparison` | scope, comparable evidence, tradeoffs, and decision guidance for subjects evaluated on shared dimensions |
-| `analysis` | question, evidence, assumptions, counterevidence, limitations, and conclusion synthesized across sources |
+| `comparison` | scope, tradeoffs, decision guidance for subjects compared on the same dimensions |
+| `analysis` | evidence, assumptions, counterevidence, conclusion for a question answered across sources |
 
 Keep each page to one type, and give the pages of one subject different titles. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
 
 ## Write each page
 
-A page is a summary a reader can act on or investigate further. Keep what the reader needs to understand the subject: rules, limits, defaults, prerequisites, options, decisions, empirical findings, tradeoffs, methodological constraints, and the conditions each applies under. Omit publication boilerplate (licenses, author disclosures) and shard-processing commentary; leave detailed procedures, click paths, examples and background to the sources. When the sources reveal unresolved questions, evidence gaps, methodological limitations, unvalidated hypotheses, or open tradeoffs, state them explicitly in an `## Open questions and gaps` section with citations.
+A page is a summary a reader can act on. Keep what the reader needs to understand the topic and decide: rules, limits, defaults, prerequisites, options, decisions, and the conditions each applies under. Leave procedures, click paths, examples and background to the sources; a citation leads to them.
 
 ```markdown
 ---

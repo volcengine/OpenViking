@@ -475,7 +475,7 @@ class CompileConfig(BaseModel):
         ),
     )
     plan_batch_size: int = Field(
-        default=250,
+        default=120,
         ge=1,
         strict=True,
         description=(

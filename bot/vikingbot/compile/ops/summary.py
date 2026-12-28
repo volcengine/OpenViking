@@ -1,5 +1,6 @@
 """Regenerate whole-Wiki reports from the prepared and existing page inventory."""
 
+import json
 import re
 from dataclasses import replace
 
@@ -15,6 +16,70 @@ _OPEN_QUESTIONS_SECTION = re.compile(
     r"(?mi)^##[ \t]+(?:open[ \t]+questions|gaps|limitations|unresolved)[^\r\n]*\r?\n(.*?)(?=\r?\n##[ \t]+|\r?\n<!--|\Z)",
     re.DOTALL,
 )
+
+# Keep summary_inventory.jsonl comfortably within a single read_file turn so the
+# summary worker never triggers context compaction / re-read loops on large wikis.
+SUMMARY_INVENTORY_MAX_CHARS = 32_000
+
+
+def _inventory_jsonl_chars(entries: list[dict]) -> int:
+    return sum(len(json.dumps(item, ensure_ascii=False)) + 1 for item in entries)
+
+
+def _compact_inventory(
+    entries: list[dict], *, max_chars: int = SUMMARY_INVENTORY_MAX_CHARS
+) -> list[dict]:
+    """Bound summary_inventory.jsonl size while preserving every page path."""
+    if not entries or _inventory_jsonl_chars(entries) <= max_chars:
+        return entries
+
+    # Stage 1: drop verbose per-page fields (sources list and worker_summary)
+    # while keeping source_count so the worker retains coverage signals.
+    compacted: list[dict] = []
+    for item in entries:
+        narrowed = {k: v for k, v in item.items() if k not in ("sources", "summary")}
+        sources = item.get("sources")
+        if isinstance(sources, list) and sources:
+            narrowed["source_count"] = len(sources)
+        compacted.append(narrowed)
+    if _inventory_jsonl_chars(compacted) <= max_chars:
+        return compacted
+
+    # Stage 2: progressively tighten open_questions and description lengths.
+    for oq_limit, desc_limit in ((240, 160), (120, 100), (0, 80), (0, 0)):
+        trimmed: list[dict] = []
+        for item in compacted:
+            copy_item = dict(item)
+            if oq_limit == 0:
+                copy_item.pop("open_questions", None)
+            elif "open_questions" in copy_item and len(copy_item["open_questions"]) > oq_limit:
+                copy_item["open_questions"] = copy_item["open_questions"][:oq_limit]
+            if desc_limit == 0:
+                copy_item.pop("description", None)
+            elif "description" in copy_item and len(copy_item["description"]) > desc_limit:
+                copy_item["description"] = copy_item["description"][:desc_limit]
+            trimmed.append(copy_item)
+        if _inventory_jsonl_chars(trimmed) <= max_chars:
+            return trimmed
+        compacted = trimmed
+
+    # Stage 3: ultra-large wiki fallback — keep path, optional unfixed_conflicts, and short title.
+    minimal: list[dict] = []
+    for item in compacted:
+        base: dict = {"path": item["path"]}
+        if item.get("unchanged"):
+            base["unchanged"] = True
+        if item.get("unfixed_conflicts"):
+            base["unfixed_conflicts"] = item["unfixed_conflicts"]
+        if item.get("title"):
+            base["title"] = str(item["title"])[:60]
+        minimal.append(base)
+    if _inventory_jsonl_chars(minimal) <= max_chars:
+        return minimal
+    return [
+        {"path": item["path"], **({"unfixed_conflicts": item["unfixed_conflicts"]} if item.get("unfixed_conflicts") else {})}
+        for item in minimal
+    ]
 
 
 def _page_metadata(path: str, raw: bytes) -> dict:
@@ -100,6 +165,7 @@ async def run(runtime, documents):
             {"path": rel, "unchanged": True, "sources": []}
             for rel in unchanged_uris
         )
+    inventory = _compact_inventory(inventory)
     refs = sorted({ref for doc in documents for ref in doc.source_refs})
     incremental_hint = (
         " Previous report(s) are staged in previous_summary_files; update them by integrating "

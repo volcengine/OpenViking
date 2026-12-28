@@ -28,7 +28,7 @@ HEAD_CHARS = 600
 COMPACT_HEAD_CHARS = 250
 # Documents per clustering request. A request holds each document's abstract, so its size
 # grows with the number of documents, not with the size of the corpus.
-PLAN_BATCH = 250
+PLAN_BATCH = 120
 # Above this document count in one wave (e.g. thousands of tiny fragments), skip per-document
 # LLM planning and rely on path-ordered sharding plus Shuffle semantic routing on drafts.
 PLAN_MAX_DOCS = 600

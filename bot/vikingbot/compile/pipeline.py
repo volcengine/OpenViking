@@ -36,7 +36,6 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops import summary as summary_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import (
-    COMPACT_HEAD_CHARS,
     HEAD_CHARS,
     PLAN_MAX_DOCS,
     SourcePlan,
@@ -710,15 +709,12 @@ class Pipeline:
                 PLAN_MAX_DOCS,
             )
             return None
-        head_chars = (
-            COMPACT_HEAD_CHARS if doc_count > self.limits.plan_batch_size else HEAD_CHARS
-        )
         described = await describe_documents(
             self.client,
             uris,
             deleted=deleted,
             roots=self.request.from_,
-            head_chars=head_chars,
+            head_chars=HEAD_CHARS,
             concurrency=self.limits.io_concurrency,
             heads=heads,
             sizes=sizes,

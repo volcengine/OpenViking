@@ -2213,3 +2213,35 @@ async def test_incremental_summary_passes_previous_report_and_skips_unchanged_in
     assert captured["data"]["unchanged_page_count"] == 1
     assert [item["path"] for item in captured["data"]["summary_inventory"]] == ["concept/new.md"]
 
+
+def test_compact_inventory_bounds_large_wiki_and_preserves_paths():
+    from vikingbot.compile.ops.summary import (
+        SUMMARY_INVENTORY_MAX_CHARS,
+        _compact_inventory,
+        _inventory_jsonl_chars,
+    )
+
+    small = [{"path": "entity/a.md", "sources": ["doc1"], "title": "A", "description": "Short"}]
+    assert _compact_inventory(small) == small
+
+    large = [
+        {
+            "path": f"entity/page-{i}.md",
+            "sources": [f"doc-{i}-{j}" for j in range(5)],
+            "summary": "Written from shard " + "x" * 120,
+            "type": "entity",
+            "title": f"Page {i} Title",
+            "description": "D" * 280,
+            "open_questions": "Q" * 480,
+            **({"unfixed_conflicts": 2} if i == 3 else {}),
+        }
+        for i in range(200)
+    ]
+    assert _inventory_jsonl_chars(large) > SUMMARY_INVENTORY_MAX_CHARS
+    compacted = _compact_inventory(large)
+    assert len(compacted) == 200
+    assert [item["path"] for item in compacted] == [item["path"] for item in large]
+    assert _inventory_jsonl_chars(compacted) <= SUMMARY_INVENTORY_MAX_CHARS
+    assert compacted[3]["unfixed_conflicts"] == 2
+
+
