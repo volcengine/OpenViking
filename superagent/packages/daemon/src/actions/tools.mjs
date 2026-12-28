@@ -215,6 +215,10 @@ const TIMER_NOTES = {
   'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
 };
 
+const TASK_ROLE = {
+  type: 'string', enum: ['owner', 'context'],
+  description: 'Use owner to change, answer or reopen work, context for background. Promote context to owner only in the same active round after any other holder releases it. Replaying old context does not reopen a task.',
+};
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
@@ -356,7 +360,7 @@ export const TOOLS = [
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
-      role: { type: 'string', enum: ['owner', 'context'] },
+      role: TASK_ROLE,
       decision_instance: DECISION_INSTANCE,
     }, ['task_id', 'trigger_ids', 'role']),
     annotations: LOCAL_WRITE,
@@ -391,7 +395,7 @@ export const TOOLS = [
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'create: memory hits (viking:// URI + summary, or fitting Skill name + SKILL.md URI) and queries run.' },
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
-      role: { type: 'string', enum: ['owner', 'context'], description: 'route: "owner" (changes/answers/reopens) or "context" (background while working).' },
+      role: TASK_ROLE,
       reason: { type: 'string', maxLength: 200, description: 'stop: who asked to stop, briefly.' },
       // Dropped on every action (ignored, below). It is in the schema because
       // models name the input they act on here too, and Pi refuses a field the

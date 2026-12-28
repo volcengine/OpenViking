@@ -3428,6 +3428,85 @@ describe('workers scheduler', () => {
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
   });
 
+  for (const reopen of [false, true]) {
+    it('uses the round origin after pruning the original chat event, reopen=' + reopen, async t => {
+      const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+      const { tasks, turns } = attachTasks(service, store, workspace);
+      const add = (suffix, fields = {}) => store.ingest(chatEvent({ messageId: 'om_prune_' + suffix,
+        chatType: 'group', chatId: 'oc_shared', threadId: 'omt_first', ...fields })).inbound;
+      const first = add('start');
+      const { data: { task_id } } = await call('task', { action: 'create', title: 'Check', trigger_ids: [first.eventId] });
+      if (reopen) {
+        tasks.report(task_id, { state: 'done', draft: 'Ready' });
+        turns[0].finish({ text: '' });
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      store.prune(1, Date.now() + 1000);
+      assert.equal(store.inboundBySeq(first.seq), null);
+      const route = (...events) => call('task', { action: 'route', task_id, role: 'owner', trigger_ids: events.map(e => e.eventId) });
+      const next = add('next', { threadId: 'omt_second' });
+      const { envelope } = chatEvent({ chatType: 'group', chatId: 'oc_shared', messageId: 'om_no_tenant' });
+      delete envelope.conversation.tenant_id;
+      await assert.rejects(route(store.ingest(normalizeEvent(envelope)).inbound), { code: 'other_chat' });
+      for (const foreign of [add('account', { connectorInstance: 'other' }), add('chat', { chatId: 'oc_other' }),
+        add('tenant', { tenantKey: 'other' }), add('source', { source: 'other', connectorInstance: 'lark' })]) {
+        await assert.rejects(route(foreign), { code: 'other_chat' });
+        await assert.rejects(route(next, foreign), { code: 'other_chat' });
+        assert.equal(tasks.liveHolder(foreign.seq), null);
+        assert.equal(tasks.liveHolder(next.seq), null);
+      }
+      assert.equal(tasks.get(task_id).round, 1);
+      const accepted = await route(next);
+      assert.equal(accepted.data.duplicate, undefined);
+      assert.equal(tasks.liveHolder(next.seq), task_id);
+      assert.equal(tasks.get(task_id).round, reopen ? 2 : 1);
+      assert.equal(tasks.roundOf(tasks.get(task_id)).origin_thread, reopen ? next.threadId : first.threadId);
+      assert.equal((await route(next)).data.duplicate, true);
+    });
+  }
+
+  it('keeps tenantless root messages routable after thread adoption and pruning', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    const add = suffix => {
+      const { envelope } = chatEvent({ messageId: 'om_root_' + suffix, chatType: 'group' });
+      delete envelope.conversation.tenant_id;
+      return store.ingest(normalizeEvent(envelope)).inbound;
+    };
+    const root = add('start');
+    const { data: { task_id } } = await call('task', { action: 'create', title: 'Plan', trigger_ids: [root.eventId] });
+    tasks.threadTasks(root.chatId, 'omt_adopted', root.messageId);
+    assert.equal(tasks.roundOf(tasks.get(task_id)).origin_thread, 'omt_adopted');
+    store.prune(1, Date.now() + 1000);
+    const route = event => call('task', { action: 'route', task_id, role: 'owner', trigger_ids: [event.eventId] });
+    await assert.rejects(route(store.ingest(chatEvent({ messageId: 'om_tenant', chatType: 'group' })).inbound), { code: 'other_chat' });
+    const next = add('next');
+    await route(next);
+    assert.equal(tasks.liveHolder(next.seq), task_id);
+  });
+
+  it('rejects missing or contradictory round scope instead of inferring a tenant from the follow-up', async t => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    const first = store.ingest(chatEvent({ messageId: 'om_original', threadId: 'omt_original' })).inbound;
+    const { data: { task_id } } = await call('task', { action: 'create', title: 'Check', trigger_ids: [first.eventId] });
+    const setScope = store.db.prepare('UPDATE task_rounds SET origin_scope = ? WHERE task_id = ?');
+    const route = event => call('task', { action: 'route', task_id, role: 'owner', trigger_ids: [event.eventId] });
+    const key = JSON.parse(first.scopeKey);
+    setScope.run(JSON.stringify(key.with(2, 'other')), task_id);
+    await assert.rejects(route(store.ingest(chatEvent({ messageId: 'om_original_more' })).inbound), { code: 'other_chat' });
+    store.prune(1, Date.now() + 1000);
+    const { envelope } = chatEvent({ messageId: 'om_unscoped' });
+    delete envelope.conversation.tenant_id;
+    const next = store.ingest(normalizeEvent(envelope)).inbound;
+    const noTenant = key.with(2, null);
+    for (const scope of [null, 'invalid', ...[0, 1, 3, 4].map(i => JSON.stringify(noTenant.with(i, 'other')))]) {
+      setScope.run(scope, task_id);
+      await assert.rejects(route(next), { code: 'other_chat' });
+      assert.equal(tasks.liveHolder(next.seq), null);
+    }
+  });
+
   it('keeps a live follow-up with its owner while allowing shared background', async t => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace);
@@ -3470,10 +3549,10 @@ describe('workers scheduler', () => {
     assert.equal(tasks.undelivered(a).length, 0);
   });
 
-  for (const seen of [false, true]) {
-    it('accepts an explicit owner route after shared context is released, seen=' + seen, async t => {
+  for (const state of ['pending', 'seen', 'ended', 'new round']) {
+    it('only promotes released context in the same active round: ' + state, async t => {
       const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-      const { tasks } = attachTasks(service, store, workspace);
+      const { tasks, turns } = attachTasks(service, store, workspace);
       const accept = suffix => store.ingest(chatEvent({ messageId: 'om_transfer_' + suffix })).inbound;
       const create = async title => (await call('task', { action: 'create', title,
         trigger_ids: [accept(title).eventId] })).data.task_id;
@@ -3485,15 +3564,31 @@ describe('workers scheduler', () => {
         trigger_ids: events.map(e => e.eventId) });
       await route(a, 'owner', line);
       await route(b, 'context', line);
-      if (seen) assert.deepEqual(tasks.check(b).map(row => row.role), ['context']);
+      if (state !== 'pending') assert.deepEqual(tasks.check(b).map(row => row.role), ['context']);
       await assert.rejects(route(b, 'owner', line, more), { code: 'task_exists' });
       assert.equal(tasks.liveHolder(more.seq), null);
       assert.equal(tasks.liveHolder(line.seq), a);
+      const ended = state === 'ended' || state === 'new round';
+      if (ended) {
+        tasks.report(b, { state: 'done', draft: 'Ready' });
+        turns[1].finish({ text: '' });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(tasks.get(b).status, 'done');
+        if (state === 'new round') await route(b, 'owner', more);
+      }
       tasks.handBack(a, tasks.inputsBySeq(a, [line.seq]).map(row => row.id), 'Wrong task');
       const replay = await route(a, 'owner', line);
       assert.equal(replay.data.duplicate, true);
       assert.equal(tasks.liveHolder(line.seq), null);
-      await route(b, 'owner', line);
+      const result = await route(b, 'owner', line);
+      if (ended) {
+        assert.equal(result.data.duplicate, true);
+        assert.equal(tasks.liveHolder(line.seq), null);
+        assert.equal(tasks.get(b).round, state === 'ended' ? 1 : 2);
+        assert.equal(turns.length, state === 'ended' ? 2 : 3);
+        return;
+      }
+      assert.equal(result.data.duplicate, undefined);
       assert.equal((await route(b, 'owner', line)).data.duplicate, true);
       assert.equal(tasks.liveHolder(line.seq), b);
       assert.deepEqual(tasks.check(b).map(row => [row.seq, row.role]), [[line.seq, 'owner']]);
@@ -3522,6 +3617,8 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get(data.task_id).round, 1);
     await route(second);
     await assert.rejects(route(unrelated), { code: 'other_chat' });
+    store.prune(1, Date.now() + 1000);
+    await assert.rejects(route(accept('old_again', 'oc_first')), { code: 'other_chat' });
     await route(accept('more', 'oc_second'));
     assert.equal(tasks.get(data.task_id).round, 2);
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_inputs WHERE round=2').get().n, 2);

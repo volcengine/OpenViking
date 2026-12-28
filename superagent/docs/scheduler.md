@@ -163,11 +163,16 @@ change one live task. Use the context role for shared background.
 When the owner reopens a task in another chat, the first new input
 sets the chat for that round, including other lines in the same batch.
 Only the current round holds inputs. Repeating a route returns the task
-without reopening old rounds or reclaiming returned inputs. A task that
-has a line as background can receive it as `owner` on an explicit route
-after the previous holder releases it. A pending copy changes role once.
-A worker that already took the background receives a new owner input.
-A conflicting claim fails the entire batch with `task_exists`.
+without reopening old rounds or reclaiming returned inputs. Routing uses
+the current round's stored conversation even after its original event expires.
+
+An explicit `owner` route can promote a background line only while the
+round that received it is still active and no other task holds it as owner.
+A pending copy changes role once. A worker that already took the background
+receives a new owner input. A conflicting claim fails the entire batch
+with `task_exists`. Once the receiving task has finished or moved to another
+round, routing that same line as owner returns `duplicate: true` and leaves
+the task unchanged. Use a new request to reopen finished work.
 
 A week of online traffic (221 tasks) showed what happens when a task takes
 whatever arrives near it: 307 of 398 follow-ups reopened a task that had

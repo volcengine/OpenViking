@@ -608,11 +608,36 @@ export class ActionService {
     };
   }
 
+  // The inbound ledger expires before task rounds do. Recover the tenant
+  // from this round's own conversation key, never from a proposed input.
+  taskRoundOrigin(round) {
+    const { origin_instance: connectorInstance, origin_source: source, origin_chat: chatId,
+      origin_chat_type: chatType, origin_scope: scope } = round;
+    if (!connectorInstance || !source) return null;
+    let key;
+    try { key = JSON.parse(scope); } catch { return null; }
+    if (!Array.isArray(key) || key[0] !== connectorInstance) return null;
+    // Non-chat events (including timers) have a three-part subject key.
+    if (chatId == null && chatType == null && key.length === 3) return { source, connectorInstance, chatId, chatType };
+    if (!chatId || !chatType || key.length !== 5) return null;
+    const [, , tenantKey, , threadId] = key;
+    if (tenantKey !== null && (typeof tenantKey !== 'string' || !tenantKey)) return null;
+    // A root can acquire a thread later. Its stored key keeps the original
+    // null thread, while a key created in a thread must still name that thread.
+    if (threadId !== null && threadId !== round.origin_thread) return null;
+    if (scope !== conversationKeyFor(connectorInstance, { id: chatId, tenant_id: tenantKey, thread_id: threadId })) return null;
+    const event = this.store.acceptedRow(round.origin_seq);
+    if (event && (event.scope_key !== scope || event.connector_instance !== connectorInstance || event.source !== source
+      || event.chat_id !== chatId || event.chat_type !== chatType || event.tenant_key !== tenantKey
+      || event.thread_id !== threadId || event.event_id !== round.origin_event)) return null;
+    return { source, chatType, connectorInstance, tenantKey, chatId };
+  }
+
   // Chat IDs are local to a connector account and tenant. Apply the
   // existing owner exception to the initial batch as well as later input.
   assertTaskScope(rows, origin) {
     if (!origin?.chat_id) return;
-    const foreign = rows.filter(row => row.chat_id && (row.chat_id !== origin.chat_id
+    const foreign = rows.filter(row => row.chat_id && (row.chat_id !== origin.chat_id || row.source !== origin.source
       || row.connector_instance !== origin.connector_instance || row.tenant_key !== origin.tenant_key)
       && !this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}));
     if (foreign.length) {
@@ -632,9 +657,10 @@ export class ActionService {
         prepareInputs: (fresh, round, reopening) => {
           // A new round may move with the owner. Its first new input
           // determines the audience for the rest of this batch.
-          const origin = this.store.inboundBySeq(round.origin_seq);
-          this.assertTaskScope(reopening ? [fresh[0]] : fresh, { chat_id: round.origin_chat,
-            connector_instance: round.origin_instance, tenant_key: origin?.tenantKey ?? null });
+          const origin = this.taskRoundOrigin(round);
+          if (!origin) throw blocked('other_chat', 'Cannot verify the original task conversation. ' + NO_ACTION);
+          this.assertTaskScope(reopening ? [fresh[0]] : fresh, { chat_id: origin.chatId, source: origin.source,
+            connector_instance: origin.connectorInstance, tenant_key: origin.tenantKey });
           if (reopening) this.assertTaskScope(fresh, fresh[0]);
           routed = fresh;
           return senderLabel(this.store.inboundBySeq(fresh[0].seq));
