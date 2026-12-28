@@ -25,25 +25,90 @@ export function normalizeEnvironment(env = process.env) {
   return result;
 }
 
-export function findExecutable(command, env = process.env) {
+function lookupPlan(command, env) {
   const paths = path.win32;
-  env = normalizeEnvironment(env);
   const extensions = !paths.extname(command)
     ? [...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), ''] : [''];
   const directories = paths.isAbsolute(command) || command.includes(paths.sep) || command.includes('/')
     ? [''] : String(env.PATH || '').split(';').filter(Boolean);
   if (paths.basename(command) === command) directories.push(...runtimeDirectories(command, env.PATH));
+  return { directories: directories.map(dir => dir.replace(/^"|"$/g, '')), extensions };
+}
+
+function firstFile(command, { directories, extensions }, index) {
   for (const directory of directories) {
+    const matches = index?.get(directory);
+    if (matches?.size === 0) continue;
     for (const extension of extensions) {
-      const candidate = paths.join(directory.replace(/^"|"$/g, ''), command + extension);
+      const name = command + extension;
+      if (matches && !matches.has(name.toLowerCase())) continue;
+      const candidate = path.win32.join(directory, name);
       try {
-        fs.accessSync(candidate, fs.constants.F_OK);
-        if (fs.statSync(candidate).isFile()) return candidate;
+        // A matching directory entry may itself be a directory or a broken link.
+        if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
       } catch {}
     }
   }
   return null;
 }
+
+export function findExecutable(command, env = process.env) {
+  return firstFile(command, lookupPlan(command, normalizeEnvironment(env)));
+}
+
+// Do not enumerate UNC, device or relative paths. A missing index means the
+// original ordered file checks are required, not that the directory is empty.
+async function selectedNames(directory, wanted) {
+  if (!/^[a-z]:[\\/]/i.test(directory)) return null;
+  const matches = new Set();
+  try {
+    const dir = await fs.promises.opendir(directory, { bufferSize: 256 });
+    let count = 0;
+    for await (const entry of dir) {
+      if (++count > 8192) return null;
+      const name = entry.name.toLowerCase();
+      if (wanted.has(name)) matches.add(name);
+    }
+    return matches;
+  } catch (error) {
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR' ? new Set() : null;
+  }
+}
+
+// This optional lookup is request-local. Never change the launcher's synchronous
+// resolution order or treat a directory list as proof that a file can be used.
+findExecutable.batch = async (commands, source = process.env) => {
+  const env = normalizeEnvironment(source);
+  const wanted = new Set();
+  const plans = new Map();
+  const groups = new Map();
+  for (const command of commands) {
+    const plan = lookupPlan(command, env);
+    // Short names, device syntax and unusual suffixes may not appear literally
+    // in directory listings. Resolve those with the standard lookup.
+    if (!/^[a-z0-9_+-][a-z0-9_+.-]*$/i.test(command) || command.endsWith('.')
+        || plan.extensions.some(ext => ext && !/^\.[a-z0-9_+-]+$/i.test(ext))) continue;
+    plans.set(command, plan);
+    for (const ext of plan.extensions) wanted.add((command + ext).toLowerCase());
+    for (const directory of plan.directories) {
+      const key = path.win32.normalize(directory).replace(/([^:])\\$/, '$1');
+      if (!groups.has(key)) groups.set(key, new Set());
+      groups.get(key).add(directory);
+    }
+  }
+  const index = new Map();
+  const pending = groups.values();
+  async function readDirectories() {
+    for (const aliases of pending) {
+      const matches = await selectedNames(aliases.values().next().value, wanted);
+      for (const dir of aliases) index.set(dir, matches);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, groups.size) }, readDirectories));
+  return command => plans.has(command)
+    ? firstFile(command, plans.get(command), index)
+    : findExecutable(command, env);
+};
 
 // Recognize the Node invocation in npm's generated shim, including extensionless
 // JavaScript entrypoints. Do not interpret arbitrary batch scripts or select the

@@ -87,3 +87,18 @@ export function runtimeAvailability(config = {}, options = {}) {
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));
 }
+
+// Collect bare commands without touching disk, then resolve the catalogue with
+// the same Pi, Qoder and DeerFlow rules as the synchronous launcher. A command
+// discovered later (e.g. from a shebang) still uses the platform lookup.
+export async function probeRuntimeAvailability(config = {}, options = {}) {
+  if (!findExecutable.batch || options.findExecutable) return runtimeAvailability(config, options);
+  const commands = new Set();
+  runtimeAvailability(config, {
+    env: options.env,
+    exists: () => false,
+    findExecutable(command) { commands.add(command); return null; },
+  });
+  const find = await findExecutable.batch(commands, options.env);
+  return runtimeAvailability(config, { ...options, findExecutable: find });
+}

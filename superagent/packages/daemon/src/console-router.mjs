@@ -40,11 +40,18 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  function settings(snapshot) {
+  // Only concurrent requests share the scan. The next read sees installs
+  // and removals even when the search path itself has not changed.
+  let pending;
+  function discover() {
+    pending ??= refreshRuntimePath({ force: true }).then(() => available()).finally(() => { pending = null; });
+    return pending;
+  }
+
+  function settings(snapshot, local) {
     const { runtime: id, effort, revision } = snapshot;
     const { model, resolvedModel, defaultEffort } = resolveRouterModel(snapshot);
     const pattern = modelIdPattern(id);
-    const local = available();
     return {
       runtime: id, model, resolvedModel, effort, defaultEffort, revision, generation, scheduler: config.scheduler,
       runtimes: RUNTIME_IDS.filter((key) => key === id || local[key]?.available),
@@ -83,8 +90,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
     }
     if (request.method === 'GET') {
-      await refreshRuntimePath();
-      return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
+      const local = await discover();
+      const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
+      return { status: 200, body: settings(snapshot, local) };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
     const body = await readRequest(request);
@@ -96,8 +104,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (body.generation !== generation || body.revision !== current.revision) {
       return { status: 409, body: { error: 'router_settings_changed' } };
     }
+    const local = await discover();
     if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
-      || (body.value !== current.runtime && !available()[body.value]?.available))) {
+      || (body.value !== current.runtime && !local[body.value]?.available))) {
       return { status: 400, body: { error: 'runtime_unavailable' } };
     }
     let outcome;
@@ -111,6 +120,6 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     record(body.command, outcome.ok);
     const latest = await runtime.snapshot({ catalog: 'cached' });
-    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest) } };
+    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest, local) } };
   };
 }

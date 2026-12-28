@@ -17,7 +17,8 @@ import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { runtimeAvailability } from './runtime-availability.mjs';
+import { probeRuntimeAvailability, runtimeAvailability } from './runtime-availability.mjs';
+import { findExecutable } from './platform/index.mjs';
 import { runtimePathUpdatedAt } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -680,7 +681,7 @@ export class PersonalAgentDaemon {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: () => this.runtimesAvailableHere(),
+            available: () => this.consoleRuntimes(),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
@@ -986,6 +987,16 @@ export class PersonalAgentDaemon {
         .map(([id]) => id),
       judge: this.harness?.listen.judgeStatus() ?? null,
     };
+  }
+
+  // Console reads always probe the current Windows installation. Keep the
+  // command-side snapshot coherent without consulting it on the next read.
+  async consoleRuntimes() {
+    if (!findExecutable.batch) return this.runtimesAvailableHere();
+    const pathAt = runtimePathUpdatedAt();
+    const value = await probeRuntimeAvailability(this.config);
+    if (runtimePathUpdatedAt() === pathAt) this._runtimesHere = { at: Date.now(), pathAt, value };
+    return value;
   }
 
   // Whether each runtime in the catalogue can start here

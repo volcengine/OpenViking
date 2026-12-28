@@ -1383,6 +1383,31 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
   }, { fetchImpl });
 });
 
+test('runtime flags require authorization, omit settings and work without a second database read', async () => {
+  const apiKey = 'console-test-key';
+  const headers = { authorization: 'Bearer ' + apiKey };
+  await withConsole(async ({ get, manifest, root }) => {
+    const route = '/api/instances/alpha/runtime';
+    assert.equal((await get(route + '?flags=1')).status, 401);
+    const full = (await get(route, headers)).body;
+    assert.ok(full.basics && full.runtimes.length > 1);
+    const flags = { runtimes: full.runtimes.map(({ id, available }) => ({ id, available })) };
+    assert.deepEqual((await get(route + '?flags=1', headers)).body, flags);
+    const deferred = (await get(route + '?defer=1', headers)).body;
+    if (process.platform === 'win32') {
+      assert.ok(deferred.availabilityPending && deferred.runtimes.every(item => item.available === null));
+    } else {
+      assert.deepEqual(deferred, full);
+    }
+    const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    deployment.agents[0].dataDir = path.join(root, 'no-db');
+    fs.mkdirSync(deployment.agents[0].dataDir);
+    fs.writeFileSync(manifest, JSON.stringify(deployment));
+    assert.deepEqual((await get(route + '?flags=1', headers)).body, flags);
+    assert.equal((await get(route, headers)).status, 503);
+  }, { apiKey });
+});
+
 test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {
   const apiKey = 'console-test-key';
   await withConsole(async ({ get, post, manifest, dataDir }) => {

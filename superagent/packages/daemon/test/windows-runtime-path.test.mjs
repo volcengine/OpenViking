@@ -8,7 +8,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { execFile, findExecutable } from '../src/platform/win32.mjs';
-import { runtimeAvailability } from '../src/runtime-availability.mjs';
+import { readWindowsPath } from '../src/platform/runtime-path.mjs';
+import { probeRuntimeAvailability, runtimeAvailability } from '../src/runtime-availability.mjs';
 
 test('a running Windows service discovers a newly installed runtime and launches the same CLI',
   { skip: process.platform !== 'win32' }, async (t) => {
@@ -33,12 +34,14 @@ test('a running Windows service discovers a newly installed runtime and launches
     let reads = 0;
     let current = '';
     let now = Date.now();
-    const refresh = () => refreshRuntimePath({ now, inherited: root, read: async () => { reads++; return current; } });
+    const refresh = (force = false) => refreshRuntimePath({ force, now, inherited: root, read: async () => { reads++; return current; } });
     await refresh();
     assert.equal(offered(), false);
     current = ['.', 'relative', '\\\\host\\share', '%UNKNOWN%\\tools', '"' + dir + '"', dir].join(';');
-    now += 31_000;
-    await Promise.all([refresh(), refresh()]);
+    await refresh();
+    assert.equal(reads, 1);
+    now++;
+    await Promise.all([refresh(true), refresh(true)]);
     assert.equal(reads, 2);
     assert.equal(offered(), true, 'the PATH refresh invalidates a recently cached absence');
     assert.deepEqual(runtimeDirectories('agy', root), [dir]);
@@ -67,8 +70,7 @@ test('a running Windows service discovers a newly installed runtime and launches
     await refresh();
     assert.equal(available(), true);
     current = '';
-    now += 31_000;
-    await refresh();
+    await refresh(true);
     assert.equal(available(), false);
 
     // A configured tool already on PATH moves to the front in the child.
@@ -81,4 +83,47 @@ test('a running Windows service discovers a newly installed runtime and launches
     const child = sanitizeAgentChildEnv({ ...env, PATH: inherited }, { cliBins: [path.join(tools, 'rg.exe')] });
     assert.equal((await promisify(execFile)('agy', ['acp'], { env: child })).stdout, 'ACP fixture');
     assert.equal(findExecutable('agy', env), null);
+  });
+
+test('Windows PATH expands only REG_EXPAND_SZ and retries ambiguous output as Unicode', async () => {
+  const env = { SystemRoot: 'C:\\Windows', TOOLS: 'C:\\工具' };
+  const row = (type, value) => Buffer.from('\r\nHKEY\\Environment\r\n    Path    ' + type + '    ' + value + '\r\n');
+  const run = async (file, args) => {
+    assert.equal(file, 'C:\\Windows\\System32\\reg.exe');
+    assert.deepEqual([args[0], ...args.slice(2)], ['query', '/v', 'Path']);
+    return { stdout: args[1].startsWith('HKLM')
+      ? row('REG_EXPAND_SZ', '%TOOLS%\\bin;C:\\more tools') : row('REG_SZ', '%TOOLS%;D:\\user') };
+  };
+  assert.equal(await readWindowsPath({ env, run, fallback: () => assert.fail() }),
+    'C:\\工具\\bin;C:\\more tools;%TOOLS%;D:\\user');
+  for (const value of ['D:\\عربي', 'D:\\?', 'D:\\bad\r\nline']) {
+    const read = async () => ({ stdout: row('REG_SZ', value) });
+    assert.equal(await readWindowsPath({ env, run: read, fallback: () => 'D:\\目录' }), 'D:\\目录');
+  }
+});
+
+test('a fresh batch sees file changes on the same PATH and falls back in launch order',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime 目录 '));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const second = path.join(root, 'other');
+    fs.mkdirSync(second);
+    const env = { Path: [root, second].join(';'), Pathext: '.EXE;.CMD' };
+    const probe = async () => (await probeRuntimeAvailability({}, { env })).agy.available;
+    assert.equal(await probe(), false);
+    const first = path.join(root, 'agy.CMD');
+    fs.writeFileSync(first, '');
+    assert.equal(await probe(), true);
+    fs.unlinkSync(first);
+    assert.equal(await probe(), false);
+    fs.writeFileSync(first, '');
+    fs.writeFileSync(path.join(second, 'agy.EXE'), '');
+    const open = fs.promises.opendir;
+    t.mock.method(fs.promises, 'opendir', async (dir, options) => {
+      if (dir === root) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return open(dir, options);
+    });
+    const lookup = await findExecutable.batch(['agy'], env);
+    assert.equal(lookup('agy'), findExecutable('agy', env));
+    assert.equal(lookup('agy'), first);
   });
