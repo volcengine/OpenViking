@@ -12,7 +12,7 @@ class RerankConfig(BaseModel):
 
     provider: Optional[str] = Field(
         default=None,
-        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+        description="Rerank provider: 'vikingdb', 'vikingdb_knowledge', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
     )
 
     # VikingDB fields
@@ -123,6 +123,7 @@ class RerankConfig(BaseModel):
 
         if provider and provider not in [
             "vikingdb",
+            "vikingdb_knowledge",
             "cohere",
             "openai",
             "litellm",
@@ -130,7 +131,7 @@ class RerankConfig(BaseModel):
         ]:
             raise ValueError(
                 "Rerank provider must be one of "
-                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev'], got "
+                "['vikingdb', 'vikingdb_knowledge', 'cohere', 'openai', 'litellm', 'jev'], got "
                 f"'{provider}'"
             )
         if provider == "openai":
@@ -145,9 +146,11 @@ class RerankConfig(BaseModel):
             if not self.api_key:
                 label = "Cohere" if provider == "cohere" else "Jev"
                 raise ValueError(f"{label} rerank provider requires 'api_key'")
-        if provider == "vikingdb":
+        if provider in ("vikingdb", "vikingdb_knowledge"):
             if not self.ak or not self.sk:
                 raise ValueError("VikingDB rerank provider requires 'ak' and 'sk'")
+        if provider == "vikingdb_knowledge" and self.region != "cn-beijing" and not self.host:
+            raise ValueError("VikingDB Knowledge Base requires an explicit host outside cn-beijing")
         return self
 
     def is_available(self) -> bool:
@@ -159,6 +162,6 @@ class RerankConfig(BaseModel):
             return self.api_key is not None and self.api_base is not None
         if p == "litellm":
             return self.model is not None
-        if p == "vikingdb":
+        if p in ("vikingdb", "vikingdb_knowledge"):
             return self.ak is not None and self.sk is not None
         return False

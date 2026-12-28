@@ -13,7 +13,10 @@ import time
 from typing import List, Optional
 
 from openviking.models.rerank.base import RerankBase
-from openviking.storage.vectordb.collection.vikingdb_clients import ClientForDataApi
+from openviking.storage.vectordb.collection.vikingdb_clients import (
+    ClientForDataApi,
+    ClientForKnowledgeBaseApi,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -34,6 +37,8 @@ class RerankClient(RerankBase):
         model_name: str = "doubao-seed-rerank",
         model_version: str = "251028",
         region: str = "cn-beijing",
+        *,
+        knowledge_base: bool = False,
     ):
         """
         Initialize rerank client.
@@ -45,6 +50,7 @@ class RerankClient(RerankBase):
             model_name: Rerank model name
             model_version: Rerank model version
             region: VikingDB region, used for signing and host resolution
+            knowledge_base: Use the Knowledge Base rerank API.
         """
         super().__init__()
         self.ak = ak
@@ -53,10 +59,11 @@ class RerankClient(RerankBase):
         self.region = region
         self.model_name = model_name
         self.model_version = model_version
-        self.provider = "vikingdb"
+        self.provider = "vikingdb_knowledge" if knowledge_base else "vikingdb"
         # Reuse the pooled data-plane client: region→host resolution and
         # Signature V4 live in one place instead of a private copy here.
-        self._client = ClientForDataApi(ak, sk, region, host)
+        client = ClientForKnowledgeBaseApi if knowledge_base else ClientForDataApi
+        self._client = client(ak, sk, region, host)
 
     def rerank_batch(self, query: str, documents: List[str]) -> Optional[List[float]]:
         """
@@ -73,16 +80,18 @@ class RerankClient(RerankBase):
         if not documents:
             return []
 
-        # Build request body
-        req_body = {
-            "model_name": self.model_name,
-            "model_version": self.model_version,
-            "data": [[{"text": doc}] for doc in documents],
-            "query": [{"text": query}],
-            "instruction": "Whether the Document answers the Query or matches the content retrieval intent",
-        }
-
         try:
+            if self.provider == "vikingdb_knowledge":
+                return self._rerank_knowledge_base(query, documents)
+
+            req_body = {
+                "model_name": self.model_name,
+                "model_version": self.model_version,
+                "data": [[{"text": doc}] for doc in documents],
+                "query": [{"text": query}],
+                "instruction": "Whether the Document answers the Query or matches the content retrieval intent",
+            }
+
             started = time.monotonic()
             response = self._client.do_req(
                 "POST",
@@ -176,6 +185,39 @@ class RerankClient(RerankBase):
             )
             return None
 
+    def _rerank_knowledge_base(self, query: str, documents: List[str]) -> List[float]:
+        scores = []
+        batch_size = 200
+        for offset in range(0, len(documents), batch_size):
+            batch = documents[offset : offset + batch_size]
+            started = time.monotonic()
+            response = self._client.do_req(
+                "POST",
+                "/api/knowledge/service/rerank",
+                req_body={
+                    "rerank_model": self.model_name,
+                    "datas": [{"query": query, "content": doc} for doc in batch],
+                },
+            )
+            result = response.json()
+            if response.status_code != 200 or result.get("code") != 0:
+                raise ValueError("Knowledge Base rerank failed")
+            data = result["data"]
+            values = data["scores"]
+            if not isinstance(values, list) or len(values) != len(batch):
+                raise ValueError("Invalid Knowledge Base rerank score count")
+            if not all(type(v) in (int, float) and math.isfinite(v) for v in values):
+                raise ValueError("Invalid Knowledge Base rerank score")
+            scores.extend(values)
+            self.update_token_usage(
+                self.model_name,
+                self.provider,
+                prompt_tokens=data.get("token_usage") or 0,
+                completion_tokens=0,
+                duration_seconds=time.monotonic() - started,
+            )
+        return scores
+
     @classmethod
     def from_config(cls, config) -> Optional["RerankClient"]:
         """
@@ -219,4 +261,5 @@ class RerankClient(RerankBase):
             model_name=config.model_name,
             model_version=config.model_version,
             region=config.region,
+            knowledge_base=provider == "vikingdb_knowledge",
         )

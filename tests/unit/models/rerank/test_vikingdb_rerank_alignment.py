@@ -107,3 +107,42 @@ def test_from_config_resolves_default_host_from_region():
 
     assert client.region == "cn-beijing"
     assert client._client.host == "api-vikingdb.vikingdb.cn-beijing.volces.com"
+
+
+@pytest.fixture
+def knowledge_client():
+    from openviking_cli.utils.config.rerank_config import RerankConfig
+
+    config = RerankConfig(provider="vikingdb_knowledge", ak="test-ak", sk="test-sk")
+    client = RerankClient.from_config(config)
+    assert client is not None
+    return client
+
+
+def test_knowledge_base_rerank_preserves_input_order(knowledge_client):
+    client = knowledge_client
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": 0, "data": {"scores": [0.2, 0.9], "token_usage": 12}}
+    with patch.object(client._client, "do_req", return_value=response) as send:
+        assert client.rerank_batch("question", ["A", "B"]) == [0.2, 0.9]
+    send.assert_called_once_with(
+        "POST",
+        "/api/knowledge/service/rerank",
+        req_body={
+            "rerank_model": "doubao-seed-rerank",
+            "datas": [{"query": "question", "content": doc} for doc in ["A", "B"]],
+        },
+    )
+    method, path = send.call_args.args
+    signed = client._client.prepare_request(method, path, data=send.call_args.kwargs["req_body"])
+    assert signed.host == "api-knowledgebase.mlp.cn-beijing.volces.com"
+    assert "/cn-beijing/air/request" in signed.headers["Authorization"]
+
+
+@pytest.mark.parametrize("scores", [[0.5], [0.1, float("nan")], [True, 0.5]])
+def test_knowledge_base_rejects_invalid_scores(knowledge_client, scores):
+    client = knowledge_client
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": 0, "data": {"scores": scores}}
+    with patch.object(client._client, "do_req", return_value=response):
+        assert client.rerank_batch("question", ["A", "B"]) is None

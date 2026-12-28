@@ -244,6 +244,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
 | Embedding | `local` | Requires `pip install "openviking[local-embed]"` | `bge-small-zh-v1.5-f16` | Fixed `dimension: 512` |
 | VLM | `openai` / `openai-codex` | `https://api.openai.com/v1` or Codex OAuth | `gpt-5.4` / `gpt-5.6-terra` | `reasoning_effort`; omit `api_key` with OAuth |
 | VLM | `kimi` / `glm` / `litellm` (Ollama) | Plan endpoint or `http://127.0.0.1:11434` | `kimi-code` / `glm-5v-turbo` / `ollama/llama3.1` | Ollama: `extra_request_body: {"think": false}` |
+| Rerank | `vikingdb_knowledge` | `ak`, `sk`, `region: "cn-beijing"` | `model_name: "doubao-seed-rerank"` | Opt in to the Knowledge Base rerank API. Omit `host` to use its Beijing endpoint. The default `vikingdb` route is unchanged. |
 | Rerank | `openai` / `cohere` / `litellm` / `jev` | Provider `api_key` (`openai` also requires `api_base`) | Per provider | `jev` supports `api_url`, `mode: "noul"\|"choice"` |
 
 Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `provider`, `api_base`, and credentials. See [Cloud Providers](../../operate/deployment/cloud-providers.md) for BytePlus ModelArk and VikingDB endpoints.

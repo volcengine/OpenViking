@@ -143,6 +143,7 @@ class VikingDBClient(_VikingDBHttpClient):
 
 
 class _VolcengineSigV4Client(_VikingDBHttpClient):
+    _service = _SERVICE
     _global_host: Dict[str, str] = {}
 
     def __init__(self, ak, sk, region, host=None, session_token=None):
@@ -156,7 +157,7 @@ class _VolcengineSigV4Client(_VikingDBHttpClient):
         super().__init__()
 
     def _credential(self) -> Credential:
-        return Credential(self.ak, self.sk, _SERVICE, self.region, self.session_token)
+        return Credential(self.ak, self.sk, self._service, self.region, self.session_token)
 
 
 class ClientForConsoleApi(_VolcengineSigV4Client):
@@ -237,6 +238,13 @@ class ClientForDataApi(_VolcengineSigV4Client):
             body=req_body,
             auth=SignatureV4Auth(self._credential()),
         )
+
+
+class ClientForKnowledgeBaseApi(ClientForDataApi):
+    """Knowledge Base requests use a separate host and signing service."""
+
+    _service = "air"
+    _global_host = {"cn-beijing": "api-knowledgebase.mlp.cn-beijing.volces.com"}
 
 
 class ClientForDataApiWithApiKey(_VikingDBHttpClient):
