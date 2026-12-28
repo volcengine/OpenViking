@@ -137,6 +137,34 @@ export class ListenFile {
   }
 }
 
+function listenBytes(file) {
+  try { return fs.readFileSync(file); } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  }
+}
+
+// Windows can briefly deny an atomic rename while another reader has a
+// handle open. Hand edits need not honor our lock, so check both snapshots
+// after each delay. Missing and an existing empty JSON object are distinct.
+function replaceListenFile(temporary, file, staged, original) {
+  const delays = [10, 20, 40];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.renameSync(temporary, file);
+      return;
+    } catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM' || attempt >= delays.length) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+      const source = listenBytes(temporary);
+      const target = listenBytes(file);
+      if (!source?.equals(staged) || (original === null ? target !== null : !target?.equals(original))) {
+        throw new Error('listen.json or its temporary file changed during replacement', { cause: error });
+      }
+    }
+  }
+}
+
 // Locked read, `mutate` on the file's plain JSON value (in place), validate,
 // then replace the file. The hand-written shape of untouched entries is kept.
 // An invalid current file is not edited: its error is thrown for the owner.
@@ -144,10 +172,8 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
   const lock = new InstanceLock(`${file}.lock`);
   lock.acquire();
   try {
-    let text = '{}';
-    try { text = fs.readFileSync(file, 'utf8'); } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
+    const original = listenBytes(file);
+    const text = original?.toString('utf8') ?? '{}';
     parseListenConfig(text, { judge });
     const value = parseUniqueJson(text);
     mutate(value);
@@ -156,8 +182,9 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomUUID()}.tmp`;
     try {
-      fs.writeFileSync(temporary, next, { mode: 0o600, flag: 'wx' });
-      fs.renameSync(temporary, file);
+      const staged = Buffer.from(next);
+      fs.writeFileSync(temporary, staged, { mode: 0o600, flag: 'wx' });
+      replaceListenFile(temporary, file, staged, original);
     } finally {
       fs.rmSync(temporary, { force: true });
     }

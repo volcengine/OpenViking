@@ -152,6 +152,73 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['listen.json'], 'no temp or lock file is left behind');
 });
 
+// Exercise both platform branches on every host. Only the atomic replacement
+// fails here: the lock, validation, staging and successful rename are real.
+function replacement(t, { platform = 'win32', code = 'EPERM', failures = 1, initial = '{}', edit } = {}) {
+  const file = path.join(tempDir(t), 'listen.json');
+  if (initial !== null) fs.writeFileSync(file, initial);
+  const rename = fs.renameSync;
+  const state = { attempts: 0, mutations: 0 };
+  t.mock.method(fs, 'renameSync', (source, target) => {
+    if (target !== file) return rename(source, target);
+    assert.ok(fs.existsSync(`${file}.lock`));
+    if (++state.attempts > failures) return rename(source, target);
+    edit?.(source, target, state.attempts);
+    throw Object.assign(new Error('replacement failed'), { code });
+  });
+  const save = () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+    try {
+      Object.defineProperty(process, 'platform', { value: platform });
+      return updateListenFile(file, value => {
+        state.mutations += 1;
+        value['*'] = 'mention';
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', descriptor);
+    }
+  };
+  return { file, save, state };
+}
+
+for (const initial of [null, '{}']) {
+  test(`updateListenFile retries a transient Windows EPERM when ${initial ? 'replacing' : 'creating'} a file`, t => {
+    const { file, save, state } = replacement(t, { initial, failures: 2 });
+    assert.equal(save().default, 'mention');
+    assert.deepEqual(state, { attempts: 3, mutations: 1 });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { '*': 'mention' });
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['listen.json']);
+  });
+}
+
+for (const [platform, code, attempts] of [['win32', 'EPERM', 4], ['win32', 'EACCES', 1], ['linux', 'EPERM', 1]]) {
+  test(`updateListenFile surfaces persistent ${platform} ${code} after ${attempts} attempt(s)`, t => {
+    const { file, save, state } = replacement(t, { platform, code, failures: Infinity });
+    assert.throws(save, { code, message: 'replacement failed' });
+    assert.deepEqual(state, { attempts, mutations: 1 });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['listen.json']);
+  });
+}
+
+for (const [reason, initial, edit, expected] of [
+  ['target edited', '{}', (_, target) => fs.writeFileSync(target, '{ }'), '{ }'],
+  ['target created', null, (_, target) => fs.writeFileSync(target, '{}'), '{}'],
+  ['target deleted', '{}', (_, target) => fs.unlinkSync(target), null],
+  ['temporary edited', '{}', source => fs.appendFileSync(source, ' '), '{}'],
+  ['temporary deleted', '{}', source => fs.unlinkSync(source), '{}'],
+]) {
+  test(`updateListenFile checks both files again on a later retry: ${reason}`, t => {
+    const { file, save, state } = replacement(t, {
+      initial, failures: 2, edit: (source, target, attempt) => { if (attempt === 2) edit(source, target); },
+    });
+    assert.throws(save, /changed during replacement/);
+    assert.deepEqual(state, { attempts: 2, mutations: 1 });
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), expected === null ? [] : ['listen.json']);
+    if (expected !== null) assert.equal(fs.readFileSync(file, 'utf8'), expected);
+  });
+}
+
 // TODO(2027-03-01): Remove no later than this date, with seedDefaultLevel.
 test('seedDefaultLevel writes "*": "mention" only when the file has no "*"', (t) => {
   const file = path.join(tempDir(t), 'listen.json');
