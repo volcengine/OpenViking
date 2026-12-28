@@ -29,8 +29,9 @@ class MetricsCalculator:
 
     @staticmethod
     def check_refusal(text: str) -> bool:
-        refusals = ["not mentioned", "no information", "cannot be answered", "none", "unknown", "don't know"]
-        return any(r in text.lower() for r in refusals)
+        # Partial matches like "none" in "nonetheless" would override the judge's score.
+        pattern = r"\b(?:not mentioned|no information|cannot be answered|none|unknown|don't know)\b"
+        return re.search(pattern, text, re.IGNORECASE) is not None
 
     @staticmethod
     def check_recall(retrieved_texts: List[str], evidence_list: List[str], soft_threshold: float = 0.8, min_soft_match_tokens: int = 4) -> float:
