@@ -259,10 +259,7 @@ class MarkdownParser(BaseParser):
 
         # Compile regex patterns for better performance
         self._heading_pattern = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-        self._code_block_pattern = re.compile(
-            r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[^\n]*$",
-            re.DOTALL | re.MULTILINE,
-        )
+        self._fence_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$", re.MULTILINE)
         self._inline_code_pattern = re.compile(r"`([^`]+)`")
         self._link_pattern = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
         self._image_pattern = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)")
@@ -675,15 +672,25 @@ class MarkdownParser(BaseParser):
             List of tuples (start_pos, end_pos, title, level)
         """
         # Collect all excluded ranges
-        excluded_ranges = []
+        comments = [match.span() for match in self._html_comment_pattern.finditer(content)]
+        excluded_ranges = comments.copy()
 
-        # Triple backtick code blocks
-        for match in self._code_block_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
-
-        # HTML comments <!-- ... -->
-        for match in self._html_comment_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
+        # A closer needs at least as many of the same marker and only
+        # whitespace after it. An unfinished example extends to EOF.
+        opening = None
+        for match in self._fence_pattern.finditer(content):
+            marker, info = match.groups()
+            if opening is None:
+                if any(start <= match.start() < end for start, end in comments):
+                    continue
+                if marker[0] == "`" and "`" in info:
+                    continue
+                opening = match
+            elif marker.startswith(opening.group(1)) and not info.strip(" \t\r"):
+                excluded_ranges.append((opening.start(), match.end()))
+                opening = None
+        if opening is not None:
+            excluded_ranges.append((opening.start(), len(content)))
 
         # Four-space or tab indented code blocks
         for match in self._indented_code_pattern.finditer(content):
