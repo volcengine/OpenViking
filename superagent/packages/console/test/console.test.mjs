@@ -2248,3 +2248,94 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
   });
 });
+
+test('settings connection checks health and identity without opening the instance database', async () => {
+  const calls = [];
+  let health = 200, status = 200;
+  const fetchImpl = async (url, options) => {
+    const name = new URL(url).pathname;
+    calls.push([options.method, name]);
+    const code = name === '/health' ? health : status;
+    return Response.json({ status: code === 200 ? 'ok' : 'error' }, { status: code });
+  };
+  await withConsole(async ({ get, post, manifest, root }) => {
+    const file = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    file.agents[0].dataDir = path.join(root, 'no-db');
+    fs.mkdirSync(file.agents[0].dataDir);
+    fs.writeFileSync(manifest, JSON.stringify(file));
+    const route = '/api/instances/alpha/openviking?view=connection';
+    assert.deepEqual((await get(route)).body, { state: 'not_configured' });
+    assert.deepEqual(calls, []);
+    fs.writeFileSync(path.join(root, 'ov.json'), JSON.stringify({ url: 'http://ov.test' }));
+    for (const [healthCode, statusCode, state] of [
+      [200, 200, 'ok'], [200, 401, 'unauthorized'], [200, 403, 'unauthorized'],
+      [200, 503, 'error'], [500, 200, 'unreachable'], [200, 200, 'ok'],
+    ]) {
+      health = healthCode;
+      status = statusCode;
+      calls.length = 0;
+      assert.deepEqual((await get(route)).body, { state });
+      assert.deepEqual(calls, health === 200 ? [['GET', '/health'], ['GET', '/api/v1/system/status']] : [['GET', '/health']]);
+    }
+    assert.equal((await get('/api/instances/alpha/openviking')).status, 503);
+    assert.equal((await get('/api/instances/missing/openviking?view=connection')).status, 404);
+    assert.equal((await post(route)).status, 404);
+  }, { fetchImpl });
+});
+
+test('aggregated settings authenticate both endpoints, use one scan and match fresh Worker defaults', async () => {
+  const apiKey = 'console-fixture-only';
+  const headers = { authorization: 'Bearer ' + apiKey };
+  await withConsole(async ({ get, manifest, dataDir }) => {
+    let scans = 0;
+    const logger = { warn() {}, error() {} };
+    const config = { host: '127.0.0.1', port: 0, scheduler: 'workers', workerSlots: 4, workerReservedSlots: 1, dataDir };
+    const live = { runtime: 'claude', model: 'sonnet', effort: '', revision: 1, models: [{ id: 'sonnet', efforts: [] }] };
+    const workerSettings = new WorkerSettings({
+      config, store: {}, router: () => ({ runtime: live.runtime, model: live.model, effort: '' }),
+    });
+    const consoleRouter = createConsoleRouter({
+      config, logger, ready: () => true, tasks: {}, workerSettings, record() {},
+      runtime: { async snapshot() { return { ...live }; } },
+      available: () => { scans++; return { claude: { available: true } }; },
+    });
+    const daemon = await startHttpApi({ config, logger, store: {}, consoleRouter });
+    try {
+      const file = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      file.agents[0].port = daemon.address().port;
+      fs.writeFileSync(manifest, JSON.stringify(file));
+      const route = '/api/instances/alpha/router';
+      assert.equal((await get(route + '?settings=1')).status, 401);
+      assert.equal((await get('/api/instances/alpha/openviking?view=connection')).status, 401);
+      assert.equal(scans, 0);
+      const { initialWorker, ...rest } = (await get(route + '?settings=1', headers)).body.live;
+      assert.equal(scans, 1);
+      const worker = (await get('/api/instances/alpha/worker', headers)).body;
+      assert.deepEqual(initialWorker, { runtime: 'claude', defaults: worker, models: [] });
+      assert.equal(scans, 1);
+      assert.deepEqual(rest, (await get(route, headers)).body.live);
+      assert.equal(scans, 2);
+      live.model = 'opus';
+      live.revision++;
+      const refreshed = (await get(route + '?settings=1', headers)).body.live;
+      assert.equal(scans, 3);
+      assert.equal(refreshed.initialWorker.defaults.router.model, 'opus');
+      assert.notEqual(refreshed.initialWorker.defaults.revision, worker.revision);
+    } finally {
+      await new Promise(resolve => daemon.close(resolve));
+    }
+  }, { apiKey });
+});
+
+test('read-only and no-key access do not disclose Worker state via the aggregate settings query', async () => {
+  for (const [apiKey, readOnly] of [['test-fixture-readonly', true], [undefined, false]]) {
+    await withConsole(async ({ get }) => {
+      const headers = apiKey ? { authorization: 'Bearer ' + apiKey } : {};
+      const basic = await get('/api/instances/alpha/router?settings=1', headers);
+      assert.equal(basic.status, 200);
+      assert.equal(basic.body.writable, false);
+      assert.equal(basic.body.live, null);
+      assert.equal((await get('/api/instances/alpha/worker', headers)).status, 403);
+    }, { apiKey, readOnly });
+  }
+});

@@ -205,6 +205,13 @@ async function connectionState(client) {
   }
 }
 
+// Settings only needs reachability and authorization. Keep this path independent
+// of the memory database, archive sizes, and the configured Soul location.
+export async function readOpenVikingConnection(agent, fetchImpl = globalThis.fetch) {
+  const client = ovConnection(agent, fetchImpl);
+  return { state: client ? await connectionState(client) : 'not_configured' };
+}
+
 export async function readOpenViking(agent, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
   const local = withDatabase(agent, (reader) => ({ sync: readSync(reader), attached: readAttached(reader), inputMemory: readInputMemory(reader) }));
   const client = ovConnection(agent, fetchImpl);

@@ -25,7 +25,7 @@ import { InstanceUnavailable, listInstances, publicInstance } from './instance.m
 import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, installedWorkerSkills, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
+import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readOpenVikingConnection, readInputMemoryDetail } from './openviking.mjs';
 import { callWorker, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
@@ -133,7 +133,9 @@ const ROUTES = [
     if (!CHAT_ID.test(chatId)) throw new ApiError(404, 'not_found');
     return found(readChat(agent, chatId, { before: int(query, 'before') }), 'chat_not_found');
   }],
-  ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
+  ['openviking', ({ agent, query, env, fetchImpl }) => query.get('view') === 'connection'
+    ? readOpenVikingConnection(agent, fetchImpl)
+    : readOpenViking(agent, { env, fetchImpl })],
   ['openviking/input-memory', ({ agent, query }) => {
     const id = int(query, 'activity');
     if (id === null) throw new ApiError(400, 'invalid_query');
@@ -301,7 +303,8 @@ export function createConsoleApi({
     if (routerId) {
       const agent = found(listInstances(env).find((item) => item.id === routerId), 'instance_not_found');
       if (method === 'GET' && !scheduler) {
-        const live = writable ? await callRouter(agent, fetchImpl).catch(() => null) : null;
+        const settings = url.searchParams.get('settings') === '1';
+        const live = writable ? await callRouter(agent, fetchImpl, undefined, { settings }).catch(() => null) : null;
         return { writable, restartAvailable: Boolean(jobs), configuredScheduler: agent.scheduler, live };
       }
       if (method !== 'POST') throw new ApiError(404, 'not_found');

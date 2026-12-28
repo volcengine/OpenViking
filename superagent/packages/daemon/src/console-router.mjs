@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { consoleWorkers } from './console-workers.mjs';
+import { consoleWorkers, initialWorker } from './console-workers.mjs';
 import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
@@ -41,11 +41,10 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  function settings(snapshot) {
+  function settings(snapshot, local = available()) {
     const { runtime: id, effort, revision } = snapshot;
     const { model, resolvedModel, defaultEffort } = resolveRouterModel(snapshot);
     const pattern = modelIdPattern(id);
-    const local = available();
     return {
       runtime: id, model, resolvedModel, effort, defaultEffort, revision, generation, scheduler: config.scheduler,
       runtimes: RUNTIME_IDS.filter((key) => key === id || local[key]?.available),
@@ -89,7 +88,23 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
     }
     if (request.method === 'GET') {
-      return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
+      const local = await available();
+      const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
+      const body = settings(snapshot, local);
+      if (request.headers['x-superagent-router-settings'] === '1' && config.scheduler === 'workers') {
+        try {
+          const worker = await initialWorker({ config, settings: workerSettings, tasks, generation, local, router: body });
+          const latest = settings(await runtime.snapshot({ catalog: 'cached' }), local);
+          if (latest.revision !== body.revision || latest.runtime !== body.runtime || latest.model !== body.model
+              || latest.resolvedModel !== body.resolvedModel || latest.effort !== body.effort) {
+            return { status: 200, body: latest };
+          }
+          if (worker) body.initialWorker = worker;
+        } catch {
+          // Worker settings are optional. Readers can retry via the original endpoints.
+        }
+      }
+      return { status: 200, body };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
     const body = await readRequest(request);

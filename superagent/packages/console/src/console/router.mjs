@@ -6,7 +6,7 @@ import path from 'node:path';
 import { CONSOLE_WORKER_PATH, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
 import { ServiceError } from './service.mjs';
 
-async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs, unavailableCode }) {
+async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs, unavailableCode, settings = false }) {
   let response;
   let result;
   try {
@@ -15,6 +15,7 @@ async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs,
     response = await fetchImpl(`http://127.0.0.1:${agent.port}${routePath}`, {
       headers: {
         [CONSOLE_ROUTER_HEADER]: token,
+        ...(settings && body === undefined ? { 'x-superagent-router-settings': '1' } : {}),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
@@ -36,8 +37,9 @@ export function callWorker(agent, fetchImpl, body) {
   });
 }
 
-export async function callRouter(agent, fetchImpl, body) {
+export async function callRouter(agent, fetchImpl, body, { settings = false } = {}) {
   return callDaemonConsole(agent, fetchImpl, CONSOLE_ROUTER_PATH, body, {
+    settings,
     timeoutMs: body === undefined ? 35_000 : 120_000,
     unavailableCode: body === undefined ? 'router_unavailable' : 'router_result_unknown',
   });

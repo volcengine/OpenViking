@@ -4,6 +4,7 @@
 import { updateManifest } from './deployment-manifest.mjs';
 import { isWorkerRuntime, MAX_WORKER_SLOTS } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
+import { modelIdPattern } from './runtime-catalog.mjs';
 import { workerModels } from './settings-models.mjs';
 import { listedModel, loadWorkerProfiles, profileRevision, validateWorkerProfiles, workerModelProblem } from './worker-profiles.mjs';
 
@@ -19,6 +20,40 @@ function defaults(settings, generation) {
       taskChoice: settings.defaultTaskChoice(), fallback: settings.defaultFallback() },
   };
   return { ...state, revision: profileRevision([generation, state]) };
+}
+
+// Read the catalog against this Router request's discovery. A slow optional
+// catalog must not hold the Router response open. The regular Worker endpoint
+// can still join the model provider's existing in-flight lookup.
+export async function initialWorker({ config, settings, tasks, generation, local, router, modelsFor = workerModels }) {
+  if (!settings || !tasks || config.scheduler !== 'workers') return;
+  const target = settings.configuredRuntime() || router.runtime;
+  if (!isWorkerRuntime(target)) return;
+  let models = [];
+  if (local[target]?.available) {
+    let timer;
+    try {
+      const result = await Promise.race([
+        modelsFor(target, config),
+        new Promise(resolve => { timer = setTimeout(resolve, 50, undefined); }),
+      ]);
+      if (result === undefined) return;
+      models = result ?? [];
+      const pattern = modelIdPattern(target);
+      if (!Array.isArray(models) || !models.every(m => typeof m?.id === 'string' && pattern.test(m.id)
+        && Array.isArray(m.efforts) && m.efforts.every(level => typeof level === 'string'))) return;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // The catalog depends on the target, not the selected model. Read all
+  // defaults and their real write revision once, after the asynchronous work.
+  const state = defaults(settings, generation);
+  if ((state.runtime || state.router.runtime) !== target || state.router.runtime !== router.runtime) return;
+  const selection = r => r.model && r.model !== r.runtime ? r.model : r.resolvedModel || '';
+  if (selection(state.router) !== selection(router) || (state.router.effort || '') !== (router.effort || '')) return;
+  return { defaults: state, runtime: target, models };
 }
 
 async function saveDefaults(settings, tasks, body, generation, modelsFor) {
