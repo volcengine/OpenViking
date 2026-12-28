@@ -51,6 +51,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 | 变更项 | 影响与必做操作 |
 | --- | --- |
+| **偏好文件路径** | 内置模板将 `preferences/<用户名>/<主题>.md` 改为 `preferences/<主题>.md`。请更新自行拼接路径的脚本。升级会保留旧文件，可按需[整理已有偏好](../../features/memory-consolidation.md#upgrade-preferences)。 |
 | **火山引擎 KMS `key_file`** | `encryption.volcengine_kms.key_file` 现对服务端和网关均生效；配置了自定义路径时，升级前需将原有 `~/.openviking/openviking-volcengine-root-key.enc` 移至该路径，否则拒绝启动。 |
 | **Watch API 语义** | 带 `watch_interval > 0` 重新导入不再更新或恢复已有 Watch（冲突返回 `409`）；请改用 `PATCH /api/v1/watches/{task_id}` 或先删后建，Connector 共享目标统一按 `task_id` 管理。 |
 | **OpenViking 上下文 API（原名 OpenViking 网关）** | 地址前缀改为 `/context`；`/gateway` 将在不久后删除，请将客户端改用 `/context`。按路径分流的反代须转发 `/context`，上传和下载链接已改用该前缀。密钥、命令与配置名不变。 |

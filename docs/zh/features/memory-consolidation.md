@@ -23,6 +23,53 @@ ov compile memory \
 
 提交后返回后台任务 ID，通过 `ov task status <task_id>` 轮询完成状态。
 
+## 升级后按主题整理偏好 {#upgrade-preferences}
+
+旧版会在 `preferences/` 下再建一层人名目录。同一个人的偏好可能散落在账号名和昵称下。新版内置模板沿用当前用户或 Peer 的空间，直接按主题保存，方便你在一个文件里查看和修改同一类偏好。
+
+升级不会批量搬动旧文件。日常抽取只会处理当次读到的卡片。如果想主动整理已有偏好，可以单独对 `preferences/` 运行一次整理。
+
+例如，当前用户是 `alice`，下表列出预期变化。路径均相对 `preferences/`。
+
+| 文件 | 整理前 | 预期结果 |
+| --- | --- | --- |
+| `alice/editor.md` | 用 Vim，按 `jj` 退出插入模式 | 内容完整合入下方文件后删除旧卡 |
+| `editor.md` | 使用 Dracula 深色主题 | 保留主题设置，补入 Vim 和 `jj` 快捷键。文件不存在时新建 |
+| `bob/editor.md` | Bob 使用 Emacs | 保持原样 |
+
+**先核对范围并保存快照。** 用偏好所属用户的身份运行。整理项目偏好时，把 `target` 换成对应的 `viking://user/<user_id>/peers/<peer_id>/memories/preferences`。省略 `--to` 会扩大整理范围。
+
+> 整理会直接修改文件。先检查同名卡片。如果 `alice/editor.md` 实际记录的是 Bob 的习惯，请先纠正归属。模型看不到原始对话，可能把这条偏好误记到 Alice 名下。
+
+```bash
+target='viking://~/memories/preferences'
+ov ls "$target" -r -s
+ov snapshot commit -m 'Before preference consolidation' --paths "$target" -o json --compact=false
+```
+
+**确认快照成功并记下 `commit_oid`，再提交整理。** 如果你确认某个旧昵称属于自己，可以在指令中补充。
+
+```bash
+ov compile memory --to "$target" \
+  --instruction "每份文件只读一次。将确认属于我的旧偏好从人名子目录合入当前目录的同主题文件。\
+带 legacy_owner 或 user 的旧卡只能作为来源。目标必须是根目录下没有归属字段的主题文件，缺少就新建。\
+保留双方所有独立偏好，完整合入后用目标替换旧卡。其他人或归属不明的卡片保持原样。" \
+  -o json --compact=false
+```
+
+**核对实际变化。** 将下方占位符换成返回的 `task_id`，重复查询直到任务结束，再检查目录和正文。
+
+```bash
+ov task status '<task_id>' -o json --compact=false
+ov ls "$target" -r -s
+ov read "$target/editor.md"
+ov read "$target/bob/editor.md"
+```
+
+即使状态为 `completed` 且 `result.errors` 为空，也要核对 `adds`、`updates` 和 `deletes`。本例中，`deletes` 应包含 `alice/editor.md`，根目录的 `editor.md` 应保留三项设置，Bob 的文件应保持原样。旧人名目录可能留空。
+
+如果合并方向或归属有误，先用 `ov snapshot restore '<commit_oid>' "$target" --dry-run` 预览[恢复范围](snapshots.md)，检查是否会覆盖快照后的其他修改。
+
 ## 范围与安全边界
 
 - **作用范围**：`--to` 接受 `memories` 根目录（存在时包含 `profile.md`）或单个记忆类型目录（如 `.../memories/entities`）。静态指令 `soul.md`、已禁用/未注册类型以及 `peers/*/memories` 默认不纳入；整理 Peer 记忆需显式将 `--to` 指向该 Peer 的记忆根目录。
