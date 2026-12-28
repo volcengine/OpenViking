@@ -90,7 +90,7 @@ def _read_upload_meta(meta_path: Path) -> Optional[dict]:
 
     try:
         if meta_path.exists():
-            with open(meta_path, "r") as f:
+            with open(meta_path, "r", encoding="utf-8") as f:
                 return json.load(f)
     except Exception:
         pass

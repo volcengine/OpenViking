@@ -20,7 +20,9 @@ import orjson
 from .config import ClientRules
 
 NORMALIZATION_VERSION = "v1"
-PACKAGED_RULES = json.loads(files("openviking_gateway").joinpath("client-rules.json").read_text())
+PACKAGED_RULES = json.loads(
+    files("openviking_gateway").joinpath("client-rules.json").read_text(encoding="utf-8")
+)
 # re.I tries a pattern at every offset; plain ASCII patterns (no escapes, sets or flags),
 # lowercased, get re's literal search instead, the same match unless the text has one of
 # the only letters where lower() and re.I differ against ASCII (checked in the tests).
