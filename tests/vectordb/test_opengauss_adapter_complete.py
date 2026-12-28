@@ -987,6 +987,7 @@ def test_create_collection_cleans_partial_collection_after_index_failure():
     adapter._collection = None
     partial_collection = Mock()
     partial_collection.create_index.side_effect = RuntimeError("index creation failed")
+
     def create_owned(*args, **kwargs):
         adapter._initializing_collection = partial_collection
         return partial_collection
@@ -1075,70 +1076,18 @@ def test_explicit_quantization_flags_require_training_data():
     )
 
 
-def test_update_data_rejects_missing_records_and_requires_primary_key():
-    collection = OpenGaussCollection.__new__(OpenGaussCollection)
-    collection._distributed = False
-    collection._distance = "cosine"
-    with pytest.raises(ValueError, match="primary key 'id'"):
-        collection.update_data([{"uri": "viking://resources/new"}])
-
-    collection._name = "context"
-    collection._dim = 2
-    collection._date_time_fields = set()
-    collection._lock = threading.RLock()
-    collection._conn = Mock()
-    collection._get_all_columns = Mock(return_value=["id", "uri"])
-    collection._get_column_types = Mock(return_value={"id": "character varying", "uri": "text"})
-    cursor = Mock()
-    cursor.fetchone.return_value = (json.dumps({}),)
-    cursor.rowcount = 0
-    collection._conn.cursor.return_value = cursor
-    with pytest.raises(ValueError, match="record not found"):
-        collection.update_data([{"id": "missing", "uri": "viking://resources/new"}])
-    collection._conn.rollback.assert_called_once_with()
-
-
-def test_update_data_preserves_unspecified_fields():
-    collection = OpenGaussCollection.__new__(OpenGaussCollection)
-    collection._distributed = False
-    collection._distance = "cosine"
-    collection._name = "context"
-    collection._dim = 2
-    collection._date_time_fields = set()
-    collection._lock = threading.RLock()
-    collection._conn = Mock()
-    collection._get_all_columns = Mock(return_value=["id", "uri", "level"])
-    collection._get_column_types = Mock(
-        return_value={"id": "character varying", "uri": "text", "level": "bigint"}
-    )
-    cursor = Mock()
-    cursor.fetchone.return_value = (json.dumps({}),)
-    cursor.rowcount = 1
-    collection._conn.cursor.return_value = cursor
-
-    updated_ids = collection.update_data([{"id": "doc-1", "level": 2}])
-
-    update_sql, update_params = cursor.execute.call_args.args
-    assert 'SET "level" = %s' in update_sql
-    assert '"uri"' not in update_sql
-    assert update_params == [2, "doc-1"]
-    assert updated_ids == ["doc-1"]
-    collection._conn.commit.assert_called_once_with()
-
-
-def test_adapter_update_normalizes_all_uri_fields_before_write():
+def test_adapter_upsert_normalizes_all_uri_fields_before_write():
     adapter = _adapter_without_connect()
     adapter._collection = Mock()
-    adapter._collection.update_data.return_value = ["doc-1"]
     record = {
         "id": "doc-1",
         "uri": "viking://resources/demo",
         "parent_uri": "viking://resources",
     }
 
-    assert adapter.update_data([record]) == ["doc-1"]
+    assert adapter.upsert([record]) == ["doc-1"]
 
-    adapter._collection.update_data.assert_called_once_with(
+    adapter._collection.upsert_data.assert_called_once_with(
         [
             {
                 "id": "doc-1",
@@ -1350,9 +1299,9 @@ def test_filter_delete_executes_direct_sql_without_implicit_limit():
     raw = OpenGaussCollection.__new__(OpenGaussCollection)
     raw._name = "context"
     raw._distributed = False
-    raw.get_meta_data = Mock(return_value={
-        "Fields": [{"FieldName": "account_id", "FieldType": "string"}]
-    })
+    raw.get_meta_data = Mock(
+        return_value={"Fields": [{"FieldName": "account_id", "FieldType": "string"}]}
+    )
     adapter._collection = Collection(raw)
     adapter._conn = Mock()
     cursor = adapter._conn.cursor.return_value
