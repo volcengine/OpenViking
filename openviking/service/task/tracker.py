@@ -1359,6 +1359,46 @@ class TaskTracker:
         )
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
+    async def reconcile_orphan_work(
+        self,
+        queued: Collection[tuple[str, str, str]],
+        *,
+        older_than: Optional[float] = None,
+    ) -> tuple[list[WorkRecord], list[WorkRecord]]:
+        """Settle durable Work rows whose queue delivery no longer exists.
+
+        ``queued`` holds ``(queue_name, task_id, work_id)`` for every unacknowledged
+        QueueFS message. A PENDING/RUNNING row without a message can never be
+        claimed (for example when the process died between saving the row and
+        committing the enqueue), so it is settled like a delivery whose task is
+        already closed. Inline Work has no queue message and is left alone. Rows
+        whose ``enqueued_at`` is newer than ``older_than`` are returned as deferred
+        so an enqueue still in flight in another process can commit first.
+        """
+        lister = getattr(self._store, "list_open_works", None)
+        if lister is None:
+            return [], []
+        settled: list[WorkRecord] = []
+        deferred: list[WorkRecord] = []
+        for work in await lister():
+            if work.queue_name == "Inline":
+                continue
+            if (work.queue_name, work.task_id, work.work_id) in queued:
+                continue
+            if older_than is not None and work.enqueued_at > older_than:
+                deferred.append(work)
+                continue
+            if not work.account_id or not work.user_id:
+                continue
+            await self.settle_work(
+                work.task_id,
+                work.work_id,
+                account_id=work.account_id,
+                user_id=work.user_id,
+            )
+            settled.append(work)
+        return settled, deferred
+
     async def is_cancelling(
         self,
         task_id: str,

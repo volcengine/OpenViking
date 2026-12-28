@@ -1640,6 +1640,22 @@ class SQLTaskWorkStore(TaskWorkStore):
             ).all()
             return {row.work_id: self._work_from_row(row) for row in rows}
 
+    async def list_open_works(self) -> list[WorkRecord]:
+        """Return PENDING/RUNNING Work rows in enqueue order for startup reconciliation."""
+        Work = self._models.Work
+        async with self._session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(Work)
+                    .where(
+                        Work.service_name == self._service_name,
+                        Work.state.in_([WorkState.PENDING.value, WorkState.RUNNING.value]),
+                    )
+                    .order_by(Work.enqueued_at, Work.task_id, Work.work_id)
+                )
+            ).all()
+            return [self._work_from_row(row) for row in rows]
+
     async def _cancel_pending_and_inline_work(
         self, session: AsyncSession, task_id: str, account_id: str, user_id: str
     ) -> None:
