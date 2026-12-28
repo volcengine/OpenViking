@@ -768,6 +768,8 @@ export default {
   "切换 Router 调度模式": "Change Router scheduling mode",
   "待生效：{0}": "Pending: {0}",
   "当前模型未提供可选推理档位": "This model offers no reasoning effort choices",
+  "只读": "Read-only",
+  "如需编辑，请在管理台所在机器执行 ovsa console auth，再用 API key 登录。启用后会隐藏 SSH 远程来源。": "To edit, run ovsa console auth on the console host, then sign in with the API key. This hides SSH sources.",
   "要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。": "To edit Router settings, run ovsa console auth on the machine hosting the console, then sign in with the API key. Enabling it hides SSH sources in the console.",
   "暂时无法读取运行中的 Router。请确认实例已启动并已升级。": "Cannot read the live Router. Check that the instance is running and up to date.",
   "模型和推理档位从下一轮生效。切换 Runtime 或调度模式会影响当前会话。": "Model and reasoning effort changes apply next turn. Runtime and scheduling changes affect the current session.",

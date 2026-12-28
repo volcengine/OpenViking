@@ -21,7 +21,7 @@ import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversat
 import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
 import { renderSessionTranscript } from './session-transcript.js';
 import { storage } from './storage.js';
-import { localized, language, setLanguage, t } from './i18n.js';
+import { effortLabel, effortSuffix, effortView, localized, language, setLanguage, t } from './i18n.js';
 import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly } from './avatar-cache.js';
 
 // SuperAgent console: views over one instance at a time, and the setup that adds and changes them.
@@ -263,12 +263,12 @@ function effortInline(item, defaultLabel = t("默认"), { compactFollow = false 
   const fallback = inferredModelEffort(item);
   const followsRouter = (item?.effort ? item.effortSource : item?.modelSource) === 'router';
   if (effort) {
-    const chip = h('span', { class: 'chip' }, effort);
+    const chip = h('span', { class: 'chip' }, effortView(effort));
     if (!followsRouter) return chip;
     return h('span', { class: 'inline-value' }, chip, compactFollow ? h('span', { class: 'muted' }, t("跟随")) : h('span', { class: 'chip' }, t("跟随 Router")));
   }
   if (fallback) {
-    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, fallback), h('span', { class: 'muted' }, defaultLabel));
+    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, effortView(fallback)), h('span', { class: 'muted' }, defaultLabel));
   }
   return h('span', { class: 'chip' }, defaultLabel);
 }
@@ -1951,8 +1951,10 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       metaItems.push(runtimeChip(task.runtime));
     }
     if (modelMeta) {
-      const modelTitle = modelMeta.hasEffort && task.model ? `${t("模型")} · ${t("推理档位")}: ${taskEffort}` : (task.model ? t("模型") : t("推理档位"));
-      metaItems.push(h('span', { class: 'task-model-pill num', title: modelTitle }, modelMeta.label));
+      const modelTitle = modelMeta.hasEffort && task.model ? `${t("模型")} · ${t("推理档位")}: ${effortLabel(taskEffort)}` : (task.model ? t("模型") : t("推理档位"));
+      // Preserve de-duplication when the model ID already contains the level.
+      const suffix = modelMeta.hasEffort ? effortSuffix(taskEffort) : '';
+      metaItems.push(h('span', { class: 'task-model-pill num', title: modelTitle }, effortView(taskEffort, modelMeta.label + suffix)));
     }
 
     const showEvidenceLink = !sourceState.activityOnly;
@@ -2411,18 +2413,19 @@ async function followRestart(client, id, form, feedback, refresh) {
   if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
 }
 
-function routerSettingsPanel(data, initialRouter, client, onChange) {
+function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
   let busy = false;
   let syncSeq = 0;
-  const headSub = h('span', { class: 'router-head-sub' });
+  const headSub = h('span', { class: 'router-head-sub', role: 'status' });
   const runtimePicker = createSelect({ label: 'Router Runtime', options: [], iconFor: runtimeIcon,
     onChange: id => quickApply('runtime', id) });
   const effortGroup = h('div', { class: 'settings-effort' });
   const schedulerGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("调度模式") });
   const modelPicker = modelPickerControl(quickApply);
-  const status = h('div', { class: 'router-inline-status', role: 'status' }, t("正在检查 Router 控制…"));
+  const status = h('div', { class: 'router-inline-status', role: 'status' });
+  let checking = true;
 
   const schedulerNote = h('span', { class: 'scheduler-note muted' });
   const panel = h('div', {},
@@ -2462,11 +2465,13 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     if (failed) void refresh({ preserveStatus: true });
   }
 
-  function draw() {
+  function draw(initialWorker) {
     const { live, writable, restartAvailable, configuredScheduler } = current;
     const shown = live ?? initialRouter;
     const canEdit = Boolean(writable && live && !busy);
-    headSub.textContent = writable && live ? t("选择后自动保存") : '';
+    const readOnly = current !== fallback && !writable;
+    headSub.textContent = checking ? t("正在检查 Router 控制…")
+      : writable && live ? t("选择后自动保存") : readOnly ? t("只读") : '';
 
     const runtimeIds = live?.runtimes?.length
       ? live.runtimes
@@ -2484,10 +2489,11 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       const variants = activeEffort ? null : suffixVariants;
       const levels = variants?.levels ?? (live?.efforts?.length ? live.efforts : [activeEffort]);
       const effort = createSelect({
-        label: t("推理档位"), value: variants?.active ?? (shown.effort || ''), placeholder: activeEffort,
+        label: t("推理档位"), value: variants?.active ?? (shown.effort || ''), placeholder: effortLabel(activeEffort),
+        renderLabel: (text, level) => effortView(level || activeEffort, text),
         options: levels.map(level => {
           const target = variants?.targets.get(level);
-          return [level, level, { hint: target, disabled: !!variants && !target }];
+          return [level, effortLabel(level), { hint: target, disabled: !!variants && !target }];
         }),
         onChange: level => variants ? quickApply('model', variants.targets.get(level)) : quickApply('effort', level),
       });
@@ -2521,17 +2527,23 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     }
 
     modelPicker.sync(shown, canEdit);
-    onChange(shown, activeScheduler, busy);
+    // Share the existing access notice with Workers instead of inserting a row between controls.
+    onChange(shown, activeScheduler, busy, initialWorker, readOnly);
   }
 
-  async function refresh({ preserveStatus = false } = {}) {
+  async function refresh({ preserveStatus = false, initial } = {}) {
     const seq = ++syncSeq;
     try {
-      const next = await client.routerControls();
-      if (seq !== syncSeq) return;
+      const next = await (initial ?? client.routerControls());
+      if (seq !== syncSeq || !panel.isConnected) return;
+      checking = false;
       current = next;
-      draw();
-      const unavailable = !current.writable ? t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。")
+      // The bundled row belongs to this read only, never to a later Router edit.
+      const { initialWorker, ...live } = next.live ?? {};
+      if (initialWorker) current = { ...next, live };
+      draw(initial ? (next.writable && initialWorker) || null : undefined);
+      const sharedAccess = (current.live?.scheduler ?? current.configuredScheduler) === 'workers';
+      const unavailable = !current.writable ? (sharedAccess ? '' : t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。"))
         : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
           : '';
       if (!preserveStatus || unavailable) {
@@ -2539,7 +2551,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         status.textContent = unavailable;
       }
     } catch (error) {
-      if (seq !== syncSeq) return;
+      if (seq !== syncSeq || !panel.isConnected) return;
+      checking = false;
+      if (initial) draw(null);
       if (!preserveStatus) {
         status.className = 'router-inline-status bad';
         status.textContent = errorText(error);
@@ -2591,53 +2605,118 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   }
 
   draw();
-  void refresh();
-  return panel;
+  void refresh({ initial: firstRequest });
+  function updateFallback(router) {
+    if (current.live || busy) return;
+    initialRouter = router;
+    draw();
+  }
+  return { panel, updateFallback };
 }
 
 // Scope reading positions to the current instance list, without persisting profile data.
 const workerPositions = new WeakMap();
+const runtimeExpansion = new WeakMap();
 
 async function renderSettings(seq) {
-  // The page reads three views; one failing leaves its card saying so.
   const client = api();
-  const [settings, status, ov] = await Promise.allSettled([
-    client.runtime(), client.status(), client.openviking()]);
-  if (seq !== state.seq) return;
-  if (settings.status === 'rejected') {
-    show(pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
-      h('div', { class: 'banner bad' }, errorText(settings.reason)));
+  const instance = state.instances.find((item) => item.id === state.instance);
+  const unread = () => h('span', { class: 'muted' }, t("暂无数据"));
+  // Size neutral placeholders from the translated labels, never from a prior visit.
+  const pending = (size, style = 'chip') => h('span', { class: style + ' settings-pending',
+    role: 'status', 'aria-label': t("检测中…"), 'data-size': size });
+  const service = pending(t("就绪"));
+  const connection = pending(t("检查通过"));
+  connection.append(h('span', {}, t("检测中…")));
+  const source = pending(t("本机"), 'muted');
+  const primaryStatus = h('span', {}, pending(t("已连接")));
+  const channel = instance?.channel ? channelInline(instance.channel) : h('span', {});
+  const fact = (label, ...values) => h('div', { class: 'settings-fact' }, h('span', { class: 'muted' }, label), values);
+  const links = h('div', { class: 'panel-head-links' },
+    h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
+    h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")));
+  const summary = h('section', { class: 'settings-summary', 'aria-label': t("基本信息") },
+    h('div', { class: 'settings-line', role: 'group', 'aria-label': t("记忆与消息渠道") },
+      fact('SuperAgent', service), fact('OpenViking', source, connection), fact(t("主渠道"), channel, primaryStatus), links));
+  const paths = h('div', { id: 'instance-paths', class: 'settings-line', hidden: true });
+  const details = disclosure(t("实例详情"), paths);
+  details.disabled = true;
+  links.append(details);
+  summary.append(paths);
+  const placeholder = h('div', { class: 'skeleton' });
+  const flow = h('div', { class: 'settings-flow' }, summary, placeholder);
+  show(pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup',
+    title: t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。") }, t("修改实例")), { badge: instanceName() }), flow);
+
+  // Paint each independent result as it arrives. Never reuse stale editable controls.
+  const active = () => seq === state.seq && flow.isConnected;
+  // Start independent reads together. The page may close, or runtime may fail,
+  // before the panels attach their own error handlers to these promises.
+  const firstRouter = client.routerControls({ settings: 1 });
+  const firstProfiles = instance?.scheduler === 'workers' ? client.workerProfiles() : null;
+  firstRouter.catch(() => {});
+  firstProfiles?.catch(() => {});
+  let statusData;
+  const statusRequest = client.status().catch(() => null).then(status => {
+    if (!active()) return;
+    statusData = status;
+    if (status?.tasks) updateWaitingBadge(status.tasks.waiting);
+    const [label, tone] = serviceState(status?.service);
+    service.removeAttribute('aria-label');
+    service.removeAttribute('data-size');
+    service.className = 'chip ' + tone;
+    service.title = t("服务状态");
+    service.textContent = label;
+  });
+  client.openviking({ view: 'connection' }).catch(() => null).then(ov => {
+    if (!active()) return;
+    const conn = ov && (OV_CONNECTION[ov.state] ?? [t("未知"), '', '']);
+    connection.replaceWith(conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread());
+  });
+  let data;
+  try { data = await client.runtime({ defer: 1 }); }
+  catch (error) {
+    if (!active()) return;
+    details.remove();
+    source.remove();
+    channel.remove();
+    primaryStatus.replaceWith(unread());
+    placeholder.replaceWith(h('div', { class: 'banner bad' }, errorText(error)));
     return;
   }
-  const data = settings.value;
-  const statusData = status.status === 'fulfilled' ? status.value : null;
-  if (statusData?.tasks) updateWaitingBadge(statusData.tasks.waiting);
+  if (!active()) return;
   const initialRouter = statusData?.router ?? data.router;
-  const workerBase = statusData?.worker ?? data.worker;
+  let workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
-  const unread = () => h('span', { class: 'muted' }, t("暂无数据"));
-  const { primary, others } = settingsChannels(data, statusData);
-  const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
+  const ovSource = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : '';
+  if (ovSource) source.replaceWith(h('span', {}, ovSource));
+  else source.remove();
+  if (data.channel !== instance?.channel) channel.replaceWith(channelInline(data.channel));
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const runtimeList = h('div', { class: 'runtime-check' });
   const runtimeAlert = h('span', { class: 'chip warn', role: 'status', hidden: true });
   const runtimeCount = document.createTextNode('');
-  const instance = state.instances.find((item) => item.id === state.instance);
-  const profiles = workerProfilePanel({ client, data, position: workerPositions.get(instance), runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
+  let detectionFailed = false;
+  const profiles = workerProfilePanel({ client, data, firstProfiles, position: workerPositions.get(instance), runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
     createSelect, createPicker: modelPickerControl,
     render, errors: ROUTER_SETTING_ERRORS, errorText, onSettings: syncDefaults });
+  let stopSizing;
   state.cleanup = () => {
+    stopSizing?.();
     const position = profiles.readingPosition();
     if (instance && position) workerPositions.set(instance, position);
   };
   const defaults = workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
     editDefaults: profiles.editDefaults, errors: ROUTER_SETTING_ERRORS, errorText });
-  let workerView;
+  let workerView, latestRouter;
+  let waitingForRouter = true;
+  let firstWorker;
   function showDefaults(next) {
     profiles.showDefaults(next);
     warnUnavailable(next.router.runtime, next.runtime || next.router.runtime);
   }
   function warnUnavailable(router, worker) {
+    if (data.availabilityPending) return;
     const missing = [...new Set([router, worker])].filter(id =>
       id && !data.runtimes.some(item => item.id === id && item.available));
     runtimeAlert.hidden = !missing.length;
@@ -2645,7 +2724,10 @@ async function renderSettings(seq) {
   }
   function syncDefaults() {
     const { router, busy } = workerView;
-    defaults.sync(router && resolveWorker(router), router, busy ? null : profiles.settings);
+    const settings = busy || waitingForRouter ? null : profiles.settings;
+    const bundle = settings && firstWorker;
+    if (settings || busy || !router) firstWorker = null;
+    defaults.sync(router && resolveWorker(router), router, settings, bundle);
   }
   function resolveWorker(routerState) {
     if (!workerBase) return null;
@@ -2673,26 +2755,33 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
-  function syncRelated(routerState, mode, busy) {
-    runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
+  function syncRelated(routerState, mode, busy, initialWorker, readOnly) {
+    if (initialWorker !== undefined) {
+      waitingForRouter = false;
+      firstWorker = initialWorker;
+    }
+    latestRouter = routerState;
     workerView = { router: mode === 'workers' ? routerState : null, busy };
-    profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState);
+    drawAvailability(routerState);
+    profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState, readOnly);
+    syncDefaults();
+  }
+  function drawAvailability(routerState) {
+    // Give automatic sizing the full grid even while availability is in flight.
+    const pending = data.availabilityPending;
+    if (!pending) runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
     const runtimeId = routerState.runtime;
     warnUnavailable(runtimeId, workerView.router && resolveWorker(routerState)?.runtime);
     runtimeList.replaceChildren(...data.runtimes.map(({ id, available }) => {
-      const state = available ? t("可启动") : t("不可启动");
+      const state = detectionFailed ? t("暂无数据") : pending ? t("检测中…") : available ? t("可启动") : t("不可启动");
       const active = id === runtimeId;
-      return h('div', { class: 'runtime-item' + (available ? ' available' : ''), title: state },
+      return h('div', { class: pending ? 'runtime-pending' : 'runtime-item' + (available ? ' available' : ''), title: state },
         logo(id, 'xs'), h('span', { class: 'runtime-check-name' }, runtimeLabel(id)),
         h('span', { class: 'runtime-health' }, h('span', { class: 'runtime-state', 'aria-hidden': 'true' }),
           state, active && h('span', { class: 'chip info' }, t("当前"))));
     }));
-    syncDefaults();
   }
 
-  const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
-  const [serviceLabel, tone] = serviceState(statusData?.service);
-  const fact = (label, ...values) => h('div', { class: 'settings-fact' }, h('span', { class: 'muted' }, label), values);
   function disclosure(label, content) {
     return h('button', { type: 'button', class: 'link settings-toggle', 'aria-controls': content.id,
       'aria-expanded': 'false', onclick(event) {
@@ -2700,26 +2789,11 @@ async function renderSettings(seq) {
         event.currentTarget.setAttribute('aria-expanded', String(!content.hidden));
       } }, label, chevronIcon());
   }
-  const paths = h('div', { id: 'instance-paths', class: 'settings-line', hidden: true },
+  paths.append(
     fact(t("显示名称"), h('b', {}, basics.displayName)),
     fact(t("角色"), soul, basics.soul.uri && h('span', { class: 'mono' }, basics.soul.uri)),
     fact(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—')));
-  const summary = h('section', { class: 'settings-summary', 'aria-label': t("基本信息") },
-    h('div', { class: 'settings-line', role: 'group', 'aria-label': t("记忆与消息渠道") },
-      h('span', { class: 'chip ' + tone, title: t("服务状态") }, serviceLabel),
-      fact('OpenViking', ovSourceLabel,
-        conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread()),
-      fact(t("主渠道"), channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
-        primary?.state ? connectorChip(primary) : unread()),
-      others.length > 0 && fact(t("其他渠道"), h('div', { class: 'settings-channels' },
-        others.map((item) => h('span', { class: 'inline-value' },
-          channelInline(channelType(item.id), channelLabel(item.id)),
-          item.state ? connectorChip(item) : null)))),
-      h('div', { class: 'panel-head-links' },
-        h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
-        h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")),
-        disclosure(t("实例详情"), paths))),
-    paths);
+  details.disabled = false;
 
   const checks = h('div', { id: 'runtime-checks', hidden: true },
     h('div', { class: 'runtime-help muted' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。")),
@@ -2732,13 +2806,110 @@ async function renderSettings(seq) {
       disclosure(t("详情"), checks)),
     checks);
 
-  const router = routerSettingsPanel(data, initialRouter, client, syncRelated);
-  show(
-    pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup',
-      title: t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。") }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
-    h('div', { class: 'settings-flow' }, summary,
-      h('section', { class: 'settings-execution', 'aria-label': t("运行设置") }, router, defaults.panel),
-      profiles.panel, runtimePanel));
+  const router = routerSettingsPanel(data, initialRouter, client, syncRelated, firstRouter);
+  if (data.availabilityPending) {
+    runtimeCount.textContent = t("检测中…");
+    // A late PATH check may update the list, never the editable settings or focus.
+    client.runtime({ flags: 1 }).then(result => {
+      if (!active()) return;
+      if (!Array.isArray(result.runtimes)) throw new ConsoleError(200, 'malformed');
+      const flags = new Map(result.runtimes.map(item => [item?.id, item?.available]));
+      if (data.runtimes.some(item => typeof flags.get(item.id) !== 'boolean')) {
+        throw new ConsoleError(200, 'malformed');
+      }
+      data.runtimes = data.runtimes.map(item => ({ ...item, available: flags.get(item.id) }));
+      data.availabilityPending = false;
+      drawAvailability(latestRouter);
+      profiles.refreshAvailability();
+      defaults.refreshAvailability();
+    }).catch(error => {
+      if (!active()) return;
+      detectionFailed = true;
+      drawAvailability(latestRouter);
+      runtimeCount.textContent = t("暂无数据");
+      runtimeAlert.hidden = false;
+      runtimeAlert.textContent = errorText(error);
+    });
+  }
+  const execution = h('section', { class: 'settings-execution', 'aria-label': t("运行设置") }, router.panel, defaults.panel);
+  placeholder.replaceWith(execution, profiles.panel, runtimePanel);
+  stopSizing = sizeRuntimeChecks(instance, flow, summary, execution, profiles.panel, checks);
+  statusRequest.then(async () => {
+    if (!active()) return;
+    if (statusData?.worker) workerBase = statusData.worker;
+    if (statusData?.router && statusData.router !== initialRouter) router.updateFallback(statusData.router);
+    const channelData = statusData ?? await client.channels().catch(() => null);
+    if (!active()) return;
+    const { primary, others } = settingsChannels(data, channelData);
+    primaryStatus.replaceWith(primary?.state ? connectorChip(primary) : unread());
+    if (others.length) links.before(fact(t("其他渠道"), h('div', { class: 'settings-channels' },
+      others.map((item) => h('span', { class: 'inline-value' },
+        channelInline(channelType(item.id), channelLabel(item.id)),
+        item.state ? connectorChip(item) : null)))));
+  });
+}
+
+// Reserve reading space for the selected profile. A deliberate choice wins until
+// the instance list is replaced; automatic sizing is local to the live page.
+function sizeRuntimeChecks(instance, flow, summary, execution, profiles, checks) {
+  const viewport = flow.closest('.page-workspace-body');
+  const toggle = flow.querySelector('[aria-controls="runtime-checks"]');
+  const heading = toggle.parentElement;
+  const runtimePanel = checks.parentElement;
+  let frame;
+  function setOpen(open) {
+    checks.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+  function fit() {
+    if (!flow.isConnected) return stop();
+    if (runtimeExpansion.has(instance)) return;
+    const reader = profiles.hidden ? null : profiles.querySelector('.role-instruction-scroll');
+    const loading = !profiles.hidden && !profiles.querySelector(':scope > :not(.role-access)');
+    // Measure the actual rows (including wrapped labels) before the next paint.
+    checks.hidden = false;
+    const fits = viewport.scrollHeight <= viewport.clientHeight + 1;
+    // While roles load, allow for the role header, description and model rows.
+    // As soon as the reader exists its actual height is authoritative.
+    const minReader = 260;
+    const spare = profiles.clientHeight - minReader;
+    // Until the selected role arrives, the description and skills may add several
+    // lines. In that band leave the boundary unpainted, not a guessed open state.
+    const pendingRole = loading && fits;
+    const uncertain = pendingRole && spare >= 180 && spare < 360;
+    runtimePanel.classList.toggle('runtime-sizing', uncertain);
+    // Read-only profiles have no instruction reader. Keep the same space for their list.
+    const readOnly = !profiles.hidden && !reader && profiles.querySelector('.role-view');
+    const room = pendingRole || readOnly ? spare >= 360 : !reader || reader.clientHeight >= minReader;
+    setOpen(fits && room);
+  }
+  function schedule() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(fit);
+  }
+  const resize = new ResizeObserver(schedule);
+  const changes = new MutationObserver(() => {
+    if (runtimePanel.classList.contains('runtime-sizing')) fit();
+    else schedule();
+  });
+  function stop() {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    changes.disconnect();
+  }
+  toggle.addEventListener('click', () => {
+    runtimePanel.classList.remove('runtime-sizing');
+    if (instance) runtimeExpansion.set(instance, !checks.hidden);
+    stop();
+  });
+  if (runtimeExpansion.has(instance)) setOpen(runtimeExpansion.get(instance));
+  else {
+    for (const el of [viewport, summary, execution, profiles, heading]) resize.observe(el);
+    changes.observe(profiles, { childList: true, subtree: true });
+    changes.observe(checks, { childList: true, subtree: true });
+    fit();
+  }
+  return stop;
 }
 
 // ---------------------------------------------------------------- Channels
@@ -3699,7 +3870,7 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
   const seq = turn.messages.at(-1)?.inboundSeq ?? turn.start?.inboundSeq ?? null;
   const channelIco = chat?.source && CHANNEL_BRAND.has(chat.source)
     ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${chat.source}.svg`, alt: '' })) : null;
-  const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, meta.effort].filter((v) => v && v !== '—').join(' · ');
+  const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, effortLabel(meta.effort)].filter((v) => v && v !== '—').join(' · ');
   const summary = h('summary', { class: 'trace-turn-head' },
     h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
     h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, '#' + turn.firstId),
@@ -3707,7 +3878,7 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     channelIco,
     sourceAllows('channels') && chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: t("查看这个会话的消息"), onclick: (e) => e.stopPropagation() }, chatLabel(chat))
       : h('b', { class: 'trace-chat' }, chatLabel(chat)),
-    runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
+    runtimeMeta ? h('span', { class: 'trace-meta-pill' }, effortView(meta.effort, runtimeMeta)) : null,
     h('span', { class: 'grow' }),
     tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
     tools && usage ? h('span', { class: 'faint', 'aria-hidden': 'true' }, '·') : null,
@@ -4580,7 +4751,7 @@ function chevronIcon() {
 }
 
 let selectSeq = 0;
-function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder }) {
+function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder, renderLabel }) {
   const id = `ui-select-${++selectSeq}`;
   let current = value;
   const caption = h('span', { class: 'select-value' });
@@ -4611,7 +4782,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   function sync() {
     const match = selected() ?? (placeholder === undefined ? options[0] : null);
     const text = selectedLabel();
-    caption.replaceChildren(...[match && iconFor?.(match[0]), document.createTextNode(text)].filter(Boolean));
+    caption.replaceChildren(...[match && iconFor?.(match[0]), renderLabel?.(text, current) ?? document.createTextNode(text)].filter(Boolean));
     caption.title = text;
     items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
   }
@@ -4688,7 +4859,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
         onclick: () => { if (!disabled) choose(optValue); },
       },
       h('div', { class: 'select-option-body' },
-        h('b', {}, iconFor?.(optValue), text),
+        h('b', {}, iconFor?.(optValue), renderLabel?.(text, optValue) ?? text),
         hint ? h('small', { class: 'select-option-hint' }, hint) : null),
       checkMark());
     });

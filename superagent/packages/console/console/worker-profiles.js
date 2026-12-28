@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { t } from './i18n.js';
+import { effortLabel, effortView, t } from './i18n.js';
 import { h } from './dom.js';
 
 const field = (label, input) => h('label', {}, label, input);
@@ -150,7 +150,7 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     status.className = 'worker-feedback ' + tone;
     status.replaceChildren(text);
   }
-  function sync(next, currentRouter, settings) {
+  function sync(next, currentRouter, settings, bundle) {
     worker = next;
     router = currentRouter;
     metadata = settings;
@@ -158,11 +158,32 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     generation++;
     report();
     draw();
-    if (worker && metadata?.editable && !saving) void load(generation);
+    if (worker && metadata?.editable && !saving) {
+      void load(generation, null, bundle);
+    }
   }
-  async function load(seq, saved) {
+  function matches(bundle) {
+    const state = bundle?.defaults;
+    const base = state?.router;
+    const target = bundle?.runtime;
+    const own = state?.overrides?.[target];
+    return Boolean(target && base && base.runtime === router.runtime
+      && target === (state.runtime || base.runtime) && typeof state.runtime === 'string'
+      && typeof state.revision === 'string' && state.revision
+      && typeof state.fallback === 'string' && typeof state.taskChoice === 'string'
+      && (state.slots === null || Number.isInteger(state.slots))
+      && (state.reservedSlots === null || Number.isInteger(state.reservedSlots))
+      && typeof own?.model === 'string' && typeof own.effort === 'string'
+      && routerModelFor(base.runtime, base) === routerModelFor(router.runtime, router)
+      && (base.effort || '') === (router.effort || '')
+      && metadata.runtimes.some(item => item.id === target)
+      && Array.isArray(bundle.models)
+      && bundle.models.every(item => typeof item?.id === 'string' && item.id));
+  }
+  async function load(seq, saved, bundle) {
     try {
-      const state = saved ?? await client.workerDefaults();
+      const initial = matches(bundle);
+      const state = initial ? bundle.defaults : saved ?? await client.workerDefaults();
       if (seq !== generation || !panel.isConnected) return;
       const target = state.runtime || state.router.runtime;
       const def = metadata.runtimes.find((item) => item.id === target);
@@ -170,9 +191,9 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
         report(t("请刷新查看 Worker 配置。"), 'bad');
         return;
       }
-      let models = [];
-      try { if (def) models = (await client.workerModels(target)).models; }
-      catch { /* Static choices and the advanced editor remain available. */ }
+      let models = initial ? bundle.models : [];
+      try { if (def && !initial) models = (await client.workerModels(target)).models; }
+      catch { /* Keep static choices; a later sync may retry. */ }
       if (seq !== generation || !panel.isConnected) return;
       definition = def;
       catalog = models;
@@ -204,8 +225,8 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     const levels = workerEfforts(definition, catalog, model || baseModel);
     const effort = own.effort || baseEffort;
     if (effort && levels.length && !levels.includes(effort)) {
-      report(t("{0} 不支持 {1}。请选择推理档位，同时保存模型和档位。", model || baseModel, effort));
-      status.append(...levels.map((level) => button(level, () => save({ model, effort: level }))),
+      report(t("{0} 不支持 {1}。请选择推理档位，同时保存模型和档位。", model || baseModel, effortLabel(effort)));
+      status.append(...levels.map((level) => button(effortView(level), () => save({ model, effort: level }))),
         button(t("取消"), () => report()));
       status.querySelector('button').focus({ preventScroll: true });
       return;
@@ -255,10 +276,10 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     for (const { id, available } of data.runtimes) {
       if (!allowed(id) || (!available && definition?.id !== id)) continue;
       const label = runtimeLabel(id);
-      options.push([id, available ? label : t("{0}（不可启动）", label), { disabled: !available }]);
+      options.push([id, data.availabilityPending || available ? label : t("{0}（不可启动）", label), { disabled: !available }]);
     }
     runtimePicker.setOptions(options, snapshot.runtime || '');
-    runtimePicker.setDisabled(saving);
+    runtimePicker.setDisabled(saving || !!data.availabilityPending);
     return runtimePicker.el;
   }
 
@@ -269,8 +290,9 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
       return;
     }
     const title = h('div', { class: 'worker-row-title' },
-      h('h2', {}, t("Worker 默认")), editDefaults,
-      snapshot && h('span', { class: 'router-head-sub' }, t("自动保存，新任务生效")));
+      h('h2', {}, t("Worker 默认")), metadata?.editable && editDefaults,
+      (snapshot || metadata?.editable === false) && h('span', { class: 'router-head-sub' },
+        snapshot ? t("自动保存，新任务生效") : t("只读")));
     let runtime = worker.runtime;
     let model = modelInline(worker, t("CLI 默认"));
     let effort = effortInline(worker, t("CLI 默认"));
@@ -296,11 +318,12 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
         effort = effortInline({ ...worker, runtime, model: display, effort: baseEffort,
           defaultEffort: display === baseModel ? router.defaultEffort : null }, t("CLI 默认"));
       } else {
-        const inherit = [label, baseEffort].filter(Boolean).join(' · ');
+        const inherit = [label, effortLabel(baseEffort)].filter(Boolean).join(' · ');
         const choice = createSelect({
           label: t("Worker 推理档位"), value: own.effort || '',
-          placeholder: t("{0}（不支持）", effective),
-          options: [...levels.map(level => [level, level]),
+          placeholder: t("{0}（不支持）", effortLabel(effective)),
+          renderLabel: (text, level) => effortView(level || baseEffort, text),
+          options: [...levels.map(level => [level, effortLabel(level)]),
             ['', inherit, { disabled: !!baseEffort && !levels.includes(baseEffort) }]],
           onChange: level => save({ effort: level }),
         });
@@ -313,7 +336,7 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
       worker.followsRouter && h('span', { class: 'chip info' }, t("跟随 Router")));
     panel.replaceChildren(settingsRow(title, runtimeField, model, effort), status);
   }
-  return { panel, sync };
+  return { panel, sync, refreshAvailability() { if (snapshot) runtimeChoices(); } };
 }
 
 // A copy is a new role. Only the original can keep its legacy runtime.
@@ -335,16 +358,23 @@ export function profileValues(profile, preferred, overrides, router) {
   };
 }
 
-export function workerProfilePanel({ client, onSettings, position, data, runtimeLabel, runtimeChip, runtimeIcon, createSelect, createPicker, openSettingsModal, render, errors, errorText }) {
+export function workerProfilePanel({ client, firstProfiles, onSettings, position, data, runtimeLabel, runtimeChip, runtimeIcon, createSelect, createPicker, openSettingsModal, render, errors, errorText }) {
   const panel = h('section', { class: 'role-directory' });
   const available = (id) => data.runtimes.some((r) => r.id === id && r.available);
-  const runtimeOption = ({ id }) => [id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))];
+  const runtimeOption = ({ id }) => [id, data.availabilityPending || available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))];
   const editDefaults = button(t("高级设置"), () => openEditor(null, editDefaults, 'defaults'), { hidden: true, 'aria-haspopup': 'dialog' });
   let mode;
   let generation = 0;
   let settings;
   let preferred;
   let activeRouter;
+  const access = h('div', { class: 'panel-head muted role-access', role: 'status' },
+    t("如需编辑，请在管理台所在机器执行 ovsa console auth，再用 API key 登录。启用后会隐藏 SSH 远程来源。"));
+  let routerReadOnly = false;
+  function showAccess() {
+    if (!routerReadOnly && settings?.editable !== false) return access.remove();
+    if (access.parentNode !== panel) panel.prepend(access);
+  }
   let selectedId = position?.id;
   let finishRestore;
   let savedDefaults;
@@ -432,9 +462,9 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
         runtime.replaceChildren(runtimeChip(values.runtime));
         if (inherits) runtime.append(h('span', { class: 'role-source' }, t("跟随 Worker（旧配置）")));
         if (profile.enabled === false) runtime.append(h('span', { class: 'chip warn' }, t("已停用")));
-        else if (!available(values.runtime) || !settings.runtimes.some((item) => item.id === values.runtime)) runtime.append(h('span', { class: 'chip warn' }, t("不可启动")));
+        else if (!data.availabilityPending && (!available(values.runtime) || !settings.runtimes.some((item) => item.id === values.runtime))) runtime.append(h('span', { class: 'chip warn' }, t("不可启动")));
         metric(model, t("模型"), profile.model, values.model);
-        metric(effort, t("推理档位"), profile.effort, values.effort);
+        metric(effort, t("推理档位"), profile.effort, effortView(values.effort));
       };
       redrawSummary();
       const actions = editable && h('div', { class: 'settings-actions' },
@@ -486,18 +516,23 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
   async function refresh() {
     const seq = ++generation;
     try {
-      const result = await client.workerProfiles();
-      if (seq !== generation) return;
+      const request = firstProfiles ?? client.workerProfiles();
+      firstProfiles = null;
+      const result = await request;
+      if (seq !== generation || !panel.isConnected) return;
       settings = result;
       redrawSummary = null;
       const { profiles, editable } = settings;
       editDefaults.hidden = !editable;
       onSettings();
       panel.replaceChildren();
-      if (!editable) panel.append(h('div', { class: 'panel-head muted' }, errors.api_key_required));
+      showAccess();
       panel.append(profileView(profiles, editable));
     } catch (error) {
-      if (seq === generation) panel.replaceChildren(h('div', { class: 'panel-body' }, 'Worker Profiles · ', errorText(error)));
+      if (seq === generation) {
+        panel.replaceChildren(h('div', { class: 'panel-body' }, 'Worker Profiles · ', errorText(error)));
+        showAccess();
+      }
     }
   }
 
@@ -548,6 +583,7 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
       onChange: syncModel,
     });
     let invalidEffort = false;
+    let inheritedEffort = '';
     let invalidModel = false;
     let reset = false;
     let seq = 0;
@@ -557,9 +593,11 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
       model = value;
       refreshChoices();
     }, 'draft');
-    const effort = createSelect({ label: t("推理档位"), options: [], onChange: () => {
-      refreshChoices();
-    } });
+    const effort = createSelect({
+      label: t("推理档位"), options: [],
+      renderLabel: (text, level) => effortView(level || inheritedEffort, text),
+      onChange: () => refreshChoices(),
+    });
     async function syncModel() {
       const request = ++seq;
       const target = defaults ? runtime.value || state.router.runtime
@@ -578,7 +616,7 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
       const inherit = defaults ? (follows ? t("跟随 Router") : t("CLI 默认")) : t("跟随 Worker");
       const resolved = activeRouter?.runtime === target ? activeRouter.resolvedModel : '';
       const inheritedModel = (!defaults && own.model) || routerModelFor(target, state.router, resolved);
-      const inheritedEffort = (!defaults && own.effort) || (follows && state.router.effort) || '';
+      inheritedEffort = (!defaults && own.effort) || (follows && state.router.effort) || '';
       const inherited = [inherit, inheritedModel].filter(Boolean).join(' · ');
       model = saved.model ?? '';
       const names = new Set([...(def?.models ?? []), own.model, inheritedModel, saved.model].filter(Boolean));
@@ -591,11 +629,11 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
         picker.nodes[0].setAttribute('aria-invalid', String(invalidModel));
         const levels = workerEfforts(def, catalog, model || inheritedModel);
         const conflict = defaults && model && inheritedEffort && !levels.includes(inheritedEffort);
-        const inheritedLabel = [inherit, inheritedEffort].filter(Boolean).join(' · ');
+        const inheritedLabel = [inherit, effortLabel(inheritedEffort)].filter(Boolean).join(' · ');
         const options = [['', conflict ? t("{0}（不支持）", inheritedLabel) : inheritedLabel],
-          ...levels.map((level) => [level, level])];
+          ...levels.map((level) => [level, effortLabel(level)])];
         invalidEffort = wanted ? !levels.includes(wanted) : Boolean(conflict);
-        if (wanted && invalidEffort) options.push([wanted, t("{0}（不支持）", wanted), { disabled: true }]);
+        if (wanted && invalidEffort) options.push([wanted, t("{0}（不支持）", effortLabel(wanted)), { disabled: true }]);
         effort.setOptions(options, wanted || '');
         effort.setDisabled(!levels.length && !wanted);
         effort.trigger.setAttribute('aria-invalid', String(invalidEffort));
@@ -818,7 +856,9 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
     }
   }
 
-  function sync(next, runtime, router) {
+  function sync(next, runtime, router, readOnly = false) {
+    routerReadOnly = readOnly;
+    if (next === 'workers') showAccess();
     preferred = savedDefaults ? savedDefaults.runtime || router.runtime : runtime;
     activeRouter = router;
     if (next === mode) {
@@ -829,6 +869,7 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
     panel.hidden = mode !== 'workers';
     if (!panel.hidden) void refresh();
     else {
+      firstProfiles = null;
       generation++;
       settings = null;
       savedDefaults = null;
@@ -840,5 +881,5 @@ export function workerProfilePanel({ client, onSettings, position, data, runtime
     if (!selectedId || panel.hidden || !panel.querySelector('.role-detail')) return null;
     return { id: selectedId, scroll: panel.querySelector('.role-instruction-scroll > div')?.scrollTop ?? 0 };
   }
-  return { panel, sync, editDefaults, showDefaults, readingPosition, get settings() { return settings; } };
+  return { panel, sync, editDefaults, showDefaults, readingPosition, refreshAvailability() { redrawSummary?.(); }, get settings() { return settings; } };
 }

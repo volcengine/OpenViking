@@ -1222,12 +1222,18 @@ tr.clickable:hover .row-link { color: var(--text); }
   background: var(--conv-list); border-radius: 9px 9px 0 0; border-top: 0;
 }
 .runtime-heading { border-radius: 9px; }
+.runtime-sizing { visibility: hidden; }
+.settings-flow:has(.runtime-sizing) > .role-directory:empty { border-color: transparent; background: none; }
 .runtime-help { padding: 10px 16px 0; font-size: var(--type-label); border-top: 1px solid var(--conv-border-hairline); }
 .settings-line[hidden], .runtime-heading [hidden] { display: none; }
 .settings-toggle {
   display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   padding: 4px 0; border: 0; background: transparent; color: var(--blue); font: inherit; cursor: pointer;
 }
+.settings-pending::before { content: attr(data-size); visibility: hidden; }
+.settings-pending:empty::after { content: '…'; }
+.settings-pending:empty::after, .settings-pending > span { position: absolute; inset-inline: 0; text-align: center; }
+.settings-pending { position: relative; }
 .settings-toggle:hover { text-decoration: underline; }
 .runtime-heading .chip { white-space: normal; height: auto; min-height: 22px; overflow-wrap: anywhere; }
 .settings-toggle[aria-expanded=true] .select-caret { transform: rotate(180deg); }
@@ -1267,7 +1273,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 .runtime-heading { font-size: var(--type-label); }
 .runtime-heading .num { margin-right: auto; }
 .runtime-check { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 18px; padding: 14px 16px; }
-.runtime-item {
+:is(.runtime-item, .runtime-pending) {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 10px;
   font-size: var(--type-label); line-height: 1.4; min-width: 0;
 }
@@ -1287,11 +1293,11 @@ tr.clickable:hover .row-link { color: var(--text); }
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-.settings-flow:has(> .role-directory[hidden], .role-empty) .runtime-item {
+.settings-flow:has(> .role-directory[hidden], .role-empty) :is(.runtime-item, .runtime-pending) {
   align-content: center; padding: var(--tile-padding) 12px; border: 1px solid var(--conv-border-hairline); border-radius: 8px;
 }
 @container settings (max-width: 500px) {
-  .settings-flow .runtime-check .runtime-item { padding-inline: 4px; column-gap: 5px; }
+  .settings-flow .runtime-check :is(.runtime-item, .runtime-pending) { padding-inline: 4px; column-gap: 5px; }
 }
 @container settings (max-width: 1260px) { .runtime-check { gap: 9px 12px; } }
 @container settings (max-width: 940px) { .runtime-check { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -1701,6 +1707,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .settings-execution .select-value { display: flex; align-items: center; gap: 6px; white-space: normal; overflow-wrap: anywhere; }
 .settings-execution .select-caret { stroke: var(--conv-accent); stroke-width: 2.5; width: 16px; height: 16px; }
 .settings-execution .unsupported .select-trigger { border-color: var(--red); }
+.effort-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.effort-meaning { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.settings-execution .ui-select .select-option-body b { white-space: normal; overflow-wrap: anywhere; }
+.settings-modal .worker-field .select-trigger:has(.effort-label) { min-height: 38px; height: auto; padding-block: 5px; }
 .settings-execution .settings-value :is(.settings-model-btn[aria-expanded="true"], button:hover:not(:disabled)) {
   background: var(--conv-accent-soft); color: var(--conv-accent-text); border-color: var(--conv-accent);
 }
@@ -1711,10 +1721,24 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .settings-execution .settings-value .settings-model-btn::after {
   width: 7px; height: 7px; border-width: 0 2px 2px 0; color: var(--conv-accent);
 }
+/* Reserve a single line with the default badge. Longer model names still wrap. */
+.settings-execution .settings-value .router-model-btn { min-height: 35px; }
 .settings-execution .router-setting-value .inline-value { justify-content: flex-start; gap: 2px 6px; }
 .worker-source { color: var(--muted); font-size: var(--type-meta); }
+/* Keep Worker default and Advanced on one line above the compact layout. */
+@container settings (width > 940px) {
+  .settings-execution:lang(en) { --role-width: max(180px, 18%); }
+}
 .worker-row-title, .worker-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .worker-row-title { gap: 2px 7px; }
+/* Leave the advanced button and caption room until editing permissions resolve. */
+.settings-execution:has(.router-row-title .router-head-sub:not(:empty)) .worker-row-title {
+  min-height: calc(28px + 2px + 1.5714 * var(--type-meta)); align-content: start;
+}
+.settings-execution:has(.router-row-title .router-head-sub:not(:empty)) .worker-row-title h2 {
+  align-content: center;
+  min-height: 28px;
+}
 .worker-row-title .router-head-sub { flex-basis: 100%; margin: 0; }
 .worker-row-title .btn { font-size: var(--type-meta); padding: 2px 6px; min-height: 23px; height: auto; }
 .worker-feedback { font-size: var(--type-meta); padding: 0 16px 10px; color: var(--muted); }
@@ -1737,7 +1761,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-directory:not([hidden]), .role-view, .role-detail, .role-index {
   display: flex; flex-direction: column; min-width: 0;
 }
-.role-directory:has(.role-view), .role-view { flex: 1 0 auto; }
+.role-directory:empty, .role-directory:has(> .role-access:only-child), .role-directory:has(.role-view), .role-view { flex: 1 0 auto; }
+.role-directory > .role-access { font-size: var(--type-meta); padding: 7px 16px; }
 .role-empty { flex: 1; display: flex; flex-direction: column; }
 .role-header, .role-empty-head {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
@@ -1756,6 +1781,12 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .role-title .btn { min-height: 30px; padding: 4px 10px; }
 .role-values { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
 .role-values .inline-value { min-width: 0; max-width: 100%; gap: 4px 8px; }
+/* Keep effort aligned while the inherited CLI model resolves. */
+@container settings (min-width: 681px) {
+  .role-values > .inline-value:nth-child(2):has(.role-source) .chip {
+    min-width: 6.25rem; justify-content: center;
+  }
+}
 .role-values .muted, .role-skills .muted { font-size: var(--type-meta); font-weight: 500; }
 .role-values .chip:not(.warn), .role-skills .chip { color: var(--text); }
 .role-source { font-size: var(--type-meta); color: var(--conv-accent-text); }
@@ -1771,6 +1802,9 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 .role-index, .role-detail { gap: 8px; }
 @container settings (min-width: 681px) {
+  /* A read-only role has no instruction editor. Let its list determine the minimum height. */
+  .role-directory:has(> .role-access) .role-detail:not(:has(.role-instruction-box)) { min-height: auto; }
+  .role-directory:has(> .role-access) .role-list-space { min-height: 65px; } /* Two 31px choices and their gap. */
   .role-detail { contain: size; min-height: 150px; overflow: auto; scrollbar-width: thin; }
   /* Reserve the thin scrollbar in the workspace padding when switching between short and long profiles. */
   @supports (scrollbar-gutter: stable) {
@@ -1831,6 +1865,13 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   white-space: normal; overflow-wrap: anywhere; max-width: 100%; min-height: 22px; height: auto; line-height: 1.5;
 }
 @container settings (min-width: 681px) and (max-width: 940px) {
+  .router-row-title:lang(en) .router-head-sub:not(:empty) { min-height: 2lh; }
+  .settings-execution:has(.router-row-title .router-head-sub:not(:empty)) .worker-row-title {
+    min-height: calc(2 * (28px + 2px) + 1.5714 * var(--type-meta));
+  }
+  .settings-execution .settings-row, .settings-execution .settings-columns {
+    grid-template-columns: var(--role-width) minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 1fr);
+  }
   .settings-row, .settings-columns { --role-width: 145px; gap: 8px; padding-inline: 12px; }
   .role-workspace { column-gap: 8px; }
   .settings-row, .settings-line, .runtime-heading { padding-block: 6px; }
