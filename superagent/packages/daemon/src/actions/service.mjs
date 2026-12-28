@@ -1666,10 +1666,9 @@ export class ActionService {
       return row.event_id === check.eventId || (Number.isSafeInteger(attempt) && attempt > 0
         && attempt <= check.attempt + 1 && row.event_id === `timer-check:${occurrence}:${attempt}`);
     };
-    const event = this.store.db.prepare(`SELECT connector_instance, kind, scope_key, event_id, event_json
-      FROM connector_events WHERE seq = ? AND status = 'DONE'`);
-    if (!check || check.status === 'completed' || !this.tasks || !matches(fence)
-      || !matches(event.get(inboundSeq)) || !caller.covers.every(matches)) {
+    if (!check || check.status === 'completed' || check.event?.data?.timer?.occurrence_id !== occurrence
+      || !this.tasks || !matches(fence) || !caller.covers.every(matches)
+      || (inboundSeq !== fence.seq && !matches(this.store.acceptedRow(inboundSeq)))) {
       throw blocked('inactive_occurrence', `The report must belong to this pending timer occurrence. ${NO_ACTION}`);
     }
     const authorized = target?.mode === 'owner'
@@ -1679,7 +1678,7 @@ export class ActionService {
         && !scope.unknown && !scope.threadId && !scope.inThread
         && scope.convKey === conversationKeyFor(connector, { id: target.chat_id });
     if (!authorized) throw blocked('timer_delivery_target', `The report must use the configured timer destination. ${NO_ACTION}`);
-    return seq => matches(event.get(seq));
+    return seq => matches(this.store.acceptedRow(seq));
   }
 
   // Where a notice to the owner goes: the primary IM (config.channel), or the

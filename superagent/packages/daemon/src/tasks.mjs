@@ -1929,7 +1929,8 @@ export class TaskManager {
       WHERE task_id = ? AND seq = ? AND handed_back_at_ms IS NOT NULL LIMIT 1`);
     const matchesDestination = row => {
       if (scope?.timerOrigin) {
-        return row.origin_instance === 'timer' && row.round === row.current_round && scope.timerOrigin(row.origin_seq);
+        return row.origin_instance === 'timer' && row.round === row.current_round
+          && !returned.get(row.task_id, row.origin_seq) && scope.timerOrigin(row.origin_seq);
       }
       if (by === 'notify_owner' && scope?.approvalSeq == null) return !row.origin_chat || this.reportsToOwner(row);
       return reportDestination(this.db, row, scope);

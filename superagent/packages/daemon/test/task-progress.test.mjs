@@ -548,6 +548,8 @@ test('a timer finish cannot transfer a report to another chat, task or ordinary 
   const id = await finishReport(s, 'Timer', { trigger_ids: [timer.due] });
   const other = await finishReport(s, 'Chat');
   const fields = { task_ids: [id] };
+  s.connectors.manifests = fakeConnectors({ ids: ['lark', 'lark-other'] }).manifests;
+  await assert.rejects(timer.finish({ ...fields, source: 'lark-other' }), { code: 'timer_delivery_target' });
   await assert.rejects(timer.finish({ ...fields, chat_id: 'oc_other' }), { code: 'timer_delivery_target' });
   await assert.rejects(timer.finish({ task_ids: [other] }), { code: 'ambiguous_report' });
   await assert.rejects(timer.finish({ ...fields, report_ids: [s.tasks.delivery(s.tasks.get(other)).reportId] }),
@@ -581,6 +583,22 @@ test('a prior unbound send cannot prove a later timer report was delivered', asy
   assert.equal(s.connectors.calls.length, 1);
   assert.equal(timer.status(), 'pending');
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+});
+
+test('a timer retry after completion persistence failed reuses only the bound receipt', async t => {
+  const s = setup(t);
+  const timer = await timerRun(t, s);
+  const id = await finishReport(s, 'First', { trigger_ids: [timer.due] });
+  const repository = s.service.timers;
+  const complete = repository.markOccurrenceCompleted;
+  repository.markOccurrenceCompleted = () => { throw new Error('storage unavailable'); };
+  await assert.rejects(timer.finish({ task_ids: [id] }), /storage unavailable/);
+  assert.equal(timer.status(), 'pending');
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  repository.markOccurrenceCompleted = complete;
+  await timer.check();
+  assert.equal((await timer.finish({ task_ids: [id] })).data.completed, true);
+  assert.equal(s.connectors.calls.length, 1);
 });
 
 test('a timer for the owner refuses a partial finish and never retries an uncertain report', async t => {
