@@ -50,13 +50,42 @@ function occurrenceCheckRow(row) {
   };
 }
 
-function validateTimezone(value) {
-  const timezone = typeof value === 'string' && value.trim() ? value.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+function usableTimezone(zone) {
+  if (typeof zone !== 'string' || !zone) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date());
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
   } catch {
-    throw new Error('timezone is invalid');
+    return false;
   }
+}
+
+export function defaultTimezone() {
+  const tz = process.env.TZ?.trim();
+  // ICU can return Etc/Unknown, no name, or even UTC for an unsupported TZ.
+  // Keep usable ICU names and offsets (including GMT+8), but don't mistake
+  // a fixed-offset setting for UTC just because ICU didn't recognize it.
+  if (tz && /^[+-]/.test(tz) && usableTimezone(tz)) return tz;
+  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ambiguousUTC = resolved === 'UTC' && tz && !usableTimezone(tz);
+  if (!ambiguousUTC && usableTimezone(resolved)) return resolved;
+  if (usableTimezone(tz)) return tz;
+
+  // A fixed POSIX TZ gives the offset *to* UTC: <+08>-8 means +08:00.
+  // Never reduce a zone with daylight saving rules to today's offset.
+  const fixed = /^(?:<[A-Za-z0-9+-]{3,}>|[A-Za-z]{3,})([+-]?)(\d{1,2})(?::([0-5]\d)(?::00)?)?$/.exec(tz);
+  if (fixed) {
+    const [, sign, hours, minutes = '00'] = fixed;
+    const offset = `${sign === '-' ? '+' : '-'}${hours.padStart(2, '0')}:${minutes}`;
+    if (usableTimezone(offset)) return offset;
+  }
+  throw new Error('Cannot determine the daemon timezone. Set TZ to an IANA time zone or specify a timer timezone.');
+}
+
+function validateTimezone(value) {
+  if (value == null) return defaultTimezone();
+  const timezone = typeof value === 'string' && value.trim();
+  if (!usableTimezone(timezone)) throw new Error('timezone is invalid');
   return timezone;
 }
 
