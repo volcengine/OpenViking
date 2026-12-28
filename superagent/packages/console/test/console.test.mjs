@@ -3,6 +3,7 @@
 
 import { WorkerSettings } from '../../daemon/src/worker-settings.mjs';
 import { saveWorkerProfiles } from '../../daemon/src/console-workers.mjs';
+import { supportsFileReplaceRetry } from '../../daemon/src/platform/index.mjs';
 import { InstanceLock } from '../../daemon/src/lock.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1663,6 +1664,82 @@ test('a busy manifest leaves the profile draft retryable without publishing a ch
     assert.equal((await save(route, change)).status, 200);
     assert.deepEqual((await read(route)).profiles, profiles);
   });
+});
+
+test('Worker profile replacement retries only transient denials and never publishes a failed edit', async t => {
+  const route = '/worker-profiles';
+  let publications = 0;
+  await withWorkerConsole(async ({ config, read, save }) => {
+    const file = config.manifestPath;
+    const original = fs.readFileSync(file, 'utf8');
+    const profiles = [{ id: 'review', description: 'Review', runtime: 'codex' }];
+    const change = { expected: (await read(route)).revision, profiles };
+    const rename = fs.renameSync;
+    const copy = fs.copyFileSync;
+    let attempts, backups, staged, fail;
+    t.mock.method(fs, 'copyFileSync', (from, to, ...args) => {
+      if (to === file + '.bak') backups++;
+      return copy(from, to, ...args);
+    });
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (to === file) {
+        staged.add(from);
+        attempts++;
+        const code = fail(from, attempts);
+        if (code) throw Object.assign(new Error('replace denied'), { code });
+      }
+      return rename(from, to);
+    });
+    async function attempt(inject, count, error, expectedFile = original) {
+      attempts = backups = 0;
+      staged = new Set();
+      fail = inject;
+      const result = await save(route, change);
+      assert.equal(result.status, error ? 409 : 200);
+      assert.equal(result.body.error, error);
+      assert.equal(attempts, count);
+      assert.equal(backups, 1);
+      assert.equal(staged.size, 1);
+      assert.equal(fs.existsSync([...staged][0]), false);
+      assert.equal(fs.existsSync(file + '.lock'), false);
+      assert.equal(fs.readFileSync(file + '.bak', 'utf8'), original);
+      if (error) {
+        assert.equal(publications, 0);
+        assert.deepEqual(config.workerProfiles, []);
+        assert.equal(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null, expectedFile);
+      }
+    }
+    const failed = 'router_config_not_saved';
+    await attempt(() => 'EACCES', 1, failed);
+    await attempt(() => 'EBUSY', 1, failed);
+    await attempt(() => 'EPERM', supportsFileReplaceRetry ? 4 : 1, failed);
+    if (!supportsFileReplaceRetry) return;
+    for (const mutate of [source => fs.appendFileSync(source, ' '), source => fs.unlinkSync(source)]) {
+      await attempt((source, n) => {
+        if (n === 2) mutate(source);
+        return 'EPERM';
+      }, 2, failed);
+    }
+    const external = JSON.parse(original);
+    external.agents[0].displayName = 'Edited elsewhere';
+    for (const content of [JSON.stringify(external), null]) {
+      await attempt((source, n) => {
+        if (n === 2) {
+          if (content === null) fs.unlinkSync(file);
+          else fs.writeFileSync(file, content);
+        }
+        return 'EPERM';
+      }, 2, 'router_settings_changed', content);
+      fs.writeFileSync(file, original);
+    }
+    await attempt((source, n) => n <= 2 && 'EPERM', 3);
+    assert.equal(publications, 1);
+    assert.deepEqual((await read(route)).profiles, profiles);
+    assert.equal(config.workerProfiles[0].id, 'review');
+    assert.equal((await save(route, change)).body.error, 'router_settings_changed');
+    assert.equal(publications, 1);
+    assert.equal(backups, 1);
+  }, { onWorkerChange: () => { publications++; } });
 });
 
 test('a stale daemon cannot save profiles to a replacement instance with the same ID and revision', async () => {

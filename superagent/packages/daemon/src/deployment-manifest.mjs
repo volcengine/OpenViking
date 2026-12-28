@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { InstanceLock } from './lock.mjs';
+import { isRetryableFileReplace, supportsFileReplaceRetry } from './platform/index.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadDeploymentManifest } = require('../../../deployment-config.cjs');
@@ -23,20 +24,57 @@ function stage(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const temporary = `${filePath}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    const contents = `${JSON.stringify(value, null, 2)}\n`;
+    fs.writeFileSync(temporary, contents, { mode: 0o600, flag: 'wx' });
     loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: temporary, HOME: os.homedir() });
-    return temporary;
+    return { temporary, contents };
   } catch (error) {
     fs.rmSync(temporary, { force: true });
     throw error;
   }
 }
 
-function save(filePath, value) {
-  const temporary = stage(filePath, value);
+// Hand edits need not honor the manifest lock. Check identity as well as
+// bytes so a replacement with the same JSON cannot inherit a pending write.
+function snapshot(file, bytes = fs.readFileSync(file)) {
+  const { dev, ino, mtimeNs } = fs.lstatSync(file, { bigint: true });
+  return {
+    bytes,
+    unchanged() {
+      const now = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+      return now?.dev === dev && now.ino === ino && now.mtimeNs === mtimeNs && fs.readFileSync(file).equals(bytes);
+    },
+  };
+}
+
+function checkOriginal(original) {
+  if (!original.unchanged()) throw Object.assign(new Error('Configuration changed during save'), { code: 'manifest_conflict' });
+}
+
+// Only retry the rename. Keep the lock and do not yield between the edit,
+// backup, replacement and publication of the new profiles.
+function replaceStaged(temporary, filePath, staged, original) {
+  const delays = [10, 20, 40];
+  for (let attempt = 0; ; attempt++) {
+    if (!staged.unchanged()) throw new Error('Staged configuration changed during save');
+    checkOriginal(original);
+    try {
+      fs.renameSync(temporary, filePath);
+      return;
+    } catch (error) {
+      if (attempt >= delays.length || !isRetryableFileReplace(error, ['EPERM'])) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+    }
+  }
+}
+
+function save(filePath, value, original) {
+  const { temporary, contents } = stage(filePath, value);
   try {
+    const staged = original && snapshot(temporary, Buffer.from(contents));
     if (fs.existsSync(filePath)) fs.copyFileSync(filePath, `${filePath}.bak`);
-    fs.renameSync(temporary, filePath);
+    if (original) replaceStaged(temporary, filePath, staged, original);
+    else fs.renameSync(temporary, filePath);
   } finally {
     fs.rmSync(temporary, { force: true });
   }
@@ -50,7 +88,7 @@ function currentValue(filePath) {
 }
 
 export function validateManifest(filePath, value) {
-  fs.rmSync(stage(filePath, value), { force: true });
+  fs.rmSync(stage(filePath, value).temporary, { force: true });
 }
 
 export function writeManifest(filePath, value, { expected } = {}) {
@@ -64,12 +102,14 @@ export function writeManifest(filePath, value, { expected } = {}) {
 
 // Patch a fresh, validated manifest under the same lock. Preserve all other
 // instances and fields; a repeated command does not rewrite the file/backup.
-export function updateManifest(filePath, edit) {
+export function updateManifest(filePath, edit, { retryReplace = false } = {}) {
   return withManifestLock(filePath, () => {
+    const original = retryReplace && supportsFileReplaceRetry ? snapshot(filePath) : null;
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: filePath, HOME: os.homedir() });
-    const value = currentValue(filePath);
+    const value = original ? JSON.parse(original.bytes.toString('utf8')) : currentValue(filePath);
     const before = JSON.stringify(value);
     edit(value, deployment);
-    if (JSON.stringify(value) !== before) save(filePath, value);
+    if (original) checkOriginal(original);
+    if (JSON.stringify(value) !== before) save(filePath, value, original);
   });
 }

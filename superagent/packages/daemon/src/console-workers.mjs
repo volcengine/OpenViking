@@ -155,8 +155,9 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
       try { loaded = loadWorkerProfiles(JSON.stringify(profiles)); } catch { refuse('worker_profile_files', 400); }
       if (profiles.length) value.agents[index].workerProfiles = profiles;
       else delete value.agents[index].workerProfiles;
-    });
+    }, { retryReplace: true });
   } catch (error) {
+    if (error.code === 'manifest_conflict') return failure('router_settings_changed');
     if (error.code === 'lock_held') return failure('busy');
     return error.response ?? failure('router_config_not_saved');
   }
