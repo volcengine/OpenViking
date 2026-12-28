@@ -173,8 +173,10 @@ class CronService:
         try:
             temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temporary.replace(self.store_path)
-        finally:
+        except BaseException:
+            # A successful replace already moved the temporary file.
             temporary.unlink(missing_ok=True)
+            raise
 
     async def start(self) -> None:
         """Start the cron service."""
@@ -327,7 +329,11 @@ class CronService:
         )
 
         store.jobs.append(job)
-        self._save_store()
+        try:
+            self._save_store()
+        except BaseException:
+            store.jobs.pop()
+            raise
         self._arm_timer()
 
         logger.info(f"Cron: added job '{name}' ({job.id})")
@@ -336,16 +342,21 @@ class CronService:
     def remove_job(self, job_id: str) -> bool:
         """Remove a job by ID."""
         store = self._load_store()
-        before = len(store.jobs)
-        store.jobs = [j for j in store.jobs if j.id != job_id]
-        removed = len(store.jobs) < before
+        previous = store.jobs
+        remaining = [j for j in previous if j.id != job_id]
+        if len(remaining) == len(previous):
+            return False
 
-        if removed:
+        store.jobs = remaining
+        try:
             self._save_store()
-            self._arm_timer()
-            logger.info(f"Cron: removed job {job_id}")
+        except BaseException:
+            store.jobs = previous
+            raise
 
-        return removed
+        self._arm_timer()
+        logger.info(f"Cron: removed job {job_id}")
+        return True
 
     def enable_job(self, job_id: str, enabled: bool = True) -> CronJob | None:
         """Enable or disable a job."""
@@ -358,10 +369,15 @@ class CronService:
                     next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
                     if next_run_at_ms is None:
                         raise ValueError("Schedule does not have a future run time")
+                previous = job.enabled, job.updated_at_ms, job.state.next_run_at_ms
                 job.enabled = enabled
                 job.updated_at_ms = _now_ms()
                 job.state.next_run_at_ms = next_run_at_ms
-                self._save_store()
+                try:
+                    self._save_store()
+                except BaseException:
+                    job.enabled, job.updated_at_ms, job.state.next_run_at_ms = previous
+                    raise
                 self._arm_timer()
                 return job
         return None
