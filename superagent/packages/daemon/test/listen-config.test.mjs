@@ -4,6 +4,7 @@
 import { removeTempDir } from './safe-rm.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -152,8 +153,24 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['listen.json'], 'no temp or lock file is left behind');
 });
 
-// Exercise both platform branches on every host. Only the atomic replacement
-// fails here: the lock, validation, staging and successful rename are real.
+// The facade selects the host once at import. Load one isolated copy with
+// the other adapter, leaving the host's filesystem and lock untouched.
+async function otherPlatformUpdater() {
+  const url = new URL('../src/listen-config.mjs?other-platform', import.meta.url);
+  const adapter = process.platform === 'win32' ? 'posix' : 'win32';
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === url.href && specifier === './platform/index.mjs') {
+        return nextResolve(`./platform/${adapter}.mjs`, context);
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  try { return (await import(url)).updateListenFile; }
+  finally { hooks.deregister(); }
+}
+const otherUpdate = await otherPlatformUpdater();
+
 function replacement(t, { platform = 'win32', code = 'EPERM', failures = 1, initial = '{}', edit } = {}) {
   const file = path.join(tempDir(t), 'listen.json');
   if (initial !== null) fs.writeFileSync(file, initial);
@@ -166,18 +183,11 @@ function replacement(t, { platform = 'win32', code = 'EPERM', failures = 1, init
     edit?.(source, target, state.attempts);
     throw Object.assign(new Error('replacement failed'), { code });
   });
-  const save = () => {
-    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
-    try {
-      Object.defineProperty(process, 'platform', { value: platform });
-      return updateListenFile(file, value => {
-        state.mutations += 1;
-        value['*'] = 'mention';
-      });
-    } finally {
-      Object.defineProperty(process, 'platform', descriptor);
-    }
-  };
+  const update = (platform === 'win32') === (process.platform === 'win32') ? updateListenFile : otherUpdate;
+  const save = () => update(file, value => {
+    state.mutations += 1;
+    value['*'] = 'mention';
+  });
   return { file, save, state };
 }
 
@@ -191,10 +201,13 @@ for (const initial of [null, '{}']) {
   });
 }
 
-for (const [platform, code, attempts] of [['win32', 'EPERM', 4], ['win32', 'EACCES', 1], ['linux', 'EPERM', 1]]) {
+for (const [platform, code, attempts] of [['win32', 'EPERM', 4], ['win32', 'EACCES', 1], ['win32', 'EBUSY', 1], ['linux', 'EPERM', 1]]) {
   test(`updateListenFile surfaces persistent ${platform} ${code} after ${attempts} attempt(s)`, t => {
     const { file, save, state } = replacement(t, { platform, code, failures: Infinity });
+    const delays = [];
+    t.mock.method(Atomics, 'wait', (_buffer, _index, _value, ms) => { delays.push(ms); return 'timed-out'; });
     assert.throws(save, { code, message: 'replacement failed' });
+    assert.deepEqual(delays, attempts === 1 ? [] : [10, 20, 40]);
     assert.deepEqual(state, { attempts, mutations: 1 });
     assert.equal(fs.readFileSync(file, 'utf8'), '{}');
     assert.deepEqual(fs.readdirSync(path.dirname(file)), ['listen.json']);
