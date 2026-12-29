@@ -218,7 +218,7 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
 }
 ```
 
-**返回字段**：`uri`（规范 URI）、`context_type`（`resource`、`memory`、`skill` 等）、`attrs.tags`（显式 `k=v` 检索标签）、`attrs.metadata`（非索引外部元数据，包含内部键）以及 `attrs.memory`（仅记忆文件：去除正文后的 `MEMORY_FIELDS` 元数据）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+**返回字段**：`uri`（规范 URI）、`context_type`（`resource`、`memory`、`skill` 等）、`attrs.tags`（显式 `k=v` 检索标签）以及 `attrs.memory`（仅记忆文件：去除正文后的 `MEMORY_FIELDS` 元数据）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
 **SDK**：Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
@@ -270,53 +270,6 @@ curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
 **返回字段**：`updated_uris` 列出已更新的语义记录 URI；目标尚无语义记录时 `tags_updated` 为 `false`；`success_count`/`skipped_count`/`failed_count` 汇总处理结果。常见错误：`400 INVALID_ARGUMENT`（不支持的 `mode`、不支持打标的命名空间或未知字段）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
 **SDK**：Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
-
-### 更新外部元数据
-
-`PATCH /api/v1/fs/attrs/metadata` · 权限：`USER / ADMIN / ROOT`（需 `uri` 的 `write` 权限；批量模式按 URI 逐个校验）
-
-更新单条 URI 或 1–50 条 URI 的非索引外部元数据。元数据随向量索引记录存储，但不参与嵌入与检索过滤；需要可过滤属性时请使用检索标签。顶层 `file_info` 与 `__*` 键为内部只读保留字段，传入会被拒绝。单条 URI 直接返回条目结果；批量请求返回 `items` 与逐 URI 的 `failed` 条目，单个目标失败不影响其余目标。
-
-**请求参数**
-
-| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|---|
-| `uri` | Body | `string \| string[]` | 是 | — | 目标 `viking://` URI，或 1–50 条 URI 的批量列表 |
-| `metadata` | Body | `object` | 否 | `null` | 外部元数据（序列化后最大 32KB；不参与过滤；`file_info` 与 `__*` 键为保留字段）。`merge` 模式下值为 `null` 表示删除该键（RFC 7396 JSON Merge Patch） |
-| `mode` | Body | `string` | 否 | `"merge"` | `merge`、`replace`（替换全部外部键，保留内部键）或 `clear`（清空全部外部元数据，保留内部键） |
-| `recursive` | Body | `boolean` | 否 | `false` | 递归应用到目录下的所有后代条目 |
-| `telemetry` | Body | `boolean \| object` | 否 | `false` | 是否在响应中包含操作遥测数据 |
-
-**请求示例**
-
-```bash
-curl -X PATCH http://localhost:1933/api/v1/fs/attrs/metadata \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"uri":"viking://resources/docs/api.md","metadata":{"doc_id":"biz-1","extra":{"a":1}},"mode":"merge"}'
-```
-
-**返回示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/docs/api.md",
-    "updated_uris": ["viking://resources/docs/api.md"],
-    "root_uri": "viking://resources/docs/api.md",
-    "context_type": "resource",
-    "metadata": {"doc_id": "biz-1", "extra": {"a": 1}},
-    "mode": "merge",
-    "success_count": 1,
-    "skipped_count": 0,
-    "failed_count": 0,
-    "metadata_updated": true
-  }
-}
-```
-
-**返回字段**：`updated_uris` 列出已更新的语义记录 URI；目标尚无语义记录时 `metadata_updated` 为 `false`；`success_count`/`skipped_count`/`failed_count` 汇总处理结果。批量请求返回 `{"items": [...], "failed": [{"uri": "...", "error": {"code": "...", "message": "..."}}]}`。常见错误：`400 INVALID_ARGUMENT`（保留键、元数据超过 32KB、不支持的 `mode` 或命名空间、非法 URI）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
 ## 变更操作
 
