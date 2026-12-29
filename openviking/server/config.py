@@ -226,6 +226,10 @@ class UserConfigDefaults(UserConfig):
         default=False,
         description="Create the packaged GLOBAL_POLICY.md during user initialization.",
     )
+    global_policy_language: Literal["zh-CN", "en"] = Field(
+        default="en",
+        description="Language for GLOBAL_POLICY.md.",
+    )
     auto_commit_policy: Optional[Dict[str, Any]] = None
 
     @field_validator("auto_commit_policy", mode="before")
