@@ -30,8 +30,7 @@ def load_expiry_config(path: Path):
     config = OpenVikingConfig.from_dict(raw)
     if not config.uses_expiry():
         raise ValueError(
-            "expiry publisher requires an expiry-backed Session or Compile scheduler "
-            "or git.snapshot.gc.scheduler='expiry'"
+            "expiry publisher requires Session auto-commit, Compile scheduling or snapshot GC"
         )
     config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:
@@ -70,7 +69,7 @@ async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> No
     try:
         expiry_config = config.expiry
         cache_runtime = None
-        if expiry_config.cache is not None:
+        if expiry_config.provider == "redis":
             binding_config, _ = build_runtime_ragfs_binding_config(config)
             agfs = create_agfs_client(binding_config)
             cache_runtime = agfs.cache_runtime(expiry_config.cache.instance)

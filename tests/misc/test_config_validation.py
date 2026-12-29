@@ -4,6 +4,7 @@
 """Test if config validators work correctly"""
 
 import json
+import logging
 import sys
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -2234,7 +2235,7 @@ def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
         }
     )
 
-    assert config.expiry.storage_backend() == "sqlite"
+    assert config.expiry.provider == "sqlite"
     assert config.expiry.service_name == "test"
     assert config.expiry.sqlite.path == str(
         tmp_path / "_system" / "expiry" / "expiry.db"
@@ -2297,24 +2298,14 @@ def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
     )
 
 
-def test_snapshot_gc_expiry_requires_storage_backend(tmp_path):
-    with pytest.raises(
-        ValueError,
-        match="expiry.cache or expiry.sqlite is required when expiry scheduling is enabled",
-    ):
-        OpenVikingConfig.from_dict(
-            {
-                "storage": {"workspace": str(tmp_path)},
-                "git": {
-                    "snapshot": {
-                        "gc": {
-                            "scheduler": "expiry",
-                        }
-                    }
-                },
-                "expiry": {"service_name": "snapshot"},
-            }
-        )
+def test_only_default_snapshot_gc_requires_expiry(tmp_path):
+    config = OpenVikingConfig.from_dict({"storage": {"workspace": str(tmp_path)}})
+    assert config.uses_snapshot_gc_expiry() and config.uses_expiry()
+    assert config.expiry.provider == "sqlite"
+    for git in ({"enabled": False}, {"snapshot": {"gc": {"enabled": False}}}):
+        off = OpenVikingConfig.from_dict({"storage": {"workspace": str(tmp_path)}, "git": git})
+        assert not off.uses_expiry()
+    assert not (tmp_path / "_system" / "expiry").exists()
 
 
 def test_expiry_sqlite_optional_overrides(tmp_path):
@@ -2372,44 +2363,94 @@ def test_workspace_override_updates_only_derived_expiry_sqlite_path(
     assert initialized.expiry.sqlite.path == str(expected)
 
 
-def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):
-    path = str((tmp_path / "expiry.db").resolve())
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        ExpiryConfig(
-            cache={"instance": "expiry"},
-            sqlite={"path": path},
+@pytest.mark.parametrize(
+    ("expiry", "expected"),
+    [
+        ({}, "sqlite"),
+        ({"sqlite": None, "cache": None}, "sqlite"),
+        ({"sqlite": {}, "cache": {"instance": None}}, "sqlite"),
+        ({"sqlite": {}}, "sqlite"),
+        ({"cache": {"instance": "default"}}, "redis"),
+        ({"sqlite": {}, "cache": {"instance": "default"}}, "redis"),
+        ({"provider": "sqlite", "cache": {"instance": "unused"}}, "sqlite"),
+        ({"provider": "redis", "sqlite": {}, "cache": {"instance": "default"}}, "redis"),
+    ],
+)
+def test_expiry_provider_precedence(tmp_path, expiry, expected):
+    cache = _redis_cache()
+    cache["instances"]["default"]["params"]["default_ttl_seconds"] = 0
+    config = OpenVikingConfig.from_dict(
+        {"storage": {"workspace": str(tmp_path)}, "cache": cache, "expiry": expiry}
+    )
+    assert config.expiry.provider == expected
+    binding, _ = build_runtime_ragfs_binding_config(config)
+    assert binding.to_binding_dict()["cache"]["runtime_enabled"] is (expected == "redis")
+    if expected == "redis":
+        assert config.expiry.cache.instance == "default"
+    else:
+        assert config.expiry.sqlite.path == str(tmp_path / "_system" / "expiry" / "expiry.db")
+
+
+@pytest.mark.parametrize(
+    "expiry",
+    [
+        {"provider": "mysql"},
+        {"provider": "redis", "sqlite": {}},
+        {"cache": {"instance": ""}, "sqlite": {}},
+        {"cache": {"instance": "missing"}, "sqlite": {}},
+        {"cache": {"instnace": "default"}, "sqlite": {}},
+    ],
+)
+def test_expiry_invalid_selection_does_not_fall_back(tmp_path, expiry):
+    with pytest.raises(ValueError):
+        config = OpenVikingConfig.from_dict(
+            {"storage": {"workspace": str(tmp_path)}, "cache": _redis_cache(), "expiry": expiry}
         )
-    with pytest.raises(ValueError, match="requires expiry.sqlite"):
-        OpenVikingConfig.model_validate(
-            {
-                "memory": {
-                    "session_auto_commit": {
-                        "enabled": True,
-                        "idle_backend": "sqlite",
-                    }
-                },
-                "expiry": {
-                    "service_name": "test",
-                    "cache": {"instance": "expiry"},
-                },
+        binding, _ = build_runtime_ragfs_binding_config(config)
+        binding.to_binding_dict()
+    assert not (tmp_path / "_system" / "expiry").exists()
+
+
+def test_retired_scheduler_fields_are_silent_and_have_no_effect(tmp_path, caplog, monkeypatch):
+    logger = logging.getLogger(OpenVikingConfig.__module__)
+    monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
+    caplog.set_level(logging.INFO, logger=logger.name)
+    old = {
+        "memory": {
+            "session_auto_commit": {
+                "enabled": True,
+                "idle_backend": "redis",
+                "check_interval_seconds": -1,
+                "scan_rate_limit_files_per_second": None,
             }
-        )
-    with pytest.raises(ValueError, match="same scheduler backend"):
-        OpenVikingConfig.model_validate(
-            {
-                "memory": {
-                    "session_auto_commit": {
-                        "enabled": True,
-                        "idle_backend": "sqlite",
-                    }
-                },
-                "compile_api": {
-                    "scheduler_enabled": True,
-                    "scheduler_backend": "redis",
-                },
-                "expiry": {
-                    "service_name": "test",
-                    "sqlite": {"path": path},
-                },
-            }
-        )
+        },
+        "compile_api": {"scheduler_enabled": True, "scheduler_backend": "redis"},
+        "git": {"snapshot": {"gc": {"enabled": True, "scheduler": "obsolete"}}},
+    }
+    config = OpenVikingConfig.from_dict({"storage": {"workspace": str(tmp_path)}, **old})
+    assert config.memory.session_auto_commit.enabled and config.compile_api.scheduler_enabled
+    assert config.uses_snapshot_gc_expiry() and config.expiry.provider == "sqlite"
+    assert not any("unknown config" in r.getMessage().lower() for r in caplog.records)
+    assert config.memory.session_auto_commit.model_dump() == {"enabled": True}
+    assert "scheduler_backend" not in config.compile_api.model_dump()
+    assert "scheduler" not in config.git.snapshot.gc.model_dump()
+    caplog.clear()
+    OpenVikingConfig.from_dict(
+        {"storage": {"workspace": str(tmp_path)}, "compile_api": {"scheduler_backed": "redis"}}
+    )
+    assert any("unknown config" in r.getMessage().lower() for r in caplog.records)
+
+
+def test_disabling_all_consumers_does_not_open_an_expiry_cache(tmp_path):
+    cache = _redis_cache()
+    cache["instances"]["default"]["params"]["default_ttl_seconds"] = 0
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "git": {"snapshot": {"gc": {"enabled": False}}},
+            "cache": cache,
+            "expiry": {"cache": {"instance": "default"}},
+        }
+    )
+    binding, _ = build_runtime_ragfs_binding_config(config)
+    assert not binding.to_binding_dict()["cache"]["runtime_enabled"]

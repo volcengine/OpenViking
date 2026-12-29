@@ -31,6 +31,16 @@ Follow this order before upgrading any self-hosted deployment:
 
 ## Recent Action-Required Migrations
 
+### Shared expiry scheduling {#shared-expiry}
+
+Session idle commits, Compile schedules, and snapshot GC now share `expiry`. Existing `expiry.cache.instance` and `expiry.sqlite` settings are still read. Keep the same Redis instance or SQLite file, expiry service name, and shard count to resume existing durable tasks. See [server configuration](../../reference/config/server.md#shared-expiry-store).
+
+The server silently ignores `memory.session_auto_commit.idle_backend`, `memory.session_auto_commit.check_interval_seconds`, `memory.session_auto_commit.scan_rate_limit_files_per_second`, `compile_api.scheduler_backend`, and `git.snapshot.gc.scheduler`. Their presence does not prevent startup. The three feature switches and business policies keep their meanings.
+
+- **Old local Session scanner:** This includes deployments with auto-commit enabled and no explicit idle backend. Quiesce the old processes and backfill idle registrations for sessions that have pending content and an active idle timeout, using their original deadlines. New code does not scan old session files at startup. Without backfill, a quiet session may never commit. Verify that restarting without another message archives a pending session once.
+- **Old local snapshot GC:** In-process timers waiting out a grace period do not survive restart. Drain outstanding reclamation before stopping the old service, or arrange a post-upgrade GC for affected accounts after the original grace periods. An existing deletion alone does not register a timer in the new store.
+- **Rollout:** Upgrade all processes sharing a workspace together. Git GC is enabled by default, so even with Session and Compile scheduling off it needs a writable local expiry database or shared Redis. Preserve the old configuration and backups; reconcile in-flight work before rolling back.
+
 ### Upgrading Compile with HTTP Task Service {#compile-http-task-service}
 
 When `storage.meta_store.provider="http"`, upgrade in this order. Older Task Service instances may reject requests containing `sync_status` with HTTP 422 or leave the latest task status at `queued`.

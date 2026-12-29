@@ -2,11 +2,35 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from openviking_cli.expiry_bootstrap import run_publisher
+from openviking.scheduling.expiry.config import ExpiryConfig
+from openviking_cli.expiry_bootstrap import load_expiry_config, run_publisher
+
+
+def test_publisher_uses_the_same_provider_rules_as_the_service(tmp_path):
+    path = tmp_path / "ov.conf"
+    raw = {
+        "storage": {"workspace": str(tmp_path)},
+        "cache": {
+            "instances": {"default": {"provider": "redis", "params": {"default_ttl_seconds": 0}}}
+        },
+        "expiry": {"sqlite": {}, "cache": {"instance": "default"}},
+    }
+    path.write_text(json.dumps(raw))
+    assert load_expiry_config(path).expiry.provider == "redis"
+    raw["expiry"]["provider"] = "sqlite"
+    path.write_text(json.dumps(raw))
+    assert load_expiry_config(path).expiry.sqlite.path == str(tmp_path / "_system/expiry/expiry.db")
+    raw["git"] = {"snapshot": {"gc": {"enabled": False}}}
+    path.write_text(json.dumps(raw))
+    with pytest.raises(
+        ValueError, match="requires Session auto-commit, Compile scheduling or snapshot GC"
+    ):
+        load_expiry_config(path)
 
 
 class _CacheClient:
@@ -55,7 +79,7 @@ async def test_publisher_uses_selected_runtime_and_closes_binding_client(monkeyp
 
     stop = asyncio.Event()
     stop.set()
-    config = SimpleNamespace(expiry=SimpleNamespace(cache=SimpleNamespace(instance="expiry")))
+    config = SimpleNamespace(expiry=ExpiryConfig(cache={"instance": "expiry"}, sqlite={}))
     await run_publisher(config, stop, tmp_path / "startup.json")
 
     assert len(created) == 1
@@ -91,7 +115,7 @@ async def test_publisher_keeps_binding_client_open_when_runtime_close_fails(monk
 
     stop = asyncio.Event()
     stop.set()
-    config = SimpleNamespace(expiry=SimpleNamespace(cache=SimpleNamespace(instance="expiry")))
+    config = SimpleNamespace(expiry=ExpiryConfig(cache={"instance": "expiry"}))
 
     with pytest.raises(RuntimeError, match="shard_not_stopped"):
         await run_publisher(config, stop, tmp_path / "startup.json")
@@ -134,9 +158,10 @@ async def test_sqlite_publisher_does_not_create_cache_runtime(monkeypatch, tmp_p
     stop = asyncio.Event()
     stop.set()
     config = SimpleNamespace(
-        expiry=SimpleNamespace(
-            cache=None,
-            sqlite=SimpleNamespace(path=str(tmp_path / "expiry.db")),
+        expiry=ExpiryConfig(
+            provider="sqlite",
+            cache={"instance": "unused"},
+            sqlite={"path": str(tmp_path / "expiry.db")},
         )
     )
     await run_publisher(config, stop, tmp_path / "startup.json")

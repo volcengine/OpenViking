@@ -108,6 +108,8 @@ Key notes for Docker and Windows:
 
 ### Minimal `ov.conf` Shape
 
+For a new single-host installation, omit `expiry`: enabled scheduling features share a SQLite database in `storage.workspace`. Preserve any existing Redis selection when updating an installation. See [expiry scheduling](../reference/config/server.md#shared-expiry-store).
+
 Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), model names, endpoint, and `storage.workspace` before writing `~/.openviking/ov.conf`:
 
 ```json

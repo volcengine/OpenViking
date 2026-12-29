@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Due-slot scheduling for creator-owned Compile configurations.
 
-The persisted next slot is authoritative; Redis wakes the shared execution path
+The persisted next slot is authoritative; Expiry wakes the shared execution path
 and compensation scans recover missed notifications without changing manual run times.
 """
 
@@ -141,7 +141,7 @@ class CompileScheduler:
         return await encrypt_credential(self.credential_encryptor, ctx)
 
     def install_expiry(self, scheduler: Any) -> None:
-        """Register the redis backend handler; call before ExpiryRuntime.start_roles()."""
+        """在启动 Expiry 角色前注册定时执行回调。"""
         from openviking.scheduling.expiry import HandlerOptions
 
         self._expiry = scheduler
@@ -201,11 +201,11 @@ class CompileScheduler:
         *,
         raise_on_error: bool = False,
     ) -> None:
-        """Mirror the persisted slot in Redis without advancing it or changing execution state."""
+        """将持久化的下一次执行时间登记到 Expiry，不推进计划。"""
         if self._expiry is None:
             if raise_on_error and record["auto_update"]:
                 raise FailedPreconditionError(
-                    "Scheduled Compile requires a configured Redis scheduler"
+                    "Scheduled Compile requires an enabled expiry scheduler"
                 )
             return
         from openviking.scheduling.expiry import ExpiryMode, ExpiryRegistration, ItemIdentity

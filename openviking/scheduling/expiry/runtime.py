@@ -298,8 +298,8 @@ class ExpiryRuntime:
             request_budget_seconds=config.request_budget_seconds,
         )
         self._store: ExpiryStore
-        if config.sqlite is not None:
-            if config.sqlite.path is None:
+        if config.provider == "sqlite":
+            if config.sqlite is None or config.sqlite.path is None:
                 raise ValueError("Expiry SQLite path has not been resolved")
             self._store = SQLiteExpiryStore(
                 config.sqlite.path,
@@ -307,7 +307,7 @@ class ExpiryRuntime:
                 keys=self._keys,
                 executor=self._io,
             )
-        elif config.cache is not None and cache_runtime is not None:
+        elif cache_runtime is not None:
             self._store = CacheRuntimeExpiryStore(
                 cache_runtime, self._keys, self._io, self._metrics
             )

@@ -11,6 +11,17 @@ from pydantic import BaseModel, ValidationError
 
 DEFAULT_SERVICE_NAME = "openviking-server"
 
+# 仅忽略这些已下线的旧键；拼写错误等其他未知字段仍按原逻辑提示。
+_RETIRED_SCHEDULER_KEYS = {
+    "memory.session_auto_commit": {
+        "idle_backend",
+        "check_interval_seconds",
+        "scan_rate_limit_files_per_second",
+    },
+    "compile_api": {"scheduler_backend"},
+    "git.snapshot.gc": {"scheduler"},
+}
+
 
 def suggest_closest_field(field_name: str, valid_fields: set[str]) -> Optional[str]:
     """Return the closest matching field name when it is similar enough."""
@@ -111,6 +122,7 @@ def warn_unknown_config_fields(
         data=data,
         valid_fields=set(model.model_fields)
         | {field.alias for field in model.model_fields.values() if isinstance(field.alias, str)}
+        | _RETIRED_SCHEDULER_KEYS.get(path_prefix, set())
         | (extra_valid_fields or set()),
         logger=logger,
         path_prefix=path_prefix,

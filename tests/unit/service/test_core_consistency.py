@@ -96,6 +96,7 @@ async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
             assert roles.report and roles.publish and roles.consume
             self.scheduler = scheduler
             self.start_storage = AsyncMock()
+            self.install_snapshot_gc = Mock()
             created.append(self)
 
     session = SimpleNamespace(configure_expiry=Mock())
@@ -108,23 +109,20 @@ async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
     )
     config = SimpleNamespace(
         expiry=expiry,
-        memory=SimpleNamespace(
-            session_auto_commit=SimpleNamespace(enabled=True, idle_backend="sqlite")
-        ),
-        uses_snapshot_gc_expiry=lambda: False,
+        memory=SimpleNamespace(session_auto_commit=SimpleNamespace(enabled=True)),
+        uses_snapshot_gc_expiry=lambda: True,
     )
     service = OpenVikingService.__new__(OpenVikingService)
     service._background_prepared = False
     service._shared_initialized = True
     service._compile_scheduler = compile_scheduler
     service._agfs_client = None
+    service._viking_fs = SimpleNamespace(_async_agfs=object(), set_snapshot_gc_reporter=Mock())
     service._session_service = session
     service._expiry_runtime = None
-    service._config = SimpleNamespace(
-        pdf=SimpleNamespace(strategy="auto", mineru_endpoint=None, mineru_token=None)
-    )
+    config.pdf = SimpleNamespace(strategy="auto", mineru_endpoint=None, mineru_token=None)
+    service._config = config
 
-    monkeypatch.setattr("openviking.service.core.get_openviking_config", lambda: config)
     monkeypatch.setattr("openviking.scheduling.expiry.runtime.ExpiryRuntime", Runtime)
 
     await service.prepare_background(queue_worker=True, scheduler=True)
@@ -135,7 +133,29 @@ async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
         consumer_concurrency=expiry.session_consumer_concurrency,
     )
     compile_scheduler.install_expiry.assert_called_once_with(scheduler)
+    created[0].install_snapshot_gc.assert_called_once_with(service._viking_fs._async_agfs)
+    service._viking_fs.set_snapshot_gc_reporter.assert_called_once_with(
+        created[0].install_snapshot_gc.return_value
+    )
     created[0].start_storage.assert_awaited_once()
+
+
+async def test_read_only_replica_with_all_expiry_features_off_does_not_open_storage(tmp_path):
+    service = OpenVikingService.__new__(OpenVikingService)
+    service._config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "git": {"enabled": True, "snapshot": {"gc": {"enabled": False}}},
+        }
+    )
+    service._shared_initialized = True
+    service._background_prepared = False
+    service._compile_scheduler = None
+    service._expiry_runtime = None
+    await service.prepare_background(queue_worker=False, scheduler=False)
+    assert service._background_prepared and service._expiry_runtime is None
+    assert service._config.git.enabled
+    assert not (tmp_path / "_system" / "expiry").exists()
 
 
 @pytest.mark.parametrize("source", ["file", "registered", "registered-over-file"])
@@ -227,7 +247,6 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     service._runtime_config_manager = None
     service._watch_runtime = None
     service._watch_manager = None
-    service._session_auto_commit_scheduler = None
     service._queue_manager = QueueManager()
     service._vikingdb_manager = None
     service._agfs_client = RagfsClient()

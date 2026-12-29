@@ -201,7 +201,6 @@ class CompileApiConfig(BaseModel):
     poll_interval_ms: int = 30000
     # Run durable Compile scheduling on this instance.
     scheduler_enabled: bool = False
-    scheduler_backend: Literal["redis", "sqlite"] = "redis"
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -579,12 +578,29 @@ class OpenVikingConfig(BaseModel):
 
     expiry: ExpiryConfig = Field(
         default_factory=ExpiryConfig,
-        description="Distributed expiry scheduling configuration",
+        description="Shared expiry scheduling for Session, Compile and snapshot GC",
     )
 
     @model_validator(mode="after")
     def _validate_expiry_backend(self) -> "OpenVikingConfig":
-        self._check_expiry_backend()
+        if not self.expiry.service_name:
+            self.expiry.service_name = self.service_name
+        if self.expiry.provider == "sqlite":
+            sqlite = self.expiry.sqlite or ExpirySQLiteConfig()
+            if sqlite.path is None:
+                path = Path(self.storage.workspace) / "_system" / "expiry" / "expiry.db"
+                sqlite = sqlite.model_copy(update={"path": str(path)})
+                self._expiry_sqlite_path_derived = True
+            self.expiry.sqlite = sqlite
+        elif self.expiry.cache is not None:
+            name = self.expiry.cache.instance
+            instance = self.cache.instances.get(name) if self.cache else None
+            if instance is None or instance.provider != "redis":
+                raise ValueError(
+                    f"expiry.cache.instance must reference a configured Redis instance: {name}"
+                )
+        if self.uses_expiry():
+            self.expiry.validate_for_runtime()
         return self
 
     @model_validator(mode="after")
@@ -597,66 +613,20 @@ class OpenVikingConfig(BaseModel):
                 )
         return self
 
-    def _check_expiry_backend(self) -> None:
-        backends = self.expiry_backends()
-        if len(backends) > 1:
-            raise ValueError("Expiry-backed features must use the same scheduler backend")
-        configured_backend = self.expiry.storage_backend()
-        backend = next(iter(backends)) if backends else configured_backend
-        if backend is None:
-            if self.uses_expiry():
-                if not self.expiry.service_name:
-                    self.expiry.service_name = self.service_name
-                self.expiry.validate_for_runtime()
-            return
-        if configured_backend is not None and configured_backend != backend:
-            field = "cache" if backend == "redis" else "sqlite"
-            raise ValueError(f"Expiry backend '{backend}' requires expiry.{field} configuration")
-        if not self.expiry.service_name:
-            self.expiry.service_name = self.service_name
-        if backend == "sqlite":
-            sqlite = self.expiry.sqlite or ExpirySQLiteConfig()
-            if sqlite.path is None:
-                sqlite = sqlite.model_copy(
-                    update={
-                        "path": str(
-                            Path(self.storage.workspace) / "_system" / "expiry" / "expiry.db"
-                        )
-                    }
-                )
-                self._expiry_sqlite_path_derived = True
-            self.expiry.sqlite = sqlite
-        elif self.expiry.cache is None:
-            raise ValueError("Expiry backend 'redis' requires expiry.cache configuration")
-        self.expiry.validate_for_runtime()
-
-    def uses_redis_session_expiry(self) -> bool:
-        idle = self.memory.session_auto_commit
-        return idle.enabled and idle.idle_backend == "redis"
-
-    def uses_redis_compile_schedule(self) -> bool:
-        return self.compile_api.scheduler_enabled and self.compile_api.scheduler_backend == "redis"
-
     def uses_snapshot_gc_expiry(self) -> bool:
-        gc = self.git.snapshot.gc
-        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
+        return self.git.enabled and self.git.snapshot.gc.enabled
 
     def uses_redis_expiry(self) -> bool:
         """Whether any feature selects Redis expiry scheduling."""
-        return self.uses_expiry() and self.expiry.storage_backend() == "redis"
-
-    def expiry_backends(self) -> set[Literal["redis", "sqlite"]]:
-        backends: set[Literal["redis", "sqlite"]] = set()
-        idle = self.memory.session_auto_commit
-        if idle.enabled and idle.idle_backend != "local":
-            backends.add(idle.idle_backend)
-        if self.compile_api.scheduler_enabled:
-            backends.add(self.compile_api.scheduler_backend)
-        return backends
+        return self.uses_expiry() and self.expiry.provider == "redis"
 
     def uses_expiry(self) -> bool:
         """Whether any configured feature needs the shared ExpiryScheduler."""
-        return bool(self.expiry_backends()) or self.uses_snapshot_gc_expiry()
+        return (
+            self.memory.session_auto_commit.enabled
+            or self.compile_api.scheduler_enabled
+            or self.uses_snapshot_gc_expiry()
+        )
 
     agent_evolution: AgentEvolutionConfig = RuntimeField(
         default_factory=AgentEvolutionConfig,
@@ -781,8 +751,6 @@ class OpenVikingConfig(BaseModel):
             # Apply log configuration
             if log_config_data is not None:
                 instance.log = LogConfig.from_dict(log_config_data)
-
-            instance._check_expiry_backend()
 
             # Apply parser configurations
             if parser_download_temp_dir is not missing_parser_download_temp_dir:

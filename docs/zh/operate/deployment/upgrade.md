@@ -31,6 +31,16 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 ## 近期关键变更与迁移
 
+### 共享到期调度 {#shared-expiry}
+
+Session 空闲提交、Compile 定时执行和快照 GC 统一使用顶层 `expiry`。旧的 `expiry.cache.instance` 和 `expiry.sqlite` 配置继续有效。沿用原 Redis 实例或 SQLite 文件、服务命名空间及分片数，即可接续原有 Expiry 任务。后端选择顺序见[服务端配置](../../reference/config/server.md#shared-expiry-store)。
+
+服务端静默忽略 `memory.session_auto_commit.idle_backend`、`memory.session_auto_commit.check_interval_seconds`、`memory.session_auto_commit.scan_rate_limit_files_per_second`、`compile_api.scheduler_backend`、`git.snapshot.gc.scheduler`；保留这些字段不阻塞启动。三个业务的开关与触发策略仍有效。
+
+- **旧 Session 本地扫描：** 包括启用了自动提交但没写 `idle_backend` 的部署。停止旧进程后，为有待提交内容且启用了空闲超时的会话按原到期时间补登记。新版启动时不扫描存量会话文件；若未补登记，一直没有新消息的会话可能不会提交。升级后验证旧会话无需再发消息即可自动归档一次。
+- **旧快照 GC：** 正在等待宽限期的进程内定时器不会跨重启保留。可在停旧服务前等候已有回收完成，也可在升级后为受影响账号安排一次回收，遵守原有宽限期。已有删除记录本身不会在新存储中生成定时器。
+- **升级与回滚：** 同一工作区内的进程配套升级。Git GC 默认开启，即使 Session 和 Compile 都关闭，也需要可写的本地调度库或共享 Redis。保留旧配置及备份，回滚前核对在途任务。
+
 ### 使用 HTTP Task Service 的 Compile 升级 {#compile-http-task-service}
 
 当 `storage.meta_store.provider="http"` 时，请按以下顺序升级。旧版 Task Service 可能拒绝带有 `sync_status` 的请求并返回 HTTP 422，或让配置中的最近任务状态停留在 `queued`。

@@ -21,24 +21,6 @@ class SessionAutoCommitConfig(BaseModel):
             "started. When disabled, neither happens."
         ),
     )
-    idle_backend: Literal["local", "redis", "sqlite"] = Field(
-        default="local",
-        description=(
-            "Idle timeout discovery backend. 'local' scans session metadata; "
-            "'redis' uses distributed expiry scheduling; 'sqlite' uses durable "
-            "single-node scheduling shared by local processes."
-        ),
-    )
-    check_interval_seconds: float = Field(default=600.0, gt=0)
-    scan_rate_limit_files_per_second: float = Field(
-        default=2.0,
-        gt=0,
-        description=(
-            "Maximum number of session .meta.json files read per second during the "
-            "idle auto-commit scan. Used to bound background IO pressure when the "
-            "sessions directory is very large."
-        ),
-    )
 
 
 class MemoryConfig(BaseModel):

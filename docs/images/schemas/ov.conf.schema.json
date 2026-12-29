@@ -696,15 +696,6 @@
           "title": "Poll Interval Ms",
           "type": "integer"
         },
-        "scheduler_backend": {
-          "default": "redis",
-          "enum": [
-            "redis",
-            "sqlite"
-          ],
-          "title": "Scheduler Backend",
-          "type": "string"
-        },
         "scheduler_enabled": {
           "default": false,
           "title": "Scheduler Enabled",
@@ -1951,6 +1942,16 @@
           "title": "Processing Timeout Seconds",
           "type": "integer"
         },
+        "provider": {
+          "default": "sqlite",
+          "description": "Expiry store. When omitted, a named cache selects Redis; otherwise use SQLite.",
+          "enum": [
+            "sqlite",
+            "redis"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
         "publisher_separate_process": {
           "default": true,
           "title": "Publisher Separate Process",
@@ -2042,7 +2043,7 @@
       "type": "object"
     },
     "FeishuConfig": {
-      "description": "Configuration for Feishu/Lark document parsing.\n\nAttributes:\n    app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)\n    app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)\n    domain: Feishu API domain\n    max_rows_per_sheet: Maximum rows per sheet for spreadsheets\n    max_records_per_table: Maximum records per table for bitable\n    download_images: Whether to download images from documents\n    request_timeout: HTTP request timeout in seconds",
+      "description": "Configuration for Feishu/Lark document parsing.\n\nAttributes:\n    app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)\n    app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)\n    domain: Feishu API domain\n    max_concurrent: Cluster-owned per-identity in-flight Feishu API request ceiling\n    max_rows_per_sheet: Maximum rows per sheet for spreadsheets\n    max_records_per_table: Maximum records per table for bitable\n    download_images: Whether to download images from documents\n    request_timeout: HTTP request timeout in seconds",
       "properties": {
         "app_id": {
           "default": "",
@@ -2356,15 +2357,6 @@
           "minimum": 600,
           "title": "Grace Seconds",
           "type": "integer"
-        },
-        "scheduler": {
-          "default": "local",
-          "enum": [
-            "local",
-            "expiry"
-          ],
-          "title": "Scheduler",
-          "type": "string"
         }
       },
       "title": "GitSnapshotGcConfig",
@@ -4588,35 +4580,11 @@
     "SessionAutoCommitConfig": {
       "description": "Server-wide controls for automatic session commits.",
       "properties": {
-        "check_interval_seconds": {
-          "default": 600.0,
-          "exclusiveMinimum": 0,
-          "title": "Check Interval Seconds",
-          "type": "number"
-        },
         "enabled": {
           "default": false,
           "description": "Master switch for automatic session commits. When enabled, newly created sessions without an explicit auto_commit_policy get a default policy, and the idle-timeout background scheduler is started. When disabled, neither happens.",
           "title": "Enabled",
           "type": "boolean"
-        },
-        "idle_backend": {
-          "default": "local",
-          "description": "Idle timeout discovery backend. 'local' scans session metadata; 'redis' uses distributed expiry scheduling; 'sqlite' uses durable single-node scheduling shared by local processes.",
-          "enum": [
-            "local",
-            "redis",
-            "sqlite"
-          ],
-          "title": "Idle Backend",
-          "type": "string"
-        },
-        "scan_rate_limit_files_per_second": {
-          "default": 2.0,
-          "description": "Maximum number of session .meta.json files read per second during the idle auto-commit scan. Used to bound background IO pressure when the sessions directory is very large.",
-          "exclusiveMinimum": 0,
-          "title": "Scan Rate Limit Files Per Second",
-          "type": "number"
         }
       },
       "title": "SessionAutoCommitConfig",
@@ -6384,7 +6352,7 @@
     },
     "expiry": {
       "$ref": "#/$defs/ExpiryConfig",
-      "description": "Distributed expiry scheduling configuration"
+      "description": "Shared expiry scheduling for Session, Compile and snapshot GC"
     },
     "feishu": {
       "$ref": "#/$defs/FeishuConfig",
