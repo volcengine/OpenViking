@@ -225,6 +225,7 @@ class ExternalTaskService:
         task_id: str | None = None,
         on_task_created: Callable[[TaskRecord], Awaitable[None]] | None = None,
         retry_enqueue: bool = False,
+        watch_task_id: str | None = None,
     ) -> TaskRecord:
         """Match retries against submitted inputs, independently of resolved execution inputs.
 
@@ -248,6 +249,7 @@ class ExternalTaskService:
                 task_id=task_id,
                 on_task_created=on_task_created,
                 retry_enqueue=retry_enqueue,
+                watch_task_id=watch_task_id,
             )
 
         if not idempotency_key and task_id is None:
@@ -275,6 +277,7 @@ class ExternalTaskService:
         task_id: str | None = None,
         on_task_created: Callable[[TaskRecord], Awaitable[None]] | None = None,
         retry_enqueue: bool = False,
+        watch_task_id: str | None = None,
     ) -> TaskRecord:
         # QueueFS imports parsers/VikingFS; providers must be importable without them.
         from openviking.storage.queuefs import QueueManager, get_queue_manager
@@ -299,6 +302,7 @@ class ExternalTaskService:
             task_id=task_id,
             meta={
                 "request": dict(payload),
+                **({"watch_task_id": watch_task_id} if watch_task_id is not None else {}),
                 **(
                     {"submission_hash": request_hash, "submission_token": token}
                     if idempotency_key

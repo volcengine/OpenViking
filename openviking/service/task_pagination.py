@@ -62,6 +62,7 @@ def matches(
     resource_id: str | None,
     include_internal: bool,
     q: str | None,
+    watch_task_id: str | None = None,
 ) -> bool:
     if task_type and task.get("task_type") != task_type:
         return False
@@ -70,6 +71,8 @@ def matches(
     if resource_id and task.get("resource_id") != resource_id:
         return False
     meta = task.get("meta") or {}
+    if watch_task_id is not None and meta.get("watch_task_id") != watch_task_id:
+        return False
     if not include_internal and meta.get("internal"):
         return False
     request = meta.get("request") or {}

@@ -221,6 +221,7 @@ class TaskWorkStore(Protocol):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]: ...
 
     async def list_durable(
@@ -1147,6 +1148,7 @@ class PersistentTaskStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         """List matching Tasks.
 
@@ -1168,6 +1170,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             )
         if account_id:
             users = [user_id] if user_id else await self._owner_users(account_id)
@@ -1200,6 +1203,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             )
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
@@ -1246,6 +1250,7 @@ class PersistentTaskStore(TaskWorkStore):
         resource_id: Optional[str],
         include_internal: bool,
         q: Optional[str],
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task_pagination import matches
 
@@ -1281,6 +1286,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             ):
                 continue
             candidate = (*key, record)
