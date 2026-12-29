@@ -24,11 +24,18 @@ class MCPTransport(httpx2.AsyncHTTPTransport):
             self._endpoint.port,
         ):
             raise PermissionDeniedError("MCP requests must use the registered endpoint origin")
-        addresses = await asyncio.to_thread(
-            resolve_public_remote_target,
-            str(request.url),
-            allow_private_networks=self._allow_private_networks,
-        )
+        try:
+            addresses = await asyncio.to_thread(
+                resolve_public_remote_target,
+                str(request.url),
+                allow_private_networks=self._allow_private_networks,
+            )
+        except PermissionDeniedError as exc:
+            raise PermissionDeniedError(
+                f"MCP destination blocked: {exc.message} "
+                f"(live_context.mcp_allow_private_networks="
+                f"{str(self._allow_private_networks).lower()})"
+            ) from None
         headers = request.headers.copy()
         headers["Host"] = request.url.netloc.decode("ascii")
         # Only TCP connection failures are safe to try on another validated address.

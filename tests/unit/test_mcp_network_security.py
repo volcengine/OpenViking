@@ -44,8 +44,11 @@ def ctx():
     )
 
 
-@pytest.mark.parametrize("operation", ["add", "validate"])
-async def test_routes_cannot_reach_loopback(service, ctx, monkeypatch, operation):
+@pytest.mark.parametrize("operation", ["add", "validate", "invoke"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "mcp.internal"])
+async def test_blocked_network_reports_reason_and_config(
+    service, ctx, monkeypatch, operation, host
+):
     connections = []
 
     def accept(_reader, writer):
@@ -55,14 +58,25 @@ async def test_routes_cannot_reach_loopback(service, ctx, monkeypatch, operation
     listener = await asyncio.start_server(accept, "127.0.0.1", 0)
     async with listener:
         port = listener.sockets[0].getsockname()[1]
-        payload = {"name": "loopback", "url": f"http://127.0.0.1:{port}/mcp"}
+        payload = {"name": "blocked", "url": f"http://{host}:{port}/mcp?token={MARKER}"}
+        if host == "mcp.internal":
+            monkeypatch.setattr(network_guard, "_resolve_host_addresses", lambda _: {"10.0.0.1"})
         monkeypatch.setattr(mcps, "get_service", lambda: SimpleNamespace(mcps=service))
-        with pytest.raises((PermissionDeniedError, UnavailableError)):
+        monkeypatch.setattr(service, "_registered", AsyncMock(return_value=(payload, {})))
+        monkeypatch.setattr(
+            service, "_read_tool_document", AsyncMock(return_value={"tool": {"inputSchema": {}}})
+        )
+        with pytest.raises((PermissionDeniedError, UnavailableError)) as raised:
             if operation == "add":
                 await mcps.add_mcp(mcps.AddMCPRequest(**payload), ctx)
-            else:
+            elif operation == "validate":
                 await mcps.validate_mcp(mcps.ValidateMCPRequest(**payload), ctx)
+            else:
+                await service.invoke("viking://agent/tools/blocked/test.json", {}, ctx)
     assert connections == []
+    assert "non-public" in str(raised.value)
+    assert "live_context.mcp_allow_private_networks=false" in str(raised.value)
+    assert MARKER not in str(raised.value)
 
 
 @pytest.mark.parametrize(

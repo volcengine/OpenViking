@@ -90,6 +90,8 @@ _LIVE_CONTEXT_TAG = "node_type=live_context"
 def _mcp_error_reason(exc: BaseException) -> str:
     if isinstance(exc, BaseExceptionGroup):
         return "; ".join(_mcp_error_reason(error) for error in exc.exceptions)
+    if isinstance(exc, PermissionDeniedError):
+        return f"{type(exc).__name__}: {exc.message}"
     reason = type(exc).__name__
     if exc.__cause__ is not None:
         reason += f" (caused by {_mcp_error_reason(exc.__cause__)})"
