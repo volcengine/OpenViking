@@ -44,6 +44,10 @@ export default {
   identityHint: 'The assistant’s name, identity, style, and introduction.',
   custom: 'Customized',
   default: 'System default',
+  differsFromDefault: 'Differs from default',
+  compareDefault: 'Compare with current system default',
+  unknownOrigin:
+    'The original default was not recorded. Review both versions to decide whether to keep the saved rule.',
   back: 'Back to extraction rules',
   loading: 'Loading memory templates…',
   retry: 'Retry',

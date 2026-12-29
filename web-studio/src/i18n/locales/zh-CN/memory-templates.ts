@@ -39,6 +39,10 @@ export default {
   identityHint: '助手的名字、身份设定、表达气质和自我介绍。',
   custom: '已自定义',
   default: '系统默认',
+  differsFromDefault: '与默认值不同',
+  compareDefault: '对照当前系统默认值',
+  unknownOrigin:
+    '未记录保存时的默认值，无法确定差异来源。请对照两版内容后决定是否保留现有规则。',
   back: '返回抽取规则',
   loading: '正在加载记忆模板…',
   retry: '重新加载',
