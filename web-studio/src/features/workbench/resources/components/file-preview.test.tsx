@@ -1190,7 +1190,7 @@ describe('FilePreview JSONL rendering', () => {
     expect(screen.getByText('filePreview.jsonl.toolcall')).toBeTruthy()
   })
 
-  it('hides tool-only records in raw mode when tool calls are off', () => {
+  it('hides only tool records and keeps empty messages in both modes', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => 'false',
       setItem: () => undefined,
@@ -1207,6 +1207,7 @@ describe('FilePreview JSONL rendering', () => {
           ],
           role: 'user',
         }),
+        JSON.stringify({ id: 'turn-3', parts: [], role: 'assistant' }),
       ].join('\n'),
       fileType: 'jsonl',
     }
@@ -1216,13 +1217,16 @@ describe('FilePreview JSONL rendering', () => {
     // Dialog mode: the tool-only message drops out entirely.
     expect(screen.queryByText('Bash')).toBeNull()
     expect(screen.getByText('hello there')).toBeTruthy()
+    expect(screen.getByText('turn-3')).toBeTruthy()
 
     const boxes = container.querySelectorAll('input[type="checkbox"]')
     fireEvent.click(boxes[boxes.length - 1])
 
-    // Raw mode: line 1 still listed, the tool-only line 2 is gone.
+    // Raw rows keep their original line numbers.
     expect(screen.getByText('1')).toBeTruthy()
     expect(screen.queryByText('2')).toBeNull()
+    fireEvent.click(screen.getByText('3'))
+    expect(screen.getByText(/turn-3/)).toBeTruthy()
   })
 })
 
