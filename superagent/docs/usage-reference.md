@@ -415,27 +415,37 @@ The basic messaging path requires:
 
 ### Message access
 
-A new instance may search and read Feishu messages as you (`agents[].larkMessageAccess`); the [privacy consent](#privacy-consent) decides whether it does. Setup asks for the setting itself only when you give an existing instance another bot.
+Whether an instance may search and read Feishu messages as you is chosen for each new bot, together with the [privacy consent](#privacy-consent), and saved as `agents[].larkMessageAccess`.
 
-- **As the bot and as you** (default `owner`): your authorization covers `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `messages(action="search")` defaults to your identity (pass `as: "bot"` to restrict search to chats the bot has joined); history can use `as: "user"`, including your direct chats and groups the bot has not joined.
-- **As the bot only** (`bot`): neither page requests those four user scopes; the app requests bot `search:message` instead. Search/history return only the bot's joined groups and its own direct chats.
+- **As the bot and as you** (`owner`, with `ownerMessages` in the consent): your authorization covers `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `messages(action="search")` defaults to your identity (pass `as: "bot"` to restrict search to chats the bot has joined); history can use `as: "user"`, including your direct chats and groups the bot has not joined.
+- **As the bot** (`owner` without `ownerMessages`, or `bot`): neither page requests those four user scopes, nor the other `im:*` and `mail:*` ones; the app requests bot `search:message` instead. Search/history return only the bot's joined groups and its own direct chats. With `bot` no user scope is requested at all, and there is no authorization page.
 
 On Feishu, `messages(action="chat")` and `messages(action="search")` accept `start`, `end` or both. Include the time zone and keep the same range when paging through chat history. Each result shows its time in UTC, to the minute. Chat history lists only top-level messages and leaves out replies inside threads, even replies sent within the range. In a busy topic group, a range can come back empty. To read everything said in a chat during a period, pass only the chat and range to `messages(action="search")`, with no keyword. For example, pass `{"action":"search","chat_id":"oc_example","start":"2026-12-01T09:00:00+08:00","end":"2026-12-01T12:00:00+08:00"}` to read a morning's messages, thread replies included. To search by author, copy the full `sender_id` from a message into `messages(action="search")`. You can combine it with a keyword, chat and time range, or use it alone. Thread history supports pagination only.
 
-Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The choice therefore follows the app and is asked only for creation/replacement. To restrict a previously allowed app to bot-only conversations, create a new bot. Setup warns if you choose denial for an app previously authorized to read messages.
+Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The choice therefore comes before the app exists, and the app asks for no more than was chosen. To restrict a previously allowed app to bot-only conversations, create a new bot. Setup warns if you choose denial for an app previously authorized to read messages.
 
 ### Privacy consent
 
-For a new Feishu instance, setup says in two lines that the bot gets to read and write Feishu as you, what it will read, and that this goes to the model and into your OpenViking, links to [the whole of it](https://docs.openviking.ai/en/superagent/channels#lark-access), and takes one answer: "Agree and open Feishu/Lark". That records the defaults below. Afterwards each is a tick under **Other settings → Privacy consent**.
+Before a new Feishu bot is made or an existing one connected, setup and the console show a notice: what the bot sees and changes as you, that it goes to the model and into your OpenViking, who else may hear of it, and how it is taken back. It links to [the whole of it](https://docs.openviking.ai/en/superagent/channels#lark-access). Then they ask how much to allow. No choice is preselected, and nothing opens in Feishu before one is made:
 
-| Capability | Default | Off means |
-| --- | --- | --- |
-| `ownerDocs` read docs/wiki/Base as you | on | the prompt tells the agent to run `lark-cli` for these only `--as bot` |
-| `ownerCalendar` calendar and contacts as you | on | same, for calendar and contacts |
-| `ownerMessages` read chat history as you | on for an AI colleague, off for a Q&A assistant | `messages(action="search")` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`), and [onboarding](#getting-to-know-you) asks instead of reading. The button that makes a colleague a Q&A assistant switches it off too, until it is a colleague again or you confirm the consent anew |
-| `linkAutoGrant` give a group read access when posting a doc link | off | stored for runtime enforcement |
+| Choice | `larkMessageAccess` | `capabilities` | Scopes requested |
+| --- | --- | --- | --- |
+| Agree, all of it (not for a Q&A assistant) | `owner` | `ownerDocs`, `ownerCalendar`, `ownerMessages` | all of `permission.json` |
+| Agree, but not chats and mail | `owner` | `ownerDocs`, `ownerCalendar` | without user `search:message`, `im:*` and `mail:*`; with bot `search:message` |
+| Do not agree, bot identity only (not for a typed App ID) | `bot` | none | bot scopes only, with bot `search:message` |
 
-Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first. Change it later under **Other settings → Privacy consent**.
+Afterwards each capability is a tick under **Other settings → Privacy consent**:
+
+| Capability | Off means |
+| --- | --- |
+| `ownerDocs` docs/wiki/Base as you | the prompt tells the agent to run `lark-cli` for these only `--as bot` |
+| `ownerCalendar` calendar and contacts as you | same, for calendar and contacts |
+| `ownerMessages` chats and mail as you | `messages(action="search")` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`), the prompt says the same of `lark-cli`, and [onboarding](#getting-to-know-you) asks instead of reading. The button that makes a colleague a Q&A assistant switches it off too, until it is a colleague again or you confirm the consent anew; so does choosing that role in `ovsa setup`, where you can tick it again before saving |
+| `linkAutoGrant` give a group read access when posting a doc link | off from the start; stored for runtime enforcement |
+
+Ticking `ownerMessages` for a bot made without it opens a Feishu page on saving, to add the scopes.
+
+Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first.
 
 Document comments additionally require long-connection `drive.notice.comment_add_v1` (included by setup) and sharing the document with the bot. `docs:document.comment:*` scopes are in `permission.json`.
 
@@ -456,7 +466,7 @@ A new Feishu instance gets you started in its direct chat: a few first uses, one
 | Into a group | It names your busiest group, joins once you agree, and sets what to watch there | The bot is in a group |
 | A reminder | It suggests one from your week, with a time | A timer is set |
 
-How it opens depends on its role (the one setup or the console seeded into its soul, handed to the daemon's first start in `onboarding.json` in its data directory) and on "Read chat history as you" in the [privacy consent](#privacy-consent), the only switch for reading chats:
+How it opens depends on its role (the one setup or the console seeded into its soul, handed to the daemon's first start in `onboarding.json` in its data directory) and on "Read chats and mail as you" in the [privacy consent](#privacy-consent), the only switch for reading chats:
 
 - **An AI colleague that reads your chats** asks to take a few minutes for it: "去看吧", "先给你派个活" or "来当群里的答疑助手". The reading ([`agent/onboarding-scan.md`](../packages/daemon/agent/onboarding-scan.md)) is a background task that starts on the press, on your word, or by itself half an hour after your last line there; say no and it does not start, or stops. It covers the last four weeks of your 25 most active chats, and the documents of your main lines of work where "Read documents as you" is ticked. Its brief is kept at `viking://~/resources/onboarding/brief.md`; anything personal stays out of it.
 - **An AI colleague that does not** asks what you are working on.
@@ -464,7 +474,7 @@ How it opens depends on its role (the one setup or the console seeded into its s
 
 An agent that may not read your chats does not act as you in groups either: for the group step its card asks you to add it, and says how.
 
-**The cards.** The daemon sends the first one when it first starts, and tries again, up to hourly, while an administrator still has to approve the bot. "去看吧", "先给你派个活" and a change of role are carried out by the daemon, which turns the card into the next one; any other button reaches the agent as that sentence, as if you had typed it. On a card from before a change of role, a button that no longer fits brings up the list instead. The model writes a step's card through `onboarding_next`: a title of at most 20 Chinese characters, four bullets, three suggestions; the daemon refuses a longer one, a step out of order, a result before the reading has reported, and a new card while the last one is unanswered and less than 20 hours old. It adds the progress line and one practical line: where files go, how to add the bot to a group by hand, or how to change the runtime. A reading that was stopped or could not finish has no card: the agent says so in a line, and the next step goes on without it. When the model cannot be used and the reading's result never goes out, the daemon says so itself, with the reason, a button to look again, and `/runtime` to change the agent or model.
+**The cards.** The daemon sends the first one when it first starts, and tries again, up to hourly, while an administrator still has to approve the bot. "去看吧", "先给你派个活" and a change of role are carried out by the daemon, which turns the card into the next one; any other button reaches the agent as that sentence, as if you had typed it. On a card from before a change of role, a button that no longer fits brings up the list instead. The model writes a step's card through `onboarding_next`: a title of at most 20 Chinese characters, four bullets, three suggestions; the daemon refuses a longer one, a step out of order, a result before the reading has reported, and a new card while the last one is unanswered and less than 20 hours old. It adds the progress line and one practical line: where files go, how to add the bot to a group by hand, or how to change the runtime. The first card and the list also link to the developer console page where the bot's name and picture are changed. A reading that was stopped or could not finish has no card: the agent says so in a line, and the next step goes on without it. When the model cannot be used and the reading's result never goes out, the daemon says so itself, with the reason, a button to look again, and `/runtime` to change the agent or model.
 
 **The list.** `/onboard` in the direct chat shows it at any time, on any instance. Where onboarding can run, it has a button for the other role while the soul comes from one of the two presets, and one for the first step while that is open: to start the reading, or, once onboarding is over, to tell the agent what it should know. A change of role replaces the soul and what wakes the agent in groups, keeps a soul you had edited at `viking://~/resources/superagent/<instance>/soul-<time>.md`, stops a reading that is under way, and starts the steps over, with nothing from before counted. The daemon keeps the same list as a document at `viking://~/resources/superagent/<instance>/onboarding.md`, up to date until an hour after the end and whenever you open the list.
 

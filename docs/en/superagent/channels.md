@@ -33,7 +33,7 @@ ovsa login <channel> [instance]   # e.g. ovsa login lark, ovsa login weixin bob
 
 Binding steps per channel:
 
-- **Feishu**: Two pages open in your browser: the first creates the bot, the second is your authorization, whose extent is under [Feishu access](#lark-access). To use an app that exists, change the bot in `ovsa setup` once the instance is there, or choose "Use a bot that exists" when the first page was not confirmed. It must use long-connection delivery and cannot be shared with another bot service.
+- **Feishu**: Choose how much to allow, see [Feishu access](#lark-access); two pages then open in your browser, the first creates the bot, the second is your authorization. To use a bot that exists, press `m` while the first page waits and enter its App ID (`cli_…`) and App Secret, or change the bot in `ovsa setup` once the instance is there. It must use long-connection delivery and cannot be shared with another bot service.
 - **WeChat**: Scan the terminal QR code and confirm on your phone. One WeChat account binds to one bot at a time; scanning for another instance disconnects the previous one.
 - **QQ official bot**: Create a bot on the [QQ Open Platform](https://q.qq.com/#/), enter AppID and AppSecret in setup, and send the terminal's `superagent-bind …` code to the bot in DM within 3 minutes.
 - **QQ (OneBot)**: Enable a token-protected WebSocket endpoint in your OneBot implementation reachable only locally or on your private network; enter address and token in setup, then send the one-time code from your own QQ (friended with the account) within 5 minutes.
@@ -45,29 +45,44 @@ Binding steps per channel:
 
 ## Feishu access {#lark-access}
 
-Choosing "Agree and open Feishu/Lark" in setup agrees to what this section says. Feishu's page lists many permissions because reading a document, a table and a view are each a permission of their own there.
+When you connect Feishu, setup first lists what the assistant sees, what it can change and where that goes, and then asks how much to allow. No choice is made for you: Enter alone agrees to nothing.
 
-| What it can do as you | Default | Where to switch it off |
+| Choice | What it asks Feishu for |
+| --- | --- |
+| **Agree, all of it** | Everything in the table below |
+| **Agree, but not chats and mail** | The table below without chats and mail. It sees only the groups and direct chats the bot is in |
+| **Do not agree, bot identity only** | No authorization of yours: it sees only the groups it is in and what is sent to it or shared with it, and no meeting notes |
+
+It asks for the permissions of that choice and no more. A Q&A assistant answers other people on your behalf, so the first choice is not offered for one. The third is not offered for a bot entered by its App ID, where your authorization is what tells whose it is.
+
+| What | Sees | Can change (all of it counts as done by you) |
 | --- | --- | --- |
-| Read the documents, wiki pages, sheets and Bases you can see | On | Privacy consent |
-| Look at your calendar, free/busy times and contacts | On | Privacy consent |
-| Read your chat history, direct chats and groups without the bot included | On for an AI colleague, off for a Q&A assistant | Privacy consent |
-| Store the AI notes and transcripts of your meetings in OpenViking | On for an AI colleague, off for a Q&A assistant | Meeting notes |
-| Give a whole group read access when it posts a document link | Off | Privacy consent |
+| Chats | Your direct and group chats, those without the bot included | Add and remove group members, edit group details, pin messages, react. It cannot send messages as you |
+| Feishu mail | Mail and mail contacts | Mail contacts. It cannot send mail |
+| Documents, wiki, sheets, Bases, slides, boards | Those you can see | Create, edit, move, delete, comment, share with others, transfer ownership |
+| Calendar and contacts | Events, free/busy times, contacts | Create, edit and delete calendars and events |
+| Tasks | Tasks and task lists | Create, edit, comment |
+| Meeting notes | AI notes and transcripts of the meetings you attended | Nothing |
 
-Both switches are in `ovsa setup`: choose the instance, then Other settings. The authorization also covers tasks, slides, boards and Feishu mail (reading it, not sending), and writing as you: creating, changing and deleting documents, events and tasks, sharing documents, and adding members to groups. It writes only for the work you hand it.
+Feishu's page lists far more items than this table, because reading a document, a sheet and a view are each a permission of their own there.
 
 **Where it goes**
 
 - To the model service behind the runtime, such as the provider of Codex or Claude Code.
-- Conversations, the points it took from what it read, and its summaries are stored in your OpenViking, and are found and quoted in later conversations.
-- Everyone in a group sees its replies there. What it reads as you goes back only to the person who asked, it changes nothing beyond what you asked for, and it asks you before deleting. These three are rules given to the model, not a technical barrier.
+- Conversations, the points it took from what it read, and its summaries are stored in your OpenViking, and are found and quoted in later conversations. An AI colleague also stores the AI notes and transcripts of your meetings by default; "Meeting notes" under Other settings in `ovsa setup` switches that off.
+- Everyone in a group sees its replies there, and others can ask it too. What it reads as you goes back only to the person who asked, it changes nothing beyond what you asked for, and it asks you before deleting. These three are rules given to the model, not a technical barrier, so an answer may still give away what only you can see.
 
-**Once switched off**
+**Adding and removing access later**
 
-- Without your chat history, history and search run as the bot, which sees only its own groups and direct chats. The program enforces this.
-- Without documents or calendar, it is told not to read them as you, and works with what is shared with the bot.
-- To never give it your identity, give the instance a new Feishu bot in `ovsa setup` and choose "As the bot only".
+In `ovsa setup`, choose the instance, then "Privacy consent" under Other settings, and switch each part:
+
+- Without chats and mail, history and search run as the bot, which sees only its own groups and direct chats. The program enforces this.
+- Without documents, or without calendar and contacts, it is told not to read them as you, and works with what is shared with the bot. The same goes for mail.
+- Switching on chats and mail that were left out before opens a Feishu page to confirm when you save.
+- Making it a Q&A assistant switches chats and mail off. If it should go on reading them, switch them on again here after that.
+- "Share documents with a group on posting a link" is off by default. Switched on, a document link it posts gives the whole group read access.
+
+Feishu keeps what this bot was once granted; a switch only stops it from being used. To take it back in full, give the instance a new Feishu bot in `ovsa setup` and choose less. When in doubt, start with less and add later.
 
 **When permissions are missing**
 

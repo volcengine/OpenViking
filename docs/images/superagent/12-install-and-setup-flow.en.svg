@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
 <text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Installation Pipeline, Local Layout, and First Setup</text>
-<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Dual-source download with SHA-256 verification, bundled Node / npm / PM2 / lark-cli; ovsa setup asks two things, the rest has defaults</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Dual-source download with SHA-256 verification, bundled Node / npm / PM2 / lark-cli; ovsa setup asks at most three things, the rest has defaults</text>
 <rect x="40" y="102" width="1400" height="212" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
 <text x="68" y="132" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">Phase 1 · Install &amp; Local Directory Layout (Node, npm, PM2 &amp; lark-cli Bundled)</text>
 <rect x="68" y="152" width="260" height="138" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
@@ -41,8 +41,8 @@
 <polygon points="408.0,483.0 399.0,487.7 399.0,478.3" fill="#0A7C93"/>
 <rect x="410" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
 <text x="563.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">2. Connect a Chat App</text>
-<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu by default, in the browser</text>
-<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Confirm twice: bot, then access</text>
+<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu by default: pick its access,</text>
+<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">then confirm twice in the browser</text>
 <text x="563.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">or WeChat, Slack and others</text>
 <polyline points="716,483 750,483" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <polygon points="750.0,483.0 741.0,487.7 741.0,478.3" fill="#7F3BF5"/>

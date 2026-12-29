@@ -68,12 +68,13 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 ovsa setup
 ```
 
-向导只问两件事，其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
+向导最多问三件事，其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
 
 1. **记忆存在哪个 OpenViking**：这台机器上已有能用的连接，回车就沿用。没有的话选“火山引擎 OpenViking”，到[控制台](https://console.volcengine.com/vikingdb/openviking/)的“用户管理”复制 API Key 贴进来，屏幕上只显示最后几位供你核对。自己部署的填地址，服务需要 Key 时才会再问。
 2. **在哪里和它聊天**：默认飞书，也可以选微信、Slack、Telegram 或 QQ。先接一个，其他渠道和邮箱以后再加。
+3. **给它多大权限**，只有飞书会问：它可以用你的身份读写飞书，全部给它，或者聊天和邮箱除外，或者只用机器人自己的身份。setup 会先列出它能看什么、能改什么、内容去哪，这一步要你自己选，直接回车不算同意。以后怎么加减，见 [飞书授权范围](./channels.md#lark-access)。
 
-选飞书时，同意之后浏览器会依次打开两个页面：第一个创建机器人，第二个授权它用你的身份读写飞书，各点一次确认。在 ssh 里打不开浏览器，终端会给出链接，按 `q` 显示二维码。它能读什么、改什么，内容去了哪里，怎么关掉，见 [飞书授权范围](./channels.md#lark-access)。
+选好之后浏览器依次打开两个飞书页面：第一个创建机器人，名字和头像在页面上就能改；第二个授权它用你的身份读写飞书，只用机器人自己的身份就没有这一个。浏览器打不开时，比如在 ssh 里，终端会给出完整链接，可以直接点，也可以按 `c` 复制。窗口有 150 列、80 行那么大的话，还能按 `q` 显示二维码用手机扫。
 
 剩下的 setup 自己完成：选一个已登录的 Runtime 并更新到最新版，启动实例，设为开机自动启动（`ovsa autostart disable` 可以关掉），再等机器人在飞书里跟你打招呼。你回一句，它就知道收发都通了。
 
@@ -81,11 +82,11 @@ ovsa setup
 
 | 设置 | 默认值 | 在哪里改 |
 | --- | --- | --- |
-| 名字 | Bob、Ken、Alice 这样的名字。OpenViking 里的角色设定写了名字的话用那个 | `ovsa setup` 选这个实例 |
+| 名字 | Bob、Ken、Alice 这样的名字。OpenViking 里的角色设定写了名字的话用那个 | 创建飞书机器人的页面上直接改。以后先在[开放平台](https://open.feishu.cn/app)的应用里改名字和头像，发布新版本，再用 `ovsa setup` 把这个实例改成一样的名字 |
 | 角色 | OpenViking 里已有角色设定就沿用，没有就是 AI 同事 | 在飞书私聊里发 `/onboard` 换成答疑助手，或 `ovsa setup` |
 | 工作目录 | `~/superagent-workspace/<实例名>` | `ovsa setup` |
-| Runtime 和模型 | 第一个能用的，先看 Codex，再看 Claude Code | 私聊里发 `/runtime` |
-| OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆 | `ovsa setup`，管理员 Key 可以给它单独新建用户 |
+| Runtime 和模型 | 第一个能用的，先看 Codex，再看 Claude Code | 私聊里发 `/runtime`，换了就一直用新的，重启也不变 |
+| OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆。给的是 Root Key 就新建一个用户，它的 Key 存在 `~/.ov-superagent/ov/<实例>.json` 的 `api_key` 里，setup 结束时会告诉你 | `ovsa setup`，管理员 Key 可以给它单独新建用户 |
 
 其余渠道（Slack、微信、QQ、OneBot、Telegram、钉钉、邮件）的接入方式见 [聊天渠道](./channels.md)。
 

@@ -68,12 +68,13 @@ A first interactive install launches `ovsa setup` automatically. If `ovsa` is no
 ovsa setup
 ```
 
-Setup asks two things. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
+Setup asks at most three things. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
 
 1. **Which OpenViking keeps the assistant's memory**: when this machine already has a working connection, press Enter to go on with it. Otherwise choose "OpenViking on Volcengine", copy an API key under User management in the [console](https://console.volcengine.com/vikingdb/openviking/) and paste it; only its last characters are shown, for you to check. For an OpenViking of your own, enter its address; a key is asked for only when the server needs one.
 2. **Where to chat with it**: Feishu by default, or WeChat, Slack, Telegram or QQ. One is enough to start; other channels and mailboxes are added later.
+3. **How much to allow**, asked only for Feishu: it can read and write Feishu as you, all of it or without chats and mail, or use the bot's own identity only. Setup first lists what it sees, what it can change and where that goes. The choice is yours to make: Enter alone agrees to nothing. Adding and removing access later is under [Feishu access](./channels.md#lark-access).
 
-With Feishu, two pages open in your browser once you agree: the first creates the bot, the second lets it read and write Feishu as you. Each takes one confirmation. Over ssh, where no browser opens, the terminal gives you the link, and `q` shows a QR code. What it can read and change, where that goes and how to switch it off is under [Feishu access](./channels.md#lark-access).
+Two Feishu pages then open in your browser: the first creates the bot, and its name and picture can be changed right there; the second lets it read and write Feishu as you, and does not come up for the bot's own identity. Where no browser opens, over ssh for example, the terminal prints the full link to click, and `c` copies it. In a window of about 150×80 characters, `q` also shows a QR code for your phone.
 
 Setup does the rest by itself: it picks a coding agent that is signed in and brings it up to date, starts the instance, sets it to start with your computer (`ovsa autostart disable` turns that off), and waits for the bot to say hello in Feishu. Answer it, and setup knows that messages get through both ways.
 
@@ -81,11 +82,11 @@ What it does not ask, and the defaults:
 
 | Setting | Default | Where to change it |
 | --- | --- | --- |
-| Name | A name such as Bob, Ken or Alice, or the one the role in your OpenViking gives it | `ovsa setup`, then the instance |
+| Name | A name such as Bob, Ken or Alice, or the one the role in your OpenViking gives it | On the page that creates the Feishu bot. Later, change the name and picture of the app in the [developer console](https://open.feishu.cn/app) and publish a new version, then give the instance the same name in `ovsa setup` |
 | Role | The one your OpenViking has already, otherwise an AI colleague | Send `/onboard` in the Feishu chat to make it a Q&A assistant, or `ovsa setup` |
 | Workspace | `~/superagent-workspace/<instance>` | `ovsa setup` |
-| Runtime and model | The first that works: Codex, then Claude Code, then the others | Send `/runtime` in your direct chat |
-| Identity in OpenViking | Whoever the API key belongs to, so opening OpenViking with the same key shows its memory | `ovsa setup`; an administrator's key can make it a user of its own |
+| Runtime and model | The first that works: Codex, then Claude Code, then the others | Send `/runtime` in your direct chat; it stays with the new one, restarts included |
+| Identity in OpenViking | Whoever the API key belongs to, so opening OpenViking with the same key shows its memory. With a Root key, a user is created for it; that user's key is the `api_key` in `~/.ov-superagent/ov/<instance>.json`, which setup says at the end | `ovsa setup`; an administrator's key can make it a user of its own |
 
 Setup details for Slack, WeChat, QQ, OneBot, Telegram, DingTalk, and email are in [Chat channels](./channels.md).
 

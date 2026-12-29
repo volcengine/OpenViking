@@ -57,16 +57,17 @@ Releases are published to the TOS bucket in Beijing and to [GitHub Releases](htt
 ovsa setup
 ```
 
-It asks two things and does the rest:
+It asks at most three things and does the rest:
 
 1. **Which OpenViking keeps the memory.** Press Enter for a connection this machine has already, paste an API key for the hosted service, or enter the address of your own.
-2. **Where to chat with it.** Feishu by default: two pages open in your browser, one creates the bot, the other lets it read and write Feishu as you. Setup says what that covers and links to [the details](https://docs.openviking.ai/en/superagent/channels#lark-access). WeChat, Slack, Telegram and QQ work too.
+2. **Where to chat with it.** Feishu by default; WeChat, Slack, Telegram and QQ work too.
+3. **How much of your Feishu to allow.** It can read and write Feishu as you: all of it, everything but chats and mail, or nothing beyond the bot's own identity. Setup says what each covers, links to [the details](https://docs.openviking.ai/en/superagent/channels#lark-access) and chooses nothing for you. Two pages then open in your browser: one creates the bot, and its name can be changed right there; the other authorizes it.
 
 Then it starts the instance under a name of its own, sets it to start with your computer, and waits for the bot's hello: answer it to confirm that incoming messages work. Its name, workspace, runtime, role and further channels have defaults, and `ovsa setup` changes them later.
 
 In Feishu, the bot leads you through the first uses, one card at a time: it gets to know you, takes a first job, joins a group, sets a reminder. `/onboard` opens the list again. See [getting to know you](docs/usage-reference.md#getting-to-know-you).
 
-To use a Feishu app you have already, change the instance's bot in `ovsa setup`, or choose "Use a bot that exists" when the first page was not confirmed. It must use a long connection and must not also be monitored by another bot service.
+To use a Feishu app you have already, press `m` while the first page waits and enter its App ID and App Secret, or change the instance's bot in `ovsa setup` later. It must use a long connection and must not also be monitored by another bot service.
 
 Other channel setup: [WeChat](docs/installation-reference.md#wechat-setup) · [QQ](docs/installation-reference.md#qq-setup) · [Telegram](docs/installation-reference.md#telegram-setup) · [Slack](docs/installation-reference.md#slack-setup) · [QQ over OneBot](docs/installation-reference.md#onebot-setup) · [DingTalk](docs/installation-reference.md#dingtalk-group-setup).
 
