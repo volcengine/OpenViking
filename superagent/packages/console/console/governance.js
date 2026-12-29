@@ -634,6 +634,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     let persona = buildPersona();
     const fields = h('fieldset', { class: 'profile-fields gov-fields', oninput: changed, onchange: changed },
       h('div', { class: 'gov-layout' }, persona.panel, policy.panel));
+    fields.disabled = data.writable === false;
     const snapshot = id => JSON.stringify(id === 'persona' ? persona.draft() : policy.values[id]());
     const original = Object.fromEntries(Object.keys(labels).map(id => [id, snapshot(id)]));
     const edited = id => snapshot(id) !== original[id];
@@ -657,7 +658,8 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       }
     }
     function busy(value) {
-      fields.disabled = reload.disabled = value;
+      reload.disabled = value;
+      fields.disabled = value || data.writable === false;
       changed();
     }
     function showConflict() {
