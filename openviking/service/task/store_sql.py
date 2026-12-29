@@ -305,6 +305,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             error=row.error,
             errors=list(row.errors or ()),
             context_count=int(row.context_count),
+            token_usage=list(row.token_usage) if row.token_usage is not None else None,
             enqueued_at=float(row.enqueued_at),
             started_at=float(row.started_at) if row.started_at is not None else None,
             finished_at=float(row.finished_at) if row.finished_at is not None else None,
@@ -1767,6 +1768,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
@@ -1817,6 +1819,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                 )
             if context_count_delta > 0:
                 values["context_count"] = work.context_count + context_count_delta
+            if token_usage is not None:
+                values["token_usage"] = token_usage
             await session.execute(
                 update(Work)
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))

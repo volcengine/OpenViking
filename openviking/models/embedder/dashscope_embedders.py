@@ -113,6 +113,7 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
 
     def _update_telemetry_token_usage(self, response) -> None:
         """Track token usage from either an OpenAI SDK response or an httpx response."""
+        response_body = response
         usage = None
 
         # OpenAI SDK response object
@@ -121,12 +122,13 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
         # httpx response — parse JSON body
         elif hasattr(response, "json"):
             try:
-                body: Dict[str, Any] = response.json() if callable(response.json) else response.json
-                usage = body.get("usage")
+                response_body = response.json() if callable(response.json) else response.json
+                usage = response_body.get("usage")
             except Exception:
-                return
+                pass
 
         if not usage:
+            self.record_call_without_usage()
             return
 
         def _val(key: str, default: int = 0) -> int:
@@ -142,6 +144,7 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
             "embedding", prompt_tokens, completion_tokens
         )
         self.update_token_usage(
+            response=response_body,
             model_name=self.model_name,
             provider="dashscope",
             prompt_tokens=prompt_tokens,

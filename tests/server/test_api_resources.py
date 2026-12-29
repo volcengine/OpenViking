@@ -293,31 +293,65 @@ async def test_add_resource_respects_create_parent(
 
 
 @pytest.mark.parametrize(
-    "telemetry", [pytest.param(True, id="boolean"), pytest.param({"summary": True}, id="summary")]
+    ("telemetry", "wait"),
+    [
+        pytest.param(True, False, id="submission"),
+        pytest.param({"summary": True}, True, id="task"),
+        pytest.param(False, True, id="task-without-telemetry"),
+    ],
 )
 async def test_add_resource_with_telemetry_wait(
     client: httpx.AsyncClient,
     sample_markdown_file,
     upload_temp_dir,
     telemetry,
+    wait,
+    monkeypatch,
 ):
+    from openviking.observability.task_usage import record_model_usage
+    from openviking.service.resource.service import ResourceService
+
+    execute = ResourceService.execute_add_resource_job
+
+    async def execute_with_usage(self, *args, **kwargs):
+        # Simulate a worker that reports durable usage without touching request telemetry.
+        record_model_usage("embedding", "remote", {"usage_model": "remote-model"}, 137, 0)
+        return await execute(self, *args, **kwargs)
+
+    monkeypatch.setattr(ResourceService, "execute_add_resource_job", execute_with_usage)
     resp = await client.post(
         "/api/v1/resources",
         json={
             "temp_file_id": sample_markdown_file.name,
             "reason": "telemetry resource",
-            "wait": True,
+            "wait": wait,
             "telemetry": telemetry,
         },
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert set(body["telemetry"]) == {"id", "summary"}
-    assert body["telemetry"]["id"]
-    telemetry_summary = body["telemetry"]["summary"]
-    assert telemetry_summary["operation"] == "resources.add_resource"
+    if telemetry:
+        assert set(body["telemetry"]) == {"id", "summary"}
+        assert body["telemetry"]["id"]
+        telemetry_summary = body["telemetry"]["summary"]
+        assert telemetry_summary["operation"] == "resources.add_resource"
+        assert "tokens_scope" not in telemetry_summary
+    else:
+        assert "telemetry" not in body
     assert "usage" not in body
+    result = body["result"]
+    if not wait:
+        task = await _wait_task_terminal(client, result["task_id"])
+        assert task["status"] == "completed", task
+        result = task["result"]
+    tokens = result["usage"]["tokens"]
+    assert {"model": "remote-model", "total": 137} in tokens["embedding"]["by_model"]
+    assert result["telemetry"]["summary"]["tokens"] == tokens
+    assert "tokens_scope" not in result["telemetry"]["summary"]
+    if not wait or not telemetry:
+        return
+    assert telemetry_summary["tokens"] == tokens
     semantic = telemetry_summary.get("semantic_nodes")
     if semantic is not None:
         assert semantic["total"] is None or semantic["done"] == semantic["total"]

@@ -320,9 +320,21 @@ class VLMBase(ABC):
 
             root_context = get_root_observability_context()
 
+            from openviking.observability.task_usage import record_model_usage
+
+            facts = provider_facts(self, response, requested_model=model_name)
+            record_model_usage(
+                "llm",
+                provider,
+                facts,
+                prompt_tokens,
+                completion_tokens,
+                cached=prompt_cached_tokens,
+                reasoning=completion_reasoning_tokens,
+            )
             VLMEventDataSource.record_call(
                 provider=str(provider),
-                provider_usage=provider_facts(self, response),
+                provider_usage=facts,
                 model_name=str(model_name),
                 duration_seconds=float(duration_seconds),
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),

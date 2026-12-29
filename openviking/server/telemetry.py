@@ -19,6 +19,25 @@ def resolve_selection(telemetry: TelemetryRequest) -> TelemetrySelection:
     return parse_telemetry_selection(telemetry)
 
 
+def resource_response_telemetry(
+    execution: TelemetryExecutionResult[dict[str, Any]], *, wait: bool
+) -> dict[str, Any] | None:
+    """Project durable tokens onto the HTTP summary, after telemetry export."""
+    payload = execution.telemetry
+    if (
+        payload is None
+        or "summary" not in payload
+        or not wait
+        or execution.result.get("status") == "accepted"
+    ):
+        return payload
+    usage = execution.result.get("usage")
+    tokens = usage.get("tokens") if isinstance(usage, dict) else None
+    if not isinstance(tokens, dict) or not tokens:
+        return payload
+    return {**payload, "summary": {**payload["summary"], "tokens": tokens}}
+
+
 async def run_operation(
     *,
     operation: str,

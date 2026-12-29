@@ -11,6 +11,7 @@ from uuid import UUID
 
 import pytest
 
+from openviking.observability.task_usage import record_model_usage
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
 from openviking.service.task.domain import TaskStatus, WorkState
 from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
@@ -369,13 +370,18 @@ async def test_cancellation_during_sync_enqueue(file_task_tracker, committed, se
 
 async def test_successful_process_records_context_and_vector_count(tracked_queue):
     queue, tracker, transport = tracked_queue
-    message = await enqueue_task(queue, tracker, transport)
+    await tracker.create("reindex", task_id="task-1", **OWNER)
+    await tracker.start("task-1", **OWNER)
+    with bind_task_context("task-1", "account", "user", task_type="reindex"):
+        await queue.enqueue({"value": 1})
+    message = {"id": "message-1", "data": transport.write.await_args.args[1].decode()}
     metadata = extract_task_metadata(message)
     seen = []
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
             seen.append(get_task_context())
+            record_model_usage("embedding", "provider", {"usage_model": "model"}, 3, 0)
             return ProcessResult.success({"vector_written": True})
 
     await tracker.complete("task-1", {"done": True}, **OWNER)
@@ -389,6 +395,10 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     assert await tracker.get_context_count("task-1", **OWNER) == 1
     task = await tracker.get("task-1", **OWNER)
     assert task is not None and task.status is TaskStatus.COMPLETED
+    assert task.result["usage"]["tokens"]["embedding"] == {
+        "total": 3,
+        "by_model": [{"model": "model", "total": 3}],
+    }
     await queue.process_dequeued(message)
     assert len(seen) == 1
     assert await tracker.get_context_count("task-1", **OWNER) == 1

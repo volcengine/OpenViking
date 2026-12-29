@@ -162,6 +162,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
 
         # Update token usage tracker
         self.update_token_usage(
+            response=response,
             model_name=self.model_name,
             provider="litellm",
             prompt_tokens=prompt_tokens,

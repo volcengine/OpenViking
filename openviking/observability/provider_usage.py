@@ -35,25 +35,43 @@ def failure_facts(client):
     return {"channel": channel, "input": None} if channel else None
 
 
-def _measure(client, response):
+def _usable_model(value):
+    return type(value) is str and len(value) <= 256 and bool(value.strip())
+
+
+def _measure(client, response, *, requested_model):
     # Never retain the SDK response, URL, or credential in the event context.
+    response_model = _field(response, "model")
+    facts = {}
+    # Task attribution uses the response as sent, including an alias, and
+    # falls back to the request across providers. Keep provenance separate.
+    if _usable_model(response_model):
+        facts["response_model"] = response_model
+    if _usable_model(requested_model):
+        facts["requested_model"] = requested_model
+    if model := facts.get("response_model") or facts.get("requested_model"):
+        facts["usage_model"] = model
+    if response is None:
+        return facts
+
     usage = _field(response, "usage")
     media = _field(usage, "input_tokens") is not None
     details = _field(usage, "input_tokens_details" if media else "prompt_tokens_details")
-    facts = {
-        "model": _field(response, "model"),
-        "input": _field(usage, "input_tokens" if media else "prompt_tokens"),
-        "cached": _field(details, "cached_tokens"),
-    }
+    facts.update(
+        {
+            "input": _field(usage, "input_tokens" if media else "prompt_tokens"),
+            "cached": _field(details, "cached_tokens"),
+        }
+    )
     if channel := _ark_channel(client):
         facts["channel"] = channel
     # A missing echo may use the literal, versioned model sent to Ark.
     # Never replace a returned alias or infer it from today's dashboard config.
-    if facts["model"] is None and _field(client, "provider") == "volcengine":
-        facts["model"] = _field(client, "model_name") or _field(client, "model")
-    model = facts["model"]
-    if type(model) is not str or len(model) > 256:
-        facts.pop("model")
+    dashboard_model = response_model
+    if dashboard_model is None and _field(client, "provider") == "volcengine":
+        dashboard_model = _field(client, "model_name") or _field(client, "model")
+    if type(dashboard_model) is str and len(dashboard_model) <= 256:
+        facts["model"] = dashboard_model
     if type(facts["input"]) is not int:
         facts["input"] = None
     if type(facts["cached"]) is not int:
@@ -61,11 +79,9 @@ def _measure(client, response):
     return facts
 
 
-def provider_facts(client, response):
-    if response is None:
-        return None
+def provider_facts(client, response, *, requested_model=None):
     try:
-        return _measure(client, response)
+        return _measure(client, response, requested_model=requested_model) or None
     except Exception:
         return None
 
@@ -78,6 +94,16 @@ def missing_usage(client, response, *, duration_seconds, embedding=False):
         model = _field(client, "model_name" if embedding else "model")
         if not model and not embedding:
             model = _field(client, "_default_usage_model")
+        from openviking.observability.task_usage import record_model_usage
+
+        facts = provider_facts(client, response, requested_model=model)
+        record_model_usage(
+            "embedding" if embedding else "llm",
+            _field(client, "provider") or "unknown",
+            facts,
+            None,
+            None,
+        )
         try_publish_event(
             "embedding.usage_missing" if embedding else "vlm.usage_missing",
             {
@@ -86,7 +112,7 @@ def missing_usage(client, response, *, duration_seconds, embedding=False):
                 "cost_bearer": _field(client, "cost_bearer"),
                 "model_name": model if isinstance(model, str) else None,
                 "duration_seconds": duration_seconds,
-                "provider_usage": provider_facts(client, response),
+                "provider_usage": facts,
             },
         )
     except Exception:
