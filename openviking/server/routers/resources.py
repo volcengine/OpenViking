@@ -20,7 +20,7 @@ from openviking.server.routers.filesystem import cp as copy_filesystem_entry
 from openviking.server.routers.filesystem import mv as move_filesystem_entry
 from openviking.server.routers.filesystem import rm as remove_filesystem_entry
 from openviking.server.skill_ingest import install_skills
-from openviking.server.telemetry import resource_response_telemetry, run_operation
+from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload import TEMP_UPLOAD_OPENAPI, handle_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.telemetry import TelemetryRequest
@@ -187,9 +187,7 @@ async def add_resource(
         telemetry=request.telemetry,
         fn=_add,
     )
-    return response_from_result(
-        execution.result, telemetry=resource_response_telemetry(execution, wait=request.wait)
-    )
+    return response_from_result(execution.result, telemetry=execution.telemetry)
 
 
 @router.post("/skills")

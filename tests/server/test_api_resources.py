@@ -310,11 +310,15 @@ async def test_add_resource_with_telemetry_wait(
 ):
     from openviking.metrics.datasources import EmbeddingEventDataSource
     from openviking.service.resource.service import ResourceService
+    from openviking.telemetry import get_current_telemetry
 
     execute = ResourceService.execute_add_resource_job
 
     async def execute_with_usage(self, *args, **kwargs):
-        # Simulate a worker that reports durable usage without touching request telemetry.
+        # Give the worker snapshot values different from the settled Work totals.
+        telemetry = get_current_telemetry()
+        telemetry.record_token_usage("embedding", 120)
+        telemetry.add_token_usage(20, 12, completion_reasoning_tokens=8)
         EmbeddingEventDataSource.record_call(
             provider="remote",
             model_name="remote-model",
@@ -354,11 +358,14 @@ async def test_add_resource_with_telemetry_wait(
         result = task["result"]
     tokens = result["usage"]["tokens"]
     assert {"model": "remote-model", "total": 137} in tokens["embedding"]["by_model"]
-    assert result["telemetry"]["summary"]["tokens"] == tokens
-    assert "tokens_scope" not in result["telemetry"]["summary"]
+    worker_summary = result["telemetry"]["summary"]
+    assert worker_summary["tokens"]["embedding"] == {"total": 120}
+    assert worker_summary["tokens"]["llm"]["completion_reasoning"] == 8
+    assert "prompt_cached" not in worker_summary["tokens"]["llm"]
+    assert "tokens_scope" not in worker_summary
     if not wait or not telemetry:
         return
-    assert telemetry_summary["tokens"] == tokens
+    assert "by_model" not in telemetry_summary.get("tokens", {}).get("embedding", {})
     semantic = telemetry_summary.get("semantic_nodes")
     if semantic is not None:
         assert semantic["total"] is None or semantic["done"] == semantic["total"]

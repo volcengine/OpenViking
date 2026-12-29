@@ -637,7 +637,4 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
             if task.result is None:
                 task.result = {}
             task.result.setdefault("usage", {})["tokens"] = tokens
-            telemetry = (task.result.get("telemetry") or {}).get("summary")
-            if isinstance(telemetry, dict):
-                telemetry["tokens"] = tokens
     return True
