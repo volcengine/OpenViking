@@ -25,7 +25,7 @@ Within an OpenViking account, **upstreams** and **context profiles** are shared 
 | **Upstream** | Model endpoint and credential; one protocol per upstream ([Upstreams](studio-management.md#upstreams)). |
 | **Context profile** | Named recall, saving, compaction, tool, and sealing policy ([Profiles](studio-management.md#context-profiles)). |
 | **Gateway key (`ovgw_…`)** | Binds 1 OpenViking user + 1 context profile + selected upstreams ([Keys](studio-management.md#gateway-keys)). |
-| **Management key (`ovgm_…`)** | Optional deployment secret gating upstream/profile edits ([Management key](operations.md#gateway-management-key)). |
+| **Management key (`ovgm_…`)** | Deployment secret required to change upstreams and profiles ([Management key](operations.md#gateway-management-key)). |
 | **OpenViking tools** | `openviking_*` tools executed inside the gateway during replies ([Built-in tools](connect-clients.md#openviking-tools)). |
 
 ## Architecture and turn lifecycle {#how-it-works}
@@ -85,9 +85,9 @@ Prerequisite: a working OpenViking server (see [Quickstart](../../getting-starte
 
 ### Remote server (API keys) {#remote-server}
 
-1. Run `openviking-server init` for remote binding with gateway enabled (optionally generate a `ovgm_…` management key to lock edits) and restart.
+1. Run `openviking-server init` for remote binding with gateway enabled, copy the generated `ovgm_…` management key, and restart.
 2. Sign in to `https://ov.example.com/studio/` with your OpenViking API key → **Context API**.
-3. Add and **Test** an upstream → create a recommended profile → issue a `ovgw_…` key.
+3. Click **Enter gateway management key** and paste it → add and **Test** an upstream → create a recommended profile → issue a `ovgw_…` key.
 
 ### Send a test request and verify memory {#verify-memory}
 

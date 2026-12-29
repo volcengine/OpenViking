@@ -28,6 +28,7 @@ async def enqueue_directory_refresh(
     propagate_to_parent: bool = True,
     dashboard_source_type: str = "",
     required: bool = False,
+    force_refresh: bool = False,
 ) -> tuple[FreshnessAction, str | None]:
     """Record directory changes and schedule a refresh when they reach the threshold."""
     from openviking.storage.queuefs import get_queue_manager
@@ -89,6 +90,7 @@ async def enqueue_directory_refresh(
                 ctx=ctx,
                 overview_sample_limit=config.overview_sample_limit,
                 refresh_ratio=config.freshness_refresh_ratio,
+                force_refresh=force_refresh,
             )
         except LockAcquisitionError:
             logger.info(

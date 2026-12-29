@@ -21,11 +21,6 @@ from .management import request_credential
 
 logger = logging.getLogger(__name__)
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
-WARNINGS = {
-    "public_openviking_without_management_key": "This gateway is open to every OpenViking "
-    "Cloud user. Set OPENVIKING_GATEWAY_MANAGEMENT_KEY to restrict changes to upstreams and "
-    "profiles.",
-}
 
 
 async def check_openviking(config: StandaloneGatewayConfig) -> dict:
@@ -88,8 +83,6 @@ def create_standalone_app(config: StandaloneGatewayConfig, studio_dir=None):
     gateway = create_app(
         config, openviking_url=config.openviking_url, encryptor=build_encryptor(config)
     )
-    for warning in gateway.state.warnings:
-        logger.warning("gateway public access configuration event=%s", warning)
     # A mounted app's lifespan does not run on its own; its error shapes apply here too.
     app = FastAPI(
         lifespan=lambda _app: gateway.router.lifespan_context(gateway),

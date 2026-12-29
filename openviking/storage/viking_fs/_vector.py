@@ -56,6 +56,7 @@ class _VectorMixin:
         source_uris: List[str] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
         target_exists: bool = True,
+        preserve_target_summary_uris: List[str] | None = None,
     ) -> Optional["_PreparedVectorTransfer"]:
         """Read all vector transfer dependencies before filesystem writes."""
         vector_store = self._get_vector_store()
@@ -72,6 +73,11 @@ class _VectorMixin:
             **(
                 {"source_expected_levels": source_expected_levels}
                 if source_expected_levels is not None
+                else {}
+            ),
+            **(
+                {"preserve_target_summary_uris": preserve_target_summary_uris}
+                if preserve_target_summary_uris is not None
                 else {}
             ),
         )

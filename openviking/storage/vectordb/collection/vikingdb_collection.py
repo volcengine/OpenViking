@@ -64,48 +64,27 @@ def _sanitize_uri_value(value: Any) -> Any:
     return f"/{stripped}" if stripped else None
 
 
-def _sanitize_payload(obj: Any) -> Any:
-    """Normalize URI fields, drop None entries, and map date_time range -> time_range."""
-    if isinstance(obj, list):
-        return [item for raw in obj if (item := _sanitize_payload(raw)) is not None]
-    if not isinstance(obj, dict):
-        return obj
-
-    source = obj
-    if (
-        source.get("field") in ("uri", "parent_uri")
-        and "conds" in source
-        and isinstance(source["conds"], list)
-    ):
+def _sanitize_filter(node: Any) -> Optional[Dict[str, Any]]:
+    """Normalize VikingDB filter DSL (map date_time range -> time_range, drop empty nodes)."""
+    if not isinstance(node, dict) or not node:
+        return None
+    op = node.get("op")
+    if op in ("and", "or"):
+        conds = [c for raw in node.get("conds") or [] if (c := _sanitize_filter(raw))]
+        return {**node, "conds": conds} if conds else None
+    if node.get("field") in ("uri", "parent_uri") and isinstance(node.get("conds"), list):
         conds = [
             v
-            for x in source["conds"]
-            if (v := (_sanitize_uri_value(x) if isinstance(x, str) else _sanitize_payload(x)))
+            for x in node["conds"]
+            if (v := _sanitize_uri_value(x) if isinstance(x, str) else x) is not None
         ]
-        if not conds:
-            return None
-        source = {**source, "conds": conds}
-
-    if source.get("op") == "prefix" and "prefix" in source:
-        prefix = _sanitize_uri_value(source.get("prefix"))
-        if prefix is None:
-            return None
-        source = {**source, "prefix": prefix}
-
-    normalized: Dict[str, Any] = {}
-    for key, val in source.items():
-        cleaned = (
-            _sanitize_uri_value(val) if key in ("uri", "parent_uri") else _sanitize_payload(val)
-        )
-        if cleaned is not None:
-            normalized[key] = cleaned
-    if not normalized:
-        return None
-    if normalized.get("op") in ("and", "or") and not normalized.get("conds"):
-        return None
-    if normalized.get("op") == "range" and normalized.get("field") in VALID_TIME_FIELDS:
-        normalized["op"] = "time_range"
-    return normalized
+        return {**node, "conds": conds} if conds else None
+    if op == "prefix" and "prefix" in node:
+        prefix = _sanitize_uri_value(node.get("prefix"))
+        return {**node, "prefix": prefix} if prefix is not None else None
+    if op == "range" and node.get("field") in VALID_TIME_FIELDS:
+        return {**node, "op": "time_range"}
+    return node
 
 
 def _build_response_error(response: Any, action: str) -> ConnectionError:
@@ -353,16 +332,10 @@ class VikingDBCollection(ICollection):
                     return {**data, "partition": scope}
                 if account_sharded:
                     raise ValueError("VikingDB partitioned queries require one account_id scope")
-        elif path.endswith("/update"):
-            rows = data.get("data", [])
-            return {
-                **data,
-                "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
-            }
         return data
 
     def _data_post(self, path: str, data: Dict[str, Any]):
-        safe_data = _sanitize_payload(data)
+        safe_data = dict(data)
         has_explicit_partition = "partition" in safe_data
         safe_data = self._prepare_data_request(path, safe_data)
         response = self.data_client.do_req("POST", path, req_body=safe_data)
@@ -549,16 +522,6 @@ class VikingDBCollection(ICollection):
             },
         )
 
-    def update_data(self, data_list: List[Dict[str, Any]]):
-        return self._data_post(
-            "/api/vikingdb/data/update",
-            {
-                **self._base_payload(),
-                "data": data_list,
-                "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
-            },
-        )
-
     def fetch_data(
         self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
     ) -> FetchDataInCollectionResult:
@@ -609,12 +572,15 @@ class VikingDBCollection(ICollection):
         payload: Dict[str, Any] = {
             **self._base_payload(index_name),
             **{k: v for k, v in extra.items() if v is not None},
-            "filter": filters,
-            "output_fields": output_fields,
             "limit": limit,
             "offset": offset,
             "ignore_unknown_fields": True,
         }
+        cleaned_filter = _sanitize_filter(filters)
+        if cleaned_filter is not None:
+            payload["filter"] = cleaned_filter
+        if output_fields is not None:
+            payload["output_fields"] = output_fields
         return parse_remote_search_result(
             self._data_post(f"/api/vikingdb/data/search/{endpoint}", payload)
         )
@@ -770,9 +736,12 @@ class VikingDBCollection(ICollection):
         payload: Dict[str, Any] = {
             **self._base_payload(index_name),
             "op": op,
-            "field": field,
-            "filter": filters,
         }
+        if field is not None:
+            payload["field"] = field
+        cleaned_filter = _sanitize_filter(filters)
+        if cleaned_filter is not None:
+            payload["filter"] = cleaned_filter
         if cond is not None:
             payload["cond"] = cond
         resp = self._data_post("/api/vikingdb/data/agg", payload)
@@ -808,7 +777,7 @@ class VikingDBCollection(ICollection):
         request: dict[str, Any] = {
             **self._base_payload(index_name),
             "partition": partitions.pop(),
-            "filter": filters,
+            "filter": _sanitize_filter(filters),
             "group_by": {
                 "item_ids_field": "item_uuids",
                 "item_attrs_field": "item_attrs",

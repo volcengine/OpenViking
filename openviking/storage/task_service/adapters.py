@@ -420,7 +420,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         )
 
     async def get_task_statuses(
-        self, items: Sequence[tuple[str, str, str]]
+        self, items: Sequence[tuple[str, str, str]], *, bypass_cache: bool = False
     ) -> dict[tuple[str, str, str], TaskStatus]:
         statuses: dict[tuple[str, str, str], TaskStatus] = {}
         for task_id, account_id, user_id in dict.fromkeys(items):

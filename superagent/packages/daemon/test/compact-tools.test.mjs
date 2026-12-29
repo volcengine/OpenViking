@@ -651,9 +651,12 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
 
   it('onboarding scanNote rewrites scan guides in compact mode without mutating legacy mode', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-compact-onboard-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const store = new Store(path.join(dir, 'store.db'));
-    t.after(() => store.close());
+    const stores = [];
+    t.after(() => {
+      for (const store of stores) store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    stores.push(new Store(path.join(dir, 'store.db')));
 
     for (const [role, expectedFile] of [
       ['colleague', 'onboarding-scan.compact.md'],
@@ -662,7 +665,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       const subDir = path.join(dir, role);
       fs.mkdirSync(subDir, { recursive: true });
       const subStore = new Store(path.join(subDir, 'store.db'));
-      t.after(() => subStore.close());
+      stores.push(subStore);
       fs.writeFileSync(path.join(subDir, 'onboarding.json'), JSON.stringify({ role }));
       const onboarding = new Onboarding({
         store: subStore,
@@ -682,7 +685,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     const legacyDir = path.join(dir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const legacyStore = new Store(path.join(legacyDir, 'store.db'));
-    t.after(() => legacyStore.close());
+    stores.push(legacyStore);
     fs.writeFileSync(path.join(legacyDir, 'onboarding.json'), JSON.stringify({ role: 'colleague' }));
     const legacy = new Onboarding({
       store: legacyStore,

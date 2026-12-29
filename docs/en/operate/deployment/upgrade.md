@@ -31,6 +31,14 @@ Follow this order before upgrading any self-hosted deployment:
 
 ## Recent Action-Required Migrations
 
+### Upgrading Compile with HTTP Task Service {#compile-http-task-service}
+
+When `storage.meta_store.provider="http"`, upgrade in this order. Older Task Service instances may reject requests containing `sync_status` with HTTP 422 or leave the latest task status at `queued`.
+
+1. **Check remote storage.** Task Service must store and return `last_task_id` and `last_task_status` in configurations and `meta.token_usage` in run records. For SQL backends, follow the service's upgrade instructions to add missing columns. Unrecorded values in existing configurations can remain `NULL`. No historical backfill is required.
+2. **Upgrade all Task Service instances.** `POST /api/v1/inner/tasks/compile/runs/update` must accept the boolean `sync_status` (default `true`). When a successful update includes `status`, sync it only if the run's `task_id` matches the configuration's `last_task_id`. With `false`, update only the run.
+3. **Upgrade OpenViking and verify.** Run a saved Compile configuration. Check that its `last_task_id` identifies that run and that `last_task_status` matches the run's final status.
+
 ### Working Memory Default-Off Migration {#working-memory-migration}
 
 Working Memory now defaults to `working_memory.enabled=false` (commits still archive raw messages and extract long-term memories, skipping only archive `overview` and checkpoint summaries):
@@ -47,6 +55,7 @@ Working Memory now defaults to `working_memory.enabled=false` (commits still arc
 | **Watch API semantics** | Re-importing with `watch_interval > 0` no longer updates/resumes an existing Watch (`409 Conflict`). Use `PATCH /api/v1/watches/{task_id}` or delete and recreate; manage shared Connector targets by `task_id`. |
 | **OpenViking Context API (formerly OpenViking Gateway)** | The address prefix is now `/context`; `/gateway` will be removed soon, so switch clients to `/context`. Proxies that route by path must forward `/context`, which upload and download links now use. Keys, commands and config names are unchanged. |
 | **OpenViking Context API settings** | `session_ttl_seconds` (default `86400`) replaces `session_ttl_days`; turns write immediately after reply (update alerts for `capture_issues: {"failed": n}`); omitting `disabled_tools` enables all tools; file logs rotate hourly (`requests.jsonl.YYYY-MM-DD_HH`). |
+| **OpenViking Context API management key** | Affects `api_key`-mode installs that enabled the Context API on v0.5.1–v0.6.0 without a management key. Model traffic and issued keys keep working, but editing or testing upstreams, fetching their models, editing context profiles and importing VLM settings return `403 management_key_not_configured`. Set `gateway.management_key` or `OPENVIKING_GATEWAY_MANAGEMENT_KEY` (32+ characters) and restart. Then review existing upstreams and profiles: any account user could change them before, and records carry no author. |
 | **LangChain / LangGraph** | Removed `openviking.integrations.langchain` from the server package. Install `langchain-openviking` and import from `langchain_openviking` (use `with_openviking_memory(..., history_factory=...)` with host history). |
 | **Coding plugins & Pi 0.4.0** | Claude Code and Codex plugins merged into `examples/agent-hook-plugin` v1.0 (re-trust hooks in Codex); workspace peers default to `git` (`peer.source: "cwd"` restores directory derivation); Pi 0.4.0 switches to `openviking_*` server MCP tools and rejects Root keys. |
 
