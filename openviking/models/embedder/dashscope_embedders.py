@@ -18,7 +18,6 @@ from openviking.models.embedder.base import (
     truncate_and_normalize,
 )
 from openviking.models.model_error import model_error_boundary
-from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking_cli.utils import get_logger
 
@@ -140,9 +139,6 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
         total_tokens = _val("total_tokens", prompt_tokens)
         completion_tokens = max(total_tokens - prompt_tokens, 0)
 
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding", prompt_tokens, completion_tokens
-        )
         self.update_token_usage(
             response=response_body,
             model_name=self.model_name,

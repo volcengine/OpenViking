@@ -11,7 +11,11 @@ from uuid import UUID
 
 import pytest
 
-from openviking.observability.task_usage import record_model_usage
+from openviking.metrics.datasources import EmbeddingEventDataSource, VLMEventDataSource
+from openviking.observability.task_usage import (
+    register_task_usage_subscriber,
+    unregister_task_usage_subscriber,
+)
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
 from openviking.service.task.domain import TaskStatus, WorkState
 from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
@@ -368,7 +372,9 @@ async def test_cancellation_during_sync_enqueue(file_task_tracker, committed, se
     assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.DONE
 
 
-async def test_successful_process_records_context_and_vector_count(tracked_queue):
+async def test_successful_process_records_context_and_vector_count(tracked_queue, request):
+    register_task_usage_subscriber()
+    request.addfinalizer(unregister_task_usage_subscriber)
     queue, tracker, transport = tracked_queue
     await tracker.create("reindex", task_id="task-1", **OWNER)
     await tracker.start("task-1", **OWNER)
@@ -381,7 +387,23 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
             seen.append(get_task_context())
-            record_model_usage("embedding", "provider", {"usage_model": "model"}, 3, 0)
+            EmbeddingEventDataSource.record_call(
+                provider="provider",
+                model_name="model",
+                duration_seconds=0,
+                prompt_tokens=3,
+                completion_tokens=0,
+                provider_usage={"usage_model": "model", "input": 3},
+            )
+            VLMEventDataSource.record_call(
+                provider="provider",
+                model_name="requested",
+                duration_seconds=0,
+                prompt_tokens=5,
+                completion_tokens=2,
+                prompt_cached_tokens=3,
+                provider_usage={"usage_model": "responded"},
+            )
             return ProcessResult.success({"vector_written": True})
 
     await tracker.complete("task-1", {"done": True}, **OWNER)
@@ -398,6 +420,15 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     assert task.result["usage"]["tokens"]["embedding"] == {
         "total": 3,
         "by_model": [{"model": "model", "total": 3}],
+    }
+    assert task.result["usage"]["tokens"]["llm"] == {
+        "input": 5,
+        "output": 2,
+        "prompt_cached": 3,
+        "total": 7,
+        "by_model": [
+            {"model": "responded", "input": 5, "output": 2, "prompt_cached": 3, "total": 7}
+        ],
     }
     await queue.process_dequeued(message)
     assert len(seen) == 1

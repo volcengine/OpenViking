@@ -2,14 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Collect additive model usage for one execution, independently of telemetry."""
 
+import logging
 from collections.abc import Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import Lock
 from typing import Any
 
+from openviking.observability.events import (
+    ObservabilityEvent,
+    register_event_subscriber,
+    unregister_event_subscriber,
+)
+
+logger = logging.getLogger(__name__)
+
 UsageRows = list[dict[str, Any]]
-_COUNTERS = ("input", "output", "total", "prompt_cached", "completion_reasoning", "missing_calls")
+_COUNTERS = ("input", "output", "total", "prompt_cached")
+_SUBSCRIBER_NAME = "task_usage"
 
 
 class UsageCollector:
@@ -83,40 +93,76 @@ def record_understanding_usage(response_id: str, response: dict) -> None:
         if isinstance(usage, dict) and usage.get("status") == "complete"
         else None
     )
+    measured = _valid_count(total)
+    if not measured:
+        logger.warning("Task token usage unavailable source=understanding")
     collector.record_understanding(
         response_id,
         {
             "source": "understanding",
             "response_id": response_id,
-            **({"total": total} if _valid_count(total) else {"missing_calls": 1}),
+            **({"total": total} if measured else {}),
         },
     )
 
 
-def record_model_usage(
-    source, provider, facts, input_tokens, output_tokens, *, cached=None, reasoning=None
-):
+def register_task_usage_subscriber() -> None:
+    """Install the process-wide callback; all mutable state belongs to the bound collector."""
+    register_event_subscriber(_SUBSCRIBER_NAME, _collect_model_usage)
+
+
+def unregister_task_usage_subscriber() -> None:
+    unregister_event_subscriber(_SUBSCRIBER_NAME)
+
+
+def _collect_model_usage(event: ObservabilityEvent) -> None:
     collector = _current_usage.get()
     if collector is None:
         return
+    name = event.event_name
+    if name not in {"vlm.call", "vlm.usage_missing", "embedding.call", "embedding.usage_missing"}:
+        return
+
+    payload = event.payload
+    source = "llm" if name.startswith("vlm.") else "embedding"
+    facts = payload.get("provider_usage") or {}
+    input_tokens = payload.get("prompt_tokens")
+    output_tokens = payload.get("completion_tokens")
+    if source == "embedding":
+        # The top-level input can be an estimate. Only count provider measurements.
+        input_tokens = facts.get("input")
+        if not _valid_count(input_tokens):
+            output_tokens = None
+    if name.endswith(".usage_missing"):
+        input_tokens = output_tokens = None
+    elif payload.get("error_code", "OK") != "OK" and not (
+        _valid_count(input_tokens) or _valid_count(output_tokens)
+    ):
+        # Failed attempts without usage did not enter the direct Work accounting path.
+        return
+
     metrics = {}
     for key, value in (
         ("input", input_tokens),
         ("output", output_tokens),
-        ("prompt_cached", cached),
-        ("completion_reasoning", reasoning),
+        ("prompt_cached", payload.get("prompt_cached_tokens")),
     ):
         if _valid_count(value):
             metrics[key] = value
     if "input" in metrics and ("output" in metrics or source == "embedding"):
         metrics["total"] = metrics["input"] + metrics.get("output", 0)
-    else:
-        metrics["missing_calls"] = 1
+    elif source == "llm" or not _valid_count(payload.get("prompt_tokens")):
+        # An estimate is expected for some embedding backends.
+        logger.warning("Task token usage unavailable source=%s", source)
     from openviking.telemetry.context import get_current_telemetry_stage
 
     stage = get_current_telemetry_stage() or ("vlm" if source == "llm" else "")
     collector.record(
-        source, provider, (facts or {}).get("usage_model") or "unknown", metrics, stage=stage
+        source,
+        payload.get("provider") or "unknown",
+        facts.get("usage_model") or "unknown",
+        metrics,
+        stage=stage,
     )
 
 
@@ -139,7 +185,7 @@ def summarize_usage(work_rows: Iterable[dict[str, Any]]) -> dict[str, Any] | Non
             source = row["source"]
             fields = _COUNTERS if source == "llm" else ("total",)
             for field in fields:
-                if field != "missing_calls" and row.get(field, 0) > 0:
+                if row.get(field, 0) > 0:
                     output = stages.setdefault(stage, {}).setdefault(source, {})
                     output[field] = output.get(field, 0) + row[field]
 
@@ -150,26 +196,21 @@ def summarize_usage(work_rows: Iterable[dict[str, Any]]) -> dict[str, Any] | Non
             merge(row)
     if not rows and not understanding:
         return None
-    result: dict[str, Any] = {}
+    result: dict[str, Any] = {"total": 0}
     if stages:
         result["stages"] = stages
 
     def add_totals(source, row):
-        fields = _COUNTERS if source == "llm" else ("total", "missing_calls")
-        _add(result.setdefault(source, {}), {key: row[key] for key in fields if key in row})
-        for key in ("total", "missing_calls"):
-            if key in row:
-                result[key] = result.get(key, 0) + row[key]
+        fields = _COUNTERS if source == "llm" else ("total",)
+        totals = {key: row.get(key, 0) for key in fields}
+        _add(result.setdefault(source, {}), totals)
+        result["total"] += totals["total"]
+        return totals
 
     for key in sorted(rows):
         source = key[0]
         row = rows[key]
-        add_totals(source, row)
-        model_usage = (
-            {name: value for name, value in row.items() if name not in ("input", "output")}
-            if source == "embedding"
-            else row
-        )
+        model_usage = {"model": row["model"], **add_totals(source, row)}
         result[source].setdefault("by_model", []).append(model_usage)
     for row in understanding.values():
         add_totals("understanding", row)

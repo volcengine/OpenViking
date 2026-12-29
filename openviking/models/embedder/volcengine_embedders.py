@@ -24,7 +24,6 @@ from openviking.models.network import (
 )
 from openviking.observability.context import get_root_observability_context
 from openviking.observability.provider_usage import failure_facts, missing_usage
-from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.model_retry import extract_metric_error_code
 from openviking_cli.utils import get_logger
@@ -52,14 +51,6 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
     total_tokens = _usage_value("total_tokens", prompt_tokens)
     completion_tokens = max(total_tokens - prompt_tokens, 0)
 
-    # Update telemetry
-    get_current_telemetry().add_token_usage_by_source(
-        "embedding",
-        prompt_tokens,
-        completion_tokens,
-    )
-
-    # Update token tracker
     embedder.update_token_usage(
         response=response,
         model_name=embedder.model_name,

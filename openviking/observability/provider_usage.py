@@ -94,16 +94,7 @@ def missing_usage(client, response, *, duration_seconds, embedding=False):
         model = _field(client, "model_name" if embedding else "model")
         if not model and not embedding:
             model = _field(client, "_default_usage_model")
-        from openviking.observability.task_usage import record_model_usage
-
         facts = provider_facts(client, response, requested_model=model)
-        record_model_usage(
-            "embedding" if embedding else "llm",
-            _field(client, "provider") or "unknown",
-            facts,
-            None,
-            None,
-        )
         try_publish_event(
             "embedding.usage_missing" if embedding else "vlm.usage_missing",
             {

@@ -308,14 +308,21 @@ async def test_add_resource_with_telemetry_wait(
     wait,
     monkeypatch,
 ):
-    from openviking.observability.task_usage import record_model_usage
+    from openviking.metrics.datasources import EmbeddingEventDataSource
     from openviking.service.resource.service import ResourceService
 
     execute = ResourceService.execute_add_resource_job
 
     async def execute_with_usage(self, *args, **kwargs):
         # Simulate a worker that reports durable usage without touching request telemetry.
-        record_model_usage("embedding", "remote", {"usage_model": "remote-model"}, 137, 0)
+        EmbeddingEventDataSource.record_call(
+            provider="remote",
+            model_name="remote-model",
+            duration_seconds=0,
+            prompt_tokens=137,
+            completion_tokens=0,
+            provider_usage={"usage_model": "remote-model", "input": 137},
+        )
         return await execute(self, *args, **kwargs)
 
     monkeypatch.setattr(ResourceService, "execute_add_resource_job", execute_with_usage)
