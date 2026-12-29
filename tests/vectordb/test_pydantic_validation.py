@@ -37,20 +37,12 @@ class TestPydanticValidation(unittest.TestCase):
         }
         self.assertFalse(validation.is_valid_collection_meta_data(meta))
 
-        # JSON field cannot be primary key or carry a non-JSON default value
+        # JSON field cannot be primary key
         self.assertFalse(
             validation.is_valid_collection_meta_data(
                 {
                     "CollectionName": "test",
                     "Fields": [{"FieldName": "meta", "FieldType": "json", "IsPrimaryKey": True}],
-                }
-            )
-        )
-        self.assertFalse(
-            validation.is_valid_collection_meta_data(
-                {
-                    "CollectionName": "test",
-                    "Fields": [{"FieldName": "meta", "FieldType": "json", "DefaultValue": "raw"}],
                 }
             )
         )

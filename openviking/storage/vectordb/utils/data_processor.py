@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Annotated, Any, Dict, List, Optional, Tuple, Type, Union
+from typing import Annotated, Any, Dict, List, Optional, Tuple, Type
 
 from pydantic import (
     AfterValidator,
@@ -22,7 +22,6 @@ from openviking.storage.vectordb.utils.json_safety import (
     safe_json_dumps,
     sanitize_unicode_for_json,
 )
-from openviking.storage.vectordb.utils.validation import validate_json_field_value
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +43,7 @@ def get_pydantic_type(field_type: str) -> Type:
         "video": Dict[str, Any],
         "date_time": str,  # Input is string, parsed later
         "geo_point": str,  # Input is string "lon,lat"
-        "json": Union[Dict[str, Any], List[Any]],
+        "json": Dict[str, Any],
     }
     return mapping.get(field_type, Any)
 
@@ -123,6 +122,15 @@ class DataProcessor:
             self.parse_geo_point(v)
             return v
 
+        def validate_json(v: Any) -> Any:
+            if not isinstance(v, dict):
+                raise ValueError(f"json field must be a dict, got {type(v).__name__}")
+            try:
+                json.dumps(v, allow_nan=False)
+            except TypeError as exc:
+                raise ValueError(str(exc)) from exc
+            return v
+
         for name, meta in self.fields_dict.items():
             field_type_str = self.normalize_field_type(meta.get("FieldType"))
             py_type = get_pydantic_type(field_type_str)
@@ -136,7 +144,7 @@ class DataProcessor:
             elif field_type_str in ("list<string>", "list<int64>"):
                 py_type = Annotated[py_type, BeforeValidator(_split_str_list)]
             elif field_type_str == "json":
-                py_type = Annotated[py_type, BeforeValidator(validate_json_field_value)]
+                py_type = Annotated[py_type, BeforeValidator(validate_json)]
 
             field_args = {}
             if default_val is not None:

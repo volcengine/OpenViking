@@ -17,7 +17,6 @@ from openviking.storage.vectordb_adapters.opengauss.connection import _PooledCon
 from openviking.storage.vectordb_adapters.opengauss.sql import (
     _bounded_identifier,
     _build_where_clause,
-    _coerce_json,
     _coerce_sparse_vector,
     _coerce_vector,
     _field_to_column_ddl,
@@ -586,8 +585,6 @@ def test_row_to_dict_normalizes_psycopg_vector_payloads():
     assert _coerce_vector(None) is None
     assert _coerce_vector([1, 2]) == [1.0, 2.0]
     assert _coerce_sparse_vector({"1": 1.0}) == {"1": 1.0}
-    assert _coerce_json("[1, null]") == [1, None]
-    assert _coerce_json({"k": "v"}) == {"k": "v"}
 
     prepared = collection._prepare_upsert_records(
         [{"id": "row-1", "metadata": {"k": None, "empty": {}}}],
@@ -597,13 +594,14 @@ def test_row_to_dict_normalizes_psycopg_vector_payloads():
     assert prepared == [
         ("row-1", ["id", "metadata"], ["%s", "%s::jsonb"], ["row-1", '{"k": null, "empty": {}}'])
     ]
-    with pytest.raises(ValueError, match="json"):
-        collection._prepare_upsert_records(
-            [{"id": "row-1", "metadata": '{"raw": true}'}],
-            frozenset({"id", "metadata"}),
-            {"id": "character varying", "metadata": "jsonb"},
-        )
-    with pytest.raises(ValueError, match="invalid json"):
+    for bad in ('{"raw": true}', [1, 2]):
+        with pytest.raises(ValueError, match="json field"):
+            collection._prepare_upsert_records(
+                [{"id": "row-1", "metadata": bad}],
+                frozenset({"id", "metadata"}),
+                {"id": "character varying", "metadata": "jsonb"},
+            )
+    with pytest.raises(ValueError, match="Out of range float"):
         collection._prepare_upsert_records(
             [{"id": "row-1", "metadata": {"bad": float("nan")}}],
             frozenset({"id", "metadata"}),

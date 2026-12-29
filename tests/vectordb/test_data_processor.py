@@ -76,15 +76,15 @@ class TestDataProcessor(unittest.TestCase):
         self.assertEqual(processed["tags"], ["a", "b"])
         self.assertEqual(processed["metadata"], data["metadata"])
         self.assertEqual(self.processor.validate_and_process({"uri": "/tmp/test"})["metadata"], {})
-        self.assertEqual(
-            self.processor.validate_and_process({"uri": "/tmp/test", "metadata": [1, "x"]})[
-                "metadata"
-            ],
-            [1, "x"],
-        )
 
-        # Reject invalid JSON values (raw string, non-string dict keys, non-finite numbers)
-        for bad_metadata in ('{"a": 1}', {1: "a"}, {"score": float("nan")}, {"raw": b"bytes"}):
+        # Reject invalid JSON values (top-level list, raw string, non-string dict keys, non-finite numbers)
+        for bad_metadata in (
+            [1, "x"],
+            '{"a": 1}',
+            {1: "a"},
+            {"score": float("nan")},
+            {"raw": b"bytes"},
+        ):
             with self.assertRaises(ValidationError):
                 self.processor.validate_and_process({"uri": "/tmp/test", "metadata": bad_metadata})
 

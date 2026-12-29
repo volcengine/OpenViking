@@ -387,6 +387,14 @@ def test_volcengine_collection_upsert_data_sanitizes_uri_fields(monkeypatch):
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
+    adapter = VikingDBCollectionAdapter.from_config(
+        VectorDBBackendConfig(
+            backend="volcengine",
+            name="context",
+            volcengine=VolcengineConfig(ak="test-ak", sk="test-sk", region="cn-beijing"),
+        )
+    )
+    adapter._collection = Collection(collection)
     nested_json = {
         "uri": "https://example.com/a/",
         "parent_uri": "viking://keep/me",
@@ -396,14 +404,12 @@ def test_volcengine_collection_upsert_data_sanitizes_uri_fields(monkeypatch):
         "nil": None,
         "items": [1, None, {}],
     }
-    collection.upsert_data(
+    adapter.upsert(
         [
             {
                 "id": "doc-1",
                 "uri": "viking://resources/demo",
                 "parent_uri": "viking://resources",
-                "sparse_vector": {},
-                "optional": None,
                 "metadata": nested_json,
                 "cleared": {},
             }

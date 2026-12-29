@@ -303,8 +303,8 @@ def _is_undefined_table_error(error: Exception) -> bool:
     return sqlstate == "42P01"
 
 
-def _coerce_json(value: Any) -> Any:
-    if value is None or isinstance(value, (dict, list)):
+def _coerce_sparse_vector(value: Any) -> Any:
+    if value is None or isinstance(value, dict):
         return value
     if isinstance(value, (bytes, bytearray)):
         try:
@@ -316,15 +316,11 @@ def _coerce_json(value: Any) -> Any:
         if not text:
             return None
         try:
-            return json.loads(text)
+            parsed = json.loads(text)
         except json.JSONDecodeError:
             return value
+        return parsed if isinstance(parsed, dict) else value
     return value
-
-
-def _coerce_sparse_vector(value: Any) -> Any:
-    parsed = _coerce_json(value)
-    return parsed if parsed is None or isinstance(parsed, dict) else value
 
 
 def _resolve_build_params(index_type: str, meta_data: Dict[str, Any]) -> Dict[str, Any]:
