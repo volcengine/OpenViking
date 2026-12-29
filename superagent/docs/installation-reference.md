@@ -179,7 +179,7 @@ To reauthorize, run `ovsa login qq [instance]`. It stops the instance, verifies 
 
 In a release with Telegram support, select Telegram in setup. Use `/newbot` with official [@BotFather](https://t.me/BotFather), paste the token into hidden input, and open the generated link or scan its QR code. Click Start in the bot's direct chat within three minutes. Credentials are saved and the instance started only after binding succeeds. No public webhook or phone login is required; the host must reach `https://api.telegram.org`.
 
-Only the bound owner's direct messages are processed. Text, images, files, quoted replies, primary-channel notifications, and numbered email approvals are supported. Telegram-only instances omit `profile`; mixed instances need it only for Feishu. Credentials and cursor live in `<dataDir>/telegram/state.sqlite3`, not `config.json`. See [Telegram direct messages](usage-reference.md#telegram-direct-messages) for limits.
+The bound owner's direct messages are processed, and groups only after you [connect them](usage-reference.md#telegram-groups). Text, images, files, quoted replies, primary-channel notifications, and numbered email approvals are supported. Telegram-only instances omit `profile`; mixed instances need it only for Feishu. Credentials and cursor live in `<dataDir>/telegram/state.sqlite3`, not `config.json`. See [Telegram](usage-reference.md#telegram) for limits.
 
 ```bash
 ovsa login telegram [instance]

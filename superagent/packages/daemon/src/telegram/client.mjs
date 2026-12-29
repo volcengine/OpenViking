@@ -4,8 +4,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { TelegramApi, TelegramError, TELEGRAM_VERSION, TEXT_LIMIT, integer } from './api.mjs';
 import { TelegramState } from './state.mjs';
-import { normalizeUpdate, localMessageId } from './events.mjs';
+import { groupChatId, normalizeUpdate, localMessageId } from './events.mjs';
 import { downloadFile, filePayload } from './media.mjs';
+import { PolicyFile, admitted } from './policy.mjs';
 
 export class TelegramClient {
   constructor(config, _registry, logger, { fetchImpl = globalThis.fetch } = {}) {
@@ -13,6 +14,8 @@ export class TelegramClient {
     this.logger = logger;
     this.fetchImpl = fetchImpl;
     this.state = new TelegramState(config.dataDir);
+    this.policy = new PolicyFile(this.state.directory, logger);
+    this.unlisted = new Set();
     this.running = false;
     this.stopping = false;
     this.sendTail = Promise.resolve();
@@ -23,13 +26,16 @@ export class TelegramClient {
   async preflight() {
     this.account = this.state.account();
     if (!this.account) throw new Error('Telegram is not connected; run ovsa login telegram <instance> first');
+    this.policy.current();
     this.state.acquire();
     try {
       this.api = new TelegramApi(this.account.token, { fetchImpl: this.fetchImpl });
       const identity = await this.api.inspect();
       if (identity.botId !== this.account.botId) throw new Error('Telegram bot identity changed; authorize again');
+      this.username = identity.username;
       this.state.prune(Date.now() - this.config.retentionMs);
-      return { version: TELEGRAM_VERSION, owner: { id: this.account.ownerId, target: { chat_id: this.account.chatId } } };
+      return { version: TELEGRAM_VERSION, owner: { id: this.account.ownerId, target: { chat_id: this.account.chatId } },
+        self: { id: this.account.botId } };
     } catch (error) { this.state.release(); throw error; }
   }
 
@@ -46,8 +52,26 @@ export class TelegramClient {
     return this.monitorPromise;
   }
 
+  reaches(chatId) { return admitted(this.policy.current(), this.account, chatId); }
+
+  // A group the owner has not turned on is named once in the log: Telegram
+  // shows its id nowhere, and the owner needs it to turn the group on. A group
+  // that becomes a supergroup gets a new id, which is not on either.
+  noteGroup(message) {
+    const chatId = groupChatId(message);
+    if (!chatId) return;
+    if (Number.isSafeInteger(message.migrate_to_chat_id) && this.reaches(chatId)) {
+      this.logger.warn('telegram_group_migrated', { chatId, newChatId: String(message.migrate_to_chat_id), policy: this.policy.path });
+    } else if (!this.reaches(chatId) && !this.unlisted.has(chatId) && this.unlisted.size < 1000) {
+      this.unlisted.add(chatId);
+      this.logger.info('telegram_group_not_connected', { chatId, policy: this.policy.path });
+    }
+  }
+
   emit(event, onLine) {
-    this.state.recordRoute(event.id, event.nativeId, event.chatId, event.media);
+    // A staged event can be older than the owner's last change to the groups.
+    if (!this.reaches(event.chatId)) return;
+    this.state.recordRoute(event.id, event.nativeId, event.chatId, event.media, event.threadId);
     onLine(JSON.stringify(event.envelope));
   }
 
@@ -65,7 +89,11 @@ export class TelegramClient {
         if (signal.aborted) break;
         for (const update of batch) {
           let event;
-          try { event = normalizeUpdate(update, this.account, this.config.instance ?? 'telegram'); }
+          try {
+            this.noteGroup(update.message);
+            event = normalizeUpdate(update, this.account, this.config.instance ?? 'telegram',
+              { groups: this.policy.current().groups, username: this.username });
+          }
           catch { this.logger.warn('telegram_update_rejected'); continue; }
           if (event) this.emit(event, onLine);
         }
@@ -98,11 +126,11 @@ export class TelegramClient {
   replyMessage({ message_id: id, content }) {
     const route = this.state.route(id);
     if (!route) throw new Error('Telegram reply target is no longer available');
-    return this.send(route.chatId, content, route.nativeId);
+    return this.send(route.chatId, content, route.nativeId, route.threadId);
   }
 
-  send(to, content, quote = null) {
-    if (to !== this.account.chatId) return Promise.reject(new Error('Telegram may only message its verified owner'));
+  send(to, content, quote = null, threadId = null) {
+    if (!this.reaches(to)) return Promise.reject(new Error('Telegram may only message its verified owner and connected groups'));
     const signal = AbortSignal.any([this.actions.signal, AbortSignal.timeout(Math.max(1, (this.config.sendTimeoutMs ?? 30_000) - 500))]);
     const action = this.sendTail.then(async () => {
       signal.throwIfAborted();
@@ -115,8 +143,9 @@ export class TelegramClient {
         method = 'sendMessage';
         // Plain text deliberately: arbitrary model Markdown is not MarkdownV2.
         body = { chat_id: to, text: content.text, link_preview_options: { is_disabled: true },
+          ...(threadId ? { message_thread_id: threadId } : {}),
           ...(quote ? { reply_parameters: { message_id: quote } } : {}) };
-      } else if (content.type === 'file') ({ method, body } = filePayload(content, to, quote));
+      } else if (content.type === 'file') ({ method, body } = filePayload(content, to, quote, threadId));
       else throw new Error(`Telegram does not support ${content.type} messages`);
       signal.throwIfAborted();
       let result;
@@ -125,8 +154,8 @@ export class TelegramClient {
       const nativeId = integer(result?.message_id, 'sent message id', 1);
       if (String(result.chat?.id) !== to) throw new Error('Telegram send returned an unexpected chat; delivery is uncertain');
       const id = localMessageId(this.account.botId, to, nativeId);
-      this.state.recordRoute(id, nativeId, to);
-      return { message_id: id, chat_id: to };
+      this.state.recordRoute(id, nativeId, to, null, threadId);
+      return { message_id: id, chat_id: to, ...(threadId ? { thread_id: String(threadId) } : {}) };
     });
     this.sendTail = action.catch(() => {});
     return action;
@@ -134,7 +163,7 @@ export class TelegramClient {
 
   async getMedia({ message_id: id }) {
     const route = this.state.route(id);
-    if (!route?.media || route.chatId !== this.account.chatId) throw new Error('No Telegram media exists for that message');
+    if (!route?.media || !this.reaches(route.chatId)) throw new Error('No Telegram media exists for that message');
     const signal = AbortSignal.any([this.actions.signal,
       AbortSignal.timeout(Math.max(1, (this.config.sendTimeoutMs ?? 30_000) - 500))]);
     return { media: [await downloadFile(this.api, route.media, this.state.mediaDirectory, signal)] };

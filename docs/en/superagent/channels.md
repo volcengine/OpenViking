@@ -17,7 +17,7 @@ One SuperAgent instance can connect to multiple chat platforms simultaneously. A
 | **WeChat** | Yes | No | Scanning WeChat account | Only the scanning account can chat; after each scan, send it one message before it can initiate messages to you |
 | **QQ (official bot)** | Yes | No | Binding code sent in DM | Official QQ Open Platform bot, not a personal account |
 | **QQ (OneBot)** | Yes | Yes | One-time code sent in private chat | Drives a regular QQ account via a OneBot v11 implementation such as NapCat; supports groups and history. Use a disposable account due to third-party client risks |
-| **Telegram** | Yes | No | Clicking Start in bot DM | Bot API long polling; machine must reach `api.telegram.org` |
+| **Telegram** | Yes | Yes (groups you list) | Clicking Start in bot DM | Bot API long polling; machine must reach `api.telegram.org`. Groups are off until you name them in `<dataDir>/telegram/config.json`, e.g. `{ "groups": { "-1001234567890": "on" } }`; the instance log shows a group's ID. No history from before the bot joined |
 | **DingTalk** | No | Yes (internal groups) | Not bound separately | Secondary channel only, paired with a channel supporting owner DM; responds to group `@mentions` and posts group timer reminders |
 | **Email** | — | — | — | Read-only IMAP receive and owner-approved SMTP send; requires a primary chat channel. See [Email](./timers-meetings-email.md#email) |
 

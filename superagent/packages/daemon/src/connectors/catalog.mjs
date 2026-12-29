@@ -52,7 +52,7 @@ const MANIFESTS = Object.freeze({
     name: 'telegram', version: TELEGRAM_VERSION, capabilities: ['events', 'actions'],
     actions: {
       'message.send': { content: ['markdown', 'file'] },
-      'message.reply': { content: ['markdown', 'file'] },
+      'message.reply': { content: ['markdown', 'file'], thread: true },
     },
     queries: ['message.media'], auth_schema: EMPTY_SCHEMA, config_schema: EMPTY_SCHEMA,
   }),
