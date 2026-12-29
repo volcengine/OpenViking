@@ -14,11 +14,11 @@ vi.mock('#/shared/ui/scroll-area', () => ({
     <div>{children}</div>
   ),
 }))
-vi.mock('#/shared/api/ov-client/index', () => ({
-  getFsLs: list,
-  getOvResult: (result: unknown) => result,
-  isOvClientError: () => false,
-}))
+vi.mock('#/shared/api/ov-client/index', async () => {
+  const { getOvResult, isOvClientError } =
+    await import('#/shared/api/ov-client/errors')
+  return { getFsLs: list, getOvResult, isOvClientError }
+})
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({
@@ -43,12 +43,17 @@ const folders: Record<string, string[]> = {
   [shared]: ['team/'],
 }
 const clients: QueryClient[] = []
+const response = (result: string[], hasMore?: boolean) => ({
+  status: 200,
+  headers: {},
+  data: { status: 'ok', result, has_more: hasMore },
+})
 
 beforeEach(() => {
   list
     .mockReset()
     .mockImplementation(({ query }: { query: { uri: string } }) =>
-      Promise.resolve(folders[query.uri] ?? []),
+      Promise.resolve(response(folders[query.uri] ?? [])),
     )
 })
 afterEach(() => {
@@ -104,6 +109,57 @@ it('preserves single-selection browsing and confirms only the current directory'
   expect(page.onSelect).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '选择' }))
   expect(page.onSelect).toHaveBeenCalledExactlyOnceWith(`${root}project/`)
+})
+
+it('appends a later page and resets the offset inside a selected folder', async () => {
+  const user = userEvent.setup()
+  list
+    .mockResolvedValueOnce(response(['archive/', 'notes/'], true))
+    .mockResolvedValueOnce(response(['project/', 'readme.md'], true))
+  const page = mount()
+  await user.click(screen.getByRole('button', { name: 'Open picker 0' }))
+  const more = zh.addResource.dirPicker.loadMore
+  await user.click(await screen.findByRole('button', { name: more }))
+  const project = await screen.findByRole('button', { name: 'project' })
+  expect(list.mock.calls[1][0].query).toMatchObject({
+    uri: root,
+    offset: 2,
+    sort_by: 'name',
+    include_abstract: false,
+  })
+  expect(screen.getByRole('button', { name: 'notes' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: more })).toBeNull()
+  await user.click(project)
+  await screen.findByRole('button', { name: 'research' })
+  expect(list.mock.calls[2][0].query.offset).toBe(0)
+  await user.click(screen.getByRole('button', { name: '选择' }))
+  expect(page.onSelect).toHaveBeenCalledExactlyOnceWith(`${root}project/`)
+})
+
+it('keeps the previous page selectable when loading more fails', async () => {
+  const user = userEvent.setup()
+  list
+    .mockResolvedValueOnce(response(['project/'], true))
+    .mockRejectedValueOnce(new Error('offline'))
+  mount()
+  await user.click(screen.getByRole('button', { name: 'Open picker 0' }))
+  const more = zh.addResource.dirPicker.loadMore
+  await user.click(await screen.findByRole('button', { name: more }))
+  await screen.findByRole('alert')
+  await user.click(screen.getByRole('button', { name: 'project' }))
+  await screen.findByRole('button', { name: 'research' })
+})
+
+it('does not offer another page when only files remain', async () => {
+  list.mockResolvedValueOnce(response(['readme.md'], true))
+  mount()
+  await userEvent
+    .setup()
+    .click(screen.getByRole('button', { name: 'Open picker 0' }))
+  await screen.findByText(zh.addResource.dirPicker.empty)
+  expect(
+    screen.queryByRole('button', { name: zh.addResource.dirPicker.loadMore }),
+  ).toBeNull()
 })
 
 it('discards navigation when cancelled and reopens at the original directory', async () => {

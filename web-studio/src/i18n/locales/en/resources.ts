@@ -133,6 +133,7 @@ const resources = {
     tooManyFiles: 'Only the first {{count}} files were kept.',
     error: 'Request Failed',
     dirPicker: {
+      loadMore: 'Load more',
       scope: 'Resource scope',
       mine: 'My resources',
       shared: 'Shared resources',

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronRight, FolderIcon, FolderOpen } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
@@ -80,23 +80,41 @@ export function DirectoryPickerDialog({
 
   const normalizedUri = normalizeDirUri(browseUri)
 
-  const dirQuery = useQuery({
+  const dirQuery = useInfiniteQuery({
     queryKey: ['dir-picker', identityScopeKey, normalizedUri],
-    queryFn: async () => {
-      const result = await getOvResult<FSListResult>(
-        getFsLs({
-          query: {
-            uri: normalizedUri,
-            show_all_hidden: false,
-          },
-        }),
-      )
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      const request = getFsLs({
+        query: {
+          uri: normalizedUri,
+          show_all_hidden: false,
+          include_abstract: false,
+          sort_by: 'name',
+          offset: pageParam,
+        },
+        signal,
+      })
+      const result = await getOvResult<FSListResult>(request)
+      const envelope = (await request).data as
+        | { has_more?: boolean }
+        | undefined
       const entries = normalizeFsEntries(result, normalizedUri)
-      return entries.filter((e: VikingFsEntry) => e.isDir)
+      // Name sorting lists directories first. After the first file, only files remain.
+      return {
+        directories: entries.filter((entry) => entry.isDir),
+        nextOffset:
+          envelope?.has_more === true && entries.at(-1)?.isDir
+            ? pageParam + result.length
+            : undefined,
+      }
     },
+    getNextPageParam: (page) => page.nextOffset,
     enabled: open,
   })
+  const directories =
+    dirQuery.data?.pages.flatMap((page) => page.directories) ?? []
 
+  const loadFailed = dirQuery.isError && !dirQuery.isFetchNextPageError
   const breadcrumbs = parseBreadcrumbs(normalizedUri)
 
   return (
@@ -170,13 +188,13 @@ export function DirectoryPickerDialog({
             <div className="flex items-center justify-center py-12">
               <Spinner className="size-5" />
             </div>
-          ) : dirQuery.isError ? (
+          ) : loadFailed ? (
             <div className="px-4 py-8 text-center text-sm text-destructive">
               {t('dirPicker.error')}: {getErrorMessage(dirQuery.error)}
             </div>
-          ) : dirQuery.data && dirQuery.data.length > 0 ? (
+          ) : directories.length > 0 || dirQuery.hasNextPage ? (
             <div className="p-1">
-              {dirQuery.data.map((entry: VikingFsEntry) => {
+              {directories.map((entry: VikingFsEntry) => {
                 const name =
                   entry.uri.replace(/\/$/, '').split('/').pop() || entry.uri
                 return (
@@ -191,6 +209,25 @@ export function DirectoryPickerDialog({
                   </button>
                 )
               })}
+              {dirQuery.isFetchNextPageError && (
+                <p role="alert" className="px-3 py-2 text-sm text-destructive">
+                  {t('dirPicker.error')}: {getErrorMessage(dirQuery.error)}
+                </p>
+              )}
+              {dirQuery.hasNextPage && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  disabled={dirQuery.isFetching}
+                  onClick={() => void dirQuery.fetchNextPage()}
+                >
+                  {dirQuery.isFetchingNextPage && (
+                    <Spinner className="size-4" />
+                  )}
+                  {t('dirPicker.loadMore')}
+                </Button>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground">
@@ -212,7 +249,7 @@ export function DirectoryPickerDialog({
             {t('dirPicker.cancel')}
           </Button>
           <Button
-            disabled={dirQuery.isLoading || dirQuery.isError}
+            disabled={dirQuery.isLoading || loadFailed}
             onClick={() => {
               onSelect(normalizedUri)
               onOpenChange(false)
