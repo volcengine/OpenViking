@@ -594,7 +594,8 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch):
+@pytest.mark.parametrize("with_image", [False, True])
+async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch, with_image):
     from openviking.service.search.reindex import (
         ReindexExecutor,
         _ReindexCounters,
@@ -617,6 +618,13 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         "User has a preference for watermelon, as mentioned in the conversation: "
         '\'我爱吃西瓜\'. <!-- MEMORY_FIELDS { "user": "user", "topic": "food_preference" } -->'
     )
+
+    uri = "viking://user/default/memories/preferences/food_preference.md"
+    image = "[Image](viking://buckets/user/default/memory/2026/12/23/food.jpg)"
+    inventory = {}
+    if with_image:
+        raw_body = f"{image} {raw_body}"
+        inventory["old"] = {"uri": uri, "level": 2, "abstract": "Image without a link"}
 
     async def fake_read_memory_body(self, uri, *, ctx):
         return _SourceRead(exists=True, text=raw_body)
@@ -642,18 +650,18 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
     )
 
     await service._reindex_memory_vectors(
-        uri="viking://user/default/memories/preferences/food_preference.md",
+        uri=uri,
         counters=counters,
         ctx=ctx,
-        vector_inventory={},
+        vector_inventory=inventory,
     )
 
-    msg = seen["viking://user/default/memories/preferences/food_preference.md"]
-    assert (
-        msg.context_data["abstract"]
-        == "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
+    msg = seen[uri]
+    expected = (
+        "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
     )
-    assert msg.message == raw_body
+    assert msg.context_data["abstract"] == (f"{image} {expected}" if with_image else expected)
+    assert msg.message == raw_body.replace(image, "Image")
 
 
 @pytest.mark.asyncio

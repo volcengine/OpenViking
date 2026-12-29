@@ -44,6 +44,21 @@ test("a tool call keeps its name in the cursor for the result that follows", () 
   assert.deepEqual(sent(decodeEvent(event, cursor, userOnly), userOnly), [null]);
 });
 
+test("the gallery marker and read images stay out of capture without dropping the assistant's text", () => {
+  const text = "Here is the diagram.";
+  const message = { role: "assistant", content: [{ type: "text", text: text + '\n\n```ov-images\n["img_123"]\n```' }] };
+  assert.deepEqual(sent(decodeEvent({ type: "assistant/message", data: { message } })), [
+    { role: "assistant", parts: [{ type: "text", text }] },
+  ]);
+  const call = decodeEvent({ type: "tool/call", data: { callId: "c2", name: "mcp__openviking__read" } });
+  const result = decodeEvent({
+    type: "tool/result",
+    data: { message: { role: "user", source: { kind: "tool", callId: "c2" }, content: [{ type: "image", attachment: {} }] } },
+  }, call.cursorAfter(1));
+  assert.deepEqual(sent(result), [null]);
+  assert.deepEqual(result.cursorAfter(1), { toolNames: {} });
+});
+
 test("tool results stay out with captureToolResults off", () => {
   const cfg = { ...CFG, captureToolResults: false };
   assert.deepEqual(decodeEvent({ type: "tool/call", data: { callId: "c1", name: "bash" } }, {}, cfg).turns, []);

@@ -12,7 +12,7 @@ import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, List, Optional
 
-from openviking.core.namespace import BUCKET_USER_ROOT, uri_parts
+from openviking.core.namespace import BUCKET_USER_ROOT, owner_space_for_uri, uri_parts
 from openviking.message import Message
 from openviking.message.part import ImagePart
 from openviking.observability.log_safety import short_hash
@@ -21,6 +21,7 @@ from openviking.parse.network import (
     ParserNetworkOperation,
     create_parser_httpx_client,
 )
+from openviking.session.memory.utils.link_renderer import LinkRenderer
 from openviking.utils.image_input import MAX_IMAGE_INPUT_DOWNLOAD_BYTES
 from openviking.utils.image_search import is_data_image_uri, is_http_url, is_viking_uri
 from openviking.utils.multimodal import detect_image_format_or_none
@@ -91,6 +92,21 @@ def contains_memory_bucket_image_uri(content: str, *, user_id: Optional[str] = N
         is_memory_bucket_image_uri(match.group(0), user_id=user_id)
         for match in _MEMORY_BUCKET_IMAGE_URI_RE.finditer(text)
     )
+
+
+def keep_owned_memory_image_links(uri: str, content: str) -> str:
+    """Keep only the card owner's memory image links, leaving other labels as text."""
+    owner = owner_space_for_uri(uri)
+    return LinkRenderer.strip_matching_links(
+        content, lambda target: not is_memory_bucket_image_uri(target, user_id=owner)
+    )
+
+
+def strip_memory_image_links(content: str) -> str:
+    """Replace memory image links with their labels without touching other links."""
+    if BUCKET_USER_ROOT not in content:
+        return content
+    return LinkRenderer.strip_matching_links(content, is_memory_bucket_image_uri)
 
 
 def memory_bucket_image_uri(

@@ -25,6 +25,7 @@ from openviking.core.context import (
 )
 from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
 from openviking.core.namespace import (
+    BUCKET_USER_ROOT,
     context_type_for_uri,
     is_session_uri,
     owner_space_for_uri,
@@ -61,8 +62,7 @@ logger = get_logger(__name__)
 # which is length-prefixed with a uint16 (STRING_MAX_UINT16_LENGTH = 65535). An
 # oversized abstract raises "string field 'abstract' exceeds 65535 bytes" and
 # fails embedding enqueue, so the resource is silently never vectorized (and thus
-# not retrievable). Cap it with headroom, mirroring
-# memory_updater._truncate_memory_abstract introduced for the memory path (#2774).
+# not retrievable). Cap it with headroom for both resources and memories (#2774).
 _ABSTRACT_MAX_BYTES = 50_000
 
 
@@ -72,6 +72,22 @@ def _truncate_abstract_bytes(abstract: str) -> str:
     if len(encoded) <= _ABSTRACT_MAX_BYTES:
         return abstract or ""
     return encoded[:_ABSTRACT_MAX_BYTES].decode("utf-8", errors="ignore")
+
+
+def memory_index_texts(uri: str, content: str) -> tuple[str, str]:
+    """Return the recall abstract and the plain text used by embedding templates."""
+    from openviking.session.memory.image_bucket import keep_owned_memory_image_links
+    from openviking.session.memory.utils.link_renderer import LinkRenderer
+
+    plain = _truncate_abstract_bytes(LinkRenderer.strip_all_links(content))
+    if BUCKET_USER_ROOT not in content:
+        return plain, plain
+
+    linked = keep_owned_memory_image_links(uri, content)
+    # Never truncate a bucket URI or displace text to make room for it.
+    if len(linked.encode("utf-8")) > _ABSTRACT_MAX_BYTES:
+        return plain, plain
+    return linked, plain
 
 
 def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) -> None:
@@ -700,7 +716,16 @@ async def vectorize_file(
             vector_text = body or summary
             if not vector_text:
                 return False
-            context.abstract = _truncate_abstract_bytes(summary or memory_content or body)
+            if BUCKET_USER_ROOT in vector_text or BUCKET_USER_ROOT in summary:
+                from openviking.session.memory.image_bucket import strip_memory_image_links
+
+                # Rebuild image references from the current card, even with a cached abstract.
+                context.abstract, _ = memory_index_texts(
+                    file_path, memory_content if body else summary
+                )
+                vector_text = strip_memory_image_links(vector_text)
+            else:
+                context.abstract = _truncate_abstract_bytes(summary or memory_content or body)
             context.level = ContextLevel.DETAIL
             context.set_vectorize(Vectorize(text=vector_text))
         else:

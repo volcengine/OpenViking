@@ -397,6 +397,14 @@ class LinkRenderer:
         return LinkRenderer._replace_markdown_links(content, lambda link: link.text)
 
     @staticmethod
+    def strip_matching_links(content: str, matches: Callable[[str], bool]) -> str:
+        """Keep only the label for matching targets and leave other links intact."""
+        return LinkRenderer._replace_markdown_links(
+            content,
+            lambda link: link.text if matches(link.target) else content[link.start : link.end],
+        )
+
+    @staticmethod
     def strip_managed_links(content: str, source_uri: str, links: List[Dict]) -> str:
         """Strip only Markdown links represented by the supplied StoredLink metadata.
 

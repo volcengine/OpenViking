@@ -5,6 +5,7 @@ export function extractTextFromPayload(payload: any, options?: Record<string, an
 export function shapeCaptureParts(parts: any[], role: string, cfg?: Record<string, any>): { parts: any[]; dropped: boolean };
 export function buildCaptureMessage(payload: any, role: string, cfg?: Record<string, any>, options?: {
   toolNameById?: Record<string, string>;
+  includeImages?: boolean;
 }): { role: string; parts: any[] } | null;
 export function shapeCapturePayload(payload: any, role: string, cfg?: Record<string, any>, options?: {
   toolNameById?: Record<string, string>;

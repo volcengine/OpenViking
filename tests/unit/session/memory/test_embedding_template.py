@@ -102,6 +102,52 @@ class TestContentTemplateRendering:
 
 
 class TestEmbeddingTextConstruction:
+    def test_oversized_image_link_does_not_truncate_recall_text(self):
+        from openviking.utils.embedding_utils import memory_index_texts
+
+        prefix = "图" * 16_660
+        uri = "viking://user/alice/memories/entities/demo/ov.md"
+        body = f"{prefix}[OV](viking://buckets/user/alice/memory/2026/12/23/diagram.jpg) 后文"
+        abstract, text = memory_index_texts(uri, body)
+
+        assert abstract == text == prefix + "OV 后文"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("memory_type", ["entities", "preferences", None])
+    async def test_only_recall_abstract_keeps_owned_image_links(self, memory_type):
+        registry = MemoryTypeRegistry(load_schemas=False)
+        if memory_type:
+            registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{memory_type}.yaml"))
+        uri = f"viking://user/alice/peers/agent/memories/{memory_type or 'entities'}/demo/ov.md"
+        image = "viking://buckets/user/alice/memory/2026/12/23/diagram.jpg"
+        other = image.replace("/alice/", "/bob/")
+        card = MemoryFile(
+            uri=uri,
+            memory_type=memory_type or "entities",
+            content=f"OV [架构图]({image}) [文档](https://example.org) [其他]({other})",
+            extra_fields={"category": "demo", "name": "ov", "user": "demo", "topic": "ov"},
+        )
+        updater = MemoryUpdater(registry=registry, vikingdb=Mock())
+        updater._viking_fs = SimpleNamespace(
+            read_file=AsyncMock(return_value=MemoryFileUtils.write(card)),
+            stat_raw=AsyncMock(return_value={}),
+        )
+        result = MemoryUpdateResult()
+        result.add_written(uri)
+        enqueue = AsyncMock(return_value=True)
+        await updater._vectorize_memories(
+            result,
+            SimpleNamespace(user=None, account_id="default"),
+            uri_memory_type_map={uri: memory_type} if memory_type else {},
+            write_embedding=enqueue,
+            raise_on_enqueue_failure=True,
+        )
+
+        msg = enqueue.call_args.args[0]
+        assert msg.context_data["abstract"] == f"OV [架构图]({image}) 文档 其他"
+        prefix = "demo\n\nov\n\n" if memory_type else ""
+        assert msg.message == prefix + "OV 架构图 文档 其他"
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("tags", "mode", "expected_mode"),
