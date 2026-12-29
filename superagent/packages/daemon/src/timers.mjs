@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { isCompactTools } from './actions/tools.mjs';
 import { safeError } from './logger.mjs';
+import { localtimeZone } from './platform/index.mjs';
 
 const TIMER_ID_PREFIX = 'tm_';
 export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
@@ -61,10 +62,10 @@ function intlTimezone(zone) {
 
 export function defaultTimezone() {
   // ICU can silently fall back to any host zone for an unsupported TZ.
-  // Consult the host only for an unset or empty TZ. A colon is allowed
-  // for named zones in TZ, never for an explicit timer timezone.
+  // Only the two system-file spellings opt into localtime lookup.
   const configured = process.env.TZ;
-  const tz = configured ? configured.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let tz = configured ? configured.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (configured === ':/etc/localtime' || configured === '/etc/localtime') tz = localtimeZone();
   const named = intlTimezone(tz?.replace(/^:(?=[A-Za-z])/, ''));
   if (named) return named;
 

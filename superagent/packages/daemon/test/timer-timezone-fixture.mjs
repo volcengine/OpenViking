@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { it } from 'node:test';
 import { TimerSchedule } from '../src/timers.mjs';
 import { setup } from './timer-fixture.mjs';
@@ -18,7 +19,7 @@ it('get_time reports the daemon local date and offset at the requested instant',
     action: 'create', title: 'Stretch', text: 'Stretch', decision_id: 'evt-timer-request',
     delivery: { mode: 'owner' }, schedule: { type: 'daily', time: '09:30' }, ...fields,
   });
-  for (const timezone of ['Etc/Unknown', ':UTC', 'UTC0', '<+08>-8']) {
+  for (const timezone of ['Etc/Unknown', ':UTC', 'UTC0', '<+08>-8', ':/etc/localtime', '/etc/localtime']) {
     await assert.rejects(create({ timezone }), { code: 'invalid_input' });
   }
   await assert.rejects(create({ schedule: { type: 'daily', time: '09:30', timezone: 'Invalid/Zone' } }), { code: 'invalid_input' });
@@ -108,7 +109,7 @@ it('honors configured TZ when ICU silently falls back to a non-UTC host', async 
   });
   for (const tz of [
     '<+08>-8:60', '+25:00', 'EST5EDT,M3.2.0,M11.1.0', 'GMT+0800:00',
-    ':Invalid/Zone', '::UTC', ':', ':+08:00', '   ',
+    ':Invalid/Zone', '::UTC', ':', ':+08:00', '   ', ':/tmp/localtime', '/etc/localtime.bak',
   ]) {
     process.env.TZ = tz;
     await assert.rejects(call('get_time'), /daemon timezone/, tz);
@@ -120,4 +121,36 @@ it('honors configured TZ when ICU silently falls back to a non-UTC host', async 
   const [stored] = repository.listActive();
   assert.equal(stored.timezone, '+00:00');
   assert.equal(stored.schedule.timezone, '+00:00');
+});
+
+it('uses named system rules for a linked or copied localtime file', async (t) => {
+  let now = Date.parse('2030-01-02T01:00:00Z');
+  const { call } = setup(t, { now: () => now });
+  const zone = '/usr/share/zoneinfo/America/New_York';
+  const rules = Buffer.from('TZif fixture');
+  let target = zone;
+  const read = fs.readFileSync;
+  const realpath = fs.realpathSync;
+  t.mock.method(fs, 'realpathSync', (file, ...args) => file === '/etc/localtime' ? target : realpath(file, ...args));
+  t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    if (file === '/etc/localtime' || file === zone) return rules;
+    if (String(file).startsWith('/usr/share/zoneinfo/')) return Buffer.from('other');
+    return read(file, ...args);
+  });
+  for (const tz of [':/etc/localtime', '/etc/localtime']) {
+    process.env.TZ = tz;
+    if (process.platform === 'win32') {
+      await assert.rejects(call('get_time'), /daemon timezone/);
+      continue;
+    }
+    now = Date.parse('2030-01-02T01:00:00Z');
+    const { data } = await call('get_time');
+    assert.equal(data.timezone, 'America/New_York');
+    assert.equal(data.local_time, '2030-01-01T20:00:00-05:00');
+    const timer = TimerSchedule.normalize({ type: 'daily', time: '09:30' }, { nowMs: now });
+    assert.equal(timer.nextRunAtMs, Date.parse('2030-01-02T14:30:00Z'));
+    now = Date.parse('2030-07-02T01:00:00Z');
+    assert.equal(TimerSchedule.nextAfter(timer.schedule, now), Date.parse('2030-07-02T13:30:00Z'));
+    target = '/etc/localtime';
+  }
 });

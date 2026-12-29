@@ -93,3 +93,30 @@ export function describeProcess(pid) {
     return error.status === 1 && !String(error.stdout ?? '').trim() ? { state: 'gone' } : { state: 'unreadable' };
   }
 }
+
+// A copied /etc/localtime has no name. Match the complete TZif rules, not
+// today's offset. Reuse the match only while the file contents are unchanged.
+let lastLocaltime;
+export function localtimeZone() {
+  const root = '/usr/share/zoneinfo/';
+  try {
+    const target = fs.realpathSync('/etc/localtime');
+    if (target.startsWith(root)) return target.slice(root.length);
+    const data = fs.readFileSync('/etc/localtime');
+    if (data.toString('ascii', 0, 4) !== 'TZif') return null;
+    if (lastLocaltime?.data.equals(data)) return lastLocaltime.zone;
+    // supportedValuesOf omits UTC and the fixed offsets under Etc.
+    const zones = ['Etc/UTC', ...Intl.supportedValuesOf('timeZone')];
+    if (fs.existsSync(root + 'Etc')) {
+      for (const name of fs.readdirSync(root + 'Etc')) zones.push('Etc/' + name);
+    }
+    for (const zone of zones) {
+      try {
+        if (!data.equals(fs.readFileSync(root + zone))) continue;
+        lastLocaltime = { data, zone };
+        return zone;
+      } catch { /* ICU and the installed zoneinfo may have different entries. */ }
+    }
+  } catch { /* Missing or unreadable system zone. */ }
+  return null;
+}
