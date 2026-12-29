@@ -90,7 +90,10 @@ ov grep "TODO"
 | macOS | Intel | `@openviking/cli-darwin-x64` |
 | Linux | x64 | `@openviking/cli-linux-x64` |
 | Linux | ARM64 | `@openviking/cli-linux-arm64` |
+| Linux | RISC-V 64 | `@openviking/cli-linux-riscv64` |
 | Windows | x64 | `@openviking/cli-win32-x64` |
+
+> On Linux RISC-V, install Node.js and npm from your distribution because official Node.js builds do not currently provide `linux-riscv64` binaries.
 
 ## Links
 
