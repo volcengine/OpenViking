@@ -439,6 +439,9 @@ pub trait FileSystem: Send + Sync + Any {
 
     /// List directory contents without public internal-name filtering.
     ///
+    /// Internal callers must treat metadata fields as best-effort: backends may
+    /// populate only `name` and `is_dir` without reading per-entry metadata.
+    ///
     /// # Arguments
     /// * `path` - The directory path to list
     ///

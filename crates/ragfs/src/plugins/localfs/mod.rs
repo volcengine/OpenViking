@@ -411,6 +411,61 @@ impl LocalFileSystem {
         )))
     }
 
+    /// Return name and directory flag for internal scans without per-entry metadata reads.
+    ///
+    /// Symlinks still follow their target to preserve `read_dir` semantics; regular
+    /// entries use the directory entry type (d_type) directly. Metadata fields other
+    /// than `name` and `is_dir` are placeholders.
+    fn read_internal_entry_info(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(Error::plugin(format!("failed to get file type: {}", error)));
+            }
+        };
+        if file_type.is_symlink() {
+            return Ok(Self::read_entry_metadata(&entry)?.map(|metadata| FileInfo::new(
+                entry.file_name().to_string_lossy().to_string(),
+                metadata.len(),
+                if metadata.is_dir() { 0o755 } else { 0o644 },
+                metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+                metadata.is_dir(),
+            )));
+        }
+        let is_dir = file_type.is_dir();
+        Ok(Some(FileInfo::new(
+            entry.file_name().to_string_lossy().to_string(),
+            0,
+            if is_dir { 0o755 } else { 0o644 },
+            std::time::SystemTime::UNIX_EPOCH,
+            is_dir,
+        )))
+    }
+
+    /// Open a local directory and collect its raw entries with stable error mapping.
+    fn open_dir_entries(
+        local_path: &Path,
+        path: &str,
+    ) -> Result<Vec<io::Result<fs::DirEntry>>> {
+        let entries = fs::read_dir(local_path).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                return Error::NotFound(path.to_string());
+            }
+            if error.kind() == ErrorKind::NotADirectory {
+                return Error::NotADirectory(path.to_string());
+            }
+            match fs::metadata(local_path) {
+                Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Error::NotFound(path.to_string())
+                }
+                _ => Error::plugin(format!("failed to read directory: {}", error)),
+            }
+        })?;
+        Ok(entries.collect())
+    }
+
     fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
         let mut file = fs::File::open(path)?;
         let is_stream = match file.seek(SeekFrom::Start(offset)) {
@@ -1372,20 +1427,7 @@ impl FileSystem for LocalFileSystem {
         let parallel_metadata = self.parallel_stat;
 
         let listing = Self::run_metadata_io(move || {
-            let entries = fs::read_dir(&local_path).map_err(|error| {
-                if error.kind() == ErrorKind::NotFound {
-                    return Error::NotFound(path);
-                }
-                if error.kind() == ErrorKind::NotADirectory {
-                    return Error::NotADirectory(path);
-                }
-                match fs::metadata(&local_path) {
-                    Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Error::NotFound(path),
-                    _ => Error::plugin(format!("failed to read directory: {}", error)),
-                }
-            })?;
-            let entries: Vec<_> = entries.collect();
+            let entries = Self::open_dir_entries(&local_path, &path)?;
             if parallel_metadata && entries.len() > SERIAL_METADATA_THRESHOLD {
                 return Ok(DirectoryListing::Pending(entries));
             }
@@ -1439,6 +1481,25 @@ impl FileSystem for LocalFileSystem {
         Ok(crate::core::filesystem::apply_read_dir_options(
             entries, offset, limit, sort_by, sort_order,
         ))
+    }
+
+    /// List internal directory entries without reading full metadata for regular files.
+    async fn read_internal_dir(&self, path: &str) -> Result<Vec<FileInfo>> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
+        Self::run_metadata_io(move || {
+            let entries = Self::open_dir_entries(&local_path, &path)?;
+            let mut files = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let entry =
+                    entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
+                if let Some(info) = Self::read_internal_entry_info(entry)? {
+                    files.push(info);
+                }
+            }
+            Ok(files)
+        })
+        .await
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
@@ -1996,6 +2057,41 @@ mod tests {
             assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
             assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
         }
+    }
+
+    #[tokio::test]
+    async fn test_read_internal_dir_uses_entry_types_without_losing_symlink_semantics() {
+        let (dir, fs) = localfs();
+        std::fs::create_dir(dir.path().join("subdir")).unwrap();
+        write_file(dir.path(), "file", "content");
+        write_file(dir.path(), ".hidden", "content");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("subdir", dir.path().join("dir-link")).unwrap();
+            std::os::unix::fs::symlink("file", dir.path().join("file-link")).unwrap();
+            std::os::unix::fs::symlink("missing", dir.path().join("broken-link")).unwrap();
+        }
+        let entries = fs.read_internal_dir("/").await.unwrap();
+        let by_name: HashMap<_, _> = entries.into_iter().map(|entry| (entry.name.clone(), entry)).collect();
+        assert!(by_name["subdir"].is_dir);
+        assert!(!by_name["file"].is_dir);
+        assert!(by_name.contains_key(".hidden"));
+        assert_eq!(by_name["subdir"].size, 0);
+        assert_eq!(by_name["file"].size, 0);
+        #[cfg(unix)]
+        {
+            assert!(by_name["dir-link"].is_dir);
+            assert!(!by_name["file-link"].is_dir);
+            assert!(!by_name.contains_key("broken-link"));
+        }
+        assert!(matches!(
+            fs.read_internal_dir("/missing").await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+        assert!(matches!(
+            fs.read_internal_dir("/file").await,
+            Err(Error::NotADirectory(path)) if path == "/file"
+        ));
     }
 
     #[tokio::test]
