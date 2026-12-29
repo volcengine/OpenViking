@@ -12,7 +12,9 @@ use fred::prelude::*;
 use fred::types::sorted_sets::{Ordering as FredZAddOrdering, ZRange, ZRangeKind};
 use fred::types::scan::Scanner;
 use fred::types::{
-    config::{ClusterDiscoveryPolicy, Server, TlsConfig, TlsConnector, TlsHostMapping},
+    config::{
+        ClusterDiscoveryPolicy, Server, TlsConfig, TlsConnector, TlsHostMapping, UnresponsiveConfig,
+    },
     lists::{LMoveDirection, ListLocation},
     ConnectHandle, CustomCommand, Expiration as FredExpiration, Map, SetOptions as FredSetOptions,
     Value,
@@ -47,8 +49,16 @@ impl RedisClient {
                 connection.connection_timeout = Duration::from_millis(config.connect_timeout_ms);
                 connection.internal_command_timeout =
                     Duration::from_millis(config.command_timeout_ms);
+                connection.unresponsive = UnresponsiveConfig {
+                    max_timeout: Some(Duration::from_millis(config.command_timeout_ms)),
+                    interval: Duration::from_millis((config.command_timeout_ms / 4).clamp(2, 500)),
+                };
                 connection.max_command_attempts = 1;
-                connection.max_command_buffer_len = config.pool_size;
+                // Keep fred's default unbounded router channel (0) while enforcing caller
+                // backpressure via `self.concurrency` (`pool_size`), so internal control
+                // messages such as `RouterCommand::Reconnect` cannot hit `TrySendError::Full`
+                // and exit the router loop when `pool_size` commands are queued on disconnect.
+                connection.max_command_buffer_len = 0;
             })
             .with_performance_config(|performance| {
                 performance.default_command_timeout =
@@ -858,5 +868,169 @@ fn map_fred_error(operation: &str, error: FredError) -> CacheError {
             CacheError::InvalidData(format!("Redis {operation}: {error}"))
         }
         _ => CacheError::Internal(format!("Redis {operation}: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::FutureExt;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::time::timeout;
+
+    /// Read one RESP array command of single-line bulk strings.
+    async fn read_resp_command(
+        lines: &mut tokio::io::Lines<BufReader<&mut TcpStream>>,
+    ) -> Option<Vec<String>> {
+        let header = lines.next_line().await.unwrap()?;
+        let count = header.strip_prefix('*').unwrap().parse::<usize>().unwrap();
+        let mut args = Vec::with_capacity(count);
+        for _ in 0..count {
+            let length = lines.next_line().await.unwrap().unwrap();
+            let arg = lines.next_line().await.unwrap().unwrap();
+            assert_eq!(length, format!("${}", arg.len()));
+            args.push(arg);
+        }
+        Some(args)
+    }
+
+    #[tokio::test]
+    async fn blackholed_command_timeout_forces_reconnect_and_recovers_cleanly() {
+        async fn serve(socket: &mut TcpStream, blackhole: bool) {
+            let mut lines = BufReader::new(socket).lines();
+            while let Some(args) = read_resp_command(&mut lines).await {
+                let response: &[u8] = match args[0].as_str() {
+                    "PING" => b"+PONG\r\n",
+                    "CLIENT" if args.get(1).map(String::as_str) == Some("ID") => b":1\r\n",
+                    "INFO" => b"+redis_version:7.0.0\r\n",
+                    "CLIENT" | "SELECT" | "QUIT" => b"+OK\r\n",
+                    "GET" if blackhole => return,
+                    "GET" => b"$2\r\nok\r\n",
+                    other => panic!("unexpected command {other}"),
+                };
+                lines.get_mut().write_all(response).await.unwrap();
+                if args[0] == "QUIT" {
+                    return;
+                }
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = RedisProviderConfig {
+            endpoints: vec![format!("redis://{}", listener.local_addr().unwrap())],
+            connect_timeout_ms: 200,
+            command_timeout_ms: 120,
+            ..RedisProviderConfig::default()
+        };
+        let (accepted, reconnected) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            serve(&mut first, true).await;
+            let (mut second, _) = listener.accept().await.unwrap();
+            accepted.send(()).unwrap();
+            serve(&mut second, false).await;
+            drop(first);
+        });
+
+        let client = RedisClient::connect(&config).await.unwrap();
+        assert!(matches!(client.get("k").await, Err(CacheError::Timeout(_))));
+        timeout(Duration::from_secs(2), reconnected)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            client.get("k").await.unwrap(),
+            Some(Bytes::from_static(b"ok"))
+        );
+
+        client.close().await.unwrap();
+        timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn disconnect_with_saturated_caller_pool_keeps_router_alive_and_reconnects() {
+        async fn serve_connection(
+            mut sock: TcpStream,
+            mut hold_after_second_ping: Option<tokio::sync::oneshot::Receiver<()>>,
+        ) {
+            let mut pings = 0usize;
+            let mut lines = BufReader::new(&mut sock).lines();
+            while let Some(args) = read_resp_command(&mut lines).await {
+                let response: &[u8] = match args[0].as_str() {
+                    "PING" => {
+                        pings += 1;
+                        b"+PONG\r\n"
+                    }
+                    "CLIENT" if args.get(1).map(String::as_str) == Some("ID") => b":1\r\n",
+                    "INFO" => b"+redis_version:7.0.0\r\n",
+                    "CLIENT" | "SELECT" | "QUIT" => b"+OK\r\n",
+                    "GET" => b"$7\r\nrevived\r\n",
+                    other => panic!("unexpected command {other}"),
+                };
+                lines.get_mut().write_all(response).await.unwrap();
+                if args[0] == "QUIT" {
+                    return;
+                }
+                if args[0] == "PING" && pings == 2 {
+                    let Some(rx) = hold_after_second_ping.take() else {
+                        continue;
+                    };
+                    let _ = rx.await;
+                    return;
+                }
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = RedisProviderConfig {
+            endpoints: vec![format!("redis://{}", listener.local_addr().unwrap())],
+            pool_size: 2,
+            connect_timeout_ms: 300,
+            command_timeout_ms: 300,
+            ..RedisProviderConfig::default()
+        };
+        let (close_first_tx, close_first_rx) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (first, _) = listener.accept().await.unwrap();
+            serve_connection(first, Some(close_first_rx)).await;
+            let (second, _) = listener.accept().await.unwrap();
+            serve_connection(second, None).await;
+        });
+
+        let client = Arc::new(RedisClient::connect(&config).await.unwrap());
+        // On the current-thread runtime, poll `pool_size` (2) GET futures once so both
+        // acquire semaphore permits and push `RouterCommand::Command` into fred's
+        // `command_tx` before the router task runs, then close the socket so fred's
+        // biased `select!` hits EOF while `pool_size` items are still queued in `command_rx`.
+        let c1 = Arc::clone(&client);
+        let c2 = Arc::clone(&client);
+        let mut f1 = Box::pin(async move { c1.get("k1").await });
+        let mut f2 = Box::pin(async move { c2.get("k2").await });
+        assert!(f1.as_mut().now_or_never().is_none());
+        assert!(f2.as_mut().now_or_never().is_none());
+        let _ = close_first_tx.send(());
+
+        let _ = timeout(Duration::from_secs(2), async { tokio::join!(f1, f2) })
+            .await
+            .unwrap();
+
+        let mut recovered = None;
+        for _ in 0..15 {
+            if let Ok(val) = client.get("k").await {
+                recovered = val;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(recovered, Some(Bytes::from_static(b"revived")));
+        client.close().await.unwrap();
+        timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }
