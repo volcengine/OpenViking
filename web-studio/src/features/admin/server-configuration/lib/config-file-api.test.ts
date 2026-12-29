@@ -3,6 +3,7 @@ import {
   embeddingPatch,
   isConfigFileObject,
 } from '#/features/admin/server-configuration/lib/config-file-api'
+import i18n from '#/i18n/core'
 import type { InternalAxiosRequestConfig } from 'axios'
 import axios from 'axios'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -156,26 +157,37 @@ it('waits for a different instance and tolerates temporary connection failures',
     vi.useRealTimers()
   }
 })
-it('does not report success when the original instance stays reachable', async () => {
-  const { waitForServerRestart } =
-    await import('#/features/admin/server-configuration/lib/config-file-api')
-  vi.useFakeTimers()
-  try {
-    const status = vi
-      .fn()
-      .mockResolvedValue({ restart: { instance_id: 'old', restarting: false } })
-    const result = waitForServerRestart(
-      status,
-      'old',
-      new AbortController().signal,
-      2000,
-    ).catch((error) => error)
-    await vi.advanceTimersByTimeAsync(2000)
-    expect((await result).message).toBe('Restart timed out')
-  } finally {
-    vi.useRealTimers()
-  }
-})
+it.each([
+  ['en', 'Restart timed out'],
+  ['zh-CN', '重启超时'],
+])(
+  'reports a restart timeout in %s when the original instance stays reachable',
+  async (language, message) => {
+    const { waitForServerRestart } =
+      await import('#/features/admin/server-configuration/lib/config-file-api')
+    const previousLanguage = i18n.language
+    try {
+      await i18n.changeLanguage(language)
+      vi.useFakeTimers()
+      const status = vi.fn().mockResolvedValue({
+        restart: { instance_id: 'old', restarting: false },
+      })
+      const result = waitForServerRestart(
+        status,
+        'old',
+        new AbortController().signal,
+        2000,
+      )
+      await Promise.all([
+        expect(result).rejects.toMatchObject({ message }),
+        vi.advanceTimersByTimeAsync(2000),
+      ])
+    } finally {
+      vi.useRealTimers()
+      await i18n.changeLanguage(previousLanguage)
+    }
+  },
+)
 
 it('accepts a verbatim file draft with a UTF-8 BOM', () => {
   expect(isConfigFileObject('\ufeff{"server":{"port":${STUDIO_PORT}}}')).toBe(
