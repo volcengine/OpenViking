@@ -1053,6 +1053,7 @@ class TaskTracker:
         before: tuple[float, str] | None = None,
         q: Optional[str] = None,
         statuses: Optional[Collection[str]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -1067,6 +1068,7 @@ class TaskTracker:
             include_internal=include_internal,
             q=q,
             statuses=statuses,
+            **({"watch_task_id": watch_task_id} if watch_task_id is not None else {}),
         )
         visible = {
             task.task_id: task
@@ -1080,6 +1082,7 @@ class TaskTracker:
                 include_internal=include_internal,
                 q=q,
                 statuses=statuses,
+                watch_task_id=watch_task_id,
             )
         }
         ordered = sorted(
@@ -1102,6 +1105,7 @@ class TaskTracker:
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         """Build the ROOT compatibility view over the FileStore limitations.
 
@@ -1111,6 +1115,7 @@ class TaskTracker:
         """
 
         source_limit = limit + 1
+        watch_filter = {"watch_task_id": watch_task_id} if watch_task_id is not None else {}
         records = await asyncio.gather(
             self.list_tasks(
                 task_type=task_type,
@@ -1122,6 +1127,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
             self.list_tasks(
                 task_type=task_type,
@@ -1133,6 +1139,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
             self.list_tasks(
                 task_type=task_type,
@@ -1142,6 +1149,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
         )
         visible = {task.task_id: task for source in records for task in source}

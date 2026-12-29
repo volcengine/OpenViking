@@ -115,6 +115,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         include_internal: bool = True,
         q: Optional[str] = None,
         statuses: Optional[Collection[str]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         if statuses is not None:
             requested = tuple(dict.fromkeys(statuses))
@@ -134,6 +135,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
                     before=before,
                     include_internal=include_internal,
                     q=q,
+                    watch_task_id=watch_task_id,
                 )
                 result = await self._service.request(wire.OPERATIONS["tasks", "list"], request)
                 for task in result:
@@ -158,6 +160,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             before=before,
             include_internal=include_internal,
             q=q,
+            watch_task_id=watch_task_id,
         )
         result = await self._service.request(wire.OPERATIONS["tasks", "list"], request)
         return [task.to_record() for task in result]

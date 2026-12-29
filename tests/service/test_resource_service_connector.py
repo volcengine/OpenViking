@@ -249,6 +249,7 @@ def _install_connector_dependencies(
         ctx,
         task_id=None,
         on_task_created=None,
+        watch_task_id=None,
         **_kwargs,
     ):
         record = await tracker.create(
@@ -257,7 +258,10 @@ def _install_connector_dependencies(
             account_id=ctx.account_id,
             user_id=ctx.user.user_id,
             task_id=task_id,
-            meta={"request": payload},
+            meta={
+                "request": payload,
+                **({"watch_task_id": watch_task_id} if watch_task_id is not None else {}),
+            },
             auth={"external_request_private": private_payload},
         )
         if on_task_created is not None:
@@ -977,6 +981,7 @@ async def test_connector_watch_runtime_restores_request_credentials(
             account_id="acct", user_id="alice"
         )
         assert len(records) == 1 and records[0].task_type == "connector_import"
+        assert records[0].meta["watch_task_id"] == task.task_id
         assert not records[0].is_terminal()
         state = await service._watch_manager.store.get_state(task.task_id)
         assert state.current_run_id == records[0].task_id
@@ -1883,10 +1888,12 @@ async def test_native_git_watch_refresh_queues_with_restored_task_auth(
         ctx=ctx,
         to="viking://resources/private",
         watch_interval=5,
+        watch_task_id="watch-1",
         auth_config={"username": "oauth2", "token": "secret-token"},
     )
 
     assert result["task_id"] == "task-refresh"
+    assert service._enqueue_add_resource_job.await_args.kwargs["watch_task_id"] == "watch-1"
     message = service._enqueue_add_resource_job.await_args.args[0]
     assert message.skip_watch_management is True
     assert message.bypass_acl is True

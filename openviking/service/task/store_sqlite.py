@@ -75,6 +75,20 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
                         f"ON {work_table} (service_name, account_id, state)"
                     )
                 )
+                # This additive change is readable by older SQLite Task Stores.
+                task = self._models.Task.__table__
+                task_table = task.name
+                columns = await connection.execute(text(f"PRAGMA table_info({task_table})"))
+                if "watch_task_id" not in {column[1] for column in columns}:
+                    await connection.execute(
+                        text(f"ALTER TABLE {task_table} ADD COLUMN watch_task_id VARCHAR(255)")
+                    )
+                index = next(
+                    index
+                    for index in task.indexes
+                    if index.name == f"ix_{task_table}_watch_created"
+                )
+                await connection.run_sync(lambda conn: index.create(conn, checkfirst=True))
                 if version == 0:
                     await connection.execute(text(f"PRAGMA user_version={self.SCHEMA_VERSION}"))
 

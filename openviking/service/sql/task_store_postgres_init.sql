@@ -14,6 +14,7 @@ CREATE TABLE ov_tasks (
     account_id VARCHAR(255) COLLATE "C" NOT NULL,
     user_id VARCHAR(255) COLLATE "C" NOT NULL,
     meta JSONB,
+    watch_task_id VARCHAR(255) COLLATE "C",
     stage VARCHAR(255),
     result JSONB,
     error TEXT,
@@ -36,6 +37,7 @@ CREATE INDEX ix_ov_tasks_expiry ON ov_tasks (service_name, status, updated_at, t
 CREATE INDEX ix_ov_tasks_owner ON ov_tasks (service_name, account_id, user_id);
 CREATE INDEX ix_ov_tasks_owner_created ON ov_tasks (service_name, account_id, user_id, created_at);
 CREATE INDEX ix_ov_tasks_owner_internal_created ON ov_tasks (service_name, account_id, user_id, is_internal, created_at);
+CREATE INDEX ix_ov_tasks_watch_created ON ov_tasks (service_name, watch_task_id, created_at, task_id);
 
 CREATE TABLE ov_tasks_works (
     service_name VARCHAR(255) COLLATE "C" NOT NULL,

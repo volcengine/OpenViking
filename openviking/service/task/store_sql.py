@@ -497,6 +497,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             "account_id": account_id,
             "user_id": user_id,
             "meta": _json_copy(stored.meta),
+            "watch_task_id": stored.meta.get("watch_task_id"),
             "stage": stored.stage,
             "result": _json_copy(stored.result),
             "error": stored.error,
@@ -684,6 +685,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         include_internal: bool = True,
         q: Optional[str] = None,
         statuses: Optional[Collection[str]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> list[TaskRecord]:
         if limit is not None and limit <= 0:
             return []
@@ -705,6 +707,8 @@ class SQLTaskWorkStore(TaskWorkStore):
             if resource_id is not None:
                 predicates.append(Task.resource_id_hash == _resource_id_hash(resource_id))
                 predicates.append(Task.resource_id == resource_id)
+            if watch_task_id is not None:
+                predicates.append(Task.watch_task_id == watch_task_id)
             if not include_internal:
                 predicates.append(Task.is_internal.is_(False))
             if cursor is not None:
@@ -754,6 +758,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                         include_internal=include_internal,
                         q=q,
                         statuses=statuses,
+                        watch_task_id=watch_task_id,
                     ):
                         result.append(task)
                         if limit is not None and len(result) >= limit:
@@ -1138,6 +1143,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                     _deep_merge(meta, _json_copy(patch.meta))
                 values["meta"] = meta
                 values["is_internal"] = bool(meta.get("internal"))
+                if "meta" in patch.clear_fields or "watch_task_id" in (patch.meta or {}):
+                    values["watch_task_id"] = meta.get("watch_task_id")
             if (
                 "auth" in patch.clear_fields
                 or patch.auth is not None

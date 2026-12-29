@@ -193,6 +193,7 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "resolved_extension",
         "prepared_resource",
         "on_task_created",
+        "watch_task_id",
         "task_id",
     }
 )
@@ -536,9 +537,10 @@ class ResourceService:
         normalized = dict(args)
         if "feishu_preflight" in normalized and type(normalized["feishu_preflight"]) is not bool:
             raise InvalidArgumentError("args.feishu_preflight must be a boolean")
-        if "feishu_expand_mentions" in normalized and type(
-            normalized["feishu_expand_mentions"]
-        ) is not bool:
+        if (
+            "feishu_expand_mentions" in normalized
+            and type(normalized["feishu_expand_mentions"]) is not bool
+        ):
             raise InvalidArgumentError("args.feishu_expand_mentions must be a boolean")
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
@@ -799,6 +801,7 @@ class ResourceService:
         on_enqueued: Optional[Callable[[], None]] = None,
         on_failed_with_lock: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> Any:
         """Persist a job and fully own the passed lock until handoff or release completes."""
         from openviking.service.task.tracker import get_task_tracker
@@ -815,15 +818,16 @@ class ResourceService:
         )
         lock_guard = PathLockGuard(lock_ops, resource_lock)
         try:
+            meta = {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
+            if watch_task_id is not None:
+                meta["watch_task_id"] = watch_task_id
             task = await tracker.create(
                 "add_resource",
                 resource_id=None if msg.defer_target_resolution else msg.root_uri,
                 account_id=msg.account_id,
                 user_id=msg.user_id,
                 task_id=msg.task_id,
-                meta=(
-                    {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
-                ),
+                meta=meta,
                 auth=task_auth,
             )
             task_account_id = getattr(task, "account_id", msg.account_id)
@@ -1559,6 +1563,7 @@ class ResourceService:
         is_active: Optional[bool] = None,
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 
@@ -1733,6 +1738,7 @@ class ResourceService:
                 on_enqueued=(transfer_staged_source if plan.staged_source is not None else None),
                 on_failed_with_lock=cleanup_enqueue_failure,
                 on_task_created=register_task,
+                watch_task_id=watch_task_id,
             )
         except BaseException:
             if first_watch is not None:
@@ -2013,6 +2019,7 @@ class ResourceService:
         task_id: Optional[str] = None,
         wait_for_completion: Optional[bool] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        watch_task_id: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Submit a scheduled refresh without changing its watch task."""
@@ -2039,6 +2046,7 @@ class ResourceService:
             task_id=task_id,
             wait_for_completion=wait_for_completion,
             on_task_created=on_task_created,
+            watch_task_id=watch_task_id,
             **kwargs,
         )
 
@@ -2073,6 +2081,7 @@ class ResourceService:
         task_id: Optional[str] = None,
         wait_for_completion: Optional[bool] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        watch_task_id: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Validate and route one resource ingestion request.
@@ -2171,6 +2180,9 @@ class ResourceService:
                 "field and in args."
             )
         kwargs.update(normalized_args.processor_kwargs)
+        # A Connector can own this key inside args, but Task attribution comes
+        # only from the explicit internal argument. Keep the nested value intact.
+        kwargs.pop("watch_task_id", None)
         skip_parsing = mode is ParseMode.NONE
         if skip_parsing:
             from openviking.parse.accessors.feishu_accessor import FeishuAccessor
@@ -2331,11 +2343,11 @@ class ResourceService:
                 connector_watch_processor_kwargs[CONNECTOR_DISPLAY_RESOURCE_CONFIG_ARG] = (
                     resource_config
                 )
-            watch_task_id: Optional[str] = None
+            created_watch_id: Optional[str] = None
             first_run_id: Optional[str] = None
 
             async def register_connector_task(record: Any) -> None:
-                nonlocal watch_task_id, first_run_id
+                nonlocal created_watch_id, first_run_id
                 first_run_id = record.task_id
                 if create_watch:
                     watch = await self._handle_watch_task_creation(
@@ -2359,7 +2371,7 @@ class ResourceService:
                     )
                     if watch is None:
                         raise InternalError("Failed to create Connector Watch")
-                    watch_task_id = watch.task_id
+                    created_watch_id = watch.task_id
                 if on_task_created is not None:
                     await on_task_created(record)
 
@@ -2383,18 +2395,19 @@ class ResourceService:
                     acl_update=acl_update,
                     task_id=task_id,
                     on_task_created=register_connector_task,
+                    watch_task_id=watch_task_id,
                     **kwargs,
                 )
             except BaseException:
-                if watch_task_id and first_run_id and watch_manager is not None:
-                    await watch_manager.settle(watch_task_id, first_run_id)
+                if created_watch_id and first_run_id and watch_manager is not None:
+                    await watch_manager.settle(created_watch_id, first_run_id)
                 raise
             # A one-off Connector import (watch_interval <= 0) leaves any watch on the
             # target alone: many imports share one folder, so the native
             # "watch_interval=0 cancels the watch" rule would pause it as a side
             # effect. Connector watches are paused or deleted only via the watches API.
             if create_watch:
-                result["watch_id"] = watch_task_id
+                result["watch_id"] = created_watch_id
             return result
 
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
@@ -2487,6 +2500,7 @@ class ResourceService:
                 is_active=is_active,
                 task_id=task_id,
                 on_task_created=on_task_created,
+                watch_task_id=watch_task_id,
             )
         else:
             result = await self._execute_resource_ingestion(
@@ -2514,6 +2528,7 @@ class ResourceService:
                 acl=acl,
                 task_id=task_id,
                 on_task_created=on_task_created,
+                watch_task_id=watch_task_id,
                 **kwargs,
             )
         get_current_telemetry().set("resource.flags.wait", wait)
@@ -2587,6 +2602,7 @@ class ResourceService:
         acl: AclSpec | dict[str, Any] | None = None,
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        watch_task_id: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Execute an already-routed resource ingestion."""
@@ -2764,6 +2780,7 @@ class ResourceService:
                     queue_name=QueueManager.ADD_RESOURCE,
                     resource_lock=enqueue_lock,
                     on_task_created=register_native_task,
+                    watch_task_id=watch_task_id,
                 )
                 result["task_id"] = task.task_id
                 if first_watch is not None:

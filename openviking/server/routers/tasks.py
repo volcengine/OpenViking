@@ -231,10 +231,14 @@ async def list_tasks(
     pagination: Optional[str] = Query(None, pattern="^cursor$"),
     cursor: Optional[str] = Query(None, max_length=2048),
     q: Optional[str] = Query(None, max_length=200),
+    watch_task_id: Optional[str] = Query(
+        None, min_length=1, max_length=255, description="Filter by the originating Watch ID"
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """List background tasks with optional filters."""
     tracker = get_task_tracker()
+    watch_filter = {"watch_task_id": watch_task_id} if watch_task_id is not None else {}
     if pagination == "cursor":
         from openviking.service.task.pagination import decode_cursor, encode_cursor, page_scope
 
@@ -244,34 +248,22 @@ async def list_tasks(
             "resource_id": resource_id,
             "include_internal": include_internal,
             "q": q,
+            **watch_filter,
         }
         scope = page_scope(
             account=_ctx.account_id, user=_ctx.user.user_id, role=str(_ctx.role), **filters
         )
+        before = decode_cursor(cursor, scope)
         list_call = (
             tracker.list_root_tasks(
                 account_id=_ctx.account_id,
                 user_id=_ctx.user.user_id,
                 limit=limit + 1,
-                before=decode_cursor(cursor, scope),
-                task_type=task_type,
-                status=status,
-                resource_id=resource_id,
-                include_internal=include_internal,
-                q=q,
+                before=before,
+                **filters,
             )
             if _ctx.role == Role.ROOT
-            else _list_user_tasks(
-                tracker,
-                _ctx,
-                limit=limit + 1,
-                before=decode_cursor(cursor, scope),
-                task_type=task_type,
-                status=status,
-                resource_id=resource_id,
-                include_internal=include_internal,
-                q=q,
-            )
+            else _list_user_tasks(tracker, _ctx, limit=limit + 1, before=before, **filters)
         )
         tasks = await list_call
         more = len(tasks) > limit
@@ -284,7 +276,18 @@ async def list_tasks(
                 "next_cursor": encode_cursor(items[-1], scope) if more else None,
             },
         )
-    if _ctx.role == Role.ROOT:
+    if _ctx.role == Role.ROOT and watch_task_id is not None:
+        tasks = await tracker.list_root_tasks(
+            account_id=_ctx.account_id,
+            user_id=_ctx.user.user_id,
+            task_type=task_type,
+            status=status,
+            resource_id=resource_id,
+            limit=limit,
+            include_internal=include_internal,
+            **watch_filter,
+        )
+    elif _ctx.role == Role.ROOT:
         system_tasks = await tracker.list_tasks(
             task_type=task_type,
             status=status,
@@ -313,5 +316,6 @@ async def list_tasks(
             resource_id=resource_id,
             limit=limit,
             include_internal=include_internal,
+            **watch_filter,
         )
     return Response(status="ok", result=[_list_item(t) for t in tasks])

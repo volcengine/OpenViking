@@ -197,6 +197,7 @@ class TaskWorkStore(Protocol):
         include_internal: bool = True,
         q: Optional[str] = None,
         statuses: Optional[Collection[str]] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]: ...
 
     async def list_durable(

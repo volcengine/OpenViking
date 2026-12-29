@@ -5,6 +5,8 @@
 import asyncio
 import sqlite3
 import threading
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -18,9 +20,25 @@ from openviking.server.routers import tasks as tasks_router
 from openviking.service.task.domain import TaskRecord, TaskStatus
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
+from openviking.storage.task_service.adapters import HTTPTaskWorkStore
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.service.test_task_work_contract import OWNER
+
+
+@pytest.mark.asyncio
+async def test_http_watch_filter_is_pushed_down_before_pagination():
+    request = AsyncMock(return_value=[])
+    store = HTTPTaskWorkStore(SimpleNamespace(request=request))
+    assert await store.list(watch_task_id="watch", before=(105, "105"), limit=2, **OWNER) == []
+    request.assert_awaited_once()
+    payload = request.await_args.args[1].model_dump(mode="json")
+    assert {key: payload[key] for key in OWNER} == OWNER
+    assert (payload["watch_task_id"], payload["before"], payload["limit"]) == (
+        "watch",
+        [105, "105"],
+        2,
+    )
 
 
 @pytest.mark.asyncio
@@ -43,7 +61,10 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
             task_type="compile" if index % 2 else "fs_rm",
             status=TaskStatus.COMPLETED,
             created_at=100 + index // 70,
-            meta={"internal": index % 11 == 0},
+            meta={
+                "internal": index % 11 == 0,
+                **({"watch_task_id": "watch-a" if index % 3 else "watch-b"} if index % 5 else {}),
+            },
             **OWNER,
         )
         for index in range(137)
@@ -52,7 +73,11 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
         (
             task
             for task in records
-            if not task.meta["internal"] and (not filtered or task.task_type == "compile")
+            if not task.meta["internal"]
+            and (
+                not filtered
+                or (task.task_type == "compile" and task.meta.get("watch_task_id") == "watch-a")
+            )
         ),
         key=lambda task: (task.created_at, task.task_id),
         reverse=True,
@@ -60,6 +85,7 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
     params = {"pagination": "cursor", "limit": limit}
     if filtered:
         params["task_type"] = "compile"
+        params["watch_task_id"] = "watch-a"
     try:
         await store.load()
         for task in reversed(records):
@@ -71,6 +97,7 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
                 created_at=1000,
                 account_id="other",
                 user_id=OWNER["user_id"],
+                meta={"watch_task_id": "watch-a"},
             )
         )
         await store.create(
@@ -80,6 +107,7 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
                 created_at=1000,
                 account_id=OWNER["account_id"],
                 user_id="other",
+                meta={"watch_task_id": "watch-a"},
             )
         )
         async with httpx.AsyncClient(
@@ -111,6 +139,11 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
                 pytest.fail("Cursor pagination did not terminate")
             assert collected == [task.task_id for task in expected]
             assert len(set(collected)) == len(collected)
+            if filtered:
+                legacy = await client.get(
+                    "/api/v1/tasks", params={"watch_task_id": "watch-a", "task_type": "compile"}
+                )
+                assert [task["task_id"] for task in legacy.json()["result"]] == collected[:50]
             empty = await client.get(
                 "/api/v1/tasks",
                 params={"pagination": "cursor", "limit": limit, "task_type": "absent"},
