@@ -1,8 +1,8 @@
 ---
-description: Deploy OpenViking Gateway (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
+description: Deploy OpenViking Context API (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
 ---
 
-# OpenViking Gateway operations & troubleshooting
+# OpenViking Context API operations & troubleshooting
 
 Operations guide covering deployment, reverse proxies, management keys, encryption, Redis scaling, logging, and troubleshooting. See [Gateway configuration](../../reference/config/gateway.md) for all fields and [Gateway API](../../reference/api/gateway.md) for endpoints.
 
@@ -12,8 +12,8 @@ Operations guide covering deployment, reverse proxies, management keys, encrypti
 
 | Form | Best for | Startup | Default URL |
 | --- | --- | --- | --- |
-| **Embedded** | Self-hosted Server, single process | `gateway.enabled: true` in `ov.conf` | `http://127.0.0.1:1933/gateway` |
-| **Standalone** | Existing or cloud OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/gateway` |
+| **Embedded** | Self-hosted Server, single process | `gateway.enabled: true` in `ov.conf` | `http://127.0.0.1:1933/context` |
+| **Standalone** | Existing or cloud OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/context` |
 
 ## Embedded deployment {#embedded-deployment}
 
@@ -22,7 +22,7 @@ Operations guide covering deployment, reverse proxies, management keys, encrypti
 Disabled by default; enable via any of three ways (stores data in `<storage.workspace>/gateway`):
 1. **CLI wizard**: `openviking-server init` → enable same-port gateway and restart.
 2. **Config**: add `{"gateway": {"enabled": true}}` to `ov.conf` and restart.
-3. **Studio**: `root` clicks **OpenViking Gateway → Enable gateway** (requires single worker and writable `ov.conf`).
+3. **Studio**: `root` clicks **Context API → Enable gateway** (requires single worker and writable `ov.conf`).
 
 ### Docker Compose and Docker {#docker-compose}
 
@@ -30,7 +30,7 @@ Set `OPENVIKING_GATEWAY_ENABLED=true` in `.env` (plus optional `OPENVIKING_GATEW
 
 ### Embedded Helm chart {#embedded-helm}
 
-Keep `replicaCount: 1` in `deploy/helm/openviking` (encryption inherits `config.encryption`; see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)):
+Keep `replicaCount: 1` in `deploy/helm/openviking` (encryption inherits `config.encryption`; see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)):
 
 ```yaml
 gateway:
@@ -80,7 +80,7 @@ helm upgrade --install gateway ./deploy/helm/openviking-gateway \
 
 ## Routing, reverse proxy, and public address {#reverse-proxy}
 
-Forward the entire site to Server (1933) or standalone gateway (1935) with no path splitting, and set **`public_url`** (without `/gateway`):
+Forward the entire site to Server (1933) or standalone gateway (1935) with no path splitting, and set **`public_url`** (without `/context`). A proxy that routes by path must forward `/context`, which upload and download links always use:
 
 ```caddyfile
 ov.example.com {
@@ -90,7 +90,7 @@ ov.example.com {
 }
 ```
 
-Four required proxy rules ([Encryption & public access](../../operate/security/encryption-and-proxy.md)): **disable response buffering** (15 s SSE keep-alives), **max body ≥ 256 MiB**, **read timeout ≥ 600 s**, and **strip query strings in access logs** for `/gateway/uploads` and `/gateway/downloads`.
+Four required proxy rules ([Encryption & public access](../../operate/security/encryption-and-proxy.md)): **disable response buffering** (15 s SSE keep-alives), **max body ≥ 256 MiB**, **read timeout ≥ 600 s**, and **strip query strings in access logs** for `/context/uploads` and `/context/downloads`.
 
 ## Keys, management key, and encryption {#keys-and-encryption}
 
@@ -136,8 +136,32 @@ For a headless per-key proxy behind a fronting service: `management_api: false`,
 
 | Direction | Key headers | Behavior |
 | --- | --- | --- |
-| **Host → Gateway** | `Authorization: Bearer`, `X-OpenViking-Upstream-URL`, `X-OpenViking-Upstream-Key`, `X-OpenViking-Request-Id` | All `X-OpenViking-*` headers stripped before upstream |
-| **Gateway → Host** | `X-OpenViking-Request-Id`, `X-OpenViking-Degraded`, `X-OpenViking-Error-Reason`, `X-OpenViking-Error-Origin`, `X-OpenViking-Upstream-Attempted` | Retry elsewhere **only** when `Upstream-Attempted: 0`; non-2xx without `Error-Reason` came from provider |
+| **Host → Gateway** | `Authorization: Bearer`, `X-OpenViking-Upstream-URL`, `X-OpenViking-Upstream-Key`, `X-OpenViking-Request-Id`; with `trusted_host_headers: true` also `X-OpenViking-Resource-Id`, `X-OpenViking-Request-Source`, `X-OpenViking-Probe` | All `X-OpenViking-*` headers stripped before upstream |
+| **Gateway → Host** | `X-OpenViking-Request-Id`, `X-OpenViking-Degraded`, `X-OpenViking-Error-Reason`, `X-OpenViking-Error-Origin`, `X-OpenViking-Upstream-Attempted`, `X-OpenViking-Upstream-Id` (the upstream that answered, percent-encoded) | Retry elsewhere **only** when `Upstream-Attempted: 0`; non-2xx without `Error-Reason` came from provider |
+
+With `trusted_host_headers: true`, `X-OpenViking-Resource-Id` also separates OpenViking circuits, tool lists, and seal caches, so several OpenViking servers can sit behind one gateway, and `X-OpenViking-Probe: true` makes a request a plain model call that adds and saves nothing. The gateway cannot tell who set these headers: admit only the host by network policy, and have the host overwrite or remove the client's copies.
+
+### Upstreams and profile from the host {#host-routing}
+
+With `host_routing: true` (requires `trusted_host_headers: true` and `management_api: false`), the host sends upstreams and profile fields per request instead of saving them in the gateway:
+
+| Header | Value |
+| --- | --- |
+| `X-OpenViking-Upstreams` | JSON array, ≤ 16 entries and 8,192 bytes, of [upstream fields](../../reference/config/gateway.md#upstream-settings) plus a unique `id` (`[A-Za-z0-9._:-]{1,128}`) and an `api_key`, with `auth_mode: managed` only. Replaces saved and default upstreams; `X-OpenViking-Upstream-URL` is ignored |
+| `X-OpenViking-Profile` | JSON object, ≤ 2,048 bytes, of [profile fields](../../reference/config/gateway.md#context-profile-settings) that replace those of the request's profile; `X-OpenViking-Context` still applies on top when allowed |
+
+```text
+X-OpenViking-Upstreams: [{"id":"svc-a.chat","protocol":"chat","base_url":"https://models.example.com/v1","api_key":"<provider-key>","models":["example-model"],"priority":1,"failover":true}]
+X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
+```
+
+Conversations and stored Responses stick to an upstream by `id`, so keep each `id` stable. An invalid header returns `400 host_upstreams_invalid` / `host_profile_invalid`, naming at most the field. A delivered key serves only its own request and is never stored, logged, or returned. [Host upstream checks](../../reference/api/gateway.md#host-upstream-checks) test an upstream before use.
+
+> **Warning**: the gateway trusts these headers and serves `/context/host/` without a credential. Admit only the host by network policy; have the host remove a client's copies of both headers and never forward `/context/host/` or the old prefix's `/gateway/host/`; and set `upstream_egress: public` when users enter the addresses.
+
+### Upstream addresses {#upstream-egress}
+
+By default the gateway connects to any upstream address. `upstream_egress: public` requires HTTPS and refuses private, loopback, link-local (cloud metadata), and reserved addresses: on saving, on loading `default_upstreams`, and against every DNS answer on connecting (`upstream_address_blocked`). If a trusted provider uses private DNS, list its exact hostname in `upstream_egress_exempt_hosts`, e.g. `["ark.cn-beijing.volces.com"]`; a listed name may resolve to any address, so list only names whose DNS you control. `openviking_url` is never restricted.
 
 ## Monitoring, log rotation, and status line {#monitoring}
 
@@ -152,7 +176,7 @@ Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: 
 
 - **Order**: upgrade OpenViking Server before standalone gateways (requires ≥ `0.4.16`); upgrade all replicas before enabling `prices`, `currency`, or `failover`.
 - **Storage & rollback**: SQLite → Redis starts an empty cache and requires recreating upstreams, profiles, and `ovgw_` keys; emergency stop by removing the proxy route or scaling to zero.
-- **Legacy migration**: from v0.5/sidecar, back up `storage_path` + old encryption key, run `openviking-server init` → **Update gateway**, move clients to `/gateway`, keep the old key for first start, then **Test** upstreams.
+- **Legacy migration**: from v0.5/sidecar, back up `storage_path` + old encryption key, run `openviking-server init` → **Update Context API**, move clients to `/context`, keep the old key for first start, then **Test** upstreams.
 
 ## Troubleshooting {#troubleshooting}
 
@@ -165,6 +189,7 @@ Check three places first: Studio **Overview → OpenViking** card, **Requests** 
 | `management_key must resolve to at least 32 characters` | Key < 32 chars or `$VAR` not exported |
 | `Gateway data is encrypted` / `holds data encrypted by ... 0.5` | Restore encryption config & root key (keep v0.5 key on first migration start) |
 | `does not support trusted authentication` / probe failed | OpenViking must use `api_key` auth and be reachable, or bind standalone to `127.0.0.1` |
+| `host_routing requires trusted_host_headers: true and management_api: false` | Set both, or turn [`host_routing`](#host-routing) off |
 | Studio: **Gateway not enabled (404)** / **Invalid API key (401)** | Enable `gateway.enabled: true` and restart, or fix key / `openviking_url` |
 | Read-only Upstreams/Profiles (`management_key_required`) | Click **Enter gateway management key** to unlock |
 
@@ -177,6 +202,8 @@ Check three places first: Studio **Overview → OpenViking** card, **Requests** 
 | 403 `oauth_credential_unsupported` / `coding_plan_disabled` | Use an API key (Claude subscriptions rejected) or approve Coding Plan in Studio |
 | 403 `model_not_allowed` / `upstream_url_not_allowed` / 404 `no_matching_upstream` | Verify allowed models, protocol, enabled upstreams, and `X-OpenViking-Upstream-URL` |
 | 400 `peer_invalid` / `context_override_invalid` / 403 `context_override_not_allowed` | Fix header format or enable `client_overrides` |
+| 400 `host_upstreams_invalid` / `host_profile_invalid` | Fix the header the host sends; see [Upstreams and profile from the host](#host-routing) |
+| 403 `upstream_address_blocked` | Use HTTPS and a public address, or exempt a trusted private-DNS host; see [Upstream addresses](#upstream-egress) |
 | 503 `secret_seal_failed` / 502 `secret_unseal_failed` | See [Secret sealing](overview.md#sealing-errors) |
 | 413 `body_too_large` / 426 | Check `max_body_bytes` (256 MiB) & proxy cap; 426 is Codex's normal WebSocket fallback |
 | 503 `gateway_overloaded` / `store_unavailable` | Concurrency cap or Redis outage; retry per `Retry-After` |
@@ -196,7 +223,7 @@ Check three places first: Studio **Overview → OpenViking** card, **Requests** 
 | --- | --- |
 | Low first-call cache hit rate | Check `upstream_changed`, `ark_cache_parameters_changed`, dynamic timestamps in system prompts, or proxies stripping cache fields |
 | Compaction failed (`compaction_failed`) | Configure real **Context window** on upstream; raise **Summary length** for `summary_incomplete`, lower for `still_over_threshold` (60 s backoff on failure) |
-| File upload/download failed | Set reachable `public_url` and proxy `/gateway/uploads`, `/gateway/downloads` (or `mcp_file_links: direct`) |
+| File upload/download failed | Set reachable `public_url` and proxy `/context/uploads`, `/context/downloads` (or `mcp_file_links: direct`) |
 | Other degraded flags | `memory_store_failure` (storage), `unsafe_json` (pass-through), `hidden_tool_loop_failed` (tool timeout/upstream logs) |
 
 ### Redis unavailable {#redis-unavailable}

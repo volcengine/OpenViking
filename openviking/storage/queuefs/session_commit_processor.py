@@ -16,6 +16,7 @@ from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.telemetry.span_models import create_root_span_attributes
+from openviking.utils.model_aimd import model_admission_scope
 from openviking_cli.session.user_id import UserIdentifier
 
 if TYPE_CHECKING:
@@ -75,7 +76,8 @@ class SessionCommitProcessor(DequeueHandlerBase):
                     user_id=ctx.user.user_id,
                 )
                 return True
-            return await session.resume_queued_commit(msg)
+            with model_admission_scope():
+                return await session.resume_queued_commit(msg)
         finally:
             reset_root_observability_context(root_context_token)
 

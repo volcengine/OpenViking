@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { updateOpencodeConfig } from "../../lib/install/jsonc-edit.mjs";
 import { BusyDirectoryError, WriteBeforeConfirmError, busyOr } from "../context.mjs";
 import { retryTransient } from "../platform.mjs";
-import { commandPath, nodeCommand } from "../self-copy.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 import { assembleAgentIntegration, syncSharedRuntime } from "../steps/agent-integration.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
 
 export { BusyDirectoryError };
 
@@ -58,11 +59,6 @@ export function quitAndRerun(ctx, label, dir, { uninstall = false } = {}) {
       `${label} 正在使用 ${where}。请退出 ${label} 后重新运行本安装脚本。`);
 }
 
-export function removeHint(ctx, files) {
-  if (ctx.platform.isWindows) return `Remove-Item -Recurse -Force ${files.map((file) => commandPath(ctx.platform, file)).join(", ")}`;
-  return `rm -rf ${files.map((file) => ctx.platform.shortPath(file)).join(" ")}`;
-}
-
 export function rerunText(ctx) {
   return ctx.t("re-run this installer", "重新运行本安装脚本");
 }
@@ -102,6 +98,65 @@ export function opencodeConfigFile(ctx, paths) {
 }
 
 const WRAPPER_FALLBACK = 'export { OpenVikingPlugin, default } from "./openviking/index.mjs"\n';
+
+const JSONC_TOKEN = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[{}[\]:,]|[^\s{}[\]:,"'/]+/gu;
+
+/** The tokens around member `keys` ([parent, child...]) of a JSONC object: [before its key, key, last of its value, after it]. */
+function findMember(raw, keys) {
+  const tokens = [...raw.matchAll(JSONC_TOKEN)].filter(([text]) => !/^\/[/*]/u.test(text))
+    .map(({ 0: text, index }) => ({ text, start: index, end: index + text.length }));
+  let open = 0;
+  let last = tokens.length;
+  let key;
+  for (const name of keys) {
+    if (tokens[open]?.text !== "{") return null;
+    key = -1;
+    let depth = 0;
+    let i = open;
+    for (; i < last; i += 1) {
+      const { text } = tokens[i];
+      if (text === "}" || text === "]") depth -= 1;
+      if (key >= 0 && (depth === 0 || (depth === 1 && text === ","))) break;
+      if (text === "{" || text === "[") depth += 1;
+      if (key < 0 && depth === 1 && tokens[i + 1]?.text === ":" && text.slice(1, -1) === name) key = i;
+    }
+    if (key < 0 || i >= tokens.length) return null;
+    open = key + 2;
+    last = i;
+  }
+  return [tokens[key - 1], tokens[key], tokens[last - 1], tokens[last]];
+}
+
+/** With the whole line when nothing else is on it. */
+function cut(raw, start, end) {
+  const indent = /(?:^|\n)([ \t]*)$/u.exec(raw.slice(0, start));
+  const rest = /^[ \t]*\r?\n/u.exec(raw.slice(end));
+  return indent && rest ? raw.slice(0, start - indent[1].length) + raw.slice(end + rest[0].length) : raw.slice(0, start) + raw.slice(end);
+}
+
+function cutMember(raw, [before, key, last, after]) {
+  const comma = [after, before].find((token) => token.text === ",");
+  return [{ start: key.start, end: last.end }, ...(comma ? [comma] : [])]
+    .sort((a, b) => b.start - a.start)
+    .reduce((text, { start, end }) => cut(text, start, end), raw);
+}
+
+/** The inverse of opencodeConfigEdit: without mcp.openviking when it runs our proxy, and without an `mcp` that leaves empty. */
+export function removeOpencodeMcp(raw) {
+  const server = findMember(raw, ["mcp", "openviking"]);
+  if (!server || !raw.slice(server[1].start, server[2].end).includes("/openviking/servers/mcp-proxy.mjs")) return raw;
+  const next = cutMember(raw, server);
+  const mcp = findMember(next, ["mcp"]);
+  return /^.mcp.\s*:\s*\{\s*\}$/u.test(next.slice(mcp[1].start, mcp[2].end)) ? cutMember(next, mcp) : next;
+}
+
+/** Both files: an install writes to whichever fits at the time. */
+function configsWithOurServer(ctx, sel) {
+  return [sel.paths.configJson, sel.paths.configJsonc].filter((file) => {
+    const raw = ctx.readText(file);
+    return raw !== null && removeOpencodeMcp(raw) !== raw;
+  });
+}
 
 export function createOpencodeHost(deps = sharedSteps) {
   return {
@@ -166,9 +221,26 @@ export function createOpencodeHost(deps = sharedSteps) {
       return { status: "done" };
     },
 
-    // --uninstall leaves OpenCode alone; next steps print the commands.
-    async uninstall() {
-      return { status: "skipped" };
+    async installed(ctx, sel) {
+      return ctx.exists(sel.paths.plugin) || ctx.exists(sel.paths.wrapper) || configsWithOurServer(ctx, sel).length > 0;
+    },
+
+    planUninstall(ctx, sel) {
+      planRemoval(ctx, sel, { edited: configsWithOurServer(ctx, sel), deleted: [sel.paths.plugin, sel.paths.wrapper] });
+    },
+
+    async uninstall(ctx, sel) {
+      const { plugin, wrapper, configDir } = sel.paths;
+      try {
+        removeDir(ctx, plugin, { aside: ctx.platform.path.join(configDir, `.openviking-plugin.${process.pid}.removed`) });
+      } catch (error) {
+        if (!(error instanceof BusyDirectoryError)) throw error;
+        return { status: "failed", manual: quitAndRerun(ctx, "OpenCode", plugin, { uninstall: true }) };
+      }
+      ctx.remove(wrapper);
+      for (const file of configsWithOurServer(ctx, sel)) ctx.editText(file, removeOpencodeMcp);
+      ctx.info(ctx.t("Removed the OpenCode OpenViking plugin and its MCP entry.", "已移除 OpenCode OpenViking 插件及其 MCP 配置。"));
+      return { status: "done" };
     },
 
     async validate(ctx, sel) {
@@ -203,15 +275,12 @@ export function createOpencodeHost(deps = sharedSteps) {
 
     nextSteps(ctx, sel) {
       if (!ctx.hasCli("opencode")) return null;
-      const config = ctx.platform.shortPath(opencodeConfigFile(ctx, sel.paths));
-      const files = removeHint(ctx, [sel.paths.plugin, sel.paths.wrapper]);
       return {
         harness: sel.id,
         title: "OpenCode",
         next: ctx.t("restart OpenCode", "重启 OpenCode"),
         updates: rerunText(ctx),
         verify: nodeCommand(ctx.platform, ctx.platform.path.join(sel.paths.plugin, "scripts", "ov-memory-doctor.mjs")),
-        uninstall: ctx.t(`${files}, then remove mcp.openviking from ${config}`, `${files}，再删除 ${config} 中的 mcp.openviking`),
       };
     },
   };

@@ -39,13 +39,13 @@ afterEach(() => {
 })
 
 it('uses the Console shortcuts and routes its commands through Studio’s data client', async () => {
+  const onOpenResource = vi.fn()
+  const uri = 'viking://resources/notes.md'
   mocks.request.mockResolvedValue({
     status: 200,
-    data: { status: 'ok', result: [] },
+    data: { status: 'ok', result: [{ name: 'notes.md', uri }] },
   })
-  render(
-    <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
-  )
+  render(<WorkbenchConsole onOpenResource={onOpenResource} toolbar={null} />)
   expect(document.querySelector('.ov-console__modes')).toBeNull()
   expect(document.querySelector('.ov-viking-bot')).toBeNull()
   const input = await screen.findByRole('textbox')
@@ -66,6 +66,12 @@ it('uses the Console shortcuts and routes its commands through Studio’s data c
   expect(url.searchParams.get('uri')).toBe('viking://')
   expect(request.method).toBe('GET')
   expect(request.signal).toBeInstanceOf(AbortSignal)
+  const link = await screen.findByRole('link', { name: /notes\.md/ })
+  expect(link.getAttribute('href')).toBe(uri)
+  expect(onOpenResource).not.toHaveBeenCalled()
+  fireEvent.click(link)
+  expect(onOpenResource).toHaveBeenCalledExactlyOnceWith(uri)
+  expect(mocks.request).toHaveBeenCalledTimes(1)
   expect(mocks.invalidateAll).not.toHaveBeenCalled()
 })
 
@@ -77,9 +83,7 @@ it('reuses the Idempotency-Key when retrying a compile command after a lost resp
       data: { status: 'ok', result: { task_id: 'task-1', status: 'pending' } },
     })
 
-  render(
-    <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
-  )
+  render(<WorkbenchConsole onOpenResource={vi.fn()} toolbar={null} />)
   const input = await screen.findByRole('textbox')
   const cmd =
     'ov compile --from viking://resources/a --to viking://resources/b --skill viking://system/compile/example-skills/demo'
@@ -127,6 +131,7 @@ it('preserves raw /messages.jsonl content when read via CLI command mode', async
   render(
     <WorkbenchConsole
       mode="command"
+      onModeChange={vi.fn()}
       conversation={{}}
       onOpenResource={vi.fn()}
       toolbar={null}

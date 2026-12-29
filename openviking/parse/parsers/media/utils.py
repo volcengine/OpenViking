@@ -306,14 +306,26 @@ async def generate_image_summary(
 
         # Call VLM
         async with llm_sem or asyncio.Semaphore(1):
+            try:
+                model_image = await asyncio.to_thread(
+                    prepare_image_bytes_for_model,
+                    image_bytes,
+                    config=getattr(config, "image", None),
+                )
+            except ValueError as e:
+                record_summary_degradation(
+                    e,
+                    summary_type="image",
+                    account_id=ctx.account_id if ctx is not None else None,
+                )
+                logger.info(
+                    "Image model input preparation failed; using default summary error_type=%s degraded=true",
+                    type(e).__name__,
+                )
+                return {"name": file_name, "summary": "Image summary generation failed"}
             response = await vlm.get_vision_completion_async(
                 prompt=prompt,
-                images=[
-                    prepare_image_bytes_for_model(
-                        image_bytes,
-                        config=getattr(config, "image", None),
-                    )
-                ],
+                images=[model_image],
             )
 
         logger.debug("Image summary received length=%d", len(response))

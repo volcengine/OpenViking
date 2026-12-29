@@ -123,6 +123,24 @@ This task covers installation and connection; source imports will be specified i
 
 </AgentPrompt>
 
+## Uninstall
+
+Run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cli
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cli
+```
+
+:::
+
+Uninstall removes the global `@openviking/cli` package; `~/.openviking/ovcli.conf` and the saved language are preserved.
+
 ## Troubleshooting
 
 | Symptom | Resolution |

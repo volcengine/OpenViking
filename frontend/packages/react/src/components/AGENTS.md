@@ -16,3 +16,9 @@
 - 迁入代码时先拆出数据获取和业务编排，组件仅保留视图、交互和必要的公开接口。示例使用固定公开数据，由示例外层模拟状态更新；组件在没有后端连接时也应能独立展示和操作。
 - 组件公开入口为 `components/<组件>`，样式入口为 `components/<组件>/style.css`，并纳入 `components/style.css` 和整包 `style.css`。单组件 CSS 必须可独立消费，JS 入口不隐式加载 CSS。不提供 `components` 聚合 JS 入口。
 - 更新公开入口时同步维护包导出、Rslib 入口、声明路径及示例；验证要求沿用 [OpenViking 组件库开发指南](../../../../AGENTS.md)。
+
+## 公开入口边界
+
+先核验独立使用场景，再新增组件、区块或配套导出。Wiki 冲突视图与经验看板随 `FileBrowser` 交付（通过 `experienceDataSource` 按需覆盖经验数据请求），会话操作使用 `VikingBot.sessions` 和 `slots.headerActions`，均不设独立入口。入口调整同步核验类型、样式、消费方、双语文档及打包结果。
+
+ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBotInteraction 的 `customOption.directoryPicker` 接入。Console 的受控 mode 需配对 onModeChange。

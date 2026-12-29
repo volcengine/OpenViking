@@ -82,3 +82,53 @@ def test_sdk_tenant_token_cache_isolated_by_full_credentials(monkeypatch):
     ]
     assert len(cache.values) == 2
     assert all("secret-" not in key for key in cache.keys)
+
+    from types import SimpleNamespace
+
+    import pytest
+    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
+
+    from openviking.parse.accessors import feishu_auth
+    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+    from openviking_cli.exceptions import OpenVikingError
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    fail, tokens = False, []
+    monkeypatch.setattr(
+        feishu_auth,
+        "_provider_factory",
+        lambda _: feishu_auth.FeishuClientAssertionBinding(
+            SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="a", target_info=None)),
+            "rt",
+        ),
+    )
+    rec = RecordingCache()
+    accessor = FeishuAccessor(tenant_token_cache=rec)._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(app_id="app-1", app_secret="sec"),
+        auth_options={"feishu_app_id": "app-1"},
+    )
+    client = accessor._get_client()
+    assert getattr(client._config, "client_assertion_provider", None) is None
+
+    def exec_req(_cfg, req, option=None):
+        raw = RawResponse()
+        raw.status_code, raw.headers = 200, {}
+        if "/oauth/" in req.uri or "/auth/" in req.uri:
+            if fail:
+                raise RuntimeError("secret-material")
+            body = {"code": 0, "access_token": "tok", "expires_in": 7200, "tenant_access_token": "tok", "expire": 7200}
+        else:
+            tokens.append(option.tenant_access_token)
+            body = {"code": 0, "data": {"items": []}}
+        raw.content = json.dumps(body).encode()
+        return raw
+
+    monkeypatch.setattr(Transport, "execute", exec_req)
+    req = ListDocumentBlockRequest.builder().document_id("doc").build()
+    assert accessor._call_api(client.docx.v1.document_block.list, req).success() and tokens == ["tok"]
+    fail = True
+    rec.values.clear()
+    with pytest.raises(OpenVikingError) as err:
+        accessor._call_api(client.docx.v1.document_block.list, req)
+    assert err.value.code == "UNAUTHENTICATED" and "secret-material" not in str(err.value)

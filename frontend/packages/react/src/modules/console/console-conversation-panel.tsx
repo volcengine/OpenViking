@@ -1,3 +1,4 @@
+import { ConversationBot } from '../../components/viking-bot/viking-bot.js';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   isRequestErrorReported,
@@ -6,16 +7,13 @@ import {
 } from '../../client/provider.js';
 import { ViewActivity } from '../../shared/view-activity.js';
 import { NotificationScope } from '../../shared/feedback/notification-scope.js';
-import {
-  VikingBot,
-  type VikingBotLabels,
-  type VikingBotProps,
-} from '../../components/viking-bot/index.js';
+import { type VikingBotLabels } from '../../components/viking-bot/index.js';
+import { type ConversationViewProps } from '../../components/viking-bot/types.js';
+
 import {
   ErrorNotification,
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   ConsoleActivationCard,
   ConsoleActivationStatus,
@@ -31,18 +29,12 @@ export function ConsoleConversationPanel({
   commandInputRef,
   activation,
   media,
-  activationIntro,
   activationActions,
-  isActivationStartDisabled,
+  activationStartDisabled,
   onBeforeActivationStart,
-  activationTitle,
-  activationDescription,
   conversation,
-  draft,
-  onDraftChange,
+  draftOwner,
   onOpenUri,
-  footer,
-  locale,
   labels,
 }: {
   id: string;
@@ -51,18 +43,12 @@ export function ConsoleConversationPanel({
   commandInputRef: RefObject<HTMLTextAreaElement | null>;
   activation: ReturnType<typeof useBotActivation>;
   media?: ReactNode;
-  activationIntro?: ReactNode;
   activationActions?: ReactNode;
-  isActivationStartDisabled?: boolean;
+  activationStartDisabled?: boolean;
   onBeforeActivationStart?: () => boolean;
-  activationTitle?: string;
-  activationDescription?: string;
-  conversation: Partial<VikingBotProps>;
-  draft: string;
-  onDraftChange: (value: string) => void;
+  conversation: Partial<ConversationViewProps>;
+  draftOwner: object;
   onOpenUri?: (uri: string) => void;
-  footer?: ReactNode;
-  locale: Locale;
   labels: VikingBotLabels;
 }) {
   const { state } = activation;
@@ -103,26 +89,20 @@ export function ConsoleConversationPanel({
         status={state.status}
         identity={state}
         active={active}
-        locale={locale}
       />
       {visited && state.status === 'ready' ? (
         <ViewActivity active={active}>
-          <NotificationScope active={active} locale={locale}>
-            <VikingBot
+          <NotificationScope active={active}>
+            <ConversationBot
               {...conversation}
-              onOpenUri={conversation.onOpenUri ?? onOpenUri}
+              onOpenUri={onOpenUri}
               messages={conversation.messages ?? []}
-              draft={conversation.draft ?? draft}
-              onDraftChange={
-                conversation.draft === undefined
-                  ? (value) => {
-                      onDraftChange(value);
-                      conversation.onDraftChange?.(value);
-                    }
-                  : conversation.onDraftChange
-              }
-              footer={footer ?? conversation.footer}
-              locale={locale}
+              draftOwner={draftOwner}
+              slots={{
+                ...conversation.slots,
+                headerActions: undefined,
+              }}
+
               labels={labels}
             />
           </NotificationScope>
@@ -156,24 +136,19 @@ export function ConsoleConversationPanel({
             else activation.start();
           }}
           actionDisabled={
-            isActivationStartDisabled &&
+            activationStartDisabled &&
             (state.status === 'not-started' || state.status === 'start-error')
           }
           actions={activationActions}
           media={media}
-          intro={activationIntro}
-          title={activationTitle}
-          description={activationDescription}
-          locale={locale}
         />
       ) : null}
       {failed && !hasExternalErrorHandler ? (
-        <NotificationScope active={active} locale={locale}>
+        <NotificationScope active={active}>
           <ErrorNotification
-            title={consoleLabels(locale).conversation}
+            title={consoleLabels().conversation}
             error={state.error}
             identity={state}
-            locale={locale}
           >
             {errorMessage(state.error)}
           </ErrorNotification>

@@ -47,6 +47,13 @@ export function groupMessages(
     if (sameTurn && previous) {
       previous.parts = [...previous.parts, ...message.parts];
       previous.turnId ??= message.turnId;
+      if (message.interrupted) previous.interrupted = true;
+      if (message.sourceEventId) previous.sourceEventId = message.sourceEventId;
+      if (message.references?.length)
+        previous.references = [
+          ...(previous.references ?? []),
+          ...message.references,
+        ];
       previous.streaming = previous.streaming || message.streaming;
       previous.createdAt = message.createdAt ?? previous.createdAt;
       if (message.createdAt != null)

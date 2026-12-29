@@ -212,6 +212,12 @@ def make_task_store_models(
                 "account_id",
                 "user_id",
             ),
+            Index(
+                f"ix_{work_table}_acct_state",
+                "service_name",
+                "account_id",
+                "state",
+            ),
             {
                 "mysql_engine": "InnoDB",
                 "mysql_charset": "utf8mb4",

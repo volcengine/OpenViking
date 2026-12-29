@@ -1,10 +1,10 @@
 ---
-description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与路由故障转移、上下文配置、网关密钥、概览指标与请求日志。
+description: 在 Studio 中管理 OpenViking 上下文 API：权限解锁、上游与路由故障转移、上下文配置、网关密钥、概览指标与请求日志。
 ---
 
-# 在 Studio 中管理 OpenViking 网关
+# 在 Studio 中管理 OpenViking 上下文 API
 
-用 OpenViking API Key 登录 Studio（本地 dev 免密钥）→ 侧边栏 **OpenViking 网关**（独立网关访问自身 `/studio/`）。同一账号内，**上游**与**上下文配置**共享，**密钥**与**请求日志**归属各自用户（管理员/`root` 可看整账号）。
+用 OpenViking API Key 登录 Studio（本地 dev 免密钥）→ 侧边栏 **上下文 API**（独立网关访问自身 `/studio/`）。同一账号内，**上游**与**上下文配置**共享，**密钥**与**请求日志**归属各自用户（管理员/`root` 可看整账号）。
 
 > 设为 `management_api: false` 后将关闭 Studio 管理能力。
 
@@ -42,18 +42,20 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 
 ### 添加与配置上游 {#add-an-upstream}
 
-| 预设 | 默认 Base URL | 特殊行为 |
-| --- | --- | --- |
-| **通用** | 手填 | 可选鉴权头（Bearer / `api-key` / `x-api-key`） |
-| **Anthropic** | `https://api.anthropic.com` | 同时发 `x-api-key` 与 Bearer |
-| **OpenAI** | `https://api.openai.com/v1` | 标准 Bearer |
-| **DeepSeek** | `https://api.deepseek.com`（Anthropic `…/anthropic`） | 默认开**补全推理内容回传** |
-| **火山 / BytePlus 方舟** | `…/api/v3`（Anthropic `…/api/compatible`） | 按对话发固定 `prompt_cache_key` |
+先选**服务商**，有多个套餐时再选**套餐**，然后选**协议**。Studio 会填好 Base URL 和名称；模型列表不在该地址下的服务商，还会填好模型列表地址。最后从表单里的链接获取 API Key 并粘贴。代理、自建模型或未列出的服务商请选**自定义**，自行填写地址。要把新的服务商加进列表，见[服务商目录说明](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md)。
+
+服务商还会决定服务商类型（在**高级设置**里，选自定义时可自行选择），不同类型的特殊处理如下：
+
+| 服务商类型 | 特殊行为 |
+| --- | --- |
+| **通用 / Anthropic / OpenAI** | 无 |
+| **DeepSeek** | 默认开**补全推理内容回传** |
+| **火山方舟 / BytePlus 方舟** | 默认开**补全推理内容回传**；按对话发固定 `prompt_cache_key` |
 
 关键规则：
 - **路径拼接**：Chat 拼 `/chat/completions`、Responses 拼 `/responses`（不自动补 `/v1`）、Anthropic 拼 `/v1/messages`（拒绝以 `/v1` 结尾）。已是完整地址（如旧 Azure 部署 URL）则关闭**拼接协议接口路径**。
-- **凭据与安全**：API Key 与额外请求头只写不读；**改 Base URL 会清空已存密钥与请求头**。需放进 URL 的密钥写 `{api_key}` 占位符，切勿明文写入 URL。
-- **Coding Plan / 订阅密钥**：须勾选标识并手动勾选**允许通过网关使用这个套餐**（否则返 `403 coding_plan_disabled`）；始终拒绝 Claude 订阅令牌（`sk-ant-oat…`）。
+- **凭据与安全**：API Key 与额外请求头只写不读；**改 Base URL 或填写新的模型列表地址会清空已存密钥与请求头**；切换服务商或改 Base URL 还会重置模型列表地址。密钥默认以 Bearer 发送，Anthropic Messages 同时发 `x-api-key`，可用**密钥发送方式**修改。需放进 URL 的密钥写 `{api_key}` 占位符，切勿明文写入 URL。
+- **Coding Plan / 订阅密钥**：选 Coding Plan 类套餐时自动标识（其他订阅密钥须自行勾选），仍须手动勾选**允许通过网关使用这个套餐**（否则返 `403 coding_plan_disabled`）；始终拒绝 Claude 订阅令牌（`sk-ant-oat…`）。
 
 ### 模型、别名与费用估算 {#models-and-prices}
 
@@ -63,6 +65,7 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 ### 路由、故障转移与 X-OpenViking-Upstream-URL {#routing}
 
 - **排序**：按列表从上到下（API `priority` 越大越优先）匹配首个已启用、已绑定、协议与模型一致的上游（空模型列表会承接其下方同协议全部模型）。
+- **未列出的模型（`accept_unlisted`，仅 API）**：没有其他已绑定上游列出或接受所请求的模型时，该上游也可承接；故障转移只在这类上游之间进行，并额外包含 `404`。
 - **故障转移（`failover`，默认关）**：仅在**发往客户端任何字节之前**，遇连接失败/断连、`402`/`429`/`5xx` 或欠费类 `403` 时切往下一个存有密钥的上游（**绝不**在超时、其他 `4xx`、流式已开始或工具续写时转移；下轮仍优先原上游）。
 - **按请求指定**：传 `X-OpenViking-Upstream-URL` 精确匹配已绑定上游 Base URL（未绑定返 `403 upstream_url_not_allowed`）。停用或缺失密钥的上游会报错拦截，请修复或关闭。
 
@@ -70,7 +73,7 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 
 - **测试与删除**：**测试**依次验连通与小额生成；被密钥绑定的上游不可删除。
 - **从 OpenViking 导入**（仅嵌入）：同步 `ov.conf` 的 VLM 凭据，重复导入保留已有名称、顺序、模型与故障转移设置。
-- **默认与自定义上游**：无已存上游时可用配置 `default_upstreams`（密钥写 `"$VAR"`）；LiteLLM、new-api、CLIProxyAPI 添加为*通用*上游。
+- **默认与自定义上游**：无已存上游时可用配置 `default_upstreams`（密钥写 `"$VAR"`）；LiteLLM、new-api、CLIProxyAPI 添加为*自定义*上游。
 
 ## 上下文配置 {#context-profiles}
 

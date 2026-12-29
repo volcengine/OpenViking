@@ -1,5 +1,5 @@
 ---
-description: "介绍 OpenViking SuperAgent 的定位、整体架构、消息处理流程、支持的 Runtime 与渠道，以及与 Agent 插件和 OpenViking 网关的选型对比。"
+description: "介绍 OpenViking SuperAgent 的定位、整体架构、消息处理流程、支持的 Runtime 与渠道，以及与 Agent 插件和 OpenViking 上下文 API 的选型对比。"
 ---
 
 # OpenViking SuperAgent
@@ -43,11 +43,11 @@ OpenViking SuperAgent（命令 `ovsa`）是 OpenViking 面向团队协作场景�
 
 ## SuperAgent、Agent 插件和网关怎么选 {#superagent-plugin-or-gateway}
 
-![三种接入方式对比：SuperAgent 面向团队聊天协作并由 Core 统一写入带说话人的记忆；Agent 插件面向个人终端编程会话；OpenViking 网关为任何支持 Base URL 的客户端提供代理记忆；SuperAgent 与终端插件可在同一台机器共存](/superagent/11-integration-modes.zh.svg)
+![三种接入方式对比：SuperAgent 面向团队聊天协作并由 Core 统一写入带说话人的记忆；Agent 插件面向个人终端编程会话；OpenViking 上下文 API 为任何支持 Base URL 的客户端提供代理记忆；SuperAgent 与终端插件可在同一台机器共存](/superagent/11-integration-modes.zh.svg)
 
 三者底层读写的都是 OpenViking，选哪一种取决于使用人群和入口：
 
-| 对比项 | SuperAgent | [Agent 插件](../agents/overview.md) | [OpenViking 网关](../agents/gateway/overview.md) |
+| 对比项 | SuperAgent | [Agent 插件](../agents/overview.md) | [OpenViking 上下文 API](../agents/gateway/overview.md) |
 | --- | --- | --- | --- |
 | **适用形态** | 在团队聊天工具里干活的协作 Agent | 给你自己在终端里用的编程 Agent 加记忆 | 给任何可配置 Base URL 的客户端加记忆 |
 | **谁在使用** | 接入的私聊与群聊里的团队成员 | 本机终端里的你本人 | 接入网关的各类客户端 |

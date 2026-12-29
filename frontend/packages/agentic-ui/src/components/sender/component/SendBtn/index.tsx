@@ -4,6 +4,7 @@
  */
 "use client";
 
+import { useT } from "../../../../i18n";
 import { useConfig } from "../../../config-provider";
 import { Popover } from "@arco-design/web-react";
 import type { SendBtnProps } from "./interface";
@@ -12,6 +13,7 @@ import { IconRecordStop, IconArrowUp } from "@arco-design/web-react/icon/index.j
 import cn from "clsx";
 
 const SendBtn = function (props: SendBtnProps) {
+  const t = useT("senderMobile");
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("sender");
 
@@ -39,6 +41,7 @@ const SendBtn = function (props: SendBtnProps) {
       <div>
         <button
           type="button"
+          aria-label={sending ? t("stopTitle") : t("sendTitle")}
           className={cn(
             `${prefixCls}-sendBtn`,
             `${prefixCls}-send-btn--submit-button`,

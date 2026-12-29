@@ -7,9 +7,11 @@ with ``wait=false``).  Callers receive a ``task_id`` and can poll these
 endpoints to check completion, results, or errors.
 """
 
-from typing import Optional
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -17,10 +19,15 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskScope,
+    DirectoryTaskTarget,
+)
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
+    InvalidArgumentError,
     OpenVikingError,
     PermissionDeniedError,
 )
@@ -55,6 +62,80 @@ def _list_item(task: TaskRecord) -> dict:
     if task.task_type == "compile":
         item["meta"].pop("rollback_lock_retries", None)
     return item
+
+
+class DirectoryExpireTaskArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: DirectoryTaskScope = Field(
+        DirectoryTaskScope.USER,
+        description="Ownership scope: user (caller only) or account (all users, ADMIN only)",
+    )
+    target: DirectoryTaskTarget = Field(
+        DirectoryTaskTarget.ALL,
+        description="Data target to clean: events, sessions, temp, memory_bucket, or all",
+    )
+    older_than: str = Field(
+        ...,
+        description="Age threshold in whole days, for example 1d",
+    )
+
+
+class EmitTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_type: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+def _parse_directory_expire_args(body: EmitTaskRequest) -> DirectoryExpireTaskArgs:
+    try:
+        return DirectoryExpireTaskArgs.model_validate(body.args)
+    except ValidationError as exc:
+        errors = [
+            {**error, "loc": ("body", "args", *error["loc"])}
+            for error in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise RequestValidationError(errors) from exc
+
+
+@router.post("/tasks/emit", status_code=status.HTTP_202_ACCEPTED)
+async def emit_task(
+    body: EmitTaskRequest,
+    request: Request,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Create a durable directory maintenance task for the current caller."""
+    config = getattr(request.app.state, "config", None)
+    auth_mode_getter = getattr(config, "get_effective_auth_mode", None)
+    auth_mode = auth_mode_getter() if callable(auth_mode_getter) else "api_key"
+    if _ctx.role == Role.ROOT and auth_mode != "dev":
+        raise PermissionDeniedError(
+            "ROOT may not emit user-scoped directory cleanup tasks outside dev mode; "
+            "use a user/admin API key or a tenant identity in trusted mode."
+        )
+
+    if body.task_type != "directory_expire":
+        raise InvalidArgumentError(
+            f"unsupported task_type: {body.task_type}",
+            details={"task_type": body.task_type},
+        )
+    args = _parse_directory_expire_args(body)
+    if (
+        args.scope is DirectoryTaskScope.ACCOUNT
+        and _ctx.role == Role.ADMIN
+        and getattr(request.app.state, "api_key_manager", None) is None
+    ):
+        raise FailedPreconditionError(
+            "Account-scoped directory_expire requires an initialized account store"
+        )
+    task = await get_service().task_emitter.emit_directory_expire(
+        _ctx,
+        target=args.target,
+        older_than=args.older_than,
+        scope=args.scope,
+    )
+    return Response(status="ok", result=task.to_dict())
 
 
 @router.get("/tasks/{task_id}")

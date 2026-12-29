@@ -27,6 +27,7 @@ from openviking.storage.live_context_mount_store import (
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.format import sha256_file
 from openviking.storage.ovpack.full_dump import FullDump
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -79,16 +80,17 @@ class AclStore(FakeVectorStore):
         self.acl_manager = AclManager(self, config)
         self.acl_manager.set_principal_directory(manager)
 
-    async def filter(self, **kwargs):
-        uri = kwargs["filter"].value
-        if self.source and uri == "viking://resources/README.md":
-            acl = EffectiveAcl(
-                AclMode.RESTRICTED,
-                DirectAcl((AclEntry("user:reader", AclLevel.READ),)),
-                DirectAcl(),
-            )
-            return [{"uri": uri, "level": 2, **acl.context_fields()}]
-        return []
+    def _fixture_records(self, account_id: str) -> dict[str, dict[str, object]]:
+        if not self.source:
+            return {}
+        uri = "viking://resources/README.md"
+        record_id = vector_record_id(account_id, uri, 2)
+        acl = EffectiveAcl(
+            AclMode.RESTRICTED,
+            DirectAcl((AclEntry("user:reader", AclLevel.READ),)),
+            DirectAcl(),
+        )
+        return {record_id: {"id": record_id, "uri": uri, "level": 2, **acl.context_fields()}}
 
     async def _iter_uri_transfer_scope(self, *args, **kwargs):
         if False:

@@ -36,6 +36,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+在 `--args` 中设置 `is_full_mode` 为 `true`，可强制本次执行全量编译。
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 提交后立即返回 `cmp_...` 任务 ID，可查询状态、更新配置或取消任务：
 
 ```bash
@@ -52,37 +58,16 @@ ov compile update research-summary --auto-update true
 - **图片来源限制**：送给模型的临时图长边上限 2,048 px、内联大小上限 3.75 MiB（大图按需缩放/压缩，引用仍指原 URI）；下载预检上限 20 MiB，超过 2,400 万像素的图片在解码前拒绝。
 - **Studio 与幂等重试**：Web Studio 提供 `/compile`、`/compile/new` 与 `/compile/tasks/<task_id>`。列表游标由进程内密钥签名（重启失效，跨副本不可复用）。HTTP 重试复用相同 `Idempotency-Key` 与参数（参数变化返回 `409`；完成/取消记录保留 24 小时，失败记录保留 7 天）。更换 Compile 存储后端或调整 `bot.compile.worker_concurrency` 见[服务端配置](../reference/config/server.md)。
 
-## 运行包含脚本的 Skill（沙箱配置）
+## 管线如何执行 Skill
 
-`llm-wiki` 等 Skill 在编译时会调用配套脚本（如 `scripts/write_wiki.py`）。按执行隔离要求将以下任一配置合并到 `ov.conf` 并重启 VikingBot：
+系统内置 Skill 与用户自定义 Skill 走完全同一套编译管线，无需在 `SKILL.md` 中声明特殊 frontmatter：
 
-**宿主机运行（Direct，默认后端）**——对可信 Skill 开启 `allow_compile_exec`（如曾关闭 `allow_exec` 需恢复为 `true`）：
+- **主题聚类与分片**：当输入总规模超出单分片预算时，规划阶段仅按主题对原始文档聚类分片，不预设产出目录、文件名或页面类型；worker 直接按 Skill 及附带文件（如 `references/OKF_CONFIG.yaml`）自行落盘。
+- **Map、Shuffle 与 Reduce**：每个分片由独立 worker 写出草稿；存在多分片或目标目录已有内容需要整合时，Shuffle 先按路径/标题确定性预合并，再按主题归组跨分片草稿，交给持有完整 Skill 的 Reduce worker 合并。
+- **根索引与链接修复**：需要根索引 `index.md` 时，管线在所有阶段完成后根据实际产出页面统一生成（带子目录时按目录分组，平铺在根目录时按 `type` 分组），并在发布前修复层级算错的相对 Markdown 链接、记录无法解析的断链告警。
+- **通用短代号引用加速**：对 Wiki 目标，所有 Skill 默认均可使用 `[[sN]]` 短代号引用输入来源；管线在进程内将其展开为完整链接并整理 `## Sources` 节，未使用短代号的页面原样透传。
 
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backends": {
-        "direct": {
-          "allow_compile_exec": true
-        }
-      }
-    }
-  }
-}
-```
-
-**容器运行（OpenSandbox）**——启动 Docker 并确保容器内具备脚本所需解释器与 `ov` 命令：
-
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backend": "opensandbox"
-    }
-  }
-}
-```
+worker 可以在页面旁写一个 `result.json`，管线会把其中 `skipped` 记录到任务告警里，且不会发布它。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.allow_compile_exec = true`（Direct 同时保持 `allow_exec = true`）。内置 LLM Wiki Skill 只有在提供 shell 的运行时里由单个 agent 执行整个编译时，才会用到 `scripts/write_wiki.py`。
 
 ## 常见问题
 
@@ -90,8 +75,8 @@ ov compile update research-summary --auto-update true
 | --- | --- |
 | Compile Runtime 不可用 | 确认已安装 `openviking[bot]` 并启用 `--with-bot` / Compile Runtime 配置 |
 | 找不到来源或 Skill | 检查 URI 拼写、读权限及前置导入任务是否已完成 |
-| Skill 脚本无法执行 | 检查 `ov.conf` 中的 `allow_compile_exec`（Direct）或 Docker 与容器工具（`opensandbox`） |
-| 正文缺少引用或遗漏要点 | 检查读取记录，在 `--instruction` 中明确引用要求，更换输出目录（`--to`）后重跑 |
+| Skill 脚本无法执行 | 开启 `bot.sandbox.allow_compile_exec`（Direct 还需开启 `bot.sandbox.backends.direct.allow_exec`）才会给 worker 提供 `exec` 工具；单个 agent 执行整个编译时，检查运行时是否提供 shell |
+| 正文缺少引用或遗漏要点 | 检查读取记录，更新配置中的 `--instruction`，明确引用要求。按名称运行时传入 `--args '{"is_full_mode":true}'`，重新处理全部来源。 |
 
 ## 相关文档
 

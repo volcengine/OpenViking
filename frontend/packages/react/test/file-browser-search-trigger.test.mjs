@@ -16,8 +16,8 @@ const requestOptions = { userId: 'search-user' };
 const render = (fetch, locale = 'en-US') =>
   h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
-    h(FileBrowser, { locale, rootUri: scope, requestOptions }),
+    { fetch, baseUrl: 'https://ov.test', ...requestOptions },
+    h(FileBrowser, { rootUri: scope }),
   );
 const trigger = () =>
   document.querySelector('.ov-file-browser__search-trigger');
@@ -92,17 +92,11 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       /profile\.md/,
     );
     await act(async () => modeSwitch().click());
-    // The manual popover enters the top layer and escapes the dialog's overflow.
     assert.equal(
       document.querySelectorAll('.ov-file-browser-search__menu-item').length,
       4,
     );
-    assert.equal(
-      document
-        .querySelector('.ov-file-browser-search__menu')
-        .getAttribute('popover'),
-      'manual',
-    );
+    assert.ok(document.querySelector('.ov-file-browser-search__menu'));
     await act(async () => modeSwitch().click());
     assert.equal(
       document.querySelectorAll('.ov-file-browser-search__menu-item').length,

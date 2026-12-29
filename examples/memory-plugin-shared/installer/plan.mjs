@@ -36,11 +36,18 @@ export function printSelection(ctx, run) {
   }
 }
 
-export async function collectPlan(ctx, selections, moduleFor) {
+/** `method`: "plan", or "planUninstall". */
+export async function collectPlan(ctx, selections, moduleFor, method = "plan") {
   const groups = new Map();
   for (const sel of selections) {
     const before = ctx.records.plan.length;
-    await moduleFor(sel).plan(ctx, sel);
+    try {
+      await moduleFor(sel)[method](ctx, sel);
+    } catch (error) {
+      // One host's unreadable config does not stop the uninstall of the others.
+      if (method === "plan") throw error;
+      ctx.plan({ harness: sel.id, label: `${sel.label}: ${error.message}` });
+    }
     const added = ctx.records.plan.slice(before);
     const key = sel.id;
     groups.set(key, [...(groups.get(key) || []), ...added]);
@@ -88,6 +95,18 @@ export function printPlan(ctx, run, groups) {
   for (const line of planLines(ctx, run, groups)) run.io.stdout.write(`${ITEM_INDENT}${line}\n`);
 }
 
+/** `leftovers`: what OpenViking home holds that nothing uses after this uninstall. */
+export function printUninstallPlan(ctx, run, groups, leftovers) {
+  const { t, platform } = ctx;
+  ctx.heading(t("Review", "确认卸载内容"));
+  if (groups.size) printSelection(ctx, run);
+  const entries = PLAN_ORDER.flatMap((key) => groups.get(key) || []);
+  if (leftovers.length) entries.push({ label: t("No longer used by any AI tool", "不再有 AI 工具使用"), paths: leftovers });
+  ctx.info(t("The uninstall will remove:", "卸载将移除："));
+  for (const line of entries.flatMap((entry) => planEntryLines(platform, entry))) run.io.stdout.write(`${ITEM_INDENT}${line}\n`);
+  ctx.info(`${t("Kept:", "保留：")} ${platform.shortPath(ctx.paths.ovcliConf)}`);
+}
+
 /** An ov from pip, cargo or another npm prefix stays; PATH decides which runs. */
 export function warnOtherCli(ctx) {
   const prefix = ctx.state.cliPrefix;
@@ -124,6 +143,7 @@ export function warnDefaultConnection(ctx, run) {
 /** Proceed / Cancel; `q` cancels. Cancel exits 0 with nothing written. */
 export async function confirmPlan(ctx) {
   const { t } = ctx;
-  const choice = await ctx.ui.menu(t("Proceed with the install?", "开始安装？"), 0, [t("Proceed", "继续"), t("Cancel", "取消")], { quit: 1 });
+  const question = ctx.options.uninstall ? t("Proceed with the uninstall?", "开始卸载？") : t("Proceed with the install?", "开始安装？");
+  const choice = await ctx.ui.menu(question, 0, [t("Proceed", "继续"), t("Cancel", "取消")], { quit: 1 });
   if (choice !== 0) cancelRun(ctx);
 }

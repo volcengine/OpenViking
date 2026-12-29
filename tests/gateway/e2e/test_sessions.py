@@ -254,7 +254,7 @@ def test_14_tools_and_responses_cross_pods_with_evicted_receipt(harness):
         response = harness.request(
             pods[turn % 2],
             "POST",
-            "/gateway/v1/responses",
+            "/context/v1/responses",
             key="key-a",
             json=body,
             headers={"X-OpenViking-Session": "responses-chain"},

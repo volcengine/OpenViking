@@ -141,7 +141,11 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     expected_context_uris = indexed_uris | {existing_overview_uri}
     assert account_count == 4
     assert user_count == len(expected_user_uris | expected_memory_uris) - 1
-    assert viking_fs.directories == expected_memory_uris - {existing_overview_uri}
+    assert viking_fs.directories == (
+        expected_memory_uris
+        - {existing_overview_uri}
+        | {"viking://buckets", "viking://buckets/temp", "viking://buckets/user"}
+    )
     assert set(viking_fs.contexts) == expected_context_uris
     for uri in expected_agent_uris:
         assert viking_fs.contexts[uri]["abstract"]
@@ -281,7 +285,7 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     assert await service.initialize_account_workspace(ctx) == (account_count, user_count)
     agfs.pathlock_acquire_tree.assert_awaited_once_with("/local/acme", timeout_secs=10.0)
     agfs.pathlock_release.assert_awaited_once_with(lease)
-    assert viking_fs.write_leases == [lease] * (account_count + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
     await initializer.initialize_account_directories(ctx)
     await initializer.initialize_user_directories(ctx)
 
@@ -298,7 +302,7 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     )
     agfs.pathlock_acquire_tree.assert_not_awaited()
     agfs.pathlock_release.assert_not_awaited()
-    assert viking_fs.write_leases == [lease] * (account_count + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
 
     for error in (OSError("asset write failed"), asyncio.CancelledError()):
         synchronizer.sync.side_effect = error

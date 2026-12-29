@@ -1,10 +1,10 @@
 ---
-description: Look up every OpenViking Gateway configuration field, environment variable, storage provider, context profile setting, and upstream setting.
+description: Look up every OpenViking Context API configuration field, environment variable, storage provider, context profile setting, and upstream setting.
 ---
 
-# OpenViking Gateway Configuration
+# OpenViking Context API Configuration
 
-This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Gateway deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
+This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Context API deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
 
 > **Complete JSON Schema**: [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json) for standalone deployments (or the `gateway` section in [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) for embedded mode), auto-exported from Pydantic models and verified in CI. Map it via editor `json.schemas` settings rather than adding an inline `"$schema"` key to `gateway.conf`.
 
@@ -76,12 +76,12 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>public_url</code></td>
       <td class="ov-def">empty</td>
-      <td>External address without <code>/gateway</code> (auto-appended); embedded falls back to <code>server.public_base_url</code></td>
+      <td>External address without <code>/context</code> (auto-appended); embedded falls back to <code>server.public_base_url</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>mcp_file_links</code></td>
       <td class="ov-def"><code>"proxy"</code></td>
-      <td><code>"proxy"</code> rewrites to <code>public_url/gateway/{uploads,downloads}</code>; <code>"direct"</code> passes server links through</td>
+      <td><code>"proxy"</code> rewrites to <code>public_url/context/{uploads,downloads}</code>; <code>"direct"</code> passes server links through</td>
     </tr>
     <tr>
       <td class="ov-key"><code>min_server_version</code></td>
@@ -157,7 +157,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
       <td>Additions/removals to housekeeping, noise, and plugin detection rules (see Client Rules below)</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8">Logs &amp; Metrics</td>
+      <td class="ov-group" rowspan="9">Logs &amp; Metrics</td>
       <td class="ov-key"><code>log_path</code></td>
       <td class="ov-def">empty</td>
       <td>(Standalone only) Rotating UTC text app log file (256 MiB × 4 instead of stderr; requires <code>workers: 1</code>)</td>
@@ -195,10 +195,15 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>snapshot_interval_seconds</code> / <code>trusted_host_headers</code></td>
       <td class="ov-def"><code>0</code> / <code>false</code></td>
-      <td>Counter status line interval (<code>0</code> off); record upstream proxy <code>X-OpenViking-{Resource-Id,Request-Source}</code></td>
+      <td>Counter status line interval (<code>0</code> off); record a trusted fronting service's <code>X-OpenViking-{Resource-Id,Request-Source}</code>, isolate state per resource, and honor <code>X-OpenViking-Probe</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="9">Timeouts &amp; Limits</td>
+      <td class="ov-key"><code>host_routing</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Take each request's upstreams and profile fields from a trusted fronting service; see <a href="../../agents/gateway/operations#host-routing">host routing</a></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="11">Timeouts &amp; Limits</td>
       <td class="ov-key"><code>max_body_bytes</code></td>
       <td class="ov-def"><code>268435456</code></td>
       <td>Request &amp; upload payload cap (256 MiB, <code>&gt;= 1024</code>)</td>
@@ -212,6 +217,16 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
       <td class="ov-key"><code>upstream_timeout_seconds</code></td>
       <td class="ov-def"><code>600</code></td>
       <td>Wait limit on provider for first byte and each chunk (<code>&gt; 0</code>); triggers <code>504 upstream_timeout</code> or stream error</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>upstream_egress</code></td>
+      <td class="ov-def"><code>"any"</code></td>
+      <td><code>"public"</code> limits model upstreams to HTTPS and public addresses; see <a href="../../agents/gateway/operations#upstream-egress">upstream addresses</a></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>upstream_egress_exempt_hosts</code></td>
+      <td class="ov-def"><code>[]</code></td>
+      <td>Exact DNS hostnames that may resolve to non-public addresses under <code>"public"</code> (no IPs, wildcards, URLs, or ports)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>prepare_timeout_seconds</code></td>
@@ -231,7 +246,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>openviking_breaker_failures</code></td>
       <td class="ov-def"><code>0</code> (off)</td>
-      <td>Consecutive unanswered OpenViking calls per account to trip circuit breaker</td>
+      <td>Consecutive unanswered OpenViking calls per account (or trusted resource ID) to trip circuit breaker</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_breaker_seconds</code></td>
@@ -296,7 +311,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - **Environment variables override file values.** Non-empty values win; empty values count as unset.
 - Values starting with `tcp://` or `udp://` are ignored so Kubernetes service-discovery variables (such as `OPENVIKING_GATEWAY_PORT=tcp://...`) never override config.
 - File values may also reference `"$VAR"`, expanded from the environment. The `encryption` block can only be configured in the file.
-- Object fields (`client_rules`, `storage`, `default_upstreams`, `default_profile`) accept JSON strings (for example `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`).
+- Object fields (`client_rules`, `storage`, `default_upstreams`, `default_profile`) accept JSON strings (for example `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`), and `upstream_egress_exempt_hosts` a JSON array.
 
 ## Validation {#validation}
 
@@ -306,6 +321,8 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Upstream `base_url` | Follows upstream endpoint rules in [Studio Management](../../agents/gateway/studio-management.md) |
 | `management_key` | At least 32 characters after resolving `$VAR`; unresolved `$VAR` fails validation |
 | `tenancy` | `"key"` requires `management_api: false`; ignored when `openviking_keys` is `false` |
+| `host_routing` | Requires `trusted_host_headers: true` and `management_api: false` |
+| `upstream_egress` | With `"public"`, every `default_upstreams` entry must use HTTPS and name no non-public IP |
 | `client_rules` | Added patterns must be valid Python regexes; added tags start with an ASCII letter and contain only ASCII letters, digits, `_`, `.`, `:`, and `-` |
 | Unknown fields | Fail validation |
 | Removed fields | Ignored with startup warning: `encryption_key_env`, `session_ttl_days`, `capture_concurrency`, `capture_delivery_records`, `request_log_max_bytes`, and removed v0.5 fields in `ov.conf` |
@@ -568,6 +585,12 @@ When `openviking_auto_commit: true`, the gateway passes these thresholds as the 
       <td>Tools omitted from new conversations (without <code>openviking_</code> prefix)</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>tools_read_only</code></td>
+      <td>— (API only)</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Offer only tools marked read-only (<code>readOnlyHint</code> and not <code>destructiveHint</code>)</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>show_tool_calls</code></td>
       <td>Show tool calls</td>
       <td class="ov-def"><code>true</code></td>
@@ -625,7 +648,7 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>Provider</td>
+      <td>Provider family</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>, <code>byteplus</code>, <code>openai</code>, <code>anthropic</code>, <code>deepseek</code>, <code>generic</code></td>
     </tr>
@@ -646,6 +669,12 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td>Append protocol path</td>
       <td class="ov-def"><code>true</code></td>
       <td>Append protocol path; <code>false</code> sends requests directly to <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>Model list URL</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Studio fills it in for providers that need it and resets it when <code>base_url</code> changes</td>
     </tr>
   </tbody>
 </table>
@@ -708,6 +737,12 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td>Models</td>
       <td class="ov-def"><code>[]</code></td>
       <td>Served model names (empty accepts any name)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>accept_unlisted</code></td>
+      <td>— (API only)</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Also serve models not listed, when no upstream lists the requested one</td>
     </tr>
     <tr>
       <td class="ov-key"><code>aliases</code></td>

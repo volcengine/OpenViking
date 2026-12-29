@@ -31,6 +31,7 @@ from openviking.storage.queuefs.named_queue import NamedQueue
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
+from openviking.utils.model_aimd import offline_model_calls, raise_semantic_model_errors
 from tests.test_task_tracker import _FakeAgfs
 
 
@@ -43,6 +44,8 @@ class _FakeSession:
         return True
 
     async def resume_queued_commit(self, msg) -> bool:
+        assert offline_model_calls.get()
+        assert not raise_semantic_model_errors.get()
         root = get_root_observability_context()
         self._captured["account_id"] = root.account_id if root else None
         self._captured["user_id"] = root.user_id if root else None
@@ -90,6 +93,7 @@ async def test_process_binds_committing_identity_to_root_context(monkeypatch):
     session.resume_queued_commit = original_resume
     assert (await processor.on_dequeue(message)).outcome is ProcessOutcome.SUCCESS
     assert captured == {"account_id": "acme", "user_id": "alice"}
+    assert not offline_model_calls.get()
     assert get_root_observability_context() is None
 
 

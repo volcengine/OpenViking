@@ -23,14 +23,13 @@ export function VikingBotEmptyState({
 export function VikingBotWelcome({
   labels,
   quickInputs,
-  renderQuickInputTooltip,
   onSelect,
   disabled,
 }: {
   labels: Required<VikingBotLabels>;
   onSelect: (input: VikingBotQuickInput) => void;
   disabled?: boolean;
-} & Pick<VikingBotInputFeatures, 'quickInputs' | 'renderQuickInputTooltip'>) {
+} & Pick<VikingBotInputFeatures, 'quickInputs'>) {
   return (
     <div className="ov-viking-bot__home">
       <div className="ov-viking-bot__home-intro">
@@ -57,7 +56,7 @@ export function VikingBotWelcome({
       </div>
       <QuickInputs
         items={quickInputs}
-        renderQuickInputTooltip={renderQuickInputTooltip}
+
         onSelect={onSelect}
         disabled={disabled}
       />

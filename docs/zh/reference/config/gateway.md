@@ -1,8 +1,8 @@
 ---
-description: 查询 OpenViking 网关的配置字段、环境变量、存储后端、上下文配置项与上游设置。
+description: 查询 OpenViking 上下文 API 的配置字段、环境变量、存储后端、上下文配置项与上游设置。
 ---
 
-# OpenViking 网关配置
+# OpenViking 上下文 API 配置
 
 本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../agents/gateway/overview.md)、[Studio 网关管理](../../agents/gateway/studio-management.md)与[网关运维](../../agents/gateway/operations.md)。
 
@@ -76,12 +76,12 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>public_url</code></td>
       <td class="ov-def">空</td>
-      <td>不带 <code>/gateway</code> 的对外地址（自动拼接）；为空时嵌入网关沿用 <code>server.public_base_url</code></td>
+      <td>不带 <code>/context</code> 的对外地址（自动拼接）；为空时嵌入网关沿用 <code>server.public_base_url</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>mcp_file_links</code></td>
       <td class="ov-def"><code>"proxy"</code></td>
-      <td><code>"proxy"</code> 改写到 <code>public_url/gateway/{uploads,downloads}</code>；<code>"direct"</code> 透传服务端链接</td>
+      <td><code>"proxy"</code> 改写到 <code>public_url/context/{uploads,downloads}</code>；<code>"direct"</code> 透传服务端链接</td>
     </tr>
     <tr>
       <td class="ov-key"><code>min_server_version</code></td>
@@ -157,7 +157,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
       <td>增删内置辅助请求、噪声文本与插件检测规则（见下文客户端规则）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8">日志与观测</td>
+      <td class="ov-group" rowspan="9">日志与观测</td>
       <td class="ov-key"><code>log_path</code></td>
       <td class="ov-def">空</td>
       <td>（仅独立）应用日志写入轮转文件（256 MiB × 4，替代 stderr；须 <code>workers: 1</code>）</td>
@@ -195,10 +195,15 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>snapshot_interval_seconds</code> / <code>trusted_host_headers</code></td>
       <td class="ov-def"><code>0</code> / <code>false</code></td>
-      <td>进程计数状态行输出间隔（<code>0</code> 关闭）；记录前置服务传入的 <code>X-OpenViking-{Resource-Id,Request-Source}</code></td>
+      <td>进程计数状态行输出间隔（<code>0</code> 关闭）；记录可信前置服务传入的 <code>X-OpenViking-{Resource-Id,Request-Source}</code>，按资源隔离状态，并采纳 <code>X-OpenViking-Probe</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="9">超时、熔断与限流</td>
+      <td class="ov-key"><code>host_routing</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>由可信前置服务随请求下发上游与配置字段，见<a href="../../agents/gateway/operations#host-routing">前置服务下发上游与配置</a></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="11">超时、熔断与限流</td>
       <td class="ov-key"><code>max_body_bytes</code></td>
       <td class="ov-def"><code>268435456</code></td>
       <td>请求体与上传大小字节上限（256 MiB，<code>&gt;= 1024</code>）</td>
@@ -212,6 +217,16 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
       <td class="ov-key"><code>upstream_timeout_seconds</code></td>
       <td class="ov-def"><code>600</code></td>
       <td>等待上游首包及后续分块秒数（<code>&gt; 0</code>），超时返回 <code>504 upstream_timeout</code> 或流错误</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>upstream_egress</code></td>
+      <td class="ov-def"><code>"any"</code></td>
+      <td><code>"public"</code> 将模型上游限制为 HTTPS 公网地址，见<a href="../../agents/gateway/operations#upstream-egress">上游地址限制</a></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>upstream_egress_exempt_hosts</code></td>
+      <td class="ov-def"><code>[]</code></td>
+      <td><code>"public"</code> 下允许解析到非公网地址的完整域名（不接受 IP、通配符、URL 或端口）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>prepare_timeout_seconds</code></td>
@@ -231,7 +246,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>openviking_breaker_failures</code></td>
       <td class="ov-def"><code>0</code>（关闭）</td>
-      <td>单账号 OpenViking 连续无应答达到此次数后熔断</td>
+      <td>单账号（或可信资源 ID）OpenViking 连续无应答达到此次数后熔断</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_breaker_seconds</code></td>
@@ -296,7 +311,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - **环境变量优先于配置文件。** 非空值覆盖文件，空值视作未设置。
 - 以 `tcp://` 或 `udp://` 开头的值自动忽略，避免 Kubernetes Service 自动注入的变量（如 `OPENVIKING_GATEWAY_PORT=tcp://...`）误覆盖配置。
 - 文件中的值亦可使用 `"$VAR"` 引用环境变量；`encryption` 块仅支持写在配置文件中。
-- 对象类字段（`client_rules`、`storage`、`default_upstreams`、`default_profile`）传入整段 JSON（如 `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`）。
+- 对象类字段（`client_rules`、`storage`、`default_upstreams`、`default_profile`）传入整段 JSON（如 `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`），`upstream_egress_exempt_hosts` 传入 JSON 数组。
 
 ## 校验规则 {#validation}
 
@@ -306,6 +321,8 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | 上游 `base_url` | 按[Studio 网关管理](../../agents/gateway/studio-management.md)中的上游端点规则校验 |
 | `management_key` | 展开 `$VAR` 后不少于 32 个字符；无法解析的 `$VAR` 直接报错 |
 | `tenancy` | `"key"` 要求 `management_api: false`；`openviking_keys` 关闭时不生效 |
+| `host_routing` | 要求 `trusted_host_headers: true` 且 `management_api: false` |
+| `upstream_egress` | 为 `"public"` 时，`default_upstreams` 各项须使用 HTTPS，且不得为非公网 IP |
 | `client_rules` | 新增模式须为合法 Python 正则；新增标签以英文字母开头，仅含字母、数字、`_`、`.`、`:`、`-` |
 | 未知字段 | 校验失败 |
 | 已删除字段 | 忽略并输出启动警告：`encryption_key_env`、`session_ttl_days`、`capture_concurrency`、`capture_delivery_records`、`request_log_max_bytes` 及 `ov.conf` 中已移除的 v0.5 字段 |
@@ -568,6 +585,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td>新对话禁用的工具名列表（不含 <code>openviking_</code> 前缀）</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>tools_read_only</code></td>
+      <td>—（仅 API）</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>只提供标为只读的工具（<code>readOnlyHint</code> 为真且不带 <code>destructiveHint</code>）</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>show_tool_calls</code></td>
       <td>显示工具调用</td>
       <td class="ov-def"><code>true</code></td>
@@ -625,7 +648,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>服务商</td>
+      <td>服务商类型</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>、<code>byteplus</code>、<code>openai</code>、<code>anthropic</code>、<code>deepseek</code>、<code>generic</code></td>
     </tr>
@@ -646,6 +669,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td>拼接协议接口路径</td>
       <td class="ov-def"><code>true</code></td>
       <td>自动拼接协议路径；关闭时直接请求 <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>模型列表地址</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>模型列表的完整地址，用于拉取模型和连通性测试，沿用相同凭据；未设置时由 <code>base_url</code> 推导。Studio 会为需要它的服务商自动填写，修改 <code>base_url</code> 时重置</td>
     </tr>
   </tbody>
 </table>
@@ -708,6 +737,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td>模型</td>
       <td class="ov-def"><code>[]</code></td>
       <td>提供的模型名列表（留空表示接受任意名称）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>accept_unlisted</code></td>
+      <td>—（仅 API）</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>没有上游列出所请求的模型时，也承接未列出的模型</td>
     </tr>
     <tr>
       <td class="ov-key"><code>aliases</code></td>

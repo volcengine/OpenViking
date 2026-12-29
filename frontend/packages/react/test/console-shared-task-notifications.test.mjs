@@ -34,8 +34,8 @@ for (const first of ['tool', 'command']) {
       getTask: (id) => new Promise((resolve) => pending.push({ id, resolve })),
     };
     const props = {
-      taskService,
-      conversation: { composer: false },
+      tasks: { service: taskService },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: first === 'tool' ? messages : [],

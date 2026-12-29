@@ -156,7 +156,11 @@ def _relational_backend(provider, tmp_path=None):
         from openviking.service.task.store_mysql import MySQLTaskWorkStore
 
         store_class = MySQLTaskWorkStore
-        schema_names = ["task_store_init.sql", "changes/0001_task_store_service_name.sql"]
+        schema_names = [
+            "task_store_init.sql",
+            "changes/0001_task_store_service_name.sql",
+            "changes/0006_task_works_acct_state.sql",
+        ]
     raw = os.environ.get(f"OV_TEST_{provider.upper()}")
     if not raw:
         pytest.skip(f"Set OV_TEST_{provider.upper()} to exercise the shared Task/Work contract")
@@ -629,7 +633,7 @@ async def test_concurrent_events_preserve_history_and_lifecycle(task_stores, mon
     entered: asyncio.Queue[None] = asyncio.Queue()
     status_reads = 0
     notifications = []
-    original_status = first.get_task_status
+    original_status = first.get_task_statuses
     original_notify = writer._notify_waiters
 
     async def read_status(*args, **kwargs):
@@ -645,7 +649,7 @@ async def test_concurrent_events_preserve_history_and_lifecycle(task_stores, mon
         notifications.append(args)
         original_notify(*args)
 
-    monkeypatch.setattr(first, "get_task_status", read_status)
+    monkeypatch.setattr(first, "get_task_statuses", read_status)
     monkeypatch.setattr(writer, "_wait_for_change", wait_for_change)
     monkeypatch.setattr(writer, "_notify_waiters", notify)
     waiters = [asyncio.create_task(writer.wait("notify", **OWNER)) for _ in range(2)]

@@ -39,6 +39,7 @@ from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+from tests.utils.mock_context import make_fake_search, patch_context_search
 
 USER_ROOT = "viking://user/test_user"
 SKILLS_ROOT = f"{USER_ROOT}/skills"
@@ -125,7 +126,7 @@ def _service(
         return session
 
     return SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(get=fake_get),
         viking_fs=None,
@@ -209,7 +210,7 @@ async def test_disabled_intent_does_not_load_session_or_expand_query():
     get_session = AsyncMock()
     get_planner = AsyncMock()
     service = SimpleNamespace(
-        search=SimpleNamespace(find=find, is_intent_enabled=lambda: False),
+        search=make_fake_search(find=find, is_intent_enabled=lambda: False),
         fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         vlm_resolver=SimpleNamespace(get_query_planner=get_planner),
@@ -255,7 +256,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
         return _FakeFindResult()
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -350,7 +351,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
         return f"name: {uri.rsplit('/', 1)[-1]}"
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
+        search=make_fake_search(find=fake_find, find_skills=fake_find_skills),
         fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -514,7 +515,7 @@ async def test_recall_keeps_skill_placeholders_and_masks_stored_memories(service
     assert "orchid-blue" in await service.fs.read(skill_uri, ctx=ctx)
 
     hits = _FakeFindResult(memories=[_hit(event_uri, 0.8)], skills=[_skill_hit(skill_uri, 0.9)])
-    monkeypatch.setattr(service.search, "find", AsyncMock(return_value=hits))
+    patch_context_search(monkeypatch, service, find=AsyncMock(return_value=hits))
     result = await _assemble_flat(service, detail={"skills": "full"})
 
     assert {(entry.uri, entry.detail): entry.text for entry in result.entries} == {
@@ -554,7 +555,7 @@ async def test_only_candidates_that_can_deepen_are_read():
         return "# Summary\ngist\n\n# ChatLog:\nnoise"
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -777,7 +778,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
         return bodies[uri]
 
     return SimpleNamespace(
-        search=SimpleNamespace(find_skills=fake_find_skills),
+        search=make_fake_search(find_skills=fake_find_skills),
         fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -983,7 +984,7 @@ async def test_a_filter_only_query_stays_on_the_generic_path():
         return "name: deploy" if uri == DEPLOY else NOT_READY.format(uri=uri)
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
+        search=make_fake_search(find=fake_find, find_skills=fake_find_skills),
         fs=_fake_fs(read_visible=None, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1006,7 +1007,7 @@ async def test_a_failed_skills_search_leaves_the_request_standing():
         raise RuntimeError("embedder unavailable")
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find_skills=fake_find_skills),
+        search=make_fake_search(find_skills=fake_find_skills),
         fs=_fake_fs(read_visible=None, abstract=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1043,7 +1044,7 @@ async def test_skills_and_memories_share_one_score_threshold():
         return _FakeFindResult()
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
+        search=make_fake_search(find=fake_find, find_skills=fake_find_skills),
         fs=SimpleNamespace(),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1087,7 +1088,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
         return "name: deploy\ndescription: ship the service" if uri == DEPLOY else ""
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1136,7 +1137,7 @@ def _bucket_service(hits_by_target, finds=None):
         return f"# Summary\n{uri}"
 
     return SimpleNamespace(
-        search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
+        search=make_fake_search(find=fake_find, find_skills=fake_find_skills),
         fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1166,7 +1167,7 @@ async def test_preset_scope_directories_are_not_served():
         return f"overview of {uri}"
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1394,7 +1395,7 @@ def _flat_service(hits, finds=None):
         return _FakeFindResult(memories=list(hits[: kwargs["limit"]]))
 
     return SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1478,7 +1479,7 @@ async def test_context_rerank_scores_against_the_expanded_queries_once(monkeypat
     client = _QueryAwareClient({})
     get_session = AsyncMock(return_value=session)
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         viking_fs=None,
@@ -1702,7 +1703,7 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
         return _FakeFindResult(memories=[_hit(own, 0.6, "own")])
 
     service = SimpleNamespace(
-        search=SimpleNamespace(find=fake_find),
+        search=make_fake_search(find=fake_find),
         fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,

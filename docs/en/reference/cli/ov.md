@@ -178,12 +178,12 @@ Run or save VikingBot Skill compilation jobs (see [Context Compilation](../../fe
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
 | `ov compile` (one-off) | `ov compile --from <uri,...> --to <uri> --skill <uri\|memory> [--instruction <text>] [--args <json>]` | Submit a one-off compilation task (omit `--from` with `--skill memory` to consolidate `--to` in place) |
-| `ov compile` (rules) | `ov compile --to viking://~/memories/rules [--instruction <text>] [--from <uri,...>]` | Supply at least one of `--instruction` or `--from`. Omit `--skill`, `--args` and `--idempotency-key`. |
-| `ov compile --compile-name` | `ov compile --compile-name <name> [--idempotency-key <key>] [--args <json>]` | Execute a saved persistent Compile configuration (reuse `--idempotency-key` across retries; cannot combine with `--from`, `--to`, `--skill`, or `--instruction`) |
+| `ov compile --compile-name` | `ov compile --compile-name <name> [--idempotency-key <key>] [--args <json>]` | Run a saved configuration. Pass `--args '{"is_full_mode":true}'` to force a full compile for this run only. Reuse `--idempotency-key` across retries. Omit `--from`, `--to`, `--skill`, and `--instruction` when running by name. |
 | `ov compile create` | `ov compile create --compile-name <name> --from <uri,...> --to <uri> --skill <uri> [--instruction <text>] [--args <json>]` | Save a named Compile configuration without executing it |
 | `ov compile list` / `get` / `update` | `ov compile list [--compile-name <name>] [--scope account] [--limit 20] [--cursor <c>]`; `ov compile get <name>`; `ov compile update <name> [--auto-update true\|false] [--update-schedule <json>] [--args <json>] [--unset-arg <key>]` | List, inspect, and merge-update saved configurations (sends saved `revision` automatically to detect concurrent edits; `--unset-arg` removes top-level arg keys) |
 | `ov compile runs` | `ov compile runs list <name> [--limit 5] [--cursor <c>]`; `ov compile runs get <name> <task_id>`; `ov compile runs outputs <name> <task_id> [--limit 20] [--cursor <c>]` | Inspect run history, task status, and generated outputs |
 | `ov compile memory` | `ov compile memory [--to viking://~/memories] [--instruction <text>] [--args <json>]` | Consolidate existing memories in place |
+| `ov compile rules` | `ov compile rules [--instruction <text>] [--from <uri,...>]` | Compile rules into the current user's rules directory. Supply `--instruction`, `--from`, or both. |
 
 ## Snapshots and OVPack Transfer
 

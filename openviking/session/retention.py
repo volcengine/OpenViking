@@ -82,10 +82,6 @@ class RetentionPlan:
     budget_exceeded: bool = False
     partial_turn: bool = False
 
-    @property
-    def has_archive_work(self) -> bool:
-        return bool(self.archive_messages)
-
 
 @dataclass
 class ActiveMessageBudgetPlan:

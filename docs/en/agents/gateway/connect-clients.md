@@ -1,10 +1,10 @@
 ---
-description: Connect Claude Code, Codex, chat apps, and SDKs to OpenViking Gateway, configure built-in OpenViking tools, and manage long-conversation compaction.
+description: Connect Claude Code, Codex, chat apps, and SDKs to OpenViking Context API, configure built-in OpenViking tools, and manage long-conversation compaction.
 ---
 
 # Connect clients & built-in tools
 
-Every client needs three things: the **gateway address** (`<server>/gateway`), a **gateway key** (`ovgw_…`, or a user's OpenViking API key if `openviking_keys: true`), and an enabled **upstream** speaking the client's API and model.
+Every client needs three things: the **gateway address** (`<server>/context`), a **gateway key** (`ovgw_…`, or a user's OpenViking API key if `openviking_keys: true`), and an enabled **upstream** speaking the client's API and model.
 
 Two universal rules: direct subscription logins are rejected (use an API-key upstream or proxy such as CLIProxyAPI for Codex), and OpenAI **Responses** clients must send full history with `store: false`.
 
@@ -14,13 +14,13 @@ Copy ready-to-use snippets from Studio's **Connect** tab. Anthropic clients omit
 
 | Client | Protocol | Base URL | Conversation recognition |
 | --- | --- | --- | --- |
-| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/gateway` | Claude Code session header |
-| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/gateway/v1` | Codex session header |
-| [Chat clients / SDKs](#chat-clients-and-sdks) | Matching API | `…/gateway/v1` (Anthropic: `…/gateway`) | `X-OpenViking-Session` (recommended) |
-| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/gateway/v1` | `X-OpenViking-Session` |
-| [OpenCode / pi / DSH](#opencode-pi-dsh) | Any of the three | `…/gateway/v1` (Anthropic: `…/gateway`) | Session header or reply history |
-| [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/gateway/v1` (Anthropic: `…/gateway`) | Reply history / `session_affinity_header` |
-| [Ark / ModelArk SDKs](#ark-sdks) | Any of the three | `…/gateway/api/v3` or `…/gateway/api/compatible` | Client headers |
+| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/context` | Claude Code session header |
+| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/context/v1` | Codex session header |
+| [Chat clients / SDKs](#chat-clients-and-sdks) | Matching API | `…/context/v1` (Anthropic: `…/context`) | `X-OpenViking-Session` (recommended) |
+| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/context/v1` | `X-OpenViking-Session` |
+| [OpenCode / pi / DSH](#opencode-pi-dsh) | Any of the three | `…/context/v1` (Anthropic: `…/context`) | Session header or reply history |
+| [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/context/v1` (Anthropic: `…/context`) | Reply history / `session_affinity_header` |
+| [Ark / ModelArk SDKs](#ark-sdks) | Any of the three | `…/context/api/v3` or `…/context/api/compatible` | Client headers |
 
 ## Common request headers {#common-headers}
 
@@ -52,7 +52,7 @@ When one key serves multiple counterparts, pass `X-OpenViking-Actor-Peer: <peer-
 ### Claude Code {#claude-code}
 
 ```bash
-export ANTHROPIC_BASE_URL=https://ov.example.com/gateway
+export ANTHROPIC_BASE_URL=https://ov.example.com/context
 export ANTHROPIC_AUTH_TOKEN='<gateway-key>'
 export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 ```
@@ -68,20 +68,20 @@ model_provider = "openviking"
 model = "<model>"
 
 [model_providers.openviking]
-name = "OpenViking Gateway"
-base_url = "https://ov.example.com/gateway/v1"
+name = "OpenViking Context API"
+base_url = "https://ov.example.com/context/v1"
 wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Generic* **Responses** upstream.
+Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Custom* **Responses** upstream.
 
 ### Chat clients and SDKs {#chat-clients-and-sdks}
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://ov.example.com/gateway/v1", api_key="<gateway-key>")
+client = OpenAI(base_url="https://ov.example.com/context/v1", api_key="<gateway-key>")
 reply = client.chat.completions.create(
     model="<model>",
     messages=[{"role": "user", "content": "What did we decide about the release date?"}],
@@ -89,26 +89,26 @@ reply = client.chat.completions.create(
 )
 ```
 
-- Pass `"stream_options": {"include_usage": true}` on streaming Chat Completions; Responses requires full history and `store: false`; Anthropic uses `…/gateway`.
+- Pass `"stream_options": {"include_usage": true}` on streaming Chat Completions; Responses requires full history and `store: false`; Anthropic uses `…/context`.
 - Embedded apps can send `X-OpenViking-Session-Prefix: <prefix>` (1–32 alnum/`_`/`-`) to customize saved session prefixes.
 - Mid-stream provider drops or timeouts emit a protocol-native error event (`error` / `response.failed`) before closing the stream.
 
 ### Open WebUI {#open-webui}
 
-Add an OpenAI-compatible connection (`https://ov.example.com/gateway/v1` + gateway key) in **Admin Panel → Settings → Connections**, set custom headers `{"X-OpenViking-Session":"{{CHAT_ID}}","X-OpenViking-Task":"{{TASK}}"}`, and set env `RAG_SYSTEM_CONTEXT=true` (users sharing one connection share memory).
+Add an OpenAI-compatible connection (`https://ov.example.com/context/v1` + gateway key) in **Admin Panel → Settings → Connections**, set custom headers `{"X-OpenViking-Session":"{{CHAT_ID}}","X-OpenViking-Task":"{{TASK}}"}`, and set env `RAG_SYSTEM_CONTEXT=true` (users sharing one connection share memory).
 
 ### OpenCode, pi, and DSH {#opencode-pi-dsh}
 
 Disable any native OpenViking plugin, export `OPENVIKING_GATEWAY_KEY`, and add an `openviking` provider (copy snippets from Studio's **Connect** tab):
-- **OpenCode** (`~/.config/opencode/opencode.json`): `baseURL: "https://ov.example.com/gateway/v1"`, `apiKey: "{env:OPENVIKING_GATEWAY_KEY}"`, `npm`: `@ai-sdk/openai-compatible`, `@ai-sdk/openai` (Responses), or `@ai-sdk/anthropic`.
-- **pi** (`~/.pi/agent/models.json`): `apiKey: "$OPENVIKING_GATEWAY_KEY"`, `api`: `openai-completions` / `openai-responses` (`…/gateway/v1`) or `anthropic-messages` (`…/gateway`).
+- **OpenCode** (`~/.config/opencode/opencode.json`): `baseURL: "https://ov.example.com/context/v1"`, `apiKey: "{env:OPENVIKING_GATEWAY_KEY}"`, `npm`: `@ai-sdk/openai-compatible`, `@ai-sdk/openai` (Responses), or `@ai-sdk/anthropic`.
+- **pi** (`~/.pi/agent/models.json`): `apiKey: "$OPENVIKING_GATEWAY_KEY"`, `api`: `openai-completions` / `openai-responses` (`…/context/v1`) or `anthropic-messages` (`…/context`).
 - **DSH** (`cordis.patch.yml`): same `api`/`baseURL` as pi under `llm-pi-ai → providers.openviking` with `apiKeyEnv: OPENVIKING_GATEWAY_KEY`.
 
 ### OpenClaw and Hermes {#openclaw-and-hermes}
 
 Disable native plugins first (the gateway auto-skips heartbeat, cron, and sub-agent wake-ups):
 - **OpenClaw**: add `models.providers.openviking` (`baseUrl`, `api`, `apiKey`) and set `agents.defaults.model.primary` to `openviking/<model>`.
-- **Hermes** (`config.yaml`): set `api: "https://ov.example.com/gateway/v1"`, `api_key`, and `session_affinity_header: X-OpenViking-Session` (never hardcode a session ID in `extra_headers`).
+- **Hermes** (`config.yaml`): set `api: "https://ov.example.com/context/v1"`, `api_key`, and `session_affinity_header: X-OpenViking-Session` (never hardcode a session ID in `extra_headers`).
 
 ### Volcano Engine Ark and BytePlus ModelArk SDKs {#ark-sdks}
 
@@ -117,7 +117,7 @@ Swap only the base URL and key — native `/api/v3/*` and `/api/compatible/v1/me
 ```python
 from volcenginesdkarkruntime import Ark
 
-client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
+client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway-key>")
 ```
 
 ## Verify connection and conversation recognition {#conversation-recognition}
@@ -135,7 +135,7 @@ With **OpenViking tools** enabled on both profile and upstream (default), the ga
 
 Tools mirror your OpenViking server's MCP surface (prefixed `openviking_`): `find`, `search`, `grep`, `glob`, `session_history`, `list`, `tree`, `read`, `remember`, `write`, `edit`, `add_resource`, `add_skill`, `rm`, `mv`, `download`.
 
-> **Warning**: selected tools run **without client approval prompts** (full set ≈ 3,500 input tokens). Uncheck `rm`/`mv` for chat apps (legacy `forget` disables both); use a plugin or MCP if per-call approval is required. **Show tool calls** emits one-line notices (e.g. `> OpenViking find: "..." — done`).
+> **Warning**: selected tools run **without client approval prompts** (full set ≈ 3,500 input tokens). Uncheck `rm`/`mv` for chat apps (legacy `forget` disables both), or set `tools_read_only: true` on the profile (API only) to offer only tools marked read-only; use a plugin or MCP if per-call approval is required. **Show tool calls** emits one-line notices (e.g. `> OpenViking find: "..." — done`).
 
 ### Client requirements and skip reasons {#client-requirements}
 
@@ -153,7 +153,7 @@ Clients must resend full history (`store: false` on Responses). Tool availabilit
 
 ### Import files and skills {#import-files-and-skills}
 
-With `add_resource` / `add_skill` enabled: **URLs** import directly; **client shell tools** receive one-time `<public_url>/gateway/uploads` links (or `mcp_file_links: direct`); **embedded `base64`/`text` attachments** import without a shell (remote attachment URLs are not fetched; subject to `max_body_bytes`).
+With `add_resource` / `add_skill` enabled: **URLs** import directly; **client shell tools** receive one-time `<public_url>/context/uploads` links (or `mcp_file_links: direct`); **embedded `base64`/`text` attachments** import without a shell (remote attachment URLs are not fetched; subject to `max_body_bytes`).
 
 ### Tool limits and failure handling {#tool-limits}
 

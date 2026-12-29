@@ -3,18 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 "use client";
+import type { Ref } from "react";
 import { useConfig } from "../config-provider";
 
-import {
-  forwardRef,
-  useMemo,
-  useRef,
-  useState,
-  type ForwardedRef,
-  type Key,
-  type ReactElement,
-  type RefAttributes,
-} from "react";
+import { useMemo, useRef, useState, type Key } from "react";
 
 import { useSize } from "ahooks";
 
@@ -50,9 +42,11 @@ import type {
 const DEFAULT_ESTIMATE_SIZE = 120;
 const defaultEstimateItemSize = () => DEFAULT_ESTIMATE_SIZE;
 
-interface RuntimeProps<TItem, TKey extends Key>
-  extends ChatMessageListProps<TItem, TKey> {
-  forwardedRef: ForwardedRef<ChatMessageListHandle<TKey>>;
+interface RuntimeProps<TItem, TKey extends Key> extends ChatMessageListProps<
+  TItem,
+  TKey
+> {
+  forwardedRef?: Ref<ChatMessageListHandle<TKey>>;
 }
 
 function ChatMessageListRuntime<TItem, TKey extends Key>({
@@ -118,10 +112,7 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
     listKey: Key;
     runKey: Key | undefined;
   }>({ listKey, runKey: undefined });
-  const initialConsumedRunKey = Object.is(
-    initialConsumedRunRef.current.listKey,
-    listKey,
-  )
+  const initialConsumedRunKey = Object.is(initialConsumedRunRef.current.listKey, listKey)
     ? initialConsumedRunRef.current.runKey
     : undefined;
   const firstKey = items.length === 0 ? undefined : getItemKey(items[0], 0);
@@ -131,9 +122,7 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
       : getItemKey(items[items.length - 1], items.length - 1);
   const runAnchorItemPresent =
     run?.status === "running" &&
-    items.some((item, index) =>
-      Object.is(getItemKey(item, index), run.anchorItemKey),
-    );
+    items.some((item, index) => Object.is(getItemKey(item, index), run.anchorItemKey));
 
   const navigation = useAsyncKeyNavigation({
     active,
@@ -208,67 +197,61 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
     revokeFollowLease: turn.revokeBottomFollowLease,
   });
 
-  const assignCoreRef = useCommittedCallback(
-    (handle: MessageListHandle<TKey> | null) => {
-      coreRef.current = handle;
-    },
-  );
-  const handleLocation = useCommittedCallback(
-    (location: MessageListScrollLocation) => {
-      paginationState.evaluateLocation(location);
-      turn.evaluateLocation(location);
-      latest.evaluateLocation(location);
-      onScrollLocationChange?.(location);
-    },
-  );
-  const handleInitialSettled = useCommittedCallback(
-    (result: MessageListScrollResult) => {
-      const settledListKey = listKey;
-      if (result.status === "settled") {
-        const isCurrentInitialRun =
-          initialRunKey !== undefined &&
-          run?.status === "running" &&
-          Object.is(initialRunKey, run.runKey);
-        const restoreWon = canRestoreChatInitialState(
-          initialPosition.restoredState,
-          items,
-          getItemKey,
-        );
-        const runInitialTargetWon =
-          isCurrentInitialRun &&
-          runInitialTarget !== undefined &&
-          turnAnchor !== false &&
-          initialPosition.explicitTarget === false &&
-          !restoreWon;
-        initialConsumedRunRef.current = {
-          listKey,
-          runKey: runInitialTargetWon ? initialRunKey : undefined,
-        };
-        setInitialReadyState({ listKey, ready: true });
-      }
-      onInitialTargetSettled?.(result);
-      if (result.status !== "settled") {
-        paginationState.markInitialSettled(result);
+  const assignCoreRef = useCommittedCallback((handle: MessageListHandle<TKey> | null) => {
+    coreRef.current = handle;
+  });
+  const handleLocation = useCommittedCallback((location: MessageListScrollLocation) => {
+    paginationState.evaluateLocation(location);
+    turn.evaluateLocation(location);
+    latest.evaluateLocation(location);
+    onScrollLocationChange?.(location);
+  });
+  const handleInitialSettled = useCommittedCallback((result: MessageListScrollResult) => {
+    const settledListKey = listKey;
+    if (result.status === "settled") {
+      const isCurrentInitialRun =
+        initialRunKey !== undefined &&
+        run?.status === "running" &&
+        Object.is(initialRunKey, run.runKey);
+      const restoreWon = canRestoreChatInitialState(
+        initialPosition.restoredState,
+        items,
+        getItemKey,
+      );
+      const runInitialTargetWon =
+        isCurrentInitialRun &&
+        runInitialTarget !== undefined &&
+        turnAnchor !== false &&
+        initialPosition.explicitTarget === false &&
+        !restoreWon;
+      initialConsumedRunRef.current = {
+        listKey,
+        runKey: runInitialTargetWon ? initialRunKey : undefined,
+      };
+      setInitialReadyState({ listKey, ready: true });
+    }
+    onInitialTargetSettled?.(result);
+    if (result.status !== "settled") {
+      paginationState.markInitialSettled(result);
+      return;
+    }
+    const epoch = ++initialSettleEpochRef.current;
+    requestAnimationFrame(() => {
+      if (
+        epoch !== initialSettleEpochRef.current ||
+        !Object.is(listKeyRef.current, settledListKey)
+      ) {
         return;
       }
-      const epoch = ++initialSettleEpochRef.current;
-      requestAnimationFrame(() => {
-        if (
-          epoch !== initialSettleEpochRef.current ||
-          !Object.is(listKeyRef.current, settledListKey)
-        ) {
-          return;
-        }
-        const handle = coreRef.current;
-        if (!handle) {
-          return;
-        }
-        const location = handle.getScrollLocation();
-        paginationState.markInitialSettled(result, location);
-        latest.evaluateLocation(location);
-      });
-    },
-  );
+      const handle = coreRef.current;
+      if (!handle) {
+        return;
+      }
+      const location = handle.getScrollLocation();
+      paginationState.markInitialSettled(result, location);
+      latest.evaluateLocation(location);
+    });
+  });
 
   const effectiveFollowOutput =
     turn.topAnchorLocksFollow || paginationState.suppressAfterFollow
@@ -302,9 +285,7 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
   );
   const coreEmptyState = (
     <ChatStateSurface>
-      {initialLoading
-        ? resolvedInitialLoading
-        : (emptyState ?? t("emptyState"))}
+      {initialLoading ? resolvedInitialLoading : (emptyState ?? t("emptyState"))}
     </ChatStateSurface>
   );
   const defaultBeforeLoading = (
@@ -332,9 +313,7 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
     <div
       className={[
         className,
-        agenticConfig.getPrefixCls(
-          "message-list-chat-message-list-appearance-1",
-        ),
+        agenticConfig.getPrefixCls("message-list-chat-message-list-appearance-1"),
       ]
         .filter(Boolean)
         .join(" ")}
@@ -353,6 +332,7 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
       >
         <MessageList
           {...coreProps}
+          ariaLabel={coreProps.ariaLabel ?? t("aria.conversation")}
           active={active}
           ariaBusy={ariaBusy || initialLoading || beforeLoading || afterLoading}
           emptyState={coreEmptyState}
@@ -403,17 +383,11 @@ function ChatMessageListRuntime<TItem, TKey extends Key>({
   );
 }
 
-function ChatMessageListWithRef<TItem, TKey extends Key>(
-  props: ChatMessageListProps<TItem, TKey>,
-  ref: ForwardedRef<ChatMessageListHandle<TKey>>,
-) {
+function ChatMessageListWithRef<TItem, TKey extends Key>({
+  ref,
+  ...props
+}: ChatMessageListProps<TItem, TKey> & { ref?: Ref<ChatMessageListHandle<TKey>> }) {
   return <ChatMessageListRuntime {...props} forwardedRef={ref} />;
 }
 
-export const ChatMessageList = forwardRef(ChatMessageListWithRef) as <
-  TItem,
-  TKey extends Key,
->(
-  props: ChatMessageListProps<TItem, TKey> &
-    RefAttributes<ChatMessageListHandle<TKey>>,
-) => ReactElement;
+export const ChatMessageList = ChatMessageListWithRef;

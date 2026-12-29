@@ -8,7 +8,7 @@ const value = 'ov cp "viking://resources/a.md" viking://resources/b.md';
 const props = {
   value,
   records: [{ id: 'uri', command: value, status: 'success' }],
-  onValueChange() {},
+  onChange() {},
   onOpenUri() {},
 };
 
@@ -41,7 +41,7 @@ test('literal URI links preserve punctuation and native targets while ignoring n
     createElement(CommandConsole, {
       value: text,
       records: [],
-      onValueChange() {},
+      onChange() {},
     }),
   );
   assert.doesNotMatch(html, /href="VIKING:\/\//);

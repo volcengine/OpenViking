@@ -14,7 +14,7 @@ description: openviking-server 与 openviking-gateway 的完整命令、子命�
 | `openviking-server init` | 交互式创建或更新 `ov.conf` | `ov.conf` |
 | `openviking-server doctor` | 离线与启动前检查（无需服务端运行） | `ov.conf` |
 | `openviking-server ingest <子命令>` | 将本地 Agent 宿主对话日志回放到 OpenViking | `ov.conf` 的 `ingest` 段（或环境变量） |
-| `openviking-gateway [init]` | 初始化或启动独立 OpenViking 网关 | `gateway.conf`（`--config` → `OPENVIKING_GATEWAY_CONFIG_FILE` → `~/.openviking/gateway.conf` → `/etc/openviking/gateway.conf`） |
+| `openviking-gateway [init]` | 初始化或启动独立 OpenViking 上下文 API | `gateway.conf`（`--config` → `OPENVIKING_GATEWAY_CONFIG_FILE` → `~/.openviking/gateway.conf` → `/etc/openviking/gateway.conf`） |
 
 `--config <path>`（或 `--config=<path>`）会在导入 `openviking` 之前预解析并写入 `OPENVIKING_CONFIG_FILE`，对 `init`、`doctor`、`ingest` 和启动服务统一生效。
 
@@ -122,7 +122,7 @@ openviking-server ingest <子命令> [选项]
 
 ## 独立网关（`openviking-gateway`）
 
-独立运行 OpenViking 网关进程，完全不读取 `ov.conf` 或 `OPENVIKING_CONFIG_FILE`。
+独立运行 OpenViking 上下文 API 进程，完全不读取 `ov.conf` 或 `OPENVIKING_CONFIG_FILE`。
 
 ```bash
 openviking-gateway init [--config /path/to/gateway.conf]

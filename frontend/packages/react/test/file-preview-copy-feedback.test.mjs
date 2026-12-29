@@ -114,7 +114,7 @@ test('path hover and copy use the same Popover surface', async () => {
       ),
     );
     await wait(350);
-    const surface = document.querySelector('.ov-popover.ov-path-copy-popover');
+    const surface = document.querySelector('.ov-path-copy-popover');
     assert.ok(surface);
     assert.equal(surface.textContent, 'Copy path');
     const text = surface.querySelector('.ov-path-copy-popover__text');

@@ -20,6 +20,7 @@ ACCOUNT_CASES = {
 GROUPS = (
     "accounts",
     "redis_mysql",
+    "redis_postgres",
     "task_work_mysql",
     "task_work_postgres",
     "watch_mysql",
@@ -99,10 +100,13 @@ def database_group(case):
     name = case.get("name", "")
     if (module, name) in ACCOUNT_CASES:
         return "accounts"
-    if module == "tests.server.test_redis_mysql_account_store":
-        return "redis_mysql"
     # Parameter IDs also contain secondary parameters, e.g. [mysql-stage].
     parameters = name.partition("[")[2].rstrip("]").split("-")
+    if module == "tests.server.test_redis_mysql_account_store":
+        if "postgres" in parameters:
+            return "redis_postgres"
+        if "mysql" in parameters:
+            return "redis_mysql"
     if "postgres" in parameters and module in {
         "tests.service.test_task_work_contract",
         "tests.service.test_task_store_postgres",

@@ -19,8 +19,10 @@ test('row titles use entry names and trailing hover suppresses only the row card
         uri: `viking://resources/${type}`,
         name: `${type} name`,
       })),
-      renderRowTooltip: (row) => `Information: ${row.name}`,
-      renderRowTrailing: () => createElement('button', null, 'Dashboard'),
+      slots: {
+        rowTooltip: ({ row }) => `Information: ${row.name}`,
+        rowTrailing: () => createElement('button', null, 'Dashboard'),
+      },
     }),
   );
   const hover = async (from, to) => {
@@ -81,7 +83,7 @@ test('a directory popover shows a description label only when supplied', async (
     },
   ];
   await initI18n('zh');
-  const tree = await mount(createElement(FileTree, { rows, locale: 'zh-CN' }));
+  const tree = await mount(createElement(FileTree, { rows }));
   const description = () =>
     document.querySelector(
       '.ov-file-tree__info-popover .ov-file-tree__info-description',
@@ -97,14 +99,13 @@ test('a directory popover shows a description label only when supplied', async (
     await tree.render(
       createElement(FileTree, {
         rows,
-        locale: 'zh-CN',
         labels: { info: { field: { description: '目录用途' } } },
       }),
     );
     assert.equal(description(), '目录用途 团队成员共享的知识资料');
 
     await act(() => initI18n('en'));
-    await tree.render(createElement(FileTree, { rows, locale: 'en-US' }));
+    await tree.render(createElement(FileTree, { rows }));
     assert.equal(description(), 'Knowledge shared by team members');
   } finally {
     await tree.unmount();

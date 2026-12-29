@@ -39,7 +39,7 @@ async function mount() {
     const [items, change] = useState(source);
     selected = items;
     return h(ReferenceTags, {
-      config: { selected: items, onChange: change },
+      config: { value: items, onChange: change },
       labels,
       onOpenUri: (uri) => {
         opened = uri;

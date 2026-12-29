@@ -1,10 +1,12 @@
 ---
-description: 通过 OpenViking 网关，让任意使用 API Key 的模型客户端拥有 OpenViking 记忆、内置记忆工具、对话保存与密钥封存能力。
+description: 通过 OpenViking 上下文 API，让任意使用 API Key 的模型客户端拥有 OpenViking 记忆、内置记忆工具、对话保存与密钥封存能力。
 ---
 
-# OpenViking 网关
+# OpenViking 上下文 API
 
-OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL 指向网关、API Key 换成网关密钥，无需装插件或改代码，即可自动获得 **记忆召回**、**内置 OpenViking 工具**、**对话沉淀** 与 **长对话压缩**。
+OpenViking 上下文 API 是一个模型 API 代理：把客户端的 Base URL 指向网关、API Key 换成网关密钥，无需装插件或改代码，即可自动获得 **记忆召回**、**内置 OpenViking 工具**、**对话沉淀** 与 **长对话压缩**。
+
+> 原名 OpenViking 网关。只是改名：网关密钥、`openviking-gateway` 命令和 `gateway` 配置都不变。地址前缀已由 `/gateway` 改为 `/context`；`/gateway` 将在不久后删除，请改用 `/context`。
 
 > 与负责聊天平台接入的 `vikingbot gateway` 是两个独立组件。演示见 [openviking.ai/gateway](https://openviking.ai/gateway)。
 
@@ -28,12 +30,12 @@ OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL
 
 ## 架构与单轮处理流程 {#how-it-works}
 
-![OpenViking 网关的嵌入与独立两种架构](/gateway/architecture.zh.svg)
+![OpenViking 上下文 API 的嵌入与独立两种架构](/gateway/architecture.zh.svg)
 
-- **运行形态**：**嵌入** `openviking-server`（默认 `127.0.0.1:1933/gateway`）或通过 `openviking-gateway` **独立**运行（默认 `127.0.0.1:1935/gateway`），所有接口均在 `/gateway` 下。
+- **运行形态**：**嵌入** `openviking-server`（默认 `127.0.0.1:1933/context`）或通过 `openviking-gateway` **独立**运行（默认 `127.0.0.1:1935/context`），所有接口均在 `/context` 下。
 - **存储与容错**：记忆正本在 OpenViking；网关配置与回放状态默认存本地 SQLite（多副本用 Redis）。OpenViking 不可达时模型调用照常转发（无记忆），恢复后自动补写漏存轮次。
 
-![一轮对话经由 OpenViking 网关的处理流程：识别、原样回填、召回、转发、保存](/gateway/one-turn.zh.svg)
+![一轮对话经由 OpenViking 上下文 API 的处理流程：识别、原样回填、召回、转发、保存](/gateway/one-turn.zh.svg)
 
 每轮请求固定经过 **识别对话 → 原样回填历史注入 → 新消息召回 → 转发上游 → 轮末保存会话** 五步。
 
@@ -60,7 +62,7 @@ OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL
 
 ## 网关还是 Agent 插件 {#gateway-or-plugin}
 
-| 维度 | OpenViking 网关 | 原生 [Agent 插件](../overview.md) |
+| 维度 | OpenViking 上下文 API | 原生 [Agent 插件](../overview.md) |
 | --- | --- | --- |
 | 客户端 | 任意可配 Base URL/Key 的客户端（不含 Cursor/TRAE） | 编程工具与框架（含 Cursor/TRAE、订阅登录） |
 | 工具执行 | 网关代执行 `openviking_*`，无需逐次确认 | Agent 内执行，走宿主权限审批 |
@@ -78,13 +80,13 @@ OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL
 ### 本地服务（dev 模式） {#local-server}
 
 1. 执行 `openviking-server init` 开启同端口网关（或在 `ov.conf` 加入 `{"gateway": {"enabled": true}}`）并重启。
-2. 打开 `http://127.0.0.1:1933/studio/` → **OpenViking 网关**（自动导入 VLM 为上游并建 `default` 配置）。
+2. 打开 `http://127.0.0.1:1933/studio/` → **上下文 API**（自动导入 VLM 为上游并建 `default` 配置）。
 3. 在**概览**点**一键生成密钥**，复制 `ovgw_…` 密钥（仅展示一次）。
 
 ### 远程服务（API Key 模式） {#remote-server}
 
 1. `openviking-server init` 选远程绑定并开启网关（限制普通用户改上游则生成 `ovgm_…` 管理密钥），重启服务。
-2. 用 OpenViking API Key 登录 `https://ov.example.com/studio/` → **OpenViking 网关**。
+2. 用 OpenViking API Key 登录 `https://ov.example.com/studio/` → **上下文 API**。
 3. 依次在**上游**添加并测试模型端点 → **上下文配置**点推荐创建 → **密钥**签发 `ovgw_…` 密钥。
 
 ### 发送测试请求并验证记忆 {#verify-memory}
@@ -92,7 +94,7 @@ OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL
 > 提示：测试提取时可新建**空闲提交时间**为 `30` 秒的配置（默认 1,800 秒）。
 
 ```bash
-export GATEWAY_URL=http://127.0.0.1:1933/gateway
+export GATEWAY_URL=http://127.0.0.1:1933/context
 export GATEWAY_KEY='ovgw_...'
 
 curl -s "$GATEWAY_URL/v1/chat/completions" \
@@ -117,13 +119,13 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 ### 请求日志、服务商可见范围与访问控制 {#access-and-logs}
 
 - **仅存元数据**：日志只记耗时、Token、状态与计数，**绝不**记录消息正文、记忆原文或密钥（`stdout` 输出为明文 JSON）。
-- **剥离内部头**：转发上游前剥离 `X-OpenViking-*`、客户端凭据与 Cookie；`/gateway/uploads` 和 `/gateway/downloads` 含一次性令牌，反代日志须过滤查询串。
-- **边界**：管理密钥仅能改上游和配置；账号管理员可替成员签发密钥；仅可信前置服务才开 `trusted_host_headers: true`。
+- **剥离内部头**：转发上游前剥离 `X-OpenViking-*`、客户端凭据与 Cookie；`/context/uploads` 和 `/context/downloads` 含一次性令牌，反代日志须过滤查询串。
+- **边界**：管理密钥仅能改上游和配置；账号管理员可替成员签发密钥；仅可信前置服务才开 `trusted_host_headers: true` 或 [`host_routing: true`](operations.md#host-routing)；用 [`upstream_egress: public`](operations.md#upstream-egress) 将上游限制为公网 HTTPS 地址。
 
 ### 保留期限、删除与备份 {#retention-and-backups}
 
 - **默认保留**：对话状态与 OpenViking 密钥记录 `session_ttl_seconds`（1 天，活跃自动续期）；请求日志 30 天（`log_retention_days`）；Responses 路由 30 天（`response_ttl_seconds`）。
-- **清理**：吊销密钥不删数据；删除网关数据用 Studio **密钥 → 删除用户网关数据** 或 `DELETE /gateway/admin/users/{user_id}/data`（不影响 OpenViking 记忆）。
+- **清理**：吊销密钥不删数据；删除网关数据用 Studio **密钥 → 删除用户网关数据** 或 `DELETE /context/admin/users/{user_id}/data`（不影响 OpenViking 记忆）。
 - **备份**：`storage_path`（或 Redis AOF）须与 **加密根密钥** 一并备份；丢 `kernel` 仅一次缓存未命中，丢根密钥两库均不可读。
 
 ## 密钥封存 {#seal-secrets}

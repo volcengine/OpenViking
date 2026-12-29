@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 
 const trajectory = {
   uri: 'viking://user/a/memories/trajectories/t.md',
@@ -73,13 +73,14 @@ test('trajectory URI copies through an in-place text-only Popover', async () => 
   }
 });
 
-test('the open action is hidden without a host callback', async () => {
+test('without navigation the open action is present but disabled', async () => {
   const view = await mount(render(undefined));
   try {
-    const open = view.container.querySelector(
-      '.ov-experience-dashboard__icon-button[aria-label="Open"]',
+    const [copy, open] = view.container.querySelectorAll(
+      '.ov-experience-dashboard__path-actions button',
     );
-    assert.equal(open, null);
+    assert.ok(copy && !copy.disabled);
+    assert.ok(open && open.disabled);
   } finally {
     await view.unmount();
   }
@@ -113,41 +114,6 @@ test('a failed section retries through a secondary button', async () => {
     await act(async () => button.click());
     assert.equal(retried, 1);
   } finally {
-    await view.unmount();
-  }
-});
-
-test('host copy labels reach the trajectory URI action before SDK defaults', async () => {
-  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  const writes = [];
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: async (value) => writes.push(value) },
-  });
-  const view = await mount(
-    h(ExperienceDashboard, {
-      uri: 'file',
-      kind: 'file',
-      data: { trajectories: [trajectory], trajectoryTotal: 1 },
-      labels: { copy: 'Custom copy', copied: 'Custom copied' },
-    }),
-  );
-  try {
-    // A host that only overrides `copy`/`copied` must still get its own text on
-    // the URI button; the SDK wording is the last resort, not the first.
-    const copy = view.container.querySelector(
-      'button[aria-label="Custom copy"]',
-    );
-    assert.ok(copy, 'the URI action shows the host generic copy label');
-    await act(async () => copy.click());
-    assert.deepEqual(writes, [trajectory.uri]);
-    assert.equal(
-      document.querySelector('.ov-path-copy-feedback')?.textContent,
-      'Custom copied',
-    );
-  } finally {
-    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
-    else delete navigator.clipboard;
     await view.unmount();
   }
 });

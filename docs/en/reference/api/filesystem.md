@@ -311,7 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **Response fields**: `uri` (canonical created directory URI). When `as_item=true`, response also includes server-generated `item_uuid` and `item_attrs`. Errors: `400 INVALID_ARGUMENT` (managed tools/skill URI or client-supplied `item_uuid`), `403 PERMISSION_DENIED`, `501 NOT_IMPLEMENTED` (`as_item=true` on local index).
 
-**SDK**: Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` (returns `None`) · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+**SDK**: Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### Delete Entry
 
@@ -355,7 +355,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 `POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)
 
-Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories; not atomic—failed rollback after a merge can delete the destination.
+Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries and existing destination summaries (new entries inherit destination parent ACL). Vector records for overwritten entries are updated in place for the destination URI, while destination-only vector records are preserved. Uses dual Exact locks for files and dual Tree locks for directories; not atomic—a vector-copy failure does not roll back or clean up the destination, so the target may retain copied/overwritten files and partial vector updates.
 
 **Parameters**
 
@@ -400,9 +400,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 }
 ```
 
-**Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
-
-For a single file, if copying vectors fails after the content was copied, `cp` reports the error and tries to remove a newly created destination. A pre-existing destination keeps the newly copied content. The previous content is not restored.
+**Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously, or the destination directory itself when merging into an existing directory) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
 **SDK**: Python `—` · TypeScript `—` · Go `—`
 

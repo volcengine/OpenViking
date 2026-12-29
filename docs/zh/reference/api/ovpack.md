@@ -108,8 +108,8 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 | POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size": 268435456}`（仅接受可选 `max_part_size`，固定异步含向量；传 `wait`/`include_vectors` 返回 `400`） |
 | GET | `/api/v1/tasks/{task_id}` | 查询进度；备份完成返回 `result.download_path`，恢复完成返回 `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | 复用下载接口：分片与全量备份返回 `result.files[]`（`path`、`size`、`sha256`、`download_path`）；`/manifest` 下 `full-dump.json`，`/parts/{part_index}` 按 1 起序号下各文件 |
-| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`，固定使用 `shared` 存储（拒绝 `upload_mode=local`，普通资源上传不可用于全量恢复），返回 `result.temp_file_id` |
-| POST | `/api/v1/admin/full-restore` | JSON `{"wait": false, "manifest_temp_file_id": "shared_...", "part_temp_file_ids": ["shared_..."]}`（按文件相对路径 ASCII 升序排列；拒绝 `wait=true`、`on_conflict`、`vector_mode`） |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`，固定使用 ROOT 管理暂存区 `viking://upload/.full-restore/`（拒绝 `upload_mode=local`，普通用户 temp 上传不可用于全量恢复），返回 `result.temp_file_id`（`full_restore_...`）。恢复任务成功后删除暂存文件，失败时保留以便重试 |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait": false, "manifest_temp_file_id": "full_restore_...", "part_temp_file_ids": ["full_restore_..."]}`（按文件相对路径 ASCII 升序排列；拒绝 `wait=true`、`on_conflict`、`vector_mode`） |
 
 - **限制与停写**：全量备份默认不限总大小与文件数（可选正数上限 `pack.full_dump_max_bytes` / `pack.full_dump_max_files`），单文件上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`）。全量恢复目前仅支持启用独占工作区进程锁的本地 VikingFS 部署。提交备份或恢复前及整个排队执行期间须全程停写（写入阶段失败可能标记 `target_may_be_partial: true`，无自动回滚或重放，确认原任务终止后用同一归档重试）。
 - **`trusted` 模式 ROOT 查询**：仅携带 Root API Key（省略账号/用户/角色头）即可完成上传、全量备份/恢复、任务查询与下载；恢复上传与提交须保持同一 owner。

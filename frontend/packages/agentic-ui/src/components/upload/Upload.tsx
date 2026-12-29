@@ -7,6 +7,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** biome-ignore-all lint/complexity/useOptionalChain: <explanation> */
 /* eslint-disable @typescript-eslint/no-unused-expressions */
+import type { Ref } from "react";
 import {
   UploaderRef,
   UploadInstance,
@@ -14,12 +15,7 @@ import {
   UploadProps,
   UploadStatus,
 } from "./interface";
-import {
-  forwardRef,
-  PropsWithChildren,
-  useImperativeHandle,
-  useRef,
-} from "react";
+import { PropsWithChildren, useImperativeHandle, useRef } from "react";
 import Uploader from "./component/uploader";
 import useFileList from "./hook/useFileList";
 import SelectFileBtn from "./component/uploader/SelectFileBtn";
@@ -27,7 +23,10 @@ import useDefaultRender from "./hook/useDefaultRender";
 import FileList from "./component/FileList";
 import DropWrapper, { DropOverlay, useFileDrop } from "./component/DropWrapper";
 
-const Upload = (props: PropsWithChildren<UploadProps>, ref: any) => {
+const Upload = ({
+  ref,
+  ...props
+}: PropsWithChildren<UploadProps> & { ref?: Ref<UploadInstance> }) => {
   const {
     render,
     renderUploadList,
@@ -117,24 +116,20 @@ const Upload = (props: PropsWithChildren<UploadProps>, ref: any) => {
     abortFile,
   };
 
-  const {
-    defaultRenderUploadList,
-    defaultRender,
-    isDraggingForBg,
-    wrapperProps,
-  } = useDefaultRender({
-    fileList,
-    fileItemSize,
-    fileListDisplayMode,
-    showFileLabel,
-    onChange: updateFileList,
-    uploaderRef,
-    dragAndDropEnabled,
-    onPreview,
-    onPreviewVisibleChange,
-    previewDisabled,
-    renderListOps,
-  });
+  const { defaultRenderUploadList, defaultRender, isDraggingForBg, wrapperProps } =
+    useDefaultRender({
+      fileList,
+      fileItemSize,
+      fileListDisplayMode,
+      showFileLabel,
+      onChange: updateFileList,
+      uploaderRef,
+      dragAndDropEnabled,
+      onPreview,
+      onPreviewVisibleChange,
+      previewDisabled,
+      renderListOps,
+    });
 
   const uploadFileList = renderUploadList
     ? renderUploadList(fileList, renderListOps)
@@ -172,7 +167,7 @@ const Upload = (props: PropsWithChildren<UploadProps>, ref: any) => {
   return component;
 };
 
-const forwardRefUpload = Object.assign(forwardRef(Upload), {
+const UploadWithTools = Object.assign(Upload, {
   TriggerUploadButton: SelectFileBtn,
   FileList,
   DropWrapper,
@@ -180,6 +175,6 @@ const forwardRefUpload = Object.assign(forwardRef(Upload), {
   useFileDrop,
 });
 
-export default forwardRefUpload;
+export default UploadWithTools;
 
-export { forwardRefUpload as Upload };
+export { UploadWithTools as Upload };

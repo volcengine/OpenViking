@@ -535,6 +535,7 @@ def _main(recovery):
                     host=config.host,
                     port=config.port,
                     workers=workers,
+                    timeout_worker_healthcheck=120,
                     timeout_keep_alive=config.timeout_keep_alive,
                     log_config=None,
                     access_log=False,
@@ -695,7 +696,7 @@ def _start_vikingbot_gateway(
             os.makedirs(log_dir, exist_ok=True)
             log_filename = "vikingbot.log"
             log_file_path = os.path.join(log_dir, log_filename)
-            log_file = open(log_file_path, "a")
+            log_file = open(log_file_path, "a", encoding="utf-8")
             stdout_handler = log_file
             stderr_handler = log_file
             print(f"Vikingbot logs will be written to: {log_file_path}", flush=True)
@@ -728,6 +729,8 @@ def _start_vikingbot_gateway(
             stdout=stdout_handler,
             stderr=stderr_handler,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
             # Parent handles terminal signals and then shuts Gateway down once.
             # Avoid Ctrl+C cancelling child cleanup before its sandbox is released.

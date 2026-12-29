@@ -827,6 +827,8 @@ class SessionCompressorV3:
             vlm_resolver=self.vlm_resolver,
             runtime_config_manager=self.runtime_config_manager,
         )
+        from openviking.utils.model_aimd import offline_model_calls
+
         update_result = await updater.submit(
             MemoryUpdateRequest(
                 operations=operations,
@@ -836,6 +838,7 @@ class SessionCompressorV3:
                 ctx=ctx,
                 strict_extract_errors=strict_extract_errors,
                 memory_registry=registry,
+                offline_models=offline_model_calls.get(),
                 isolation_options={
                     "allowed_memory_types": allowed_memory_types,
                     "allow_self": allow_self_memory,

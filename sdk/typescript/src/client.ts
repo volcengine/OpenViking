@@ -775,7 +775,7 @@ export class OpenVikingClient {
     });
   }
   /** Create a directory. */
-  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<void> {
+  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mkdir", {
       body: compact({ uri: normalizeURI(uri), description, acl }),
     });
@@ -809,7 +809,7 @@ export class OpenVikingClient {
       query: { uri: normalizeURI(uri) },
     });
   }
-  /** Remove a resource or directory. */
+  /** Remove a resource or directory and return the server result, including task_id when present. */
   remove(
     uri: string,
     options: {
@@ -818,7 +818,7 @@ export class OpenVikingClient {
       /** @deprecated Accepted for compatibility and ignored. */
       timeout?: number;
     } = {},
-  ): Promise<void> {
+  ): Promise<JsonObject> {
     return this.request("DELETE", "/api/v1/fs", {
       query: {
         uri: normalizeURI(uri),
@@ -828,7 +828,7 @@ export class OpenVikingClient {
     });
   }
   /** Move a URI. */
-  move(fromUri: string, toUri: string): Promise<void> {
+  move(fromUri: string, toUri: string): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mv", {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
@@ -1088,7 +1088,7 @@ export class OpenVikingClient {
     }
   }
   /** Delete a session. */
-  deleteSession(sessionId: string): Promise<void> {
+  deleteSession(sessionId: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/sessions/${pathPart(sessionId)}`);
   }
   /** Assemble session context within a token budget. */

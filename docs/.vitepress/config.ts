@@ -163,6 +163,14 @@ function buildLlmsTxt(siteConfig: any) {
     lines.push('')
   }
 
+  lines.push(
+    '## UI Components (@openviking/react)',
+    '',
+    `- [OpenViking UI — LLM documentation index](${siteUrl}${base}/ui/llms.txt)`,
+    `- [OpenViking UI — Full documentation](${siteUrl}${base}/ui/llms-full.txt)`,
+    ''
+  )
+
   fs.writeFileSync(path.join(outDir, 'llms.txt'), lines.join('\n'), 'utf-8')
 
   // llms-full.txt: all content concatenated

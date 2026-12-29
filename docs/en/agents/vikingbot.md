@@ -24,7 +24,7 @@ Core capabilities:
 - **Proactive tasks**: **Cron** (one-shot, interval, or cron expression) and **Heartbeat** (periodic reads of `HEARTBEAT.md`).
 - **OpenViking context loop**: Recalls Resources, Peer Profile (`actor_peer_id`), `events`/`entities`/`preferences`, and reusable Experience, then synchronizes local session history into OpenViking Sessions for extraction. Note: `actor_peer_id` scopes a user's peer collection, while true multi-user isolation requires distinct OpenViking user identities.
 
-> **Gateway distinction**: **VikingBot Gateway** hosts Bot chat endpoints and chat channels; [OpenViking Gateway](gateway/overview.md) provides a context-aware model proxy for OpenAI/Anthropic-compatible clients.
+> **Gateway distinction**: **VikingBot Gateway** hosts Bot chat endpoints and chat channels; [OpenViking Context API](gateway/overview.md) provides a context-aware model proxy for OpenAI/Anthropic-compatible clients.
 
 ## Installation and Shared Config
 

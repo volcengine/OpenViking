@@ -100,11 +100,17 @@ def select_tools(catalog, policy):
         disabled.update({"rm", "mv"})
     elif "rm" in disabled:
         disabled.add("forget")  # Older MCP servers still expose this name.
+    read_only = policy.get("tools_read_only", False)
     selected = []
     for tool in catalog:
         name = tool["name"]
+        hints = tool.get("annotations") or {}
         # Without capture there is no saved session for session_history to default to.
-        if name in disabled or (name == "session_history" and not policy.get("capture", True)):
+        if (
+            name in disabled
+            or (name == "session_history" and not policy.get("capture", True))
+            or (read_only and not (hints.get("readOnlyHint") and not hints.get("destructiveHint")))
+        ):
             continue
         override = TOOL_OVERRIDES.get(name, {})
         schema = copy.deepcopy(tool["inputSchema"])

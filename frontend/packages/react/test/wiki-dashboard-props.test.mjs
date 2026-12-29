@@ -15,7 +15,8 @@ test('a host can supply the expanded details of a conflict', async () => {
       kind: 'file',
       data: { conflicts: [conflict] },
       slots: {
-        conflictDetails: (item) => h('p', null, `Details for ${item.id}`),
+        conflictDetails: ({ conflict: item }) =>
+          h('p', null, `Details for ${item.id}`),
       },
     }),
   );
@@ -40,35 +41,13 @@ test('Wiki file operations work without a document URI or displayed path', async
   const props = {
     kind: 'file',
     data: { conflicts: [conflict] },
-    defineActions: (item) =>
-      ['Edit', 'Inspect'].map((name) => ({
-        key: name,
-        icon: h('svg', { 'data-action-icon': name }),
-        tooltip: name,
-        onClick: () => events.push([name, item]),
-      })),
-    onOpenUri: (...args) => events.push(['open', ...args]),
+    onOpenFile: (...args) => events.push(['open', ...args]),
   };
   const view = await mount(h(WikiDashboard, props));
   assert.equal(
     view.container.querySelector('button[aria-label="Open file"]'),
     null,
   );
-  assert.deepEqual(
-    [...view.container.querySelectorAll('[data-action-icon]')].map(
-      (icon) => icon.dataset.actionIcon,
-    ),
-    ['Edit', 'Inspect'],
-  );
-  for (const name of ['Edit', 'Inspect']) {
-    await act(async () =>
-      view.container.querySelector(`button[aria-label="${name}"]`).click(),
-    );
-  }
-  assert.deepEqual(events, [
-    ['Edit', conflict],
-    ['Inspect', conflict],
-  ]);
   await view.render(
     h(WikiDashboard, {
       ...props,
@@ -117,40 +96,6 @@ test('fixed conflicts open repair history without host actions', async () => {
   }
 });
 
-test('repair history and host actions coexist for fixed conflicts', async () => {
-  const fixed = { ...conflict, state: 'fixed', fixTime: 200 };
-  const props = { kind: 'file', data: { conflicts: [fixed] } };
-  const events = [];
-  const view = await mount(
-    h(WikiDashboard, {
-      ...props,
-      defineActions: (item) => [
-        {
-          key: 'review',
-          icon: h('svg'),
-          tooltip: 'Host review',
-          onClick: () => events.push(item),
-        },
-      ],
-    }),
-  );
-  const actionLabels = () =>
-    [
-      ...view.container.querySelectorAll('.ov-wiki-dashboard__actions button'),
-    ].map((button) => button.getAttribute('aria-label'));
-  try {
-    assert.deepEqual(actionLabels(), ['Repair History', 'Host review']);
-    await act(async () =>
-      view.container.querySelector('button[aria-label="Host review"]').click(),
-    );
-    assert.deepEqual(events, [fixed]);
-    await view.render(h(WikiDashboard, props));
-    assert.deepEqual(actionLabels(), ['Repair History']);
-  } finally {
-    await view.unmount();
-  }
-});
-
 test('the edit icon invokes the host editor only for enabled pending conflicts', async () => {
   const fixed = { ...conflict, id: 'fixed', state: 'fixed', fixTime: 200 };
   const events = [];
@@ -158,7 +103,7 @@ test('the edit icon invokes the host editor only for enabled pending conflicts',
     kind: 'file',
     locale: 'zh-CN',
     data: { path: 'handbook/policy.md', conflicts: [conflict, fixed] },
-    onOpenUri: () => events.push('open'),
+    onOpenFile: () => events.push('open'),
   };
   const view = await mount(
     h(WikiDashboard, { ...props, onEditConflict: (item) => events.push(item) }),

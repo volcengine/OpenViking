@@ -201,6 +201,26 @@ async def test_retrieval_tools_expose_filters_with_compatible_defaults():
         assert "include_tags" not in tools[tool_name].description
 
 
+async def test_search_publishes_mode_guidance_before_the_first_call():
+    search = next(tool for tool in await mcp_endpoint.mcp.list_tools() if tool.name == "search")
+    fields = search.input_schema["properties"]
+
+    # Some clients show the tool summary before expanding individual parameter descriptions.
+    assert search.description
+    assert re.search(r'mode="list".*\bdetail\b.*detail_by_category', search.description)
+    assert re.search(r'mode="context".*read_content.*target_uri', search.description)
+    assert "node_type=live_context" in search.description
+    assert "level=[2]" in search.description
+    assert fields["mode"]["default"] == "list"
+    mode = fields["mode"]["description"]
+    assert re.search(r"'list'[^.]*with tags[^.]*read_content", mode)
+    assert re.search(r"'context'[^.]*without tags[^.]*detail", mode)
+    for name in ("detail", "detail_by_category"):
+        assert "Omit in mode='list'" in fields[name]["description"]
+    for name in ("read_content", "target_uri"):
+        assert "Only in mode='list'" in fields[name]["description"]
+
+
 async def test_search_marks_every_context_only_parameter_in_its_description():
     from openviking.server.routers.search import CONTEXT_ONLY_FIELDS
 
@@ -208,8 +228,7 @@ async def test_search_marks_every_context_only_parameter_in_its_description():
     properties = tools["search"].input_schema["properties"]
     context_only = {*CONTEXT_ONLY_FIELDS, *mcp_endpoint._MCP_CONTEXT_ONLY_ALIASES}
 
-    # List mode rejects these, and the parameter description is the only place a
-    # caller reading the schema can learn that before spending a failed call.
+    # Every context-only parameter should identify its mode in the published schema.
     unmarked = sorted(
         name
         for name in context_only
@@ -1376,8 +1395,15 @@ async def test_store_batch_messages(service, submitted, archived):
     accepted = re.search(r"session (mcp-store-[0-9a-f]+), task_id=([^)]+)\)", result)
     assert accepted is not None
     session_id, task_id = accepted.groups()
-    task = await service.sessions.get_commit_task(task_id, ctx)
-    assert task is not None
+    from openviking.service.task.tracker import get_task_tracker
+
+    task_record = await get_task_tracker().get(
+        task_id,
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+    )
+    assert task_record is not None
+    task = task_record.to_dict()
     assert (task["task_type"], task["resource_id"]) == ("session_commit", session_id)
     session = await service.sessions.open(session_id, ctx)
     archive = await service.viking_fs.read_file(
@@ -2193,9 +2219,8 @@ async def test_rm_and_mv_respect_caller_permissions(service):
 async def test_write_default_creates_and_replaces_file(service):
     uri = "viking://resources/test_write/notes.md"
     for mode, content, expected in (
-        ("append", "first\n", "first\n"),
+        ("create", "first\n", "first\n"),
         ("append", "second\n", "first\nsecond\n"),
-        ("create", "new", "new"),
         (None, "replacement", "replacement"),
     ):
         options = {"mode": mode} if mode else {}

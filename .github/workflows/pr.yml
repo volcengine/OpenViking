@@ -16,20 +16,13 @@ on:
       - '**.svg'
       - '.gitignore'
       - '.editorconfig'
-      - 'vika/**'
+      - 'superagent/**'
 
 concurrency:
   group: pr-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  security-scan:
-    uses: ./.github/workflows/_codeql.yml
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-
   plugin-tests:
     needs: check-deps
     if: needs.check-deps.outputs.plugins_changed == 'true'

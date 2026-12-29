@@ -33,14 +33,30 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
   };
   let view;
   function Host() {
-    view = useConversation({ chatOptions: { service } }, () => {});
+    // Simulate a JS caller spreading legacy fields over managed chat.
+    view = useConversation(
+      {
+        chatOptions: { service },
+        conversation: {
+          attachments: [],
+          onAddFiles() {
+            assert.fail('Service owns uploads');
+          },
+          onRemoveAttachment() {
+            assert.fail('Service owns removal');
+          },
+          accept: '.ignored',
+        },
+      },
+      () => {},
+    );
     return null;
   }
   const root = createRoot(document.createElement('div'));
   const file = new File(['text'], 'notes.txt', { type: 'text/plain' });
   const add = () =>
     act(async () => {
-      view.onFilesAdded([file, file]);
+      view.onAddFiles([file, file]);
       await tick();
     });
   try {
@@ -60,7 +76,7 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
     });
     assert.equal(view.attachments[0].uploadId, 'temp-id');
     assert.equal(view.attachments[1].errorMessage, 'upload rejected');
-    await act(() => view.onAttachmentRemove(view.attachments[1]));
+    await act(() => view.onRemoveAttachment(view.attachments[1]));
     await act(async () => {
       view.onSend({ text: '', attachments: view.attachments });
       await tick();
@@ -68,7 +84,7 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
     assert.equal(sent[0].attachments[0].uploadId, 'temp-id');
     assert.equal(view.attachments.length, 0);
     await add();
-    await act(() => view.onAttachmentRemove(view.attachments[0]));
+    await act(() => view.onRemoveAttachment(view.attachments[0]));
     assert.equal(requests[2].signal.aborted, true);
     await act(() => view.sessions.onNew());
     assert.equal(requests[3].signal.aborted, true);
@@ -118,7 +134,7 @@ test('a failed upload preserves the error message including its server request i
       root.render(createElement(StrictMode, null, createElement(Host))),
     );
     await act(async () => {
-      view.onFilesAdded([
+      view.onAddFiles([
         new File(['text'], 'notes.txt', { type: 'text/plain' }),
       ]);
       await tick();

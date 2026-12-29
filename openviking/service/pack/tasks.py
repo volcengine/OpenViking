@@ -348,6 +348,18 @@ class PackTasks(DequeueHandlerBase):
                             _write_file_chunks_to_vfs,
                         )
                     await tracker.complete(task_id, result, **owner)
+                    if operation == "restore_full" and self.upload_store is not None:
+                        try:
+                            await self.upload_store.cleanup_full_restore_uploads(
+                                [item["temp_file_id"] for item in args["files"]],
+                                ctx,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Full restore upload cleanup failed task_id=%s",
+                                task_id,
+                                exc_info=True,
+                            )
                     return ProcessResult.success()
             elif operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
