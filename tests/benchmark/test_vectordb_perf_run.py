@@ -3,10 +3,13 @@
 
 import json
 import struct
+from unittest.mock import Mock
 
 import pytest
 
 from benchmark.vectordb_perf.run import (
+    QueryCase,
+    benchmark_context,
     build_dir_vector_workload,
     directory_queries,
     extract_path,
@@ -15,6 +18,7 @@ from benchmark.vectordb_perf.run import (
     recall_scope,
     record_id,
     run_benchmark,
+    run_search_phase,
     upsert_records,
     wait_for_auto_derived_index,
 )
@@ -216,6 +220,36 @@ async def test_wait_for_auto_derived_index_rejects_unsupported_index(run_to_thre
 
     with pytest.raises(RuntimeError, match="does not expose background rebuild readiness"):
         await wait_for_auto_derived_index(_Backend())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("concurrency", [1, 2])
+async def test_search_quality_counts_empty_results_as_misses(concurrency):
+    async def search_in_tenant(*, query_vector, **kwargs):
+        if query_vector == [0.0]:
+            return []
+        if query_vector == [-1.0]:
+            raise RuntimeError("search failed")
+        return [{"id": "a"}]
+
+    events, errors, quality = await run_search_phase(
+        backend=Mock(search_in_tenant=search_in_tenant),
+        ctx=benchmark_context(),
+        phase="vector_search",
+        queries=[
+            QueryCase("hit", [1.0], "", ["a"]),
+            QueryCase("empty", [0.0], "", ["b"]),
+            QueryCase("unlabeled", [1.0], ""),
+            QueryCase("failed", [-1.0], "", ["c"]),
+        ],
+        top_k=1,
+        concurrency=concurrency,
+        filtered=False,
+    )
+
+    assert quality == {"queries_with_ground_truth": 2, "hit_rate_at_k": 0.5, "hits": 1}
+    assert "vector_search: query empty returned no results" in errors
+    assert [event.extra["query_id"] for event in events if not event.success] == ["failed"]
 
 
 @pytest.mark.asyncio
