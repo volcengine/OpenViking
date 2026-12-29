@@ -387,15 +387,48 @@ def test_volcengine_collection_upsert_data_sanitizes_uri_fields(monkeypatch):
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    collection.upsert_data(
-        [{"id": "doc-1", "uri": "viking://resources/demo", "parent_uri": "viking://resources"}]
+    adapter = VikingDBCollectionAdapter.from_config(
+        VectorDBBackendConfig(
+            backend="volcengine",
+            name="context",
+            volcengine=VolcengineConfig(ak="test-ak", sk="test-sk", region="cn-beijing"),
+        )
+    )
+    adapter._collection = Collection(collection)
+    nested_json = {
+        "uri": "https://example.com/a/",
+        "parent_uri": "viking://keep/me",
+        "op": "range",
+        "field": "created_at",
+        "empty": {},
+        "nil": None,
+        "items": [1, None, {}],
+    }
+    adapter.upsert(
+        [
+            {
+                "id": "doc-1",
+                "uri": "viking://resources/demo",
+                "parent_uri": "viking://resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ]
     )
 
     assert captured["path"] == "/api/vikingdb/data/upsert"
     assert captured["req_body"] == {
         "project": "default",
         "collection_name": "context",
-        "data": [{"id": "doc-1", "uri": "/resources/demo", "parent_uri": "/resources"}],
+        "data": [
+            {
+                "id": "doc-1",
+                "uri": "/resources/demo",
+                "parent_uri": "/resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ],
         "ttl": 0,
         "ignore_unknown_fields": True,
     }
