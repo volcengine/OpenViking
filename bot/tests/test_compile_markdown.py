@@ -313,7 +313,7 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
 
 
 async def test_file_worker_is_told_at_once_which_page_cannot_be_stored(pipeline):
-    invalid = "---\ntype: concept\ntitle: Wix Editor: Changing Page Design\n---\n# Draft\n"
+    invalid = "---\ntype: concept\ntitle: [Wix Editor\n---\n# Draft\n"
     writes = [
         ToolCallRequest(name, "write_file", {"path": "topic.md", "content": content}, 0)
         for name, content in (("invalid", invalid), ("fixed", "# Topic\n\nFacts."))
