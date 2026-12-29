@@ -217,8 +217,9 @@ async def test_webdav_invalid_processing_mode_preserves_existing_files(
         )
 
 
+@pytest.mark.parametrize("filename", ["notes.md", "notes"])
 async def test_webdav_put_vectors_only_skips_semantic_refresh(
-    client: httpx.AsyncClient, service, monkeypatch
+    client: httpx.AsyncClient, service, monkeypatch, filename
 ):
     assert (await client.request("MKCOL", "/webdav/resources/mode-put")).status_code == 201
 
@@ -229,12 +230,12 @@ async def test_webdav_put_vectors_only_skips_semantic_refresh(
 
     response = await client.request(
         "PUT",
-        "/webdav/resources/mode-put/notes.md",
+        f"/webdav/resources/mode-put/{filename}",
         content="vectors only body".encode("utf-8"),
         headers={"X-OpenViking-Processing-Mode": "vectors_only"},
     )
     assert response.status_code == 201, response.text
     assert (
-        await service.viking_fs.read_file("viking://resources/mode-put/notes.md")
+        await service.viking_fs.read_file(f"viking://resources/mode-put/{filename}")
         == "vectors only body"
     )

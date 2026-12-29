@@ -174,6 +174,7 @@ Copies a shared file or directory under `viking://resources/` together with its 
 | `from_uri` | Body | string | Yes | — | Source shared resource URI under `viking://resources/` |
 | `to_uri` | Body | string | Yes | — | Destination shared resource URI under `viking://resources/` |
 | `recursive` | Body | boolean | No | `false` | Must be `true` when copying a directory |
+| `processing_mode` | Body | string | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; copies existing vectors without building missing indexes |
 
 **Request**
 
@@ -219,6 +220,7 @@ Moves or renames a shared file or directory within `viking://resources/`.
 |---|---|---|---|---|---|
 | `from_uri` | Body | string | Yes | — | Source shared resource URI under `viking://resources/` |
 | `to_uri` | Body | string | Yes | — | Destination shared resource URI under `viking://resources/` |
+| `processing_mode` | Body | string | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; moves existing vectors without building missing indexes |
 
 **Request**
 
@@ -263,6 +265,7 @@ Deletes a child under `viking://resources/`, removes associated vectors, refresh
 | `uri` | Query | string | Yes | — | Shared resource URI under `viking://resources/` (the shared root itself is rejected) |
 | `recursive` | Query | boolean | No | `false` | Delete a directory recursively |
 | `wait` | Query | boolean | No | `true` | Wait for the deletion task to complete; set `false` for async `task_id` |
+| `processing_mode` | Query | string | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; target vectors are still deleted |
 
 **Request**
 
@@ -284,7 +287,7 @@ curl -X DELETE "http://localhost:1933/api/v1/resources?uri=viking://resources/gu
 }
 ```
 
-**Response fields**: `uri` (deleted canonical URI), plus optional `estimated_deleted_count`, `semantic_root_uri`, `semantic_status`, `queue_status`, and `task_id` when `wait=false` (poll `GET /api/v1/tasks/{task_id}`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
+**Response fields**: `uri` (deleted canonical URI), plus optional `estimated_deleted_count`, `semantic_root_uri`, `semantic_status`, `vector_status`, `queue_status`, and `task_id` when `wait=false` (poll `GET /api/v1/tasks/{task_id}`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
 
 **SDK**: HTTP only (for general filesystem deletion, see [Filesystem API](filesystem.md)).
 

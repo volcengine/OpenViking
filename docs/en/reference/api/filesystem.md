@@ -326,7 +326,7 @@ Idempotently removes a file or recursively removes a directory; missing valid UR
 | `uri` | Query | `string` | Yes | — | File or directory `viking://` URI to remove |
 | `recursive` | Query | `boolean` | No | `false` | Required (`true`) when removing a directory |
 | `wait` | Query | `boolean` | No | `false` | Wait for background deletion cleanup to finish |
-| `processing_mode` | Query | `string` | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh while maintaining file vectors |
+| `processing_mode` | Query | `string` | No | `semantic_and_vectors` | `vectors_only` skips VLM and parent semantic refresh; target vectors are still deleted |
 | `timeout` | Query | `number` | No | `null` | Deprecated: accepted for compatibility and ignored |
 
 **Request**

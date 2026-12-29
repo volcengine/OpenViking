@@ -1403,11 +1403,46 @@ async def test_full_upsert_carries_existing_record_id_as_internal_override(monke
     assert "_record_id" not in msg.context_data
 
 
-async def test_direct_index_reports_rejected_embedding(monkeypatch):
+async def test_direct_index_skips_rejected_embedding(monkeypatch):
     fs = DummyFS(b"body")
     fs.stat = AsyncMock(return_value={"isDir": False})
-    fs._get_vector_store = lambda: None
+    deleted = []
+
+    class FakeVectorStore:
+        async def fetch_by_uri(self, uri, *, ctx):
+            return {"abstract": "old", "created_at": "2026-01-01T00:00:00Z"}
+
+        async def delete_uris(self, ctx, uris, *, recursive=False):
+            deleted.append((uris, recursive))
+            return 1
+
+    fs._get_vector_store = lambda: FakeVectorStore()
     monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(embedding_utils, "vectorize_file", AsyncMock(return_value=False))
-    with pytest.raises(RuntimeError, match="vectorization"):
-        await embedding_utils.index_resource("viking://resources/a.md", DummyReq())
+    await embedding_utils.index_resource("viking://resources/a.md", DummyReq())
+    assert deleted == [(["viking://resources/a.md"], False)]
+
+
+@pytest.mark.asyncio
+async def test_vectorize_unknown_text_content_only_prefers_content_over_summary(monkeypatch):
+    queue = DummyQueue()
+    fs = DummyFS("new content")
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000)
+        ),
+    )
+
+    await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/app.log",
+        summary_dict={"name": "app.log", "summary": "old summary"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+    )
+
+    assert len(queue.items) == 1
+    assert queue.items[0].message == "new content"

@@ -173,6 +173,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 | `from_uri` | Body | string | 是 | — | `viking://resources/` 下的源共享资源 URI |
 | `to_uri` | Body | string | 是 | — | `viking://resources/` 下的目标共享资源 URI |
 | `recursive` | Body | boolean | 否 | `false` | 复制目录时须设为 `true` |
+| `processing_mode` | Body | string | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新；仅复制已有向量，不补建缺失索引 |
 
 **请求示例**
 
@@ -218,6 +219,7 @@ curl -X POST http://localhost:1933/api/v1/resources/cp \
 |---|---|---|---|---|---|
 | `from_uri` | Body | string | 是 | — | `viking://resources/` 下的源共享资源 URI |
 | `to_uri` | Body | string | 是 | — | `viking://resources/` 下的目标共享资源 URI |
+| `processing_mode` | Body | string | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新；仅迁移已有向量，不补建缺失索引 |
 
 **请求示例**
 
@@ -262,6 +264,7 @@ curl -X POST http://localhost:1933/api/v1/resources/mv \
 | `uri` | Query | string | 是 | — | `viking://resources/` 下的共享资源 URI（禁止删除共享根目录本身） |
 | `recursive` | Query | boolean | 否 | `false` | 是否递归删除目录 |
 | `wait` | Query | boolean | 否 | `true` | 是否等待删除任务完成；设 `false` 返回异步 `task_id` |
+| `processing_mode` | Query | string | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新，目标向量仍会删除 |
 
 **请求示例**
 
@@ -283,7 +286,7 @@ curl -X DELETE "http://localhost:1933/api/v1/resources?uri=viking://resources/gu
 }
 ```
 
-**返回字段**：`uri`（已删除的规范 URI），以及可选的 `estimated_deleted_count`、`semantic_root_uri`、`semantic_status`、`queue_status`，`wait=false` 时附带 `task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
+**返回字段**：`uri`（已删除的规范 URI），以及可选的 `estimated_deleted_count`、`semantic_root_uri`、`semantic_status`、`vector_status`、`queue_status`，`wait=false` 时附带 `task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
 
 **SDK**：仅提供 HTTP 端点（通用文件系统删除见[文件系统 API](filesystem.md)）。
 

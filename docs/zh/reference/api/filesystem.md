@@ -326,7 +326,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 | `uri` | Query | `string` | 是 | — | 要删除的文件或目录 `viking://` URI |
 | `recursive` | Query | `boolean` | 否 | `false` | 删除目录时必填 `true` |
 | `wait` | Query | `boolean` | 否 | `false` | 是否等待后台删除任务完成 |
-| `processing_mode` | Query | `string` | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新，仍维护文件向量 |
+| `processing_mode` | Query | `string` | 否 | `semantic_and_vectors` | `vectors_only` 跳过 VLM 和父目录语义刷新，目标向量仍会删除 |
 | `timeout` | Query | `number` | 否 | `null` | 已废弃：仅为兼容保留并被忽略 |
 
 **请求示例**

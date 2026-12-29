@@ -725,14 +725,19 @@ async def vectorize_file(
                 context.abstract = effective_text
                 context.set_vectorize(Vectorize(text=effective_text))
             elif content_type is None:
-                if summary and not use_content:
+                text_file = is_text_file(file_name)
+                if (
+                    summary
+                    and not use_content
+                    and (not text_file or effective_text_source in SUMMARY_TEXT_SOURCES)
+                ):
                     logger.info(
                         "unsupported file type; vectorizing summary uri=%s",
                         safe_uri_for_log(file_path),
                         extra={"degraded": True},
                     )
                     context.set_vectorize(Vectorize(text=summary))
-                elif is_text_file(file_name):
+                elif text_file:
                     content = _coerce_text_file_content(
                         file_content
                         if file_content is not None
@@ -940,7 +945,13 @@ async def index_resource(
             ),
         )
         if not enqueued:
-            raise RuntimeError(f"File vectorization did not enqueue work: {uri}")
+            logger.info(
+                "file vectorization skipped; cleaning stale vector uri=%s",
+                safe_uri_for_log(uri),
+                extra={"degraded": True, "skipped": 1},
+            )
+            if vector_store and existing:
+                await vector_store.delete_uris(ctx, [uri], recursive=False)
         return
 
     # 1. Index Directory Metadata
