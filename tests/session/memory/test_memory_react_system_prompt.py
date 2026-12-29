@@ -11,6 +11,7 @@ import pytest
 
 from openviking.message import ImagePart, Message, TextPart, ToolPart
 from openviking.server.identity import RequestContext, Role
+from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.vision_message_normalizer import IMAGE_DESCRIPTION_PROMPT
 from openviking_cli.session.user_id import UserIdentifier
@@ -136,6 +137,105 @@ class TestProviderInstruction:
         assert "viking://user/{user_id}/resources/..." in instruction
         assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
         assert "Preserve resource references as markdown links" in instruction
+
+    def test_instruction_routes_project_memories_to_workspace_peer(self):
+        workspace_peer = "github.com-volcengine-openviking"
+        ctx = RequestContext(
+            user=UserIdentifier("acct", "tester"),
+            role=Role.USER,
+            actor_peer_id=workspace_peer,
+        )
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[TextPart("这个仓库的网关用 Netty。")],
+                peer_id=workspace_peer,
+            ),
+            Message(
+                id="m2",
+                role="assistant",
+                parts=[TextPart("已记录。")],
+                peer_id=workspace_peer,
+            ),
+        ]
+        provider = SessionExtractContextProvider(messages=messages, ctx=ctx)
+        provider._isolation_handler = MemoryIsolationHandler(
+            ctx,
+            provider.get_extract_context(),
+            allowed_peer_ids={workspace_peer},
+        )
+
+        instruction = provider.instruction()
+
+        assert "## Workspace Peer Memory" in instruction
+        assert f"workspace peer `{workspace_peer}`" in instruction
+        assert f"setting `peer_id` to `{workspace_peer}`" in instruction
+        assert "project architecture, business conventions, technical decisions" in instruction
+        assert "Keep user-global memories as self memories by omitting `peer_id`" in instruction
+
+    def test_instruction_omits_workspace_peer_section_for_ordinary_actor_peer(self):
+        ctx = RequestContext(
+            user=UserIdentifier("acct", "tester"),
+            role=Role.USER,
+            actor_peer_id="cli",
+        )
+        messages = [
+            Message(id="m1", role="user", parts=[TextPart("I prefer tea.")], peer_id="alice"),
+            Message(id="m2", role="user", parts=[TextPart("I prefer coffee.")], peer_id="bob"),
+        ]
+        provider = SessionExtractContextProvider(messages=messages, ctx=ctx)
+        provider._isolation_handler = MemoryIsolationHandler(
+            ctx,
+            provider.get_extract_context(),
+            allowed_peer_ids={"alice", "bob"},
+        )
+
+        instruction = provider.instruction()
+
+        assert "## Workspace Peer Memory" not in instruction
+
+    def test_instruction_omits_workspace_peer_section_without_actor_peer(self):
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[TextPart("Remember this.")],
+                peer_id="workspace-peer",
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        instruction = provider.instruction()
+
+        assert "## Workspace Peer Memory" not in instruction
+
+    def test_instruction_omits_workspace_peer_section_when_peer_memory_is_disabled(self):
+        workspace_peer = "workspace-peer"
+        ctx = RequestContext(
+            user=UserIdentifier("acct", "tester"),
+            role=Role.USER,
+            actor_peer_id=workspace_peer,
+        )
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[TextPart("Remember this.")],
+                peer_id=workspace_peer,
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages, ctx=ctx)
+        provider._isolation_handler = MemoryIsolationHandler(
+            ctx,
+            provider.get_extract_context(),
+            allowed_peer_ids=set(),
+            peer_memory_enabled=False,
+        )
+
+        instruction = provider.instruction()
+
+        assert "## Workspace Peer Memory" not in instruction
 
 
 class TestSessionConversationToolFiltering:
@@ -404,7 +504,6 @@ class TestSessionConversationToolFiltering:
         assert any(isinstance(part, ImagePart) for part in messages[0].parts)
         assert provider.messages is not messages
 
-
     async def test_prepare_extraction_messages_uses_bucket_image_bytes_for_vlm(self, tmp_path):
         class FakeVisionVLM:
             def __init__(self):
@@ -422,9 +521,7 @@ class TestSessionConversationToolFiltering:
             user=UserIdentifier("account-a", "alice"),
             role=Role.USER,
         )
-        bucket_uri = (
-            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
-        )
+        bucket_uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
         image_bytes = b"\x89PNG\r\n\x1a\n" + b"tiny"
         await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
         messages = [
@@ -452,9 +549,7 @@ class TestSessionConversationToolFiltering:
         assert f"[Image]({bucket_uri})" in prompt_message["content"]
         assert "A tiny bucket image." in prompt_message["content"]
         image_items = [
-            item
-            for item in fake_vlm.messages[0]["content"]
-            if item.get("type") == "image_url"
+            item for item in fake_vlm.messages[0]["content"] if item.get("type") == "image_url"
         ]
         assert len(image_items) == 1
         assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]

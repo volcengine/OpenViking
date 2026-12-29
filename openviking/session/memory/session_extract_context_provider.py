@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from pydantic import BaseModel, Field, create_model
 
 from openviking.core.namespace import classify_uri
+from openviking.core.peer_id import safe_peer_id
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import TextPart, ToolPart
 from openviking.server.identity import RequestContext, ToolContext
@@ -226,6 +227,26 @@ class SessionExtractContextProvider(ExtractContextProvider):
     def _memory_bucket_owner_id(self) -> Optional[str]:
         return getattr(getattr(self._ctx, "user", None), "user_id", None)
 
+    def _workspace_peer_id(self) -> Optional[str]:
+        """Return the actor peer when it is also a writable peer of this extraction.
+
+        Agent plugins send the workspace peer as the request actor peer and stamp the same
+        peer_id on every captured message. Group-chat or ordinary peer sessions keep their
+        existing attribution because their actor peer is not one of the message peers.
+        """
+        actor_peer_id = safe_peer_id(getattr(self._ctx, "actor_peer_id", None))
+        if not actor_peer_id:
+            return None
+        if self._isolation_handler is not None:
+            allowed_peer_ids = set(self._isolation_handler.get_read_scope().peer_ids)
+        else:
+            allowed_peer_ids = {
+                peer_id
+                for message in self.messages or []
+                if (peer_id := safe_peer_id(getattr(message, "peer_id", None)))
+            }
+        return actor_peer_id if actor_peer_id in allowed_peer_ids else None
+
     def _conversation_contains_memory_bucket_image_uri(self) -> bool:
         user_id = self._memory_bucket_owner_id()
         for message in self.messages or []:
@@ -288,6 +309,19 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if self._conversation_contains_memory_bucket_image_uri()
             else ""
         )
+        workspace_peer_id = self._workspace_peer_id()
+        workspace_peer_handling = (
+            f"""
+
+## Workspace Peer Memory
+This session is bound to workspace peer `{workspace_peer_id}`, which represents the current project.
+- Attribute project-specific memories to this peer by setting `peer_id` to `{workspace_peer_id}`: project architecture, business conventions, technical decisions, development progress, and project-specific experience.
+- Keep user-global memories as self memories by omitting `peer_id`: the user's general preferences, general technical knowledge, and cross-project experience.
+- Only use `peer_id` values allowed by the output schema; do not invent other values.
+"""
+            if workspace_peer_id
+            else ""
+        )
         read_rule = ""
         if not (directory_maintenance and self._eager_prefetch):
             read_rule = (
@@ -326,7 +360,7 @@ in a user's memories.
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
 types when required by their schemas.
-
+{workspace_peer_handling}
 {MEMORY_MERGE_POLICY}
 """
 
