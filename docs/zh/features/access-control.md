@@ -54,11 +54,30 @@ ov mkdir viking://resources/team-knowledge \
 | `write` | 包含 `read`，以及写入、创建、删除或移动文件 |
 | `manage` | 包含 `write`，以及管理 ACL、删除或移动目录 |
 
-随时检查目录直接授权与生效权限：
+也可以用 Alice 的身份通过 **Python SDK** 创建目录。Alice 在父目录拥有 `manage`，要继续管理受限子目录，还需为自己保留一条直接授权。两种创建方式任选其一。
+
+```python
+uri = "viking://resources/team-knowledge"
+grants = [
+    {"principal": "user:alice", "level": "manage"},
+    {"principal": "user:bob", "level": "read"},
+]
+client.mkdir(uri, acl={"acl_mode": "restricted", "entries": grants})
+```
+
+发布文件前，用 Alice 的身份检查目录。账号管理员隐式拥有 `manage`，仅用管理员身份访问无法确认 Alice 的权限。
 
 ```bash
+ov config switch acme-alice
 ov acl get viking://resources/team-knowledge
 ```
+
+```python
+report = client.acl_get(uri)
+print(report["acl_mode"], report["effective_entries"])
+```
+
+确认 `acl_mode` 为 `restricted`，且 `effective_entries` 只有 `user:alice` 的 `manage` 和 `user:bob` 的 `read` 两条授权。索引更新可能需要几秒钟。若结果不符，先保持目录为空，确认授权后再发布。
 
 ## 3. 调整授权、撤销与用户组权限
 

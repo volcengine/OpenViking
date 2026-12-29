@@ -54,11 +54,30 @@ ov mkdir viking://resources/team-knowledge \
 | `write` | Includes `read`, plus writing, creating, deleting, or moving files |
 | `manage` | Includes `write`, plus modifying ACLs and deleting or moving directories |
 
-Inspect effective and direct permissions at any time:
+Alternatively, create the directory with the **Python SDK** as Alice. The parent grants her `manage`, but the restricted directory needs its own entry for Alice to keep managing it. Run only one of the two creation examples.
+
+```python
+uri = "viking://resources/team-knowledge"
+grants = [
+    {"principal": "user:alice", "level": "manage"},
+    {"principal": "user:bob", "level": "read"},
+]
+client.mkdir(uri, acl={"acl_mode": "restricted", "entries": grants})
+```
+
+Before publishing files, check the directory as Alice. An account administrator has implicit `manage` even when Alice has no grant.
 
 ```bash
+ov config switch acme-alice
 ov acl get viking://resources/team-knowledge
 ```
+
+```python
+report = client.acl_get(uri)
+print(report["acl_mode"], report["effective_entries"])
+```
+
+Check for `acl_mode` set to `restricted` and exactly two `effective_entries`, `user:alice` with `manage` and `user:bob` with `read`. Index updates can take a few seconds. If the report differs, leave the directory empty until you confirm the grants.
 
 ## 3. Manage Grants, Revocations, and Groups
 
