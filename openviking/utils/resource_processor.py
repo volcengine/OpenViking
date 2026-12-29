@@ -784,6 +784,33 @@ class ResourceProcessor:
         return message
 
     @staticmethod
+    def _source_file_count(parse_result: Any, meta: Dict[str, Any]) -> int | None:
+        """Count selected source files, before splitting or planning changes."""
+        if parse_result.parser_name in {"DirectoryParser", "ZipParser"}:
+            count = meta.get("total_processable")
+            if type(count) is not int or count < 0:
+                return None
+            # A nested archive is a container, not one source document.
+            for entries in (meta.get("processed_files"), meta.get("failed_files")):
+                if isinstance(entries, list) and any(
+                    isinstance(entry, dict)
+                    and (
+                        entry.get("parser") == "ZipParser"
+                        or str(entry.get("path", "")).lower().endswith(".zip")
+                    )
+                    for entry in entries
+                ):
+                    return None
+            return count
+        if (
+            not parse_result.parser_name
+            or parse_result.parser_name in {"ArtifactImport", "CodeRepositoryParser"}
+            or parse_result.source_format in {"directory", "zip", "repository"}
+        ):
+            return None
+        return 1
+
+    @staticmethod
     def _directory_parse_failures(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Return files selected for parsing whose parser did not produce content."""
         failed_files = meta.get("failed_files")
@@ -910,6 +937,7 @@ class ResourceProcessor:
         parent: Optional[str] = None,
         summarize: bool = False,
         stage_callback: Optional[Callable[[str], Any]] = None,
+        on_total_files: Optional[Callable[[int], None]] = None,
         prepared_resource: Optional["LocalResource"] = None,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
@@ -989,6 +1017,12 @@ class ResourceProcessor:
                     )
                 result["source_path"] = parse_result.source_path or path
                 result["meta"] = parse_result.meta
+                parse_meta = parse_result.meta if isinstance(parse_result.meta, dict) else {}
+                total_files = self._source_file_count(parse_result, parse_meta)
+                if total_files is not None:
+                    result["total_files"] = total_files
+                    if on_total_files is not None:
+                        on_total_files(total_files)
 
                 # Non-strict imports may commit readable content without inferring deletions.
                 if not parse_result.temp_dir_path:
@@ -998,7 +1032,6 @@ class ResourceProcessor:
                     )
                     return result
 
-                parse_meta = parse_result.meta if isinstance(parse_result.meta, dict) else {}
                 is_directory_aggregate = all(
                     key in parse_meta
                     for key in (
@@ -1322,6 +1355,8 @@ class ResourceProcessor:
                 ),
                 "semantic_source": semantic_source,
             }
+            if "total_files" in result:
+                prepared["total_files"] = result["total_files"]
             if defer_post_processing:
                 result["_post_process"] = prepared
                 result["_resource_lock"] = resource_lock
@@ -1420,6 +1455,8 @@ class ResourceProcessor:
             file_refresh = None
         should_refresh_file_parent = file_refresh is not None and not vectors_only
         result: Dict[str, Any] = {"status": "success", "root_uri": root_uri}
+        if "total_files" in prepared:
+            result["total_files"] = prepared["total_files"]
         if prepared.get("import_complete") is False:
             result.update(
                 status="partial",

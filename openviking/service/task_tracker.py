@@ -1250,6 +1250,7 @@ class TaskTracker:
         vector_written: bool = False,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         await self._finish_work(
             task_id,
@@ -1260,6 +1261,7 @@ class TaskTracker:
             context_count_delta=max(context_count_delta, int(vector_written)),
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
 
     async def mark_work_failed(
@@ -1271,6 +1273,7 @@ class TaskTracker:
         errors: Optional[Collection[Any]] = None,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         await self._finish_work(
             task_id,
@@ -1281,6 +1284,7 @@ class TaskTracker:
             context_count_delta=0,
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
 
     async def mark_work_requeued(
@@ -1312,6 +1316,7 @@ class TaskTracker:
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         mutation = await run_to_completion(
             lambda: self._store.finish_work(
@@ -1323,6 +1328,7 @@ class TaskTracker:
                 context_count_delta=context_count_delta,
                 account_id=account_id,
                 user_id=user_id,
+                **({"token_usage": token_usage} if token_usage is not None else {}),
             )
         )
         await self._emit_terminal(task_id, account_id, user_id, mutation)

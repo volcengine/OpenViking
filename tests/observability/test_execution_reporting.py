@@ -32,11 +32,13 @@ def test_one_record_per_call_and_no_invented_legacy_calls(monkeypatch, rows):
     monkeypatch.setattr(ark, "_create_sync_ark", lambda _: None)
     embedder = ark.VolcengineDenseEmbedder("ep-test", api_key="unused", dimension=2)
     embedder.cost_bearer = "ov"
-    embedder._update_telemetry_token_usage(
-        SimpleNamespace(usage={"prompt_tokens": 5}, model="embed-261201"), duration_seconds=0.1
+    ark._update_embedding_token_usage(
+        embedder,
+        SimpleNamespace(usage={"prompt_tokens": 5}, model="embed-261201"),
+        duration_seconds=0.1,
     )
-    embedder._update_telemetry_token_usage(
-        SimpleNamespace(usage=None, model="embed-261201"), duration_seconds=0.1
+    ark._update_embedding_token_usage(
+        embedder, SimpleNamespace(usage=None, model="embed-261201"), duration_seconds=0.1
     )
     assert [r["event_name"] for r in rows] == [
         "vlm_call",
@@ -73,8 +75,8 @@ def test_ark_channels_preserve_missing_usage_on_failure(monkeypatch, rows):
     monkeypatch.setattr(ark, "_create_sync_ark", lambda _: None)
     for cls in (ark.VolcengineSparseEmbedder, ark.VolcengineHybridEmbedder):
         embedder = cls("ep-test", api_key="unused")
-        embedder._update_telemetry_token_usage(
-            SimpleNamespace(usage={"prompt_tokens": 0}), duration_seconds=0.1
+        ark._update_embedding_token_usage(
+            embedder, SimpleNamespace(usage={"prompt_tokens": 0}), duration_seconds=0.1
         )
         ark._record_failed_embedding_call(embedder, duration_seconds=0.1, error=TimeoutError())
         success, failure = rows[-2:]

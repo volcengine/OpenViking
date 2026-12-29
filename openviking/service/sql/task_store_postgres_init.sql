@@ -49,6 +49,7 @@ CREATE TABLE ov_tasks_works (
     error TEXT,
     errors JSONB,
     context_count INTEGER NOT NULL DEFAULT 0,
+    token_usage JSONB NULL,
     enqueued_at DOUBLE PRECISION NOT NULL,
     started_at DOUBLE PRECISION,
     finished_at DOUBLE PRECISION,

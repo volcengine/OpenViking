@@ -687,6 +687,9 @@ class UnderstandingAPI(BaseParser):
             ):
                 usage_response_id = response_id or body.get("id")
                 if isinstance(usage_response_id, str) and usage_response_id.strip():
+                    from openviking.observability.task_usage import record_understanding_usage
+
+                    record_understanding_usage(usage_response_id, body)
                     try:
                         from openviking.observability.reporting.runtime import (
                             report_understanding_usage,
