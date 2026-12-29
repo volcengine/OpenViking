@@ -375,7 +375,7 @@ function safeDecodeUri(value: string): string {
 function resolveMarkdownAssetTarget(
   assetPath: string,
   fileUri: string,
-): MarkdownAssetTarget {
+): MarkdownAssetTarget | null {
   const trimmed = assetPath.trim()
   if (!trimmed || trimmed.startsWith('#')) {
     return { kind: 'raw', value: trimmed }
@@ -383,6 +383,17 @@ function resolveMarkdownAssetTarget(
 
   if (/^(https?:|data:|blob:|mailto:|tel:)/i.test(trimmed)) {
     return { kind: 'external', value: trimmed }
+  }
+
+  if (trimmed.startsWith('//')) {
+    return { kind: 'external', value: trimmed }
+  }
+
+  if (
+    !trimmed.startsWith(vikingPrefix) &&
+    /^[a-z][a-z\d+.-]*:/i.test(trimmed)
+  ) {
+    return null
   }
 
   // Split URL components before decoding; %23 is literal filename data.
@@ -455,8 +466,8 @@ function DirectoryMarkdownLink({
   href?: string
   onNavigate?: (uri: string) => void
 }) {
-  const decodedHref = href ? safeDecodeUri(href.trim()) : ''
-  if (!decodedHref.startsWith(vikingPrefix)) {
+  const target = href ? resolveMarkdownAssetTarget(href, fileUri) : null
+  if (target?.kind !== 'viking') {
     return <a href={href}>{children}</a>
   }
 
@@ -1942,7 +1953,7 @@ export function FilePreview({
                                 a: ({ href, children }) => (
                                   <DirectoryMarkdownLink
                                     href={href}
-                                    fileUri={file.uri}
+                                    fileUri={`${normalizeDirUri(file.uri)}.${level.id}.md`}
                                     onNavigate={onNavigate}
                                   >
                                     {children}
