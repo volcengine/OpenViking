@@ -150,6 +150,9 @@ class GatewayConfig(BaseModel):
     trusted_host_headers: bool = False
     # Allow a trusted fronting service to supply request-scoped routes and policy.
     host_routing: bool = False
+    # Let a model request ask for openviking_diagnostics in its reply with
+    # X-OpenViking-Diagnostics: 1.
+    response_diagnostics: bool = False
     log_retention_days: int = Field(default=30, ge=1)
     max_body_bytes: int = Field(default=256 * 1024**2, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)

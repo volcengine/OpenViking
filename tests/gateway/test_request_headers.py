@@ -1,5 +1,6 @@
 """Model-route responses carry the request ID and say which errors the gateway produced."""
 
+import gzip
 import json
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pytest
 from aiohttp import web
 
 from openviking_gateway import proxy
+from openviking_gateway.diagnostics import KEY
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
 ERROR_HEADERS = (
@@ -116,6 +118,41 @@ async def test_gateway_errors_carry_reason_origin_and_attempted(
     assert response.headers["x-openviking-upstream-attempted"] == attempted
     assert "retry-after" not in response.headers
     assert "x-openviking-upstream-id" not in response.headers
+
+
+async def test_diagnostics_on_gateway_errors_only(running_gateway):
+    app, client, _, issued, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    chat, asked = "/v1/chat/completions", {"X-OpenViking-Diagnostics": "1"}
+    unknown = {"Authorization": "Bearer ovgw_unknown", **asked}
+    response = await client.post(chat, headers=unknown, json=CHAT)
+    found = response.json()[KEY]
+    assert response.status_code == 401 and found.pop("timings_ms").keys() == {"auth"}
+    assert found == {
+        "request_id": response.json()["request_id"],
+        "upstream_calls": [],
+        "tools": [],
+        "degradations": [],
+    }
+    # Not a model call.
+    assert KEY not in (await client.get("/v1/models", headers=unknown)).json()
+    headers = bearer(issued, **asked)
+    response = await client.post("/v1/messages/count_tokens", headers=headers, json=CHAT)
+    assert response.json() == {"input_tokens": 20}
+    # A provider's error, and replies the gateway does not read, pass as they are.
+    response = await client.post(chat, headers=headers, json={**CHAT, "model": "error"})
+    assert response.status_code == 429
+    assert response.content == b'{"error":{"raw":"provider error"}}'
+    packed = gzip.compress(b'{"choices": []}')
+    for body, encoding in [(packed, {"Content-Encoding": "gzip"}), (b"ok", {})]:
+
+        async def backend(request, body=body, encoding=encoding):
+            if request.path == chat:
+                return web.Response(body=body, headers=encoding, content_type="application/json")
+
+        app.state.test_backend["handler"] = backend
+        async with client.stream("POST", chat, headers=headers, json=CHAT) as response:
+            assert b"".join([chunk async for chunk in response.aiter_raw()]) == body
 
 
 async def test_credential_is_one_key_from_x_api_key_or_bearer(running_gateway):

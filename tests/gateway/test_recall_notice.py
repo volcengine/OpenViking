@@ -1,6 +1,7 @@
 """The recall notice: the user sees it at the start of a reply; the model and memory never do."""
 
 import copy
+import re
 
 import orjson
 import pytest
@@ -12,6 +13,7 @@ from test_native_tools import native_events, native_response, request_body, visi
 from openviking_gateway.blocks import gateway_note
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.models import Policy
 from openviking_gateway.notices import RECALL_NOTICE, recall_notice
 from openviking_gateway.protocols import SSEDecoder
@@ -536,6 +538,88 @@ async def test_flag_off_relays_upstream_bytes(running_gateway, protocol, streami
     assert response.status_code == 200 and response.content == raw
     logs = (await client.get("/admin/logs", headers=admin)).json()
     assert "hidden_rounds" not in logs[0] and logs[0]["recall_count"] == 1
+
+
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("tools", [False, True])
+async def test_diagnostics_only_when_enabled_and_asked_for(running_gateway, protocol, tools):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin, recall=True, gateway_tools=tools, show_tool_calls=False)
+    # With tools, every request runs one hidden round before it answers.
+    model_backend(
+        app,
+        protocol,
+        False,
+        [],
+        [],
+        lambda number: native_response(protocol, 1, owned=tools and number % 2 == 1),
+    )
+    replies = []
+    for enabled, value in [(False, "1"), (True, None), (True, "true"), (True, "1")]:
+        app.state.config.response_diagnostics = enabled
+        headers = {"Authorization": "Bearer " + key["key"]}
+        if value:
+            headers["X-OpenViking-Diagnostics"] = value
+        replies.append(
+            await client.post(PATHS[protocol], headers=headers, json=request_body(protocol, False))
+        )
+    # The tool loop gives each reply an id of its own.
+    *off, on = [re.sub(rb"ovgw-[0-9a-f]{32}", b"ovgw", reply.content) for reply in replies]
+    assert KEY.encode() not in off[0] and off == off[:1] * 3
+    body, on = orjson.loads(on), replies[-1]
+    found = body.pop(KEY)
+    assert body == orjson.loads(off[0])
+    assert int(on.headers["content-length"]) == len(on.content)
+    assert found["request_id"] == on.headers["x-openviking-request-id"]
+    assert found["context"] == {"applied": True, "recall_count": 1, "recall_reason": "recalled"}
+    assert found["timings_ms"].keys() == {"auth", "read", "route", "prepare", "upstream_ttfb"}
+    assert found["timings_ms"]["prepare"].keys() == {"total", "recall"}
+    assert [call["kind"] for call in found["upstream_calls"]] == ["model", "tool_continuation"][
+        : 1 + tools
+    ]
+    for call in found["upstream_calls"]:
+        assert call["status"] == 200 and call["duration_ms"] > 0 and call["usage"]
+        assert call["upstream_id"] == protocol and "error" not in call
+    assert [(t["round"], t["name"], t["outcome"]) for t in found["tools"]] == (
+        [(1, "openviking_search", "done")] if tools else []
+    )
+    assert found["degradations"] == []
+
+
+async def test_diagnostics_and_record_hold_no_content(running_gateway):
+    app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    await enable_tools(client, admin, recall=True)
+
+    async def backend(request):
+        if request.path == "/api/v1/search/search":
+            entry = {"uri": "viking://user/alice/memories/quartz", "text": "quartz memory"}
+            result = {"entries": [entry], "rendered": "quartz memory"}
+            return web.json_response({"status": "ok", "result": result})
+        if request.path == "/mcp":
+            content = [{"type": "text", "text": "quartz result"}]
+            return web.json_response({"id": 1, "result": {"content": content, "isError": True}})
+        if request.path == PATHS["chat"]:
+            messages = (await request.json())["messages"]
+            assert "quartz memory" in orjson.dumps(messages[0]).decode()
+            value = native_response("chat", 1, owned=messages[-1]["role"] != "tool")
+            for call in value["choices"][0]["message"].get("tool_calls", []):
+                call["function"]["arguments"] = '{"query":"quartz argument"}'
+            return web.json_response(value)
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        PATHS["chat"],
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
+        json=request_body("chat", False),
+    )
+    found = response.json()[KEY]
+    [record] = (await client.get("/admin/logs", headers=admin)).json()
+    assert found["tools"] == record["tools"] and found["tools"][0]["reason"] == "tool_error"
+    assert "quartz" not in orjson.dumps([found, record]).decode() and KEY not in record
+    # The record names the provider's host; the client is not told.
+    assert record["upstream_calls"][0]["upstream_host"] == "127.0.0.1"
+    assert "127.0.0.1" not in orjson.dumps(found).decode()
 
 
 async def test_retry_repeats_the_notice_and_a_continuation_shows_none(running_gateway):

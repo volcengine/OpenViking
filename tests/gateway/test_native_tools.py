@@ -1837,9 +1837,10 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         return await reply(request, protocol, value, streaming)
 
     app.state.test_backend["handler"] = backend
+    app.state.config.response_diagnostics = True
     response = await client.post(
         path,
-        headers={"Authorization": "Bearer " + key["key"]},
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
         json=request_body(protocol, streaming),
     )
     assert len(calls) == 2
@@ -1850,6 +1851,10 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         assert response.status_code == 502
         assert response.json()["reason"] == "upstream_disconnected"
         assert response.json()["detail"] == detail
+        found = response.json()["openviking_diagnostics"]
+        assert [t["outcome"] for t in found["tools"]] == ["done"]
+        assert [c.get("error") for c in found["upstream_calls"]] == [None, "upstream_disconnected"]
+        assert found["degradations"] == ["hidden_tool_loop_failed"]
         return
     assert response.status_code == 200
     kind = "server_error" if protocol == "responses" else "upstream_disconnected"

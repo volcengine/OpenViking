@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from openviking.core.peer_id import normalize_peer_id
 from openviking.observability.log_safety import short_hash
 
+from . import diagnostics
 from .billing import UpstreamBilling
 from .client import PEER_HEADER
 from .kernel import Budget
@@ -1034,20 +1035,29 @@ class ProxyRequest:
                 "gateway reply bookkeeping failed; preserving response", extra={"degraded": True}
             )
 
+    def close_call(self, error=""):
+        """Close the current model call with what its reply reported; an already closed one stays."""
+        assembler = self.capture.assembler
+        error = error or self.metrics.get("error_reason", "")
+        self.billing.end(
+            self.model_call,
+            status=self.response.status,
+            envelope=assembler.envelope if assembler else None,
+            usage=assembler.usage if assembler else None,
+            stop_reason=assembler.stop_reason if assembler else None,
+            complete=self.capture.finished and not error,
+            error=error or ("upstream_error" if self.response.status >= 300 else ""),
+        )
+
+    def diagnostics_payload(self):
+        """The diagnostics object of a reply that is complete but not sent yet."""
+        self.close_call()
+        return diagnostics.payload(self.metrics)
+
     async def finish(self):
         """Book an answered request and write its record; called once per answered request."""
         try:
-            assembler = self.capture.assembler
-            self.billing.end(
-                self.model_call,
-                status=self.response.status,
-                envelope=assembler.envelope if assembler else None,
-                usage=assembler.usage if assembler else None,
-                stop_reason=assembler.stop_reason if assembler else None,
-                complete=self.capture.finished and not self.metrics.get("error_reason"),
-                error=self.metrics.get("error_reason", "")
-                or ("upstream_error" if self.response.status >= 300 else ""),
-            )
+            self.close_call()
             self.metrics.update(self.capture.usage or {})
             if self.upstream.get("vendor") in ARK_VENDORS:
                 self.metrics["cache_min_tokens"] = self.upstream.get("cache_min_tokens", 1024)
@@ -1273,9 +1283,13 @@ class ProxyRequest:
             await self.finish()
             return failed
         await self.relay()
+        sent = loop.sent
+        if self.record.diagnostics:
+            # A new object: ``loop.sent`` can be what bookkeeping reads as the reply.
+            sent = {**sent, diagnostics.KEY: self.diagnostics_payload()}
         self.record.deferred = True
         return _FinishingResponse(
-            orjson.dumps(loop.sent),
+            orjson.dumps(sent),
             headers=headers,
             media_type="application/json",
             cleanup=self.finish,
@@ -1393,30 +1407,31 @@ class ProxyRequest:
                     pass
             elif response.status >= 300 and (code := error_code(content)):
                 self.metrics["upstream_error_code"] = code
+            received = content
             if relay:
                 try:
-                    unsealed = await relay.reply(content)
+                    content = await relay.reply(content)
                 except ToolLoopError as error:
                     # The upstream answered in full and bills for it; only the client goes without.
                     capture.complete = False
-                    assembler = capture.assembler
-                    self.billing.end(
-                        self.model_call,
-                        status=response.status,
-                        envelope=assembler.envelope if assembler else None,
-                        usage=assembler.usage if assembler else None,
-                        stop_reason=assembler.stop_reason if assembler else None,
-                        error=error.code,
-                    )
+                    self.close_call(error.code)
                     raise GatewayError(error.code, str(error)) from None
                 self.metrics["secrets_unsealed"] = relay.unsealer.unsealed
-                if unsealed is not content:
-                    content = unsealed
-                    headers = {
-                        k: v
-                        for k, v in headers.items()
-                        if k.lower() not in {"content-length", "etag"}
-                    }
+            if (
+                self.record.diagnostics
+                and response.status < 300
+                and not response.headers.get("content-encoding")
+            ):
+                try:
+                    value = orjson.loads(content)
+                except ValueError:
+                    value = None
+                if isinstance(value, dict):
+                    content = orjson.dumps({**value, diagnostics.KEY: self.diagnostics_payload()})
+            if content is not received:
+                headers = {
+                    k: v for k, v in headers.items() if k.lower() not in {"content-length", "etag"}
+                }
         except BaseException as error:
             self.billing.end(
                 self.model_call,
