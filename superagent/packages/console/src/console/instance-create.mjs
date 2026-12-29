@@ -13,10 +13,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as platform from '../../../daemon/src/platform/index.mjs';
-import { OV_SOUL_URI, ownSoulUri, rolePresetText, seededSoul, withNamePlaceholder } from '../../../daemon/src/conversation-policy.mjs';
+import { OV_SOUL_URI, ownSoulUri, rolePresetText, withNamePlaceholder } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
-import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
+import { soulRole, writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -59,10 +59,10 @@ import {
   typedConfigPath,
   writeOVSoul,
 } from '../../../cli/src/ov-setup.mjs';
-import { consentChoices, PRIVACY_CONSENT_VERSION } from '../../../cli/src/privacy-consent.mjs';
+import { withoutMessages } from '../../../cli/src/privacy-consent.mjs';
 import { detectRuntimes } from '../../../cli/src/runtimes.mjs';
 import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
-import { FlowError, manifestRevision, resolveLarkCliBin, validateChannelInput } from './channel-flow.mjs';
+import { consentCatalog, FlowError, manifestRevision, resolveLarkCliBin, validateChannelInput } from './channel-flow.mjs';
 
 const require = createRequire(import.meta.url);
 const { BUILTIN_CHANNELS, RESERVED_INSTANCE_IDS, ROLE_PRESETS } = require('../../../../deployment-config.cjs');
@@ -260,13 +260,7 @@ export function createInstanceCreator({
         canBePrimary: true,
         available: id === 'lark' ? larkCliAvailable : true,
       })),
-      privacyConsent: {
-        version: PRIVACY_CONSENT_VERSION,
-        // initialRoles: the roles a capability starts ticked for (an AI colleague reads the owner's chats).
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial, initialRoles }) => ({
-          value, owner, initial, ...(initialRoles ? { initialRoles } : {}),
-        })),
-      },
+      consent: consentCatalog(),
       slack: {
         createUrl: createAppUrl('OpenViking SuperAgent'),
         manifest: appManifest('OpenViking SuperAgent'),
@@ -390,6 +384,7 @@ export function createInstanceCreator({
       legacySoulWarning: hasLegacySoulExtraction(result.version),
       identityChoices,
       soulExists: Boolean(soulText),
+      soulRole: soulRole(soulText),
       soulExcerpt: soulText.trim().split('\n').slice(0, 6).join('\n').slice(0, 300),
       ...(freeId ? { suggestedId: freeId, suggestedName: freeName } : {}),
     };
@@ -509,12 +504,6 @@ export function createInstanceCreator({
         throw new FlowError(400, 'validation_failed', { fieldErrors });
       }
 
-      const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
-      const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {
-        requireConsent: channelType === 'lark',
-        larkCliAvailable: Boolean(larkCliBin),
-      });
-
       const dataDir = path.join(superagentHome(env), 'data', id);
       const identityMode = trimString(body.identityMode) || 'key';
       // Only a connection checked as able to create users is asked to.
@@ -523,18 +512,33 @@ export function createInstanceCreator({
       // Two instances of this machine on one OpenViking user: the new one gets
       // a soul of its own, as in the terminal setup.
       const ownSoul = identityMode === 'key' && Boolean(ovEntry.sharedWith);
+      // The soul: the role chosen, where that is allowed, or the one that is
+      // there, of which an instance with a soul of its own gets a copy.
+      const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
+      const preset = role && (!kept || ownSoul || soulAction === 'replace') ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
+      const content = preset ? rolePresetText(preset) : ownSoul ? withNamePlaceholder(kept) : null;
+
+      const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
+      const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {
+        // The role it will have by that soul: a Q&A assistant is offered less.
+        role: soulRole(content ?? kept),
+        larkCliAvailable: Boolean(larkCliBin),
+      });
 
       // Build candidate manifest and validate BEFORE touching disk or showing QR.
       const candidatePort = await allocate(manifest);
       const probeEnv = detectionEnv(env, manifest);
       const pinned = runtime.binEnv && runtime.bin ? { [runtime.binEnv]: runtime.bin } : {};
+      // People @ a Feishu/Lark bot by its app's name, which can be changed on
+      // the page that makes it.
+      const nameOf = (bound) => (bound?.appName && bound.appName.length <= 40 ? bound.appName : displayName);
       const buildAgent = ({ ovConfig, port, bound = null }) => {
         let model = runtime.model;
         if (dshDraft) model = `dsh:${dshDraft.route}/${dshDraft.model}`;
         else if (BARE_DSH_MODELS.has(model) && runtime.route) model = `dsh:${runtime.route}`;
         const agent = {
           id,
-          displayName,
+          displayName: nameOf(bound),
           channel: channelType,
           connectors: [channelType],
           dataDir,
@@ -554,7 +558,7 @@ export function createInstanceCreator({
             agent.larkMessageAccess = 'bot';
             if (bound?.ownerOpenId) agent.larkOwnerOpenId = bound.ownerOpenId;
           }
-          if (validatedChannel.privacyConsent) agent.privacyConsent = validatedChannel.privacyConsent;
+          agent.privacyConsent = validatedChannel.privacyConsent;
         }
         return withDefaultTempDir({ ...agent, port }, {
           OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR,
@@ -641,19 +645,16 @@ export function createInstanceCreator({
               });
             }
 
-            // The soul: the role chosen, where that is allowed, or the one that
-            // is there, of which an instance with a soul of its own gets a copy.
-            const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
-            const preset = role && (!kept || ownSoul || soulAction === 'replace') ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
-            const content = preset ? rolePresetText(preset) : ownSoul ? withNamePlaceholder(kept) : null;
-            let seededRole = seededSoul(content ?? kept).role;
+            let seededRole = soulRole(content ?? kept);
             if (content) {
               try {
                 await soul.write({ configPath: ownedOvConfig, uri: finalAgent.soulUri, content });
               } catch {
-                // Non-fatal, as in setup.mjs: it goes on with what is there.
+                // Non-fatal, as in setup.mjs: it goes on with what is there, and
+                // as a Q&A assistant by that does not read the owner's chats.
                 finalAgent.soulUri = OV_SOUL_URI;
-                seededRole = seededSoul(kept).role;
+                seededRole = soulRole(kept);
+                if (seededRole === 'qa' && finalAgent.privacyConsent) finalAgent.privacyConsent = withoutMessages(finalAgent.privacyConsent);
               }
             }
 
@@ -667,7 +668,7 @@ export function createInstanceCreator({
 
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
             // What the first start's onboarding goes by, as setup leaves it.
-            try { writeOnboardingSeed(dataDir, { role: seededRole, language: body.language, appId: bound?.appId }); } catch {}
+            try { writeOnboardingSeed(dataDir, { role: seededRole, language: body.language, appId: bound?.appId, brand: bound?.brand }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}
@@ -676,8 +677,12 @@ export function createInstanceCreator({
             return {
               instanceId: id,
               connectorId: channelType,
-              displayName,
+              displayName: finalAgent.displayName,
               primary: true,
+              // A user made for it has a key its owner has not seen: said
+              // where it is, not what it is.
+              ...(identityMode === 'register'
+                ? { memoryUser: { user: readOVConfig(finalAgent.ovConfig).user, file: shortenHome(finalAgent.ovConfig, homeDir) } } : {}),
               ...started,
             };
           },

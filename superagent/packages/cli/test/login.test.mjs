@@ -250,6 +250,24 @@ test('Feishu login without the update asks the owner only for the user scopes th
   assert.equal(login[login.indexOf('--scope') + 1], lark.few.user.join(' '));
 });
 
+test('Feishu login asks for what the owner agreed to, on the app\'s page and in their own login', async (t) => {
+  const capabilities = ['ownerDocs', 'ownerCalendar'];
+  const m = machine(t, (home) => [agent(home, 'haha', { privacyConsent: { version: 1, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities } })], { answers: ['y'] });
+  const lark = fakeLarkCli(m.home);
+  m.options.env.LARK_CLI_BIN = lark.bin;
+  let asked;
+  m.options.connect.register = async ({ addons }) => {
+    asked = addons.scopes;
+    fs.writeFileSync(path.join(m.home, 'updated'), '');
+    return { client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } };
+  };
+  assert.equal(await loginCommand(['lark'], m.options), 0);
+  const scopes = larkScopes('owner', capabilities);
+  assert.deepEqual(asked, scopes);
+  const login = lark.calls().find((args) => args.includes('--no-wait'));
+  assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '));
+});
+
 test('Feishu login for a bot-only app never starts user authorization', async (t) => {
   const m = machine(t, (home) => [agent(home, 'haha', { larkMessageAccess: 'bot' })], { answers: ['n'] });
   const lark = fakeLarkCli(m.home);

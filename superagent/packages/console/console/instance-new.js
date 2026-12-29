@@ -678,9 +678,9 @@ export function createInstanceNewPage({
 
     const catalogForCreate = {
       channels: preflight.channels ?? [],
-      privacyConsent: preflight.privacyConsent,
-      // What the consent starts with depends on the role chosen in step 2.
-      role: draft.role,
+      consent: preflight.consent,
+      // A Q&A assistant is offered less, chosen in step 2 or found there.
+      role: draft.role === 'keep' ? draft.ovVerified?.soulRole : draft.role,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },
@@ -769,6 +769,9 @@ export function createInstanceNewPage({
         h('div', { class: 'form-settle-steps' },
           h('div', { class: 'form-settle-row ok' }, badge('ok'), h('span', {}, t("验证 OpenViking 与主渠道绑定"))),
           h('div', { class: 'form-settle-row ok' }, badge('ok'), h('span', {}, t("写入实例配置与工作区"))),
+          result.memoryUser
+            ? h('div', { class: 'form-settle-row ok' }, badge('ok'),
+              h('span', {}, t("在 OpenViking 新建了用户 {0}，它的 Key 是 {1} 里的 api_key", result.memoryUser.user, result.memoryUser.file))) : null,
           h('div', { class: `form-settle-row ${startStep[1]}` }, badge(startStep[1]), h('span', {}, startStep[0]))),
         result.firstMessageHint
           ? h('div', { class: 'banner warn form-done-tip' }, t("最后一步：请用手机微信给该机器人发送一条消息，以建立会话连接。"))

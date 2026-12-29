@@ -160,7 +160,8 @@ function holderOf(taken, { url, apiKey, user }) {
 async function chooseIdentity({ prompter, instanceId, changing }, { result, config }) {
   if (requestNamesUser(result.authMode, config)) return { mode: 'instance' };
   if (ovMissing(result) === 'user') {
-    prompter.info(t('这是 Root Key，读写不了记忆，会用它给助手新建一个用户', 'This is a Root key, which reads and writes no memory: it is used to create a user for the assistant'));
+    prompter.info(t('这是 Root Key，读写不了记忆，会用它给助手新建一个用户。新用户的 Key 存在这台机器上，设置完会告诉你在哪',
+      'This is a Root key, which reads and writes no memory: it is used to create a user for the assistant. That user’s key is kept on this machine; setup says where at the end'));
     return { mode: 'register' };
   }
   if (!changing || !canRegisterUser(result, config)) return { mode: 'key' };

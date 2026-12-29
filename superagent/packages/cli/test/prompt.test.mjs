@@ -131,6 +131,24 @@ test('drawn select: the cursor row is one highlighted bar, every mark is a squar
   assert.doesNotMatch(shown(), /[❯●○]/);
 });
 
+test('a choice can start with none made: Enter alone gives no answer, the arrows make one', async () => {
+  const choices = ['甲', '乙', '丙'].map((label, index) => ({ label, value: label, disabled: index === 0 }));
+  for (const { prompter, type, shown } of [drawnTerminal(), plainTerminal()]) {
+    type('\r', DOWN, '\r');
+    assert.equal(await prompter.select('选哪个', choices, { initial: null }), '乙', 'the first that can be chosen');
+    assert.match(stripAnsi(shown()), /还没选：先用 ↑↓ 移到要选的那一行，再按回车/);
+    type(UP, '\r');
+    assert.equal(await prompter.select('选哪个', choices, { initial: null }), '丙', '↑ from none is the last');
+  }
+});
+
+test('a notice stands out: its names in one column, its text wrapped beside a bar', () => {
+  const { prompter, shown } = drawnTerminal();
+  prompter.output.columns = 30;
+  prompter.notice('看清楚', [['能看', '文档、日历、通讯录、任务和会议纪要'], ['以后', '能改']]);
+  assert.deepEqual(stripAnsi(shown()).split('\n'), ['', '  ▲ 看清楚', '  │ 能看  文档、日历、通讯录、', '  │       任务和会议纪要', '  │ 以后  能改', '', '']);
+});
+
 test('drawn multiselect: the squares say what is ticked, the bar says where the cursor is', async () => {
   const { prompter, type, shown } = drawnTerminal();
   type(DOWN, ' ', '\r');

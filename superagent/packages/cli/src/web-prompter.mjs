@@ -73,6 +73,7 @@ export class WebPrompter {
   info(text) { this.entry('info', text); }
   warn(text) { this.entry('warn', text); }
   success(text) { this.entry('success', text); }
+  notice(title, rows) { this.entry('notice', title, { rows: rows.map((row) => row.map((part) => stripAnsi(part))) }); }
 
   spin(text) {
     const entry = this.entry('spin', text);
@@ -160,7 +161,7 @@ export class WebPrompter {
   }
 
   async select(question, choices, { initial = 0, label, back = true, footer = '', later = null } = {}) {
-    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], min: 1, label, back, footer, later });
+    const [value] = await this.pick(question, choices, { multiple: false, initial: initial === null ? [] : [initial], min: 1, label, back, footer, later });
     return value;
   }
 
@@ -175,13 +176,16 @@ export class WebPrompter {
       label: stripAnsi(text), ...(hint ? { hint: stripAnsi(hint) } : {}), ...(disabled ? { disabled: true } : {}),
     }));
     const shown = show(choices);
+    // A single choice starts on a row unless the caller wants none chosen.
+    const start = initial.filter((index) => enabled.includes(index));
+    if (!multiple && initial.length && !start.length) start.push(enabled[0]);
     const asked = this.ask({
       type: multiple ? 'multiselect' : 'select', label: stripAnsi(question), short: label, choices: shown,
-      initial: initial.filter((index) => enabled.includes(index)), min, back, ...(footer ? { footer: stripAnsi(footer) } : {}),
+      initial: start, min, back, ...(footer ? { footer: stripAnsi(footer) } : {}),
     }, (value) => {
-      const picked = [...new Set(Array.isArray(value) ? value : [value])];
+      const picked = [...new Set([value].flat())].filter((index) => index != null);
       if (!picked.every((index) => enabled.includes(index)) || (!multiple && picked.length !== 1)) {
-        throw new Error(t('选一项', 'Choose one'));
+        throw new Error(picked.length ? t('选一项', 'Choose one') : t('还没选：先点选一项', 'Nothing chosen yet: pick one first'));
       }
       if (picked.length < min) throw new Error(t(`至少选 ${min} 项`, `Choose at least ${min}`));
       picked.sort((a, b) => a - b);

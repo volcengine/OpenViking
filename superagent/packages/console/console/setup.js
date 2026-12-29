@@ -1,4 +1,4 @@
-import { pageCard, qrImage } from './channel-form.js';
+import { noticePanel, pageCard, qrImage } from './channel-form.js';
 import { localized, language, t } from './i18n.js';
 
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
@@ -86,6 +86,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       return h('h2', { class: 'setup-section' }, text, entry.step ? h('span', { class: 'num' }, `${entry.step} / ${entry.total}`) : null);
     }
     if (!text) return null;
+    if (entry.kind === 'notice') return noticePanel(h, text, entry.rows);
     if (entry.kind === 'answer') return h('div', { class: 'setup-answer' }, h('span', {}, entry.label), h('b', {}, text));
     if (entry.kind === 'text') return h('div', { class: 'setup-text' }, linked(text));
     if (entry.kind === 'spin') return h('div', { class: 'setup-line' }, h('span', { class: 'spin' }), h('span', {}, text));
@@ -134,14 +135,13 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       const multiple = question.type === 'multiselect';
       const chosen = new Set(question.initial ?? []);
       const enabled = question.choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
-      if (!multiple && !chosen.size) chosen.add(enabled[0]);
       options = question.choices.map((choice, index) => h('button', {
         class: 'setup-option', type: 'button', role: multiple ? 'checkbox' : 'radio', disabled: choice.disabled,
         'aria-checked': String(chosen.has(index)), tabindex: '-1',
         onclick: () => pick(index), ondblclick: () => { if (!multiple) submit(index); },
       }, h('span', { class: `setup-mark ${multiple ? 'box' : ''}` }), optionText(choice)));
       const refresh = () => options.forEach((option, index) => option.setAttribute('aria-checked', String(chosen.has(index))));
-      let cursor = enabled.includes([...chosen][0]) ? [...chosen][0] : enabled[0];
+      let cursor = [...chosen].find((index) => enabled.includes(index)) ?? enabled[0];
       const focus = (index) => {
         cursor = index;
         options.forEach((option, at) => option.setAttribute('tabindex', at === index ? '0' : '-1'));
@@ -158,7 +158,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
           const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
           if (!step) return;
           event.preventDefault();
-          const next = enabled[(enabled.indexOf(cursor) + step + enabled.length) % enabled.length];
+          // With none chosen yet, the first key chooses the row it is on.
+          const next = multiple || chosen.size ? enabled[(enabled.indexOf(cursor) + step + enabled.length) % enabled.length] : cursor;
           if (multiple) focus(next); else pick(next);
         },
       }, options);

@@ -13,7 +13,7 @@ import { t } from './i18n.mjs';
 import { IM_LABELS, chooseInstance, loadInstances } from './instances.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import { which } from './runtimes.mjs';
-import { completeLarkApp, connectWeixin, larkScopes, reauthorizeOwner, weixinFirstMessage } from './setup.mjs';
+import { completeLarkApp, connectWeixin, instanceScopes, reauthorizeOwner, weixinFirstMessage } from './setup.mjs';
 
 // `ovsa login <lark|weixin|email|telegram|slack|qq|onebot|dingtalk> [instance]`: authorize again what an
 // instance already has, after a login expired or a password changed. For
@@ -117,7 +117,7 @@ export async function loginCommand([connector, requested, ...extra], {
   const bin = larkCliBin(env, deployment);
   if (!bin) throw new Error(t('找不到 lark-cli：这个安装不完整，重新运行安装脚本', 'lark-cli is missing: this install is incomplete, run the installer again'));
   const larkCli = new LarkCli(bin);
-  const scopes = larkScopes(agent.larkMessageAccess);
+  const scopes = instanceScopes(agent);
   const { inspected } = await completeLarkApp({ agent, prompter, larkCli, scopes, register: connect.register });
   await reauthorizeOwner({ agent, prompter, larkCli, scopes, inspected });
   return 0;

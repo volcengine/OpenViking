@@ -9,6 +9,7 @@ import path from 'node:path';
 import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
 import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
 import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
+import { soulRole } from '../../../daemon/src/onboarding.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { inputMemoryMarkers } from './text.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
@@ -274,6 +275,17 @@ export async function readMemoryArchive(agent, kind, id, fetchImpl) {
   } catch (error) {
     return { state: error?.httpStatus === 404 ? 'missing' : 'unavailable' };
   }
+}
+
+// The role the instance's soul gives it; null for one of the owner's own, and
+// for one that cannot be read.
+export async function readSoulRole(agent, fetchImpl) {
+  try {
+    const uri = agent.soulUri || OV_SOUL_URI;
+    if (isLocalSoul(uri)) return soulRole(await fs.promises.readFile(resolveLocalSoulPath(uri), 'utf8'));
+    const client = ovConnection(agent, fetchImpl);
+    return soulRole((await readOpenVikingSoul(uri, client && ((candidate) => readOVText(client, candidate, -1)))).text);
+  } catch { return null; }
 }
 
 export async function readMemorySoul(agent, fetchImpl) {

@@ -141,55 +141,103 @@ test('a link too long to print waits for l, and the page speaks the run\'s langu
 
 const settled = () => new Promise((resolve) => { setImmediate(resolve); });
 const page = (s, options) => showPage(s.prompter, { url: FEISHU, title: '创建飞书机器人', todo: '在页面上点创建', env: {}, ...options });
+const press = async (s, key) => { s.input.write(key); await settled(); };
 
-test('a page to confirm opens by itself: no code, no link, until a key asks for them', async (t) => {
+// What the last `draw` left on screen, for a wait whose rows are drawn again
+// under whatever is printed above them.
+const lastRows = (s) => stripAnsi(s.text()).split(/\r+/).at(-1);
+const keyRows = (s) => [...stripAnsi(s.text().slice(s.text().lastIndexOf('\x1b[J') + 1)).matchAll(/^ {2}按 (\S) (.+)$/gm)].map(([, key, does]) => `${key} ${does}`);
+
+test('a page to confirm opens by itself: no code, no link, and a row for each key saying what it does', async (t) => {
   const s = screen(100, 40, true);
   const opened = [];
-  const scan = page(s, { open: async (url) => { opened.push(url); return true; }, onBack() {} });
+  const scan = page(s, { open: async (url) => { opened.push(url); return true; }, onBack() {}, stopKey: 'm', stopLabel: '用已有的机器人，填它的 App ID',
+    env: { TERM_PROGRAM: 'vscode', PATH: '' } });
   t.after(() => scan.stop());
   await settled();
   assert.deepEqual(opened, [FEISHU]);
-  const text = stripAnsi(s.text());
-  assert.match(text, /创建飞书机器人[\s\S]*已在浏览器打开，在页面上点创建[\s\S]*等你在页面上确认 0:00 +│ l 链接 · q 二维码 · ← 返回/);
-  assert.doesNotMatch(text, /[▀▄█]|open\.feishu\.cn/);
+  assert.match(stripAnsi(s.text()), /创建飞书机器人[\s\S]*飞书页面已在浏览器里打开。在页面上点创建\n/);
+  assert.deepEqual(keyRows(s), ['l 显示链接，页面没出来时用', 'q 显示二维码，用手机飞书扫', 'm 用已有的机器人，填它的 App ID', '← 返回上一步']);
+  assert.match(lastRows(s), /^\S* *\S 等你在页面上确认 0:00$/);
+  assert.doesNotMatch(stripAnsi(s.text()), /[▀▄█]|open\.feishu\.cn/);
 
-  s.input.write('l');
-  await settled();
+  // With the link on screen, copying it takes the place of showing it.
+  await press(s, 'l');
   assert.ok(stripAnsi(s.text()).includes(`\n${FEISHU}\n`), 'the whole address, on a line of its own');
-  // The code is far wider than this window, and nothing here shows images.
-  s.input.write('q');
-  await settled();
-  const [, image] = stripAnsi(s.text()).match(/存成了图片：(\S+scan\.png)/);
-  assert.equal(fs.existsSync(image), true);
-  scan.stop();
-  assert.equal(fs.existsSync(image), false);
+  assert.deepEqual(keyRows(s).slice(0, 2), ['c 复制链接', 'q 显示二维码，用手机飞书扫']);
 });
 
-test('a browser that does not open leaves the link: whole on a plain terminal, as a word where links are drawn', async (t) => {
-  const plain = screen(100, 40, true);
-  const first = page(plain, { open: async () => false });
+test('a browser that does not open leaves the whole address, to click or to copy', async (t) => {
+  const s = screen(100, 40, true);
+  const copied = [];
+  const first = page(s, { open: async () => false, copy: async (text) => { copied.push(text); return false; } });
   t.after(() => first.stop());
   await settled();
-  assert.ok(stripAnsi(plain.text()).includes(`这里打不开浏览器。在你电脑上打开这个链接，在页面上点创建：\n`));
-  assert.ok(stripAnsi(plain.text()).includes(`\n${FEISHU}\n`));
+  assert.match(stripAnsi(s.text()), /这台机器打不开浏览器。点下面的链接，或者复制到你电脑的浏览器里打开：\n/);
+  assert.ok(stripAnsi(s.text()).includes(`\n${FEISHU}\n`));
+  assert.ok(s.text().includes(`\x1b]8;;${FEISHU}\x07`), 'every row of it is the link');
+  assert.match(stripAnsi(s.text()), /› 在页面上点创建\n/);
+  assert.doesNotMatch(stripAnsi(s.text()), /⌘|Ctrl/);
+  // The code would be a file on this server, so it is not on offer, and a key that is not does nothing.
+  assert.deepEqual(keyRows(s), ['c 复制链接']);
+  const before = s.text().length;
+  await press(s, 'q');
+  await press(s, 'l');
+  assert.doesNotMatch(stripAnsi(s.text().slice(before)), /二维码|open\.feishu\.cn/);
+  await press(s, 'c');
+  await press(s, 'c');
+  assert.deepEqual(copied, [FEISHU, FEISHU]);
+  assert.equal(stripAnsi(s.text()).split('链接已复制。粘贴出来不对的话，直接选中上面的链接复制').length, 2, 'said once');
 
   // It looked open, and then the opener gave up.
   const late = screen(100, 40, true);
   let failed;
-  const third = page(late, { open: async (url, { onFailed }) => { failed = onFailed; return true; } });
-  t.after(() => third.stop());
+  const second = page(late, { open: async (url, { onFailed }) => { failed = onFailed; return true; } });
+  t.after(() => second.stop());
   await settled();
   assert.ok(!stripAnsi(late.text()).includes(FEISHU));
   failed();
   assert.ok(stripAnsi(late.text()).includes(`\n${FEISHU}\n`));
+});
 
-  const linked = screen(100, 40, true);
-  const second = page(linked, { open: async () => false, env: { LC_TERMINAL: 'iTerm2' } });
-  t.after(() => second.stop());
+test('the code of a page is drawn where it fits, and is an image where one can be shown', async (t) => {
+  const roomy = screen(100, 60, true);
+  const drawn = page(roomy, { url: TELEGRAM, open: async () => false });
+  t.after(() => drawn.stop());
   await settled();
-  assert.match(stripAnsi(linked.text()), /按住 ⌘ 或 Ctrl 点一下 打开飞书，在页面上点创建/);
-  assert.ok(linked.text().includes(`\x1b]8;;${FEISHU}\x07`));
-  assert.ok(!stripAnsi(linked.text()).includes(FEISHU), 'the address waits for l');
+  assert.deepEqual(keyRows(roomy), ['c 复制链接', 'q 显示二维码，用手机飞书扫']);
+  await press(roomy, 'q');
+  assert.match(roomy.text(), /\x1b\[0;48;2;255;255;255m/);
+
+  // Too big for the window, with a desktop whose opener fails: the file is named.
+  const small = screen(100, 40, true);
+  const saved = page(small, { open: async () => true, env: { TERM_PROGRAM: 'vscode', PATH: '' } });
+  t.after(() => saved.stop());
+  await settled();
+  await press(small, 'q');
+  for (let left = 50; left && !/存成了图片/.test(small.text()); left -= 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  const [, image] = stripAnsi(small.text()).match(/存成了图片：(\S+scan\.png)/);
+  assert.equal(fs.existsSync(image), true);
+  saved.stop();
+  assert.equal(fs.existsSync(image), false);
+});
+
+test('the rows under a page are cleared as they were drawn, also after the window got narrower', async () => {
+  const s = screen(100, 40, true);
+  const scan = page(s, { open: async () => true, onBack() {}, env: { TERM_PROGRAM: 'vscode', PATH: '' } });
+  await settled();
+  // l, q, ← and the spinner: the cursor is on the last of four rows.
+  let before = s.text().length;
+  await press(s, 'l');
+  assert.ok(s.text().slice(before).startsWith('\r\x1b[3A\x1b[J'));
+  Object.assign(s.output, { columns: 16 });
+  before = s.text().length;
+  s.output.emit('resize');
+  const [, up] = s.text().slice(before).match(/^\r\x1b\[(\d+)A\x1b\[J/);
+  assert.ok(Number(up) > 3, 'rows that no longer fit take two or more');
+  scan.stop();
+  assert.ok(stripAnsi(s.text()).endsWith('\r'));
+  assert.equal(s.output.listenerCount('resize'), 0);
 });
 
 test('a page that is over says nothing more, and piped output gets the link at once', async () => {
@@ -204,6 +252,6 @@ test('a page that is over says nothing more, and piped output gets the link at o
 
   const piped = screen(100, 40);
   page(piped, { open: () => assert.fail('nothing opens for a script') }).stop();
-  assert.ok(stripAnsi(piped.text()).includes(`在你电脑上打开这个链接，在页面上点创建：\n`));
+  assert.match(stripAnsi(piped.text()), /在浏览器里打开这个链接：\n[\s\S]*在页面上点创建\n$/);
   assert.ok(stripAnsi(piped.text()).includes(FEISHU));
 });

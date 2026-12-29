@@ -8,19 +8,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browserCommand, openInBrowser } from './browser.mjs';
+import { copyText } from './clipboard.mjs';
 import { t } from './i18n.mjs';
-import { PALETTE, SYMBOLS, colorDepth, drawsLinks, mix, stripAnsi, width } from './ui.mjs';
+import { PALETTE, SYMBOLS, colorDepth, mix, stripAnsi, width } from './ui.mjs';
 import { qrMatrix, qrPng, terminalQr } from './qr-code.mjs';
 
 // What setup waits for outside the terminal. showPage is a page to confirm in
-// a browser (Feishu): it opens by itself, and the link and the code are the
-// ways round a browser that does not open. showScan is a code only a phone can
+// a browser (Feishu): it opens by itself, and where it cannot the link is there
+// to click or copy. showScan is a code only a phone can
 // take (WeChat, Telegram, Slack): it is drawn as soon as the window can hold it
 // all and again when the window grows to, with a link and a PNG of the code
 // beside it. Feishu's app-creation link carries the whole permission set
 // (~1700 characters), so its code is wider than most terminals.
 
 const LONG_LINK = 300;
+// The rows under a page: its keys and the spinner.
+const PAGE_ROWS = 5;
 
 export function qrLines(url) {
   return terminalQr(qrMatrix(url));
@@ -73,23 +76,29 @@ function openImage(program, file, env, unopened) {
   } catch { unopened(); }
 }
 
-// The line under a page or a code while its answer is awaited: a spinner, the
-// time it has taken, and the keys. `actions` ({ key: [label, run] }) run and
-// keep waiting; stopKey ends the wait (`pressed` resolves with true); onBack,
-// when given, runs on ← or Esc. start() draws it, once what stands above it is
-// on screen.
-function waitLine(prompter, { label, actions, stopKey, stopLabel, onBack }) {
+// What stands under a page or a code while its answer is awaited: a spinner, the
+// time it has taken, and the keys. `actions` ({ key: [label, run, when] }) run and
+// keep waiting, each on offer while its `when` says so; stopKey ends the wait
+// (`pressed` resolves with true); onBack, when given, runs on ← or Esc. `listed`
+// gives each key a row of its own above the spinner, saying what pressing it does.
+// start() draws it, once what stands above it is on screen.
+function waitLine(prompter, { label, actions, stopKey, stopLabel, onBack, listed = false }) {
   const { output, s } = prompter;
   let ticker = null;
   let frame = 0;
   let current = label;
+  let drawn = [];
   let watch = { pressed: new Promise(() => {}), stop() {} };
   const started = Date.now();
-  const hints = [...Object.entries(actions).map(([key, [text]]) => [key, text]), ...(stopKey ? [[stopKey, stopLabel]] : []),
-    ...(onBack ? [['←', t('返回', 'back')]] : [])];
-  const line = () => {
+  const offered = () => [
+    ...Object.entries(actions).filter(([, [, , when]]) => when?.() ?? true).map(([key, [text]]) => [key, text]),
+    ...(stopKey ? [[stopKey, stopLabel]] : []),
+    ...(onBack ? [['←', listed ? t('返回上一步', 'go back a step') : t('返回', 'back')]] : []),
+  ];
+  const waiting = () => {
     const seconds = Math.floor((Date.now() - started) / 1000);
     const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const hints = listed ? [] : offered();
     if (!prompter.fancy) {
       const keysText = t(`（${hints.map(([key, text]) => `按 ${key} ${text}`).join('，')}）`, ` (${hints.map(([key, text]) => `${key}: ${text}`).join(', ')})`);
       return `  ${current} ${clock}${hints.length ? keysText : ''}`;
@@ -98,25 +107,44 @@ function waitLine(prompter, { label, actions, stopKey, stopLabel, onBack }) {
     const keysText = hints.map(([key, text]) => `${s.bold(key)} ${text}`).join(s.gray(' · '));
     return `  ${glyph} ${current} ${s.gray(clock)}${hints.length ? `   ${s.gray('│')} ${keysText}` : ''}`;
   };
-  const draw = () => { output.write(`\r\x1b[2K${oneLine(line(), output.columns || 80)}`); frame += 1; };
+  const fitted = (text) => oneLine(text, output.columns || 80);
+  const tick = () => {
+    drawn.splice(-1, 1, fitted(waiting()));
+    output.write(`\r\x1b[2K${drawn.at(-1)}`);
+    frame += 1;
+  };
+  const draw = () => {
+    drawn = [...(listed ? offered().map(([key, text]) => fitted(`  ${t(`按 ${s.bold(key)} ${text}`, `Press ${s.bold(key)} to ${text}`)}`)) : []), ''];
+    output.write(drawn.slice(0, -1).map((row) => `${row}\n`).join(''));
+    tick();
+  };
+  // A window made narrower since has wrapped the rows drawn for a wider one.
+  const clear = () => {
+    const rows = drawn.reduce((sum, row) => sum + Math.max(1, Math.ceil(width(row) / (output.columns || 80))), 0);
+    output.write(rows > 1 ? `\r\x1b[${rows - 1}A\x1b[J` : '\r\x1b[2K');
+  };
   const print = (text) => {
-    if (ticker) output.write('\r\x1b[2K');
+    if (ticker) clear();
     output.write(text);
     if (ticker) draw();
   };
+  const resized = () => print('');
   return {
     print,
     say: (text) => print(prompter.fancy ? prompter.beside(s.gray(SYMBOLS.info), text) : `  ${text}\n`),
-    status(next) { current = next; if (ticker) draw(); },
+    status(next) { current = next; if (ticker) tick(); },
     start() {
       if (!prompter.tty) return;
-      watch = prompter.watchKey(stopKey, { also: Object.fromEntries(Object.entries(actions).map(([key, [, run]]) => [key, run])), onBack });
+      watch = prompter.watchKey(stopKey, { onBack,
+        also: Object.fromEntries(Object.entries(actions).map(([key, [, run, when]]) => [key, () => { if (when?.() ?? true) run(); }])) });
       draw();
-      ticker = setInterval(draw, prompter.fancy ? 90 : 1000);
+      ticker = setInterval(tick, prompter.fancy ? 90 : 1000);
+      if (listed) output.on?.('resize', resized);
     },
     get pressed() { return watch.pressed; },
     stop() {
-      if (ticker) { clearInterval(ticker); ticker = null; output.write('\r\x1b[2K'); }
+      output.off?.('resize', resized);
+      if (ticker) { clearInterval(ticker); ticker = null; clear(); }
       watch.stop();
     },
   };
@@ -138,56 +166,73 @@ export function showWait(prompter, { label, stopKey, stopLabel }) {
 
 const heading = ({ fancy, s }, title) => (fancy ? `\n  ${s.accent('▣')} ${s.bold(title)}\n` : `\n${title}\n`);
 
-// A page for the owner to confirm in a browser. It opens by itself, and only
-// when it cannot does the link show; q shows the code to scan, for a browser
-// that is not signed in. `todo` says what to do on the page. The other options
-// and the result are showScan's.
+// A page for the owner to confirm in a browser. It opens by itself; where it
+// cannot, its whole address is shown to click or copy, and so it is on l. q shows
+// the code, for a phone that is signed in where the browser is not. `todo` is the
+// sentence that says what to do on the page, and stopLabel what pressing stopKey
+// does. The other options and the result are showScan's.
 export function showPage(prompter, {
   url, title, todo, where = t('飞书', 'Feishu/Lark'), label = t('等你在页面上确认', 'Waiting for you to confirm on the page'),
-  stopKey = null, stopLabel = '', keys = {}, onBack = null, env = process.env, open = openInBrowser,
+  stopKey = null, stopLabel = '', keys = {}, onBack = null, env = process.env, open = openInBrowser, copy = copyText,
 }) {
   // A prompter that is not a terminal shows the page its own way (web-prompter.mjs).
   if (typeof prompter.scan === 'function') return prompter.scan({ url, title, todo, where, label, stopKey, stopLabel, keys, onBack, page: true });
   const { output, s } = prompter;
+  const matrix = qrMatrix(url);
+  const lines = terminalQr(matrix, s.enabled ? colorDepth(output, env) : 1);
+  const program = imageOpener(env);
   let image = null;
   let ended = false;
+  let linked = false;
+  let copied = false;
   // The address starts at the edge and is never cut by us, so that a terminal
   // that finds links by itself finds all of it, over as many rows as it takes.
-  const link = () => wait.print(prompter.fancy ? `\n${s.link(s.accent(url), url)}\n\n` : `${url}\n`);
+  const link = () => {
+    linked = true;
+    wait.print(prompter.fancy ? `\n${s.link(s.accent(url), url)}\n\n` : `${url}\n`);
+  };
+  const copyLink = async () => {
+    const certain = await copy(url, { env, output });
+    if (ended || copied) return;
+    copied = true;
+    wait.say(certain ? t('链接已复制', 'The link is copied')
+      : t('链接已复制。粘贴出来不对的话，直接选中上面的链接复制', 'The link is copied. If something else is pasted, select the link above and copy it'));
+  };
+  const drawable = () => lines.length + PAGE_ROWS < (output.rows ?? 0) && width(lines[0]) < (output.columns ?? 0);
   const showCode = () => {
-    const matrix = qrMatrix(url);
-    const lines = terminalQr(matrix, s.enabled ? colorDepth(output, env) : 1);
-    if (lines.length + 2 <= (output.rows ?? 0) && width(lines[0]) < (output.columns ?? 0)) {
+    if (drawable()) {
       wait.print(`${lines.join('\r\n')}\r\n`);
       return;
     }
     image ??= codeImage(matrix);
     if (!image.path) { wait.say(t('这个窗口放不下二维码，按 l 用链接打开', 'This window is too small for the code; press l for the link')); return; }
-    const program = imageOpener(env);
     const place = () => wait.say(t(`窗口放不下二维码，存成了图片：${image.path}`, `The window is too small for the code; it is saved as an image: ${image.path}`));
     if (!program) { place(); return; }
     openImage(program, image.path, env, place);
     wait.say(t('窗口放不下二维码，已用图片打开', 'The window is too small for the code; opened it as an image'));
   };
   const wait = waitLine(prompter, {
-    label, stopKey, stopLabel, onBack,
-    actions: { l: [t('链接', 'link'), link], q: [t('二维码', 'QR code'), showCode], ...keys },
+    label, stopKey, stopLabel, onBack, listed: true,
+    actions: {
+      c: [t('复制链接', 'copy the link'), copyLink, () => linked],
+      l: [t('显示链接，页面没出来时用', 'show the link, if no page appeared'), link, () => !linked],
+      // Not where the code would end up as a file on a server.
+      q: [t(`显示二维码，用手机${where}扫`, `show a QR code to scan with ${where} on your phone`), showCode, () => Boolean(program) || drawable()],
+      ...keys,
+    },
   });
   const unopened = () => {
-    const lead = prompter.tty ? t('这里打不开浏览器。', 'No browser opens from here. ') : '';
-    if (prompter.fancy && drawsLinks(env)) {
-      const word = s.link(s.underline(s.accent(t(`打开${where}`, `open ${where}`))), url);
-      wait.say(t(`${lead}按住 ⌘ 或 Ctrl 点一下 ${word}，${todo}`, `${lead}⌘-click or Ctrl-click ${word}, then ${todo}`));
-      return;
-    }
-    wait.say(t(`${lead}在你电脑上打开这个链接，${todo}：`, `${lead}Open this link on your computer, then ${todo}:`));
+    wait.say(prompter.tty ? t('这台机器打不开浏览器。点下面的链接，或者复制到你电脑的浏览器里打开：',
+      'No browser opens on this machine. Click the link below, or copy it into the browser on your own computer:')
+      : t('在浏览器里打开这个链接：', 'Open this link in a browser:'));
     link();
+    wait.say(todo);
   };
   output.write(heading(prompter, title));
   if (prompter.tty) {
     open(url, { env, onFailed: () => { if (!ended) unopened(); } }).then((opened) => {
       if (ended) return;
-      if (opened) wait.say(t(`已在浏览器打开，${todo}`, `Opened in your browser; ${todo}`));
+      if (opened) wait.say(t(`${where}页面已在浏览器里打开。${todo}`, `The ${where} page is open in your browser. ${todo}`));
       else unopened();
     });
   } else unopened();

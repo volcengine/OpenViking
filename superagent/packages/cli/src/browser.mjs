@@ -10,7 +10,7 @@ import path from 'node:path';
 // Opens a page in the browser of the person at this terminal, and says when it
 // could not, so that the caller can print the link instead.
 
-const onPath = (program, env) => (env.PATH ?? '').split(path.delimiter)
+export const onPath = (program, env) => (env.PATH ?? '').split(path.delimiter)
   .some((directory) => directory && fs.existsSync(path.join(directory, program)));
 
 // { program, args } that opens a link where the owner sees it, or null.

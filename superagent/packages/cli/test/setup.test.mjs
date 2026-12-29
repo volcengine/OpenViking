@@ -11,7 +11,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GoBack, Prompter } from '../src/prompt.mjs';
-import { OWNER_MESSAGE_SCOPES, connectLark, expandHome, larkMessageListener, larkScopes, registerApp, setupCommand } from '../src/setup.mjs';
+import { connectLark, expandHome, instanceScopes, larkMessageListener, larkScopes, registerApp, setupCommand } from '../src/setup.mjs';
 import { suggestInstance, superagentCommand } from '../src/manifest.mjs';
 import { foundRuntimes } from '../src/runtimes.mjs';
 import { CALLBACKS, EVENTS, MEETING_EVENTS, MESSAGE_EVENT, withoutUnavailable } from '../src/lark-app.mjs';
@@ -30,6 +30,9 @@ import { HELLO_ACTIVITY, ONBOARDING_SEED_FILE } from '../../daemon/src/onboardin
 import { PRIVACY_CONSENT_VERSION, askPrivacyConsent, askSetupConsent } from '../src/privacy-consent.mjs';
 
 const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] };
+// What the owner answers for a new app: that much, or the bot's own identity alone.
+const AGREED = { access: 'owner', consent: CONSENT };
+const DECLINED = { access: 'bot', consent: { ...CONSENT, capabilities: [] } };
 
 const RUNTIMES = [
   { id: 'codex', label: 'Codex', model: 'codex:', bin: '/opt/codex/bin/codex', binEnv: 'CODEX_BIN', available: true, note: '已登录' },
@@ -90,7 +93,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     // On a terminal setup waits for the owner's message; here it has arrived.
     listen: async ({ port }) => { calls.push(['listen', port]); return { wait: async () => true }; },
     allocate: async () => 3738,
-    agree: async () => CONSENT,
+    agree: async () => AGREED,
     consent: async (prompter, { current }) => current ?? CONSENT,
   };
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
@@ -104,7 +107,7 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
   t.after(() => fs.rmSync(ovSource, { force: true }));
   const h = harness(t, [''], { ov: { configPath: ovSource, url: 'https://ov.example', usable: true, user: 'amy', authMode: 'api_key', identity: { mode: 'key' } } });
   const agreed = [];
-  h.options.agree = async (prompter, about) => { agreed.push(about); return CONSENT; };
+  h.options.agree = async (prompter, about) => { agreed.push(about); return AGREED; };
   // The owner can read this memory in the server's own Studio.
   h.options.fetchImpl = async (url) => {
     if (url !== 'https://ov.example/studio/') throw new Error('offline');
@@ -138,7 +141,7 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
     model: 'codex:',
     privacyConsent: CONSENT,
   }]);
-  assert.deepEqual(agreed, [{ role: 'colleague', meetingNotes: true }]);
+  assert.deepEqual(agreed, [{ role: 'colleague', runtime: 'Codex', meetings: true }]);
   // The key the owner gave is the instance's identity: they see its memory with it.
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
   // The empty soul is seeded with the role, the name left for the daemon to fill in.
@@ -533,6 +536,33 @@ test('cancelling setup after an administrator key created the instance its user 
   ]);
   assert.deepEqual(fs.readdirSync(path.join(h.home, '.ov-superagent', 'ov')), [], 'the pending config with its key is gone too');
   assert.doesNotMatch(h.written(), /admin-key|user-key/);
+});
+
+test('the key of a user made for the instance is told by where it is kept, with or without a page to use it on, and never shown', async (t) => {
+  const server = (studio) => async (url, init) => {
+    if (url.endsWith('/studio/')) return studio ? new Response('<html>', { headers: { 'content-type': 'text/html' } }) : Response.json({}, { status: 404 });
+    if (!init?.body) throw new Error('offline');
+    const { user_id: user } = JSON.parse(init.body);
+    return Response.json({ status: 'ok', result: { user_id: user, user_key: 'user-key' } });
+  };
+  const file = (id) => `~${path.sep}${path.join('.ov-superagent', 'ov', id)}`;
+  for (const [studio, page] of [[true, 'https://ov.example/studio/\n    '], [false, '']]) {
+    const h = harness(t, [''], { ov: REGISTERING });
+    h.options.fetchImpl = server(studio);
+    assert.equal(await setupCommand(h.options), 0);
+    assert.ok(h.written().includes(`\n  记忆：${page}用户 boss.bob，Key 是 ${file('bob.json')} 里的 api_key\n`), h.written());
+    assert.equal(readOVConfig(path.join(h.home, '.ov-superagent', 'ov', 'bob.json')).api_key, 'user-key');
+    assert.doesNotMatch(h.written(), /admin-key|user-key/);
+  }
+
+  // An instance changed to a user of its own.
+  //                         change  OpenViking  save
+  const changed = harness(t, ['2',   '9',        '11']);
+  existing(changed, {});
+  changed.options.configureOV = async () => REGISTERING;
+  changed.options.fetchImpl = server(false);
+  assert.equal(await setupCommand(changed.options), 0);
+  assert.match(changed.written(), /\nASD 已更新\n {2}记忆：用户 boss\.asd，Key 是 \S+ 里的 api_key\n/);
 });
 
 test('a name OpenViking has a user of already is passed over for another', async (t) => {
@@ -1239,7 +1269,7 @@ test('a Feishu instance without consent to the current notice is asked first; �
   assert.deepEqual(saved.privacyConsent.capabilities, ['ownerMessages', 'ownerDocs', 'ownerCalendar', 'linkAutoGrant']);
   assert.deepEqual({ ...saved, privacyConsent: undefined }, { ...before, privacyConsent: undefined });
   assert.match(h.written(), /── 隐私授权 ──/);
-  assert.match(h.written(), /隐私授权：以你的身份读文档、以你的身份看日历和通讯录、以你的身份读聊天记录、发文档链接时给群开权限\n/,
+  assert.match(h.written(), /隐私授权：以你的身份读文档、以你的身份看日历和通讯录、以你的身份读聊天和邮箱、发文档链接时给群开权限\n/,
     'the change list says what was agreed to');
 
   // Confirmed for this notice, it is not asked again; 其他设置 opens it.
@@ -1417,7 +1447,7 @@ test('← goes back through a new instance\'s questions; another answer there dr
   const h = terminalHarness(t);
   h.options.agree = askSetupConsent;
   const driving = h.drive([
-    ['在哪里和它聊天', RIGHT], ['可以开始吗', LEFT],
+    ['在哪里和它聊天', RIGHT], ['给它多大权限', LEFT],
     ['在哪里和它聊天', DOWN, '\r'],
   ]);
   assert.equal(await setupCommand(h.options), 0);
@@ -1434,13 +1464,15 @@ test('← on the Feishu page is back at the consent; an account that cannot run 
   const ends = [new GoBack(), new GoBack('这个飞书账号不能运行机器人')];
   h.options.connect.lark = async (options) => { if (ends.length) throw ends.shift(); return connect(options); };
   const driving = h.drive([
-    ['在哪里和它聊天', '\r'], ['可以开始吗', '\r'],
-    ['可以开始吗', '\r'],
-    ['这个飞书账号不能运行机器人'], ['在哪里和它聊天', '\r'], ['可以开始吗', '\r'],
+    ['在哪里和它聊天', '\r'], ['给它多大权限', DOWN, '\r'],
+    // Asked again, and again nothing is chosen.
+    ['给它多大权限', '\r', DOWN, DOWN, '\r'],
+    ['这个飞书账号不能运行机器人'], ['在哪里和它聊天', '\r'], ['给它多大权限', DOWN, DOWN, '\r'],
   ]);
   assert.equal(await setupCommand(h.options), 0);
   await driving;
-  assert.equal(h.manifest().agents[0].privacyConsent.version, PRIVACY_CONSENT_VERSION);
+  const { version, capabilities: allowed } = h.manifest().agents[0].privacyConsent;
+  assert.deepEqual([version, allowed], [PRIVACY_CONSENT_VERSION, ['ownerDocs', 'ownerCalendar']], 'the last answer, not the first');
   assert.equal(h.calls.filter(([kind]) => kind === 'lark').length, 1);
 });
 
@@ -1651,16 +1683,26 @@ test('setup asks for the full permission.json scope set', () => {
   assert.ok(scopes.tenant.length > 100 && scopes.user.length > 100);
 });
 
-test('a bot-only app asks for no user scopes, and searches as itself', () => {
-  const owner = larkScopes();
-  const bot = larkScopes('bot');
-  for (const scope of OWNER_MESSAGE_SCOPES) {
-    assert.ok(owner.user.includes(scope), `${scope} is asked for by default`);
-    assert.ok(!bot.user.includes(scope), `${scope} is not asked for`);
-  }
-  assert.deepEqual(bot.user, []);
-  assert.ok(!owner.tenant.includes('search:message'));
-  assert.deepEqual(bot.tenant, [...owner.tenant, 'search:message']);
+test('Feishu is asked for what the owner agreed to and no more', () => {
+  const all = larkScopes();
+  assert.deepEqual(larkScopes('owner', ['ownerMessages', 'ownerDocs']), all);
+  assert.ok(!all.tenant.includes('search:message'));
+
+  // Without their chats and mail: none of those scopes, all of the others, and search as the bot.
+  const without = larkScopes('owner', ['ownerDocs', 'ownerCalendar']);
+  const left = all.user.filter((scope) => !without.user.includes(scope));
+  assert.ok(left.includes('search:message') && left.includes('im:message.p2p_msg:get_as_user') && left.includes('mail:user_mailbox.message.body:read'));
+  assert.ok(left.every((scope) => /^(im|mail):|^search:message$/.test(scope)), left.join());
+  assert.ok(without.user.includes('search:docs:read') && without.user.includes('offline_access'));
+  assert.deepEqual(without.tenant, [...all.tenant, 'search:message']);
+
+  // The bot's own identity: no user scopes at all.
+  assert.deepEqual(larkScopes('bot', []), { tenant: without.tenant, user: [] });
+
+  // An instance goes by its record; one from before the question was given everything.
+  assert.deepEqual(instanceScopes({ privacyConsent: CONSENT }), without);
+  assert.deepEqual(instanceScopes({ larkMessageAccess: 'bot' }).user, []);
+  assert.deepEqual(instanceScopes({}), all);
 });
 
 // The Feishu/Lark connection as setup hands it over, recorded.
@@ -1679,7 +1721,7 @@ test('a new Feishu bot is made on its page and takes the name it was given there
   const missing = { scopes: { tenant: [], user: ['vc:note:read'] }, events: [], callbacks: [] };
   const given = recordLark(h, { name: '小维', unavailable: { appId: 'cli_new', missing } });
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual([given[0].source, given[0].access, given[0].app, given[0].heading], ['create', 'owner', null, null]);
+  assert.deepEqual([given[0].source, given[0].access, given[0].capabilities, given[0].app, given[0].heading], ['create', 'owner', CONSENT.capabilities, null, null]);
   const [agent] = h.manifest().agents;
   assert.deepEqual([agent.id, agent.displayName, agent.larkMessageAccess], ['bob', '小维', undefined]);
   assert.match(h.written(), /\n小维 \(bob\) 已就绪\n/);
@@ -1688,8 +1730,8 @@ test('a new Feishu bot is made on its page and takes the name it was given there
 });
 
 test('changing the app to one whose account cannot run bots comes back to the list, saying why, with nothing saved', async (t) => {
-  //                    change asd  飞书应用  create  reads-as-you  save  discard
-  const h = harness(t, ['2',        '6',      '2',    '',           '11', '12']);
+  //                    change asd  飞书应用  create  save  discard
+  const h = harness(t, ['2',        '6',      '2',    '11', '12']);
   const before = existing(h, {});
   h.options.connect.lark = async () => { throw new GoBack('飞书不给应用 cli_doubao 发访问凭证'); };
   assert.equal(await setupCommand(h.options), 0);
@@ -1703,6 +1745,8 @@ test('another app is picked on a page, or typed in and checked at once, which le
   const h = harness(t, ['2',        '6',      '3',     'cli_abc', 'sec',  '2',    '11']);
   existing(h, {});
   const given = recordLark(h);
+  const agreed = [];
+  h.options.agree = async (prompter, about) => { agreed.push(about); return AGREED; };
   const checked = [];
   h.options.fetchImpl = async (url, init) => {
     if (!url.endsWith('/tenant_access_token/internal')) return { json: async () => ({ code: 99991672, msg: 'no permission' }) };
@@ -1712,6 +1756,7 @@ test('another app is picked on a page, or typed in and checked at once, which le
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(checked, [['https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal', { app_id: 'cli_abc', app_secret: 'sec' }]]);
   assert.equal(given[0].source, 'manual');
+  assert.deepEqual(agreed, [{ role: null, runtime: 'Codex', meetings: false, typed: true }]);
   assert.deepEqual(given[0].app, { appId: 'cli_abc', appSecret: 'sec', brand: 'lark', ownerOpenId: null });
   assert.match(h.written(), /6\) 飞书应用\s+应用 cli_abc（已改）/);
   assert.match(h.written(), /将修改 ASD：\n {2}换飞书应用：应用 cli_abc（在浏览器里确认一次）\n/);
@@ -1731,21 +1776,24 @@ test('an App ID typed in whose account cannot run bots is told so, not called wr
 });
 
 test('an instance with Feishu can switch to another app; the bot takes the app\'s name unless the owner keeps theirs', async (t) => {
-  //                    change asd  飞书应用  pick existing  reads-as-you  save  call it 小助手
-  const h = harness(t, ['2',        '6',      '2',           '',           '11', 'y']);
+  //                    change asd  飞书应用  pick existing  save  call it 小助手
+  const h = harness(t, ['2',        '6',      '2',           '11', 'y']);
   const before = existing(h, {});
   fs.mkdirSync(path.join(h.home, '.ov-superagent'), { recursive: true });
-  const given = recordLark(h, { name: '小助手' });
+  const given = recordLark(h, { name: '小助手', appId: 'cli_picked', brand: 'lark' });
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.written(), /6\) 飞书应用\s+新建或选一个机器人（已改）/);
   assert.match(h.written(), /将修改 ASD：\n  换飞书应用：新建或选一个机器人（在浏览器里确认两次）\n/);
   assert.deepEqual([given[0].source, given[0].profile], ['select', 'superagent-asd']);
   assert.match(h.written(), /这个机器人在飞书里叫「小助手」，OpenViking SuperAgent 里也这么叫它？（选否就还叫「ASD」）/);
   assert.deepEqual(h.manifest().agents, [{ ...before, displayName: '小助手' }]);
+  // Its cards link to the app it has now (daemon onboarding.mjs).
+  const { appId, brand } = JSON.parse(fs.readFileSync(path.join(before.dataDir, 'onboarding.json'), 'utf8'));
+  assert.deepEqual([appId, brand], ['cli_picked', 'lark']);
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['lark', 'asd'], ['restart', 'asd'], ['greet', 'ou_owner']]);
 
   // A bot long called something else keeps that name.
-  const keeping = harness(t, ['2', '6', '2', '', '11', 'n']);
+  const keeping = harness(t, ['2', '6', '2', '11', 'n']);
   const kept0 = existing(keeping, {});
   recordLark(keeping, { name: '小助手' });
   assert.equal(await setupCommand(keeping.options), 0);
@@ -1760,41 +1808,178 @@ test('an instance with Feishu can switch to another app; the bot takes the app\'
   assert.deepEqual(kept.calls, []);
 });
 
-test('an instance keeps how its app reads; another app is asked again, starting from the current answer', async (t) => {
+test('an instance keeps how its app reads; how much another app gets is asked anew, with nothing chosen', async (t) => {
   // Kept: nothing is asked, and it still reads only its own chats.
   const kept = harness(t, ['2', '1', 'Renamed', '11']);
   const before = existing(kept, { larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_kept' });
   assert.equal(await setupCommand(kept.options), 0);
-  assert.doesNotMatch(kept.written(), /机器人用谁的身份/);
+  assert.doesNotMatch(kept.written(), /给它多大权限/);
   assert.deepEqual(kept.manifest().agents, [{ ...before, displayName: 'Renamed' }]);
 
-  // Another app: its owner is whoever confirmed that app's scan.
-  //                         change asd  飞书应用  pick existing  reads-as-you (as it was)  save  call it 小助手
-  const switched = harness(t, ['2',        '6',      '2',           '',                       '11', 'n']);
+  // Another app: its owner is whoever confirmed that app's page.
+  //                         change asd  飞书应用  pick existing  nothing, bot only  save  call it 小助手
+  const switched = harness(t, ['2',        '6',      '2',           '', '3',           '11', 'n']);
   const was = existing(switched, { larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_kept' });
+  switched.options.agree = askSetupConsent;
   const given = recordLark(switched, { name: '小助手' });
   assert.equal(await setupCommand(switched.options), 0);
-  assert.equal(given[0].access, 'bot');
-  assert.deepEqual(switched.manifest().agents, [{ ...was, larkOwnerOpenId: 'ou_owner' }]);
+  assert.match(switched.written(), /⚠ 授权前看清楚：它会用你的身份读写飞书\n[\s\S]*\? 给它多大权限\n[\s\S]*还没选：输入一个编号/);
+  assert.deepEqual([given[0].access, given[0].capabilities], ['bot', []]);
+  const [saved] = switched.manifest().agents;
+  assert.deepEqual({ ...saved, privacyConsent: null }, { ...was, larkOwnerOpenId: 'ou_owner', privacyConsent: null });
+  assert.deepEqual(saved.privacyConsent.capabilities, []);
 
   // Allowed this time: the next app reads as the owner, whose login names them.
-  const widened = harness(t, ['2', '6', '2', '1', '11', 'n']);
+  const widened = harness(t, ['2', '6', '2', '11', 'n']);
   existing(widened, { larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_kept' });
   recordLark(widened, { name: '小助手' });
   assert.equal(await setupCommand(widened.options), 0);
   assert.equal('larkMessageAccess' in widened.manifest().agents[0], false);
   assert.equal('larkOwnerOpenId' in widened.manifest().agents[0], false);
+
+  // Back to the app it has: what was agreed to for the other one does not count.
+  //                      change asd  飞书应用  pick  飞书应用  keep  save
+  const back = harness(t, ['2',        '6',      '2',  '6',      '1',  '11']);
+  existing(back, {});
+  back.options.agree = async () => DECLINED;
+  assert.equal(await setupCommand(back.options), 0);
+  assert.match(back.written(), /没有改动/);
+});
+
+const EVERYTHING = { access: 'owner', consent: { ...CONSENT, capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] } };
+
+test('what was agreed to stays with the app it was asked about, however the app is changed and changed back', async (t) => {
+  // Less for the app it has, said in this run, holds after another app was looked at.
+  //                          change  other  privacy  docs only  done  飞书应用  pick  飞书应用  keep  save
+  const narrowed = harness(t, ['2',   '10',  '5',     '1',       '6',  '6',      '2',  '6',      '1',  '11']);
+  existing(narrowed, { privacyConsent: EVERYTHING.consent });
+  Object.assign(narrowed.options, { consent: askPrivacyConsent, agree: async () => DECLINED });
+  assert.equal(await setupCommand(narrowed.options), 0);
+  assert.deepEqual(narrowed.manifest().agents[0].privacyConsent.capabilities, ['ownerDocs']);
+
+  // So does the answer of an instance that had none on record.
+  const first = harness(t, ['2', '1', '6', '2', '6', '1', '11']);
+  existing(first, { privacyConsent: undefined });
+  Object.assign(first.options, { consent: askPrivacyConsent, agree: async () => EVERYTHING });
+  assert.equal(await setupCommand(first.options), 0);
+  assert.deepEqual(first.manifest().agents[0].privacyConsent.capabilities, ['ownerDocs']);
+
+  // Everything for another app is not for the one it has, also when Feishu was left out in between.
+  //                        change  飞书应用  pick  IMs  weixin  IMs  both   keep  save
+  const back = harness(t, ['2',     '6',      '2',  '5', '2',    '5', '1,2', '1',  '11']);
+  const before = existing(back, { connectors: ['lark', 'weixin'], channel: 'weixin' });
+  back.options.agree = async () => EVERYTHING;
+  back.options.connect.larkApp = async () => assert.fail('nothing to ask Feishu for');
+  assert.equal(await setupCommand(back.options), 0);
+  assert.match(back.written(), /没有改动/);
+  assert.deepEqual(back.manifest().agents, [before]);
+});
+
+test('an instance made a Q&A assistant leaves its owner\'s chats and mail, unless they are allowed after that', async (t) => {
+  const NOTE = /答疑助手不读你的聊天和邮箱，隐私授权里的这一项随之关掉/;
+  const allowed = (h) => h.manifest().agents[0].privacyConsent.capabilities;
+  // Whatever another app was just given.
+  //                          change  飞书应用  pick  role  qa   save
+  const another = harness(t, ['2',    '6',      '2',  '2',  '2', '11']);
+  existing(another, {});
+  another.options.agree = async () => EVERYTHING;
+  const given = recordLark(another);
+  assert.equal(await setupCommand(another.options), 0);
+  assert.match(another.written(), NOTE);
+  assert.deepEqual([given[0].capabilities, allowed(another)], [CONSENT.capabilities, CONSENT.capabilities]);
+
+  // The app it has.
+  const kept = harness(t, ['2', '2', '2', '11']);
+  existing(kept, { privacyConsent: EVERYTHING.consent });
+  assert.equal(await setupCommand(kept.options), 0);
+  assert.match(kept.written(), NOTE);
+  assert.match(kept.written(), /将修改 ASD：\n {2}角色：[^\n]*\n {2}隐私授权：以你的身份读文档、以你的身份看日历和通讯录\n/);
+  assert.deepEqual(allowed(kept), CONSENT.capabilities);
+
+  // A soul left as it is changes nothing after all, nor does a role changed back.
+  for (const [answers, soulText] of [[['2', '2', '2', '11', '1'], 'Hand-written soul.'], [['2', '2', '2', '2', '3', '11'], '']]) {
+    const same = harness(t, answers, { soulText });
+    const before = existing(same, { privacyConsent: EVERYTHING.consent });
+    assert.equal(await setupCommand(same.options), 0);
+    assert.deepEqual(same.manifest().agents, [before]);
+  }
+
+  // Allowed again, for this assistant.
+  //                        change  role  qa   other  privacy  all four   done  save
+  const again = harness(t, ['2',    '2',  '2', '10',  '5',     '1,2,3,4', '6',  '11']);
+  existing(again, { privacyConsent: EVERYTHING.consent });
+  again.options.consent = askPrivacyConsent;
+  assert.equal(await setupCommand(again.options), 0);
+  assert.deepEqual(allowed(again), ['ownerMessages', 'ownerDocs', 'ownerCalendar', 'linkAutoGrant']);
+});
+
+test('another app for an instance that is a Q&A assistant already is offered what one is given', async (t) => {
+  for (const [soulText, role] of [[rolePresetText('qa'), 'qa'], [rolePresetText('colleague'), 'colleague'], ['Hand-written soul.', null], [null, null]]) {
+    const h = harness(t, ['2', '6', '2', '11'], { soulText });
+    const { ovConfig } = existing(h, {});
+    if (soulText === null) h.options.soul.read = async () => { throw new Error('offline'); };
+    const agreed = [];
+    h.options.agree = async (prompter, about) => { agreed.push(about.role); return AGREED; };
+    recordLark(h);
+    assert.equal(await setupCommand(h.options), 0);
+    assert.deepEqual(agreed, [role]);
+    if (soulText !== null) assert.deepEqual(h.souls, [['read', { configPath: ovConfig, uri: LEGACY_OV_SOUL_URI }]]);
+  }
+});
+
+test('letting the app read chats and mail later asks Feishu for what it was made without', async (t) => {
+  //                    change  other  privacy  with chats  done  save
+  const h = harness(t, ['2',    '10',  '5',     '1,2,3',    '6',  '11']);
+  existing(h, {});
+  h.options.consent = askPrivacyConsent;
+  h.options.connect.larkApp = async ({ agent }) => { h.calls.push(['larkApp', instanceScopes(agent).user.includes('search:message')]); };
+  assert.equal(await setupCommand(h.options), 0);
+  assert.match(h.written(), /隐私授权：[^\n]*以你的身份读聊天和邮箱（可能要在飞书页面上确认）\n/);
+  assert.deepEqual(h.calls, [['larkApp', true], ['restart', 'asd']]);
+
+  // Less, or nothing new, asks for nothing.
+  const less = harness(t, ['2', '10', '5', '1', '6', '11']);
+  existing(less, {});
+  less.options.consent = askPrivacyConsent;
+  less.options.connect.larkApp = async () => assert.fail('nothing to ask Feishu for');
+  assert.equal(await setupCommand(less.options), 0);
+  assert.deepEqual(less.manifest().agents[0].privacyConsent.capabilities, ['ownerDocs']);
+});
+
+test('a new instance whose owner does not agree still starts, on the bot\'s own identity', async (t) => {
+  const h = harness(t, ['']);
+  h.options.agree = async () => DECLINED;
+  const given = recordLark(h);
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual([given[0].access, given[0].capabilities], ['bot', []]);
+  const [agent] = h.manifest().agents;
+  assert.deepEqual([agent.larkMessageAccess, agent.larkOwnerOpenId, agent.privacyConsent.capabilities, agent.meetingNotes], ['bot', 'ou_owner', [], false]);
 });
 
 test('ticking Feishu on an instance that had none asks where its bot comes from, right away', async (t) => {
-  //                    change asd  IMs  lark+weixin  create or pick  access  save
-  const h = harness(t, ['2',        '5', '1,2',       '1',             '',     '11']);
+  //                    change asd  IMs  lark+weixin  create or pick  save
+  const h = harness(t, ['2',        '5', '1,2',       '1',             '11']);
   const before = existing(h, { channel: 'weixin', connectors: ['weixin'], profile: undefined });
   const given = recordLark(h);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(given[0].source, 'select');
-  assert.deepEqual(h.manifest().agents, [{ ...before, connectors: ['lark', 'weixin'], profile: 'superagent-asd' }]);
+  assert.deepEqual(h.manifest().agents, [{ ...before, connectors: ['lark', 'weixin'], profile: 'superagent-asd', privacyConsent: CONSENT }]);
   assert.doesNotMatch(h.written(), /不换，用现在的应用/, 'there is no current app to keep');
+});
+
+test('← instead of saying how much Feishu may give leaves Feishu out', async (t) => {
+  const h = terminalHarness(t);
+  existing(h, { channel: 'weixin', connectors: ['weixin'], profile: undefined });
+  h.options.agree = askSetupConsent;
+  const driving = h.drive([
+    ['要做什么', DOWN, '\r'], ['放弃修改', DOWN, DOWN, DOWN, DOWN, '\r'],
+    ['接入哪些 IM', '\x1b[A', ' ', '\r'], ['飞书机器人', '\r'], ['给它多大权限', LEFT], ['飞书机器人', LEFT],
+    ['放弃修改', '\x03'],
+  ]);
+  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
+  await driving;
+  assert.match(h.screen(), /接入的 IM\s+微信\n/);
+  assert.doesNotMatch(h.screen(), /（已改）/);
 });
 
 test('an App ID typed in for a bot on a webhook is refused there, and another one can be typed', async (t) => {
@@ -2022,7 +2207,7 @@ test('connecting a picked app: another instance on it is a warning, its new vers
   // It gets no messages until the approval, which is all there is to say; what
   // it lacks until then is for the caller to keep.
   const { unavailable, ...about } = result;
-  assert.deepEqual(about, { profile: 'superagent-new', ownerOpenId: 'ou_owner', appId: 'cli_old', name: '小助手', awaiting: true });
+  assert.deepEqual(about, { profile: 'superagent-new', ownerOpenId: 'ou_owner', appId: 'cli_old', brand: 'feishu', name: '小助手', awaiting: true });
   assert.deepEqual([unavailable.appId, unavailable.missing.scopes.tenant], ['cli_old', scopes.tenant.slice(0, 2)]);
   const output = written();
   assert.match(output, /实例 Other 也在用应用 cli_old：同时运行时，每条消息只会随机推给其中一个实例。/);
@@ -2106,7 +2291,7 @@ test('an app made by an account that cannot run bots goes back to the questions,
 test('a Feishu page that was declined opens again, or is left for a bot that exists, or gone back from', async (t) => {
   const scopes = larkScopes();
   const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({ scope, token_types: ['tenant', 'user'] }));
-  const connect = async (steps) => {
+  const connect = async (steps, range = {}) => {
     const h = terminalHarness(t);
     let pages = 0;
     const register = async (options) => {
@@ -2117,9 +2302,9 @@ test('a Feishu page that was declined opens again, or is left for a bot that exi
     };
     const driving = h.drive([['飞书页面上取消了'], ...steps]);
     const result = await connectLark({ plan: { displayName: 'OpenViking SuperAgent' }, prompter: h.options.prompter, larkCli: fakeLarkCli(),
-      fetchImpl: pickedApp(granted), profile: 'superagent-new', register, canGoBack: true, env: NO_BROWSER }).catch((error) => error);
+      fetchImpl: pickedApp(granted), profile: 'superagent-new', register, canGoBack: true, env: NO_BROWSER, ...range }).catch((error) => error);
     await driving;
-    return { result, pages };
+    return { result, pages, screen: stripAnsi(h.screen()) };
   };
   const again = await connect([['接下来', '\r']]);
   assert.deepEqual([again.result.appId, again.pages], ['cli_old', 2]);
@@ -2127,6 +2312,54 @@ test('a Feishu page that was declined opens again, or is left for a bot that exi
   assert.deepEqual([typed.result.appId, typed.pages], ['cli_abc123', 1]);
   const left = await connect([['接下来', DOWN, DOWN, '\r']]);
   assert.deepEqual([left.result.name, left.pages], ['GoBack', 1]);
+  assert.match(left.screen, /按 m 用已有的机器人，填它的 App ID\n[\s\S]*用已有的机器人 {2}填它的 App ID 和 App Secret/);
+
+  // On the bot's own identity that is no way out: only the owner's login tells whose such an app is.
+  const alone = await connect([['接下来', DOWN, '\r']], { access: 'bot', capabilities: [] });
+  assert.deepEqual([alone.result.name, alone.pages], ['GoBack', 1]);
+  assert.doesNotMatch(alone.screen, /用已有的机器人/);
+});
+
+test('the pages ask Feishu for what was agreed to: a new app, one that lacks something, and the owner\'s login', async (t) => {
+  const { completeLarkApp, larkNeeds, reauthorizeOwner, updateLarkApp } = await import('../src/setup.mjs');
+  const callbacks = { callback_type: 'websocket', subscribed_callbacks: CALLBACKS };
+  for (const [access, capabilities] of [['owner', ['ownerMessages', 'ownerDocs', 'ownerCalendar']], ['owner', CONSENT.capabilities], ['bot', []]]) {
+    const scopes = larkScopes(access, capabilities);
+    const logins = scopes.user.length ? [['login', scopes.user]] : [];
+    const pages = [];
+    const register = async (options) => {
+      pages.push(options.addons.scopes);
+      return { client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } };
+    };
+    // An app that has these scopes but the first of them, and a login with as much.
+    const granted = [...scopes.tenant.slice(1).map((scope) => ({ scope, token_types: ['tenant'] })), ...scopes.user.map((scope) => ({ scope, token_types: ['user'] }))];
+    const platform = pickedApp(granted, { events: EVENTS, callbacks });
+    const cli = () => ({ ...fakeLarkCli(), userScopes: async () => (scopes.user.length ? scopes.user : null), get: async ({ pathname }) => {
+      const { code, data, bot } = await (await platform(`https://open.feishu.cn${pathname}?`)).json();
+      return { code, data: data ?? bot };
+    } });
+    const login = ({ calls }) => calls.filter(([kind]) => kind === 'login');
+
+    const connected = cli();
+    await connectLark({ plan: { displayName: 'OpenViking SuperAgent' }, prompter: pipePrompter([]).prompter, larkCli: connected, fetchImpl: platform,
+      profile: 'superagent-asd', access, capabilities, register, settleMs: 0 });
+    assert.deepEqual([pages.splice(0), login(connected)], [[scopes], logins], `a new app, ${access} ${capabilities}`);
+
+    // An instance goes by what it was saved with.
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-app-'));
+    t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+    const agent = { id: 'asd', displayName: 'ASD', profile: 'superagent-asd', dataDir, privacyConsent: { ...CONSENT, capabilities }, ...(access === 'bot' ? { larkMessageAccess: 'bot' } : {}) };
+    const needs = await larkNeeds({ agent, larkCli: cli() });
+    assert.deepEqual([needs.missing.scopes, needs.login], [{ tenant: [scopes.tenant[0]], user: [] }, []], 'what it was not given is not missing');
+    await completeLarkApp({ agent, prompter: pipePrompter(['y']).prompter, larkCli: cli(), register, settleMs: 0 });
+    assert.deepEqual(pages.splice(0), [scopes]);
+    const renewed = cli();
+    await reauthorizeOwner({ agent, prompter: pipePrompter([]).prompter, larkCli: renewed });
+    assert.deepEqual(login(renewed), logins);
+    const updated = { ...cli(), userScopes: async () => ['offline_access'] };
+    await updateLarkApp({ agent, prompter: pipePrompter(['y']).prompter, larkCli: updated, register });
+    assert.deepEqual([pages.splice(0), login(updated)], [[scopes], logins]);
+  }
 });
 
 test('connecting an app typed in: no scan for it, and how its events arrive is left to check', async () => {
@@ -2144,7 +2377,7 @@ test('connecting an app typed in: no scan for it, and how its events arrive is l
   assert.match(output, /事件走长连接还是 webhook 读不到/);
   assert.match(output, /缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，之后运行 ovsa setup 也能补/);
   // The only page left; without a terminal its link is all there is.
-  assert.match(output, /\n授权 小助手 用你的身份读写飞书\n {2}在你电脑上打开这个链接，在页面上点授权：\nhttps:\/\/accounts\.feishu\.cn\/x\n/);
+  assert.match(output, /\n授权 小助手 用你的身份读写飞书\n {2}在浏览器里打开这个链接：\nhttps:\/\/accounts\.feishu\.cn\/x\n {2}在页面上点授权\n/);
 });
 
 test('the ovsa command prints usage, and upgrade lists the configured targets', (t) => {
@@ -2184,7 +2417,7 @@ test('the ovsa command prints usage, and upgrade lists the configured targets', 
   }
 });
 
-test('when an app is to be picked and its page never answers, m switches to typing the App ID and Secret, checked with the platform', async () => {
+test('while a page waits, m switches to typing the App ID and Secret of a bot that exists, checked with the platform', async () => {
   const input = new PassThrough();
   input.isTTY = true;
   input.setRawMode = () => {};
@@ -2217,8 +2450,9 @@ test('when an app is to be picked and its page never answers, m switches to typi
       input.write(line);
     }
   })();
-  const app = await registerApp({ plan: { displayName: 'OpenViking SuperAgent' }, prompter, scopes: { tenant: [], user: [] }, mode: 'select', env: NO_BROWSER, register, fetchImpl });
+  const app = await registerApp({ plan: { displayName: 'OpenViking SuperAgent' }, prompter, scopes: larkScopes(), env: NO_BROWSER, register, fetchImpl });
   await typing;
+  assert.match(written, /按 m 用已有的机器人，填它的 App ID\n/);
   assert.equal(aborted, true, 'the abandoned registration stops polling');
   assert.deepEqual(app, { appId: 'cli_abc123', appSecret: 'the-secret', brand: 'feishu', ownerOpenId: null });
   assert.deepEqual(tried.map(([, appId]) => appId), ['cli_abc123', 'cli_abc123']);
@@ -2236,7 +2470,7 @@ test('in English, a first setup says it all in English', async (t) => {
   h.options.agree = askSetupConsent;
   // The agreement asked with it, as on a terminal.
   h.options.prompter = new Prompter({ input: Object.assign(new PassThrough(), { isTTY: false }), output: new PassThrough() });
-  h.options.prompter.input.end('\n\n');
+  h.options.prompter.input.end('\n1\n');
   let text = '';
   h.options.prompter.output.on('data', (chunk) => { text += chunk; });
   h.options.updates = { plan: codexUpdate(), run: async () => ({ version: '0.120.0', updated: true }) };
@@ -2319,10 +2553,10 @@ test('meeting notes are stored by the first colleague on Feishu; a second instan
   existing(h, { meetingNotes: true });
   h.options.allocate = async () => 3739;
   const agreed = [];
-  h.options.agree = async (prompter, about) => { agreed.push(about); return CONSENT; };
+  h.options.agree = async (prompter, about) => { agreed.push(about); return AGREED; };
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents.map(({ id, meetingNotes }) => [id, meetingNotes]), [['asd', true], ['bob', false]]);
-  assert.deepEqual(agreed, [{ role: 'colleague', meetingNotes: false }]);
+  assert.deepEqual(agreed, [{ role: 'colleague', runtime: 'Codex', meetings: false }]);
 });
 
 test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never stores them', async (t) => {
@@ -2336,13 +2570,14 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
   assert.deepEqual(refused.calls, []);
 
   // An instance that stores them and moves to a bot-only app switches them off.
-  //                        change asd  飞书应用  pick  bot-only  save  call it 小助手
-  const moved = harness(t, ['2',        '6',      '2',  '2',      '11', 'n']);
+  //                        change asd  飞书应用  pick  save  call it 小助手
+  const moved = harness(t, ['2',        '6',      '2',  '11', 'n']);
   const was = existing(moved, { meetingNotes: true });
+  moved.options.agree = async () => DECLINED;
   recordLark(moved, { name: '小助手' });
   assert.equal(await setupCommand(moved.options), 0);
   assert.match(moved.written(), /仅机器人权限不能读取会议纪要，会议纪要入库随之关掉/);
-  assert.deepEqual(moved.manifest().agents, [{ ...was, larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_owner', meetingNotes: false }]);
+  assert.deepEqual(moved.manifest().agents, [{ ...was, larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_owner', meetingNotes: false, privacyConsent: DECLINED.consent }]);
 });
 
 test('会议纪要入库 is one instance\'s: refused while another has it, switched on like any other setting', async (t) => {

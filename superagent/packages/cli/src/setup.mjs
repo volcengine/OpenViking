@@ -24,6 +24,7 @@ import {
   ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, dataLeftBehind, detectionEnv, readManifest, suggestInstance, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
+import { readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, ovMemoryPage, writeInstanceOvConfig } from './ov.mjs';
 import { configureOpenViking, knownInstances, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
 import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
@@ -35,7 +36,7 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
-import { HELLO_ACTIVITY, onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
+import { HELLO_ACTIVITY, onboardingApplies, soulRole, writeOnboardingApp, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -55,7 +56,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askPrivacyConsent, askSetupConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
+import { askPrivacyConsent, askSetupConsent, consentOutdated, consentShown, withoutMessages } from './privacy-consent.mjs';
 
 // `ovsa setup`: add, change or remove an instance. A new instance is asked only
 // what cannot be found out or decided for it: which OpenViking keeps its
@@ -89,25 +90,27 @@ function shortenHome(value, homeDir) {
   return value.startsWith(`${homeDir}${path.sep}`) ? path.join('~', path.relative(homeDir, value)) : value;
 }
 
-// The user scopes that read messages with the owner's visibility: their
-// history in any chat and search across all of them. Once the owner has
+// The user scopes that reach the owner's own chats and mail. Once the owner has
 // granted them to an app, Feishu/Lark keeps them for it: taking them off the
 // app later stops history reads but not search.
-export const OWNER_MESSAGE_SCOPES = Object.freeze([
-  'search:message', 'im:message:readonly', 'im:message.group_msg:get_as_user', 'im:message.p2p_msg:get_as_user',
-]);
+const ofChatsAndMail = (scope) => scope === 'search:message' || /^(im|mail):/.test(scope);
 
-// What the app and the owner's login ask for. `bot` (larkMessageAccess) asks
-// for no user scopes at all, and searches as the bot instead, which covers
-// only the chats the bot has joined.
-export function larkScopes(access = 'owner') {
+// What the app and the owner's login ask for, and no more than the owner agreed
+// to: `bot` (larkMessageAccess) asks for no user scopes at all, and
+// `capabilities` (privacyConsent) without ownerMessages for none of their chats
+// and mail. Both search as the bot instead, which covers only the chats the bot
+// has joined.
+export function larkScopes(access = 'owner', capabilities = null) {
   const { scopes } = JSON.parse(fs.readFileSync(PERMISSIONS, 'utf8'));
-  if (access !== 'bot') return { tenant: scopes.tenant, user: scopes.user };
+  if (access !== 'bot' && (capabilities?.includes('ownerMessages') ?? true)) return { tenant: scopes.tenant, user: scopes.user };
   return {
     tenant: [...scopes.tenant, 'search:message'],
-    user: [],
+    user: access === 'bot' ? [] : scopes.user.filter((scope) => !ofChatsAndMail(scope)),
   };
 }
+
+// The same for an instance, by what its owner agreed to.
+export const instanceScopes = (agent) => larkScopes(agent.larkMessageAccess, agent.privacyConsent?.capabilities);
 
 const imChoices = () => [
   { label: IM_LABELS.lark, value: 'lark', hint: larkAccountNote() },
@@ -149,23 +152,7 @@ const larkSources = () => [
     hint: t('你不是它的所有者或管理员时用，缺的配置要去开放平台补', 'for an app you do not own or administer; what it lacks is added in the developer console') },
 ];
 
-// Which identity the app may use, asked for each app from the page before it opens.
-// What the owner grants an app stays with it, so the choice is not offered
-// again for the same app.
-const larkAccessChoices = () => [
-  { value: 'owner', label: t('机器人和你的身份', 'As the bot and as you'),
-    hint: t('能读你能看到的文档、消息、日历、邮箱和任务，也能改文档、日历和任务', 'reads the documents, messages, calendar, mail and tasks you can see, and can change documents, calendar and tasks') },
-  { value: 'bot', label: t('只用机器人的身份', 'As the bot only'),
-    hint: t('只能读它所在的会话，和单独授权给它的内容', 'reads only the chats it is in and what is shared with it') },
-];
-
 const larkAccessShown = (access) => (access === 'bot' ? t('仅机器人权限', 'bot only') : null);
-
-async function askLarkAccess(prompter, initial) {
-  const choices = larkAccessChoices();
-  return prompter.select(t('机器人用谁的身份', 'Whose identity the bot uses'), choices,
-    { initial: Math.max(0, choices.findIndex(({ value }) => value === initial)), label: t('飞书权限', 'Feishu/Lark access') });
-}
 
 // How the instance gets its Feishu/Lark app: `keep` the one it has, or one
 // of larkSources. None without Feishu.
@@ -351,10 +338,13 @@ function keptRuntime(current, runtimes) {
 const runtimeOf = (current, runtimes) => keptRuntime(current, runtimes)
   ?? runtimes.find((runtime) => runtime.available && runtime.model === current.model);
 
+// The name its runtime goes by, null before one is found.
+const runtimeName = ({ runtime }) => (runtime ? RUNTIME_LABELS[runtime.id] ?? runtime.label : null);
+
 // `Codex · gpt-6.3`: the runtime, and the model when the instance names one.
 function runtimeShown({ runtime, dshModel }) {
   const model = runtime.kept ? String(runtime.model).split(':').slice(1).join(':') : '';
-  return `${RUNTIME_LABELS[runtime.id] ?? runtime.label}${model ? ` · ${model}` : ''}${dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}`;
+  return `${runtimeName({ runtime })}${model ? ` · ${model}` : ''}${dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}`;
 }
 
 // The answers being put together: defaults for a new instance, which gets its
@@ -398,9 +388,13 @@ function initialState({ current, runtime }) {
     // saves to secrets.env with the instance ({ name, value }).
     judge: savedJudge(current),
     judgeKey: null,
+    // Another Feishu/Lark app chosen for it: { source, app, access, consent }.
     larkApp: null,
-    // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs).
+    // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs)
+    // for the app it has, and which of these answers they gave for a Q&A
+    // assistant (agreedConsent).
     privacyConsent: current?.privacyConsent ?? null,
+    qaConsent: null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
 }
@@ -462,7 +456,9 @@ function roleShown(state) {
 
 // The role is the soul in OpenViking: a shipped role seeds it on save, or it
 // is left as it is.
-async function askRole({ prompter }, state) {
+async function askRole(ctx, state) {
+  const { prompter } = ctx;
+  const read = readsOwnerChats(state);
   const choices = ROLE_CHOICES();
   const options = [
     ...ROLE_PRESETS.map((name) => ({ ...choices[name], value: name })),
@@ -471,6 +467,17 @@ async function askRole({ prompter }, state) {
   const at = state.role ? ROLE_PRESETS.indexOf(state.role) : options.length - 1;
   const choice = await prompter.select(t('它的角色', 'Its role'), options, { initial: at, label: t('角色', 'Role') });
   state.role = choice === 'keep' ? null : choice;
+  if (read && !readsOwnerChats(state)) {
+    note(ctx, t('答疑助手不读你的聊天和邮箱，隐私授权里的这一项随之关掉', 'A Q&A assistant does not read your chats and mail, so that is switched off in Privacy consent'));
+  }
+}
+
+// The role it is about to have: chosen here, or else what its soul gives it;
+// null for a soul of the owner's own, and for one that cannot be read.
+async function roleOf({ prompter, soul, current }, state) {
+  if (state.role || !current) return state.role;
+  const read = async () => soulRole(await soul.read({ configPath: state.ovConfig, uri: current.soulUri ?? LEGACY_OV_SOUL_URI }));
+  return ready(prompter, read().catch(() => null), t('读取它的角色', 'Reading its role'));
 }
 
 // The first lines of a soul, to show before asking to replace it.
@@ -487,7 +494,7 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
 // here stops a save.
 async function seedSoul(ctx, { role, configPath, uri }) {
   const { prompter, soul } = ctx;
-  if (!role) return;
+  if (!role) return false;
   const label = ROLE_CHOICES()[role].label;
   let text;
   try {
@@ -495,7 +502,7 @@ async function seedSoul(ctx, { role, configPath, uri }) {
   } catch (error) {
     prompter.warn(t(`读不到 soul（${uri}），没有改它：${error.message}`,
       `Could not read the soul (${uri}), so it is left unchanged: ${error.message}`));
-    return;
+    return false;
   }
   if (text.trim()) {
     prompter.info(t(`soul（${uri}）已经有内容：\n${soulExcerpt(text)}`,
@@ -506,15 +513,17 @@ async function seedSoul(ctx, { role, configPath, uri }) {
     ], { initial: 0, label: 'Soul', back: false });
     if (choice !== 'replace') {
       prompter.info(t('soul 保持不变', 'The soul is left unchanged'));
-      return;
+      return false;
     }
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
       () => soul.write({ configPath, uri, content: rolePresetText(role) }), () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
+    return true;
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
       `Could not write the soul: ${error.message}; run setup again and choose the role later`));
+    return false;
   }
 }
 
@@ -642,25 +651,34 @@ async function askIms(ctx, state) {
     ctx.prompter.warn(t('邮箱不能单独接：新邮件提醒和回信确认要发到飞书、微信、Telegram、Slack 或 QQ，再选一个。',
       'Email cannot be the only one: its alerts and reply approvals go to Feishu/Lark, WeChat, Telegram, Slack or QQ, so pick one of those too.'));
   }
-  const hadEmail = state.connectors.includes('email');
-  const hadLark = state.connectors.includes('lark');
+  const before = state.connectors;
   state.connectors = connectors;
+  // A newly ticked Feishu asks right away where its app comes from and how much
+  // it is given. ← there leaves the IMs as they were.
+  if (ctx.menu && !before.includes('lark') && connectors.includes('lark')) {
+    try {
+      await askLarkApp(ctx, state);
+    } catch (error) {
+      state.connectors = before;
+      throw error;
+    }
+  }
+  const hadEmail = before.includes('email');
   if (hadEmail && !connectors.includes('email')) dropMailboxes(state);
   if (!connectors.includes('lark')) state.larkApp = null;
   if (!connectors.includes('lark') && state.switches.meetingNotes) {
     state.switches.meetingNotes = false;
     note(ctx, t('不再接飞书，会议纪要入库随之关掉', 'Without Feishu/Lark, meeting notes are switched off'));
   }
-  // When changing an instance, a newly ticked mailbox is connected right away,
-  // and a newly ticked Feishu asks where its app comes from.
+  // When changing an instance, a newly ticked mailbox is connected right away.
   if (ctx.menu && !hadEmail && connectors.includes('email')) await addMailboxes(ctx, state);
-  if (ctx.menu && !hadLark && connectors.includes('lark')) await orElse(() => askLarkApp(ctx, state), true);
   if (ctx.menu) keepChannel(ctx, state);
 }
 
-// Where the Feishu/Lark app comes from: a scan, or the App ID and App Secret
-// typed in and checked here, like a mailbox. An instance that has Feishu
-// can keep its app. Giving up on typing them asks again where it comes from.
+// Where the Feishu/Lark app comes from: a page, or the App ID and App Secret
+// typed in and checked here, like a mailbox; and how much of the owner's
+// Feishu/Lark it is given, asked for every app but the one the instance has.
+// Giving up on either asks again where it comes from.
 async function askLarkApp(ctx, state) {
   const { prompter, current } = ctx;
   if (!state.connectors.includes('lark')) {
@@ -686,13 +704,12 @@ async function askLarkApp(ctx, state) {
       state.larkApp = null;
       break;
     }
-    // Another app: typed in, or from the page; then which identity it may use,
-    // which decides whether the owner's authorization follows.
     try {
-      const app = source === 'manual' ? await enterApp(ctx, { previous: state.larkApp?.app }) : null;
-      const access = source === 'manual' ? 'owner'
-        : await askLarkAccess(prompter, state.larkApp?.access ?? current?.larkMessageAccess ?? 'owner');
-      state.larkApp = { source, ...(app ? { app } : {}), access };
+      const typed = source === 'manual';
+      const app = typed ? await enterApp(ctx, { previous: state.larkApp?.app }) : null;
+      const role = await roleOf(ctx, state);
+      const { access, consent } = await ctx.agree(prompter, { role, runtime: runtimeName(state), meetings: state.switches.meetingNotes, typed });
+      state.larkApp = { source, ...(app ? { app } : {}), access, consent };
       break;
     } catch (error) {
       if (!(error instanceof GoBack)) throw error;
@@ -890,6 +907,17 @@ async function askJudge({ prompter, env }, state) {
 const larkBotOnly = (state, current) => state.connectors.includes('lark')
   && (state.larkApp ? state.larkApp.access : current?.larkMessageAccess) === 'bot';
 
+// What the owner agreed to for the Feishu/Lark app it is about to have: another
+// one was asked about on its own, so giving that up leaves what goes for the one
+// it has. Made a Q&A assistant, it leaves their chats and mail, as it does from
+// its chat (daemon onboarding.mjs), unless they allow those again after that.
+function agreedConsent(state) {
+  const consent = state.larkApp ? state.larkApp.consent : state.privacyConsent;
+  return state.role !== 'qa' || !consent || consent === state.qaConsent ? consent : withoutMessages(consent);
+}
+
+const readsOwnerChats = (state) => state.connectors.includes('lark') && Boolean(agreedConsent(state)?.capabilities.includes('ownerMessages'));
+
 // A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
 // another instance here already does; a Q&A bot, which serves other people,
 // does not.
@@ -978,7 +1006,7 @@ async function askSwitches(ctx, state) {
   const before = { ...state.switches };
   const listenBefore = state.listen;
   const judgeBefore = { judge: state.judge, judgeKey: state.judgeKey };
-  const consentBefore = state.privacyConsent;
+  const consentBefore = { larkApp: state.larkApp, privacyConsent: state.privacyConsent, qaConsent: state.qaConsent };
   const privacy = state.connectors.includes('lark');
   const mark = prompter.mark();
   let cursor = 0;
@@ -1025,7 +1053,7 @@ async function askSwitches(ctx, state) {
       Object.assign(state.switches, before);
       state.listen = listenBefore;
       Object.assign(state, judgeBefore);
-      state.privacyConsent = consentBefore;
+      Object.assign(state, consentBefore);
     }
     throw error;
   }
@@ -1035,10 +1063,19 @@ async function askSwitches(ctx, state) {
 // Nothing for other IMs.
 async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
   if (!state.connectors.includes('lark')) return;
-  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current), role: state.role });
+  const answer = await consent(prompter, {
+    current: agreedConsent(state), botOnly: larkBotOnly(state, current), runtime: runtimeName(state), meetings: state.switches.meetingNotes });
+  if (state.larkApp) state.larkApp = { ...state.larkApp, consent: answer };
+  else state.privacyConsent = answer;
+  if (state.role === 'qa') state.qaConsent = answer;
 }
 
-const privacyShown = (state, { current } = {}) => consentShown(state.privacyConsent, { botOnly: larkBotOnly(state, current) });
+// Whether the owner now lets the app they keep read their chats and mail, which
+// it may have been made without (larkScopes).
+const larkWidened = (state, current) => larkSource(state, current) === 'keep' && !larkBotOnly(state, current)
+  && Boolean(current.privacyConsent) && !current.privacyConsent.capabilities.includes('ownerMessages') && readsOwnerChats(state);
+
+const privacyShown = (state, { current } = {}) => consentShown(agreedConsent(state), { botOnly: larkBotOnly(state, current) });
 
 const SETTINGS = [
   { key: 'displayName', label: () => t('机器人名字', 'Bot name'), ask: askName, shown: (state) => state.displayName },
@@ -1218,23 +1255,34 @@ async function enterApp({ prompter, fetchImpl = globalThis.fetch }, { previous =
   }
 }
 
-// What each Feishu/Lark page is for, and what to do on it.
+// What each Feishu/Lark page is for, and what to do on it. The one that makes the
+// bot is where its name is easiest to change: afterwards it takes a new version
+// of the app, and an administrator's approval.
 const larkPages = {
   create: ({ name }) => ({ title: t(`创建飞书机器人 ${name}`, `Create the Feishu/Lark bot ${name}`),
-    todo: t('在页面上点创建', 'click Create on the page'), label: t('等你在页面上创建', 'Waiting for you to create it') }),
+    todo: t('名字和头像在页面上就能改，改好点“立即创建”', 'Change its name and picture there if you like, then create it'),
+    label: t('等你在页面上创建', 'Waiting for you to create it') }),
   select: () => ({ title: t('新建或选一个飞书机器人', 'Create or pick a Feishu/Lark bot'),
-    todo: t('在页面上选好并确认', 'pick one on the page and confirm') }),
+    todo: t('在页面上选好并确认', 'Pick one on the page and confirm') }),
   update: ({ appId }) => ({ title: t(`给飞书应用 ${appId} 补上缺的权限和事件`, `Add what the Feishu/Lark app ${appId} lacks`),
-    todo: t('在页面上确认', 'confirm on the page') }),
+    todo: t('在页面上确认', 'Confirm on the page') }),
   authorize: ({ name }) => ({ title: t(`授权 ${name} 用你的身份读写飞书`, `Let ${name} read and write Feishu/Lark as you`),
-    todo: t('在页面上点授权', 'click Authorize on the page'), label: t('等你在页面上授权', 'Waiting for you to authorize it') }),
+    todo: t('在页面上点授权', 'Click Authorize on the page'), label: t('等你在页面上授权', 'Waiting for you to authorize it') }),
+};
+
+// What a key does while one of these pages waits: another bot by its App ID,
+// which only its owner's login makes usable, or no update after all.
+const larkPageKey = (mode, scopes) => {
+  if (mode === 'update') return { stopKey: 's', stopLabel: t('跳过，应用不改动', 'skip it and leave the app as it is') };
+  if (scopes.user.length === 0) return {};
+  return { stopKey: 'm', stopLabel: t('用已有的机器人，填它的 App ID', 'use a bot that exists, by its App ID') };
 };
 
 // One page for the app: `create` or `select` (see scanApp), or `update` the
 // app `appId`. canGoBack: ← while the page waits stops the registration
-// (nothing changes before it is confirmed) and rejects with GoBack. While a
-// select waits, m switches to typing the App ID and Secret; while an update
-// waits, s skips it and resolves with null.
+// (nothing changes before it is confirmed) and rejects with GoBack. m switches
+// to typing the App ID and Secret of an app; while an update waits, s skips it
+// and resolves with null.
 export async function registerApp({
   plan, prompter, scopes, debug, register = null, canGoBack = false, mode = 'create', appId = null, fetchImpl = globalThis.fetch, env = process.env,
 }) {
@@ -1255,9 +1303,7 @@ export async function registerApp({
     onQRCode: ({ url }) => {
       page?.stop();
       page = showPage(prompter, {
-        url, env, ...larkPages[mode]({ name: plan.displayName, appId }),
-        ...(mode === 'update' ? { stopKey: 's', stopLabel: t('跳过', 'skip') } : {}),
-        ...(mode === 'select' ? { stopKey: 'm', stopLabel: t('填 App ID', 'enter the App ID') } : {}),
+        url, env, ...larkPages[mode]({ name: plan.displayName, appId }), ...larkPageKey(mode, scopes),
         onBack: canGoBack ? () => wantBack() : null,
       });
       page.pressed.then((pressed) => { if (pressed) wantManual(); });
@@ -1295,7 +1341,7 @@ const registrationProblem = ({ code, message }) => ({
 // opened again from here, or an app that exists is used instead: an
 // organization can keep its members from making one.
 async function appFromPage(options) {
-  const { prompter, fetchImpl, canGoBack } = options;
+  const { prompter, fetchImpl, canGoBack, scopes } = options;
   for (;;) {
     try {
       return await registerApp(options);
@@ -1304,7 +1350,7 @@ async function appFromPage(options) {
       prompter.warn(registrationProblem(error));
       const next = await prompter.select(t('接下来', 'What next'), [
         { label: t('再打开一次', 'Open the page again'), value: 'again' },
-        { label: t('用已有的机器人', 'Use a bot that exists'), hint: t('填它的 App ID 和 App Secret', 'enter its App ID and App Secret'), value: 'manual' },
+        ...(scopes.user.length ? [{ label: t('用已有的机器人', 'Use a bot that exists'), hint: t('填它的 App ID 和 App Secret', 'enter its App ID and App Secret'), value: 'manual' }] : []),
         ...(canGoBack ? [{ label: t('返回', 'Go back'), value: 'back' }] : []),
       ], { back: false });
       if (next === 'back') throw new GoBack();
@@ -1465,16 +1511,16 @@ async function authorizeOwner({ prompter, larkCli, profile, scopes, name, env = 
 
 // The app from `source`: a page, or `app` typed in with the questions. It is
 // checked against what OpenViking SuperAgent needs and written to the
-// lark-cli profile. With full access the owner then authorizes as a user (the
-// second page); bot-only uses the identity from the first page and asks for no
-// user authorization. Resolves with { profile, ownerOpenId, appId, name,
-// awaiting, unavailable? }, name being the app's own, when it could be read.
-// `heading`: null inside a section.
+// lark-cli profile. Both ask for what the owner agreed to (larkScopes): the owner
+// then authorizes as a user (the second page); bot-only uses the identity from
+// the first page and asks for no user authorization. Resolves with { profile,
+// ownerOpenId, appId, brand, name, awaiting, unavailable? }, name being the
+// app's own, when it could be read. `heading`: null inside a section.
 export async function connectLark({
-  plan, prompter, larkCli, fetchImpl, profile, source = 'create', app: typed = null, access = 'owner', others = [], debug = false,
-  canGoBack = false, register = null, heading = IM_LABELS.lark, env = process.env, settleMs = SETTLE_MS,
+  plan, prompter, larkCli, fetchImpl, profile, source = 'create', app: typed = null, access = 'owner', capabilities = null, others = [],
+  debug = false, canGoBack = false, register = null, heading = IM_LABELS.lark, env = process.env, settleMs = SETTLE_MS,
 }) {
-  const scopes = larkScopes(access);
+  const scopes = larkScopes(access, capabilities);
   if (heading) prompter.section(heading);
   // Only the first page can be gone back from: once it is confirmed the app exists.
   const app = typed ?? await appFromPage({ plan, prompter, scopes, debug, canGoBack, mode: source, fetchImpl, register, env });
@@ -1508,7 +1554,7 @@ export async function connectLark({
   const missing = inspected && missingConfig(scopes, inspected);
   // For the caller to keep with the instance: what the platform does not offer
   // this app, and whether the bot has to wait for an administrator's approval.
-  const about = { appId: app.appId, name: inspected?.botName ?? inspected?.name ?? null, awaiting: Boolean(inspected && awaitsApproval(inspected, missing)) };
+  const about = { appId: app.appId, brand: app.brand, name: inspected?.botName ?? inspected?.name ?? null, awaiting: Boolean(inspected && awaitsApproval(inspected, missing)) };
   if (missing && !manual) {
     if (lacksAny(missing)) about.unavailable = { appId: app.appId, missing };
     reportConfirmed(prompter, inspected, missing);
@@ -1568,7 +1614,7 @@ async function loginLacks(larkCli, agent, scopes, inspected) {
 // app's scopes, events and card callback, and the owner's login. What the
 // platform does not offer the app is left out, since nothing here adds it.
 // Rejects when the app cannot be read.
-export async function larkNeeds({ agent, larkCli, scopes = larkScopes(agent.larkMessageAccess) }) {
+export async function larkNeeds({ agent, larkCli, scopes = instanceScopes(agent) }) {
   const inspected = await readInstanceApp(larkCli, agent);
   const missing = withoutUnavailable(missingConfig(scopes, inspected), { dataDir: agent.dataDir, appId: inspected.appId });
   const login = await loginLacks(larkCli, agent, scopes, inspected);
@@ -1580,7 +1626,7 @@ export async function larkNeeds({ agent, larkCli, scopes = larkScopes(agent.lark
 // { inspected, updated }: what was read last (null when the app's settings
 // cannot be read) and whether the platform confirmed a change.
 export async function completeLarkApp({
-  agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null, env = process.env, settleMs = SETTLE_MS,
+  agent, prompter, larkCli, scopes = instanceScopes(agent), register = null, env = process.env, settleMs = SETTLE_MS,
 }) {
   const spinning = prompter.spin(t('核对应用的权限和事件', 'Checking the app\'s permissions and events'));
   let inspected;
@@ -1632,7 +1678,7 @@ export async function completeLarkApp({
 
 // The owner authorizes OpenViking SuperAgent as a user again, for the user scopes
 // the app has.
-export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), inspected = null, env = process.env }) {
+export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = instanceScopes(agent), inspected = null, env = process.env }) {
   if (scopes.user.length === 0) return;
   await authorizeOwner({ prompter, larkCli, profile: agent.profile, scopes: grantedUserScopes(scopes, inspected), name: agent.displayName, env });
   prompter.success(t(`${agent.displayName} 已重新授权，运行中的实例会自动用上`, `${agent.displayName} is authorized again; the running instance picks it up by itself`));
@@ -1641,7 +1687,7 @@ export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = lark
 // After an upgrade: the app gets what it lacks on one page, then the owner
 // authorizes again if their login lacks scopes the app now has. Resolves with
 // whether the app changed.
-export async function updateLarkApp({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null, env = process.env }) {
+export async function updateLarkApp({ agent, prompter, larkCli, scopes = instanceScopes(agent), register = null, env = process.env }) {
   const { inspected, updated } = await completeLarkApp({ agent, prompter, larkCli, scopes, register, env });
   const lacking = await loginLacks(larkCli, agent, scopes, inspected);
   if (lacking.length) {
@@ -2229,7 +2275,7 @@ async function setupFlow({
   const ctx = {
     prompter, out, env, probeEnv, homeDir, fetchImpl, current, connect, detect, dshTools, runtimes: runtimesHere,
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
-    menu: Boolean(current), startOver: others, notes: [], consent,
+    menu: Boolean(current), startOver: others, notes: [], agree, consent,
     agents: manifest?.agents ?? [],
     larkNeeds: current
       ? (await ready(prompter, memo.lacking, t('核对飞书应用', 'Checking the Feishu/Lark app'))).find((needs) => needs.agent.id === current.id) ?? null : null,
@@ -2298,7 +2344,7 @@ async function setupFlow({
       const config = await instanceOvConfig({ detected: ov, instanceId: state.id, fetchImpl, registrations });
       writeInstanceOvConfig({ config, target: state.ovConfig, exclusive: true });
       pendingOV.add(state.ovConfig);
-      prepared = { id: state.id, ov, user: config.user ?? null };
+      prepared = { id: state.id, ov };
     }
     await checkOV();
   };
@@ -2333,7 +2379,7 @@ async function setupFlow({
     let kept = null;
     try {
       const text = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
-      if (text.trim()) kept = { text, ...seededSoul(text) };
+      if (text.trim()) kept = { text, ...seededSoul(text), role: soulRole(text) };
     } catch (error) {
       kept = {};
       prompter.warn(t(`读不到 OpenViking 里的角色设定，先不改它：${error.message}`, `Could not read the role in OpenViking, so it is left as it is: ${error.message}`));
@@ -2491,7 +2537,8 @@ async function setupFlow({
       agent.channelNames = Object.fromEntries(Object.entries(agent.channelNames).filter(([id]) => kept.has(id)));
       if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
     }
-    if (state.connectors.includes('lark') && state.privacyConsent) agent.privacyConsent = state.privacyConsent;
+    const consent = state.connectors.includes('lark') ? agreedConsent(state) : null;
+    if (consent) agent.privacyConsent = consent;
     else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
   };
@@ -2522,13 +2569,14 @@ async function setupFlow({
       footer: t(`先接一个，其他的以后用 ${cli} setup 再加`, `One is enough to start; add others later with ${cli} setup`) });
     state.connectors = [state.channel];
   };
-  // Feishu's bot is made on a page, and then reads what its owner agrees to.
+  // Feishu's bot is made on a page, which asks for what the owner agrees to here.
   const askAgreement = async () => {
-    const lark = state.channel === 'lark';
-    state.larkApp = lark ? { source: 'create', access: 'owner' } : null;
-    state.switches.meetingNotes = defaultMeetingNotes(state, state.persona, ctx.agents);
+    const meetings = defaultMeetingNotes(state, state.persona, ctx.agents);
+    const agreed = state.channel === 'lark' ? await agree(prompter, { role: state.persona, runtime: runtimeName(state), meetings }) : null;
+    state.larkApp = agreed ? { source: 'create', ...agreed } : null;
+    // Meeting notes are read as the owner.
+    state.switches.meetingNotes = meetings && !larkBotOnly(state, current);
     state.listen = newListenLevel(state.persona);
-    state.privacyConsent = lark ? await agree(prompter, { role: state.persona, meetingNotes: state.switches.meetingNotes }) : null;
     const wrong = problem(build());
     if (wrong) throw new Error(wrong);
   };
@@ -2555,7 +2603,7 @@ async function setupFlow({
       // A Feishu/Lark instance without consent, or with consent to an older
       // notice, is asked before anything else is changed; ← there goes back
       // to 要做什么, as ← on the list of settings does.
-      if (state.connectors.includes('lark') && consentOutdated(state.privacyConsent) && !page.consented) {
+      if (state.connectors.includes('lark') && consentOutdated(agreedConsent(state)) && !page.consented) {
         page.consented = true;
         prompter.section(t('隐私授权', 'Privacy consent'));
         try {
@@ -2603,6 +2651,7 @@ async function setupFlow({
         ? await connect.lark({
           ...about(), larkCli: new LarkCli(larkCliBin), fetchImpl, profile: agent.profile, debug: Boolean(env.OV_SUPERAGENT_DEBUG),
           source: larkSource(state, current), app: state.larkApp?.app ?? null, access: state.larkApp?.access ?? 'owner',
+          capabilities: agent.privacyConsent?.capabilities ?? null,
           others: (manifest?.agents ?? []).filter((other) => other.id !== state.id && other.profile),
         })
         : null;
@@ -2644,7 +2693,7 @@ async function setupFlow({
   }
   // The app the instance keeps gets what it lacks (a page) before the
   // instance restarts, so it starts with it.
-  if (current && state.larkRepair && !newIms.includes('lark')) {
+  if (current && !newIms.includes('lark') && (state.larkRepair || larkWidened(state, current))) {
     live?.release();
     await (connect.larkApp ?? updateLarkApp)({ agent, prompter, larkCli: new LarkCli(larkCliBin), register: connect.register });
   }
@@ -2653,8 +2702,15 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  if (current) await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri });
-  else if (state.soulText) {
+  if (current) {
+    const seeded = await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri });
+    // The soul stays as it is, and with it what the app it keeps may read. A new
+    // app was made for the role already.
+    if (state.role && !seeded && !lark) {
+      state.role = null;
+      agent = build();
+    }
+  } else if (state.soulText) {
     await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
       prompter.warn(t(`角色没能写进 OpenViking，之后运行 ${cli} setup 再选一次：${error.message}`,
         `Its role could not be written to OpenViking; choose it again later with ${cli} setup: ${error.message}`));
@@ -2706,7 +2762,8 @@ async function setupFlow({
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
   // What the onboarding goes by (daemon onboarding.mjs): the role only when
   // the soul is one of the presets, which the owner may then change there.
-  if (!current) writeOnboardingSeed(state.dataDir, { role: state.presetRole, language: language(), appId: lark?.appId });
+  if (!current) writeOnboardingSeed(state.dataDir, { role: state.presetRole, language: language(), appId: lark?.appId, brand: lark?.brand });
+  else if (lark) writeOnboardingApp(state.dataDir, lark);
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2753,7 +2810,7 @@ async function setupFlow({
   await launch(current ? 'restart' : 'start', id, {
     doing: current ? t(`重启 ${named}`, `Restarting ${named}`) : t(`启动 ${named}`, `Starting ${named}`),
     done: current ? t(`${named} 已重启`, `${named} is running again`)
-      : t(`${named} 跑起来了，用 ${RUNTIME_LABELS[state.runtime.id] ?? state.runtime.label} 干活`, `${named} is running, on ${RUNTIME_LABELS[state.runtime.id] ?? state.runtime.label}`),
+      : t(`${named} 跑起来了，用 ${runtimeName(state)} 干活`, `${named} is running, on ${runtimeName(state)}`),
     failed: t(`${named} 没有起来`, `${named} did not start`),
   });
   // The console, which also runs upgrades (it reads the manifest on every
@@ -2832,16 +2889,20 @@ async function setupFlow({
         : t(`在 QQ 里私聊这个号发任务；${policy} 里没写的群按 "${kept}"，写了的群各按自己那一项`,
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
+  // Its memory, where a new instance keeps it or a changed one now does.
+  if (ov && agent.ovConfig !== current?.ovConfig) {
+    const page = await (state.memoryPage ?? ovMemoryPage(ov.config?.url ?? ov.url, { fetchImpl }));
+    const login = memoryLogin({ ov, user: readOVConfig(agent.ovConfig).user, file: shortenHome(agent.ovConfig, homeDir) });
+    if (page || login) next.push([t('记忆', 'Memory'), [page, login].filter(Boolean).join('\n')]);
+  }
   if (!current) {
-    const memory = await state.memoryPage;
-    if (memory) next.push([t('记忆', 'Memory'), `${memory}${memoryLogin({ ov, user: prepared.user, file: shortenHome(agent.ovConfig, homeDir) })}`]);
     if (capabilities.console) next.push([t('控制台', 'Console'), `http://127.0.0.1:${WEB_PORT}`]);
     next.push([t('改设置', 'Settings'), `${cli} setup`]);
   }
   const title = current ? t(`${named} 已更新`, `${named} is updated`) : t(`${named} 已就绪`, `${named} is ready`);
   if (!next.length) prompter.success(title);
   else if (prompter.fancy) table(prompter, title, next);
-  else out(`\n${title}\n${next.map(([key, value]) => `  ${key}${t('：', ': ')}${value}\n`).join('')}`);
+  else out(`\n${title}\n${next.map(([key, value]) => `  ${key}${t('：', ': ')}${value.replaceAll('\n', '\n    ')}\n`).join('')}`);
   // Over ssh the addresses above are the server's own.
   const ports = env.SSH_CONNECTION ? next.flatMap(([, value]) => /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)/.exec(value)?.[1] ?? []) : [];
   if (ports.length) {
@@ -2860,10 +2921,14 @@ const indented = (texts) => texts.flatMap((text) => text.split('\n')).map((line)
 
 // How the owner gets in to read this memory, where their own key is not it: a
 // user made for the instance has a key of its own, and a server that goes by
-// the name in each request is told the instance's.
+// the name in each request is told the instance's. The key itself stays off the
+// screen, which is scrolled back to and shared: its file only they can read.
 function memoryLogin({ ov, user, file }) {
-  if (ov.identity?.mode === 'register') return t(`（用 ${file} 里的 api_key 登录）`, ` (log in with the api_key in ${file})`);
-  return ov.identity?.mode === 'instance' && user ? t(`（用户 ${user}）`, ` (user ${user})`) : '';
+  const named = user ? t(`用户 ${user}`, `user ${user}`) : null;
+  if (ov.identity?.mode === 'register') {
+    return [named, t(`Key 是 ${file} 里的 api_key`, `the key is the api_key in ${file}`)].filter(Boolean).join(t('，', ', '));
+  }
+  return ov.identity?.mode === 'instance' ? named : null;
 }
 
 // What the owner has to do for its Feishu/Lark app: the page that makes, picks
@@ -2940,7 +3005,9 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     changes.push(t(`换飞书应用：${larkAppShown(state, before)}（${larkWork(state, before)}）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (${larkWork(state, before)})`));
   }
   if (after.privacyConsent && JSON.stringify(before.privacyConsent ?? null) !== JSON.stringify(after.privacyConsent)) {
-    changes.push(t(`隐私授权：${consentShown(after.privacyConsent)}`, `Privacy consent: ${consentShown(after.privacyConsent)}`));
+    const shown = consentShown(after.privacyConsent);
+    changes.push(larkWidened(state, before) ? t(`隐私授权：${shown}（可能要在飞书页面上确认）`, `Privacy consent: ${shown} (may need confirming on a Feishu/Lark page)`)
+      : t(`隐私授权：${shown}`, `Privacy consent: ${shown}`));
   }
   if ((before.channel ?? was[0]) !== after.channel) {
     changes.push(`${t('主渠道：', 'Primary channel: ')}${imLabel(before.channel ?? was[0])} → ${imLabel(after.channel)}`);

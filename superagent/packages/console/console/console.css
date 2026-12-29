@@ -1456,6 +1456,14 @@ a.trace-chat:hover { text-decoration: underline; }
 .setup-answer { display: flex; gap: 12px; align-items: baseline; padding-left: 23px; color: var(--faint); font-size: var(--type-label); }
 .setup-answer b { color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
 .setup-busy { padding: 6px 0; }
+/* What to know before agreeing: rows of a name and what it covers. */
+.notice { padding: 14px 16px; border: 1px solid var(--amber-border); border-radius: var(--radius-medium); background: var(--amber-bg); }
+.notice h3 { margin: 0 0 10px; color: var(--amber); font-size: 15px; font-weight: 600; line-height: 1.45; }
+.notice dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; line-height: 1.55; }
+.notice dt { color: var(--muted); }
+.notice dd { margin: 0; overflow-wrap: anywhere; }
+.notice > .link { display: inline-block; margin-top: 10px; color: var(--blue); font-size: var(--type-label); }
+.notice > .link:hover { text-decoration: underline; }
 .setup-ask { padding: 18px 20px; animation: setup-in 160ms ease-out; }
 .setup-ask h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .setup-input { appearance: none; -webkit-appearance: none; width: 100%; height: var(--control-large); padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--radius-medium); background: var(--surface-inset); color: var(--text); font: inherit; box-shadow: var(--shadow-sm); transition: border-color 120ms ease, box-shadow 120ms ease; }
@@ -3895,8 +3903,6 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 .form-section-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .form-channel-heading { display: flex; align-items: center; gap: 10px; }
 .form-divider { border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
-.form-lead { display: flex; flex-direction: column; gap: 6px; }
-.form-lead p { margin: 0; line-height: 1.6; }
 .form-more { padding-top: 14px; border-top: 1px solid var(--line); }
 .form-more > summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; font-size: var(--type-label); font-weight: 600; }
 .form-more > summary::-webkit-details-marker { display: none; }
@@ -3909,6 +3915,7 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 .form-hint { font-size: var(--type-meta); color: var(--faint); line-height: 1.5; overflow-wrap: anywhere; }
 .form-error { font-size: var(--type-label); color: var(--red); line-height: 1.45; }
 .form-field.has-error .setup-input,
+.form-field.has-error .setup-option,
 .form-field.has-error .select-trigger { border-color: var(--red); }
 .form-field .setup-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--ring); }
 .warn-inline { color: var(--amber); }

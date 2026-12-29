@@ -19,6 +19,13 @@ const ESC = '\x1b[';
 
 const NOTHING_TYPED = () => t('没有收到输入，再输一次（输入会显示成 *）', 'Nothing came through; type it again (it shows as *)');
 const atLeast = (min) => t(`至少选 ${min} 项`, `Choose at least ${min}`);
+// The row a choice starts on, -1 for none: a single choice with nothing chosen.
+const startRow = (initial, enabled, multiple) => (!multiple && initial.length === 0 ? -1
+  : enabled.includes(initial[0]) ? initial[0] : enabled[0]);
+// The row `step` away, round the ends; from none, the first or the last.
+const rowBeside = (cursor, step, enabled) => enabled[
+  ((cursor < 0 && step < 0 ? 0 : enabled.indexOf(cursor)) + step + enabled.length) % enabled.length];
+const CHOOSE_FIRST = () => t('还没选：先用 ↑↓ 移到要选的那一行，再按回车', 'Nothing chosen yet: move to a row with ↑↓, then press Enter');
 
 // How a secret shows, while it is typed and once it is answered: one short mask
 // on one line, however long the secret is. `tail` shows its last characters, so
@@ -151,6 +158,18 @@ export class Prompter {
 
   success(text) {
     this.write(this.fancy ? this.beside(this.s.green(SYMBOLS.done), text) : `  ${text}\n`);
+  }
+
+  // Something to take in before the question under it is answered: a heading
+  // that stands out, and what there is to know as [name, text] rows beside a bar.
+  notice(title, rows) {
+    const { s } = this;
+    const names = Math.max(...rows.map(([name]) => width(name))) + 2;
+    const lines = rows.flatMap(([name, text]) => wrapText(text, Math.max(20, this.columns - 5 - names))
+      .map((row, index) => [index ? ' '.repeat(names) : padEnd(name, names), row]));
+    this.write(this.fancy
+      ? `\n  ${s.yellow(SYMBOLS.warn)} ${s.yellow(s.bold(title))}\n${lines.map(([name, row]) => `  ${s.yellow(SYMBOLS.bar)} ${s.bold(name)}${row}\n`).join('')}\n`
+      : `\n⚠ ${title}\n${lines.map(([name, row]) => `  ${name}${row}\n`).join('')}\n`);
   }
 
   // A spinner while something runs; see ui.spinner.
@@ -401,7 +420,8 @@ export class Prompter {
     return answer === '' ? initial : /^y/i.test(answer);
   }
 
-  // choices: [{ label, value, hint?, disabled? }]. `back: false` for a
+  // choices: [{ label, value, hint?, disabled? }]. `initial: null` starts with
+  // none chosen, for an answer Enter alone must not give. `back: false` for a
   // question with nothing before it: ← and Esc do nothing there. `footer`:
   // one line under the choices while the question is open (an address in it
   // is a link on a terminal that draws them); it goes when it is answered.
@@ -409,7 +429,7 @@ export class Prompter {
   // time to find out: the question does not wait for it on a terminal, and
   // shows it when it comes.
   async select(question, choices, { initial = 0, label, back, footer = '', later = null } = {}) {
-    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], label, back, footer, later });
+    const [value] = await this.pick(question, choices, { multiple: false, initial: initial === null ? [] : [initial], label, back, footer, later });
     return value;
   }
 
@@ -426,7 +446,7 @@ export class Prompter {
     if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min, footer });
     if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back, footer, later });
 
-    let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
+    let cursor = startRow(initial, enabled, multiple);
     const help = multiple ? t('（↑↓ 移动，空格勾选，回车确认）', ' (↑↓ move, space ticks, Enter confirms)')
       : choices.length === 1 ? t('（回车确认）', ' (Enter confirms)')
         : t('（↑↓ 移动，回车确认）', ' (↑↓ move, Enter confirms)');
@@ -443,10 +463,7 @@ export class Prompter {
     };
     let open = true;
     later?.then((next) => { if (open) { choices = next; redraw(); } }, () => {});
-    const move = (step) => {
-      const position = enabled.indexOf(cursor);
-      cursor = enabled[(position + step + enabled.length) % enabled.length];
-    };
+    const move = (step) => { cursor = rowBeside(cursor, step, enabled); };
     try {
       return await this.keys((str, key) => {
         if (key.name === 'up' || key.name === 'k') { move(-1); redraw(); return undefined; }
@@ -458,6 +475,7 @@ export class Prompter {
           return undefined;
         }
         if (key.name === 'return' || key.name === 'enter' || (key.name === 'right' && this.navigable)) {
+          if (cursor < 0) { redraw(CHOOSE_FIRST()); return undefined; }
           if (!multiple) return [choices[cursor].value];
           if (selected.size < min) { redraw(atLeast(min)); return undefined; }
           return [...selected].sort((a, b) => a - b).map((index) => choices[index].value);
@@ -479,7 +497,7 @@ export class Prompter {
   async pickDrawn(question, first, { multiple, selected, min, enabled, initial, label: short, back, footer, later }) {
     const { s } = this;
     let choices = first;
-    let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
+    let cursor = startRow(initial, enabled, multiple);
     let note = '';
     const hintOf = (choice) => (choice.hint ? `  ${choice.hint}` : '');
     const footerLine = footer
@@ -526,10 +544,7 @@ export class Prompter {
     };
     let open = true;
     later?.then((next) => { if (open) { choices = next; redraw(); } }, () => {});
-    const move = (step) => {
-      const position = enabled.indexOf(cursor);
-      cursor = enabled[(position + step + enabled.length) % enabled.length];
-    };
+    const move = (step) => { cursor = rowBeside(cursor, step, enabled); };
     try {
       const values = await this.keys((str, key) => {
         if (key.name === 'up' || key.name === 'k') { move(-1); note = ''; redraw(); return undefined; }
@@ -542,6 +557,7 @@ export class Prompter {
           return undefined;
         }
         if (key.name === 'return' || key.name === 'enter' || (key.name === 'right' && this.navigable)) {
+          if (cursor < 0) { note = CHOOSE_FIRST(); redraw(); return undefined; }
           if (!multiple) return [cursor];
           if (selected.size < min) { note = atLeast(min); redraw(); return undefined; }
           return [...selected].sort((a, b) => a - b);
@@ -577,7 +593,7 @@ export class Prompter {
         if (numbers.some((number) => !Number.isInteger(number) || !choices[number - 1] || choices[number - 1].disabled)) {
           return t('编号无效', 'No such choice');
         }
-        if (!multiple && numbers.length !== 1) return t('只能选一项', 'Choose one');
+        if (!multiple && numbers.length !== 1) return numbers.length ? t('只能选一项', 'Choose one') : t('还没选：输入一个编号', 'Nothing chosen yet: type a number');
         if (numbers.length < min) return atLeast(min);
         return null;
       },

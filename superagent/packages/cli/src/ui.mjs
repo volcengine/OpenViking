@@ -216,17 +216,6 @@ export function styler(stream = process.stdout, env = process.env) {
   return s;
 }
 
-// Whether this terminal is known to draw a link on a word (styler's `link`):
-// one that does not would show the word alone, with no address to open. ssh
-// forwards LC_TERMINAL only, and tmux passes links on in its newest versions
-// alone, so the answer there is no.
-export function drawsLinks(env = process.env) {
-  if (env.TMUX || /^(screen|tmux)/.test(env.TERM ?? '')) return false;
-  return Boolean(env.WT_SESSION || Number(env.VTE_VERSION) >= 5000 || env.LC_TERMINAL === 'iTerm2'
-    || /^(iTerm\.app|vscode|WezTerm|ghostty|WarpTerminal)$/i.test(env.TERM_PROGRAM ?? '')
-    || /kitty|ghostty|wezterm|alacritty/i.test(env.TERM ?? ''));
-}
-
 export const SYMBOLS = Object.freeze({
   active: '◆', done: '✔', fail: '✖', warn: '▲', info: '›',
   // A choice list marks every row with a square; the cursor is the highlighted row.

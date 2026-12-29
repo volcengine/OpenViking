@@ -27,16 +27,6 @@ const CHANNEL_INFO = localized(() => ({
   dingtalk: { label: t("钉钉（群机器人）"), desc: t("企业内部 Stream 模式群机器人，填 AppKey/AppSecret 即可") },
 }));
 
-const PRIVACY_LABELS = localized(() => ({
-  ownerDocs: [t("以你的身份读文档"), t("搜索和读取你能看到的云文档、知识库和多维表格；内容可能被引用到回复里。")],
-  ownerCalendar: [t("以你的身份看日历和通讯录"), t("读取你的日程、忙闲状态和通讯录信息。")],
-  ownerMessages: [t("以你的身份读聊天记录"), t("搜索和读取你所在的单聊和群聊；关闭时只读机器人所在的会话。")],
-  linkAutoGrant: [t("发文档链接时给群开权限"), t("在群里发文档链接时顺带给群成员开通阅读权限；关闭时只发链接。")],
-}));
-
-// What the owner's own login lets the bot read, for a sentence.
-const OWNER_READS = localized(() => ({ ownerDocs: t("文档"), ownerCalendar: t("日历"), ownerMessages: t("聊天") }));
-
 const ERROR_TEXT = localized(() => ({
   required: t("这一项不能为空。"),
   invalid_channel_name: t("渠道名称最多 40 个字符，不能包含控制字符。"),
@@ -51,7 +41,7 @@ const ERROR_TEXT = localized(() => ({
   invalid_onebot_url: t("WebSocket 地址应以 ws:// 或 wss:// 开头，例如 ws://127.0.0.1:3001。"),
   invalid_onebot_token: t("Access Token 不能为空，且不能包含空格。"),
   invalid_lark_app_id: t("App ID 应以 cli_ 开头。"),
-  privacy_consent_required: t("先确认允许机器人做哪些事。"),
+  privacy_consent_required: t("还没选给它多大权限。"),
   lark_cli_missing: t("当前环境缺少 lark-cli，无法接入飞书渠道，请检查安装。"),
   lark_policy_refused: t("飞书平台拒绝给该应用签发访问凭证（常见于受限账号），请更换企业账号或应用。"),
   lark_credentials_invalid: t("App ID 或 App Secret 无效，或者租户（飞书 / Lark）选错了。"),
@@ -106,7 +96,7 @@ const SCAN_TITLES = localized(() => ({
 
 // What to do on a page that is opened rather than scanned, and what is waited for.
 const PAGE_TEXT = localized(() => ({
-  lark_create: [t("在页面上点创建"), t("等你在页面上创建…")],
+  lark_create: [t("名字和头像在页面上就能改，改好点“立即创建”。"), t("等你在页面上创建…")],
   lark_select: [t("在页面上选好并确认"), t("等你在页面上确认…")],
   lark_authorize: [t("在页面上点授权"), t("等你在页面上授权…")],
 }));
@@ -145,6 +135,15 @@ export function qrImage(matrix) {
   path.setAttribute('d', d);
   svg.append(path);
   return svg;
+}
+
+// What to know before agreeing, set apart from the lines around it: a heading
+// and rows of [name, text].
+export function noticePanel(h, title, rows, extra = null) {
+  return h('section', { class: 'notice' },
+    h('h3', {}, title),
+    h('dl', {}, rows.map(([name, text]) => [h('dt', {}, name), h('dd', {}, text)])),
+    extra);
 }
 
 // A page to confirm in the browser: the button opens it in a new tab. Its code
@@ -228,13 +227,13 @@ export function createChannelForm({
     // Per-channel values kept across switching so users don't lose typing.
     lark: {
       source: mode === 'create' ? 'create' : 'select',
-      access: 'owner',
+      // How much it is given: nothing until chosen, so sending the form alone
+      // agrees to nothing.
+      range: null,
       moreOpen: false,
       appId: '',
       appSecret: '',
       brand: 'feishu',
-      consentCaps: new Set((catalog.privacyConsent?.capabilities ?? [])
-        .filter((c) => c.initial || (catalog.role && c.initialRoles?.includes(catalog.role))).map((c) => c.value)),
     },
     email: { address: '', password: '', customServers: false, imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465' },
     slack: { botToken: '', appToken: '' },
@@ -362,7 +361,13 @@ export function createChannelForm({
       extra);
   }
 
-  const needsConsent = () => mode === 'create' || catalog.privacyConsent?.outdated !== false;
+  // What the consent says, and how much there is to choose from: less for a Q&A
+  // assistant, and never the bot alone for an app typed in, which only the
+  // owner's login ties to them (cli/src/privacy-consent.mjs).
+  function larkConsent() {
+    const { ranges, ...notice } = catalog.consent[catalog.role === 'qa' ? 'qa' : 'any'][language];
+    return { ...notice, ranges: ranges.filter(({ access }) => access !== 'bot' || formState.lark.source !== 'manual') };
+  }
 
   function currentPayload() {
     const type = formState.channelType;
@@ -370,15 +375,8 @@ export function createChannelForm({
       const s = formState.lark;
       return {
         source: s.source,
-        access: s.source === 'manual' ? 'owner' : s.access,
+        range: s.range,
         ...(s.source === 'manual' ? { appId: s.appId, appSecret: s.appSecret, brand: s.brand } : {}),
-        ...(needsConsent() ? {
-          privacyConsent: {
-            // The button that sends this says so, under what it covers.
-            accepted: true,
-            capabilities: [...s.consentCaps],
-          },
-        } : {}),
       };
     }
     if (type === 'email') {
@@ -410,25 +408,26 @@ export function createChannelForm({
 
   function defaultSubmitText() {
     const type = formState.channelType;
-    if (type === 'lark') return needsConsent() ? t("同意，打开飞书") : t("打开飞书");
+    if (type === 'lark') return t("打开飞书");
     if (submitLabel) return submitLabel(type);
     if (type === 'dingtalk' || type === 'email') return t("验证并添加渠道");
     if (type === 'weixin') return t("生成扫码二维码");
     return t("验证并获取绑定口令");
   }
 
-  // What happens next and what the bot will read, in two lines; everything
-  // that has a default is under "more settings".
+  // What it may do is said first and then asked; what has a default is under
+  // "more settings".
   function renderLarkFields() {
     const s = formState.lark;
     const manual = s.source === 'manual';
-    const botOnly = !manual && s.access === 'bot';
-    const reads = botOnly ? '' : Object.keys(OWNER_READS).filter((cap) => s.consentCaps.has(cap)).map((cap) => OWNER_READS[cap]).join(t("、"));
-    const lead = botOnly ? t("接下来打开一个飞书页面，建机器人。它只读自己所在的会话。")
-      : manual ? t("接下来打开一个飞书页面，授权它用你的身份读写飞书。") : t("接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。");
+    const { title: noticeTitle, rows, url, ranges } = larkConsent();
+    const access = ranges.find(({ value }) => value === s.range)?.access;
+    const next = manual ? t("接下来打开一个飞书页面，授权它用你的身份读写飞书。")
+      : access === 'bot' ? t("接下来打开一个飞书页面，建机器人。")
+        : access ? t("接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。") : t("选好再打开飞书页面。");
     const radio = (key, options) => h('div', { class: 'setup-options', role: 'radiogroup' }, options.map(([value, title, hint]) => h('button', {
       type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(s[key] === value),
-      onclick: () => { s[key] = value; fieldErrors = {}; draw(); },
+      onclick: () => { s[key] = value; fieldErrors = {}; topError = ''; draw(); },
     }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), hint ? h('small', {}, hint) : null))));
 
     const manualFields = [
@@ -443,30 +442,11 @@ export function createChannelForm({
       field('brand', t("租户版本"), radio('brand', [['feishu', t("飞书（国内版）")], ['lark', t("Lark（国际版）")]])),
     ];
 
-    const capabilities = catalog.privacyConsent?.capabilities ?? [];
-    const capOptions = h('div', { class: 'setup-options', role: 'group', 'aria-label': t("允许机器人做哪些事") },
-      capabilities.map((cap) => {
-        const [capTitle, capHint] = PRIVACY_LABELS[cap.value] ?? [cap.value, ''];
-        const disabled = botOnly && cap.owner;
-        return h('button', {
-          type: 'button', class: 'setup-option', role: 'checkbox', disabled, 'aria-checked': String(!disabled && s.consentCaps.has(cap.value)),
-          onclick: () => {
-            if (s.consentCaps.has(cap.value)) s.consentCaps.delete(cap.value);
-            else s.consentCaps.add(cap.value);
-            draw();
-          },
-        },
-        h('span', { class: 'setup-mark box' }),
-        h('span', { class: 'setup-option-text' }, h('b', {}, capTitle), h('small', {}, disabled ? t("仅机器人权限下不使用你的个人身份") : capHint)));
-      }));
-
     return [
-      h('div', { class: 'form-lead' },
-        h('p', {}, lead),
-        h('p', { class: 'muted' }, reads ? t("它会读你的{0}，发给模型，并存进你的 OpenViking。", reads) : t("读到的内容会发给模型，并存进你的 OpenViking。"), ' ',
-          h('a', { class: 'link', href: `https://docs.openviking.ai/${language}/superagent/channels#lark-access`, target: '_blank', rel: 'noopener noreferrer' }, t("完整说明 ↗")))),
+      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("完整说明 ↗"))),
+      field('range', t("给它多大权限"), radio('range', ranges.map(({ value, label, hint }) => [value, label, hint])), { hint: next }),
       h('details', {
-        class: 'form-more', open: s.moreOpen || manual || Object.keys(fieldErrors).length > 0,
+        class: 'form-more', open: s.moreOpen || manual,
         ontoggle: (event) => { s.moreOpen = event.target.open; },
       },
       h('summary', {}, t("更多设置"), h('span', { class: 'muted' }, t("不改也能用"))),
@@ -474,13 +454,9 @@ export function createChannelForm({
         field('source', t("用哪个机器人"), radio('source', [
           ['create', t("新建一个")],
           ['select', t("在飞书页面上新建，或从你管理的应用里选")],
-          ['manual', t("填 App ID 和 App Secret")],
+          ['manual', t("用已有的，填 App ID 和 App Secret")],
         ])),
-        manual ? manualFields : field('access', t("权限"), radio('access', [
-          ['owner', t("机器人和你的身份"), t("能读你看得到的文档、日历和聊天，也能改文档和日历")],
-          ['bot', t("只用机器人身份"), t("只读它所在的会话和单独给它的文档，少确认一次")],
-        ])),
-        needsConsent() ? field('privacyConsent', t("允许机器人做哪些事"), capOptions) : null)),
+        manual ? manualFields : null)),
     ];
   }
 

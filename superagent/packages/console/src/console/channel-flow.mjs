@@ -17,12 +17,14 @@ import { createRequire } from 'node:module';
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import { capabilities } from '../../../daemon/src/capabilities.mjs';
 import { bundledLarkCli } from '../../../daemon/src/lark-cli-bin.mjs';
+import { writeOnboardingApp } from '../../../daemon/src/onboarding.mjs';
 import { qrMatrix } from '../../../cli/src/qr-code.mjs';
 import { readManifest } from '../../../cli/src/manifest.mjs';
 import { emailAccountPath, emailInstanceId, mailboxesOf, providerFor, readEmailAccount } from '../../../cli/src/email.mjs';
 import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
-import { consentChoices, consentOutdated, PRIVACY_CAPABILITIES, PRIVACY_CONSENT_VERSION } from '../../../cli/src/privacy-consent.mjs';
+import { consentPage, consentTo } from '../../../cli/src/privacy-consent.mjs';
 import { which } from '../../../cli/src/runtimes.mjs';
+import { readSoulRole } from './openviking.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -109,9 +111,13 @@ function validOneBotUrl(raw) {
   }
 }
 
+// What a new Feishu/Lark app may be given, for the page to say and ask: a Q&A
+// assistant is offered less (privacy-consent.mjs).
+export const consentCatalog = () => ({ any: consentPage(), qa: consentPage({ role: 'qa' }) });
+
 export function validateChannelInput(type, payload = {}, {
   takenEmails = [],
-  requireConsent = true,
+  role = null,
   larkCliAvailable = true,
 } = {}) {
   if (!BUILTIN_CONNECTORS.includes(type) || capabilities.connectors[type] === false) {
@@ -213,7 +219,6 @@ export function validateChannelInput(type, payload = {}, {
     if (!larkCliAvailable) throw new FlowError(503, 'lark_cli_missing');
     // A new bot, one picked on the Feishu/Lark page, or one typed in.
     const source = ['manual', 'create'].includes(payload.source) ? payload.source : 'select';
-    const access = source === 'manual' ? 'owner' : (payload.access === 'bot' ? 'bot' : 'owner');
     let app = null;
     if (source === 'manual') {
       const appId = trimString(payload.appId);
@@ -223,30 +228,16 @@ export function validateChannelInput(type, payload = {}, {
       if (!appSecret) fieldErrors.appSecret = 'required';
       app = { appId, appSecret, brand, ownerOpenId: null };
     }
-    let privacyConsent = null;
-    if (requireConsent) {
-      const consent = payload.privacyConsent;
-      if (!consent || typeof consent !== 'object' || consent.accepted !== true) {
-        fieldErrors.privacyConsent = 'privacy_consent_required';
-      } else {
-        const rawCaps = Array.isArray(consent.capabilities) ? consent.capabilities : [];
-        const allowed = new Set(consentChoices({ botOnly: access === 'bot' }).filter((item) => !item.disabled).map((item) => item.value));
-        const filtered = PRIVACY_CAPABILITIES.filter((cap) => allowed.has(cap) && rawCaps.includes(cap));
-        privacyConsent = {
-          version: PRIVACY_CONSENT_VERSION,
-          acceptedAt: new Date().toISOString(),
-          capabilities: filtered,
-        };
-      }
-    }
+    const agreed = consentTo(payload.range, { role, typed: source === 'manual' });
+    if (!agreed) fieldErrors.range = 'privacy_consent_required';
     if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-    return { source, access, app, privacyConsent };
+    return { source, app, access: agreed.access, privacyConsent: agreed.consent };
   }
 
   throw new FlowError(400, 'unsupported_channel');
 }
 
-function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
+function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } = {}) {
   return {
     async verifyDingTalk(credentials, dataDir) {
       const { DingTalkClient } = await import('../../../daemon/src/dingtalk/client.mjs');
@@ -292,7 +283,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
         import('../../../cli/src/lark-cli.mjs'),
         import('../../../cli/src/setup.mjs'),
       ]);
-      const scopes = larkScopes(input.access);
+      const scopes = larkScopes(input.access, input.privacyConsent.capabilities);
       const totalSteps = input.source === 'manual' ? 1 : (input.access === 'bot' ? 1 : 2);
       const larkCli = new LarkCli(larkCliBin);
 
@@ -306,6 +297,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
             description: 'https://openviking.ai/superagent Your local coding agent in Agent IM',
             scopes,
             signal,
+            register,
             onQRCode: ({ url, expiresIn }) => {
               onScan({
                 titleKey: input.source === 'create' ? 'lark_create' : 'lark_select',
@@ -356,7 +348,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
         await larkCli.logoutUser({ profile }).catch(() => {});
         await larkCli.configureProfile({ profile, ...app });
         await larkCli.logoutUser({ profile }).catch(() => {});
-        return { profile, ownerOpenId: app.ownerOpenId ?? null, appId: app.appId, appName: inspected?.botName ?? inspected?.name ?? null };
+        return { profile, ownerOpenId: app.ownerOpenId ?? null, appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null };
       }
 
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
@@ -391,7 +383,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
         onWarning('lark_different_owner_accounts');
       }
-      return { profile, ownerOpenId, appId: app.appId, appName: inspected?.botName ?? inspected?.name ?? null };
+      return { profile, ownerOpenId, appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null };
     },
 
     async bindWeixin({ dataDir, signal, onScan, onStatus, onInputRequest }) {
@@ -628,9 +620,11 @@ export function createChannelFlows({
   jobs = null,
   setup = null,
   drivers: customDrivers = null,
+  register = undefined,
+  readRole = (agent) => readSoulRole(agent, fetchImpl),
   idleMs = DEFAULT_IDLE_MS,
 } = {}) {
-  const drivers = { ...defaultDrivers({ fetchImpl }), ...(customDrivers ?? {}) };
+  const drivers = { ...defaultDrivers({ fetchImpl, register }), ...(customDrivers ?? {}) };
   let active = null;
   let starting = false;
   const syncLocks = new Map();
@@ -722,7 +716,7 @@ export function createChannelFlows({
     flow.seenAt = Date.now();
   }
 
-  function readCatalog(agent, { writable = false } = {}) {
+  async function readCatalog(agent, { writable = false } = {}) {
     const { value: manifest } = readManifest(env);
     const revision = manifestRevision(manifest);
     const larkCliAvailable = Boolean(resolveLarkCliBin(env, manifest));
@@ -738,12 +732,8 @@ export function createChannelFlows({
         connectors: [...agent.connectors],
       },
       larkCliAvailable,
-      privacyConsent: {
-        version: PRIVACY_CONSENT_VERSION,
-        outdated: consentOutdated(agent.privacyConsent),
-        current: agent.privacyConsent ?? null,
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial }) => ({ value, owner, initial })),
-      },
+      consent: consentCatalog(),
+      role: agent.connectors.includes('lark') ? null : await readRole(agent),
       mailboxes: mailboxes.map((item) => ({ id: item.id, address: item.address })),
       slack: {
         createUrl: createAppUrl(agent.displayName),
@@ -1058,7 +1048,7 @@ export function createChannelFlows({
     const larkCliBin = type === 'lark' ? resolveLarkCliBin(env, manifest) : null;
     const setPrimary = body.setPrimary === true && BUILTIN_CHANNELS.includes(type);
     const validated = validateChannelInput(type, body.payload ?? {}, {
-      requireConsent: type === 'lark' && consentOutdated(agent.privacyConsent),
+      role: type === 'lark' ? await readRole(agent) : null,
       larkCliAvailable: Boolean(larkCliBin),
     });
     const profile = type === 'lark' ? (agent.profile || `superagent-${agent.id}`) : null;
@@ -1092,9 +1082,10 @@ export function createChannelFlows({
               delete current.larkMessageAccess;
               delete current.larkOwnerOpenId;
             }
-            if (validated.privacyConsent) current.privacyConsent = validated.privacyConsent;
+            current.privacyConsent = validated.privacyConsent;
           }
         });
+        if (type === 'lark') try { writeOnboardingApp(agent.dataDir, bound); } catch {}
         const restart = startServiceJob('restart', agent.id);
         return {
           instanceId: agent.id,

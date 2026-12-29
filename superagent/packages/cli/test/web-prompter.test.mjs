@@ -189,13 +189,20 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
     allocate: async () => 3738,
   });
 
-  // The page: every question takes the value it shows.
+  // The page: every question takes the value it shows, and one that shows none
+  // is not answered without a choice.
   const seen = [];
   const answering = (async () => {
     for (;;) {
       const { question, keys } = prompter.view();
       if (question) {
         seen.push(question.label);
+        if (question.type === 'select' && !question.initial.length) {
+          for (const nothing of [[], null]) {
+            prompter.answer({ question: question.id, value: nothing });
+            assert.equal(prompter.view().question.error, '还没选：先点选一项');
+          }
+        }
         const value = { text: '', confirm: true, select: question.initial?.[0] ?? 0, multiselect: question.initial }[question.type];
         prompter.answer({ question: question.id, value });
       } else if (keys?.keys.some((item) => item.key === 's')) {
@@ -210,7 +217,7 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   await answering;
 
   assert.equal(code, 0);
-  assert.deepEqual(seen, ['在哪里和它聊天', '可以开始吗']);
+  assert.deepEqual(seen, ['在哪里和它聊天', '给它多大权限']);
   const manifest = JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8'));
   assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent.version],
     ['bob', '小维', ['lark'], PRIVACY_CONSENT_VERSION]);
