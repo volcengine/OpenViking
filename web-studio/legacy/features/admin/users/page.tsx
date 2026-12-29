@@ -216,6 +216,7 @@ export function UserManagementPanel() {
       setGeneratedCredential(result)
       setPendingRegenerateUser(null)
       if (
+        connection.apiKey &&
         user.accountId === connection.accountId &&
         user.userId === connection.userId &&
         result.apiKey
