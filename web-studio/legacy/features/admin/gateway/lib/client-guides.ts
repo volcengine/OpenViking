@@ -357,24 +357,12 @@ export const SESSION_HEADERS = [
   'session-id',
 ]
 
-/**
- * Gateway docs pages, by their path under `docs/<language>`. The entry and
- * deployment pages stay under `guides/` so links from released builds keep
- * working; the rest live in the gateway section's own folder.
- */
+/** Gateway docs pages, by their path under `docs/<language>`. */
 export const DOCS_PAGES = {
-  guide: 'guides/15-gateway',
-  clients: 'gateway/03-connect-clients',
-  tools: 'gateway/04-openviking-tools',
-  longConversations: 'gateway/05-long-conversations',
-  studio: 'gateway/06-manage-in-studio',
-  upstreams: 'gateway/07-upstreams',
-  profiles: 'gateway/08-context-profiles',
-  keys: 'gateway/09-gateway-keys',
-  requests: 'gateway/10-overview-and-requests',
-  operations: 'guides/22-gateway-operations',
-  troubleshooting: 'gateway/12-troubleshooting',
-  sealSecrets: 'gateway/14-seal-secrets',
+  overview: 'agents/gateway/overview',
+  clients: 'agents/gateway/connect-clients',
+  studio: 'agents/gateway/studio-management',
+  operations: 'agents/gateway/operations',
 }
 
 type DocsPage = keyof typeof DOCS_PAGES
@@ -385,86 +373,65 @@ type DocsPage = keyof typeof DOCS_PAGES
  */
 export const DOCS_SECTIONS = {
   // Overview
-  pluginDetected: { page: 'guide', id: 'when-both-are-in-use' },
+  pluginDetected: { page: 'overview', id: 'when-both-are-in-use' },
   // Connect clients
   claudeCode: { page: 'clients', id: 'claude-code' },
   codex: { page: 'clients', id: 'codex-cli' },
   chat: { page: 'clients', id: 'chat-clients-and-sdks' },
   openWebui: { page: 'clients', id: 'open-webui' },
-  opencode: { page: 'clients', id: 'opencode' },
-  pi: { page: 'clients', id: 'pi' },
-  dsh: { page: 'clients', id: 'dsh' },
-  ark: {
-    page: 'clients',
-    id: 'volcano-engine-ark-and-byteplus-modelark-sdks',
-  },
-  conversations: { page: 'clients', id: 'how-conversations-are-recognized' },
+  opencode: { page: 'clients', id: 'opencode-pi-dsh' },
+  pi: { page: 'clients', id: 'opencode-pi-dsh' },
+  dsh: { page: 'clients', id: 'opencode-pi-dsh' },
+  ark: { page: 'clients', id: 'ark-sdks' },
+  conversations: { page: 'clients', id: 'conversation-recognition' },
   providerKey: { page: 'clients', id: 'bring-your-own-provider-key' },
   contextHeader: { page: 'clients', id: 'override-profile-settings' },
   // OpenViking tools
-  tools: { page: 'tools', id: 'choose-tools' },
-  toolsNotOffered: { page: 'tools', id: 'when-tools-are-not-offered' },
+  tools: { page: 'clients', id: 'choose-tools' },
+  toolsNotOffered: { page: 'clients', id: 'client-requirements' },
   // Long conversations
-  longConversations: { page: 'longConversations', id: 'long-conversations' },
-  agentWindows: {
-    page: 'longConversations',
-    id: 'experimental-agent-managed-context-windows',
-  },
+  longConversations: { page: 'clients', id: 'long-conversations' },
+  agentWindows: { page: 'clients', id: 'agent-managed-context-windows' },
   // Manage in Studio
   studioAccess: { page: 'studio', id: 'who-can-change-what' },
   quickMode: { page: 'studio', id: 'get-started-checklist' },
   // Upstreams
-  upstreams: { page: 'upstreams', id: 'upstreams' },
-  endpoint: { page: 'upstreams', id: 'endpoint' },
-  credentials: { page: 'upstreams', id: 'credentials' },
-  models: { page: 'upstreams', id: 'models' },
-  routing: { page: 'upstreams', id: 'routing' },
-  testUpstream: { page: 'upstreams', id: 'test-and-delete' },
-  importModels: { page: 'upstreams', id: 'import-openviking-model-settings' },
+  upstreams: { page: 'studio', id: 'upstreams' },
+  endpoint: { page: 'studio', id: 'add-an-upstream' },
+  credentials: { page: 'studio', id: 'add-an-upstream' },
+  models: { page: 'studio', id: 'models-and-prices' },
+  routing: { page: 'studio', id: 'routing' },
+  testUpstream: { page: 'studio', id: 'import-and-custom-upstreams' },
+  importModels: { page: 'studio', id: 'import-and-custom-upstreams' },
   // Context profiles
-  profiles: { page: 'profiles', id: 'context-profiles' },
-  recall: { page: 'profiles', id: 'recall-memory' },
-  capture: { page: 'profiles', id: 'save-conversations' },
-  clientOverrides: { page: 'profiles', id: 'client-overrides' },
+  profiles: { page: 'studio', id: 'context-profiles' },
+  recall: { page: 'studio', id: 'recall-memory' },
+  capture: { page: 'studio', id: 'save-conversations' },
+  clientOverrides: { page: 'studio', id: 'client-overrides' },
   // Gateway keys
-  keys: { page: 'keys', id: 'gateway-keys' },
+  keys: { page: 'studio', id: 'gateway-keys' },
   // Overview and requests
-  overview: { page: 'requests', id: 'overview' },
-  requests: { page: 'requests', id: 'requests' },
-  savingStatus: { page: 'requests', id: 'saving-status' },
+  overview: { page: 'studio', id: 'overview-tab' },
+  requests: { page: 'studio', id: 'requests-tab' },
+  savingStatus: { page: 'studio', id: 'saving-status' },
   // Deployment and operations
   enableGateway: { page: 'operations', id: 'enable-it-in-the-server' },
-  publicService: { page: 'operations', id: 'public-openviking-service' },
-  publicAddress: { page: 'operations', id: 'public-address' },
-  lostManagementKey: { page: 'operations', id: 'lost-the-management-key' },
+  publicService: { page: 'operations', id: 'gateway-management-key' },
+  publicAddress: { page: 'operations', id: 'reverse-proxy' },
+  lostManagementKey: { page: 'operations', id: 'gateway-management-key' },
   // Troubleshooting
-  setupCard: { page: 'troubleshooting', id: 'studio-shows-a-setup-card' },
-  issueKeyFails: { page: 'troubleshooting', id: 'issuing-a-key-fails' },
-  upstreamError: {
-    page: 'troubleshooting',
-    id: 'the-upstream-returned-an-error',
-  },
-  openvikingDegraded: { page: 'troubleshooting', id: 'openviking-is-degraded' },
-  noMemory: { page: 'troubleshooting', id: 'no-memory-is-added' },
-  notSaved: {
-    page: 'troubleshooting',
-    id: 'conversations-do-not-appear-in-openviking',
-  },
-  cacheHitRate: {
-    page: 'troubleshooting',
-    id: 'the-first-call-cache-hit-rate-dropped',
-  },
-  contextLimit: {
-    page: 'troubleshooting',
-    id: 'long-conversations-hit-the-context-limit',
-  },
-  degradedRequests: {
-    page: 'troubleshooting',
-    id: 'issues-on-degraded-requests',
-  },
+  setupCard: { page: 'operations', id: 'startup-and-studio' },
+  issueKeyFails: { page: 'operations', id: 'key-and-request-errors' },
+  upstreamError: { page: 'operations', id: 'key-and-request-errors' },
+  openvikingDegraded: { page: 'operations', id: 'memory-and-saving-issues' },
+  noMemory: { page: 'operations', id: 'memory-and-saving-issues' },
+  notSaved: { page: 'operations', id: 'memory-and-saving-issues' },
+  cacheHitRate: { page: 'operations', id: 'cache-compaction-and-degraded' },
+  contextLimit: { page: 'operations', id: 'cache-compaction-and-degraded' },
+  degradedRequests: { page: 'operations', id: 'cache-compaction-and-degraded' },
   // Seal secrets
-  sealRequestLog: { page: 'sealSecrets', id: 'request-log' },
-  sealFailure: { page: 'sealSecrets', id: 'when-sealing-cannot-be-done' },
+  sealRequestLog: { page: 'overview', id: 'new-tokens-and-tools' },
+  sealFailure: { page: 'overview', id: 'sealing-errors' },
 } satisfies Record<string, { page: DocsPage; id: string }>
 
 export type DocsSection = keyof typeof DOCS_SECTIONS

@@ -763,7 +763,7 @@ describe('request secret sealing', () => {
       screen.getByText('2 seal calls · 1 cache hit · 13 ms spent sealing'),
     ).toBeTruthy()
     expect(hrefsOf('Learn more')).toEqual([
-      'https://docs.openviking.ai/en/gateway/14-seal-secrets#request-log',
+      'https://docs.openviking.ai/en/agents/gateway/overview#new-tokens-and-tools',
     ])
     expect(screen.queryByText('Troubleshooting')).toBeNull()
   })
@@ -839,7 +839,7 @@ describe('request secret sealing', () => {
         gatewayDocsUrl('sealFailure', 'en'),
       ])
       expect(gatewayDocsUrl('sealFailure', 'en')).toBe(
-        'https://docs.openviking.ai/en/gateway/14-seal-secrets#when-sealing-cannot-be-done',
+        'https://docs.openviking.ai/en/agents/gateway/overview#sealing-errors',
       )
     },
   )

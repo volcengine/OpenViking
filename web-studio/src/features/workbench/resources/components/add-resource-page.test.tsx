@@ -79,7 +79,7 @@ describe('AddResourceForm watch options', () => {
       screen
         .getByRole('link', { name: /configurationGuide.documentation/ })
         .getAttribute('href'),
-    ).toBe('https://docs.openviking.ai/zh/guides/01-configuration#feishu')
+    ).toBe('https://docs.openviking.ai/zh/reference/config/server#feishu')
 
     fireEvent.click(screen.getByRole('button', { name: /sourcePicker.feishu/ }))
     expect(screen.queryByText('sourcePicker.feishuHint')).toBeNull()
