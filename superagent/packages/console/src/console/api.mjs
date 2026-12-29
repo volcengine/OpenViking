@@ -29,6 +29,7 @@ import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, r
 import { callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
+import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
 
@@ -70,7 +71,10 @@ const ROUTES = [
     return quality(agent, range);
   }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
-  ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
+  ['runtime', async ({ agent, env }) => {
+    await refreshRuntimePath({ force: true });
+    return readRuntime(agent, { env });
+  }],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
   // At most one of: before (older page), after (newer rows), seq (one message's turn).
   ['activity', ({ agent, query }) => {

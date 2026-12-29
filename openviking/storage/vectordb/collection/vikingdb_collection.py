@@ -353,12 +353,6 @@ class VikingDBCollection(ICollection):
                     return {**data, "partition": scope}
                 if account_sharded:
                     raise ValueError("VikingDB partitioned queries require one account_id scope")
-        elif path.endswith("/update"):
-            rows = data.get("data", [])
-            return {
-                **data,
-                "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
-            }
         return data
 
     def _data_post(self, path: str, data: Dict[str, Any]):
@@ -545,16 +539,6 @@ class VikingDBCollection(ICollection):
                 **self._base_payload(),
                 "data": data_list,
                 "ttl": ttl,
-                "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
-            },
-        )
-
-    def update_data(self, data_list: List[Dict[str, Any]]):
-        return self._data_post(
-            "/api/vikingdb/data/update",
-            {
-                **self._base_payload(),
-                "data": data_list,
                 "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
             },
         )

@@ -18,6 +18,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
+import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -253,7 +254,9 @@ export class PersonalAgentDaemon {
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
-        : new OVTimerRepository(ovClient, this.config.instanceId);
+        : new OVTimerRepository(ovClient, this.config.instanceId, {
+          store: this.store, logger: this.logger.child({ component: 'timers' }), cas: this.config.ovTimerCas,
+        });
       if (this.config.timerStorage !== 'sqlite') {
         try {
           await this.timers.load();
@@ -263,7 +266,9 @@ export class PersonalAgentDaemon {
             || (status >= 400 && status < 500 && status !== 408 && status !== 429)) throw error;
           this.logger.warn('timer_storage_unavailable_at_startup', { error: safeError(error) });
           this.recordSystemActivity('system.timers_unavailable', {
-            summary: '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
+            summary: error.unsupported
+              ? '定时器的条件写需要 OpenViking 0.5.9 或更高版本，旧版本请关闭 OV_SUPERAGENT_OV_TIMER_CAS'
+              : '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
             status: 'DEGRADED',
           });
         }
@@ -357,7 +362,7 @@ export class PersonalAgentDaemon {
         listen: this.listenFile,
         onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
-        onTimersChanged: () => this.timerConnector?.wake(),
+        onTimersChanged: () => this.timerConnector?.wakeForChange(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
         // An added or removed Skill: ask OV afresh whether there are any.
@@ -642,6 +647,19 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'timer' }),
         config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        onStuck: this.config.timerStorage === 'sqlite' ? null : async ({ since }) => {
+          const ref = `timer-storage:${since}`;
+          this.recordSystemActivity('system.timers_unavailable', {
+            summary: '定时器存储持续不可用：定时任务暂停，恢复前不会触发', status: 'DEGRADED',
+          }, ref);
+          const notice = await this.actions.notifyOwnerOf(ref,
+            '定时任务存储已连续 10 分钟不可用，恢复前不会触发。请查看本机日志了解原因。', 'timer-storage');
+          if (notice.ok) return true;
+          this.logger.warn('timer_storage_notice_failed', { stage: notice.stage, ...(notice.error ? { error: safeError(notice.error) } : {}) });
+          // Reuse the same outbox key. If the outbox refuses another attempt,
+          // do not bypass it: an uncertain send may already have arrived.
+          return ['uncertain_not_retried', 'delivery_failed'].includes(notice.error?.code);
+        },
       });
       void this.meeting.start().catch((error) => {
         this.logger.warn('meeting_plugin_start_failed', { error: safeError(error) });
@@ -972,8 +990,9 @@ export class PersonalAgentDaemon {
   // show up on the next command rather than never.
   runtimesAvailableHere() {
     const now = Date.now();
-    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    const pathRevision = runtimePathRevision();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

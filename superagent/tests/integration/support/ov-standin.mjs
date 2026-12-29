@@ -121,6 +121,7 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       else state.files.set(target, content);
       return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
     }
+    if (route === 'POST /api/v1/fs/mkdir') return reply(200, { uri: canonical(body?.uri) });
     if (route === 'DELETE /api/v1/fs') {
       if (!state.files.delete(uri)) return reply(404, 'not found');
       return reply(200, { uri, estimated_deleted_count: 1 });

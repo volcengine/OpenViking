@@ -472,6 +472,21 @@ async def test_patch_task_updates_fields_and_dispatch_marker_atomically(tracker:
     assert stored.stage is None
 
 
+async def test_task_status_bypass_reads_persisted_state_without_refreshing_cache():
+    agfs = _FakeAgfs()
+    writer = TaskTracker(FileTaskWorkStore(agfs))
+    reader = TaskTracker(FileTaskWorkStore(agfs))
+    owner = _owner_kwargs()
+    task = await writer.create("compile", **owner)
+    key = (task.task_id, owner["account_id"], owner["user_id"])
+    await writer.start(task.task_id, **owner)
+    assert await reader.get_task_statuses([key]) == {key: TaskStatus.RUNNING}
+
+    await writer.complete(task.task_id, {}, **owner)
+    assert await reader.get_task_statuses([key], bypass_cache=True) == {key: TaskStatus.COMPLETED}
+    assert await reader.get_task_statuses([key]) == {key: TaskStatus.RUNNING}
+
+
 async def test_complete_task(tracker: TaskTracker):
     owner = _owner_kwargs()
     task = await tracker.create("session_commit", resource_id="s1", **owner)

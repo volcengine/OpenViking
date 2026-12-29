@@ -849,7 +849,6 @@ class BotCompileService:
             if renewal_task is not None:
                 renewal_task.cancel()
                 await asyncio.gather(renewal_task, return_exceptions=True)
-            await self._record_usage(task_id, agent_usage)
             self._log_compile_usage(
                 task_id,
                 elapsed_seconds=time.monotonic() - compile_started_at,
@@ -871,13 +870,15 @@ class BotCompileService:
         client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
         def record_metrics(task):
-            """Expose token totals and existing error summaries, without per-call counters."""
+            """Publish cumulative counters even when execution stops early."""
+            if usage:
+                task.meta["token_usage"] = {
+                    "input_tokens": usage.get("prompt_tokens", 0),
+                    "output_tokens": usage.get("completion_tokens", 0),
+                    "cache_read_input_tokens": usage.get("cache_read_input_tokens", 0),
+                    "cache_creation_input_tokens": usage.get("cache_creation_input_tokens", 0),
+                }
             task.meta["pipeline"] = {
-                "tokens": {
-                    "input": usage.get("prompt_tokens", 0),
-                    "output": usage.get("completion_tokens", 0),
-                    "cached": usage.get("cache_read_input_tokens", 0),
-                },
                 "errors": list(
                     dict.fromkeys(e[:300] for e in pipeline.failures + pipeline.warnings)
                 ),
@@ -1395,26 +1396,6 @@ class BotCompileService:
             task.stage = stage
 
         await self.store.update(task_id, mutate)
-
-    async def _record_usage(self, task_id: str, usage: Mapping[str, Any]) -> None:
-        input_tokens = int(usage.get("prompt_tokens", 0) or 0)
-        output_tokens = int(usage.get("completion_tokens", 0) or 0)
-        if input_tokens == 0 and output_tokens == 0:
-            return
-
-        def mutate(task: CompileTask) -> None:
-            if "pipeline" in task.meta:
-                return
-            task.meta["token_usage"] = {
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "total_tokens": input_tokens + output_tokens,
-            }
-
-        try:
-            await self.store.update(task_id, mutate)
-        except (FileNotFoundError, ValueError):
-            return
 
     async def _fail(self, task_id: str, failure: CompileFailure) -> None:
         def mutate(task: CompileTask) -> None:

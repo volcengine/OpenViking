@@ -199,7 +199,7 @@ def test_plan_selects_optional_routing_and_validates_strategy():
 
 
 async def configure_pipeline(
-    pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True
+    pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True, strategy_usage=None
 ):
     """Write real worker drafts while keeping planner and worker responses deterministic."""
     strategy = CompileStrategy(routing_mode="independent")
@@ -208,7 +208,7 @@ async def configure_pipeline(
         if messages[0]["content"].startswith("You group source documents"):
             docs = json.loads(messages[1]["content"])["documents"]
             return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
-        return LLMResponse(strategy.model_dump_json())
+        return LLMResponse(strategy.model_dump_json(), usage=strategy_usage or {})
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
 
@@ -624,8 +624,13 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
                 }
             ],
         }
+    cache = {"cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}
     await configure_pipeline(
-        pipeline, monkeypatch, fail_second=case == "worker", invalid_sibling=case == "sibling"
+        pipeline,
+        monkeypatch,
+        fail_second=case == "worker",
+        invalid_sibling=case == "sibling",
+        strategy_usage={"prompt_tokens": 19, "completion_tokens": 3, **cache},
     )
     if case == "source":
         pipeline.client.read_raw.side_effect = [
@@ -665,6 +670,8 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
         assert task.result.completion_status == (None if case == "normal" else "partial")
         if case == "sibling":
             assert any("line 4, column 13" in warning for warning in task.result.warnings)
+    assert task.meta["token_usage"] == {"input_tokens": 19, "output_tokens": 3, **cache}
+    assert "tokens" not in task.meta["pipeline"]
 
 
 @pytest.mark.parametrize("copy_error", ["raise", "timeout"])
