@@ -4077,7 +4077,18 @@ class VikingVectorIndexBackend:
         acl_enabled: bool,
     ) -> Optional[FilterExpr]:
         targets = [target_dir for target_dir in target_directories or [] if target_dir]
-        tenant_filter = self._tenant_filter(ctx, acl_enabled=acl_enabled)
+        # build_scope_filter adds this single target as a mandatory predicate.
+        # Let _tenant_filter validate the scope and retain the resource READ ACL.
+        required_scope = None
+        if (
+            acl_enabled
+            and len(targets) == 1
+            and (targets[0] == "viking://resources" or targets[0].startswith("viking://resources/"))
+        ):
+            required_scope = PathScope("uri", targets[0], depth=-1)
+        tenant_filter = self._tenant_filter(
+            ctx, acl_enabled=acl_enabled, request_filter=required_scope
+        )
         if (
             tenant_filter
             and not acl_enabled

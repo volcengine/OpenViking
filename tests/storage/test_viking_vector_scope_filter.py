@@ -300,6 +300,37 @@ def test_descendant_target_elides_only_visible_root_path_filter():
         )
 
 
+def test_resource_target_keeps_full_read_acl_and_skips_visible_root_paths():
+    ctx = _ctx()
+    target = "viking://resources/docs"
+    assert _build(ctx, [target], acl_enabled=True, level=[2]) == And(
+        [
+            Eq("context_type", "resource"),
+            And([Eq("account_id", "acct"), acl_filter(ctx, AclAction.READ)]),
+            Or([PathScope("uri", target, depth=-1)]),
+            In("level", [2]),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        ["viking://resources/docs", "viking://agent"],
+        ["viking://resources-other/docs"],
+        ["viking://resources/docs/../agent"],
+        ["viking://resources/docs?depth=1"],
+        [],
+    ],
+)
+def test_unproven_resource_target_keeps_full_acl_scope(targets):
+    ctx = _ctx()
+    predicates = [Eq("context_type", "resource"), _tenant_filter(ctx, acl_enabled=True)]
+    if targets:
+        predicates.append(Or([PathScope("uri", uri, depth=-1) for uri in targets]))
+    assert _build(ctx, targets, acl_enabled=True) == And(predicates)
+
+
 def test_mixed_visible_and_outside_targets_keep_original_tenant_filter():
     ctx = _ctx()
     for targets in (
@@ -440,11 +471,11 @@ async def test_tenant_search_enforces_visible_roots_and_shared_acl(
         },
         {
             "id": "foreign-account",
-            "uri": "viking://resources/foreign.md",
+            "uri": "viking://resources/finance/foreign.md",
             "account_id": "other",
             "context_type": "resource",
             "acl_mode": "restricted",
-            "acl_direct_grants": [],
+            "acl_direct_grants": ["1:user:alice"],
         },
     ]
 
