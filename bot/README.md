@@ -476,6 +476,8 @@ Configure third-party MCP Servers under `bot.tools.mcp_servers`:
 
 Supported transports are `stdio`, `sse`, and `streamableHttp`. Tool names use the form `mcp_<server>_<tool>`. A failed MCP connection does not block other Agent capabilities.
 
+If you omit `type`, a configured `command` selects `stdio`. Otherwise, a URL path ending in `/sse` or `/sse/` selects `sse`, and other paths select `streamableHttp`. Query strings and fragments do not affect transport selection.
+
 ## Sandbox
 
 | Backend | Description |

@@ -9,6 +9,7 @@ Original implementation:
 import asyncio
 from contextlib import AsyncExitStack
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 from loguru import logger
@@ -166,10 +167,8 @@ async def connect_mcp_servers(
                 if cfg.command:
                     transport_type = "stdio"
                 elif cfg.url:
-                    # Convention: URLs ending with /sse use SSE transport; others use streamableHttp
-                    transport_type = (
-                        "sse" if cfg.url.rstrip("/").endswith("/sse") else "streamableHttp"
-                    )
+                    path = urlsplit(cfg.url).path.rstrip("/")
+                    transport_type = "sse" if path.endswith("/sse") else "streamableHttp"
                 else:
                     logger.warning("MCP server '{}': no command or url configured, skipping", name)
                     continue

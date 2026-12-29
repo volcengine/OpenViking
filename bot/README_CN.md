@@ -473,6 +473,8 @@ Agent 实际使用的活动目录还取决于 `bot.sandbox.mode`：
 
 支持 `stdio`、`sse` 和 `streamableHttp`。工具注册名为 `mcp_<server>_<tool>`；单个 MCP 连接失败不会阻断其他 Agent 能力。
 
+省略 `type` 时，若配置了 `command`，则使用 `stdio`。否则，URL 路径以 `/sse` 或 `/sse/` 结尾时使用 `sse`，其他路径使用 `streamableHttp`。查询参数和片段不影响传输方式的选择。
+
 ## 沙箱
 
 | 后端 | 说明 |
