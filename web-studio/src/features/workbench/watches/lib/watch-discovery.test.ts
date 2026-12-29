@@ -16,6 +16,7 @@ const watch: WatchTask = {
   instruction: '',
   isActive: true,
   lastExecutionTime: null,
+  lastStatus: null,
   nextExecutionTime: '2026-08-10T01:00:00Z',
   path: 'https://github.com/volcengine/OpenViking',
   reason: '',

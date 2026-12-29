@@ -7,6 +7,7 @@ export type WatchTask = {
   instruction: string
   isActive: boolean
   lastExecutionTime: string | null
+  lastStatus: string | null
   nextExecutionTime: string | null
   path: string
   reason: string
@@ -59,6 +60,7 @@ export function normalizeWatchTask(value: unknown): WatchTask | null {
     instruction: optionalString(task?.instruction) ?? '',
     isActive: task?.is_active === true,
     lastExecutionTime: optionalString(task?.last_execution_time),
+    lastStatus: optionalString(task?.last_status),
     nextExecutionTime: optionalString(task?.next_execution_time),
     path,
     reason: optionalString(task?.reason) ?? '',

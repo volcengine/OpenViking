@@ -96,6 +96,7 @@ const watch: WatchTask = {
   instruction: '',
   isActive: true,
   lastExecutionTime: null,
+  lastStatus: null,
   nextExecutionTime: '2026-08-11T00:00:00Z',
   path: 'https://github.com/volcengine/OpenViking',
   reason: '',
@@ -154,6 +155,29 @@ describe('WatchManagementPage', () => {
     expect(screen.getByTestId('watch-history').textContent).toBe(watch.toUri)
     expect(apiMocks.triggerWatch).not.toHaveBeenCalled()
   })
+  it('keeps an enabled schedule distinct from a partially successful sync', async () => {
+    apiMocks.fetchWatches.mockResolvedValue([
+      {
+        ...watch,
+        lastExecutionTime: '2026-08-10T01:00:00Z',
+        lastStatus: 'partial',
+      },
+    ])
+    renderPage()
+    await screen.findByText('lastStatus.partial')
+    expect(screen.getByText('status.active')).toBeTruthy()
+    expect(apiMocks.fetchWatchProcessingHistory).not.toHaveBeenCalled()
+  })
+
+  it('does not show a failed first attempt as never synced', async () => {
+    apiMocks.fetchWatches.mockResolvedValue([
+      { ...watch, lastStatus: 'failed' },
+    ])
+    renderPage()
+    await screen.findByText('lastStatus.failed')
+    expect(screen.queryByText('never')).toBeNull()
+  })
+
   it('shows edit as a direct row action', async () => {
     renderPage()
 

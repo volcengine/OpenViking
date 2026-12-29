@@ -684,6 +684,14 @@ const workspace = {
       active: '已启用',
       disabled: '已关闭',
     },
+    lastStatus: {
+      completed: '已完成',
+      partial: '部分完成',
+      failed: '失败',
+      error: '出错',
+      cancelled: '已取消',
+      unknown: '结果未知',
+    },
     actions: {
       trigger: '立即同步',
       syncing: '同步中...',

@@ -713,6 +713,14 @@ const workspace = {
       active: 'Enabled',
       disabled: 'Disabled',
     },
+    lastStatus: {
+      completed: 'Completed',
+      partial: 'Partially completed',
+      failed: 'Failed',
+      error: 'Error',
+      cancelled: 'Cancelled',
+      unknown: 'Unknown result',
+    },
     actions: {
       trigger: 'Sync now',
       syncing: 'Syncing...',

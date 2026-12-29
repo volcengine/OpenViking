@@ -494,7 +494,13 @@ export function WatchManagementPage() {
                       {formatInterval(watch.watchInterval, t)}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {formatTime(watch.lastExecutionTime)}
+                      {watch.lastStatus && (
+                        <div className="font-medium text-foreground">
+                          {formatLastStatus(watch.lastStatus, t)}
+                        </div>
+                      )}
+                      {(watch.lastExecutionTime || !watch.lastStatus) &&
+                        formatTime(watch.lastExecutionTime)}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {formatTime(watch.nextExecutionTime)}
@@ -711,6 +717,26 @@ function PageState({
       {children}
     </div>
   )
+}
+
+function formatLastStatus(
+  status: string,
+  t: ReturnType<typeof useTranslation<'watchesPage'>>['t'],
+) {
+  switch (status) {
+    case 'completed':
+      return t('lastStatus.completed')
+    case 'partial':
+      return t('lastStatus.partial')
+    case 'failed':
+      return t('lastStatus.failed')
+    case 'error':
+      return t('lastStatus.error')
+    case 'cancelled':
+      return t('lastStatus.cancelled')
+    default:
+      return t('lastStatus.unknown')
+  }
 }
 
 function formatInterval(
