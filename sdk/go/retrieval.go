@@ -54,7 +54,7 @@ func (c *Client) Find(ctx context.Context, queryText string, opts *FindOptions) 
 	return &result, err
 }
 
-// Search performs semantic search with optional session context.
+// Search performs semantic or keyword search with optional session context.
 func (c *Client) Search(ctx context.Context, queryText string, opts *SearchOptions) (*FindResult, error) {
 	if opts == nil {
 		opts = &SearchOptions{}
@@ -72,6 +72,9 @@ func (c *Client) Search(ctx context.Context, queryText string, opts *SearchOptio
 	}
 	payload := map[string]any{"query": queryText}
 	setString(payload, "search_type", opts.SearchType)
+	if opts.Args != nil {
+		payload["args"] = opts.Args
+	}
 	if opts.TargetURI != nil {
 		payload["target_uri"] = normalizeTarget(opts.TargetURI)
 	}

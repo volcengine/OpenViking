@@ -321,20 +321,41 @@ func TestSearchPreservesSessionAndDistinguishesOmittedAndEmptyFilters(t *testing
 	if _, err := client.Search(ctx, "auth", nil); err != nil {
 		t.Fatal(err)
 	}
-	requireBodyKeysAbsent(t, body, "session_id", "tags", "level")
+	requireBodyKeysAbsent(t, body, "session_id", "tags", "level", "args")
 	if body["limit"] != float64(10) {
 		t.Fatalf("default limit = %#v", body["limit"])
 	}
 
+	args := map[string]any{"bm25_k1": 1.2, "bm25_b": 0.75, "post_process_input_limit": float64(100)}
 	if _, err := client.Search(ctx, "auth", &SearchOptions{
 		SessionID: "session-1", SearchType: "keywords", NodeLimit: Int(3), Level: []int{0}, Tags: []string{},
+		Args: args,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if body["session_id"] != "session-1" || body["search_type"] != "keywords" ||
 		body["limit"] != float64(3) || !reflect.DeepEqual(body["tags"], []any{}) ||
-		!reflect.DeepEqual(body["level"], []any{float64(0)}) {
+		!reflect.DeepEqual(body["level"], []any{float64(0)}) || !reflect.DeepEqual(body["args"], args) {
 		t.Fatalf("search body = %#v", body)
+	}
+
+	opts := &SearchOptions{SearchType: "keywords", Extra: map[string]any{"args": args}}
+	if _, err := client.Search(ctx, "auth", opts); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body["args"], args) {
+		t.Fatalf("legacy args = %#v", body["args"])
+	}
+	opts.Args = map[string]any{}
+	if _, err := client.Search(ctx, "auth", opts); err == nil || !strings.Contains(err.Error(), `extra cannot override "args"`) {
+		t.Fatalf("duplicate args error = %v", err)
+	}
+	opts.Extra = nil
+	if _, err := client.Search(ctx, "auth", opts); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body["args"], map[string]any{}) {
+		t.Fatalf("explicit empty args = %#v", body["args"])
 	}
 }
 

@@ -392,6 +392,7 @@ type FindOptions struct {
 type SearchOptions struct {
 	EventsTimeDecayProtection string
 	SearchType                string
+	Args                      map[string]any // Keyword search parameters. Nil omits args.
 	TargetURI                 any
 	Image                     string
 	SessionID                 string
