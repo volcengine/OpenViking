@@ -134,6 +134,20 @@ function routerModelFor(runtime, router, resolved = router?.resolvedModel) {
   return router.model && router.model !== runtime ? router.model : resolved || '';
 }
 
+// New daemons accept just the two SQLite overrides. Keep inherited nulls distinct
+// from explicit counts, even when the effective values happen to be identical.
+export function workerSettingsChange(state, draft) {
+  const { slots, reservedSlots, expected } = draft;
+  const own = state.overrides[state.runtime || state.router.runtime];
+  if (state.supportsSlotUpdate === true && !draft.reset
+    && (slots !== state.slots || reservedSlots !== state.reservedSlots)
+    && draft.runtime === state.runtime && draft.model === (own?.model ?? '') && draft.effort === (own?.effort ?? '')
+    && draft.fallback === state.fallback && draft.taskChoice === state.taskChoice) {
+    return { expected, slots, reservedSlots };
+  }
+  return draft;
+}
+
 export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults, modelInline, effortInline, createPicker, editDefaults, errors, errorText }) {
   const panel = h('div');
   const status = h('div', { class: 'worker-feedback', role: 'status' });
@@ -336,7 +350,13 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
       worker.followsRouter && h('span', { class: 'chip info' }, t("跟随 Router")));
     panel.replaceChildren(settingsRow(title, runtimeField, model, effort), status);
   }
-  return { panel, sync, refreshAvailability() { if (snapshot) runtimeChoices(); } };
+  // Updating counts does not change the model catalog or the selected role.
+  function acceptSlots(updated, expected) {
+    if (!updated?.revision || !snapshot || saving || snapshot.revision !== expected) return false;
+    snapshot = updated;
+    return true;
+  }
+  return { panel, sync, acceptSlots, refreshAvailability() { if (snapshot) runtimeChoices(); } };
 }
 
 // A copy is a new role. Only the original can keep its legacy runtime.
@@ -762,6 +782,15 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     const form = h('form', { class: 'router-change', onsubmit: (event) => {
       event.preventDefault();
       const own = state.overrides[baseRuntime];
+      const change = defaults && workerSettingsChange(state, {
+        runtime: runtime.value, model: model.trim(), effort: effort.value, fallback: fallback.value,
+        taskChoice: taskChoice(), slots: slots.value === '' ? null : slots.valueAsNumber,
+        reservedSlots: reserved.value === '' ? null : reserved.valueAsNumber, expected: state.revision, reset,
+      });
+      if (defaults && !('runtime' in change)) {
+        void save(change);
+        return;
+      }
       const keepSelection = defaults
         ? !reset && runtime.value === state.runtime && model === own?.model && effort.value === own?.effort
         : runtime.value === 'inherit' && (enabled.value === 'off' || (original?.runtime === 'inherit'
@@ -784,9 +813,7 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
         return;
       }
       if (defaults) {
-        void save({ runtime: runtime.value, model: model.trim(), effort: effort.value, fallback: fallback.value,
-          taskChoice: taskChoice(), slots: slots.value === '' ? null : slots.valueAsNumber,
-          reservedSlots: reserved.value === '' ? null : reserved.valueAsNumber, expected: state.revision, reset });
+        void save(change);
         return;
       }
       const next = { id: id.value, description: description.value.trim(), runtime: runtime.value };
@@ -815,7 +842,8 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
       feedback.className = 'router-change-feedback';
       feedback.textContent = t("正在保存…");
       try {
-        if (defaults) await client.updateWorkerDefaults(next);
+        let updatedDefaults;
+        if (defaults) updatedDefaults = await client.updateWorkerDefaults(next);
         else {
           const updated = profiles.slice();
           if (!original) updated.push(next);
@@ -826,7 +854,8 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
         }
         if (slot.isConnected) await modal.close();
         if (panel.isConnected) {
-          if (defaults) void render();
+          if (defaults && !('runtime' in next)) onSettings(updatedDefaults, next.expected);
+          else if (defaults) void render();
           else await refresh();
         }
       } catch (error) {
@@ -849,7 +878,8 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
           submit.disabled = true;
           if (restore) restore.disabled = true;
           if (remove) remove.disabled = true;
-          void refresh();
+          if (defaults) onSettings();
+          else void refresh();
         } else fields.disabled = false;
         feedback.scrollIntoView({ block: 'nearest' });
       }

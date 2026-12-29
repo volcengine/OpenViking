@@ -2722,7 +2722,8 @@ async function renderSettings(seq) {
     runtimeAlert.hidden = !missing.length;
     runtimeAlert.textContent = missing.length ? t("{0}（不可启动）", missing.map(runtimeLabel).join(' / ')) : '';
   }
-  function syncDefaults() {
+  function syncDefaults(updated, expected) {
+    if (updated && defaults.acceptSlots(updated, expected)) return;
     const { router, busy } = workerView;
     const settings = busy || waitingForRouter ? null : profiles.settings;
     const bundle = settings && firstWorker;

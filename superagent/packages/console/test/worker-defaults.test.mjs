@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileRuntimeChoice, profileValues, workerDefaultsChange, workerEfforts } from '../console/worker-profiles.js';
+import { profileRuntimeChoice, profileValues, workerDefaultsChange, workerEfforts, workerSettingsChange } from '../console/worker-profiles.js';
 
 const defaults = {
   router: { runtime: 'codex', model: 'router-model', effort: 'high' },
@@ -93,4 +93,18 @@ test('profile summary resolves each field against its own Worker runtime before 
     { runtime: 'codex', model: 'own', effort: 'low' });
   assert.deepEqual(profileValues({ runtime: 'claude' }, 'pi', overrides, router),
     { runtime: 'claude', model: '', effort: '' });
+});
+
+test('only a quota edit on a capable daemon uses the partial Worker update', () => {
+  const state = { ...defaults, supportsSlotUpdate: true };
+  const draft = { ...workerDefaultsChange(state, {}), slots: null, reset: false };
+  assert.deepEqual(workerSettingsChange(state, draft), { expected: 'before', slots: null, reservedSlots: 0 });
+  assert.deepEqual(workerSettingsChange(state, { ...draft, reservedSlots: null }),
+    { expected: 'before', slots: null, reservedSlots: null });
+  assert.equal(workerSettingsChange(defaults, draft), draft);
+  for (const change of [{ model: 'new' }, { effort: '' }, { runtime: 'pi' }, { reset: true },
+    { fallback: '' }, { taskChoice: 'on' }, { slots: state.slots }]) {
+    const mixed = { ...draft, ...change };
+    assert.equal(workerSettingsChange(state, mixed), mixed);
+  }
 });
