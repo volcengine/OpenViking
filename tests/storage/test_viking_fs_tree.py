@@ -42,7 +42,7 @@ async def test_stat_queries_lock_status_only_when_requested(monkeypatch, fs):
     async def ensure_access(_uri, _ctx):
         return None
 
-    async def stat_path(_path):
+    async def stat_path(_path, **_kwargs):
         return {"name": "example.md", "isDir": False}
 
     async def is_path_locked(queried_path):
@@ -80,7 +80,7 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path):
+    async def stat_path(_path, **_kwargs):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -105,6 +105,138 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
         ),
         ctx=_default_ctx(),
     )
+
+
+@pytest.mark.asyncio
+async def test_stat_returns_counts_by_level(monkeypatch, fs):
+    path = "/local/default/resources/docs"
+    counts_by_level = {0: 2, 1: 3, 2: 4}
+
+    async def fake_count(filter=None, ctx=None):
+        level = next(
+            cond.value for cond in filter.conds if isinstance(cond, Eq) and cond.field == "level"
+        )
+        return counts_by_level[level]
+
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=fake_count))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, **_kwargs):
+        return {"name": "docs", "isDir": True}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    result = await fs.stat(
+        "viking://resources/docs",
+        ctx=_default_ctx(),
+        extra_fields=("count", "counts"),
+    )
+
+    assert result["count"] == 4
+    assert result["counts"] == {"l0": 2, "l1": 3, "l2": 4}
+    assert vector_store.count.await_count == 3
+    for level in (0, 1, 2):
+        vector_store.count.assert_any_await(
+            filter=And(
+                [
+                    PathScope("uri", "viking://resources/docs", depth=-1),
+                    Eq("level", level),
+                ]
+            ),
+            ctx=_default_ctx(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_stat_counts_only_does_not_add_count(monkeypatch, fs):
+    path = "/local/default/resources/docs"
+    counts_by_level = {0: 2, 1: 3, 2: 4}
+
+    async def fake_count(filter=None, ctx=None):
+        level = next(
+            cond.value for cond in filter.conds if isinstance(cond, Eq) and cond.field == "level"
+        )
+        return counts_by_level[level]
+
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=fake_count))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, **_kwargs):
+        return {"name": "docs", "isDir": True}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    result = await fs.stat(
+        "viking://resources/docs",
+        ctx=_default_ctx(),
+        extra_fields=("counts",),
+    )
+
+    assert result["counts"] == {"l0": 2, "l1": 3, "l2": 4}
+    assert "count" not in result
+    assert vector_store.count.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_file_stat_skips_counts(monkeypatch, fs):
+    path = "/local/default/resources/example.md"
+    vector_store = SimpleNamespace(count=AsyncMock(return_value=1))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, **_kwargs):
+        return {"name": "example.md", "isDir": False}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    result = await fs.stat(
+        "viking://resources/example.md",
+        ctx=_default_ctx(),
+        extra_fields=("counts",),
+    )
+
+    assert "counts" not in result
+    vector_store.count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stat_omits_counts_when_count_query_fails(monkeypatch, fs):
+    path = "/local/default/resources/docs"
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=RuntimeError("boom")))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, **_kwargs):
+        return {"name": "docs", "isDir": True}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    result = await fs.stat(
+        "viking://resources/docs",
+        ctx=_default_ctx(),
+        extra_fields=("count", "counts"),
+    )
+
+    assert "count" not in result
+    assert "counts" not in result
 
 
 @pytest.mark.asyncio

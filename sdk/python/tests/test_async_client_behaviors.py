@@ -1288,3 +1288,38 @@ def test_compile_memory_omits_sources_without_losing_target():
         "to": "viking://~/memories",
         "skill": "memory",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_stat_forwards_counts_flag(client_type):
+    seen = []
+
+    def handle(request):
+        assert request.url.path == "/api/v1/fs/stat"
+        seen.append(dict(request.url.params))
+        return httpx.Response(
+            200, json={"status": "ok", "result": {"counts": {"l0": 1, "l1": 2, "l2": 3}}}
+        )
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        default = client.stat("viking://resources/docs")
+        if isinstance(client, AsyncHTTPClient):
+            default = await default
+        with_counts = client.stat("viking://resources/docs", counts=True)
+        if isinstance(client, AsyncHTTPClient):
+            with_counts = await with_counts
+        assert default == {"counts": {"l0": 1, "l1": 2, "l2": 3}}
+        assert with_counts == {"counts": {"l0": 1, "l1": 2, "l2": 3}}
+    finally:
+        await async_client.close()
+
+    assert seen == [
+        {"uri": "viking://resources/docs"},
+        {"uri": "viking://resources/docs", "counts": "true"},
+    ]

@@ -144,13 +144,14 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 `GET /api/v1/fs/stat?uri={uri}` · 权限：`USER / ADMIN / ROOT`（需 `uri` 的 `read` 权限）
 
-获取文件或目录元数据、提示性锁状态、有效权限 `access`，以及文件的向量 `id` 或目录的已索引 `count`。支持传入 `viking://` URI 或 32 位小写十六进制向量记录 `id`。
+获取文件或目录元数据、提示性锁状态、有效权限 `access`，以及文件的向量 `id` 或目录的已索引 `count`；传入 `counts=true` 时目录用 `counts` 替代 `count`，返回 L0/L1/L2 分层数量。支持传入 `viking://` URI 或 32 位小写十六进制向量记录 `id`。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `uri` | Query | `string` | 是 | — | `viking://` URI 或 32 位十六进制向量记录 `id` |
+| `counts` | Query | `bool` | 否 | `false` | 仅目录生效；为 `true` 时返回 `counts`（替代 `count`），包含 `l0`/`l1`/`l2` 向量记录数 |
 
 **请求示例**
 
@@ -160,7 +161,7 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
   -H "X-API-Key: your-key"
 ```
 
-**返回示例**（文件条目；目录不含 `id` 并包含 `count`）
+**返回示例**（文件条目；目录不含 `id` 并包含 `count`，传入 `counts=true` 时用 `counts` 替代 `count`）
 
 ```json
 {
@@ -179,9 +180,9 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
 }
 ```
 
-**返回字段**：`isLocked` 为提示性锁状态（自身持 Exact 锁或任一祖先持 TreeLock；写入仍须处理 `ResourceBusyError`）。`id`（仅文件）为确定性 L2 向量主键 `md5(f"{account_id}:{uri}")`，未索引或已删除时按 `id` 查询返回 `404 NOT_FOUND`。`count`（仅目录）为子树下调用方可见的 `level=2` 向量记录数（受异步索引影响，非物理条目数；破坏性变更：不再统计全部层级）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+**返回字段**：`isLocked` 为提示性锁状态（自身持 Exact 锁或任一祖先持 TreeLock；写入仍须处理 `ResourceBusyError`）。`id`（仅文件）为确定性 L2 向量主键 `md5(f"{account_id}:{uri}")`，未索引或已删除时按 `id` 查询返回 `404 NOT_FOUND`。`count`（仅目录，未传 `counts=true` 时）为子树下调用方可见的 `level=2` 向量记录数（受异步索引影响，非物理条目数；破坏性变更：不再统计全部层级）。`counts`（仅目录，传入 `counts=true` 时替代 `count`）为同一子树下调用方可见的分层向量记录数：`l0` 为 L0 abstract 记录数，`l1` 为 L1 overview 记录数，`l2` 为 L2 记录数（即原 `count`）；`PathScope` 包含目录自身，因此 `l0`/`l1` 包含该目录自身的记录；`FILE_ONLY` 命名空间或 actor-peer 隐藏视图下不返回。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.stat(uri)` · TypeScript `client.stat(uri)` · Go `client.Stat(ctx, uri)`
+**SDK**：Python `client.stat(uri, counts=True)` · TypeScript `client.stat(uri, { counts: true })` · Go `client.Stat(ctx, uri, openviking.StatOptions{Counts: true})`
 
 ### 获取扩展属性
 

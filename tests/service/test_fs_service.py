@@ -1896,11 +1896,12 @@ async def test_system_stat_suppresses_vector_fields(request_context, local_fs_se
     count = AsyncMock(return_value=3)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
-    result = await service.stat(uri, ctx=ctx, extra_fields=("id", "count"))
+    result = await service.stat(uri, ctx=ctx, extra_fields=("id", "count", "counts"))
 
     assert result["uri"] == uri
     assert result["isDir"] is True
     assert "count" not in result
+    assert "counts" not in result
     count.assert_not_awaited()
 
 

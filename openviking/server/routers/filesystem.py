@@ -164,6 +164,9 @@ async def tree(
 @router.get("/stat")
 async def stat(
     uri: str = Query(..., description="Viking URI or vector record id (32-char hex)"),
+    counts: bool = Query(
+        False, description="Include per-level vector counts (L0/L1/L2) for directories"
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Get resource status."""
@@ -175,9 +178,8 @@ async def stat(
     else:
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
-        result = await service.fs.stat(
-            resolved, ctx=_ctx, extra_fields=("id", "count", "locked"), refresh=True
-        )
+        extra_fields = ["id", "counts", "locked"] if counts else ["id", "count", "locked"]
+        result = await service.fs.stat(resolved, ctx=_ctx, extra_fields=extra_fields, refresh=True)
         # URI requests use the canonical validated URI. ID requests are resolved
         # inside VikingFS, which returns the corresponding canonical URI.
         response_uri = result.get("uri", resolved)

@@ -18,6 +18,7 @@ from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import filesystem
 from openviking.service.filesystem.service import FSService, ListingPage
+from openviking.storage.expr import Eq
 from openviking.storage.queuefs.queue_manager import get_queue_manager
 from openviking.storage.vector_ids import vector_record_id
 from openviking.system_assets import builtin_memory_templates_dir
@@ -385,6 +386,39 @@ async def test_http_stat_by_record_id_returns_resolved_uri(client_with_resource)
     assert result["id"] == record_id
     assert result["isDir"] is False
     assert result["isLocked"] is False
+
+
+@pytest.mark.asyncio
+async def test_http_stat_returns_counts_only_when_requested(client, service, monkeypatch):
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ROOT)
+    uri = "viking://user/alice/resources/notes"
+    await service.viking_fs.mkdir(uri, exist_ok=True, ctx=ctx)
+    counts_by_level = {0: 1, 1: 2, 2: 3}
+
+    async def fake_count(filter=None, ctx=None):
+        level = next(
+            cond.value for cond in filter.conds if isinstance(cond, Eq) and cond.field == "level"
+        )
+        return counts_by_level[level]
+
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=fake_count))
+    monkeypatch.setattr(service.viking_fs, "vector_store", vector_store)
+    headers = {"X-OpenViking-Account": "acct", "X-OpenViking-User": "alice"}
+
+    default = await client.get("/api/v1/fs/stat", params={"uri": uri}, headers=headers)
+    assert default.status_code == 200, default.text
+    default_result = default.json()["result"]
+    assert default_result["count"] == 3
+    assert "counts" not in default_result
+
+    response = await client.get(
+        "/api/v1/fs/stat", params={"uri": uri, "counts": "true"}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert "count" not in result
+    assert result["counts"] == {"l0": 1, "l1": 2, "l2": 3}
+    assert vector_store.count.await_count == 4
 
 
 @pytest.mark.asyncio

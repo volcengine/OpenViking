@@ -1520,3 +1520,35 @@ func TestPersistentCompileRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestStatForwardsCountsOption(t *testing.T) {
+	calls := 0
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method+" "+r.URL.Path != "GET /api/v1/fs/stat" {
+			t.Fatalf("request = %s %s", r.Method, r.URL)
+		}
+		if got := r.URL.Query().Get("uri"); got != "viking://resources/docs" {
+			t.Fatalf("uri = %q", got)
+		}
+		if calls == 1 && r.URL.Query().Has("counts") {
+			t.Fatal("default stat must not send counts")
+		}
+		if calls == 2 && r.URL.Query().Get("counts") != "true" {
+			t.Fatalf("counts = %q", r.URL.Query().Get("counts"))
+		}
+		writeOK(t, w, map[string]any{"counts": map[string]any{"l0": 1, "l1": 2, "l2": 3}})
+	}))
+	defer closeServer()
+
+	if _, err := client.Stat(context.Background(), "viking://resources/docs"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.Stat(context.Background(), "viking://resources/docs", StatOptions{Counts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result["counts"], map[string]any{"l0": float64(1), "l1": float64(2), "l2": float64(3)}) {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}

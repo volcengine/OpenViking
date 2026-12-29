@@ -56,6 +56,7 @@ import type {
   SearchContextResult,
   SearchOptions,
   SetTagsOptions,
+  StatOptions,
   TaskListOptions,
   TreeOptions,
   TreePage,
@@ -763,9 +764,12 @@ export class OpenVikingClient {
     };
   }
   /** Return URI metadata. */
-  stat(uri: string): Promise<JsonObject> {
+  stat(uri: string, options: StatOptions = {}): Promise<JsonObject> {
     return this.request("GET", "/api/v1/fs/stat", {
-      query: { uri: normalizeURI(uri) },
+      query: {
+        uri: normalizeURI(uri),
+        counts: options.counts || undefined,
+      },
     });
   }
   /** Return URI logical attributes. */

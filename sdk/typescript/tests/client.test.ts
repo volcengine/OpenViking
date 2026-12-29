@@ -536,6 +536,31 @@ describe("OpenVikingClient", () => {
     });
   });
 
+  it("forwards the counts option on stat", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(ok({ counts: { l0: 1, l1: 2, l2: 3 } }))
+      .mockResolvedValueOnce(ok({ counts: { l0: 1, l1: 2, l2: 3 } }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    await expect(client.stat("resources/docs")).resolves.toEqual({
+      counts: { l0: 1, l1: 2, l2: 3 },
+    });
+    await expect(
+      client.stat("resources/docs", { counts: true }),
+    ).resolves.toEqual({
+      counts: { l0: 1, l1: 2, l2: 3 },
+    });
+
+    const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)));
+    expect(urls[0]!.searchParams.get("uri")).toBe("viking://resources/docs");
+    expect(urls[0]!.searchParams.has("counts")).toBe(false);
+    expect(urls[1]!.searchParams.get("counts")).toBe("true");
+  });
+
   it("uses the raw health contract", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

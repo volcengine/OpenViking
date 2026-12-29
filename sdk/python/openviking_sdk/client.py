@@ -1628,11 +1628,14 @@ class AsyncHTTPClient:
             "has_more": bool(data.get("has_more", False)),
         }
 
-    async def stat(self, uri: str) -> Dict[str, Any]:
+    async def stat(self, uri: str, *, counts: bool = False) -> Dict[str, Any]:
+        params: Dict[str, Any] = {"uri": VikingURI.normalize_file_reference(uri)}
+        if counts:
+            params["counts"] = True
         response = await self._request(
             "GET",
             "/api/v1/fs/stat",
-            params={"uri": VikingURI.normalize_file_reference(uri)},
+            params=params,
         )
         return self._handle_response(response)
 
@@ -3675,8 +3678,8 @@ class SyncHTTPClient:
             )
         )
 
-    def stat(self, uri: str) -> Dict[str, Any]:
-        return run_async(self._async_client.stat(uri))
+    def stat(self, uri: str, *, counts: bool = False) -> Dict[str, Any]:
+        return run_async(self._async_client.stat(uri, counts=counts))
 
     def attrs(self, uri: str) -> Dict[str, Any]:
         return run_async(self._async_client.attrs(uri))

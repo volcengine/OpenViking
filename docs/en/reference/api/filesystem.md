@@ -144,13 +144,14 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 `GET /api/v1/fs/stat?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
-Returns metadata, advisory lock status, effective `access`, and either file vector `id` or directory indexed `count`. Accepts a `viking://` URI or a 32-char lowercase hex vector record `id`.
+Returns metadata, advisory lock status, effective `access`, and either file vector `id` or directory indexed `count`; pass `counts=true` to replace directory `count` with per-level L0/L1/L2 counts. Accepts a `viking://` URI or a 32-char lowercase hex vector record `id`.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `uri` | Query | `string` | Yes | — | `viking://` URI or 32-char hex vector record `id` |
+| `counts` | Query | `bool` | No | `false` | Directory only; when true, return `counts` (replaces `count`) with `l0`/`l1`/`l2` vector record counts |
 
 **Request**
 
@@ -160,7 +161,7 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
   -H "X-API-Key: your-key"
 ```
 
-**Response** (file entry; directories omit `id` and add `count`)
+**Response** (file entry; directories omit `id` and add `count`; `counts=true` replaces `count` with `counts`)
 
 ```json
 {
@@ -179,9 +180,9 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
 }
 ```
 
-**Response fields**: `isLocked` reports advisory lock state (Exact lock on path or TreeLock on any ancestor; writes must still handle `ResourceBusyError`). `id` (files only) is the deterministic L2 vector primary key `md5(f"{account_id}:{uri}")`; lookup by `id` returns `404 NOT_FOUND` if unindexed or deleted. `count` (directories only) is the caller-visible indexed `level=2` vector count under the subtree (async-indexed, not physical file count; breaking change from all levels). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**Response fields**: `isLocked` reports advisory lock state (Exact lock on path or TreeLock on any ancestor; writes must still handle `ResourceBusyError`). `id` (files only) is the deterministic L2 vector primary key `md5(f"{account_id}:{uri}")`; lookup by `id` returns `404 NOT_FOUND` if unindexed or deleted. `count` (directories only, when `counts` is not true) is the caller-visible indexed `level=2` vector count under the subtree (async-indexed, not physical file count; breaking change from all levels). `counts` (directories only, with `counts=true`, replaces `count`) reports caller-visible per-level vector record counts under the same subtree: `l0` for L0 abstract records, `l1` for L1 overview records, and `l2` for L2 records (the previous `count`); `PathScope` includes the directory itself, so `l0`/`l1` include the target directory's own records; omitted for `FILE_ONLY` namespaces or hidden actor-peer views. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.stat(uri)` · TypeScript `client.stat(uri)` · Go `client.Stat(ctx, uri)`
+**SDK**: Python `client.stat(uri, counts=True)` · TypeScript `client.stat(uri, { counts: true })` · Go `client.Stat(ctx, uri, openviking.StatOptions{Counts: true})`
 
 ### Get Extended Attributes
 
