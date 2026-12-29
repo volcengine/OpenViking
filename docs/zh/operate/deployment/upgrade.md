@@ -31,6 +31,16 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 ## 近期关键变更与迁移
 
+### Session 和 Compile 的调度后端默认值 {#expiry-backend}
+
+旧配置显式写了 `memory.session_auto_commit.idle_backend` 或 `compile_api.scheduler_backend` 时，
+该业务仍优先使用指定值；省略时改为继承 `expiry.sqlite` 或 `expiry.cache.instance`。没有指定顶层存储时，
+沿用旧默认。所有已启用且使用 Expiry 的业务必须共用同一存储，Session 的 `local` 扫描器可独立运行。
+
+若原来启用了 Session 自动提交、**未写 `idle_backend`**、又已为其他用途配置了顶层 Expiry 存储，
+升级前可先显式设置 `idle_backend: "local"`，保留原扫描器，待停机补登记后再切换。
+只改配置不能补登记升级后没有新消息的旧会话。首次用向导新建的部署没有这类存量任务。
+
 ### 使用 HTTP Task Service 的 Compile 升级 {#compile-http-task-service}
 
 当 `storage.meta_store.provider="http"` 时，请按以下顺序升级。旧版 Task Service 可能拒绝带有 `sync_status` 的请求并返回 HTTP 422，或让配置中的最近任务状态停留在 `queued`。

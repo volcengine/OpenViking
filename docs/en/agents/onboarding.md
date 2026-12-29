@@ -108,13 +108,19 @@ Key notes for Docker and Windows:
 
 ### Minimal `ov.conf` Shape
 
-Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), model names, endpoint, and `storage.workspace` before writing `~/.openviking/ov.conf`:
+For a **new single-host server**, use the same defaults as `openviking-server init` unless the user selects another backend: SQLite for both metadata (`storage.meta_store`) and scheduling (`expiry`). This does not enable Session auto-commit or Compile scheduling.
+
+Check `OPENVIKING_CONFIG_FILE` (default: `~/.openviking/ov.conf`) first. If the file exists, skip this first-install recipe: keep its storage and scheduling settings, including omitted fields, and **never regenerate its metadata key**. If the file is unreadable, stop and report the problem.
+
+For a fresh install, fill in the following template **in memory** with the confirmed provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), models, credentials, endpoint and workspace. Generate the missing metadata key before saving:
 
 ```json
 {
   "storage": {
-    "workspace": "/path/to/openviking-workspace"
+    "workspace": "/path/to/openviking-workspace",
+    "meta_store": { "provider": "sqlite", "params": {} }
   },
+  "expiry": { "sqlite": {} },
   "embedding": {
     "dense": {
       "provider": "volcengine",
@@ -130,6 +136,28 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
     "model": "doubao-seed-2-0-pro-260215"
   }
 }
+```
+
+With the filled-in template in `config`, run this on the **target host**. If the SQLite metadata store has no key yet, generate 32 random bytes, Base64-encode them and write the result directly into the new file. Do not print the key or the completed config. Exclusive creation leaves an existing file untouched.
+
+```python
+import base64
+import json
+import os
+import secrets
+from pathlib import Path
+
+path = Path(os.environ.get("OPENVIKING_CONFIG_FILE") or "~/.openviking/ov.conf").expanduser()
+path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as out:
+    meta = config["storage"].get("meta_store") or {}
+    if meta.get("provider") == "sqlite":
+        params = meta.setdefault("params", {})
+        if "encryption_key" not in params:
+            params["encryption_key"] = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    json.dump(config, out, indent=2, ensure_ascii=False)
+    out.write("\n")
 ```
 
 Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.

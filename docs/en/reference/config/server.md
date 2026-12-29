@@ -529,6 +529,12 @@ The database remains the source of truth. All account writers should use the sam
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
+When creating a config, `openviking-server init` selects `expiry.sqlite: {}` for single-host scheduling.
+Set `memory.session_auto_commit.enabled=true` for idle session commits or `compile_api.scheduler_enabled=true`
+for scheduled Compile tasks. Both features default to off and share the store when enabled.
+For a multi-host deployment select shared Redis with `expiry.cache.instance` instead. Running the wizard
+again preserves the existing selection; see the [upgrade notes](../../operate/deployment/upgrade.md#expiry-backend).
+
 ```json
 {
   "retrieval": {
@@ -541,8 +547,9 @@ The database remains the source of truth. All account writers should use the sam
     "extraction_enabled": true,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
-    "session_auto_commit": { "enabled": false, "idle_backend": "local" }
+    "session_auto_commit": { "enabled": false }
   },
+  "expiry": { "sqlite": {} },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
     "add_resource": { "max_concurrent": 4 },
@@ -601,8 +608,8 @@ The database remains the source of truth. All account writers should use the sam
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>
-      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
-      <td><code>idle_backend: "redis"</code> requires top-level <code>expiry</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Enable automatic commits for idle sessions.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>expiry.*</code></td>

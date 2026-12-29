@@ -23,11 +23,8 @@ class SessionAutoCommitConfig(BaseModel):
     )
     idle_backend: Literal["local", "redis", "sqlite"] = Field(
         default="local",
-        description=(
-            "Idle timeout discovery backend. 'local' scans session metadata; "
-            "'redis' uses distributed expiry scheduling; 'sqlite' uses durable "
-            "single-node scheduling shared by local processes."
-        ),
+        description="Legacy explicit override for Session idle scheduling. Omit to inherit expiry.",
+        json_schema_extra={"deprecated": True},
     )
     check_interval_seconds: float = Field(default=600.0, gt=0)
     scan_rate_limit_files_per_second: float = Field(

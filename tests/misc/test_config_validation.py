@@ -2379,18 +2379,19 @@ def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):
             cache={"instance": "expiry"},
             sqlite={"path": path},
         )
-    with pytest.raises(ValueError, match="requires expiry.sqlite"):
+    # A Redis override must still identify its named cache. Do not guess one.
+    with pytest.raises(ValueError, match="requires expiry.cache"):
         OpenVikingConfig.model_validate(
             {
                 "memory": {
                     "session_auto_commit": {
                         "enabled": True,
-                        "idle_backend": "sqlite",
+                        "idle_backend": "redis",
                     }
                 },
                 "expiry": {
                     "service_name": "test",
-                    "cache": {"instance": "expiry"},
+                    "sqlite": {"path": path},
                 },
             }
         )
@@ -2411,5 +2412,98 @@ def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):
                     "service_name": "test",
                     "sqlite": {"path": path},
                 },
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("store", "session", "compile_api", "result"),
+    [
+        (
+            {"sqlite": {}},
+            {"enabled": True},
+            {"scheduler_enabled": True},
+            ("sqlite", "sqlite", "sqlite", True),
+        ),
+        (
+            {"sqlite": {}},
+            {"enabled": True, "idle_backend": "local"},
+            {},
+            ("local", "sqlite", "sqlite", False),
+        ),
+        (
+            {"cache": {"instance": "default"}},
+            {"enabled": True},
+            {},
+            ("redis", "redis", "redis", True),
+        ),
+        (
+            {"cache": {"instance": "default"}},
+            {"enabled": True, "idle_backend": "sqlite"},
+            {},
+            ("sqlite", "redis", "sqlite", True),
+        ),
+        (
+            {"cache": {"instance": "default"}},
+            {},
+            {"scheduler_enabled": True, "scheduler_backend": "sqlite"},
+            ("redis", "sqlite", "sqlite", True),
+        ),
+        (
+            {"shard_count": 4},
+            {"enabled": True},
+            {"scheduler_enabled": True, "scheduler_backend": "sqlite"},
+            ("local", "sqlite", "sqlite", True),
+        ),
+        ({"sqlite": {}}, {}, {}, ("sqlite", "sqlite", "sqlite", False)),
+        ({}, {"enabled": True}, {}, ("local", "redis", None, False)),
+    ],
+)
+def test_expiry_store_is_an_inheritable_default(tmp_path, store, session, compile_api, result):
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "cache": {
+                "instances": {
+                    "default": {"provider": "redis", "params": {"default_ttl_seconds": 0}}
+                }
+            },
+            "expiry": store,
+            "memory": {"session_auto_commit": session},
+            "compile_api": compile_api,
+        }
+    )
+    exported = config.to_dict()
+    assert exported["expiry"] == store
+    assert ("idle_backend" in exported["memory"]["session_auto_commit"]) == (
+        "idle_backend" in session
+    )
+    assert ("scheduler_backend" in exported["compile_api"]) == ("scheduler_backend" in compile_api)
+    for c in (config, OpenVikingConfig.from_dict(exported)):
+        assert (
+            c.memory.session_auto_commit.idle_backend,
+            c.compile_api.scheduler_backend,
+            c.expiry.storage_backend(),
+            c.uses_expiry(),
+        ) == result
+        assert not c.uses_snapshot_gc_expiry()
+    assert not (tmp_path / "_system" / "expiry" / "expiry.db").exists()
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"compile_api": {"scheduler_enabled": True}},
+        {"git": {"snapshot": {"gc": {"scheduler": "expiry"}}}},
+    ],
+)
+def test_active_consumers_must_agree_on_shared_store(tmp_path, other):
+    with pytest.raises(ValueError, match="same scheduler backend"):
+        OpenVikingConfig.from_dict(
+            {
+                "storage": {"workspace": str(tmp_path)},
+                "expiry": {"cache": {"instance": "default"}},
+                "memory": {"session_auto_commit": {"enabled": True, "idle_backend": "sqlite"}},
+                **other,
             }
         )

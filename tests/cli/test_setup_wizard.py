@@ -436,7 +436,10 @@ class TestConfigWriting:
             assert _config_path() == config_path
             assert _workspace_path() == str(config_path.parent / "data")
 
-    def test_run_init_writes_to_env_config_path(self, tmp_path):
+    @pytest.mark.parametrize(
+        "existing_expiry", [None, {"cache": {"instance": "saved"}}, {"sqlite": {}}]
+    )
+    def test_run_init_writes_to_env_config_path(self, tmp_path, existing_expiry):
         config_path = tmp_path / "runtime" / "ov.conf"
         workspace = str(config_path.parent / "data")
         with (
@@ -463,9 +466,22 @@ class TestConfigWriting:
             meta = first["storage"]["meta_store"]
             assert first["storage"]["workspace"] == workspace and meta["provider"] == "sqlite"
             assert len(base64.b64decode(meta["params"]["encryption_key"], validate=True)) == 32
+            assert first["expiry"] == {"sqlite": {}}
+            assert "session_auto_commit" not in first.get("memory", {})
+            assert "scheduler_backend" not in first.get("compile_api", {})
 
+            # Start over is not a storage migration, even when the old file has no expiry key.
+            if existing_expiry is None:
+                del first["expiry"]
+            else:
+                first["expiry"] = existing_expiry
+            first["memory"] = {"session_auto_commit": {"enabled": True, "idle_backend": "local"}}
+            config_path.write_text(json.dumps(first))
             assert run_init() == 0
-        assert json.loads(config_path.read_text())["storage"] == first["storage"]
+        saved = json.loads(config_path.read_text())
+        assert saved["storage"] == first["storage"]
+        assert saved.get("expiry") == existing_expiry
+        assert saved["memory"] == first["memory"]
         assert json.loads(config_path.with_suffix(".conf.bak").read_text()) == first
 
 

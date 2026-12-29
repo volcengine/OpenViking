@@ -698,6 +698,8 @@
         },
         "scheduler_backend": {
           "default": "redis",
+          "deprecated": true,
+          "description": "Legacy explicit override for Compile scheduling. Omit to inherit expiry.",
           "enum": [
             "redis",
             "sqlite"
@@ -4602,7 +4604,8 @@
         },
         "idle_backend": {
           "default": "local",
-          "description": "Idle timeout discovery backend. 'local' scans session metadata; 'redis' uses distributed expiry scheduling; 'sqlite' uses durable single-node scheduling shared by local processes.",
+          "deprecated": true,
+          "description": "Legacy explicit override for Session idle scheduling. Omit to inherit expiry.",
           "enum": [
             "local",
             "redis",

@@ -201,7 +201,11 @@ class CompileApiConfig(BaseModel):
     poll_interval_ms: int = 30000
     # Run durable Compile scheduling on this instance.
     scheduler_enabled: bool = False
-    scheduler_backend: Literal["redis", "sqlite"] = "redis"
+    scheduler_backend: Literal["redis", "sqlite"] = Field(
+        default="redis",
+        description="Legacy explicit override for Compile scheduling. Omit to inherit expiry.",
+        json_schema_extra={"deprecated": True},
+    )
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -227,6 +231,22 @@ class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
 
     _expiry_sqlite_path_derived: bool = PrivateAttr(default=False)
+    _declared_expiry: ExpiryConfig = PrivateAttr()
+
+    def model_post_init(self, __context: Any) -> None:
+        # Keep the declared default separate from the store assembled for this process.
+        self._declared_expiry = self.expiry
+        default = self.expiry.storage_backend()
+        if default is None:
+            return
+        idle = self.memory.session_auto_commit
+        if "idle_backend" not in idle.model_fields_set:
+            idle = idle.model_copy(update={"idle_backend": default})
+            idle.model_fields_set.discard("idle_backend")
+            self.memory = self.memory.model_copy(update={"session_auto_commit": idle})
+        if "scheduler_backend" not in self.compile_api.model_fields_set:
+            self.compile_api = self.compile_api.model_copy(update={"scheduler_backend": default})
+            self.compile_api.model_fields_set.discard("scheduler_backend")
 
     enable_default_resources: bool = Field(
         default=True,
@@ -599,22 +619,20 @@ class OpenVikingConfig(BaseModel):
 
     def _check_expiry_backend(self) -> None:
         backends = self.expiry_backends()
+        configured_backend = self._declared_expiry.storage_backend()
+        if self.uses_snapshot_gc_expiry() and configured_backend is not None:
+            # Snapshot GC, when opted in, uses the shared default too.
+            backends.add(configured_backend)
         if len(backends) > 1:
             raise ValueError("Expiry-backed features must use the same scheduler backend")
-        configured_backend = self.expiry.storage_backend()
         backend = next(iter(backends)) if backends else configured_backend
-        if backend is None:
-            if self.uses_expiry():
-                if not self.expiry.service_name:
-                    self.expiry.service_name = self.service_name
-                self.expiry.validate_for_runtime()
+        if backend is None and not self.uses_snapshot_gc_expiry():
             return
-        if configured_backend is not None and configured_backend != backend:
-            field = "cache" if backend == "redis" else "sqlite"
-            raise ValueError(f"Expiry backend '{backend}' requires expiry.{field} configuration")
+        self.expiry = self._declared_expiry.model_copy()
         if not self.expiry.service_name:
             self.expiry.service_name = self.service_name
         if backend == "sqlite":
+            self.expiry.cache = None
             sqlite = self.expiry.sqlite or ExpirySQLiteConfig()
             if sqlite.path is None:
                 sqlite = sqlite.model_copy(
@@ -626,7 +644,7 @@ class OpenVikingConfig(BaseModel):
                 )
                 self._expiry_sqlite_path_derived = True
             self.expiry.sqlite = sqlite
-        elif self.expiry.cache is None:
+        elif backend == "redis" and self.expiry.cache is None:
             raise ValueError("Expiry backend 'redis' requires expiry.cache configuration")
         self.expiry.validate_for_runtime()
 
@@ -782,8 +800,6 @@ class OpenVikingConfig(BaseModel):
             if log_config_data is not None:
                 instance.log = LogConfig.from_dict(log_config_data)
 
-            instance._check_expiry_backend()
-
             # Apply parser configurations
             if parser_download_temp_dir is not missing_parser_download_temp_dir:
                 instance.parser = ParserRuntimeConfig(download_temp_dir=parser_download_temp_dir)
@@ -825,6 +841,12 @@ class OpenVikingConfig(BaseModel):
     def to_dict(self) -> Dict[str, Any]:
         """Convert configuration to dictionary."""
         config = self.model_dump()
+        # Export the selected default, not a store or overrides inferred at startup.
+        config["expiry"] = self._declared_expiry.model_dump(exclude_unset=True)
+        if "idle_backend" not in self.memory.session_auto_commit.model_fields_set:
+            config["memory"]["session_auto_commit"].pop("idle_backend", None)
+        if "scheduler_backend" not in self.compile_api.model_fields_set:
+            config["compile_api"].pop("scheduler_backend", None)
         if config["cache"] is None:
             config.pop("cache")
         agfs = config["storage"]["agfs"]

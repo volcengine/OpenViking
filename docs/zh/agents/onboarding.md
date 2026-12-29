@@ -108,13 +108,19 @@ Docker 与 Windows 关键细节：
 
 ### 最小 `ov.conf` 结构
 
-与用户确认模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、Endpoint 和 `storage.workspace` 后，再写入 `~/.openviking/ov.conf`：
+**首次部署单机服务**且用户没有另选后端时，沿用 `openviking-server init` 的默认选择：元数据（`storage.meta_store`）和调度记录（`expiry`）都用 SQLite。Session 自动提交和 Compile 定时调度仍默认关闭。
+
+先检查 `OPENVIKING_CONFIG_FILE` 指向的文件（默认 `~/.openviking/ov.conf`）。如果文件已存在，跳过下面的首次安装步骤：保留原有的存储和调度配置，包括原先省略的字段，**不要重新生成元数据密钥**。文件无法读取时，停止并说明原因。
+
+新装时，先在**内存中**将用户确认的模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、凭据、Endpoint 和 workspace 填入以下模板。保存前还需生成元数据密钥：
 
 ```json
 {
   "storage": {
-    "workspace": "/path/to/openviking-workspace"
+    "workspace": "/path/to/openviking-workspace",
+    "meta_store": { "provider": "sqlite", "params": {} }
   },
+  "expiry": { "sqlite": {} },
   "embedding": {
     "dense": {
       "provider": "volcengine",
@@ -130,6 +136,28 @@ Docker 与 Windows 关键细节：
     "model": "doubao-seed-2-0-pro-260215"
   }
 }
+```
+
+将填好的模板作为 `config`，在**部署目标机器**执行下面的代码。SQLite 元存储尚无密钥时，生成 32 字节随机数，用 Base64 编码后直接写入新文件。不要输出密钥或完整配置；独占创建可防止覆盖已有文件。
+
+```python
+import base64
+import json
+import os
+import secrets
+from pathlib import Path
+
+path = Path(os.environ.get("OPENVIKING_CONFIG_FILE") or "~/.openviking/ov.conf").expanduser()
+path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as out:
+    meta = config["storage"].get("meta_store") or {}
+    if meta.get("provider") == "sqlite":
+        params = meta.setdefault("params", {})
+        if "encryption_key" not in params:
+            params["encryption_key"] = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    json.dump(config, out, indent=2, ensure_ascii=False)
+    out.write("\n")
 ```
 
 仅在提供方要求（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确指定时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
