@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from openviking.server.identity import RequestContext, Role
+from openviking.core.global_policy import PolicyPathScope, PolicyScopePlan
+from openviking.server.identity import DataAccessScope, RequestContext, Role
 from openviking.storage.acl import AclAction, AclManager, acl_allows, acl_filter
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Eq, In, Or, PathScope, RawDSL
@@ -50,10 +52,13 @@ def _build(
     )
 
 
-def _tenant_filter(ctx: RequestContext, *, acl_enabled: bool = False):
-    backend = object.__new__(VikingVectorIndexBackend)
-    backend.acl_manager = None
-    return backend._tenant_filter(ctx, acl_enabled=acl_enabled)
+def _global_visibility(ctx, acl_enabled):
+    resource, agent, own = [
+        PathScope("uri", f"viking://{p}") for p in ("resources", "agent", "user/alice")
+    ]
+    if acl_enabled:
+        return Or([agent, own, And([resource, acl_filter(ctx, AclAction.READ)])])
+    return Or([resource, agent, own])
 
 
 class _AclConfigReader:
@@ -101,15 +106,19 @@ async def test_count_prunes_only_the_visible_root_for_a_required_uri_scope(acl_e
 
     assert await backend.count(filter=request, ctx=ctx) == 4
     account_filter = Eq("account_id", "acct")
-    expected = (
-        And([account_filter, acl_filter(ctx, AclAction.READ)]) if acl_enabled else account_filter
-    )
-    adapter.count.assert_awaited_once_with(filter=And([request, expected]))
+    visible = And([scope, acl_filter(ctx, AclAction.READ)]) if acl_enabled else scope
+    adapter.count.assert_awaited_once_with(filter=And([account_filter, visible, Eq("level", 2)]))
 
-    for unproven in (Eq("level", 2), Or([scope, Eq("level", 2)])):
+    for unproven in (
+        Eq("level", 2),
+        Or([scope, Eq("level", 2)]),
+        RawDSL({"op": "must_not", "field": "uri", "conds": [scope.path]}),
+        PathScope("other_field", scope.path),
+        PathScope("uri", scope.path, depth=-2),
+    ):
         await backend.count(filter=unproven, ctx=ctx)
         assert adapter.count.await_args.kwargs["filter"] == And(
-            [unproven, _tenant_filter(ctx, acl_enabled=acl_enabled)]
+            [account_filter, _global_visibility(ctx, acl_enabled), unproven]
         )
 
 
@@ -255,94 +264,56 @@ async def test_acl_resolution_preserves_revocation_and_inheritance(
         await backend.close()
 
 
-def test_descendant_target_elides_only_visible_root_path_filter():
+def test_resource_paths_share_full_read_acl_in_a_mixed_scope():
     ctx = _ctx()
-    target = "viking://resources/wiki/physics"
-
-    result = _build(
-        ctx,
-        [target],
-        extra_filter=Eq("status", "ready"),
-        level=[2],
-    )
-
-    assert result == And(
+    docs = PathScope("uri", "viking://resources/docs")
+    wiki = PathScope("uri", "viking://resources/wiki")
+    own = PathScope("uri", "viking://user/alice/notes")
+    agent = PathScope("uri", "viking://agent/tools")
+    assert _build(ctx, [docs.path], acl_enabled=True, level=[2]) == And(
         [
-            Eq("context_type", "resource"),
             Eq("account_id", "acct"),
-            Or([PathScope("uri", target, depth=-1)]),
-            Eq("status", "ready"),
+            Eq("context_type", "resource"),
+            And([docs, acl_filter(ctx, AclAction.READ)]),
             In("level", [2]),
         ]
     )
-
-    for scoped_ctx, targets in (
-        (ctx, ["viking://resources"]),
-        (
-            ctx,
-            [
-                "viking://resources/wiki/physics",
-                "viking://user/alice/resources/notes",
-                "viking://agent/tools",
-            ],
-        ),
-        (
-            _ctx(actor_peer_id="visitor-a"),
-            ["viking://user/alice/peers/visitor-a/resources/cases"],
-        ),
-    ):
-        assert _build(scoped_ctx, targets) == And(
-            [
-                Eq("context_type", "resource"),
-                Eq("account_id", "acct"),
-                Or([PathScope("uri", uri, depth=-1) for uri in targets]),
-            ]
+    assert _build(ctx, [docs.path, own.path, wiki.path, agent.path], acl_enabled=True) == And(
+        [
+            Eq("account_id", "acct"),
+            Eq("context_type", "resource"),
+            Or([own, agent, And([Or([docs, wiki]), acl_filter(ctx, AclAction.READ)])]),
+        ]
+    )
+    for subject, enabled in ((ctx, False), (_ctx(role=Role.ADMIN), True)):
+        assert _build(subject, [docs.path, own.path], acl_enabled=enabled) == And(
+            [Eq("account_id", "acct"), Eq("context_type", "resource"), Or([docs, own])]
         )
 
 
-def test_resource_target_keeps_full_read_acl_and_skips_visible_root_paths():
-    ctx = _ctx()
-    target = "viking://resources/docs"
-    assert _build(ctx, [target], acl_enabled=True, level=[2]) == And(
-        [
-            Eq("context_type", "resource"),
-            And([Eq("account_id", "acct"), acl_filter(ctx, AclAction.READ)]),
-            Or([PathScope("uri", target, depth=-1)]),
-            In("level", [2]),
-        ]
-    )
-
-
+@pytest.mark.parametrize("acl_enabled", [False, True])
 @pytest.mark.parametrize(
     "targets",
     [
-        ["viking://resources/docs", "viking://agent"],
+        [],
+        ["viking://user"],
         ["viking://resources-other/docs"],
+        ["viking://user/alice2"],
         ["viking://resources/docs/../agent"],
         ["viking://resources/docs?depth=1"],
-        [],
+        ["viking://resources/wiki", "viking://user/bob"],
     ],
 )
-def test_unproven_resource_target_keeps_full_acl_scope(targets):
+def test_unproven_targets_keep_global_visibility(targets, acl_enabled):
     ctx = _ctx()
-    predicates = [Eq("context_type", "resource"), _tenant_filter(ctx, acl_enabled=True)]
-    if targets:
-        predicates.append(Or([PathScope("uri", uri, depth=-1) for uri in targets]))
-    assert _build(ctx, targets, acl_enabled=True) == And(predicates)
-
-
-def test_mixed_visible_and_outside_targets_keep_original_tenant_filter():
-    ctx = _ctx()
-    for targets in (
-        ["viking://resources/wiki", "viking://upload/staged"],
-        ["viking://resources-other/wiki"],
-        ["viking://user"],
-        None,
-    ):
-        expected = [Eq("context_type", "resource"), _tenant_filter(ctx)]
-        if targets:
-            expected.append(Or([PathScope("uri", uri, depth=-1) for uri in targets]))
-        assert _build(ctx, targets) == And(expected)
+    terms = [Eq("context_type", "resource")]
+    paths = [PathScope("uri", target) for target in targets]
+    if paths:
+        terms.append(paths[0] if len(paths) == 1 else Or(paths))
+    request = And(terms) if len(terms) > 1 else terms[0]
+    assert _build(ctx, targets, acl_enabled=acl_enabled) == And(
+        [Eq("account_id", "acct"), _global_visibility(ctx, acl_enabled), request]
+    )
 
 
 @pytest.mark.asyncio
@@ -580,6 +551,42 @@ async def test_tenant_search_enforces_visible_roots_and_shared_acl(
             "restricted-direct-shared",
         }
         assert {record["id"] for record in visible} == allowed_ids
+
+        async def scoped_ids(subject, targets):
+            hits = await backend.search_in_tenant(
+                ctx=subject, query_vector=[1.0, 0.0, 0.0, 0.0], target_directories=targets, **decay
+            )
+            return {hit["id"] for hit in hits}
+
+        mixed = [own_uri, "viking://resources/finance", "viking://agent"]
+        assert await scoped_ids(ctx, mixed) == {"own", "legacy-shared"}
+        assert await scoped_ids(finance_ctx, mixed) == {"own", "legacy-shared", "denied-shared"}
+        assert await scoped_ids(replace(ctx, role=Role.ADMIN), mixed) == {
+            "own",
+            "legacy-shared",
+            "denied-shared",
+        }
+        # A delegated directory can be visible while an exact file inside it is excluded.
+        delegated = replace(
+            ctx,
+            role=Role.GLOBAL,
+            data_access=DataAccessScope(
+                owner_user_id="bob",
+                operation=AclAction.READ,
+                policy_hash=None,
+                request_root="viking://user/bob",
+                requested_targets=(cross_user_uri,),
+                effective_targets=("viking://user/bob/resources",),
+                plan=PolicyScopePlan(
+                    "allowed",
+                    (PolicyPathScope("resources", True),),
+                    (PolicyPathScope("resources/notes", False),),
+                ),
+            ),
+        )
+        assert await scoped_ids(delegated, [cross_user_uri, "viking://resources/direct.md"]) == {
+            "direct-shared"
+        }
         assert {
             record["id"] for record in await backend.search_by_random(ctx=ctx, limit=100)
         } == allowed_ids
@@ -632,9 +639,9 @@ async def test_tenant_search_preserves_raw_scope_across_decay_routes(distributed
     }
     scope = And(
         [
-            Eq("context_type", "resource"),
             Eq("account_id", "acct"),
-            Or([PathScope("uri", "viking://resources/wiki", depth=-1)]),
+            Eq("context_type", "resource"),
+            PathScope("uri", "viking://resources/wiki", depth=-1),
             RawDSL(raw_filter),
             In("level", [0, 1]),
         ]
@@ -680,7 +687,7 @@ def test_root_role_keeps_existing_target_only_behavior():
     assert _build(ctx, [target]) == And(
         [
             Eq("context_type", "resource"),
-            Or([PathScope("uri", target, depth=-1)]),
+            PathScope("uri", target, depth=-1),
         ]
     )
 

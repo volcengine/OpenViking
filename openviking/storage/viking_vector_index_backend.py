@@ -34,7 +34,6 @@ from openviking.core.item_search import ITEM_ROOT_FIELDS
 from openviking.core.namespace import (
     resolve_uri,
     uri_parts,
-    visible_roots,
 )
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.server.identity import RequestContext, Role
@@ -44,13 +43,12 @@ from openviking.storage.acl import (
     ACL_GRANT_FIELDS,
     ACL_MODE_FIELD,
     EMPTY_ACL_GRANT,
-    AclAction,
     AclManager,
     AclUpdate,
-    acl_filter,
     is_acl_uri,
 )
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, Range, RawDSL
+from openviking.storage.read_scope import tenant_read_filter
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vector_migration import (
@@ -1990,10 +1988,7 @@ class VikingVectorIndexBackend:
     ) -> List[Dict[str, Any]]:
         backend = await self._get_backend_for_context(ctx)
         acl_enabled = await self._acl_enabled(ctx)
-        filter = self._merge_filters(
-            filter,
-            self._tenant_filter(ctx, acl_enabled=acl_enabled),
-        )
+        filter = tenant_read_filter(ctx, filter, acl_enabled=acl_enabled)
         return await backend.search_by_random(
             filter=filter,
             limit=limit,
@@ -2061,10 +2056,7 @@ class VikingVectorIndexBackend:
     ) -> tuple[List[Dict[str, Any]], Optional[str]]:
         backend = await self._get_backend_for_context(ctx)
         acl_enabled = await self._acl_enabled(ctx)
-        filter = self._merge_filters(
-            filter,
-            self._tenant_filter(ctx, acl_enabled=acl_enabled),
-        )
+        filter = tenant_read_filter(ctx, filter, acl_enabled=acl_enabled)
         return await backend.scroll(
             filter=filter,
             limit=limit,
@@ -2172,10 +2164,7 @@ class VikingVectorIndexBackend:
         if ctx:
             backend = await self._get_backend_for_context(ctx)
             acl_enabled = await self._acl_enabled(ctx)
-            filter = self._merge_filters(
-                filter,
-                self._tenant_filter(ctx, acl_enabled=acl_enabled, request_filter=filter),
-            )
+            filter = tenant_read_filter(ctx, filter, acl_enabled=acl_enabled)
         else:
             backend = self._get_default_backend()
         return await backend.count(filter=filter)
@@ -2199,10 +2188,7 @@ class VikingVectorIndexBackend:
         if ctx:
             backend = await self._get_backend_for_context(ctx)
             acl_enabled = await self._acl_enabled(ctx)
-            filter = self._merge_filters(
-                filter,
-                self._tenant_filter(ctx, acl_enabled=acl_enabled),
-            )
+            filter = tenant_read_filter(ctx, filter, acl_enabled=acl_enabled)
         else:
             backend = self._get_default_backend()
         return await backend.search_by_keywords(
@@ -4076,122 +4062,13 @@ class VikingVectorIndexBackend:
         *,
         acl_enabled: bool,
     ) -> Optional[FilterExpr]:
-        targets = [target_dir for target_dir in target_directories or [] if target_dir]
-        # build_scope_filter adds this single target as a mandatory predicate.
-        # Let _tenant_filter validate the scope and retain the resource READ ACL.
-        required_scope = None
-        if (
-            acl_enabled
-            and len(targets) == 1
-            and (targets[0] == "viking://resources" or targets[0].startswith("viking://resources/"))
-        ):
-            required_scope = PathScope("uri", targets[0], depth=-1)
-        tenant_filter = self._tenant_filter(
-            ctx, acl_enabled=acl_enabled, request_filter=required_scope
-        )
-        if (
-            tenant_filter
-            and not acl_enabled
-            and ctx.data_access is None
-            and self._targets_within_visible_roots(ctx, targets)
-        ):
-            # The target scopes are already narrower than the tenant-visible
-            # roots. Keep account isolation, but avoid recursively evaluating
-            # the broader path scopes as an additional filter.
-            tenant_filter = Eq("account_id", ctx.account_id)
-        return build_scope_filter(
+        request = build_scope_filter(
             context_type=context_type,
-            base_filter=tenant_filter,
-            target_directories=targets,
-            target_depth=-1,
-            wrap_single_target=True,
+            target_directories=target_directories,
             extra_filter=extra_filter,
             level=level,
         )
-
-    @staticmethod
-    def _targets_within_visible_roots(ctx: RequestContext, targets: List[str]) -> bool:
-        if not targets:
-            return False
-
-        root_parts = [tuple(uri_parts(root)) for root in visible_roots(ctx)]
-        return all(
-            any(
-                len(target_parts) >= len(root) and target_parts[: len(root)] == root
-                for root in root_parts
-            )
-            for target_parts in (tuple(uri_parts(target)) for target in targets)
-        )
-
-    @staticmethod
-    def _required_uri_scope(request_filter: Dict[str, Any] | FilterExpr) -> str | None:
-        """Read a mandatory, positive URI scope without interpreting raw filters."""
-        predicates = request_filter.conds if isinstance(request_filter, And) else [request_filter]
-        for predicate in predicates:
-            if (
-                not isinstance(predicate, PathScope)
-                or predicate.field != "uri"
-                or type(predicate.depth) is not int
-                or predicate.depth < -1
-            ):
-                continue
-            path = predicate.path
-            if not isinstance(path, str) or not path.startswith("viking://"):
-                continue
-            if any(marker in path for marker in ("?", "#", "\\")):
-                continue
-            parts = path.removeprefix("viking://").rstrip("/").split("/")
-            if all(part not in ("", ".", "..") for part in parts):
-                return path
-        return None
-
-    def _tenant_filter(
-        self,
-        ctx: RequestContext,
-        *,
-        acl_enabled: bool,
-        request_filter: Optional[Dict[str, Any] | FilterExpr] = None,
-    ) -> Optional[FilterExpr]:
-        if ctx.bypass_acl:
-            return Eq("account_id", ctx.account_id)
-        if ctx.role == Role.ROOT:
-            return None
-
-        account_filter = Eq("account_id", ctx.account_id)
-        if ctx.data_access is not None:
-            account_filter = And([account_filter, ctx.data_access.query_filter()])
-        elif request_filter is not None:
-            scope = self._required_uri_scope(request_filter)
-            if scope is not None and self._targets_within_visible_roots(ctx, [scope]):
-                # The request itself enforces the visible root. Resources still need READ ACL.
-                if acl_enabled and is_acl_uri(scope) and ctx.role != Role.ADMIN:
-                    return And([account_filter, acl_filter(ctx, AclAction.READ)])
-                return account_filter
-        if not acl_enabled:
-            return And(
-                [
-                    account_filter,
-                    Or([PathScope("uri", root, depth=-1) for root in visible_roots(ctx)]),
-                ]
-            )
-
-        shared_acl_filter = And(
-            [
-                PathScope("uri", "viking://resources", depth=-1),
-                acl_filter(ctx, AclAction.READ),
-            ]
-        )
-        access_filters: List[FilterExpr] = [
-            *(
-                PathScope("uri", root, depth=-1)
-                for root in visible_roots(ctx)
-                if not is_acl_uri(root)
-            ),
-            shared_acl_filter,
-        ]
-        if ctx.role == Role.ADMIN:
-            access_filters.append(PathScope("uri", "viking://resources", depth=-1))
-        return And([account_filter, Or(access_filters)])
+        return tenant_read_filter(ctx, request, acl_enabled=acl_enabled)
 
     async def _acl_enabled(self, ctx: RequestContext) -> bool:
         return self.acl_manager is not None and await self.acl_manager.is_enabled(ctx.account_id)
