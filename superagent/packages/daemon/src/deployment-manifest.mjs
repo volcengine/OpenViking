@@ -80,6 +80,7 @@ export function updateManifest(filePath, edit) {
 export async function updateJudgeManifest(filePath, edit) {
   const lock = new InstanceLock(filePath + '.lock');
   lock.acquire();
+  let rollback;
   try {
     const original = fs.readFileSync(filePath);
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: filePath, HOME: os.homedir() });
@@ -88,7 +89,7 @@ export async function updateJudgeManifest(filePath, edit) {
     const check = () => {
       if (!original.equals(fs.readFileSync(filePath))) throw new Error('judge_changed');
     };
-    await edit(value, deployment);
+    rollback = await edit(value, deployment);
     check();
     if (JSON.stringify(value) === before) return;
     const temporary = stage(filePath, value);
@@ -99,6 +100,9 @@ export async function updateJudgeManifest(filePath, edit) {
     } finally {
       fs.rmSync(temporary, { force: true });
     }
+  } catch (error) {
+    if (rollback) await rollback();
+    throw error;
   } finally {
     lock.release();
   }

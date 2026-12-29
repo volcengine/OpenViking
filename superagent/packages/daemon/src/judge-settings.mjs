@@ -152,7 +152,6 @@ export class JudgeSettings {
     requireValue(!listen.judging?.size, 'judge_busy');
     const lock = new InstanceLock(listenFile.path + '.lock');
     lock.acquire();
-    let undo = null;
     try {
       try { controller.assertFresh(body.expected); }
       catch { throw new Error('judge_changed'); }
@@ -175,7 +174,6 @@ export class JudgeSettings {
           requireValue(!deployment.agents.some(item => item.id !== config.instanceId
             && item.listenJudge?.apiKeyEnv === dedicated), 'judge_shared_key');
           requireValue(!this.externalKey && !Object.hasOwn(manifest.env, dedicated), 'judge_shared_key');
-          undo = await storeKey(this.file, v.apiKey);
         }
         if (next.entry?.source) {
           delete agent.listenJudge;
@@ -186,8 +184,8 @@ export class JudgeSettings {
           else delete agent.listenJudge;
         }
         next.signature = signature(agent);
+        if (next.freshKey) return storeKey(this.file, v.apiKey);
       });
-      undo = null;
       this.signature = next.signature;
       this.revision = randomUUID();
       config.listenJudge = next.config;
@@ -196,9 +194,6 @@ export class JudgeSettings {
       listenFile.judge = controller.judge = Boolean(active);
       listenFile.stamp = null;
       return this.view();
-    } catch (error) {
-      if (undo) await undo();
-      throw error;
     } finally {
       lock.release();
     }

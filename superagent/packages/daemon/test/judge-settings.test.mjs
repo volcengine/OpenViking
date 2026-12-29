@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { runtimeCatalog } from '../src/judge-runtimes.mjs';
+import { supportsFileReplaceRetry } from '../src/platform/index.mjs';
 import { JudgeSettings } from '../src/judge-settings.mjs';
 import { Governance } from '../src/governance.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
@@ -242,4 +243,40 @@ test('custom API and Pi records replace each other exclusively and never silentl
   assert.equal(JSON.parse(fs.readFileSync(manifestPath, 'utf8')).agents[0].listenJudgeRuntime, undefined);
   assert.deepEqual(ctl.view().judgeSettings.current, chat);
   assert.equal(JSON.stringify(ctl.view()).includes(apiKey), false);
+});
+
+for (const target of ['key', 'manifest']) {
+  test('judge save handles a transient ' + target + ' file lock without leaking the key', async t => {
+    const { post, secret, manifestPath, ctl } = fixture(t);
+    const apiKey = randomUUID();
+    const before = fs.readFileSync(secret, 'utf8');
+    const rename = fs.renameSync;
+    let calls = 0;
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (to === (target === 'key' ? secret : manifestPath) && ++calls === 1) {
+        throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    });
+    const result = await post({ ...chat, apiKey });
+    assert.equal(result.status, supportsFileReplaceRetry ? 200 : 400);
+    assert.equal(calls, supportsFileReplaceRetry ? 2 : 1);
+    assert.equal(JSON.stringify([result, ctl.view()]).includes(apiKey), false);
+    if (!supportsFileReplaceRetry) assert.ok(fs.readFileSync(secret, 'utf8') === before);
+  });
+}
+
+test('a changed secrets file is preserved during a sharing violation', async t => {
+  const { post, secret, manifestPath } = fixture(t);
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to !== secret) return rename(from, to);
+    fs.writeFileSync(secret, '# changed');
+    throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+  });
+  const result = await post({ ...chat, apiKey: randomUUID() });
+  assert.equal(result.status, supportsFileReplaceRetry ? 409 : 400);
+  assert.equal(fs.readFileSync(secret, 'utf8'), '# changed');
+  assert.equal(fs.readFileSync(manifestPath, 'utf8'), before);
 });
