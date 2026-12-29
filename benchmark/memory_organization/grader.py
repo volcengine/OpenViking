@@ -225,4 +225,5 @@ def mcnemar_exact_p_value(counts: dict[str, int]) -> float:
     if discordant == 0:
         return 1.0
     tail = sum(comb(discordant, index) for index in range(min(left, right) + 1))
-    return min(1.0, 2.0 * tail / (2**discordant))
+    # Keep both operands integral until division because 2**1024 exceeds float range.
+    return min(1.0, 2 * tail / (2**discordant))
