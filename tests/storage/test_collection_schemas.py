@@ -55,6 +55,7 @@ from openviking.storage.vectordb_adapters.base import (
     VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
     _truncate_text_field,
 )
+from openviking.storage.viking_fs._read_cache import ReadContentCache
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
     UpsertOptions,
@@ -62,6 +63,7 @@ from openviking.storage.viking_vector_index_backend import (
     _SingleAccountBackend,
 )
 from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManagerProxy
+from openviking.telemetry import OperationTelemetry, bind_telemetry
 from openviking.utils.embedding_utils import _apply_file_info
 from openviking_cli.exceptions import InternalError
 from openviking_cli.utils.config.vectordb_config import (
@@ -3128,3 +3130,285 @@ async def test_single_account_backend_query_runs_adapter_in_threadpool(monkeypat
     assert isinstance(query_filter, Eq)
     assert query_filter.field == "account_id"
     assert query_filter.value == "acc1"
+
+
+class _MemoryIndex:
+    """A vector store with one dict per record and a list as embedding queue."""
+
+    is_closing = False
+    uses_content_field = False
+    has_queue_manager = True
+
+    def __init__(self):
+        self.records = {}
+        self.queue = []
+        self.upsert_started = asyncio.Event()
+        self.upsert_gate = None
+
+    async def account_uses_content_field(self, account_id):
+        return False
+
+    async def get_strict(self, ids, *, ctx, output_fields=None):
+        return [dict(self.records[i]) for i in ids if i in self.records]
+
+    async def upsert(self, data, *, ctx, options=None):
+        if self.upsert_gate is not None:
+            self.upsert_started.set()
+            await self.upsert_gate.wait()
+        self.records[data["id"]] = dict(data)
+        return data["id"]
+
+    async def enqueue_embedding_msg(self, msg):
+        self.queue.append(msg)
+        return True
+
+
+class _TextEmbedder(_DummyEmbedder):
+    """The vector tells which text it was made from."""
+
+    error = None
+
+    async def embed_async(self, text, is_query=False):
+        if self.error is not None:
+            raise self.error
+        return EmbedResult(dense_vector=[float(len(text)), 1.0])
+
+
+@pytest.fixture
+def memory_index(tmp_path, monkeypatch):
+    from tests.utils.watch_fixtures import local_viking_fs
+
+    fs = local_viking_fs(tmp_path)
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+    embedder = _TextEmbedder()
+    config = _DummyConfig(embedder)
+    config.memory = SimpleNamespace(custom_templates_dir=None)
+    monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
+    ctx = RequestContext(user=UserIdentifier("default", "u"), role=Role.ROOT, bypass_acl=True)
+    index = _MemoryIndex()
+    handler = TextEmbeddingHandler(index)
+    uri = "viking://user/u/memories/a/note.md"
+
+    async def save(text):
+        await fs.write_file(uri, text, ctx=ctx)
+
+    async def index_text(text, *, embedded=None, tags=None, queued=True):
+        context = {
+            "uri": uri,
+            "account_id": "default",
+            "owner_user_id": "u",
+            "context_type": "memory",
+            "is_leaf": True,
+            "level": 2,
+            "abstract": text,
+        }
+        if tags is not None:
+            context |= {"search_tags": tags, "_upsert_options": {"search_tag_mode": "append"}}
+        msg = EmbeddingMsg(message=embedded or text, context_data=context, action=IndexAction.MERGE)
+        if queued:
+            return (await handler.on_dequeue({"data": msg.to_json()})).outcome
+        return await handler.write_embedding(msg)
+
+    async def repair():
+        return (await handler.on_dequeue({"data": index.queue.pop(0).to_json()})).outcome
+
+    def record():
+        return index.records.get(vector_record_id("default", uri, 2))
+
+    def shown():
+        return record() and (record()["abstract"], record()["vector"][0])
+
+    return SimpleNamespace(
+        fs=fs, ctx=ctx, uri=uri, path=fs._uri_to_path(uri, ctx=ctx), index=index,
+        embedder=embedder, save=save, index_text=index_text, repair=repair, record=record,
+        shown=shown,
+    )  # fmt: skip
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("queued", [True, False])
+@pytest.mark.parametrize(
+    ("abstract", "embedded"),
+    [
+        ("old", "old"),
+        # An embedding template can add words or leave the text out.
+        ("old", "topic: old"),
+        ("old", "only a name"),
+        # A reindex embeds the whole file and may store a summary.
+        ("summary", "old"),
+    ],
+)
+async def test_late_memory_write_is_repaired(memory_index, abstract, embedded, queued):
+    m = memory_index
+    await m.save("new text")
+    await m.index_text("new text")
+    assert not m.index.queue
+
+    await m.index_text(abstract, embedded=embedded, tags=["b=2"], queued=queued)
+    # Changed after the older text has landed: a repair must not undo it.
+    m.record().update(search_tags=["b=2", "user=1"], created_at="2020-01-01", active_count=7)
+    assert await m.repair() is ProcessOutcome.SUCCESS
+
+    assert m.shown() == ("new text", 8.0)
+    assert m.record()["search_tags"] == ["b=2", "user=1"]
+    assert (m.record()["created_at"], m.record()["active_count"]) == ("2020-01-01", 7)
+    assert not m.index.queue
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("saved", "abstract", "embedded"),
+    [
+        ("text", "text", "topic: text"),
+        ("text", "summary", "text"),
+        ("see [name](viking://user/u/memories/b.md)", "see name", None),
+        ('text\n\n<!-- MEMORY_FIELDS\n{"topic": "new"}\n-->', "text", None),
+        ("x" * 60_000, "x" * 50_000, None),
+        ("x" * 60_000, "summary", "x" * 60_000),
+        (None, "text", None),
+    ],
+)
+async def test_current_or_deleted_memory_text_needs_no_repair(
+    memory_index, saved, abstract, embedded
+):
+    m = memory_index
+    if saved is not None:
+        await m.save(saved)
+
+    assert await m.index_text(abstract, embedded=embedded) is ProcessOutcome.SUCCESS
+
+    assert m.record()["abstract"] == abstract
+    assert not m.index.queue
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["rewrite", "rewrite before the lock", "delete", "record"])
+async def test_outdated_memory_repair_writes_nothing(memory_index, monkeypatch, change):
+    m = memory_index
+    await m.save("new text")
+    await m.index_text("old")
+    if change == "rewrite":
+        await m.save("newest")
+    if change == "rewrite before the lock":
+        acquire = m.fs._async_agfs.pathlock_acquire_exact
+
+        async def write_first(*args, **kwargs):
+            monkeypatch.setattr(m.fs._async_agfs, "pathlock_acquire_exact", acquire)
+            await m.fs._async_agfs.write(m.path, b"newest")
+            return await acquire(*args, **kwargs)
+
+        monkeypatch.setattr(m.fs._async_agfs, "pathlock_acquire_exact", write_first)
+    if change == "delete":
+        await m.fs.rm("viking://user/u/memories/a", recursive=True, ctx=m.ctx)
+    if change in ("delete", "record"):
+        m.index.records.clear()
+
+    assert await m.repair() is ProcessOutcome.SUCCESS
+
+    assert m.shown() == (None if change in ("delete", "record") else ("old", 3.0))
+    # The writer of the newest text indexes it, so a repair never starts another one.
+    assert not m.index.queue
+    if change == "delete":
+        assert not await m.fs.exists("viking://user/u/memories/a", ctx=m.ctx)
+
+
+@pytest.mark.asyncio
+async def test_memory_repair_locks_the_file_while_it_writes(memory_index):
+    m = memory_index
+    await m.save("new text")
+    await m.index_text("old")
+    m.index.upsert_gate = asyncio.Event()
+    repair = asyncio.create_task(m.repair())
+    await asyncio.wait_for(m.index.upsert_started.wait(), 5)
+
+    assert await m.fs._async_agfs.pathlock_is_locked(m.path)
+    m.index.upsert_gate.set()
+    await repair
+    assert not await m.fs._async_agfs.pathlock_is_locked(m.path)
+
+    # Released while the repair waits.
+    m.record()["abstract"] = "old"
+    await m.index_text("old")
+    lease = await m.fs._async_agfs.pathlock_acquire_exact(m.path)
+    repair = asyncio.create_task(m.repair())
+    await asyncio.sleep(0.2)
+    await m.fs._async_agfs.pathlock_release(lease)
+    await repair
+    assert m.shown() == ("new text", 8.0)
+
+    # Another holder keeps the lock for longer: give up without an error.
+    await m.index_text("old")
+    lease = await m.fs._async_agfs.pathlock_acquire_exact(m.path)
+    assert await m.repair() is ProcessOutcome.SUCCESS
+    await m.fs._async_agfs.pathlock_release(lease)
+    assert m.shown() == ("old", 3.0)
+
+
+@pytest.mark.asyncio
+async def test_failed_memory_repair_does_not_fail_the_write(memory_index):
+    m = memory_index
+    await m.save("new text")
+    with bind_telemetry(OperationTelemetry(operation="test", enabled=True)) as telemetry:
+        await m.index_text("old")
+    m.embedder.error = RuntimeError("model is down")
+
+    assert await m.repair() is ProcessOutcome.SUCCESS
+    assert TextEmbeddingHandler.consume_request_stats(telemetry.telemetry_id) is None
+    assert await m.index_text("new text") is ProcessOutcome.FAILED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("newer", ["metadata", "custom template", "generated summary"])
+async def test_memory_repair_keeps_a_newer_index_write(memory_index, newer):
+    m = memory_index
+    fields = "\n\n<!-- MEMORY_FIELDS\n{}\n-->"
+    await m.save("new text" + fields.replace("{}", '{"topic": "a"}'))
+    await m.index_text("old")
+    assert len(m.index.queue) == 1
+
+    if newer == "metadata":
+        await m.save("new text" + fields.replace("{}", '{"topic": "a longer one"}'))
+        await m.index_text("new text", embedded="a longer one: new text", queued=False)
+    elif newer == "custom template":
+        await m.index_text("new text", embedded="words of a custom template: new text")
+    else:
+        # A reindex embeds the whole file and stores a summary.
+        await m.index_text("summary", embedded="new text")
+    m.record().update(description="newer size", updated_at="2099-01-01")
+    expected = dict(m.record())
+    assert await m.repair() is ProcessOutcome.SUCCESS
+
+    assert m.record() == expected
+    assert not m.index.queue
+
+
+@pytest.mark.asyncio
+async def test_memory_repair_reads_the_file_of_another_server(memory_index):
+    m = memory_index
+    m.fs._read_cache = ReadContentCache(enabled=True)
+    await m.save("old")
+    await m.fs.read_file(m.uri, ctx=m.ctx)
+    await m.fs._async_agfs.write(m.path, b"new text")
+
+    await m.index_text("old")
+    await m.repair()
+
+    assert m.shown() == ("new text", 8.0)
+
+
+@pytest.mark.asyncio
+async def test_memory_repair_does_not_recreate_a_folder_deleted_while_it_waits(memory_index):
+    m = memory_index
+    folder = "viking://user/u/memories/a"
+    await m.save("new text")
+    await m.index_text("old")
+    lease = await m.fs._async_agfs.pathlock_acquire_tree(m.path.rsplit("/", 1)[0])
+    repair = asyncio.create_task(m.repair())
+    await asyncio.sleep(0.2)
+    assert not repair.done()
+
+    await m.fs.rm(folder, recursive=True, ctx=m.ctx, lease_ref=lease)
+    await m.fs._async_agfs.pathlock_release(lease)
+    await repair
+
+    assert not await m.fs.exists(folder, ctx=m.ctx)

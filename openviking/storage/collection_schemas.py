@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType
+from openviking.core.context import ContextLevel, ContextType
 from openviking.core.index_metadata import (
     FileInfo,
     IndexMetadata,
@@ -45,6 +45,7 @@ from openviking.storage.errors import (
     CollectionNotFoundError,
     EmbeddingConfigurationError,
     EmbeddingRebuildRequiredError,
+    LockAcquisitionError,
 )
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
@@ -685,7 +686,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             message = EmbeddingMsg.from_json(data["data"])
         except Exception as exc:
             return self._embedding_failed(None, f"Invalid embedding message: {exc}")
-        return await self._apply_message(message, delivery=data)
+        is_repair = "memory_repair" in message.context_data.get("_upsert_options", {})
+        result = await self._apply_message(message, delivery=data)
+        if is_repair and result.outcome is ProcessOutcome.FAILED:
+            # The write itself succeeded, so do not fail its task.
+            logger.warning("Memory text repair failed; search may show an older text")
+            return ProcessResult.success()
+        return result
 
     async def write_embedding(self, message: EmbeddingMsg) -> bool:
         """Apply a vector mutation in the caller, including any model call."""
@@ -730,6 +737,77 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         return await self._vikingdb.upsert(
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
+
+    async def _has_memory_text(
+        self, data: Dict[str, Any], message: str, ctx: RequestContext, *, repair: bool = False
+    ) -> bool:
+        """Tell whether a memory file still has the text of a message, or queue its repair."""
+        from openviking.session.memory.memory_updater import MemoryUpdater
+        from openviking.session.memory.utils.link_renderer import LinkRenderer
+        from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+        from openviking.storage.viking_fs import get_viking_fs
+        from openviking.storage.viking_fs._ops import _invalidate_read_cache
+
+        def visible(raw: str) -> str:
+            text = LinkRenderer.strip_all_links(MemoryFileUtils.read(raw).content or "")
+            return MemoryUpdater._truncate_memory_abstract(text)
+
+        async def submit(msg: EmbeddingMsg) -> bool:
+            msg.context_data["_upsert_options"] = {"memory_repair": data.get("abstract")}
+            msg.telemetry_id = ""  # Not part of the request's own work.
+            logger.info("Memory text repair queued")
+            return await self._vikingdb.enqueue_embedding_msg(msg)
+
+        fs, uri = get_viking_fs(), data["uri"]
+        # with_meta skips the content cache: another server may have written the file.
+        raw = (await fs.read_file(uri, ctx=ctx, with_meta=True)).content
+        # A reindex embeds the whole file and may store a generated summary.
+        same = visible(raw) in (data.get("abstract"), visible(message))
+        if repair and not same:
+            _invalidate_read_cache(fs, uri, ctx)  # The repair is built through the cache.
+            await MemoryUpdater.refresh_file_embedding(
+                viking_fs=fs,
+                vikingdb=self._vikingdb,
+                uri=uri,
+                memory_type=MemoryUpdater.memory_type_from_uri(uri),
+                ctx=ctx,
+                strict=True,
+                write_embedding=submit,
+            )
+        return same
+
+    async def _repair_memory_text(
+        self, data: Dict[str, Any], msg: EmbeddingMsg, ctx: RequestContext
+    ) -> None:
+        """Replace the old text of a record, unless the file or the record changed or is gone."""
+        from openviking.storage.viking_fs import get_viking_fs
+
+        fs, lease = get_viking_fs(), None
+        try:
+            path = fs._uri_to_path(data["uri"], ctx=ctx)
+            deadline = time.monotonic() + 1  # Deletes, moves and content writes lock it too.
+            # Check before each try: the lock creates the folder of a deleted file again.
+            while await self._has_memory_text(data, msg.message, ctx):
+                try:
+                    lease = await fs._async_agfs.pathlock_acquire_exact(path)
+                    break
+                except LockAcquisitionError:
+                    if time.monotonic() > deadline:
+                        raise
+                    await asyncio.sleep(0.05)
+            if lease is not None and await self._has_memory_text(data, msg.message, ctx):
+                old = msg.context_data["_upsert_options"]["memory_repair"]
+                new = {k: v for k, v in data.items() if k not in ("created_at", "active_count")}
+                for record in await self._vikingdb.get_strict([data["id"]], ctx=ctx):
+                    # A newer index write may have put the right text here already.
+                    if record.get("abstract") == old != data["abstract"]:
+                        new = (msg.field_patch or FieldPatch({})).apply({**record, **new})
+                        await self._vikingdb.upsert(new, ctx=ctx)
+        except Exception as exc:
+            logger.warning("Memory text repair dropped: %s", type(exc).__name__)
+        finally:
+            if lease is not None:
+                await fs._async_agfs.pathlock_release(lease)
 
     async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
@@ -942,6 +1020,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
                     inserted_data.pop("_materialized_content", None)
                     inserted_data.pop("_message_is_full_content", None)
+                    if "memory_repair" in raw_upsert_options:
+                        await run_to_completion(
+                            lambda: self._repair_memory_text(inserted_data, embedding_msg, ctx)
+                        )
+                        return ProcessResult.success()
                     existing_records = []
                     if embedding_msg.action is IndexAction.MERGE:
                         field_patch = embedding_msg.field_patch
@@ -1040,6 +1123,16 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     record_id = result
                     if not record_id:
                         raise RuntimeError("Vector database upsert returned no record ID")
+                    kind = (inserted_data.get("context_type"), inserted_data.get("level"))
+                    if kind == (ContextType.MEMORY.value, ContextLevel.DETAIL):
+                        # A write that waits can overtake a queued one. A file is saved before
+                        # it is indexed, so the write that lands last sees the current text.
+                        try:
+                            await self._has_memory_text(
+                                inserted_data, embedding_msg.message, ctx, repair=True
+                            )
+                        except Exception as exc:
+                            logger.warning("Memory text check failed: %s", type(exc).__name__)
                     logger.debug(
                         "Successfully wrote embedding: %s",
                         self._embedding_delivery_log_context(embedding_msg),
