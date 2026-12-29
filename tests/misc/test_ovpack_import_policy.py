@@ -33,7 +33,6 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
-from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
@@ -1605,7 +1604,7 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
         "settings/user_config.json": b"{}",
         "privacy/example/current.json": b"{}",
         "privacy/example/.abstract.md": b"Privacy description",
-        "GLOBAL_POLICY.md": (SYSTEM_ASSETS_DIR / "user" / "GLOBAL_POLICY.md").read_bytes(),
+        "GLOBAL_POLICY.md": b"---\ntype: global-access-policy\nschema_version: 1\ndefault: deny\nrules: []\n---\n",
         "skills/.skill-history/runbook.json": b'{"events": []}',
         "memories/soul.md": b"Agent instructions",
         "memories/preferences/example/.abstract.md": b"Memory summary",

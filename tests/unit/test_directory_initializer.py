@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 
 from openviking.core.directories import PRESET_DIRECTORIES, DirectoryInitializer
+from openviking.core.global_policy import parse_global_policy
 from openviking.core.namespace import (
     canonical_user_root,
     is_session_uri,
@@ -44,6 +45,7 @@ class _FakeVikingFS:
         self.write_leases = []
         self.files = {}
         self._async_agfs = SimpleNamespace(
+            pathlock_acquire_exact=AsyncMock(return_value={"lease_ref": "policy-init"}),
             pathlock_acquire_tree=AsyncMock(return_value={"lease_ref": "agent-init"}),
             pathlock_release=AsyncMock(),
         )
@@ -183,6 +185,26 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     with pytest.raises(PermissionError) as exc_info:
         await initializer.initialize_account_workspace(ctx)
     assert exc_info.value is storage_error
+
+
+@pytest.mark.asyncio
+async def test_global_policy_language_applies_only_to_new_files():
+    fs = _FakeVikingFS()
+    initializer = DirectoryInitializer(_FakeVikingDB(), viking_fs=fs)
+    initializer.user_config_defaults.preset_global_policy = True
+    alice = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
+    bob = RequestContext(user=UserIdentifier("acme", "bob"), role=Role.USER)
+
+    await initializer.initialize_account_workspace(alice)
+    initializer.user_config_defaults.global_policy_language = "zh-CN"
+    await initializer.initialize_user_directories(alice)
+    await initializer.initialize_user_directories(bob)
+
+    english = parse_global_policy(fs.files["viking://user/alice/GLOBAL_POLICY.md"])
+    chinese = parse_global_policy(fs.files["viking://user/bob/GLOBAL_POLICY.md"])
+    assert english.body.lstrip().startswith("# Note to Global Agent")
+    assert chinese.body.lstrip().startswith("# 给 Global Agent 的留言")
+    assert chinese.rules == english.rules
 
 
 @pytest.mark.asyncio
