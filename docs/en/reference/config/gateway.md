@@ -28,6 +28,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
 ```json
 {
   "openviking_url": "http://openviking:1933",
+  "management_key": "$GATEWAY_MANAGEMENT_KEY",
   "openviking_keys": true,
   "default_upstreams": {
     "ark-chat": {
@@ -113,7 +114,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>management_key</code></td>
       <td class="ov-def">empty</td>
-      <td>Optional gateway management key (<code>&gt;= 32</code> characters)</td>
+      <td>Key required to change upstreams and context profiles (<code>&gt;= 32</code> characters); see <a href="../../agents/gateway/operations#gateway-management-key">management key</a></td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_keys</code></td>
