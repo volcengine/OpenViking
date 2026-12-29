@@ -473,7 +473,7 @@ function withoutStartupContext(entries, cfg) {
 }
 
 function parseRollout(text) {
-  const content = String(text || "");
+  const content = String(text || "").trimStart();
   try {
     const data = JSON.parse(content);
     if (Array.isArray(data)) return data;
@@ -484,6 +484,55 @@ function parseRollout(text) {
     try { out.push(JSON.parse(line)); } catch { /* skip */ }
   }
   return out;
+}
+
+// Codex supplies the parent session_id on a child's hook. An explicit
+// agent_id identifies its thread. The usual parent rollout needs no extra read.
+export function hookThread(payload = {}) {
+  const sessionId = typeof payload.session_id === "string" ? payload.session_id.trim() : undefined;
+  const transcript = typeof payload.transcript_path === "string" ? payload.transcript_path.trim() : "";
+  const agent = typeof payload.agent_id === "string" ? payload.agent_id.trim() : "";
+  const parentRollout = sessionId && transcript.endsWith(`-${sessionId}.jsonl`);
+  return { sessionId, transcript, parentRollout, agent: agent !== sessionId ? agent : "" };
+}
+
+// A fork may contain the parent's session_meta too. Only the first record
+// identifies the thread. Ordinary user forks share no subagent marker.
+function childMeta(entry, agent) {
+  const meta = entry?.type === "session_meta" && entry.payload;
+  if (!meta || (!agent && !meta.source?.subagent?.thread_spawn)) return null;
+  if (typeof meta.id !== "string" || !meta.id.trim()) throw new Error("Missing Codex subagent ID");
+  if (agent && meta.id !== agent) throw new Error("Codex hook and transcript identify different threads");
+  return meta;
+}
+
+export function rolloutChild(text) {
+  const content = text?.trimStart();
+  if (!content) return null;
+  const [first] = parseRollout(content.startsWith("[") ? content : content.split("\n", 1)[0]);
+  return first ? childMeta(first)?.id.trim() || "" : null;
+}
+
+function ownRecords(entries, payload) {
+  const { agent, sessionId, parentRollout } = hookThread(payload);
+  const meta = childMeta(entries[0], agent);
+  if (!meta) return entries;
+  if (!agent && parentRollout && meta.id !== sessionId) throw new Error("Unexpected child in Codex parent rollout");
+  const start = meta.subagent_history_start_ordinal;
+  if (start == null && !meta.forked_from_id) return entries;
+  if (!Number.isSafeInteger(start) || start < 0) throw new Error("Invalid Codex subagent history boundary");
+
+  // Count raw records before expanding history mutations or pairing tools.
+  // A paginated rollout can start at a nonzero ordinal.
+  let next = 0;
+  for (const [index, record] of entries.entries()) {
+    const ordinal = record?.ordinal ?? next;
+    if (!Number.isSafeInteger(ordinal) || ordinal < 0) throw new Error("Invalid Codex rollout ordinal");
+    if (ordinal >= start) return entries.slice(index);
+    next = ordinal + 1;
+  }
+  if (start === next) return [];
+  throw new Error("Codex subagent history boundary exceeds the transcript");
 }
 
 export function extractCaptureTranscript(rolloutEntries, cfg = {}) {
@@ -511,8 +560,9 @@ function startIndex(cursor, turns, excludedLegacyTurnIndices) {
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
-export function decode({ text, cursor, cfg }) {
-  const { turns, toolNameById, excludedLegacyTurnIndices } = extractCaptureTranscript(parseRollout(text), cfg);
+export function decode({ text, cursor, cfg, payload }) {
+  const records = ownRecords(parseRollout(text), payload);
+  const { turns, toolNameById, excludedLegacyTurnIndices } = extractCaptureTranscript(records, cfg);
   const start = startIndex(cursor, turns, excludedLegacyTurnIndices);
   return {
     turns: turns.slice(start).map(({ role, content, payload }) => ({ role, content, payload })),

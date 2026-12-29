@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { decode } from "./decode.mjs";
+import { deriveCodexSessionId } from "../../lib/session-model.mjs";
+import { decode, hookThread, rolloutChild } from "./decode.mjs";
 import { createCodexCompressor } from "./host-compressor.mjs";
 import { getStateDir } from "./state-dir.mjs";
 import { answerContext } from "./usage/display.mjs";
@@ -33,12 +34,19 @@ export default {
   syncEvents: ["PreCompact"],
   // Codex gives SessionEnd 1 s by default and 3 s at most.
   detachEvents: ["SessionEnd"],
-  read(event, payload) {
+  read(event, payload, io) {
     const { source } = payload;
+    const { sessionId, transcript, parentRollout, agent } = hookThread(payload);
+    const child = agent || (transcript && !parentRollout ? rolloutChild(io.text(transcript)) : "");
+    // A file created after this read could belong to a child. Leave the transcript
+    // missing so the flow cannot open it later under the parent lock.
+    if (child === null && !INJECTS[event]) return { sessionId };
     return {
-      sessionId: typeof payload.session_id === "string" ? payload.session_id.trim() : undefined,
+      sessionId,
+      // Use the flow's child lock and cursor, and the same cx-<thread> ID as MCP.
+      ...(child ? { child, session: deriveCodexSessionId(child) } : {}),
       prompt: event === "UserPromptSubmit" && typeof payload.prompt === "string" ? payload.prompt.trim() : "",
-      transcript: typeof payload.transcript_path === "string" ? payload.transcript_path.trim() : "",
+      transcript,
       resumed: event === "SessionStart" && (source === "compact" || source === "resume") ? source : "",
     };
   },
@@ -52,6 +60,7 @@ export default {
   },
   mcpSession: (meta) => (typeof meta.sessionId === "string" ? meta.sessionId.trim() : ""),
   legacyCursor(nativeSessionId, read) {
+    if (read?.child) return undefined;
     const id = String(read?.sessionId || nativeSessionId).replace(/[^a-zA-Z0-9_-]/g, "_");
     try {
       const state = JSON.parse(readFileSync(join(getStateDir(), `${id}.json`), "utf8"));
