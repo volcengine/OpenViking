@@ -325,8 +325,6 @@ def chat_events(value):
     ]
     finish = value["choices"][0]["finish_reason"]
     events.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
-    if value.get("usage_chunk"):
-        events.append({"choices": [], "usage": value["usage"]})
     return events
 
 
@@ -559,26 +557,21 @@ def carrier(protocol, response, streaming):
     return found, b"".join(frames)
 
 
-@pytest.mark.parametrize(
-    ("protocol", "streaming", "usage"),
-    [(p, s, True) for p in PATHS for s in (False, True)] + [("chat", True, False)],
-)
+@pytest.mark.parametrize("protocol", PATHS)
+@pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("tools", [False, True])
 async def test_diagnostics_only_when_enabled_and_asked_for(
-    running_gateway, protocol, streaming, usage, tools
+    running_gateway, protocol, streaming, tools
 ):
     app, client, admin, key, _, _ = running_gateway
     await enable_tools(client, admin, recall=True, gateway_tools=tools, show_tool_calls=False)
 
     # With tools, every request runs one hidden round before it answers.
     def respond(number):
-        value = native_response(protocol, 1, owned=tools and number % 2 == 1)
-        return {**value, "usage_chunk": True} if protocol == "chat" and usage else value
+        return native_response(protocol, 1, owned=tools and number % 2 == 1)
 
     model_backend(app, protocol, streaming, [], [], respond)
     body = request_body(protocol, streaming)
-    if protocol == "chat" and streaming:
-        body["stream_options"] = {"include_usage": usage}
     replies = []
     for enabled, value in [(False, "1"), (True, None), (True, "true"), (True, "1")]:
         app.state.config.response_diagnostics = enabled
@@ -602,7 +595,8 @@ async def test_diagnostics_only_when_enabled_and_asked_for(
     ]
     for call in found["upstream_calls"]:
         assert call["status"] == 200 and call["duration_ms"] > 0
-        assert ("usage" in call) == usage
+        # The fake Chat stream reports none.
+        assert ("usage" in call) == (protocol != "chat" or not streaming)
         assert call["upstream_id"] == protocol and "error" not in call
     assert [(t["round"], t["name"], t["outcome"]) for t in found["tools"]] == (
         [(1, "openviking_search", "done")] if tools else []

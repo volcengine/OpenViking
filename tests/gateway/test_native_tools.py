@@ -1813,8 +1813,9 @@ async def test_tool_loop_logs_rounds_read_one_by_one(setup_kernel, credential, p
     ("protocol", "streaming"),
     [("responses", False), ("responses", True), ("chat", True), ("anthropic", True)],
 )
+@pytest.mark.parametrize("asked", [False, True])
 async def test_tool_continuation_transport_failure_has_fixed_detail(
-    running_gateway, protocol, streaming
+    running_gateway, protocol, streaming, asked
 ):
     from test_recall_notice import reply
     from test_upstream_timeout import CHAT, stream_failure
@@ -1837,7 +1838,7 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         return await reply(request, protocol, value, streaming)
 
     app.state.test_backend["handler"] = backend
-    app.state.config.response_diagnostics = True
+    app.state.config.response_diagnostics = asked
     response = await client.post(
         path,
         headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
@@ -1851,15 +1852,16 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         assert response.status_code == 502
         assert response.json()["reason"] == "upstream_disconnected"
         assert response.json()["detail"] == detail
-        found = response.json()["openviking_diagnostics"]
-        assert [t["outcome"] for t in found["tools"]] == ["done"]
-        assert [c.get("error") for c in found["upstream_calls"]] == [None, "upstream_disconnected"]
+        last = response.json()
+    else:
+        assert response.status_code == 200
+        kind = "server_error" if protocol == "responses" else "upstream_disconnected"
+        assert stream_failure(protocol, response.content) == (kind, detail)
+        last = [e for f in SSEDecoder().feed(response.content) if (e := SSEDecoder.data(f))][-1]
+        last = last["response"] if protocol == "responses" else last
+    found = last.get("openviking_diagnostics")
+    assert bool(found) == asked
+    if asked:
+        errors = [c.get("error") for c in found["upstream_calls"]]
+        assert errors == [None, "upstream_disconnected"] and len(found["tools"]) == 1
         assert found["degradations"] == ["hidden_tool_loop_failed"]
-        return
-    assert response.status_code == 200
-    kind = "server_error" if protocol == "responses" else "upstream_disconnected"
-    assert stream_failure(protocol, response.content) == (kind, detail)
-    event = [e for f in SSEDecoder().feed(response.content) if (e := SSEDecoder.data(f))][-1]
-    found = (event["response"] if protocol == "responses" else event)["openviking_diagnostics"]
-    assert [c.get("error") for c in found["upstream_calls"]] == [None, "upstream_disconnected"]
-    assert [t["outcome"] for t in found["tools"]] == ["done"]

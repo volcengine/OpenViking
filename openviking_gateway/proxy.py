@@ -1422,9 +1422,11 @@ class ProxyRequest:
                 )
                 self.metrics["duration_ms"] = elapsed_ms(self.started)
                 raise upstream_failure(error) from None
+            value = None
             if response.status < 300 and not response.headers.get("content-encoding"):
                 try:
-                    capture.nonstream(orjson.loads(content))
+                    value = orjson.loads(content)
+                    capture.nonstream(value)
                 except (ValueError, TypeError, KeyError):
                     pass
             elif response.status >= 300 and (code := error_code(content)):
@@ -1439,17 +1441,10 @@ class ProxyRequest:
                     self.close_call(error.code)
                     raise GatewayError(error.code, str(error)) from None
                 self.metrics["secrets_unsealed"] = relay.unsealer.unsealed
-            if (
-                self.record.diagnostics
-                and response.status < 300
-                and not response.headers.get("content-encoding")
-            ):
-                try:
-                    value = orjson.loads(content)
-                except ValueError:
-                    value = None
-                if isinstance(value, dict):
-                    content = orjson.dumps({**value, diagnostics.KEY: self.diagnostics_payload()})
+            if self.record.diagnostics and isinstance(value, dict):
+                # Read again: the relay may have unsealed it.
+                value = orjson.loads(content)
+                content = orjson.dumps({**value, diagnostics.KEY: self.diagnostics_payload()})
             if content is not received:
                 headers = {
                     k: v for k, v in headers.items() if k.lower() not in {"content-length", "etag"}

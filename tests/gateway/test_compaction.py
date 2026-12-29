@@ -815,7 +815,8 @@ async def test_summary_call_is_limited_by_summary_timeout(configured, total, une
     )
     request.model = "model"
     upstream = {"id": "chat", "protocol": "chat", "base_url": "http://u/v1", "api_key": "k"}
-    with pytest.raises(RuntimeError if unexpected else SummaryError):
+    error = (RuntimeError, "private") if unexpected else (SummaryError, "summary_unavailable")
+    with pytest.raises(error[0], match=error[1]):
         await request.summarize(SimpleNamespace(upstream=upstream), {"model": "model"})
     [call] = request.metrics["upstream_calls"]
     # The record names the failure without the exception's own text.

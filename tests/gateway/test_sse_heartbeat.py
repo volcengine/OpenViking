@@ -378,7 +378,8 @@ def failing_passthrough(protocol, data, error):
     async def source():
         for chunk in data:
             yield chunk
-        raise error
+        if error:
+            raise error
 
     response = upstream(source)
     request = passthrough(response)
@@ -465,14 +466,7 @@ async def test_chat_diagnostics_keep_the_frame_order(last, cut, end):
     data = before + sse(last) + ODD + end
     pieces = [data[i : i + 7] for i in range(0, len(data), 7)]
     # A connection cut after the reply ended costs the client no byte it gets today.
-    request, _ = failing_passthrough("chat", pieces, aiohttp.ServerDisconnectedError())
-    if not cut:
-
-        async def source():
-            for piece in pieces:
-                yield piece
-
-        request.response.content.iter_any = source
+    request, _ = failing_passthrough("chat", pieces, cut and aiohttp.ServerDisconnectedError())
     diagnosed(request)
     outgoing, output = await proxy.ProxyRequest.observe_response(request), []
     with pytest.raises(aiohttp.ServerDisconnectedError) if cut else nullcontext():

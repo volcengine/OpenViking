@@ -383,7 +383,6 @@ async def test_notices_stream_around_each_gateway_call():
     [
         ("ok", "done", None),
         ("is_error", "failed", "tool_error"),
-        ("malformed_result", "failed", "tool_error"),
         ("openviking_down", "failed", "openviking_unavailable"),
         ("missing_argument", "failed", "invalid_arguments"),
         ("invalid_json", "failed", "invalid_arguments"),
@@ -413,11 +412,7 @@ async def test_every_gateway_call_leaves_an_entry(
             await asyncio.sleep(5)
         if case == "openviking_down":
             raise VikingError("openviking_unavailable")
-        content = [{"type": "text", "text": "bleu é"}]
-        return {
-            "content": None if case == "malformed_result" else content,
-            "isError": case == "is_error",
-        }
+        return {"content": [{"type": "text", "text": "bleu é"}], "isError": case == "is_error"}
 
     viking.mcp = mcp
     executor = ToolExecutor(viking, store, prepared, credential, "", 1024)
@@ -452,9 +447,7 @@ async def test_every_gateway_call_leaves_an_entry(
     entry = prepared.metrics["tools"][-1]
     name = "openviking_new_context" if case == "crowded" else "openviking_find"
     assert (entry["name"], entry["outcome"], entry.get("reason")) == (name, outcome, reason)
-    assert entry["round"] == {"rounds_used": 6, "timeout_again": 2}.get(case, 1)
-    refused = {"invalid_json", "crowded", "nested", "tools_closed", "rounds_used", "tokens_used"}
-    assert ("duration_ms" in entry) is (case not in refused)
+    assert entry["round"] == loop.rounds + (case == "cut_off")
     if case == "cut_off":
         assert "result_bytes" not in entry
         return

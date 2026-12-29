@@ -381,10 +381,11 @@ class MemoryKernel:
         CapturePipeline.metrics(prepared, policy)
         # Replay first: it decides whether replies keep their reasoning, which tools depend on.
         self.replay(prepared)
-        if disabled:
-            prepared.metrics["context_skip_reason"] = "plugin_present"
-        elif kind in {"auxiliary", "subagent"} and not prepared.metrics["replay_hits"]:
-            prepared.metrics["context_skip_reason"] = kind + "_request"
+        if not prepared.metrics["replay_hits"]:
+            if disabled:
+                prepared.metrics["context_skip_reason"] = "plugin_present"
+            elif kind in {"auxiliary", "subagent"}:
+                prepared.metrics["context_skip_reason"] = kind + "_request"
         self.configure_tools(prepared, policy, owner)
         if not disabled and policy.capture and kind == "user" and anchor >= 0:
             await self.capture.open(prepared)

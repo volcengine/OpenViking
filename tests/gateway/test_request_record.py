@@ -418,7 +418,7 @@ async def test_record_carries_ids_and_timings(running_gateway, capsys):
     ],
 )
 async def test_record_says_why_no_context_was_added(running_gateway, capsys, reason, headers, body):
-    _, client, _, issued, _, _ = running_gateway
+    app, client, _, issued, _, _ = running_gateway
     path = "/v1/responses" if "input" in body else "/v1/chat/completions"
     capsys.readouterr()
     response = await client.post(
@@ -428,6 +428,13 @@ async def test_record_says_why_no_context_was_added(running_gateway, capsys, rea
     )
     assert response.status_code == 200, response.text
     assert only_record(capsys)["context_skip_reason"] == reason
+    if reason == "plugin_present":
+        # What was recalled before the plugin appeared is still sent.
+        app.state.config.response_diagnostics = True
+        asked = {"X-OpenViking-Session": "s-1", "X-OpenViking-Diagnostics": "1"}
+        for turn in (CHAT, {**body, "messages": CHAT["messages"] * 2}):
+            response = await client.post(path, headers=bearer(issued, **asked), json=turn)
+        assert response.json()["openviking_diagnostics"]["context"]["applied"] is True
 
 
 async def test_degradations_lists_every_value_and_degradation_is_unchanged(running_gateway, capsys):

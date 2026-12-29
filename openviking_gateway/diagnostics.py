@@ -2,14 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0
 """The opt-in ``openviking_diagnostics`` object: allowlisted facts of the request record."""
 
-import re
-
 from .protocols import SSEDecoder, reframe, string_type
 
 KEY = "openviking_diagnostics"
 # The events that end a Messages or Responses stream; a Chat stream ends with ``[DONE]``.
 TERMINAL = {"message_stop", "response.completed", "response.incomplete", "response.failed"}
-DONE = re.compile(rb"^data: *\[DONE\]", re.MULTILINE)
 CALL_FIELDS = (
     "kind",
     "upstream_id",
@@ -39,14 +36,14 @@ def entries(metrics, name, fields):
 def payload(metrics):
     """A new object for the client; never store it back into ``metrics``, which is logged."""
     get = metrics.get
-    skipped = get("context_skip_reason")
     context = {}
     # Neither is set when the request failed before preparation.
-    if skipped or get("session"):
+    if reason := get("context_skip_reason"):
+        context = {"applied": False, "reason": reason}
+    elif get("session"):
         context = recorded(
-            applied=not skipped,
-            reason=skipped,
-            recall_count=None if skipped else get("recall_count"),
+            applied=True,
+            recall_count=get("recall_count"),
             recall_reason=get("recall_reason"),
             compaction_tokens=get("compaction_tokens"),
             compaction_failed=get("compaction_failed"),
@@ -59,7 +56,10 @@ def payload(metrics):
             read=get("read_ms"),
             route=get("route_ms"),
             prepare=recorded(
-                total=get("prepare_ms"), recall=get("recall_ms"), compaction=get("compaction_ms")
+                total=get("prepare_ms"),
+                # The kernel starts it at 0, which stays when no recall ran.
+                recall=get("recall_ms") or None,
+                compaction=get("compaction_ms"),
             ),
             # Sealing also runs on tool continuations, so it is not part of ``prepare``.
             seal=get("seal_ms"),
@@ -97,7 +97,7 @@ class StreamAnnotator:
             event = SSEDecoder.data(frame)
             if string_type(event) in TERMINAL:
                 out.append(self.annotated(frame))
-            elif DONE.search(frame):
+            elif event is None and b"[DONE]" in frame:
                 out += [self.finish(), frame]
             elif (
                 event is not None

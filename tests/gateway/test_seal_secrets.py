@@ -779,21 +779,6 @@ def client_view(protocol, response, stream):
     return text, call["arguments"]
 
 
-def ask_diagnostics(app, client):
-    app.state.config.response_diagnostics = True
-    client.headers["X-OpenViking-Diagnostics"] = "1"
-
-
-def diagnosed_call(response, stream):
-    """The one upstream call in the diagnostics object at the end of the reply."""
-    last = response.json() if not stream else None
-    for frame in SSEDecoder().feed(response.content) if stream else []:
-        last = SSEDecoder.data(frame) or last
-    holder = last["response"] if last.get("type") == "response.completed" else last
-    [call] = holder["openviking_diagnostics"]["upstream_calls"]
-    return call
-
-
 def shell_tools(protocol, name="shell"):
     if protocol == "chat":
         return [{"type": "function", "function": {"name": name, "parameters": {"type": "object"}}}]
@@ -816,7 +801,6 @@ async def call_tool(client, key, protocol, stream, name="shell"):
 @pytest.mark.parametrize("stream", [False, True])
 async def test_tool_arguments_are_unsealed(running_gateway, protocol, stream, path, category):
     app, client, admin, key, _, _ = running_gateway
-    ask_diagnostics(app, client)
     await profile(client, admin, gateway_tools=path == "tool_loop")
     reference = privacy(app).register(VALUE, "github-k3j2m8", category=category)
     assert f"/privacy/{category}/" in reference
@@ -828,7 +812,6 @@ async def test_tool_arguments_are_unsealed(running_gateway, protocol, stream, pa
     assert json.loads(sent) == {"command": f"curl -u {VALUE}:{VALUE} x", "token": VALUE}
     # Assistant text is never unsealed.
     assert reference in text and VALUE not in text
-    assert diagnosed_call(response, stream)["status"] == 200
     record = (await logs(client, admin))[0]
     assert ("hidden_rounds" in record) == (path == "tool_loop")
     assert record["secrets_unsealed"] == 1
@@ -1603,7 +1586,6 @@ async def test_requests_whose_calls_cannot_be_unsealed_are_rejected(running_gate
 @pytest.mark.parametrize("stream", [False, True])
 async def test_resolve_failure_fails_the_reply(running_gateway, stream, path):
     app, client, admin, key, _, _ = running_gateway
-    ask_diagnostics(app, client)
     await profile(client, admin, gateway_tools=path == "tool_loop")
     fake = privacy(app)
     reference = fake.register(VALUE, "github")
@@ -1613,9 +1595,26 @@ async def test_resolve_failure_fails_the_reply(running_gateway, stream, path):
     assert response.status_code == (200 if stream else 502)
     assert "could not resolve a secret reference" in response.text
     assert reference not in response.text
+
+
+@pytest.mark.parametrize("path", ["relay", "tool_loop"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("failure", [None, 500])
+async def test_sealed_reply_carries_diagnostics(running_gateway, failure, stream, path):
+    app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    client.headers["X-OpenViking-Diagnostics"] = "1"
+    await profile(client, admin, gateway_tools=path == "tool_loop")
+    fake = privacy(app)
+    reference, fake.resolve_failure = fake.register(VALUE, "github"), failure
+    answer_with(app, "chat", "shell", json.dumps({"c": reference}), "ok", stream)
+    response = await call_tool(client, key, "chat", stream)
+    frames = SSEDecoder().feed(response.content) if stream else [b"data: " + response.content]
+    last = [event for frame in frames if (event := SSEDecoder.data(frame))][-1]
+    [call] = last["openviking_diagnostics"]["upstream_calls"]
+    assert (VALUE in response.text) == (not failure) and reference not in response.text
     # The tool loop unseals after it closed the call, which had succeeded.
-    error = diagnosed_call(response, stream).get("error")
-    assert error == ("secret_unseal_failed" if path == "relay" else None)
+    assert call.get("error") == ("secret_unseal_failed" if failure and path == "relay" else None)
 
 
 async def test_unreadable_stream_fails_the_reply(running_gateway, monkeypatch):

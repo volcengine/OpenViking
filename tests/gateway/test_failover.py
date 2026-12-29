@@ -135,7 +135,7 @@ async def test_timings_cover_every_attempt_once(running_gateway, monkeypatch):
     row = await log(app)
     assert row["prepare_ms"] >= 100
     # The first byte is the answering upstream's, not counted from the failed attempt.
-    assert row["upstream_ttfb_ms"] < 150 < row["duration_ms"]
+    assert row["duration_ms"] - row["upstream_ttfb_ms"] >= 150
 
 
 @pytest.mark.parametrize(
