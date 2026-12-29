@@ -250,6 +250,8 @@ class ContentWriteCoordinator:
         commit_content: Callable[..., Awaitable[Any]] | None = None,
         commit_batch: Callable[..., Awaitable[None]] | None = None,
         semantic_processor: SemanticProcessor | None = None,
+        *,
+        managed_root: str | None = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -257,6 +259,8 @@ class ContentWriteCoordinator:
         self._content_commit = commit_content
         self._batch_commit = commit_batch
         self._semantic_processor = semantic_processor
+        # Only trusted internal publishers supply a managed root, never API callers.
+        self._managed_root = managed_root
 
     def _require_semantic_processor(self) -> SemanticProcessor:
         if self._semantic_processor is None:
@@ -2544,10 +2548,22 @@ class ContentWriteCoordinator:
             raise InvalidArgumentError(f"unsupported tag mode: {mode}")
 
     def _ensure_content_write_policy(self, uri: str) -> None:
+        parts = uri_parts(uri)
+        if self._managed_root is not None:
+            if not relative_uri_path(self._managed_root, uri):
+                raise InvalidArgumentError(
+                    f"write target is outside managed root {self._managed_root}: {uri}"
+                )
+        elif parts[:2] == ["agent", "tools"] or (
+            parts[:1] == ["user"] and parts[2:3] == ["tools"]
+        ):
+            raise InvalidArgumentError(
+                f"generic content writes cannot modify managed MCP tools; use 'ov mcps' instead: {uri}"
+            )
         name = uri.rstrip("/").split("/")[-1]
         if name in _DERIVED_FILENAMES:
             raise InvalidArgumentError(f"cannot write derived semantic file directly: {uri}")
-        if any(is_storage_internal_name(part) for part in uri_parts(uri)):
+        if any(is_storage_internal_name(part) for part in parts):
             raise InvalidArgumentError(f"cannot write storage internal file directly: {uri}")
         if is_watch_task_control_uri(uri):
             raise InvalidArgumentError(f"cannot write watch task control file directly: {uri}")

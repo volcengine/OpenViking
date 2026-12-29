@@ -30,7 +30,8 @@ OpenViking 解析凭据 -> 调用上游 Tool -> 在 ## Live Result 下追加原�
 前提与安全边界：
 - **仅支持 Streamable HTTP**：仅接入 Streamable HTTP MCP Server；明文 HTTP 不加密传输，需自行评估凭据与工具数据暴露风险。
 - **命名约束**：Server 名称仅允许字母、数字、`_`、`-`（最长 64 字符）；Tool 名称须为合法 OpenViking 文件名。
-- **受管目录**：`viking://~/tools`（用户私有）与 `viking://agent/tools`（账号共享）为受管目录，禁止使用普通 `mkdir`、`rm`、`cp`、`mv` 修改。
+- **受管目录**：`viking://~/tools`（用户私有）与 `viking://agent/tools`（账号共享）为受管目录，禁止通过普通内容写入（含批量写入）及 `mkdir`、`rm`、`cp`、`mv` 修改，请使用 `ov mcps`。
+- **共享 MCP 管理权限**：普通用户可以注册共享 MCP，但只有创建者或账号管理员可以同步、删除；其他用户可以发现和调用。该规则不受资源 ACL 开关影响。
 - **凭据隔离**：Header 与 URL 查询参数中的凭据会自动提取至调用者 Privacy 空间；公共 MCP 的每位调用者需配置各自凭据。始终通过环境变量传入密钥，切勿提交到仓库。
 - **不自动重试**：实时读取与 `invoke` 可能产生外部副作用，结果未知时不会自动重试（描述文件中的 `retry` 块为预留元数据）。
 - **Schema 校验与受管状态**：挂载参数按 `inputSchema` 校验；挂载关系同时按账号记录在工作区 SQLite 数据库 `_system/live_context/live_context_nodes.db` 中，请勿手工编辑已挂载节点的 Markdown 文件。

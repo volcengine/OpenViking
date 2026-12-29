@@ -26,6 +26,7 @@ description: 注册、同步、挂载和调用 MCP 服务及实时上下文能�
 | `POST` | `/api/v1/mcps/batch-unmount` | 批量卸载并删除实时上下文节点 |
 
 **通用约束：**
+- **管理权限**：普通用户可以注册共享 MCP；只有创建者或账号管理员（`ADMIN` / `ROOT`）可以同步、删除，其他用户可以发现和调用。无论是否开启资源 ACL，越权管理均返回 `PERMISSION_DENIED`。
 - **网络访问**：服务端 `ov.conf` 的 `live_context.mcp_allow_private_networks` 默认 `true`，开源自部署可直接连接内网或回环 MCP，无需维护白名单。云上部署必须由管理员在租户不可修改的服务端配置中强制设置 `"live_context": {"mcp_allow_private_networks": false}`；面向不可信用户的自部署也应设为 `false`，此时所有 MCP 出站请求（包括已有注册）仅允许公网目标。两种模式均禁止链路本地、未指定、多播、保留（已允许的回环除外）及已知元数据地址。MCP 不继承 `allow_private_networks` 或代码托管白名单；禁用重定向及环境代理，请填写最终端点 URL。传输/协议错误仅返回服务或工具标识及异常类型，不回显上游响应正文和凭据值。禁止自定义控制路由或 HTTP 消息边界的 Header（如 `Host`、`Content-Length`、`Transfer-Encoding`）。
 - **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（校验时上游未上报身份则 `server_info: null`）。
 - **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。工具操作的 `target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。`GET /api/v1/mcps/mounts` 始终查询两个空间，`target_uri` 用于过滤实时上下文节点路径。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
