@@ -8,9 +8,6 @@ import { transcriptPage } from './transcript-page.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
-const WORKER_SLOTS = 3;
-const RESERVED_SLOTS = 1;
-
 function taskSummary(row) {
   return {
     id: row.id,
@@ -36,12 +33,7 @@ function taskSummary(row) {
 export function readTasks(agent, { limit = 60 } = {}) {
   return withDatabase(agent, (reader) => {
     const enabled = agent.scheduler === 'workers';
-    const int = (value, fallback) => {
-      const parsed = Number.parseInt(value ?? '', 10);
-      return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
-    };
-    const slotLimit = int(reader.setting('worker_slots'), WORKER_SLOTS);
-    const reservedLimit = int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS);
+    const { slots: slotLimit, reservedSlots: reservedLimit } = reader.workerLimits(agent);
     if (!reader.has('tasks')) {
       return {
         enabled,

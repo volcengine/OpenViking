@@ -11,8 +11,6 @@ import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mj
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { clip, fetchHealth, parseJson, publicInstance, withDatabase } from './instance.mjs';
 
-const WORKER_SLOTS = 3;
-const RESERVED_SLOTS = 1;
 const ENDED = new Set(['done', 'blocked', 'dropped', 'failed', 'stopped']);
 
 export function routerSettings(reader, liveRouter = null) {
@@ -67,7 +65,7 @@ export function currentEpochOf(reader, router) {
   return Number(reader.get('SELECT MAX(epoch) AS epoch FROM cognition_journal')?.epoch) || null;
 }
 
-function workerSettings(reader, router) {
+function workerSettings(reader, router, agent) {
   const configured = reader.setting('worker_runtime');
   const runtime = configured || router.runtime;
   const ownModel = runtime ? reader.setting(`worker_model:${runtime}`) : null;
@@ -81,10 +79,6 @@ function workerSettings(reader, router) {
   const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
   const sameModel = sameRuntime && (modelSource !== 'set' || model === router.model || model === router.resolvedModel);
   const unavailable = runtime ? parseJson(reader.setting(`worker_unavailable:${runtime}`) ?? '', null) : null;
-  const int = (value, fallback) => {
-    const parsed = Number.parseInt(value ?? '', 10);
-    return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
-  };
   return {
     runtime,
     followsRouter: !configured,
@@ -94,8 +88,7 @@ function workerSettings(reader, router) {
     effort,
     defaultEffort: sameModel && effortSource !== 'set' ? (router.defaultEffort || null) : null,
     effortSource,
-    slots: int(reader.setting('worker_slots'), WORKER_SLOTS),
-    reservedSlots: int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS),
+    ...reader.workerLimits(agent),
     unavailable: unavailable && Number(unavailable.until) > Date.now()
       ? { until: Number(unavailable.until), reason: clip(unavailable.reason, 200) }
       : null,
@@ -173,7 +166,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
       router.resolvedModel = usageModel;
     }
     const counts = taskCounts(reader);
-    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
+    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router, agent) : null;
     const running = counts.running ?? 0;
     const currentEpoch = currentEpochOf(reader, router);
     const rawContext = contextEstimate(reader);
@@ -221,7 +214,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
 export function readRuntime(agent, { env = process.env, availability = runtimeAvailability(agent.runtimeConfig, { env }) } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
-    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
+    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router, agent) : null;
     const runtimes = RUNTIME_IDS.map((id) => ({
       id,
       current: id === router.runtime,

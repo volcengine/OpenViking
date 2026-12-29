@@ -1599,6 +1599,15 @@ test('worker editor shares card settings and updates live profiles across the au
     workerSettings.setEffort('codex', 'low');
     assert.equal((await save('/worker', changes)).status, 409);
     assert.equal((await read('/worker')).overrides.codex.effort, 'low');
+    const limits = { expected: (await read('/worker')).revision, slots: 16, reservedSlots: 5 };
+    const saved = await save('/worker', limits);
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body, await read('/worker'));
+    assert.equal(saved.body.overrides.codex.effort, 'low');
+    assert.equal(saved.body.taskChoice, 'off');
+    assert.equal(saved.body.fallback, 'off');
+    assert.deepEqual(workerSettings.slotOverrides(), { slots: 16, reservedSlots: 5 });
+    assert.equal((await save('/worker', limits)).status, 409);
     const path = '/worker-profiles';
     const profile = { id: 'review', description: 'Review', runtime: 'codex', instructions: 'A'.repeat(4050) };
     const write = async (profiles) => save(path, { profiles, expected: (await read(path)).revision });
