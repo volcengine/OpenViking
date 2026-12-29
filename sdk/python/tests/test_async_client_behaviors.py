@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -369,8 +370,45 @@ def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sd
 
     (request,) = requests
     assert request.method == "POST"
-    assert request.url.raw_path == b"/api/v1/sessions/thread%23message/messages/batch"
+    # The path segment is encoded twice because the ASGI server decodes the path
+    # once and Starlette decodes the matched path parameter again.
+    assert request.url.raw_path == b"/api/v1/sessions/thread%2523message/messages/batch"
     assert json.loads(request.content) == {"messages": messages}
+
+
+@pytest.mark.asyncio
+async def test_async_http_client_commit_preserves_percent_encoded_session_id(sdk_transport):
+    session_id = (
+        "cli__default__9305179d148b7cdf25c33fa2%3Avikingbot-web-"
+        "__memory_commit__20261218T183612Z__0001"
+    )
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json={"status": "ok", "result": {"status": "ok"}})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    await client.initialize()
+    try:
+        await client.commit_session(session_id)
+    finally:
+        await client.close()
+
+    (request,) = requests
+    assert request.method == "POST"
+    raw_path = request.url.raw_path.decode("ascii")
+    prefix, suffix = "/api/v1/sessions/", "/commit"
+    assert raw_path.startswith(prefix) and raw_path.endswith(suffix)
+    segment = raw_path[len(prefix) : -len(suffix)]
+    assert segment == (
+        "cli__default__9305179d148b7cdf25c33fa2%25253Avikingbot-web-"
+        "__memory_commit__20261218T183612Z__0001"
+    )
+    # ASGI decodes the request path once and Starlette decodes the matched path
+    # parameter again; the route handler must still receive the original ID.
+    assert unquote(unquote(segment)) == session_id
 
 
 @pytest.mark.asyncio
