@@ -9,8 +9,8 @@ import pytest
 
 from openviking.core.context import ContextLevel
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_work_index import (
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
     get_task_context,
@@ -28,11 +28,13 @@ from openviking.storage.queuefs.semantic_executor import (
     SemanticTreeStats,
     SemanticTreeWork,
 )
+from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
 from openviking.telemetry import (
     OperationTelemetry,
     bind_telemetry,
     get_current_telemetry,
 )
+from openviking.utils import model_aimd
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -79,17 +81,19 @@ class _FakeProcessor:
             result["content"] = "x" * 100_000
         return result
 
-    async def _generate_overview(self, dir_uri, file_summaries, children_abstracts, **kwargs):
+    async def _load_indexed_file_summaries(self, file_paths, ctx=None):
+        return {}
+
+    async def _generate_directory_semantics(
+        self, dir_uri, file_summaries, children_abstracts, **kwargs
+    ):
         self.overview_inputs.append((dir_uri, file_summaries, children_abstracts, kwargs))
         if self.verify_streaming:
             assert all("content" not in item for item in file_summaries)
             assert all(
                 f"{dir_uri}/{item['name']}" in self.vectorized_files for item in file_summaries
             )
-        return "overview"
-
-    def _normalize_overview_generation(self, overview):
-        return overview, "abstract"
+        return DirectoryGeneration(overview="overview", abstract="abstract")
 
     async def _vectorize_directory(
         self,
@@ -163,11 +167,48 @@ class _ScheduledExecutor:
 
 def _patch_semantic_config(monkeypatch, *, overview_sample_limit=32):
     monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.get_openviking_config",
+        "openviking.storage.queuefs.semantic_executor.get_openviking_config",
         lambda: SimpleNamespace(
             semantic=SimpleNamespace(overview_sample_limit=overview_sample_limit)
         ),
     )
+
+
+def test_rate_limit_recovery_uses_current_episode_not_historical_success(monkeypatch):
+    from openviking.utils import model_aimd
+
+    now = 1000.0
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: now)
+    window = model_aimd.ModelAimd(1)
+    window._last_success_at = 0.0
+    window._limited(0, 0)
+    assert not window.recovery_exhausted(1, now)
+
+
+@pytest.mark.asyncio
+async def test_mixed_credential_rate_limit_retries_in_model_queue(monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.utils.exceptions import AllCredentialsFailedError
+    from openviking.utils.model_aimd import OfflineModelQueue
+
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_PROBE_SECONDS", 0)
+    queue = OfflineModelQueue(1)
+    attempts = 0
+
+    async def invoke():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            rate = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "429")
+            auth = ModelError(ModelErrorKind.AUTHENTICATION_ERROR, "401")
+            raise AllCredentialsFailedError(
+                [("primary", rate.kind, rate, 0), ("backup", auth.kind, auth, 1)]
+            )
+        return "ok"
+
+    assert await queue.call(invoke) == "ok"
+    assert attempts == 2
 
 
 @pytest.mark.asyncio
@@ -235,7 +276,6 @@ async def test_semantic_executor_bounds_active_node_work(monkeypatch):
         context_type="resource",
         max_concurrent_llm=3,
         ctx=ctx,
-        skip_vectorization=True,
     )
 
     max_running = 0
@@ -252,10 +292,13 @@ async def test_semantic_executor_bounds_active_node_work(monkeypatch):
     assert stats.in_progress_nodes == 0
     assert processor.max_active_summaries <= 3
     assert max_running <= 3
+    assert len(processor.vectorized_files) == 40
+    assert len(processor.overview_inputs[-1][1]) == 32
 
 
 @pytest.mark.asyncio
-async def test_incremental_wide_directory_includes_all_summary_inputs(monkeypatch):
+@pytest.mark.parametrize("sample_limit", [4, 32])
+async def test_incremental_wide_directory_samples_summary_inputs(monkeypatch, sample_limit):
     root_uri = "viking://resources/wide"
     tree = {
         root_uri: [{"name": f"file-{idx:03}.txt", "isDir": False} for idx in range(40)],
@@ -264,7 +307,7 @@ async def test_incremental_wide_directory_includes_all_summary_inputs(monkeypatc
     monkeypatch.setattr(
         "openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fake_fs
     )
-    _patch_semantic_config(monkeypatch, overview_sample_limit=4)
+    _patch_semantic_config(monkeypatch, overview_sample_limit=sample_limit)
 
     processor = _FakeProcessor()
     ctx = RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER)
@@ -276,19 +319,25 @@ async def test_incremental_wide_directory_includes_all_summary_inputs(monkeypatc
         incremental_update=True,
         target_uri=root_uri,
         recursive=False,
-        changes={"modified": [f"{root_uri}/file-020.txt"]},
-        skip_vectorization=True,
+        changes={"modified": [f"{root_uri}/file-004.txt"]},
     )
 
     await executor.run(root_uri)
 
-    assert len(processor.summarized_files) == 40
-    assert executor.get_stats().total_nodes == 41
-    assert len(processor.overview_inputs[-1][1]) == 40
+    assert len(processor.summarized_files) == sample_limit + 1
+    assert f"{root_uri}/file-004.txt" in processor.vectorized_files
+    _, summaries, _, coverage = processor.overview_inputs[-1]
+    assert len(summaries) == sample_limit
+    assert summaries[0]["name"] == "file-000.txt"
+    assert summaries[-1]["name"] == "file-039.txt"
+    assert "file-004.txt" not in {item["name"] for item in summaries}
+    assert coverage["total_entries"] == 40
+    overview = parse_abstract_overview(dict(fake_fs.writes)[f"{root_uri}/.overview.md"])
+    assert overview.metadata["freshness"] == freshness_metadata(40, sample_limit)
 
 
 @pytest.mark.asyncio
-async def test_non_recursive_memory_includes_files_and_reads_child_abstracts(monkeypatch):
+async def test_non_recursive_memory_samples_files_and_child_abstracts_together(monkeypatch):
     root_uri = "viking://user/alice/memories"
     child_a = f"{root_uri}/a-child"
     child_d = f"{root_uri}/d-child"
@@ -324,18 +373,16 @@ async def test_non_recursive_memory_includes_files_and_reads_child_abstracts(mon
 
     await executor.run(root_uri)
 
-    assert processor.summarized_files == [f"{root_uri}/{name}.md" for name in ("b", "c", "e", "f")]
-    assert executor.get_stats().total_nodes == 5
+    assert processor.summarized_files == [f"{root_uri}/{name}.md" for name in ("c", "f")]
+    assert executor.get_stats().total_nodes == 3
     assert processor.vectorized_files == []
     assert processor.vectorized_dirs == []
     _, file_summaries, child_abstracts, coverage = processor.overview_inputs[-1]
-    assert [item["name"] for item in file_summaries] == ["b.md", "c.md", "e.md", "f.md"]
+    assert [item["name"] for item in file_summaries] == ["c.md", "f.md"]
     assert child_abstracts == [
         {"name": "a-child", "abstract": "child a abstract"},
-        {"name": "d-child", "abstract": ""},
     ]
-    assert coverage["total_files"] == 4
-    assert coverage["total_children"] == 2
+    assert coverage["total_entries"] == 6
 
 
 @pytest.mark.asyncio
@@ -554,6 +601,79 @@ async def test_semantic_executor_skip_vectorization_does_not_schedule_tasks(monk
     )
     assert processor.vectorized_dirs == []
     assert processor.vectorized_files == []
+
+
+@pytest.fixture
+def aimd_queue(monkeypatch):
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_PROBE_SECONDS", 0)
+    queue = model_aimd.OfflineModelQueue(8)
+    queue.window._limited(0, 0)
+    yield queue
+    queue.close()
+
+
+async def _full_batch(queue):
+    await asyncio.wait_for(
+        asyncio.gather(*(queue.call(asyncio.sleep, 0) for _ in range(queue.window.limit))),
+        timeout=2,
+    )
+
+
+async def test_growth_requires_saturation_in_each_cycle(aimd_queue):
+    for expected in (4, 5):
+        for _ in range(20):
+            await aimd_queue.call(asyncio.sleep, 0)
+        assert aimd_queue.window.limit == expected
+        await _full_batch(aimd_queue)
+        assert aimd_queue.window.limit == expected + 1
+
+    aimd_queue.window._successes = 1
+    aimd_queue.window._reached_limit = True
+    aimd_queue.configure(2)
+    aimd_queue.configure(8)
+    assert aimd_queue.window.limit == 2
+    assert aimd_queue.window._successes == 0
+    assert not aimd_queue.window._reached_limit
+    for _ in range(10):
+        await aimd_queue.call(asyncio.sleep, 0)
+    assert aimd_queue.window.limit == 2
+
+    aimd_queue.window._successes = 1
+    aimd_queue.window._reached_limit = True
+    aimd_queue.window._limited(aimd_queue.window._epoch, 0)
+    assert aimd_queue.window.limit == 1
+    assert aimd_queue.window._successes == 0
+    assert not aimd_queue.window._reached_limit
+    await aimd_queue.call(asyncio.sleep, 0)
+    assert aimd_queue.window.limit == 2
+
+
+async def test_reserved_and_cancelled_calls_do_not_mark_saturation(aimd_queue):
+    aimd_queue.window._active += 1
+    try:
+        for _ in range(10):
+            await aimd_queue.call(asyncio.sleep, 0)
+        assert aimd_queue.window.limit == 4
+    finally:
+        aimd_queue.window._active -= 1
+    entered = asyncio.Event()
+
+    async def invoke():
+        entered.set()
+        await asyncio.Future()
+
+    task = asyncio.create_task(aimd_queue.call(invoke))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert aimd_queue.active == aimd_queue._inflight == 0
+    assert not aimd_queue._jobs
+    await _full_batch(aimd_queue)
+    assert aimd_queue.window.limit == 5
 
 
 if __name__ == "__main__":

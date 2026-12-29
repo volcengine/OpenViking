@@ -18,8 +18,8 @@ from openviking.parse.network import (
     reset_parser_network_adapter,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -123,7 +123,7 @@ async def test_default_github_token_is_not_applied_to_ssh_preflight(monkeypatch,
 
     token_resolver.assert_not_awaited()
     service._preflight_git_source.assert_awaited_once_with(
-        source, auth_config=None, branch=None, commit=None
+        source, auth_config=None, request_validator=None, branch=None, commit=None
     )
     assert plan is not None
 

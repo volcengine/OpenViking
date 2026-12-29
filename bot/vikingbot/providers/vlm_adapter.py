@@ -15,10 +15,11 @@ from typing import Any
 
 from loguru import logger
 
-from openviking.models.model_error import model_error_kind
+from openviking.models.model_error import chat_finish_error, model_error_kind
 from openviking.models.vlm.backends.volcengine_vlm import build_volcengine_request_headers
-from openviking.models.vlm.base import ToolResultMediaMode
+from openviking.models.vlm.base import ToolResultMediaMode, bind_vlm_usage_error
 from openviking.utils.message_format import tool_images_as_user_messages
+from openviking.utils.model_aimd import any_route_rate_limited, skip_rate_limit_backoff
 from openviking.utils.model_retry import effective_max_retries, retry_async
 from openviking.utils.multimodal import redact_image_data_urls
 from openviking_cli.utils import get_logger
@@ -323,6 +324,8 @@ class VLMProviderAdapter(LLMProvider):
         except Exception as e:
             if langfuse_observation:
                 self._end_langfuse_observation_error(langfuse_observation, e)
+            if skip_rate_limit_backoff.get() and any_route_rate_limited(e):
+                raise
             self._log_request_exception("chat", e, model=effective_model)
             return LLMResponse(
                 content=f"Error calling LLM in VLM Adapter: {str(e)}",
@@ -377,6 +380,8 @@ class VLMProviderAdapter(LLMProvider):
             ):
                 yield event
         except Exception as exc:
+            if skip_rate_limit_backoff.get() and any_route_rate_limited(exc):
+                raise
             self._log_request_exception("chat_stream", exc, model=model or self._default_model)
             yield LLMStreamEvent(
                 type="response",
@@ -494,6 +499,7 @@ class VLMProviderAdapter(LLMProvider):
         reasoning_parts: list[str] = []
         tool_calls: dict[int, dict[str, Any]] = {}
         finish_reason = "stop"
+        finish_error = None
         usage: dict[str, int] = {}
         start_time = time.perf_counter()
 
@@ -515,7 +521,12 @@ class VLMProviderAdapter(LLMProvider):
                     continue
                 choice = choices[0]
                 if getattr(choice, "finish_reason", None):
-                    finish_reason = choice.finish_reason or finish_reason
+                    finish_reason = choice.finish_reason
+                    finish_error = chat_finish_error(finish_reason, vlm.provider)
+                    if finish_error is not None:
+                        # The usage chunk follows the last choice; read on, so a turn
+                        # that ends with this reason is still counted.
+                        continue
                 delta = getattr(choice, "delta", None)
                 if delta is None:
                     continue
@@ -539,8 +550,14 @@ class VLMProviderAdapter(LLMProvider):
                         fallback_index=fallback_index,
                     )
 
+        duration = time.perf_counter() - start_time
         if usage:
-            self._record_vlm_usage(vlm, usage, time.perf_counter() - start_time)
+            with bind_vlm_usage_error(finish_error):
+                self._record_vlm_usage(vlm, usage, duration)
+        elif finish_error:
+            vlm.record_failed_call(duration_seconds=duration, error=finish_error)
+        if finish_error:
+            raise finish_error
 
         yield LLMStreamEvent(
             type="response",
@@ -645,12 +662,19 @@ class VLMProviderAdapter(LLMProvider):
             if isinstance(raw_usage, dict)
             else getattr(raw_usage, "completion_tokens_details", None)
         )
-        cached = cls._usage_value(prompt_details, "cached_tokens") if prompt_details else 0
+        cached = cls._usage_value(raw_usage, "cache_read_input_tokens") or cls._usage_value(
+            prompt_details, "cached_tokens"
+        )
+        created = cls._usage_value(raw_usage, "cache_creation_input_tokens") or cls._usage_value(
+            prompt_details, "cache_write_tokens"
+        )
         reasoning = (
             cls._usage_value(completion_details, "reasoning_tokens") if completion_details else 0
         )
         if cached:
             usage["cache_read_input_tokens"] = cached
+        if created:
+            usage["cache_creation_input_tokens"] = created
         if reasoning:
             usage["reasoning_tokens"] = reasoning
         return usage
@@ -710,18 +734,18 @@ class VLMProviderAdapter(LLMProvider):
         return self._default_model
 
     def supports_tool_result_media(self, model: str | None = None) -> bool:
-        """Whether every configured backend can deliver image evidence from tools."""
-        return self._tool_result_media_mode(self._vlm) is not None
+        """Accept image evidence without predicting the endpoint's model capabilities."""
+        return True
 
     def should_inline_tool_result_media(self, model: str | None = None) -> bool:
         """Keep ordinary chats native-only; Compile's scoped providers opt in."""
         return self._tool_result_media_mode(self._vlm) == "native"
 
     @staticmethod
-    def _tool_result_media_mode(vlm: Any) -> ToolResultMediaMode | None:
+    def _tool_result_media_mode(vlm: Any) -> ToolResultMediaMode:
         capability = getattr(vlm, "tool_result_media_mode", None)
         mode = capability() if callable(capability) else None
-        return mode if mode in ("native", "user_message") else None
+        return "native" if mode == "native" else "user_message"
 
     # ------------------------------------------------------------------
     # Langfuse helpers

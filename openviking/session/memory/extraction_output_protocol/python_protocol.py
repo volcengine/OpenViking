@@ -129,7 +129,21 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         link_rules = (
             prompts.PYTHON_LINK_RULES if context.link_enabled else prompts.PYTHON_LINKS_DISABLED
         )
-        return "\n".join((*self._render_contract_preamble(context), *schema_rules, *link_rules))
+        directory_rules: tuple[str, ...] = ()
+        if context.supports_directory_merges:
+            method_rules = {
+                "merge": prompts.PYTHON_DIRECTORY_MERGE_RULE,
+                "rename": prompts.PYTHON_DIRECTORY_RENAME_RULE,
+            }
+            directory_rules = (
+                "",
+                "## Directory Operations",
+                *(method_rules[operation] for operation in context.directory_operations),
+                prompts.PYTHON_DIRECTORY_URI_RULE,
+            )
+        return "\n".join(
+            (*self._render_contract_preamble(context), *schema_rules, *directory_rules, *link_rules)
+        )
 
     @staticmethod
     def _render_contract_preamble(context: ExtractionOutputContext) -> tuple[str, ...]:
@@ -146,7 +160,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     @staticmethod
     def _render_inspection_rules(context: ExtractionOutputContext) -> tuple[str, ...]:
-        if not context.inspection_tools:
+        if context.supports_directory_merges or not context.inspection_tools:
             return ()
         return (
             f"To inspect memories, call the available native {'/'.join(context.inspection_tools)} "
@@ -156,6 +170,12 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def _render_schema_contract(
         self, context: ExtractionOutputContext, schema: MemoryTypeSchema
     ) -> list[str]:
+        creation_unavailable = context.consolidation and schema.requires_messages()
+        if creation_unavailable and schema.operation_mode == "add_only":
+            return [
+                f"- {schema.memory_type}: create/set unavailable without original messages. "
+                "Existing records may be deleted, not updated."
+            ]
         fields = _protocol_fields(context, schema)
         type_alias = _identifier_alias(schema.memory_type)
         signature = ", ".join(
@@ -168,7 +188,12 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             or "target scope (fixed to self)"
         )
         lines = [
-            f"- sdk.{verb}_{type_alias}(*, {signature})",
+            (
+                f"- {schema.memory_type}: create/set unavailable without original messages; "
+                "update existing bound objects in place or delete them."
+                if creation_unavailable
+                else f"- sdk.{verb}_{type_alias}(*, {signature})"
+            ),
             f"  - Identity fields (primary key): {identity_label}. Calls with identical "
             "identity field values address the same memory object.",
         ]
@@ -195,11 +220,11 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 # instead of copying the JSON model's merge-operation wrappers.
                 description = render_description_template(description, context.template_context)
                 field = schema_fields[name]
-                if field.merge_op == MergeOp.REPLACE:
+                if field.merge_op == MergeOp.REPLACE and schema.operation_mode != "add_only":
                     description = MergeOpFactory.from_field(field).get_output_schema_description(
                         description
                     )
-            normalized_description = " ".join(str(description or "").split())
+            normalized_description = str(description or "").strip()
             qualifier = f" [{merge_ops[name]}]" if name in merge_ops else ""
             lines.append(f"  - {_identifier_alias(name)}{qualifier}: {normalized_description}")
         return lines
@@ -486,8 +511,15 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if not uris:
             return f"# Search{query_label} found no memory files."
         listing = "\n".join(f"# - {uri}" for uri in uris)
-        if "read" in context.available_tools:
+        if "read" in context.available_tools and context.supports_directory_merges:
+            guidance = (
+                "use complete existing-memory records already in context. For cards whose "
+                "needed content is missing, read them with the read tool before updating them"
+            )
+        elif "read" in context.available_tools:
             guidance = "read them with the read tool before updating them"
+        elif context.supports_directory_merges:
+            guidance = "use the pre-fetched existing-memory context records for ordinary updates"
         else:
             guidance = (
                 "any you need to edit are already provided as existing-memory context records; "
@@ -636,6 +668,7 @@ class _PythonProgramCompiler:
         self.objects: dict[str, _MemoryObject] = {}
         self.values: dict[str, Any] = {}
         self.links: list[dict[str, Any]] = []
+        self.directory_merges: list[dict[str, str]] = []
         self._singleton_identities: set[tuple[str, tuple[tuple[str, Any], ...]]] = set()
         self._next_new_page_id = self._find_next_new_page_id(100)
         self._committed = False
@@ -895,6 +928,8 @@ class _PythonProgramCompiler:
             schema = self.schemas.get(memory_type)
             if schema is None:
                 self._error(node, f"memory type {type_alias!r} is not available")
+            if self.context.consolidation and schema.requires_messages():
+                self._error(node, f"Cannot create {memory_type} without original messages")
             expected_verb = "create" if schema.filename_has_variables() else "set"
             if verb != expected_verb:
                 self._error(
@@ -954,6 +989,19 @@ class _PythonProgramCompiler:
             )
             self._next_new_page_id = self._find_next_new_page_id(self._next_new_page_id + 1)
             return obj
+        if method in {"merge_dirs", "rename_dir"}:
+            if not self.context.supports_directory_merges:
+                self._error(node, f"sdk.{method}() is unavailable in this extraction")
+            kwargs = self._eval_keywords(node)
+            if not statement or node.args or kwargs.keys() != {"source_uri", "target_uri"}:
+                self._error(
+                    node,
+                    f"sdk.{method}() requires a standalone call with source_uri= and target_uri=",
+                )
+            self.directory_merges.append(
+                {**kwargs, "operation": "rename" if method == "rename_dir" else "merge"}
+            )
+            return None
         if method == "commit":
             kwargs = self._eval_keywords(node)
             if node.args or kwargs or not statement:
@@ -1006,14 +1054,21 @@ class _PythonProgramCompiler:
                 self._error(node, "delete() accepts only replacement=")
             if not owner.existing:
                 self._error(node, "a memory created in this program cannot be deleted")
-            if self.schemas[owner.memory_type].operation_mode == "add_only":
+            if (
+                self.schemas[owner.memory_type].operation_mode == "add_only"
+                and not self.context.consolidation
+            ):
                 self._error(node, "delete() is unavailable for the selected memory schemas")
             replacement = kwargs.get("replacement")
             if replacement is not None and not isinstance(replacement, _MemoryObject):
                 self._error(node, "delete replacement must be a memory object")
             if replacement is not None and not replacement.existing and not replacement.name:
                 self._error(node, "assign a new replacement object before referencing it")
-            if replacement is not None and replacement.memory_type != owner.memory_type:
+            if (
+                replacement is not None
+                and replacement.memory_type != owner.memory_type
+                and not self.context.consolidation
+            ):
                 self._error(node, "delete replacement must have the same memory type")
             if replacement is owner:
                 self._error(node, "a memory cannot replace itself")
@@ -1228,6 +1283,8 @@ class _PythonProgramCompiler:
 
     def _build_operations(self) -> Any:
         payload: dict[str, Any] = {name: [] for name in self.context.operations_model.model_fields}
+        if self.directory_merges:
+            payload["directory_merges"] = self.directory_merges
         deleted_ids: set[int] = set()
         replacement_ids: dict[int, int] = {}
         for obj in self.objects.values():
@@ -1275,6 +1332,7 @@ class _PythonProgramCompiler:
                 if not skip and remapped["f"] != remapped["t"]:
                     payload["links"].append(remapped)
         try:
+            self.context.validate_creates(payload)
             return self.context.operations_model.model_validate(payload)
         except Exception as exc:
             raise ExtractionOutputProtocolError(

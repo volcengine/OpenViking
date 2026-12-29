@@ -2,6 +2,8 @@
 
 VikingBot 是 OpenViking 内置的多渠道 AI Agent。它可以在命令行中直接使用，也可以作为长期运行的 Gateway 接入飞书、Slack、Telegram 等平台；连接 OpenViking 后，还能使用资源检索、用户记忆、经验记忆和会话沉淀能力。
 
+VikingBot 的设计借鉴了 [nanobot](https://github.com/HKUDS/nanobot)。
+
 ## 主要能力
 
 - **多入口对话**：支持 `vikingbot chat`、`ov chat`、HTTP API 和多个聊天平台。
@@ -318,10 +320,14 @@ export OPENVIKING_CONFIG_FILE=/path/to/ov.conf
 | `bot.sandbox.backend` | `direct` | 执行后端 |
 | `bot.sandbox.mode` | `shared` | 工作区隔离方式 |
 | `bot.sandbox.backends.direct.allow_exec` | `true` | 是否允许 Agent 通过内置 `exec` 工具在宿主机执行命令；关闭后也禁止子 Agent 和 Compile 使用该工具 |
-| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Compile 默认使用专用读取工具；只有此项和 `allow_exec` 均为 `true` 时，才允许 Compile Agent 在宿主机执行命令 |
+| `bot.sandbox.allow_compile_exec` | `false` | Compile worker 默认仅使用文件与检索工具；设为 `true` 后所有沙箱后端都允许 Compile worker 执行命令（Direct 还需 `allow_exec: true`；用于带自定义脚本的 Skill） |
 | `bot.heartbeat.enabled` | `true` | 是否周期检查 `HEARTBEAT.md` |
 | `bot.heartbeat.interval_seconds` | `600` | 心跳间隔 |
 | `bot.mode` | `normal` | 可选 `normal`、`readonly`、`debug` |
+
+### 编译执行
+
+Python VikingBot 的 `/runtime/v1/tasks` 一律以管线执行编译：读取来源，按 `bot.compile.shard_chars` 把来源打包成分片，每个分片交给一个 worker，worker 按 Skill 写出 Markdown 草稿。分片多于一个时，管线在发布前对草稿分组、合并。管线在进程内解析引用标记、校验页面后统一发布，Skill 要求根索引时由管线写出 `index.md`。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.allow_compile_exec = true`（Direct 同时保持 `allow_exec = true`）。增量任务读取源快照之间的差异。支持 resource、memory 和 Skill 包三类目标。
 
 ### OpenViking 召回配置
 
@@ -364,22 +370,25 @@ Agent 实际使用的活动目录还取决于 `bot.sandbox.mode`：
 | `per-session` | `<workspace>/<session-key>` |
 | `per-channel` | `<workspace>/<channel-key>` |
 
-例如，默认配置下应修改 `~/.openviking/data/bot/workspace/shared/SOUL.md`。
+例如，默认的本地 Soul 文件位于 `~/.openviking/data/bot/workspace/shared/SOUL.md`。
 
 ### 定制 Agent
 
 首次使用某个活动 Workspace 时，VikingBot 会从内置 `bot/workspace` 模板复制初始文件。常用定制入口如下：
 
+配置 OpenViking 后，VikingBot 每轮读取当前用户的 `viking://~/memories/soul.md`，优先使用该文件替代本地 `SOUL.md`。文件不存在、为空、读取失败或读取超过 5 秒时，回退到本地 `SOUL.md`；未配置 OpenViking 时直接使用本地 `SOUL.md`。
+
 | 文件或目录 | 作用 | 加载方式 |
 |------------|------|----------|
-| `SOUL.md` | 人格、价值观和表达风格 | 每轮自动加入系统提示 |
+| OpenViking `memories/soul.md` | Agent 指令 | 每轮优先于本地 `SOUL.md` 加载 |
+| `SOUL.md` | 人格、价值观和表达风格 | OpenViking Agent 指令不可用时的本地兜底 |
 | `AGENTS.md` | 全局工作规则和任务约束；可按需创建 | 每轮自动加入系统提示 |
 | `IDENTITY.md` | Agent 名称、角色和身份背景；可按需创建 | 每轮自动加入系统提示 |
 | `TOOLS.md` | 工具选择、调用边界和安全规则 | 每轮自动加入系统提示 |
 | `skills/<name>/SKILL.md` | 某类任务的操作流程和配套资源 | 先注入摘要，需要时渐进加载全文 |
 | `HEARTBEAT.md` | 周期检查的任务清单 | 仅由 Heartbeat 读取 |
 
-例如，可以修改活动 Workspace 中的 `SOUL.md`：
+例如，可以修改活动 Workspace 中的 `SOUL.md` 来定制本地兜底内容：
 
 ```markdown
 # Soul
@@ -392,7 +401,7 @@ Agent 实际使用的活动目录还取决于 `bot.sandbox.mode`：
 - 不确定时明确说明假设，不编造结果
 ```
 
-保存后通常会在下一轮 Agent 对话中生效，无需重启 Gateway。`SOUL.md` 只能改变提示行为，不能绕过 Channel 权限、工具可见性或 Sandbox 限制。
+当前选用的指令文件保存后，通常会在下一轮 Agent 对话中生效，无需重启 Gateway。使用 OpenViking `soul.md` 时，应编辑该远端文件，本地 `SOUL.md` 不会同时注入。这些指令只能改变提示行为，不能绕过 Channel 权限、工具可见性或 Sandbox 限制。
 
 > [!NOTE]
 > 请修改活动 Workspace 中的文件。仓库或安装包中的 `bot/workspace` 是初始化模板，不会覆盖已经存在的 Workspace。不要在启动文件中保存 API Key 等秘密。

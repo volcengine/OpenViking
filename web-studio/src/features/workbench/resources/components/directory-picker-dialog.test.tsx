@@ -9,6 +9,11 @@ import type * as ReactI18next from 'react-i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const list = vi.hoisted(() => vi.fn())
+vi.mock('#/shared/ui/scroll-area', () => ({
+  ScrollArea: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}))
 vi.mock('#/shared/api/ov-client/index', () => ({
   getFsLs: list,
   getOvResult: (result: unknown) => result,

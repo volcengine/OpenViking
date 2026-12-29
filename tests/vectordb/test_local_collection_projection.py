@@ -136,7 +136,22 @@ def test_search_by_vector_projects_only_final_decayed_results(tmp_path, monkeypa
         assert "_time_score" not in page[1]
 
         monkeypatch.setattr(local.store_mgr, "fetch_cands_data", original_full_fetch)
-        adapter.update_data([{"id": "0", "updated_at": "2026-01-10T00:00:00Z"}])
+        projected = local.fetch_data(["0", "missing"], output_fields=["uri"])
+        assert [(row.id, row.fields) for row in projected.items] == [("0", {"uri": "/resources/0"})]
+        assert projected.ids_not_exist == ["missing"]
+        empty_projected = local.fetch_data(["0", "missing"], output_fields=[])
+        assert [(row.id, row.fields) for row in empty_projected.items] == [("0", {})]
+        assert empty_projected.ids_not_exist == ["missing"]
+        adapter.upsert(
+            [
+                {
+                    "id": "0",
+                    "uri": "viking://resources/0",
+                    "vector": [1.0, 0.0, 0.0, 0.0],
+                    "updated_at": "2026-01-10T00:00:00Z",
+                }
+            ]
+        )
         refreshed = adapter.query(**options, limit=2)
         assert refreshed[0]["id"] == "0"
         assert refreshed[0]["_score"] == pytest.approx(original_scores["0"])

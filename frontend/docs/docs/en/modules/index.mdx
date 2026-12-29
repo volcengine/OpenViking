@@ -1,0 +1,162 @@
+# Blocks
+
+Choose a block to coordinate loading and interaction. To render data you already have, see [business components](../components/).
+
+| Task                  | Block                           | Integration                                                                                                                                 |
+| --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browse and edit files | [FileBrowser](./file-browser)   | Configure the service in `OpenVikingProvider` and set a container height. Includes built-in Wiki and experience dashboards.                 |
+| Chat or run commands  | [Console](./console)            | Share a Provider for native APIs. Supply `chatOptions.service` for custom chat or `conversation` when your app sends and receives messages. |
+| Choose a scope        | [ScopeCascade](./scope-cascade) | Pass `levels` for existing data or `loaders` for automatic selection.                                                                       |
+
+[Request configuration](#request-configuration) · [Query cache](#query-cache-and-concurrency) · [Request failures](#request-failures)
+
+## Request configuration
+
+To connect the native API, configure the endpoint and identity for FileBrowser and Console in one `OpenVikingProvider` (see [Request client](../guide/client) for `createOvClient`, SSE streams, and error handling). Your application supplies any custom chat service and the ScopeCascade loaders.
+
+### Configure the native service
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { Console } from '@openviking/react/modules/console';
+import '@openviking/react/modules/style.css';
+
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div
+        style={{
+          height: 640,
+          display: 'grid',
+          gridTemplateRows: 'repeat(2,minmax(0,1fr))',
+        }}
+      >
+        <FileBrowser />
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
+
+Without a Provider, FileBrowser sends no requests and its tree stays in the loading state, while Console uses a same-origin default client that carries no identity.
+
+ScopeCascade does not use the shared client and does not need a Provider; inside a Provider it can use [analytics](../guide/analytics) and [frontend monitoring](../guide/monitoring).
+
+### OpenVikingProvider
+
+An omitted field inherits from the outer Provider; in the outermost Provider it takes the value in the Default column.
+
+| Property       | Description                                                                                                                                                                    | Type                                          | Default                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | -------------------------------- |
+| baseUrl        | Service address with an optional gateway prefix, excluding `/api/v1`; an empty string means same-origin requests                                                               | `string`                                      | `''`                             |
+| apiKey         | Credential, sent as the `X-API-Key` header; omit when authenticating with browser cookies                                                                                      | `string \| (() => string \| Promise<string>)` | -                                |
+| accountId      | OpenViking account ID, which corresponds to the data space, sent as the `X-OpenViking-Account` header                                                                          | `string \| (() => string \| Promise<string>)` | -                                |
+| userId         | User ID within the account, sent as the `X-OpenViking-User` header                                                                                                             | `string \| (() => string \| Promise<string>)` | -                                |
+| resourceId     | Current library ID, which decides the library a request addresses, sent as the `V-Resource-Id` header                                                                          | `string \| (() => string \| Promise<string>)` | -                                |
+| credentials    | The `credentials` option passed to `fetch`, which decides whether cookies are sent; cross-origin requests still follow the server's CORS rules and the browser's cookie policy | `'include' \| 'same-origin' \| 'omit'`        | `'include'`                      |
+| signal         | Aborts requests; in-flight requests are cancelled when it fires                                                                                                                | `AbortSignal`                                 | -                                |
+| fetch          | Replaces the global `fetch`, for tests, tracing or environments without a global `fetch`                                                                                       | `typeof fetch`                                | Global `fetch`                   |
+| analytics      | Interaction and exposure configuration; see [Analytics](../guide/analytics)                                                                                                    | `OpenVikingAnalyticsOptions \| false`         | Inherited, disabled at the root  |
+| monitoring     | Frontend quality and failure configuration; see [monitoring](../guide/monitoring)                                                                                              | `OpenVikingMonitoringOptions \| false`        | Inherited; disabled at root      |
+| queryClient    | Reuses a host TanStack Query v5 client; inherits or creates an internal client when omitted                                                                                    | `QueryClient`                                 | Stable for the Provider lifetime |
+| userRootMode   | User-root listing mode for directory trees; `current` shows the resolved user locally, while `all` uses native listings                                                        | `'all' \| 'current'`                          | Inherited, otherwise `'all'`     |
+| children       | The subtree that uses this request configuration                                                                                                                               | `ReactNode`                                   | -                                |
+| onRequestError | Route request failures to your application’s notification handler                                                                                                              | `OpenVikingProviderProps['onRequestError']`   | -                                |
+
+- The identity fields `apiKey`, `accountId`, `userId` and `resourceId` also accept a function that is evaluated on every request, so it can read a rotated credential.
+- `fetch`, `signal` and function-valued identity fields are compared by reference. A change creates a new client and the blocks that use it reset, so keep them referentially stable.
+- Mounting the Provider sends no request and reads no credential stored in the browser.
+
+### Current-user directories
+
+For a personal workspace that shows only the current user, set `userRootMode="current"` and supply the identity through the Provider's `userId`:
+
+```tsx
+<OpenVikingProvider userId={userId} userRootMode="current">
+  <FileBrowser />
+  <Console />
+</OpenVikingProvider>
+```
+
+File trees, search-scope directory pickers and Console reference trees create the `viking://user/{userId}` row locally. They load that user's contents when the directory is expanded. Identity resolution still supports inheritance, block overrides and asynchronous functions; without a user ID, the tree requests the native directory listing.
+
+Nested Providers inherit the mode unless they explicitly set `all` to restore native listings. Each mode keeps a separate user-root cache. This setting applies only to directory trees; raw Client calls and Console commands still use the native API directly.
+
+### Query cache and concurrency
+
+The SDK includes its query runtime; installing `@tanstack/react-query` separately is unnecessary. Each internal QueryClient stays stable for its Provider lifetime, retries once after failure, uses a 5-second stale time, and retains TanStack's default window-focus refetch behavior. Directory pages and searches live in the query cache; expansion, selection, and input belong to each block instance.
+
+If your host already uses TanStack Query v5, pass its native client directly. No additional QueryClientProvider is required:
+
+```tsx
+import { QueryClient } from '@tanstack/react-query';
+import { OpenVikingProvider } from '@openviking/react/client';
+
+const queryClient = new QueryClient();
+
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider baseUrl="/openviking" queryClient={queryClient}>
+      {children}
+    </OpenVikingProvider>
+  );
+}
+```
+
+OpenViking entries restored into a new runtime are fetched again; unrelated host query entries remain available.
+
+External clients retain the host's query policies. The SDK neither overwrites their defaults nor clears their caches on unmount. Nested Providers inherit the parent's client unless explicitly overridden.
+
+By default, the SDK limits concurrent `GET /api/v1/fs/ls` directory-listing requests to 3 per service and identity scope under one QueryClient; other endpoints are unlimited. Trees and search-scope pickers share the queue; actual retries pass through the queue while retry delays hold no slot.
+
+Query keys include the resolved service, identity and resource scope, and response parameters. Credentials never appear in readable query keys. Removing one consumer does not cancel another consumer's shared request. An explicit `signal` ends that consumer's subscription; the query runtime handles cancellation when the last consumer leaves. Successful directory writes invalidate the current scope's cache. A failed background refresh retains loaded rows and offers retry, without changing a successful write into failure.
+
+### Overriding the request configuration
+
+Both FileBrowser and Console inherit connection and identity settings from the nearest `OpenVikingProvider`. To use a different library or identity for one block, nest an `OpenVikingProvider`:
+
+```tsx
+<OpenVikingProvider resourceId="library-b">
+  <FileBrowser />
+</OpenVikingProvider>
+```
+
+The rules:
+
+- Fields are resolved one by one, from highest priority to lowest: the nearest `OpenVikingProvider`, outer Providers, then the library defaults.
+- With nested Providers, the inner one overrides only the fields it declares and inherits the rest from the outer one.
+- An omitted or `undefined` field inherits; `baseUrl: ''` explicitly means same-origin.
+- Passing `''` for an identity field clears the inherited value, and the request no longer sends that header.
+- An override affects only that Provider subtree and does not change outer Providers or sibling blocks.
+
+## Request failures
+
+Use `OpenVikingProvider.onRequestError` to route failures to the host. Avoid showing a second notice for an error that has already been reported.
+
+## Examples
+
+### Basic usage
+
+Places FileBrowser and Console side by side. Use `@` to add references. The composer shows the first five and folds the rest into `+N`. Select a directory in the left tree to replace all references with that directory. Click a reference to reveal its directory.
+
+```tsx file="../../_demos/modules-basic.tsx" preview
+
+```
+
+The example uses simulated data. The host replaces the selection through `FileBrowser.onNavigate` and passes the list to `Console.conversation.references`. The `@` picker and removal controls update the same list through `references.onChange`. Send the draft to see the submitted URIs below the panels.
+
+### Shared query cache
+
+Two instances share a host QueryClient against a simulated service. Enable failure simulation and refresh to check retained rows and retry feedback.
+
+```tsx file="../../_demos/query-client.tsx" preview
+
+```

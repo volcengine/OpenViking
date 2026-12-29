@@ -8,10 +8,11 @@ from functools import partial
 from typing import Any, Optional
 
 from openviking.concurrency import AsyncSemaphore
+from openviking.observability.log_safety import safe_log_fields, short_hash
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRun, WatchRunning, WatchRunResult
-from openviking.service.task_domain import TERMINAL_TASK_STATUSES
-from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher, run_to_completion
+from openviking.service.task.domain import TERMINAL_TASK_STATUSES, TaskStatus
+from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -32,7 +33,6 @@ class WatchRuntime:
         max_concurrency: int = 4,
         poll_interval: float = POLL_INTERVAL,
         leader_ttl: float = LEADER_TTL,
-        leader_provider: str = "auto",
         task_missing_grace: float = TASK_MISSING_GRACE,
         run_timeout: float = RUN_TIMEOUT,
         leadership_candidate: Any = None,
@@ -51,7 +51,6 @@ class WatchRuntime:
         self._dispatcher = OwnerLoopDispatcher()
         self._leadership_candidate = leadership_candidate
         if leader_enabled and leadership_candidate is None:
-            leader_mode = self._leader_mode(leader_provider)
             viking_fs = watch_manager._viking_fs
             if viking_fs is None:
                 raise ValueError(
@@ -63,7 +62,6 @@ class WatchRuntime:
                 ttl_secs=leader_ttl,
                 renew_interval_secs=poll_interval,
                 retry_interval_secs=poll_interval,
-                mode=leader_mode,
             )
         self._running = False
         self._is_leader = False
@@ -73,16 +71,6 @@ class WatchRuntime:
         self._active_runs: set[str] = set()
         self._occupancy_initialized = False
         self._dispatch_lock = AsyncSemaphore()
-
-    def _leader_mode(self, provider: str) -> str:
-        provider = provider.strip().lower()
-        if provider == "auto":
-            return "local" if self.watch_manager.store.provider == "file" else "distributed"
-        if provider == "local":
-            return "local"
-        if provider == "cache":
-            return "distributed"
-        raise ValueError("watch_leader_provider must be one of: 'auto', 'local', 'cache'")
 
     @property
     def is_running(self) -> bool:
@@ -145,8 +133,11 @@ class WatchRuntime:
                                 await self._dispatch_due(leadership.stop_event)
                             except asyncio.CancelledError:
                                 raise
-                            except Exception:
-                                logger.exception("Watch Runtime round failed")
+                            except Exception as _log_error:
+                                logger.info(
+                                    "Watch Runtime round failed error_type=%s",
+                                    type(_log_error).__name__,
+                                )
                             try:
                                 await asyncio.wait_for(
                                     leadership.stop_event.wait(), self._poll_interval
@@ -157,8 +148,8 @@ class WatchRuntime:
                         self._is_leader = False
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.exception("Watch leader candidate failed")
+        except Exception as _log_error:
+            logger.error("Watch leader candidate failed error_type=%s", type(_log_error).__name__)
 
     def _continue(self, stop_event: Optional[asyncio.Event]) -> bool:
         return self._running and (stop_event is None or not stop_event.is_set())
@@ -221,7 +212,11 @@ class WatchRuntime:
             # admitting another submission rather than guessing its state.
             self._active_runs.add(task_id)
             self._occupancy_initialized = False
-            logger.error("Watch trigger %s failed", task_id, exc_info=task.exception())
+            logger.info(
+                "Watch trigger failed; retaining run for recovery error_type=%s",
+                type(task.exception()).__name__,
+                extra=safe_log_fields({"task_id": task_id}),
+            )
         elif task.result() is not None:
             self._active_runs.add(task_id)
 
@@ -239,19 +234,38 @@ class WatchRuntime:
         after = ""
         while self._continue(stop_event):
             page = await self.watch_manager.store.running(after=after, limit=self.DUE_BATCH)
+            status_keys = [
+                (state.current_run_id, state.account_id, state.user_id)
+                for state in page
+                if state.current_run_id
+            ]
+            statuses = (
+                await self.watch_manager.tracker.get_task_statuses(status_keys)
+                if status_keys
+                else {}
+            )
             for state in page:
                 if not self._continue(stop_event):
                     return
                 task_id = state.task_id
                 seen.add(task_id)
                 self._active_runs.add(task_id)
+                status = (
+                    statuses.get((state.current_run_id, state.account_id, state.user_id))
+                    if state.current_run_id
+                    else None
+                )
                 try:
-                    if await self._sweep_one(state):
+                    if await self._sweep_one(state, status):
                         self._active_runs.discard(task_id)
                 except asyncio.CancelledError:
                     raise
-                except Exception:
-                    logger.exception("Watch sweep failed for %s", state.task_id)
+                except Exception as _log_error:
+                    logger.info(
+                        "Watch sweep failed for %s error_type=%s",
+                        short_hash(str(state.task_id)),
+                        type(_log_error).__name__,
+                    )
             if len(page) < self.DUE_BATCH:
                 # Preserve submission receipts arriving during this scan, and
                 # drop old runs already settled by another API/process.
@@ -260,11 +274,10 @@ class WatchRuntime:
                 return
             after = page[-1].task_id
 
-    async def _sweep_one(self, state: WatchRunning) -> bool:
+    async def _sweep_one(self, state: WatchRunning, status: Optional[TaskStatus]) -> bool:
         run_id = state.current_run_id
         owner = {"account_id": state.account_id, "user_id": state.user_id}
         tracker = self.watch_manager.tracker
-        status = await tracker.get_task_status(run_id, **owner) if run_id else None
         age = state.now - state.run_started_at
         if status is None:
             if age > self._task_missing_grace:
@@ -281,8 +294,7 @@ class WatchRuntime:
             timeout_error = f"Watch run Task timed out after {self._run_timeout:g}s"
             timed_out_record = await tracker.get(run_id, **owner)
             if state.connector or (
-                timed_out_record is not None
-                and timed_out_record.task_type == "connector_import"
+                timed_out_record is not None and timed_out_record.task_type == "connector_import"
             ):
                 try:
                     await tracker.cancel(run_id, **owner)
@@ -306,8 +318,13 @@ class WatchRuntime:
                 try:
                     await tracker.cancel(run_id, **owner)
                 except ValueError as exc:
-                    logger.warning("Failed to cancel timed-out Watch Task %s: %s", run_id, exc)
-                status = await tracker.get_task_status(run_id, **owner)
+                    logger.info(
+                        "Failed to cancel timed-out Watch Task %s: %s",
+                        short_hash(str(run_id)),
+                        type(exc).__name__,
+                    )
+                key = (run_id, state.account_id, state.user_id)
+                status = (await tracker.get_task_statuses([key])).get(key) if run_id else None
                 if status not in TERMINAL_TASK_STATUSES:
                     await tracker.fail(
                         run_id,

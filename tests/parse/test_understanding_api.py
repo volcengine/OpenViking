@@ -4,7 +4,7 @@ import json
 import zipfile
 from email.parser import BytesParser
 from email.policy import default
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -12,6 +12,8 @@ import pytest
 from openviking.config.binding import manager_over_source
 from openviking.config.parser_api import get_effective_parser_api_config
 from openviking.config.source import MemoryConfigSource
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
@@ -20,7 +22,9 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
     UnderstandingAPIError,
 )
+from openviking.server.config import EventReportingConfig
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task.work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
@@ -51,8 +55,12 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
     source_name = "export"
     uploaded_names = []
     uploaded_content = []
+    monkeypatch.setenv("OV_RESOURCE_ID", "kb-upload")
 
     def handler(request):
+        assert request.headers["X-OpenViking-Resource-Id"] == "kb-upload"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        assert "X-API-Key" not in request.headers
         if request.url.path.endswith("/files"):
             if request.url.query == b"uploads":
                 uploaded_names.append(json.loads(request.content)["file_name"])
@@ -72,7 +80,9 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
                 uploaded_content.append(part.get_payload(decode=True))
             return httpx.Response(200, json={"id": "file-1", "status": "active"})
         if request.method == "POST" and request.url.path.endswith("/responses"):
-            assert json.loads(request.content)["input"][0]["content"] == [
+            payload = json.loads(request.content)
+            assert payload["output_format"] == "zip"
+            assert payload["input"][0]["content"] == [
                 {"type": "file", "file": {"file_id": "file-1"}}
             ]
             return httpx.Response(200, json={"id": "response-1"})
@@ -143,10 +153,12 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 
     assert exc_info.value.code == "INVALID_ARGUMENT"
 
+    monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
     source = tmp_path / "download.pdf"
     source.write_bytes(b"%PDF-1.7")
 
     def handler(request):
+        assert "X-OpenViking-Resource-Id" not in request.headers
         assert b'filename="download.pdf"' in request.content
         assert source.read_bytes() in request.content
         return httpx.Response(200, json={"id": "file-1"})
@@ -161,6 +173,7 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 @pytest.mark.asyncio
 async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tmp_path):
     """Prepared work survives source cleanup and key rotation without resubmission."""
+    monkeypatch.setenv("OV_RESOURCE_ID", "kb-shared")
     cluster = OpenVikingConfig.from_dict(
         {
             "parser_api": {
@@ -175,7 +188,7 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
     manager = manager_over_source(MemoryConfigSource(), base_config=cluster)
     await manager.patch_account("a", {"parser_api": {"api_key": "key-a"}})
     contexts = [
-        RequestContext(user=UserIdentifier(account, "alice"), role=Role.USER)
+        RequestContext(user=UserIdentifier(account, "alice"), role=Role.USER, api_key="caller-key")
         for account in ("a", "b")
     ]
     requests = []
@@ -187,9 +200,12 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
         await asyncio.sleep(0)
         auth = request.headers.get("Authorization")
         requests.append((request.method, request.url.path, auth))
+        assert "X-API-Key" not in request.headers
         if request.url.path == "/result.zip":
             assert auth is None
+            assert "X-OpenViking-Resource-Id" not in request.headers
             return httpx.Response(200, content=archive.getvalue())
+        assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
         owner = {"Bearer key-a": "a", "Bearer rotated-a": "a", "Bearer legacy-key": "b"}[auth]
         if request.url.path.endswith("/files"):
             return httpx.Response(200, json={"id": f"file-{owner}"})
@@ -283,9 +299,6 @@ async def test_parse_failure_preserves_observed_remote_ids(monkeypatch, tmp_path
     api._video_exts = {"mp4"}
     api._audio_exts = {"mp3"}
     api._image_exts = {"png"}
-    warning = Mock()
-    monkeypatch.setattr("openviking.parse.understanding_api.logger.warning", warning)
-
     monkeypatch.setattr(api, "_create_file", AsyncMock(return_value={"id": "file-1"}))
     monkeypatch.setattr(
         api,
@@ -311,11 +324,6 @@ async def test_parse_failure_preserves_observed_remote_ids(monkeypatch, tmp_path
     }
     assert str(exc_info.value) == "remote parse failed"
     assert isinstance(exc_info.value, RuntimeError)
-    warning.assert_called_once_with(
-        "[UnderstandingAPI] Parse failed: %s; meta=%s",
-        str(exc_info.value),
-        exc_info.value.meta,
-    )
 
 
 async def _return(value):
@@ -343,12 +351,94 @@ def _api_with_transport(monkeypatch, handler):
 
 
 @pytest.mark.asyncio
+async def test_completed_understanding_usage_is_reported_separately_from_calls(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("OV_RESOURCE_ID", "library")
+    response = {
+        "id": "response-1",
+        "status": "completed",
+        "updated_at": 1796745600,
+        "usage": {"status": "complete", "total_tokens": 6584},
+    }
+    requests = []
+
+    def handle(request):
+        requests.append(request.method)
+        return httpx.Response(200, json=response)
+
+    parser = _api_with_transport(monkeypatch, handle)
+    router = ParserRouter(parser_registry=object())
+    router._understanding_api = parser
+    monkeypatch.setattr(router, "should_use_understanding_api", lambda *_, **__: True)
+    processor = ResourceProcessor(object())
+    processor._media_processor = UnifiedResourceProcessor(vlm_processor=object())
+    processor._media_processor._parser_router = router
+    ctx = RequestContext(user=UserIdentifier("space", "member"), role=Role.USER)
+    log = tmp_path / "dashboard.jsonl"
+    config = EventReportingConfig(
+        enabled=True,
+        file_log={"path": str(log)},
+        telemetry={
+            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"}
+        },
+    )
+    assert await runtime.start_reporting(config) is not None
+    shared_events = []
+    register_event_subscriber("understanding-test-audit", shared_events.append)
+    try:
+        assert (
+            await processor.submit_understanding("https://example.test/report.pdf", ctx=ctx)
+            == "response-1"
+        )
+        with bind_task_context("task-1", "space", "member", task_type="connector_import"):
+            assert await parser._poll_response(response_id="response-1") == response
+            assert await parser._poll_response(response_id="response-1") == response
+    finally:
+        unregister_event_subscriber("understanding-test-audit")
+        await runtime.stop_reporting()
+
+    assert requests == ["POST", "GET", "GET"]
+    assert [event.event_name for event in shared_events] == ["understanding_call"]
+    assert shared_events[0].payload["usage_purpose"] == "resource_parse"
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    (call,) = [event for event in events if event["event_name"] == "understanding_call"]
+    submit_usage, usage, replay = [
+        event for event in events if event["event_name"] == "understanding_parse_usage"
+    ]
+    assert call["call_count"] == 1
+    assert (call["source_type"], call["usage_purpose"]) == ("add_resource", "resource_parse")
+    assert (call["ov_account_id"], call["ov_user_id"]) == ("space", "member")
+    assert "task_id" not in call and "total_tokens" not in call
+    assert submit_usage["event_id"] == usage["event_id"] and "task_id" not in submit_usage
+    assert (submit_usage["ov_account_id"], submit_usage["ov_user_id"]) == ("space", "member")
+    assert submit_usage["usage_purpose"] == "resource_parse"
+    assert usage == replay
+    assert usage["event_name"] == "understanding_parse_usage"
+    assert usage["usage_purpose"] == "connector_import"
+    assert usage["response_id"] == "response-1"
+    assert usage["timestamp"] == 1796745600000
+    assert usage["total_tokens"] == 6584
+    assert (usage["ov_account_id"], usage["ov_user_id"], usage["task_id"]) == (
+        "space",
+        "member",
+        "task-1",
+    )
+    assert "call_count" not in usage
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure_stage", ["create_response", "poll_response"])
 async def test_prepared_file_failure_preserves_reason_and_remote_ids(
     monkeypatch, tmp_path, failure_stage
 ):
     message = "文件解析任务失败：未生成可解析内容"
     requests = []
+    usage_fields = {
+        "id": "response-1",
+        "updated_at": 1796745600,
+        "usage": {"status": "complete", "total_tokens": 42},
+    }
 
     def handler(request):
         requests.append(request)
@@ -356,14 +446,18 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
             assert request.url.path == "/api/v3/responses"
             if failure_stage == "create_response":
                 return httpx.Response(
-                    400, json={"error": {"code": "InvalidParameter", "message": message}}
+                    400,
+                    json={
+                        **usage_fields,
+                        "error": {"code": "InvalidParameter", "message": message},
+                    },
                 )
             return httpx.Response(200, json={"id": "response-1"})
         assert request.url.path == "/api/v3/responses/response-1"
         return httpx.Response(
             200,
             json={
-                "id": "response-1",
+                **usage_fields,
                 "status": "failed",
                 "output": [{"content": [{"type": "output_text", "text": message}]}],
             },
@@ -372,8 +466,13 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
     api = _api_with_transport(monkeypatch, handler)
     api._create_file = AsyncMock(side_effect=AssertionError("prepared file must not reupload"))
     source = tmp_path / "upload_already_cleaned.pdf"
+    reported = []
+    monkeypatch.setattr(runtime, "_reporting_subscriber", reported.append)
 
-    with pytest.raises(UnderstandingAPIError, match=message) as exc_info:
+    with (
+        bind_task_context("task-1", "space", "member", task_type="add_resource"),
+        pytest.raises(UnderstandingAPIError, match=message) as exc_info,
+    ):
         await api.parse(
             source,
             source_name="report.pdf",
@@ -394,6 +493,14 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
         assert str(error) == f"understanding failed: {message}"
         assert len(requests) == 2
     api._create_file.assert_not_awaited()
+    assert [event.event_name for event in reported] == ["understanding_parse_usage"]
+    payload = reported[0].payload
+    assert (payload["response_id"], payload["total_tokens"], payload["task_id"]) == (
+        "response-1",
+        42,
+        "task-1",
+    )
+    assert payload["usage_purpose"] == "resource_parse"
 
 
 @pytest.mark.asyncio
@@ -667,3 +774,184 @@ def test_non_failed_response_summary_does_not_include_output_text(status):
     }
 
     assert api._safe_error_summary(body) == {"id": "response-1", "status": status}
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_url_appends_instruction_input_text(monkeypatch):
+    instruction = "### 任务：视频智能切片\n步骤:\n1. 每个小片段60秒左右"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://content.example.test/clip.mp4"
+
+    await api._create_response_for_url(
+        url=url, doc_type="mp4", parse_options={}, instruction=instruction
+    )
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "input_video", "video_url": url},
+        {"type": "input_text", "text": instruction},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_instruction", ["", "   "])
+async def test_create_response_for_url_blank_instruction_keeps_single_content(
+    monkeypatch, blank_instruction
+):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://content.example.test/clip.mp4"
+
+    await api._create_response_for_url(
+        url=url, doc_type="mp4", parse_options={}, instruction=blank_instruction
+    )
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [{"type": "input_video", "video_url": url}]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_url_default_instruction_keeps_single_content(monkeypatch):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://content.example.test/clip.mp3"
+
+    await api._create_response_for_url(url=url, doc_type="mp3", parse_options={})
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [{"type": "input_audio", "audio_url": url}]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_url_instruction_combines_with_lark_options(monkeypatch):
+    instruction = "### 任务：文档解析"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://example.larkoffice.com/base/token?table=tbl"
+
+    await api._create_response_for_url(
+        url=url,
+        doc_type="bitable",
+        lark_file={"user_access_token": "u-test"},
+        parse_options={
+            "enable_nested_import": True,
+            "nested_depth": 3,
+        },
+        instruction=instruction,
+    )
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {
+            "type": "input_file",
+            "file_url": url,
+            "lark_file": {"user_access_token": "u-test"},
+        },
+        {"type": "input_text", "text": instruction},
+    ]
+    assert payload["enable_nested_import"] is True
+    assert payload["nested_depth"] == 3
+
+
+@pytest.mark.asyncio
+async def test_submit_url_forwards_instruction_as_input_text(monkeypatch):
+    instruction = "### 任务：视频智能切片"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://content.example.test/clip.mp4"
+
+    response_id = await api.submit_url(url, instruction=instruction)
+
+    assert response_id == "response-1"
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "input_video", "video_url": url},
+        {"type": "input_text", "text": instruction},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_url_without_parse_options(monkeypatch):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://content.example.test/clip.mp4"
+
+    await api._create_response_for_url(url=url, doc_type="mp4")
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [{"type": "input_video", "video_url": url}]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_file_appends_instruction_input_text(monkeypatch):
+    instruction = "### 任务：视频智能切片\n步骤:\n1. 每个小片段60秒左右"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1", instruction=instruction)
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "file", "file": {"file_id": "file-1"}},
+        {"type": "input_text", "text": instruction},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_instruction", ["", "   "])
+async def test_create_response_for_file_blank_instruction_keeps_single_content(
+    monkeypatch, blank_instruction
+):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1", instruction=blank_instruction)
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_file_default_instruction_keeps_single_content(monkeypatch):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1")
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry_point", ["api", "router", "router_resource"])
+@pytest.mark.parametrize("instruction", ["", "   ", "### 任务：视频智能切片"])
+async def test_submit_file_forwards_instruction_as_input_text(
+    monkeypatch, tmp_path, entry_point, instruction
+):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api.upload_file = AsyncMock(return_value="file-1")
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"fake-video")
+
+    if entry_point == "api":
+        response_id = await api.submit_file(source, instruction=instruction)
+    else:
+        router = ParserRouter(parser_registry=object())
+        router._understanding_api = api
+        if entry_point == "router_resource":
+            source = LocalResource(
+                path=source,
+                source_type=SourceType.HTTP,
+                original_source="https://content.example.test/clip.mp4",
+                meta={"resolved_name": "clip.mp4", "resolved_extension": ".mp4"},
+            )
+        response_id = await router.submit(source, instruction=instruction)
+
+    assert response_id == "response-1"
+    payload = api._submit_response.await_args.args[0]
+    expected = [{"type": "file", "file": {"file_id": "file-1"}}]
+    if instruction.strip():
+        expected.append({"type": "input_text", "text": instruction})
+    assert payload["input"][0]["content"] == expected

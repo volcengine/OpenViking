@@ -244,19 +244,27 @@ class LocalFileProvider(BaseProvider):
         assert self.key_file is not None
         if self.key_file.exists():
             # Read existing key
-            with open(self.key_file, "r") as f:
+            with open(self.key_file, "r", encoding="utf-8") as f:
                 hex_key = f.read().strip()
             try:
-                return bytes.fromhex(hex_key)
+                root_key = bytes.fromhex(hex_key)
             except ValueError:
                 raise ConfigError(f"Invalid root key format in {self.key_file}")
+            # A truncated or hand-edited key file must not silently become a
+            # shorter root key: the account keys derived from it would encrypt
+            # new files under a key the real 32-byte root key cannot open.
+            if len(root_key) != 32:
+                raise ConfigError(
+                    f"Invalid root key in {self.key_file}: expected 32 bytes, got {len(root_key)}"
+                )
+            return root_key
         else:
             # Create new key
             root_key = secrets.token_bytes(32)
             # Ensure parent directory exists
             self.key_file.parent.mkdir(parents=True, exist_ok=True)
             # Write file with permissions 0600
-            with open(self.key_file, "w") as f:
+            with open(self.key_file, "w", encoding="utf-8") as f:
                 f.write(root_key.hex())
             # Set file permissions
             os.chmod(self.key_file, 0o600)

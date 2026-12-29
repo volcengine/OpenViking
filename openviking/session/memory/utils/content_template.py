@@ -21,8 +21,6 @@ MAX_CONTENT_TEMPLATE_BYTES = 64 * 1024
 MAX_CONTENT_OUTPUT_BYTES = 1024 * 1024
 CONTENT_TEMPLATE_FIELDS = {
     "events": ("event_name", "goal", "summary", "ranges"),
-    "soul": ("core_truths", "boundaries", "vibe", "continuity"),
-    "identity": ("name", "creature", "vibe", "emoji", "avatar", "introduction"),
 }
 # Positional argument counts; these helpers only read the current extraction context.
 _EVENT_METHODS = {
@@ -135,7 +133,7 @@ def _parse(
         tree = env.parse(template)
         allowed = set(variables if variables is not None else CONTENT_TEMPLATE_FIELDS[memory_type])
         if memory_type == "events":
-            allowed.add("extract_context")
+            allowed.update({"extract_context", "no_conversation_source"})
         all_nodes = list(tree.find_all(nodes.Node))
         if len(all_nodes) > 2048:
             raise ContentTemplateError("template_too_complex")
@@ -302,6 +300,7 @@ def render_content_template(
     ):
         raise ContentTemplateError("invalid_field_value")
     if memory_type == "events":
+        values["no_conversation_source"] = fields.get("no_conversation_source") is True
         values["extract_context"] = {
             name: partial(_call_event_helper, env, getattr(extract_context, name), values["ranges"])
             for name in _EVENT_METHODS

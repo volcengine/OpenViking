@@ -10,7 +10,8 @@ import hashlib
 import re
 from typing import Any, Dict
 
-from openviking.session.memory.dataclass import MemoryTypeSchema
+from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
+from openviking.session.memory.merge_op import FieldType
 from openviking.session.memory.utils.model import model_to_dict
 from openviking.session.memory.utils.template_utils import TemplateUtils
 
@@ -73,9 +74,9 @@ def _split_safe_extension(segment: str) -> tuple[str, str]:
 
 
 def _portable_uri_segment(segment: str) -> str:
-    """Rewrite one non-portable segment without collapsing distinct logical names."""
+    """Rewrite one segment so it is portable and free of whitespace."""
     if _is_portable_uri_segment(segment):
-        return segment
+        return re.sub(r"\s+", "_", segment)
 
     digest = hashlib.sha256(segment.encode("utf-8", errors="surrogatepass")).hexdigest()
     suffix = f"{_PORTABLE_SEGMENT_MARKER}{digest[:_PORTABLE_SEGMENT_HASH_LENGTH]}"
@@ -98,7 +99,7 @@ def _portable_uri_segment(segment: str) -> str:
 
     stem, extension = _split_safe_extension(cleaned)
     stem = stem.rstrip(" .") or "_"
-    return f"{stem}{suffix}{extension}"
+    return re.sub(r"\s+", "_", f"{stem}{suffix}{extension}")
 
 
 def _render_portable_uri_template(
@@ -204,6 +205,31 @@ def generate_uri(
         if context[var] is None:
             raise ValueError(f"Template variable '{var}' has None value")
     return _render_portable_uri_template(uri_template, context, extract_context)
+
+
+def memory_matches_uri_ignoring_case(
+    card: MemoryFile,
+    schema: MemoryTypeSchema,
+    user_space: str,
+    extract_context: Any = None,
+) -> bool:
+    """Match the stored identity of a card to its legacy path."""
+    if not card.uri or card.memory_type != schema.memory_type:
+        return False
+    fields = card.extra_fields
+    identity_fields = set(schema.identity_fields(include_peer_id=False))
+    for field in schema.fields:
+        if field.name not in identity_fields:
+            continue
+        value = fields.get(field.name)
+        if value is None or (
+            field.field_type == FieldType.STRING
+            and (not isinstance(value, str) or not value.strip())
+        ):
+            return False
+    return (
+        generate_uri(schema, fields, user_space, extract_context).casefold() == card.uri.casefold()
+    )
 
 
 def validate_uri_template(memory_type: MemoryTypeSchema) -> bool:

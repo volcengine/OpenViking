@@ -32,13 +32,15 @@ runs:
       if: inputs.artifact == ''
       shell: bash
       env:
+        # maturin emits Unicode logs that Windows' legacy stdout cannot encode.
+        PYTHONIOENCODING: utf-8
         OV_REQUIRE_RAGFS_BUILD: '1'
         OV_SKIP_STUDIO_BUILD: '1'
       run: uv run --no-sync python setup.py build_ext --inplace
     - name: Verify native imports
       shell: bash
       run: |
-        uv run --no-sync python -c "import openviking.lib.ragfs_python; import openviking.storage.vectordb.engine as engine; assert engine.ENGINE_VARIANT != 'unavailable', 'Native engine was not loaded'"
+        uv run --no-sync python -c "import openviking.lib.ragfs_python; import openviking.lib.ov_svr_python; import openviking.storage.vectordb.engine as engine; assert engine.ENGINE_VARIANT != 'unavailable', 'Native engine was not loaded'"
     - name: Install Python entry points without recompiling native code
       shell: bash
       env:

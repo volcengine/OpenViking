@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { sendSessionMessages } from "./lib/batch-send.mjs";
-import { listPending } from "./lib/pending-queue.mjs";
+import { sendSessionMessages } from "../agent-hook-plugin/lib/batch-send.mjs";
+import { enqueue, listPending } from "../agent-hook-plugin/lib/pending-queue.mjs";
 
 function payloads(count, offset = 0) {
   return Array.from({ length: count }, (_, i) => ({
@@ -54,6 +54,8 @@ test("sendSessionMessages chunks batches at the server limit", async () => {
     queued: 0,
     enqueueFailed: 0,
     failed: 0,
+    refused: 0,
+    status: 0,
     retryable: false,
     usedBatch: true,
     lastError: null,
@@ -113,6 +115,26 @@ test("sendSessionMessages queues the unsent suffix after a retryable batch failu
       ["message-100", "message-101", "message-102"],
     );
     assert.ok(pending[1].entry.createdAt > pending[0].entry.createdAt);
+  });
+});
+
+test("sendSessionMessages does not send past a queued commit that still fails", async () => {
+  await withPendingDir(async () => {
+    await enqueue("commitSession", "held", {}, { createdAt: Date.now() - 2 });
+    await enqueue("addMessage", "held", { role: "user", content: "h1" }, { createdAt: Date.now() - 1 });
+    const calls = [];
+    const res = await sendSessionMessages(
+      async (path) => {
+        calls.push(path);
+        return { ok: false, status: 503, error: { message: "unavailable" } };
+      },
+      "held",
+      [{ role: "user", content: "h2" }],
+      { enqueueOnRetryable: true },
+    );
+
+    assert.deepEqual(calls, ["/api/v1/sessions/held/commit"]);
+    assert.equal(res.queued, 1);
   });
 });
 

@@ -93,8 +93,8 @@ def worker_write_and_crash(path, start_id, count, event_ready):
 
         print(f"[Subprocess] Upserting {count} mixed-format items...")
         col.upsert_data(data[2:])
-        col.update_data([{"id": start_id, "data": LARGE_TEXT}])
-        col.update_data([{"id": start_id, "data": LARGE_TEXT + " updated"}])
+        col.upsert_data([{"id": start_id, "vector": [0.1] * 4, "data": LARGE_TEXT}])
+        col.upsert_data([{"id": start_id, "vector": [0.1] * 4, "data": LARGE_TEXT + " updated"}])
         # Replay long PUT and DEL runs, including a large deletion, without
         # changing the final count.
         transient_ids = list(range(start_id + count, start_id + 2 * count))

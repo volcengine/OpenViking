@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="860" viewBox="0 0 1480 860" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="858.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">群聊消息门控流水线与 ReleaseGate 批释放</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">把“要不要唤醒模型”和“要不要发言”分开：所有消息先写库并同步 OpenViking，被拦下的 held 消息不消耗主模型 token</text>
+<rect x="40" y="108" width="224" height="120" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="152.0" y="141.75" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">群聊消息到达</text>
+<text x="152.0" y="162.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">先写 connector_events</text>
+<text x="152.0" y="181.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">先写 cognition_journal</text>
+<text x="152.0" y="200.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">异步同步 OpenViking</text>
+<circle cx="42" cy="110" r="12" fill="#0A7C93"/>
+<text x="42" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">0</text>
+<rect x="308" y="102" width="356" height="396" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="486" y="134" font-size="15" font-weight="700" fill="#7F3BF5" text-anchor="middle">第一层：确定性规则分流 (listenVerdict)</text>
+<text x="486" y="155" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">热加载 listen.json · 零模型调用</text>
+<rect x="330" y="172" width="312" height="86" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="486.0" y="199.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">直呼信号 → 立即唤醒 (listen=NULL)</text>
+<text x="486.0" y="220.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">@bot / 回复引用 bot / 叫名字或别名</text>
+<text x="486.0" y="237.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">绕过安静等待，连同暂留行一起送出</text>
+<rect x="330" y="276" width="312" height="96" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="486.0" y="299.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">弱信号或 all 档 → 等安静 (pending)</text>
+<text x="486.0" y="320.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">30m 内答过的人 · 8h 内参与的话题</text>
+<text x="486.0" y="337.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">关键词（10m 冷却）· @主人 · all 档</text>
+<text x="486.0" y="355.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">（若 @/回复了别人，不触发粘性）</text>
+<rect x="330" y="390" width="312" height="92" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.8"/>
+<text x="486.0" y="420.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">无信号：按档位分岔</text>
+<text x="486.0" y="441.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">smart 档 → 进 judge 批待小模型判</text>
+<text x="486.0" y="458.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">mention 档 → held（零 token 旁听）</text>
+<rect x="708" y="114" width="732" height="384" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="1074" y="144" font-size="15" font-weight="700" fill="#D97706" text-anchor="middle">第二层：ReleaseGate 安静窗口 + 第三层：smart 小模型判官</text>
+<rect x="732" y="166" width="314" height="130" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="889.0" y="205.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">ReleaseGate（单调时钟批释放）</text>
+<text x="889.0" y="226.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">安静 3s 后成批释放 (SETTLE_MS)</text>
+<text x="889.0" y="244.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">刚放行留 20s 宽限防打断 (TURN_GRACE)</text>
+<text x="889.0" y="262.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">最长不超 45s 封顶 (MAX_HOLD_MS)</text>
+<rect x="732" y="316" width="362" height="164" rx="12" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="913" y="342" font-size="13.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">smart 判官（System One / Decisions / Chat）</text>
+<text x="913" y="363" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">输入：角色摘要 + 10 行前文 + ≤50 行新消息 + focus</text>
+<rect x="744" y="376" width="338" height="48" rx="7" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="913" y="396" font-size="11" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p = max(addressed, max(owner, domain, open_call)</text>
+<text x="913" y="414" font-size="11" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">× (1 − other_recipient))   ≥ 0.5 → 唤醒</text>
+<text x="913" y="444" font-size="12" font-weight="600" fill="#1D9358" text-anchor="middle">实测 47 真实样本：System One 平均 F1 = 93</text>
+<text x="913" y="464" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">10s 超时不重试，失败降级为 held（10m 告警主人）</text>
+<rect x="1162" y="166" width="254" height="130" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1289.0" y="206.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">唤醒 Router（进主模型）</text>
+<text x="1289.0" y="227.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">附带最近 5–20 行 [daemon context]</text>
+<text x="1289.0" y="245.15" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">（含期间所有 held 旁听行）</text>
+<text x="1289.0" y="262.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">醒了≠必回，仍可 stay_silent</text>
+<rect x="1162" y="326" width="254" height="140" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="1289.0" y="371.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">保持 held（零 token 旁听）</text>
+<text x="1289.0" y="392.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">不唤醒主模型 · 无推理开销</text>
+<text x="1289.0" y="410.15" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">不需表态 · 不触发新鲜度拦截</text>
+<text x="1289.0" y="427.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">已存 OpenViking，随时可检索</text>
+<polyline points="264,168 306,168" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="306.0,168.0 297.0,172.7 297.0,163.3" fill="#0A7C93"/>
+<polyline points="642,215 684,215 684,96 1289,96 1289,164" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1289.0,164.0 1284.3,155.0 1293.7,155.0" fill="#1D9358"/>
+<polyline points="642,324 688,324 688,231 730,231" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="730.0,231.0 721.0,235.7 721.0,226.3" fill="#D97706"/>
+<polyline points="1046,231 1160,231" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,231.0 1151.0,235.7 1151.0,226.3" fill="#1D9358"/>
+<polyline points="642,418 730,418" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="730.0,418.0 721.0,422.7 721.0,413.3" fill="#7F3BF5"/>
+<polyline points="1094,355 1126,355 1126,260 1160,260" fill="none" stroke="#1D9358" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,260.0 1151.0,264.7 1151.0,255.3" fill="#1D9358"/>
+<text x="1122" y="310" font-size="11" font-weight="700" fill="#1D9358" text-anchor="end" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p≥0.5</text>
+<polyline points="1094,405 1160,405" fill="none" stroke="#4E5969" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,405.0 1151.0,409.7 1151.0,400.3" fill="#4E5969"/>
+<text x="1127" y="424" font-size="11" font-weight="700" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p&lt;0.5</text>
+<rect x="40" y="534" width="1400" height="286" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="566" font-size="16.5" font-weight="700" fill="#3370FF" text-anchor="start">ReleaseGate 时间轴：按安静窗口批释放，避免高频群聊反复触发 Freshness Fence</text>
+<text x="68" y="592" font-size="13" font-weight="400" fill="#4E5969" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">due = min( max(lastActivity + 3s, grace ? lastRelease + 20s : -∞), firstWaiting + 45s )  — 单调时钟不受 NTP 校时影响</text>
+<line x1="80" y1="682" x2="1380" y2="682" stroke="#4E5969" stroke-width="2.2"/>
+<circle cx="130" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="130" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=0s</text>
+<text x="130" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">消息 1 到达</text>
+<circle cx="250" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="250" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=1.2s</text>
+<text x="250" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">消息 2 到达</text>
+<circle cx="370" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="370" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=2.5s</text>
+<text x="370" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">消息 3 到达</text>
+<circle cx="560" cy="682" r="7" fill="#1D9358" stroke="#FFFFFF" stroke-width="2"/>
+<text x="560" y="666" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=5.5s</text>
+<text x="560" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">安静满 3s → 整批释放</text>
+<circle cx="760" cy="682" r="7" fill="#D97706" stroke="#FFFFFF" stroke-width="2"/>
+<text x="760" y="666" font-size="12" font-weight="700" fill="#D97706" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=12s</text>
+<text x="760" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">新消息 4 到达（宽限期内暂缓）</text>
+<circle cx="1020" cy="682" r="7" fill="#7F3BF5" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1020" y="666" font-size="12" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=18s</text>
+<text x="1020" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Router 发出回复 → 宽限提前结束</text>
+<circle cx="1260" cy="682" r="7" fill="#1D9358" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1260" y="666" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=21s</text>
+<text x="1260" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">回复后安静满 3s → 释放消息 4</text>
+<line x1="370" y1="730" x2="560" y2="730" stroke="#1D9358" stroke-width="2"/>
+<text x="465" y="750" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">SETTLE_MS = 3s</text>
+<line x1="560" y1="730" x2="1020" y2="730" stroke="#D97706" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="790" y="750" font-size="12" font-weight="700" fill="#D97706" text-anchor="middle">TURN_GRACE_MS (最长 20s，回复即结束)</text>
+<text x="68" y="796" font-size="13" font-weight="400" fill="#646A73" text-anchor="start">效果：群里刷屏时不再每条都把刚生成的回复打成 stale_decision；最长 45s 上限保证持续刷屏也不会一直等下去。</text>
+</svg>

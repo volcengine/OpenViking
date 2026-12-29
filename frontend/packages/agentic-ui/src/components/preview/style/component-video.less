@@ -1,0 +1,53 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-preview-component-video-1 {
+  position: relative;
+  height: 100%;
+  width: 100%;
+}
+.@{agentic-prefix}-preview-component-video-2 {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.@{agentic-prefix}-preview-component-video-3 {
+  position: absolute;
+  bottom: calc(0.25rem * 2);
+  left: calc(0.25rem * 2);
+  cursor: default;
+  overflow: hidden;
+  border-radius: @agentic-preview-video-3-border-radius;
+  background-color: var(--color-black);
+  @supports (color: color-mix(in lab, red, red)) {
+    background-color: color-mix(in oklab, var(--color-black) 35%, transparent);
+  }
+  padding-inline: calc(0.25rem * 1.5);
+  padding-block: calc(0.25rem * 1);
+  font-size: @agentic-preview-video-3-font-size;
+  --agentic-internal-leading: 1;
+  line-height: @agentic-preview-video-3-line-height;
+  color: var(--color-bg-1);
+  --agentic-internal-backdrop-blur: blur(12px);
+  -webkit-backdrop-filter: ~"var(--agentic-internal-backdrop-blur,)"
+    ~"var(--agentic-internal-backdrop-brightness,)"
+    ~"var(--agentic-internal-backdrop-contrast,)"
+    ~"var(--agentic-internal-backdrop-grayscale,)"
+    ~"var(--agentic-internal-backdrop-hue-rotate,)"
+    ~"var(--agentic-internal-backdrop-invert,)"
+    ~"var(--agentic-internal-backdrop-opacity,)"
+    ~"var(--agentic-internal-backdrop-saturate,)"
+    ~"var(--agentic-internal-backdrop-sepia,)";
+  backdrop-filter: ~"var(--agentic-internal-backdrop-blur,)"
+    ~"var(--agentic-internal-backdrop-brightness,)"
+    ~"var(--agentic-internal-backdrop-contrast,)"
+    ~"var(--agentic-internal-backdrop-grayscale,)"
+    ~"var(--agentic-internal-backdrop-hue-rotate,)"
+    ~"var(--agentic-internal-backdrop-invert,)"
+    ~"var(--agentic-internal-backdrop-opacity,)"
+    ~"var(--agentic-internal-backdrop-saturate,)"
+    ~"var(--agentic-internal-backdrop-sepia,)";
+}

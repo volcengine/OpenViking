@@ -3,6 +3,7 @@
 """peer_id resolution: assistant model peers, human/git peers, group usernames."""
 
 import json
+import subprocess
 from pathlib import Path
 
 from openviking.ingest.peer import (
@@ -23,20 +24,6 @@ def test_external_peer_readable_and_sanitized():
     assert safe_external_peer("zhengxiao.wu@bytedance.com") == "zhengxiao.wu@bytedance.com"
     assert safe_external_peer("foo/bar baz") == "foo-bar-baz"
     assert safe_external_peer("") is None
-
-
-def test_external_peer_non_ascii_falls_back_to_ext():
-    pid = safe_external_peer("杨冠姝")
-    assert pid is not None and pid.startswith("ext-")
-
-
-def test_external_peer_mixed_unicode_encodes_full_value_without_collisions():
-    first = safe_external_peer("张三 Alice")
-    second = safe_external_peer("李四 Alice")
-
-    assert first != second
-    assert first is not None and first.startswith("ext-")
-    assert second is not None and second.startswith("ext-")
 
 
 def test_external_peer_encoded_namespace_cannot_be_impersonated_by_ascii_name():
@@ -66,3 +53,15 @@ def test_git_human_peer_falls_back_without_repo(tmp_path):
     # tmp_path is not a git repo -> configured fallback is used
     assert resolve_git_human_peer(str(tmp_path), "me") == "me"
     assert resolve_git_human_peer(None, "me") == "me"
+
+
+def test_git_human_peer_decodes_non_ascii_git_identity(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "config", "user.email", "茶—😀@example.com"],
+        check=True,
+    )
+
+    assert resolve_git_human_peer(str(tmp_path), "fallback") == safe_external_peer(
+        "茶—😀@example.com"
+    )

@@ -79,6 +79,8 @@ OpenViking 重视聚焦且经过充分理解的改动。无论是否使用 AI �
 | Integration | VikingBot 与 Agent 编译 | `bot`、`ov compile` | `@yeshion23333`、`@fujiajie666` |
 | Client | SDK、CLI 与 LangChain | `sdk`、`crates/ov_cli`、`integrations/frameworks/langchain` | `@zhoujh01`、`@t0saki`、`@ehz0ah` |
 | Product | Web Studio | `web-studio` | `@yufeng201`、`@ZaynJarvis` |
+| Product | OpenViking SuperAgent | `superagent` | `@krsish`、`@ZaynJarvis`、`@t0saki` |
+| Product | OpenViking SuperAgent Console | `superagent/packages/console` | `@yufeng201` |
 | Project | 文档、CI 与 Plugin 发布 | `docs`、`.github/workflows` | `@yufeng201`、`@ZaynJarvis` |
 
 跨模块改动或 Owner 不明确时，请先确认主要影响域，再 @ `@qin-ctx`、`@ZaynJarvis` 或 `@zhoujh01`。
@@ -125,7 +127,7 @@ uv run openviking-server init
 uv run openviking-server doctor
 ```
 
-配置说明和 Provider 示例见[配置指南](https://docs.openviking.ai/zh/guides/01-configuration)。
+配置说明和 Provider 示例见[配置指南](https://docs.openviking.ai/zh/reference/config/server)。
 
 修改 RAGFS Rust Binding、内置 Rust CLI 或 C++ 扩展后，需要重新构建原生组件：
 
@@ -194,6 +196,10 @@ uv run mypy <changed-paths>
 
 Rust、Go、TypeScript、文档和 Plugin 改动，请使用对应组件定义的格式化、Lint、类型检查
 和测试命令。
+
+新增或修改日志前阅读[开发者日志规范](LOGGING_CN.md)，遵守其中的级别、内容安全、
+输出归属和验证要求。Python 运行日志使用 `get_logger(__name__)`；bootstrap、
+交互式展示和协议输出遵守规范中的独立边界。
 
 ### 测试
 

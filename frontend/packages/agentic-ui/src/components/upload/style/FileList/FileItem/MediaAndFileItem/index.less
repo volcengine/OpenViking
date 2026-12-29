@@ -1,0 +1,87 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--wrapper {
+  display: flex;
+  width: 160px;
+  height: 60px;
+  padding: @agentic-upload-file-list-file-item-media-and-file-item--wrapper-padding;
+  align-items: center;
+  gap: @agentic-upload-file-list-file-item-media-and-file-item--wrapper-gap;
+  border-radius: @agentic-upload-file-list-file-item-media-and-file-item--wrapper-border-radius;
+  position: relative;
+  --progress: 0%;
+  background: linear-gradient(
+    to right,
+    var(--color-bg-5) 0%,
+    var(--color-bg-5) var(--progress),
+    var(--color-bg-3) var(--progress),
+    var(--color-bg-3) 100%
+  );
+  transition: background 0.2s linear;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  border-radius: @agentic-upload-file-list-file-item-media-and-file-item--icon-border-radius;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--icon > svg {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--description {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: @agentic-upload-file-list-file-item-media-and-file-item--description-gap;
+  flex: 1 0 0;
+  width: 0;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--title {
+  width: 100%;
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  font-family: @agentic-font-family;
+  font-size: @agentic-upload-file-list-file-item-media-and-file-item--title-font-size;
+  font-style: normal;
+  font-weight: @agentic-upload-file-list-file-item-media-and-file-item--title-font-weight;
+  line-height: @agentic-upload-file-list-file-item-media-and-file-item--title-line-height;
+  letter-spacing: 0.036px;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--extra {
+  display: flex;
+  align-items: center;
+  gap: @agentic-upload-file-list-file-item-media-and-file-item--extra-gap;
+  color: var(--color-text-3);
+  font-family: @agentic-font-family;
+  font-size: @agentic-upload-file-list-file-item-media-and-file-item--extra-font-size;
+  font-style: normal;
+  font-weight: @agentic-upload-file-list-file-item-media-and-file-item--extra-font-weight;
+  line-height: @agentic-upload-file-list-file-item-media-and-file-item--extra-line-height;
+  letter-spacing: 0.13px;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--close-icon {
+  width: 14px;
+  height: 14px;
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  cursor: pointer;
+}
+@media screen and (min-width: 768px) {
+  .@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--wrapper
+    .@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--close-icon {
+    opacity: 0;
+  }
+  .@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--wrapper:hover
+    .@{agentic-prefix}-upload-file-list-file-item-media-and-file-item--close-icon {
+    opacity: 1;
+  }
+}

@@ -8,6 +8,7 @@ import fnmatch
 import hashlib
 import html
 import json
+import random
 import re
 import shlex
 import uuid
@@ -20,6 +21,7 @@ from loguru import logger
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.skill_loader import SkillLoader
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import ConflictError
 from vikingbot.agent.remote_skill_cache import (
     RemoteSkillCacheError,
     RemoteSkillCacheKey,
@@ -40,6 +42,9 @@ _SKILL_EXCLUDED_FILES = frozenset(
 _EXEC_PATH_PREFIX = r"(?<![A-Za-z0-9_./-])"
 _EXEC_PATH_SUFFIX = r"(?=$|[\s\"'`;|&()<>])"
 _MATERIALIZED_SKILL_ROOT = ".remote-skill"
+_MANIFEST_LOCK_TIMEOUT_SECONDS = 10.0
+_MANIFEST_LOCK_BASE_DELAY_SECONDS = 0.05
+_MANIFEST_LOCK_MAX_DELAY_SECONDS = 1.0
 _TRANSPORT_TOOLS = frozenset({"openviking_multi_read"})
 _SHELL_CONTROL_TOKENS = frozenset({";", "&", "&&", "|", "||", "<", ">", "<<", ">>"})
 _EXEC_FILE_CONSUMERS = frozenset(
@@ -298,7 +303,7 @@ def _manifest_signature(result: Mapping[str, Any]) -> str:
     payload = {
         "root_uri": result.get("root_uri") or result.get("uri"),
         "revision": result.get("revision"),
-        "content_sha256": result.get("content_sha256"),
+        "visible_content_sha256": result.get("visible_content_sha256"),
         "files": sorted(files, key=lambda item: str(item.get("path") or "")),
     }
     return hashlib.sha256(
@@ -320,6 +325,7 @@ class SkillRuntimeContext:
         actor_peer_id: str | None,
         local_skill_names: Iterable[str] = (),
         request_id: str | None = None,
+        reject_unlisted_exec_paths: bool = True,
     ):
         self.config = config
         self.settings: RemoteSkillsConfig = config.remote_skills
@@ -330,6 +336,7 @@ class SkillRuntimeContext:
         self.actor_peer_id = actor_peer_id
         self.local_skill_names = {str(name) for name in local_skill_names}
         self.request_id = request_id or uuid.uuid4().hex
+        self._reject_unlisted_exec_paths = reject_unlisted_exec_paths
         self.candidates: list[RemoteSkillCandidate] = []
         self.active_skills: dict[str, ActiveRemoteSkill] = {}
         self.materializations: dict[str, str] = {}
@@ -440,12 +447,25 @@ class SkillRuntimeContext:
     def is_skill_definition_uri(uri: str) -> bool:
         try:
             _skill_identity_from_uri(uri)
-        except SkillRuntimeError:
+        except (SkillRuntimeError, ValueError):
+            # A workspace path is not a Skill definition. The tool call reports it as a
+            # file the Skill does not have, which the model can correct.
             return False
         return _normalize_uri(uri).endswith("/SKILL.md")
 
     def is_activation_call(self, tool_name: str, params: Mapping[str, Any]) -> bool:
-        if tool_name != "openviking_multi_read":
+        if tool_name != "openviking_multi_read" or params.get("with_revision"):
+            return False
+        offset = params.get("offset", 0)
+        limit = params.get("limit", -1)
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or offset != 0
+            or limit != -1
+        ):
             return False
         return any(self.is_skill_definition_uri(str(uri)) for uri in params.get("uris") or [])
 
@@ -462,42 +482,64 @@ class SkillRuntimeContext:
                 return False
         return True
 
-    async def activate_from_read(self, uri: str, content: str) -> ActiveRemoteSkill | None:
-        """Activate a Skill after the existing multi-read tool reads SKILL.md."""
-        if not self.is_skill_definition_uri(uri):
-            self.note_remote_read(uri)
-            return None
+    @staticmethod
+    async def _read_skill_manifest(client: Any, name: str, target_uri: str) -> dict[str, Any]:
+        """Read a Skill's manifest, waiting out another read of the same package.
 
-        name, target_uri, root_uri, skill_md_uri = _skill_identity_from_uri(uri)
-        lock = self._activation_locks.setdefault(root_uri, asyncio.Lock())
-        async with lock:
-            existing = self.active_skills.get(root_uri)
-            if existing is not None:
-                return existing
-            if len(content.encode("utf-8")) > self.settings.max_file_bytes:
-                raise SkillRuntimeError(
-                    "SKILL_PACKAGE_TOO_LARGE", "Remote SKILL.md exceeds the file limit"
-                )
+        OpenViking answers an integrity read under an exclusive lock on the package and
+        refuses a second reader at once, although it holds the lock only briefly. A compile
+        activates its Skill once per task, but another task or agent session can still read
+        the same Skill at the same moment.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _MANIFEST_LOCK_TIMEOUT_SECONDS
+        delay = _MANIFEST_LOCK_BASE_DELAY_SECONDS
+        while True:
             try:
-                parsed = SkillLoader.parse(content, source_path=skill_md_uri)
-            except Exception as exc:
-                raise SkillRuntimeError("SKILL_INVALID", str(exc)) from exc
-            parsed_name = str(parsed.get("name") or "").strip()
-            if parsed_name != name:
-                raise SkillRuntimeError(
-                    "SKILL_INVALID",
-                    f"Skill name {parsed_name!r} does not match URI name {name!r}",
-                )
-
-            client = await self._get_client()
-            try:
-                result = await client.get_skill(
+                return await client.get_skill(
                     name,
                     target_uri=target_uri,
                     include_content=True,
                     include_files=True,
                     include_integrity=True,
                 )
+            except ConflictError:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise
+                # Jitter keeps parallel workers from retrying in step; never sleep
+                # past the budget the caller is waiting on.
+                await asyncio.sleep(min(delay * (1 + random.random()), remaining))
+                delay = min(delay * 2, _MANIFEST_LOCK_MAX_DELAY_SECONDS)
+
+    async def activate_from_read(self, uri: str, content: str) -> ActiveRemoteSkill | None:
+        """Activate a Skill after the existing multi-read tool reads SKILL.md."""
+        if not self.is_skill_definition_uri(uri):
+            self.note_remote_read(uri)
+            return None
+        if not content:
+            raise SkillRuntimeError("SKILL_INVALID", "OpenViking returned an empty SKILL.md read")
+
+        name, target_uri, root_uri, skill_md_uri = _skill_identity_from_uri(uri)
+        lock = self._activation_locks.setdefault(root_uri, asyncio.Lock())
+        async with lock:
+            existing = self.active_skills.get(root_uri)
+            if existing is not None:
+                if existing.content != content:
+                    raise SkillRuntimeError(
+                        "SKILL_REVISION_CHANGED",
+                        "Remote SKILL.md changed after activation; read it again in a new turn",
+                    )
+                return existing
+            definition_bytes = content.encode("utf-8")
+            if len(definition_bytes) > self.settings.max_file_bytes:
+                raise SkillRuntimeError(
+                    "SKILL_PACKAGE_TOO_LARGE", "Remote SKILL.md exceeds the file limit"
+                )
+
+            client = await self._get_client()
+            try:
+                result = await self._read_skill_manifest(client, name, target_uri)
             except Exception as exc:
                 raise SkillRuntimeError("SKILL_NOT_FOUND", str(exc)) from exc
 
@@ -513,18 +555,15 @@ class SkillRuntimeContext:
                     "SKILL_INTEGRITY_UNAVAILABLE",
                     "OpenViking did not return the canonical SKILL.md content",
                 )
-            if canonical_content != content:
-                raise SkillRuntimeError(
-                    "SKILL_REVISION_CHANGED",
-                    "Remote SKILL.md changed between read and activation",
-                )
+            canonical_bytes = canonical_content.encode("utf-8")
+            content_differs_from_read = canonical_content != content
             content_checksum = str(result.get("content_sha256") or "").strip()
             if not content_checksum:
                 raise SkillRuntimeError(
                     "SKILL_INTEGRITY_UNAVAILABLE",
                     "OpenViking did not return a SKILL.md content checksum",
                 )
-            if hashlib.sha256(canonical_content.encode("utf-8")).hexdigest() != content_checksum:
+            if hashlib.sha256(canonical_bytes).hexdigest() != content_checksum:
                 raise SkillRuntimeError(
                     "SKILL_REVISION_CHANGED",
                     "OpenViking returned inconsistent SKILL.md integrity metadata",
@@ -587,20 +626,69 @@ class SkillRuntimeContext:
                 raise SkillRuntimeError(
                     "SKILL_INVALID", "OpenViking Skill manifest is missing SKILL.md"
                 )
-            definition_bytes = canonical_content.encode("utf-8")
-            if definition.size != len(definition_bytes) or definition.sha256 != content_checksum:
-                raise SkillRuntimeError(
-                    "SKILL_REVISION_CHANGED",
-                    "SKILL.md content does not match its manifest integrity metadata",
+            definition_content = content
+            if content_differs_from_read or "visible_content_sha256" in result:
+                visible_content_checksum = str(result.get("visible_content_sha256") or "").strip()
+                if re.fullmatch(r"[0-9a-f]{64}", visible_content_checksum) is None:
+                    raise SkillRuntimeError(
+                        "SKILL_INTEGRITY_UNAVAILABLE",
+                        "OpenViking did not return a visible SKILL.md content checksum",
+                    )
+                read_checksum = (
+                    hashlib.sha256(definition_bytes).hexdigest()
+                    if content_differs_from_read
+                    else content_checksum
                 )
+                if read_checksum != visible_content_checksum:
+                    raise SkillRuntimeError(
+                        "SKILL_REVISION_CHANGED",
+                        "Initial SKILL.md read does not match the current visible content",
+                    )
 
+            if content_differs_from_read:
+                stored_content_checksum = str(result.get("stored_content_sha256") or "").strip()
+                if re.fullmatch(r"[0-9a-f]{64}", stored_content_checksum) is None:
+                    raise SkillRuntimeError(
+                        "SKILL_INTEGRITY_UNAVAILABLE",
+                        "OpenViking did not return a stored SKILL.md content checksum",
+                    )
+                try:
+                    stored_bytes = await client.download_bytes(skill_md_uri)
+                except Exception as exc:
+                    raise SkillRuntimeError(
+                        "SKILL_INTEGRITY_UNAVAILABLE",
+                        f"Could not download stored SKILL.md for integrity verification: {exc}",
+                    ) from exc
+                self._validate_downloaded_file(definition, stored_bytes)
+                downloaded_checksum = hashlib.sha256(stored_bytes).hexdigest()
+                if (
+                    stored_content_checksum != downloaded_checksum
+                    or stored_content_checksum != definition.sha256
+                ):
+                    raise SkillRuntimeError(
+                        "SKILL_REVISION_CHANGED",
+                        "Stored SKILL.md does not match the snapshot integrity metadata",
+                    )
+            else:
+                self._validate_downloaded_file(definition, canonical_bytes)
+
+            try:
+                parsed = SkillLoader.parse(definition_content, source_path=skill_md_uri)
+            except Exception as exc:
+                raise SkillRuntimeError("SKILL_INVALID", str(exc)) from exc
+            parsed_name = str(parsed.get("name") or "").strip()
+            if parsed_name != name:
+                raise SkillRuntimeError(
+                    "SKILL_INVALID",
+                    f"Skill name {parsed_name!r} does not match URI name {name!r}",
+                )
             metadata = _parse_vikingbot_metadata(parsed.get("metadata"))
             active = ActiveRemoteSkill(
                 name=name,
                 description=str(parsed.get("description") or ""),
                 root_uri=root_uri,
                 skill_md_uri=skill_md_uri,
-                content=canonical_content,
+                content=definition_content,
                 source=_source_for_uri(root_uri),
                 files=files,
                 allowed_tools=tuple(str(value) for value in parsed.get("allowed_tools") or []),
@@ -1004,7 +1092,8 @@ class SkillRuntimeContext:
                 continue
             suffix = Path(relative).suffix.lower()
             file_consumer_arg = command_name in _EXEC_FILE_CONSUMERS and index == 1
-            if (
+            # Shell arguments such as grep patterns can resemble attachment paths.
+            if self._reject_unlisted_exec_paths and (
                 explicit_relative
                 or "/" in relative
                 or suffix in _RESOURCE_LIKE_SUFFIXES
@@ -1046,7 +1135,9 @@ class SkillRuntimeContext:
             used.append(matched_skill.root_uri)
         return rewritten, tuple(dict.fromkeys(used))
 
-    async def materialize(self, skill: ActiveRemoteSkill) -> str:
+    async def materialize(
+        self, skill: ActiveRemoteSkill, *, check_requirements: bool = True
+    ) -> str:
         existing = self.materializations.get(skill.root_uri)
         if existing is not None:
             return existing
@@ -1062,7 +1153,9 @@ class SkillRuntimeContext:
                 return existing
             sandbox = await self.sandbox_manager.get_sandbox(self.session_key)
             self._materialization_started = True
-            await self._ensure_requirements(skill)
+            if check_requirements:
+                # Only a sandbox that will run the Skill's scripts needs its binaries.
+                await self._ensure_requirements(skill)
             root = self._materialized_root(skill)
             files = [
                 item
@@ -1301,12 +1394,8 @@ class SkillRuntimeContext:
         client: VikingClient | None = None,
     ) -> None:
         client = client or await self._get_client()
-        latest = await client.get_skill(
-            skill.name,
-            target_uri=_skill_identity_from_uri(skill.root_uri)[1],
-            include_content=True,
-            include_files=True,
-            include_integrity=True,
+        latest = await self._read_skill_manifest(
+            client, skill.name, _skill_identity_from_uri(skill.root_uri)[1]
         )
         if _manifest_signature(latest) != skill.manifest_signature:
             raise SkillRuntimeError(

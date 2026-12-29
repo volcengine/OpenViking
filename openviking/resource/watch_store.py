@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""The Watch store contract shared by the file and MySQL implementations.
+"""The Watch store contract shared by file and relational implementations.
 
-``run_started_at`` makes a submission visible to target transfers before the
-resource layer creates its Task. ``current_run_id`` then associates that real
-Task. Target transfers and starting submissions use the same target PathLock.
+``run_started_at`` prevents concurrent submissions of a Watch; ``current_run_id``
+associates its resource Task. Native runs also occupy the target. Connector runs
+reserve only their Watch, since their target may be a shared import root.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
+from openviking.connector.watch_auth import is_watch_auth_state
 from openviking.resource.watch_types import (
     WatchAuthority,
     WatchCandidate,
@@ -34,9 +35,7 @@ def parent_uri(uri: str) -> Optional[str]:
 
 
 def is_connector(auth_state: Optional[dict[str, Any]]) -> bool:
-    from openviking.connector.delegate import ConnectorDelegate
-
-    return ConnectorDelegate.is_watch_auth_state(auth_state)
+    return is_watch_auth_state(auth_state)
 
 
 def target_conflict_message(uri: Optional[str]) -> str:
@@ -67,7 +66,7 @@ class WatchMoveResult:
 
 
 class WatchStore(ABC):
-    """Watch rows and run occupancy (process-local for File, persistent for MySQL)."""
+    """Watch rows and run occupancy (process-local for File, persistent for SQL)."""
 
     @property
     @abstractmethod
@@ -99,7 +98,7 @@ class WatchStore(ABC):
         scope_account_id: Optional[str] = None,
         target_uri: Optional[str] = None,
     ) -> list[WatchTask]:
-        """Visible Watches; the file store keeps file order, MySQL lists newest first."""
+        """Visible Watches; File keeps file order, SQL lists newest first."""
 
     @abstractmethod
     async def list_tasks_page(
@@ -120,8 +119,10 @@ class WatchStore(ABC):
     async def create_task(self, task: WatchTask, *, initial_run_id: Optional[str] = None) -> None:
         """Insert a Watch, optionally already occupied by its first run.
 
-        Raises ConflictError when the task ID exists or the target is already
-        watched in the account, unless every Watch on it is a Connector Watch.
+        Raises ConflictError when the task ID exists, or a native Watch's target
+        is already watched by another native Watch in the account. Connector
+        Watches do not participate in target exclusivity. Native callers hold
+        the target PathLock.
         """
 
     @abstractmethod
@@ -173,8 +174,9 @@ class WatchStore(ABC):
         """Read current parameters once and occupy the Watch in the same transaction.
 
         The Watch must be live, idle and still owned by and targeting the candidate.
-        Unless manual, it must also be enabled and due. Caller holds the target
-        PathLock. Return the frozen execution snapshot, without a post-update read.
+        Unless manual, it must also be enabled and due. The candidate's Connector
+        classification must still match; native callers hold the target PathLock.
+        Return the frozen execution snapshot, without a post-update read.
         """
 
     @abstractmethod
@@ -204,7 +206,7 @@ class WatchStore(ABC):
 
     @abstractmethod
     async def has_running_overlap(self, account_id: str, uris: Sequence[str]) -> bool:
-        """Whether a running Watch target equals, contains or lies under any of *uris*."""
+        """Whether a running native Watch target overlaps *uris*."""
 
     # ── Target transfers (caller holds the transfer's PathLock) ─────────
 
