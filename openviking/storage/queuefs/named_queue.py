@@ -478,20 +478,26 @@ class NamedQueue:
             "processing": int(status["processing"]),
         }
 
-    async def snapshot(self) -> List[Dict[str, Any]]:
-        """Return all unacknowledged messages without changing queue state."""
+    async def snapshot(self, *, strict: bool = False) -> List[Dict[str, Any]]:
+        """Return unacknowledged messages. Strict callers require an explicit JSON list."""
         await self._ensure_initialized()
         try:
             content = await self._async_agfs.read(f"{self.path}/messages")
         except (AGFSNotFoundError, FileNotFoundError):
+            if strict:
+                raise
             return []
         if not content:
+            if strict:
+                raise ValueError("Missing queue snapshot")
             return []
         if isinstance(content, bytes):
             content = content.decode("utf-8")
         elif hasattr(content, "content") and content.content is not None:
             content = content.content.decode("utf-8")
         parsed = json.loads(content)
+        if strict and not isinstance(parsed, list):
+            raise ValueError("Invalid queue snapshot")
         return parsed if isinstance(parsed, list) else []
 
     async def clear(self) -> bool:
