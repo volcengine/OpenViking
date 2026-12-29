@@ -264,9 +264,17 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "description", [None, "legacy skill description", '{"file_info":{"size":109}}']
+    ("description", "metadata"),
+    [
+        (None, None),
+        ("legacy skill description", None),
+        ('{"file_info":{"size":109}}', None),
+        (None, {"__file_info": {"size": 109}}),
+    ],
 )
-async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypatch, description):
+async def test_reindex_rfv_backfills_complete_file_without_second_read(
+    monkeypatch, description, metadata
+):
     from unittest.mock import AsyncMock
 
     from openviking.core.index_metadata import file_size_from_metadata
@@ -297,6 +305,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
                     "level": 2,
                     "md5": content_md5(body),
                     "description": description,
+                    "metadata": metadata,
                 }
             }
 
@@ -326,7 +335,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    if file_size_from_metadata(description) == stored_size:
+    if file_size_from_metadata(metadata) == stored_size:
         executor._enqueue_reindex_embedding.assert_not_awaited()
         assert counters.rebuilt_records == 0
     else:
@@ -335,7 +344,8 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
         assert msg.action.value == "update_fields"
         assert msg.record_ids == ["file-l2"]
         assert msg.field_modes == {}
-        assert file_size_from_metadata(msg.update_fields["description"]) == stored_size
+        assert "description" not in msg.update_fields
+        assert file_size_from_metadata(msg.update_fields["metadata"]) == stored_size
         assert counters.rebuilt_records == 1
 
 
@@ -360,7 +370,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         "account_id": "test",
         "context_type": "resource",
         "md5": content_md5(body),
-        "description": '{"file_info":{"format":"md"},"other":{"version":1}}',
+        "metadata": {"__file_info": {"format": "md"}, "other": {"version": 1}},
         "search_tags": ["team=old", "env=prod"],
         "vector": [0.1, 0.2],
     }
@@ -401,9 +411,9 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         "append": ["team=new", "env=prod"],
         "replace": ["team=new"],
     }
-    assert file_size_from_metadata(written["description"]) == stored_size
+    assert file_size_from_metadata(written["metadata"]) == stored_size
     assert written["search_tags"] == expected_tags[tag_mode]
-    assert deserialize_index_metadata(written["description"])["other"] == {"version": 1}
+    assert deserialize_index_metadata(written["metadata"])["other"] == {"version": 1}
     assert written["id"] == record["id"] and written["vector"] == record["vector"]
     assert counters.rebuilt_records == 1
     fs.read_file_bytes.assert_awaited_once()

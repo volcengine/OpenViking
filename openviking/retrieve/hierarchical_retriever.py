@@ -326,7 +326,9 @@ class HierarchicalRetriever:
                     search_tags=normalize_search_tags(c.get("search_tags"), discard_invalid=True),
                     origin_score=c.get("_origin_score"),
                     time_score=c.get("_time_score"),
-                    size=file_size_from_metadata(c.get("description")),
+                    size=file_size_from_metadata(
+                        c.get("metadata"), fallback_description=c.get("description")
+                    ),
                 )
             )
 

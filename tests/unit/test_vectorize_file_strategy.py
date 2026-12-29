@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
-from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
+from openviking.core.index_metadata import file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -1353,14 +1353,16 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, 
     assert msg.context_data["abstract"] == "large summary"
     values, modes = {"search_tags": ["scope=new"]}, {"search_tags": "append"}
     if stat_available:
-        values["description"] = IndexMetadata(
-            file_info=FileInfo(size=len(fs.content))
-        ).model_dump_json()
+        values["metadata"] = {
+            "__file_info": {"size": 4, "created_by": "default", "updated_by": "default"}
+        }
         assert fs.stat_calls == 1
-        assert file_size_from_metadata(values["description"]) == len(fs.content)
+        assert file_size_from_metadata(values["metadata"]) == len(fs.content)
     else:
-        assert msg.context_data["_preserve_file_size"] is True
+        values["metadata"] = {"__file_info": {"created_by": "default", "updated_by": "default"}}
+        assert msg.context_data["_preserve_index_metadata"] is True
         fs.stat_raw.assert_awaited_once()
+    assert "metadata" not in msg.context_data
     assert "description" not in msg.context_data
     assert msg.field_patch == FieldPatch(values, modes)
 

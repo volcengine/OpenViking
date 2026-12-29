@@ -15,6 +15,7 @@ from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.session.user_id import UserIdentifier
 
 
 class TestEmbeddingTemplateYamlParsing:
@@ -224,6 +225,29 @@ class TestEmbeddingTextConstruction:
         message = vikingdb.enqueue_embedding_msg.await_args.args[0]
         assert "search_tags" not in message.context_data
         assert "_upsert_options" not in message.context_data
+        with patch(
+            "openviking.session.memory.memory_type_registry.get_default_registry",
+            return_value=MemoryTypeRegistry(load_schemas=False),
+        ):
+            assert await MemoryUpdater.refresh_file_embedding(
+                viking_fs=viking_fs,
+                vikingdb=vikingdb,
+                uri=uri,
+                memory_type="memories",
+                ctx=SimpleNamespace(user=UserIdentifier("default", "alice"), account_id="default"),
+                ingest_options=IngestOptions.from_search_tags(
+                    None, metadata={"topic": "pref", "obsolete": None}, metadata_mode="merge"
+                ),
+            )
+        meta_msg = vikingdb.enqueue_embedding_msg.await_args.args[0]
+        assert meta_msg.field_patch is not None
+        resolved = meta_msg.field_patch.apply(
+            {"metadata": {"obsolete": 1, "__file_info": {"created_by": "alice"}}}
+        )
+        assert resolved["metadata"] == {
+            "__file_info": {"created_by": "alice", "updated_by": "alice"},
+            "topic": "pref",
+        }
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

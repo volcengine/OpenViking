@@ -19,11 +19,9 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
 from openviking.core.index_metadata import (
-    FileInfo,
-    IndexMetadata,
     deserialize_index_metadata,
-    file_size_from_metadata,
     merge_index_metadata,
+    read_record_metadata,
 )
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
@@ -132,6 +130,7 @@ class CollectionSchemas:
                 {"FieldName": "level", "FieldType": "int64"},
                 {"FieldName": "name", "FieldType": "string"},
                 {"FieldName": "description", "FieldType": "string"},
+                {"FieldName": "metadata", "FieldType": "json"},
                 {"FieldName": "tags", "FieldType": "string"},
                 {"FieldName": "search_tags", "FieldType": "list<string>"},
                 {"FieldName": "abstract", "FieldType": "string"},
@@ -369,15 +368,30 @@ async def init_context_collection(storage) -> bool:
     missing_scalar_indexes = sorted(expected_scalar_indexes - existing_scalar_indexes)
 
     async def _update_local_schema() -> None:
-        if vectordb_cfg.backend not in {"local", "cuvs"} or "Fields" not in existing_meta:
+        if (
+            vectordb_cfg.backend not in {"local", "cuvs", "pgvector", "opengauss"}
+            or "Fields" not in existing_meta
+        ):
             return
         if not missing_fields and not missing_scalar_indexes:
             return
         if not hasattr(storage, "update_collection_schema"):
             raise EmbeddingConfigurationError(
-                "Local context collection does not support automatic schema updates"
+                f"{vectordb_cfg.backend} context collection does not support automatic schema updates"
             )
-        await storage.update_collection_schema(schema["Fields"], schema["ScalarIndex"])
+        try:
+            await storage.update_collection_schema(schema["Fields"], schema["ScalarIndex"])
+        except Exception as exc:
+            sqlstate = getattr(exc, "sqlstate", None) or getattr(exc, "pgcode", None)
+            if vectordb_cfg.backend in {"pgvector", "opengauss"} and sqlstate == "42501":
+                logger.warning(
+                    "Insufficient database privilege to auto-add missing fields %s on %s; "
+                    "continuing with existing schema",
+                    missing_fields,
+                    vectordb_cfg.backend,
+                )
+                return
+            raise
 
     base_description, existing_embedding_meta = _decode_collection_description(
         existing_meta.get("Description")
@@ -920,7 +934,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Write to vector database
                 try:
-                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
+                    preserve_metadata = bool(
+                        inserted_data.pop("_preserve_index_metadata", False)
+                        or inserted_data.pop("_preserve_file_size", False)
+                    )
+                    meta_external_mode = inserted_data.pop("_metadata_external_mode", "merge")
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -955,6 +973,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             merge_modes["search_tags"] = str(
                                 raw_upsert_options.get("search_tag_mode", "replace")
                             )
+                        if "metadata" in inserted_data and "metadata" not in merge_fields:
+                            merge_fields["metadata"] = inserted_data.pop("metadata")
+                            merge_modes["metadata"] = meta_external_mode
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
@@ -988,25 +1009,17 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
-                    elif preserve_file_size:
+                    elif preserve_metadata:
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
-                    if preserve_file_size and existing_records:
-                        # A failed stat must not clear a known size, including
-                        # when UPSERT replaces the complete stored record.
-                        previous = existing_records[0].get("description")
-                        description = merge_index_metadata(
-                            previous, inserted_data.get("description")
-                        )
-                        if deserialize_index_metadata(description):
-                            size = file_size_from_metadata(previous)
-                            if size is not None:
-                                description = merge_index_metadata(
-                                    description,
-                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                        if existing_records:
+                            previous = read_record_metadata(existing_records[0])
+                            incoming_meta = inserted_data.get("metadata")
+                            if previous or deserialize_index_metadata(incoming_meta):
+                                inserted_data["metadata"] = merge_index_metadata(
+                                    previous, incoming_meta, external_mode=meta_external_mode
                                 )
-                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )

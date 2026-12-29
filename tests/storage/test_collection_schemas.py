@@ -694,8 +694,8 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
 ):
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
-    metadata = {"other": {"version": 1}, "file_info": {"size": stored_size}}
-    record = {"description": json.dumps(metadata)}
+    metadata = {"other": {"version": 1}, "__file_info": {"size": stored_size}}
+    record = {"metadata": metadata}
     db = SimpleNamespace(
         is_closing=False,
         uses_content_field=False,
@@ -714,7 +714,7 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
             "account_id": "acct",
             "level": 2,
             "abstract": "summary",
-            "description": '{"file_info":{"size":null}}',
+            "metadata": {"__file_info": {"size": None}},
         },
     )
     _apply_file_info(msg, new_size)
@@ -727,18 +727,20 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
     assert result.outcome is ProcessOutcome.SUCCESS
     data = db.upsert.await_args.args[0]
     expected_size = new_size if new_size is not None else stored_size
-    assert file_size_from_metadata(data.get("description")) == expected_size
+    assert file_size_from_metadata(data.get("metadata")) == expected_size
+    assert "description" not in data
     assert "_preserve_file_size" not in data
+    assert "_preserve_index_metadata" not in data
     assert db.upsert.await_args.kwargs["options"].partial_update is False
     assert db.get_strict.await_count == int(action is IndexAction.MERGE or new_size is None)
     if new_size is None and stored_size is not None:
-        assert deserialize_index_metadata(data["description"])["other"] == {"version": 1}
+        assert deserialize_index_metadata(data["metadata"])["other"] == {"version": 1}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
 @pytest.mark.parametrize("previous", ["", "legacy description"])
-@pytest.mark.parametrize("incoming", [None, '{"other":{"version":2}}'])
+@pytest.mark.parametrize("incoming", [None, {"other": {"version": 2}}])
 async def test_embedding_handler_does_not_synthesize_empty_metadata(
     monkeypatch, action, previous, incoming
 ):
@@ -758,14 +760,14 @@ async def test_embedding_handler_does_not_synthesize_empty_metadata(
         context_data={"uri": "viking://resources/a.md", "account_id": "acct", "level": 2},
     )
     if incoming is not None:
-        msg.context_data["description"] = incoming
+        msg.context_data["metadata"] = incoming
     _apply_file_info(msg, None)
     await TextEmbeddingHandler(db).write_embedding(msg)
-    description = db.upsert.await_args.args[0].get("description")
+    written_meta = db.upsert.await_args.args[0].get("metadata")
     if incoming is None:
-        assert description in (None, previous)
+        assert written_meta in (None, {})
     else:
-        assert deserialize_index_metadata(description) == {"other": {"version": 2}}
+        assert written_meta == {"other": {"version": 2}}
 
 
 @pytest.mark.asyncio
@@ -890,6 +892,48 @@ async def test_init_context_collection_backfills_metadata_for_empty_legacy_colle
         field["FieldName"] for field in existing_fields
     } == {"tags"}
     assert set(scalar_index) - set(existing_scalar_index) == {"tags"}
+
+    # pgvector / opengauss also auto-add missing fields, degrading cleanly on 42501 privilege errors.
+    class _PrivilegeError(RuntimeError):
+        sqlstate = "42501"
+
+    class _FakePgStorage:
+        def __init__(self, fields_list, should_raise):
+            self._fields_list = fields_list
+            self._should_raise = should_raise
+            self.updates = []
+
+        async def create_collection(self, name, schema):
+            return False
+
+        async def get_collection_meta(self):
+            return {
+                "Description": "Unified context collection",
+                "Fields": self._fields_list,
+                "ScalarIndex": existing_schema["ScalarIndex"],
+            }
+
+        async def count(self):
+            return 0
+
+        async def update_collection_description(self, description):
+            return True
+
+        async def update_collection_schema(self, f, s):
+            if self._should_raise:
+                raise _PrivilegeError("permission denied")
+            self.updates.append((f, s))
+
+    for backend_name, raise_priv in (("pgvector", False), ("opengauss", True)):
+        pg_config = _DummyConfig(_DummyEmbedder(), backend=backend_name)
+        pg_fields = [f for f in existing_schema["Fields"] if f["FieldName"] != "metadata"]
+        pg_storage = _FakePgStorage(pg_fields, raise_priv)
+        monkeypatch.setattr(
+            "openviking_cli.utils.config.get_openviking_config",
+            lambda cfg=pg_config: cfg,
+        )
+        assert await init_context_collection(pg_storage) is False
+        assert len(pg_storage.updates) == (0 if raise_priv else 1)
 
 
 @pytest.mark.asyncio
