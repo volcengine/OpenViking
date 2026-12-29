@@ -1,5 +1,9 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
+  "搜索 Runtime": "Search runtimes",
+  "独立安装": "Standalone",
+  "最近使用": "Recent",
+  "没有匹配的 Runtime": "No matching runtimes",
   "此 ID 已存在。": "This ID is already in use.",
   "新建 Profile": "New profile",
   "Router 按职责为 Owner 的任务选择 Profile，未匹配时使用默认 Worker。": "The router matches owner requests to profiles by role. Other tasks use the default worker.",

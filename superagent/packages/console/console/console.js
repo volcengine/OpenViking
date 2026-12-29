@@ -31,6 +31,7 @@ import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
 import { settingsChannels } from './settings-channels.js';
+import { runtimePicker, runtimeText, rememberRuntime } from './runtime-picker.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -2216,7 +2217,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   let busy = false;
   let syncSeq = 0;
   const headSub = h('span', { class: 'router-head-sub' });
-  const runtimeGroup = h('div', { class: 'router-pill-group', role: 'group', 'aria-label': 'Runtime' });
+  const runtimeGroup = h('div', { class: 'router-runtime', role: 'group', 'aria-label': 'Runtime' });
   const effortGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("推理档位") });
   const schedulerGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("调度模式") });
   const modelValue = h('span', { class: 'router-setting-value' });
@@ -2249,6 +2250,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     try {
       const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
       if (seq !== syncSeq) return;
+      if (key === 'runtime' && result.ok && result.settings.runtime === value) rememberRuntime(value);
       current = { ...current, live: result.settings };
       status.className = `router-inline-status ${result.ok ? 'ok' : 'bad'}`;
       status.textContent = routerFeedback(key, value, result);
@@ -2261,7 +2263,8 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       busy = false;
       draw();
     }
-    if (failed) void refresh({ preserveStatus: true });
+    if (failed) await refresh({ preserveStatus: true });
+    if (key === 'runtime' && document.activeElement === document.body) runtimeGroup.querySelector('button')?.focus();
   }
 
   function draw() {
@@ -2270,19 +2273,12 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     const canEdit = Boolean(writable && live && !busy);
     headSub.textContent = writable && live ? t("点选即刻生效") : '';
 
-    const runtimeIds = live?.runtimes?.length
-      ? live.runtimes
-      : [...new Set([shown.runtime, ...data.runtimes.filter((item) => item.available).map((item) => item.id)].filter(Boolean))];
-    runtimeGroup.replaceChildren(...runtimeIds.map((id) => {
-      const active = id === shown.runtime;
-      return h('button', {
-        type: 'button',
-        class: `router-pill ${active ? 'active' : ''}`.trim(),
-        'aria-pressed': String(active),
-        disabled: !canEdit || active,
-        onclick: () => quickApply('runtime', id),
-      }, active ? runtimeIcon(id) : null, runtimeLabel(id));
-    }));
+    const picker = runtimePicker({
+      ids: live?.runtimes ?? [shown.runtime], runtimes: data.runtimes, label: runtimeLabel, value: shown.runtime,
+      disabled: !canEdit || !live?.runtimes?.length,
+      onChange: (id) => quickApply('runtime', id),
+    });
+    runtimeGroup.replaceChildren(picker.root);
 
     const activeEffort = shown.effort || shown.defaultEffort || '';
     const suffixVariants = !live?.efforts?.length
@@ -2518,7 +2514,7 @@ async function renderSettings(seq) {
     profiles.sync(mode);
     const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
-      logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
+      logo(runtime.id, 'xs'), h('b', {}, runtimeText(runtime, runtimeLabel(runtime.id))),
       runtime.id === runtimeId ? h('span', { class: 'chip ok' }, t("当前"))
         : runtime.available ? h('span', { class: 'chip info' }, t("可启动"))
           : h('span', { class: 'runtime-check-muted' }, t("不可启动")))));

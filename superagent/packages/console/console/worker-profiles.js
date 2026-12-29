@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { runtimePicker, rememberRuntime } from './runtime-picker.js';
 import { t } from './i18n.js';
 
 export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
@@ -15,7 +16,8 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     try {
       const settings = await client.workerProfiles();
       if (seq !== generation) return;
-      const { profiles, editable, writable } = settings;
+      const { profiles, writable } = settings;
+      const editable = writable && settings.editable;
       const add = editable && h('button', { class: 'btn small', disabled: profiles.length >= 16,
         onclick: (e) => edit(settings, null, e.currentTarget) }, t("新建 Profile"));
       panel.replaceChildren(
@@ -48,14 +50,16 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     });
     const description = h('input', { required: true, maxlength: 240, value: profile.description ?? '',
       placeholder: t("例如：排查后端故障并运行回归测试") });
-    const runtime = h('select', { onchange: () => syncModel() }, runtimes.map(({ id }) =>
-      option(id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id)))));
-    runtime.value = profile.runtime ?? runtimes.find((r) => available(r.id))?.id ?? runtimes[0].id;
+    const runtime = runtimePicker({
+      ids: runtimes.map(({ id }) => id), runtimes: data.runtimes, label: runtimeLabel,
+      value: profile.runtime ?? runtimes.find((r) => available(r.id))?.id,
+      onChange: syncModel,
+    });
     const models = h('datalist', { id: 'profile-models' });
     const model = h('input', { list: models.id, maxlength: 100, placeholder: t("CLI 默认") });
     const effort = h('select', { 'aria-label': t("推理档位") });
     function syncModel() {
-      const def = runtimes.find((item) => item.id === runtime.value);
+      const def = runtimes.find((item) => item.id === runtime.value) ?? { models: [], efforts: [] };
       const saved = data.runtimes.find((r) => r.id === runtime.value);
       const same = runtime.value === profile.runtime;
       const names = new Set([...def.models, saved?.workerModel, saved?.model].filter(Boolean));
@@ -70,12 +74,12 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
       profile.instructionsFile ?? profile.instructions ?? '');
     const skills = h('textarea', { rows: 2, placeholder: 'sql-review' }, (profile.skills ?? []).join('\n'));
     const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("保存并重启"));
+    const submit = h('button', { class: 'btn primary', type: 'submit', disabled: !runtime.value }, t("保存并重启"));
     const remove = original && h('button', { class: 'btn', type: 'button', onclick: () => {
       if (window.confirm(t("删除 {0} 并重启实例？引用它的任务将无法继续执行。", profile.id))) void save(null);
     } }, t("删除"));
     const fields = h('fieldset', { class: 'profile-fields' },
-      field('ID', id), field(t("职责描述"), description), field('Runtime', runtime),
+      field('ID', id), field(t("职责描述"), description), h('div', { class: 'profile-runtime' }, 'Runtime', runtime.root),
       h('div', { class: 'profile-options' }, field(t("模型"), model), field(t("推理档位"), effort)), models,
       field(profile.instructionsFile ? t("指令文件（只读）") : t("角色指令（可选）"), instructions),
       field(t("技能名称（每行一个，最多 12 个）"), skills),
@@ -95,7 +99,7 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     openDrawer(original ? t("编辑 {0}", profile.id) : t("新建 Profile"), form, trigger, 'medium');
 
     async function save(next) {
-      if (fields.disabled) return;
+      if (fields.disabled || (next && !next.runtime)) return;
       const updated = profiles.slice();
       if (!original) updated.push(next);
       else if (next) updated[profiles.indexOf(original)] = next;
@@ -105,6 +109,7 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
       feedback.textContent = t("正在保存配置并启动重启…");
       try {
         const { job } = await client.updateWorkerProfiles({ profiles: updated, expected: revision });
+        if (next && next.runtime !== original?.runtime) rememberRuntime(next.runtime);
         void refresh();
         feedback.textContent = t("配置已保存，正在重启实例…");
         await followRestart(client, job.id, form, feedback);

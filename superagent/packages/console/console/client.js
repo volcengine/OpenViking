@@ -87,7 +87,7 @@ export class ConsoleError extends Error {
  * @property {string} scheduler
  * @property {string} channel
  * @property {string[]} connectors
- * @property {{ id: string, current: boolean, available: boolean, model: string | null, effort: string | null }[]} runtimes
+ * @property {{ id: string, current: boolean, available: boolean, builtIn?: boolean, model: string | null, effort: string | null }[]} runtimes
  *
  * @typedef {object} Round  One inbound message and what the router did with it.
  * @property {number} id  The activity id; what `before` pages by.

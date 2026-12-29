@@ -1553,7 +1553,19 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .router-control-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
 .router-control-split > .router-control-row { border-top: 0; }
 .router-control-split > .router-control-row + .router-control-row { border-left: 1px solid var(--line); }
-.router-pill-group { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.router-runtime { width: min(100%, 19rem); min-width: 0; }
+.profile-runtime { display: grid; gap: 6px; min-width: 0; font-size: var(--type-label); }
+.runtime-picker { min-width: 0; overflow-wrap: anywhere; }
+.runtime-picker .runtime-trigger { width: 100%; height: auto; min-height: 34px; white-space: normal; text-align: left; justify-content: space-between; }
+.runtime-trigger::after { content: '▾'; color: var(--muted); }
+.runtime-picker input { width: 100%; margin-block: 6px; padding: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--control-radius); }
+.runtime-picker [role=listbox] { max-height: min(32vh, 15rem); overflow-y: auto; }
+.runtime-picker [role=option] { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px; border-radius: var(--control-radius); cursor: pointer; }
+.runtime-picker [role=option].active, .runtime-picker [role=option]:hover { background: var(--hover); }
+.runtime-picker [aria-selected=true] { color: var(--blue); font-weight: 650; }
+.runtime-picker [aria-disabled=true] { color: var(--muted); cursor: default; }
+.runtime-picker small { flex: none; color: var(--muted); }
+.profile-name .chip-brand { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .router-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: var(--type-meta); font-weight: 500; cursor: pointer; transition: background 120ms ease, color 120ms ease, border-color 120ms ease; }
 .router-pill:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
 .router-pill.active { background: var(--panel-2); border-color: var(--line-2); color: var(--text); font-weight: 600; }

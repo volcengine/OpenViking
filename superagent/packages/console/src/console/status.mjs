@@ -225,6 +225,7 @@ export function readRuntime(agent, { env = process.env, availability = runtimeAv
     const runtimes = RUNTIME_IDS.map((id) => ({
       id,
       current: id === router.runtime,
+      ...(id === 'pi' ? { builtIn: !agent.runtimeConfig?.piBin } : {}),
       available: Boolean(availability[id]?.available),
       model: reader.setting(`${id}_model`),
       effort: reader.setting(`${id}_effort`),
