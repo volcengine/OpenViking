@@ -1533,17 +1533,20 @@ class _OpsMixin:
                                     return_exceptions=True,
                                 )
                                 failures = [
-                                    count
-                                    for count in level_counts
+                                    (level, count)
+                                    for level, count in enumerate(level_counts)
                                     if isinstance(count, BaseException)
                                 ]
                                 if failures:
-                                    for failure in failures:
-                                        if isinstance(failure, asyncio.CancelledError):
+                                    for _, failure in failures:
+                                        if not isinstance(failure, Exception):
                                             raise failure
                                     logger.info(
                                         "Failed to count nodes for directory stat: %s",
-                                        ", ".join(type(f).__name__ for f in failures),
+                                        ", ".join(
+                                            f"level={level}:{type(failure).__name__}"
+                                            for level, failure in failures
+                                        ),
                                     )
                                     if need_count and not isinstance(
                                         level_counts[2], BaseException

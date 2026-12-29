@@ -242,6 +242,7 @@ async def test_stat_omits_counts_when_count_query_fails(monkeypatch, fs):
 @pytest.mark.asyncio
 async def test_stat_keeps_count_when_level_count_fails(monkeypatch, fs):
     path = "/local/default/resources/docs"
+    messages = []
 
     async def fake_count(filter=None, ctx=None):
         level = next(
@@ -263,6 +264,10 @@ async def test_stat_keeps_count_when_level_count_fails(monkeypatch, fs):
     monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
     monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
     monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+    monkeypatch.setattr(
+        "openviking.storage.viking_fs._ops.logger.info",
+        lambda msg, *args: messages.append(msg % args),
+    )
 
     result = await fs.stat(
         "viking://resources/docs",
@@ -272,6 +277,44 @@ async def test_stat_keeps_count_when_level_count_fails(monkeypatch, fs):
 
     assert result["count"] == 4
     assert "counts" not in result
+    assert any("level=0:RuntimeError" in message for message in messages)
+
+
+class _FatalCountError(BaseException):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_stat_propagates_fatal_count_errors(monkeypatch, fs):
+    path = "/local/default/resources/docs"
+
+    async def fake_count(filter=None, ctx=None):
+        level = next(
+            cond.value for cond in filter.conds if isinstance(cond, Eq) and cond.field == "level"
+        )
+        if level == 0:
+            raise _FatalCountError("fatal")
+        return 1
+
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=fake_count))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, refresh=False):
+        return {"name": "docs", "isDir": True}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    with pytest.raises(_FatalCountError):
+        await fs.stat(
+            "viking://resources/docs",
+            ctx=_default_ctx(),
+            extra_fields=("counts",),
+        )
 
 
 @pytest.mark.asyncio
