@@ -1100,7 +1100,7 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
         await connection.run_sync(tables[2].metadata.create_all)
         for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
             await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
-        for column in ("noop_reason", "error_code", "token_usage", "model_id"):
+        for column in ("noop_reason", "token_usage", "model_id"):
             await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
