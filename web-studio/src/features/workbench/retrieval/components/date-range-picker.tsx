@@ -104,7 +104,7 @@ export function DateRangePicker({
                 className="h-8 text-xs"
                 onChange={(event) =>
                   onChange({
-                    since,
+                    since: quickRange ? undefined : since,
                     until: event.target.value || undefined,
                   })
                 }
