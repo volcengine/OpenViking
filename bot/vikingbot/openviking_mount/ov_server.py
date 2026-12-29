@@ -706,6 +706,10 @@ class VikingClient:
         """Write one text file with the task identity and return the OV content receipt."""
         return await self.client.write(uri, content, mode=mode)
 
+    async def rm(self, uri: str, recursive: bool = False) -> Dict[str, Any]:
+        """Remove one VFS entry with the task identity."""
+        return await self.client.rm(uri, recursive=recursive)
+
     async def batch_write(
         self,
         *,

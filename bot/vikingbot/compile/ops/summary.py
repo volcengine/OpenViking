@@ -77,7 +77,14 @@ def _compact_inventory(
     if _inventory_jsonl_chars(minimal) <= max_chars:
         return minimal
     return [
-        {"path": item["path"], **({"unfixed_conflicts": item["unfixed_conflicts"]} if item.get("unfixed_conflicts") else {})}
+        {
+            "path": item["path"],
+            **(
+                {"unfixed_conflicts": item["unfixed_conflicts"]}
+                if item.get("unfixed_conflicts")
+                else {}
+            ),
+        }
         for item in minimal
     ]
 
@@ -109,6 +116,26 @@ def _page_metadata(path: str, raw: bytes) -> dict:
     return meta
 
 
+# Cap total staged previous summary content (hubs + topic subpages) to keep prompts bounded.
+PREVIOUS_SUMMARY_MAX_CHARS = 180_000
+
+
+def _subpage_prefixes(paths: list[str]) -> tuple[str, ...]:
+    """Return allowed subpage directory prefixes (e.g. 'open-questions/') for declared report paths."""
+    prefixes: list[str] = []
+    for path in paths:
+        norm = path.strip("/")
+        if norm.lower().endswith(".md") and len(norm) > 3:
+            prefixes.append(norm[:-3] + "/")
+    return tuple(dict.fromkeys(prefixes))
+
+
+def _is_summary_subpage(rel_path: str, prefixes: tuple[str, ...]) -> bool:
+    """Return whether rel_path is a Markdown subpage under one of the declared report directories."""
+    norm = rel_path.strip("/")
+    return norm.lower().endswith(".md") and any(norm.startswith(prefix) for prefix in prefixes)
+
+
 async def run(runtime, documents):
     """Run a declared whole-wiki report once over the finished page inventory."""
     transform = runtime.contract.summary
@@ -116,13 +143,22 @@ async def run(runtime, documents):
         return documents
     occupied = {output_path_key(doc.path) for doc in documents}
     paths = list(getattr(transform, "paths", ()))
+    subpage_prefixes = _subpage_prefixes(paths)
     existing = getattr(runtime, "existing_target_uris", {})
     report_keys = {output_path_key(path) for path in paths}
+    existing_subpages: list[tuple[str, str]] = []
+    for key, uri in existing.items():
+        rel = relative_uri_path(runtime.target, uri)
+        if rel and _is_summary_subpage(rel, subpage_prefixes):
+            existing_subpages.append((rel, uri))
+            report_keys.add(key)
+    existing_subpages.sort()
     if report_keys & occupied:
         runtime.failures.append("Wiki summary paths overlap with prepared topic pages.")
         return documents
-    revisions = {}
+    revisions: dict[str, str | None] = {}
     previous_reports: dict[str, str] = {}
+    staged_chars = 0
     try:
         for path in paths:
             current = await read_existing(
@@ -131,7 +167,20 @@ async def run(runtime, documents):
             revisions[path] = content_hash(current) if current is not None else None
             if current is not None:
                 try:
-                    previous_reports[path] = current.decode("utf-8")
+                    decoded = current.decode("utf-8")
+                    previous_reports[path] = decoded
+                    staged_chars += len(decoded)
+                except UnicodeDecodeError:
+                    pass
+        for rel, uri in existing_subpages:
+            current = await read_existing(runtime.client, uri)
+            revisions[rel] = content_hash(current) if current is not None else None
+            if current is not None and staged_chars < PREVIOUS_SUMMARY_MAX_CHARS:
+                try:
+                    decoded = current.decode("utf-8")
+                    if staged_chars + len(decoded) <= PREVIOUS_SUMMARY_MAX_CHARS:
+                        previous_reports[rel] = decoded
+                        staged_chars += len(decoded)
                 except UnicodeDecodeError:
                     pass
     except Exception as exc:
@@ -161,16 +210,15 @@ async def run(runtime, documents):
         if key not in occupied | report_keys
     ]
     if not previous_reports:
-        inventory.extend(
-            {"path": rel, "unchanged": True, "sources": []}
-            for rel in unchanged_uris
-        )
+        inventory.extend({"path": rel, "unchanged": True, "sources": []} for rel in unchanged_uris)
     inventory = _compact_inventory(inventory)
     refs = sorted({ref for doc in documents for ref in doc.source_refs})
     incremental_hint = (
         " Previous report(s) are staged in previous_summary_files; update them by integrating "
-        "the newly processed pages in summary_inventory while preserving still-relevant themes "
-        "and keeping the report concise."
+        "the newly processed pages in summary_inventory while preserving all still-relevant "
+        "themes, details, and links. If maintaining topic subpages under a report's subdirectory "
+        "(e.g. <report-stem>/<topic>.md), only output the updated hub report and the specific "
+        "subpages added or modified by this batch; untouched subpages remain preserved on disk."
         if previous_reports
         else ""
     )
@@ -178,7 +226,19 @@ async def run(runtime, documents):
         "summary_inventory": inventory,
         "summary_paths": paths,
         "draft_only": True,
-        **({"previous_reports": previous_reports, "unchanged_page_count": len(unchanged_uris)} if previous_reports else {}),
+        **(
+            {
+                "previous_reports": previous_reports,
+                "unchanged_page_count": len(unchanged_uris),
+                **(
+                    {"existing_summary_subpages": [rel for rel, _ in existing_subpages]}
+                    if existing_subpages
+                    else {}
+                ),
+            }
+            if previous_reports
+            else {}
+        ),
     }
     try:
         reports = await runtime.generate(
@@ -207,12 +267,18 @@ async def run(runtime, documents):
         if key in occupied:
             runtime.failures.append(f"Wiki summary reused an output path: {report.path}")
             continue
-        if (paths and report.path not in revisions) or (not paths and key in existing):
+        allowed = (
+            report.path in revisions
+            or _is_summary_subpage(report.path, subpage_prefixes)
+            or (not paths and key not in existing)
+        )
+        if not allowed:
             runtime.failures.append(f"Wiki summary has no declared output path for {report.path}.")
             continue
         occupied.add(key)
         written.add(report.path)
         documents.append(replace(report, target_sha256=revisions.get(report.path)))
-    if reports and (missing := sorted(revisions.keys() - written)):
+    required_paths = set(paths)
+    if reports and (missing := sorted(required_paths - written)):
         runtime.failures.append(f"Wiki summary did not produce declared reports: {missing}")
     return documents

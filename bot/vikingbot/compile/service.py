@@ -83,6 +83,17 @@ def _consume_background_result(future: asyncio.Future[Any], *, label: str) -> No
         logger.warning("Compile {} failed after its grace deadline: {}", label, exc)
 
 
+WAVE_CHECKPOINT_FILENAME = ".compile-wave-checkpoint.json"
+WAVE_CHECKPOINT_VERSION = 1
+
+
+def wave_checkpoint_signature(
+    from_: list[str] | tuple[str, ...], to: str, skill: str | None
+) -> str:
+    """Return a stable signature binding a persisted wave checkpoint to its compile inputs."""
+    return digest([sorted(from_), to, skill or ""])
+
+
 async def _renew_compile_sandbox(
     sandbox: WorkspaceSandbox,
     interval: float,
@@ -933,7 +944,7 @@ class BotCompileService:
         used_receipt = False
         last_pipeline = pipeline
 
-        # Load any previously completed wave checkpoints for conversation resume.
+        # Load any previously completed wave checkpoints for same-pod or cross-pod resume.
         completed_waves: dict[str, dict[str, Any]] = {}
         try:
             session = await pipeline.loop.sessions.get_or_create(pipeline.loop.conversation_key)
@@ -952,6 +963,44 @@ class BotCompileService:
                         pass
         except Exception:
             pass
+
+        checkpoint_uri = safe_join_viking_uri(request.to, WAVE_CHECKPOINT_FILENAME)
+        checkpoint_sig = wave_checkpoint_signature(request.from_, request.to, request.skill)
+        try:
+            raw_ckpt = await retry_rate_limited(
+                lambda: pipeline.client.download_bytes(checkpoint_uri)
+            )
+            ckpt_data = json.loads(raw_ckpt.decode("utf-8"))
+            if (
+                isinstance(ckpt_data, dict)
+                and ckpt_data.get("version") == WAVE_CHECKPOINT_VERSION
+                and ckpt_data.get("signature") == checkpoint_sig
+                and isinstance(ckpt_data.get("waves"), dict)
+            ):
+                for w_hash, w_info in ckpt_data["waves"].items():
+                    if isinstance(w_hash, str) and isinstance(w_info, dict):
+                        completed_waves.setdefault(w_hash, w_info)
+                logger.info(
+                    "Compile {} loaded {} persisted wave checkpoints from {}",
+                    task_id,
+                    len(ckpt_data["waves"]),
+                    checkpoint_uri,
+                )
+        except OpenVikingError as exc:
+            if exc.code != "NOT_FOUND":
+                logger.warning(
+                    "Compile {} could not read wave checkpoint {}: {}",
+                    task_id,
+                    checkpoint_uri,
+                    exc,
+                )
+        except Exception as exc:
+            logger.warning(
+                "Compile {} ignored unreadable wave checkpoint {}: {}",
+                task_id,
+                checkpoint_uri,
+                exc,
+            )
 
         waves_completed = 0
         for wave_idx, wave_files in enumerate(waves, 1):
@@ -1059,28 +1108,68 @@ class BotCompileService:
                     ),
                 )
             if not wave_pipeline.failures and not wave_conflicts:
+                wave_record = {
+                    "wave": wave_idx,
+                    "created": wave_result.get("created", []),
+                    "updated": wave_result.get("updated", []),
+                    "unchanged": wave_result.get("unchanged", []),
+                    "published": sorted(wave_pub),
+                }
+                completed_waves[wave_hash] = wave_record
                 await wave_pipeline.loop.record(
                     wave_pipeline.session_key,
-                    json.dumps(
-                        {
-                            "wave": wave_idx,
-                            "created": wave_result.get("created", []),
-                            "updated": wave_result.get("updated", []),
-                            "unchanged": wave_result.get("unchanged", []),
-                            "published": sorted(wave_pub),
-                        },
-                        ensure_ascii=False,
-                    ),
+                    json.dumps(wave_record, ensure_ascii=False),
                     inputs_hash=wave_hash,
                     kind="wave_checkpoint",
                     stage="wave",
                     worker=f"wave-{wave_idx}",
                 )
+                try:
+                    ckpt_payload = json.dumps(
+                        {
+                            "version": WAVE_CHECKPOINT_VERSION,
+                            "signature": checkpoint_sig,
+                            "total_waves": total_waves,
+                            "waves": completed_waves,
+                        },
+                        ensure_ascii=False,
+                    )
+                    await retry_rate_limited(
+                        lambda payload=ckpt_payload: pipeline.client.write(
+                            checkpoint_uri, payload, mode="replace"
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Compile {} could not persist wave checkpoint {}: {}",
+                        task_id,
+                        checkpoint_uri,
+                        exc,
+                    )
             if not is_last:
                 try:
                     await wave_pipeline.files.sandbox.remove_tree(COMPILE_DRAFT_ROOT)
                 except Exception:
                     pass
+
+        if not all_failures and not all_conflicts and not partial:
+            try:
+                await retry_rate_limited(lambda: pipeline.client.rm(checkpoint_uri))
+            except OpenVikingError as exc:
+                if exc.code != "NOT_FOUND":
+                    logger.warning(
+                        "Compile {} could not remove completed wave checkpoint {}: {}",
+                        task_id,
+                        checkpoint_uri,
+                        exc,
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "Compile {} could not remove completed wave checkpoint {}: {}",
+                    task_id,
+                    checkpoint_uri,
+                    exc,
+                )
 
         pipeline.failures[:] = list(dict.fromkeys(all_failures))
         pipeline.warnings[:] = list(dict.fromkeys(all_warnings))

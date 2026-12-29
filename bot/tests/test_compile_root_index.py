@@ -157,3 +157,37 @@ def test_has_committed_waves_requires_multi_wave_with_published_wave():
         CompileLifecycle._has_committed_waves(task_with_done, ExternalTaskSnapshot(status="failed"))
         is True
     )
+
+
+def test_summary_subpage_prefix_matching():
+    from vikingbot.compile.ops.summary import _is_summary_subpage, _subpage_prefixes
+
+    prefixes = _subpage_prefixes(["open-questions.md"])
+    assert prefixes == ("open-questions/",)
+    assert _is_summary_subpage("open-questions/drug-discovery.md", prefixes) is True
+    assert _is_summary_subpage("open-questions/nested/topic.md", prefixes) is True
+    assert _is_summary_subpage("open-questions.md", prefixes) is False
+    assert _is_summary_subpage("analysis/open-questions.md", prefixes) is False
+    assert _is_summary_subpage("open-questions/notes.txt", prefixes) is False
+
+
+def test_wave_checkpoint_signature_stability():
+    from vikingbot.compile.service import wave_checkpoint_signature
+
+    s1 = wave_checkpoint_signature(
+        ["viking://resources/b", "viking://resources/a"],
+        "viking://resources/out",
+        "viking://user/default/skills/llm-wiki-papers",
+    )
+    s2 = wave_checkpoint_signature(
+        ["viking://resources/a", "viking://resources/b"],
+        "viking://resources/out",
+        "viking://user/default/skills/llm-wiki-papers",
+    )
+    s3 = wave_checkpoint_signature(
+        ["viking://resources/a", "viking://resources/b"],
+        "viking://resources/out",
+        "viking://user/default/skills/other",
+    )
+    assert s1 == s2
+    assert s1 != s3
