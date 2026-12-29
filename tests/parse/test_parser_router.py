@@ -335,6 +335,86 @@ async def test_prepared_understanding_response_bypasses_remote_redownload():
 
 
 @pytest.mark.asyncio
+async def test_feishu_folder_directory_uses_original_filename_for_dir_name(tmp_path):
+    folder = tmp_path / "ov_feishu_folder_abcd1234"
+    folder.mkdir()
+    resource = LocalResource(
+        path=folder,
+        source_type=SourceType.FEISHU,
+        original_source="https://example.feishu.cn/drive/folder/folder-token",
+        meta={"original_filename": "公用", "feishu_doc_type": "folder"},
+        is_temporary=False,
+    )
+    registry = SimpleNamespace(parse=AsyncMock(return_value=object()))
+    router = ParserRouter(registry)
+
+    await router.parse(resource, parser_backend="internal")
+
+    registry.parse.assert_awaited_once()
+    assert registry.parse.await_args.kwargs["source_name"] == "公用"
+
+
+@pytest.mark.asyncio
+async def test_feishu_directory_keeps_explicit_source_name(tmp_path):
+    folder = tmp_path / "ov_feishu_wiki_abcd1234"
+    folder.mkdir()
+    resource = LocalResource(
+        path=folder,
+        source_type=SourceType.FEISHU,
+        original_source="https://example.feishu.cn/wiki/wiki-token",
+        meta={"original_filename": "Wiki Root"},
+        is_temporary=False,
+    )
+    registry = SimpleNamespace(parse=AsyncMock(return_value=object()))
+    router = ParserRouter(registry)
+
+    await router.parse(resource, parser_backend="internal", source_name="Custom Name")
+
+    assert registry.parse.await_args.kwargs["source_name"] == "Custom Name"
+
+
+@pytest.mark.asyncio
+async def test_feishu_directory_without_original_filename_keeps_fallback(tmp_path):
+    folder = tmp_path / "ov_feishu_folder_abcd1234"
+    folder.mkdir()
+    resource = LocalResource(
+        path=folder,
+        source_type=SourceType.FEISHU,
+        original_source="https://example.feishu.cn/drive/folder/folder-token",
+        meta={},
+        is_temporary=False,
+    )
+    registry = SimpleNamespace(parse=AsyncMock(return_value=object()))
+    router = ParserRouter(registry)
+
+    await router.parse(resource, parser_backend="internal")
+
+    assert "source_name" not in registry.parse.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_feishu_file_does_not_inherit_original_filename_as_source_name(tmp_path):
+    file_path = tmp_path / "report.md"
+    file_path.write_text("# report\n")
+    resource = LocalResource(
+        path=file_path,
+        source_type=SourceType.FEISHU,
+        original_source="https://example.feishu.cn/file/file-token",
+        meta={"original_filename": "report.md", "feishu_content_kind": "file"},
+        is_temporary=False,
+    )
+    registry = SimpleNamespace(
+        parse=AsyncMock(return_value=object()),
+        get_parser_for_file=lambda _path: object(),
+    )
+    router = ParserRouter(registry)
+
+    await router.parse(resource, parser_backend="internal")
+
+    assert "source_name" not in registry.parse.await_args.kwargs
+
+
+@pytest.mark.asyncio
 async def test_prepared_understanding_file_bypasses_local_reopen():
     result = object()
     parser_router = SimpleNamespace(parse=AsyncMock(return_value=result))

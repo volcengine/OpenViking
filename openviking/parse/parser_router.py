@@ -170,6 +170,17 @@ class ParserRouter:
                         "Unsupported Drive file format for the selected internal parser: "
                         f"{Path(source_path).suffix.lower() or '(no extension)'}"
                     )
+            if (
+                isinstance(source, LocalResource)
+                and source.source_type == SourceType.FEISHU
+                and Path(source_path).is_dir()
+                and not kwargs.get("source_name")
+                and source.meta.get("original_filename")
+            ):
+                # Feishu folders and wiki trees are materialized into random
+                # temporary directories; name the parsed directory from the
+                # Feishu display name rather than ov_feishu_*_<random>.
+                kwargs["source_name"] = str(source.meta["original_filename"])
             logger.debug(
                 "Parser selected parser=ParserRegistry source=%s",
                 safe_uri_for_log(str(source_path)),
