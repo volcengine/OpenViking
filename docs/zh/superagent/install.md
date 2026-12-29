@@ -1,26 +1,26 @@
 ---
-description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 准备条件、ovsa setup 四步接入向导、常用私聊命令与排障方式。"
+description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 准备条件、用 ovsa setup 三步接好、在飞书里上手、常用私聊命令与排障方式。"
 ---
 
 # 安装与配置
 
-完成本页步骤后，你的机器上会运行一个名为 `primary` 的 SuperAgent 实例。在飞书、Slack 或微信里给它发消息，它会在你指定的工作区中执行任务并把结果发回对话。
+完成本页步骤后，你的机器上会运行一个 SuperAgent 实例，它有自己的名字（例如 Bob）。在飞书、微信或 Slack 里给它发消息，它会在自己的工作区里干活，并把结果发回对话。
 
 ## 准备 {#prerequisites}
 
 | 项目 | 要求 |
 | --- | --- |
 | **操作系统与基础依赖** | macOS / Linux / WSL2（x64 或 arm64），需具备 `sh`、`curl`、`tar` 和 `sha256sum`（或 `shasum`），暂不支持 musl / Alpine。Windows 10/11 x64（预览版）需 PowerShell 5.1 或 7，普通用户权限即可，不需要管理员权限。Node、npm、PM2 和 lark-cli 均随安装包附带，无需单独安装。 |
-| **OpenViking 服务** | 一个当前机器可访问的本地或远端 OpenViking 服务，准备好地址与凭证（或由向导导入已有配置）。尚未部署见 [快速开始](../getting-started/quickstart.md)。 |
-| **编程 Agent（Runtime）** | 至少准备一个可用的编程 Agent，具体前置条件见下表。 |
+| **OpenViking** | 火山引擎 OpenViking 的一个 API Key，或者自己部署的 OpenViking 的地址。这台机器上已有连接时会直接沿用。想自己部署见 [快速开始](../getting-started/quickstart.md)。 |
+| **编程 Agent（Runtime）** | 至少一个装好并登录的编程 Agent，见下表。有多个时 setup 自己选，之后用 `/runtime` 随时换。 |
 | **聊天账号** | 飞书需使用手机号注册账号或企业账号；通过豆包账号登录的飞书无法获取应用凭证（`tenant_access_token`）。其他渠道按 `ovsa setup` 提示准备凭证。 |
 
 各 Runtime 需要提前完成的准备：
 
 | Runtime | 安装与登录要求 |
 | --- | --- |
-| **Claude Code** | 安装 2.1.259 或更新版本并完成登录 |
-| **Codex** | 安装 Codex CLI 并完成登录 |
+| **Claude Code** | 安装并完成登录。最低 2.1.259，太旧时 setup 会更新它 |
+| **Codex** | 安装 Codex CLI 并完成登录。旧版本用不了新模型，setup 会更新它 |
 | **TRAE CLI（TraeX）** | 安装支持 `app-server` 的版本并完成登录 |
 | **Pi** | 随安装包附带，直接复用 `~/.pi/agent` 下的模型配置；如尚未配置，安装后运行 `ovsa pi` 并执行 `/login` |
 | **OpenCode** | 安装 1.x（1.15.7 或更新版本）并登录，暂不支持 2.x |
@@ -29,6 +29,8 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 | **Factory Droid** | 安装 `droid` 并登录，或配置环境变量 `FACTORY_API_KEY` |
 | **Qoder** | 安装 `qoderclicn`（国际版为 `qodercli`）并完成登录 |
 | **DeepSeek Harness** | 自行安装 `dsh` 0.2.x（需要 Node 24.9+），模型路由通过 `ovsa dsh model` 管理 |
+
+Codex 和 Claude Code 由 setup 和 `ovsa upgrade` 顺带更新到最新版，用的是它们自己的更新方式。已经关掉 CLI 更新的（Claude Code 的 `DISABLE_AUTOUPDATER` 或 `DISABLE_UPDATES`，Codex 的 `check_for_update_on_startup = false`）不会动。
 
 不要把 API Key 直接写进 `config.json`，也不要提交到代码仓库。
 
@@ -58,7 +60,7 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 
 首次交互式安装结束后会自动进入 `ovsa setup`。如果当前终端找不到 `ovsa` 命令，重开一个终端窗口，或直接执行 `~/.ov-superagent/bin/ovsa`（`ov-superagent` 是同一命令的别名）。
 
-![安装链路、本地目录结构与四步配置向导：上半部分展示双源下载、SHA-256 校验、~/.ov-superagent 目录布局与独立工作区隔离；下半部分展示 ovsa setup 的四步配置与收发验证流程](/superagent/12-install-and-setup-flow.zh.svg)
+![安装链路、本地目录结构与首次配置：上半部分展示双源下载、SHA-256 校验、~/.ov-superagent 目录布局与独立工作区隔离；下半部分展示 ovsa setup 的三步，以及之后在飞书里上手的四个小步骤](/superagent/12-install-and-setup-flow.zh.svg)
 
 ## 用 setup 配置第一个实例 {#setup}
 
@@ -66,21 +68,42 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 ovsa setup
 ```
 
-配置向导包含四个步骤。在任意一步按左方向键或 `Esc` 都可以返回上一步修改，此前填写的内容会自动保留：
+向导只问两件事，其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
 
-1. **连接 OpenViking**：选择自动检测到的本机配置，或手动填写本地 / 远端地址与凭证，校验通过后继续。每个实例会在 OpenViking 里拥有独立的用户身份。
-2. **配置 Agent**：设置实例名称、工作区路径和默认 Runtime。工作区用于存放代码仓库与后台任务目录，建议单独新建一个目录，不要指向 `~/.ov-superagent/` 安装目录。
-3. **接入聊天渠道**：勾选并授权一个或多个聊天渠道。同时接入多个渠道时需指定一个主渠道，用于接收主动通知和外发邮件审批；邮件不能单独启用，必须搭配一个聊天渠道。
-4. **验证收发**：保存配置后守护进程启动。飞书机器人会先主动发一条问候消息，你在聊天里回复一句即可确认双向收发正常。
+1. **记忆存在哪个 OpenViking**：这台机器上已有能用的连接，回车就沿用。没有的话选“火山引擎 OpenViking”，到[控制台](https://console.volcengine.com/vikingdb/openviking/)的“用户管理”复制 API Key 贴进来，屏幕上只显示最后几位供你核对。自己部署的填地址，服务需要 Key 时才会再问。
+2. **在哪里和它聊天**：默认飞书，也可以选微信、Slack、Telegram 或 QQ。先接一个，其他渠道和邮箱以后再加。
 
-接入飞书时需要扫码两次：第一次创建或选择飞书应用，SuperAgent 会按需申请权限并配置长连接事件订阅；第二次是你本人身份授权。也可以改为手动填写 App ID 与 App Secret。若复用已有飞书应用，必须启用长连接模式，且不能同时被另一套机器人服务监听，否则平台会把消息随机分流到不同服务。
+选飞书时，同意之后浏览器会依次打开两个页面：第一个创建机器人，第二个授权它用你的身份读写飞书，各点一次确认。在 ssh 里打不开浏览器，终端会给出链接，按 `q` 显示二维码。它能读什么、改什么，内容去了哪里，怎么关掉，见 [飞书授权范围](./channels.md#lark-access)。
 
-向导还会明确询问两项授权边界：
+剩下的 setup 自己完成：选一个已登录的 Runtime 并更新到最新版，启动实例，设为开机自动启动（`ovsa autostart disable` 可以关掉），再等机器人在飞书里跟你打招呼。你回一句，它就知道收发都通了。
 
-- **是否允许以你的身份搜索和读取飞书消息**：开启后，它能搜索你所在但机器人未加入的群；关闭时，它只能看到机器人自己加入的群和私聊。授权前先确定你希望开放的范围。
-- **隐私确认**：逐项列出它可能以你的身份读写的飞书数据（文档、日历、聊天记录等），勾选允许项后输入“同意”。后续可随时在 `ovsa setup` 的“其他设置”里调整。
+没有问你的设置和它们的默认值：
+
+| 设置 | 默认值 | 在哪里改 |
+| --- | --- | --- |
+| 名字 | Bob、Ken、Alice 这样的名字。OpenViking 里的角色设定写了名字的话用那个 | `ovsa setup` 选这个实例 |
+| 角色 | OpenViking 里已有角色设定就沿用，没有就是 AI 同事 | 在飞书私聊里发 `/onboard` 换成答疑助手，或 `ovsa setup` |
+| 工作目录 | `~/superagent-workspace/<实例名>` | `ovsa setup` |
+| Runtime 和模型 | 第一个能用的，先看 Codex，再看 Claude Code | 私聊里发 `/runtime` |
+| OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆 | `ovsa setup`，管理员 Key 可以给它单独新建用户 |
 
 其余渠道（Slack、微信、QQ、OneBot、Telegram、钉钉、邮件）的接入方式见 [聊天渠道](./channels.md)。
+
+## 在飞书里上手 {#onboarding}
+
+机器人启动后先给你发一张卡片，之后做完一步再来下一张，每张只讲一件事：
+
+| 步骤 | 你要做的 | 它做的 |
+| --- | --- | --- |
+| **认识你** | 点“去看吧” | 用几分钟看你最近的消息和文档，告诉你它了解到什么，并提议先做哪件事 |
+| **交一件活** | 点一个建议，或者直接把事情发给它 | 花时间的活在后台做，期间照样能跟它聊 |
+| **拉进群** | 同意它进你最忙的那个群 | 有人 @你 时它先看，需要你决定的私下告诉你 |
+| **定个提醒** | 点一个建议，例如“每个工作日早上 9 点告诉我今天有哪些会” | 到点来找你 |
+
+- 不想按这个顺序也行，直接发你要它做的事。它一次只留一张卡片，没理它就隔天再来，一周没动静就结束。
+- 你跟它说过话、但没点“去看吧”，半小时后它会自己开始看。不想让它看，说一声“不用看了”就行。
+- 发 `/onboard` 随时打开清单，做完的已经打勾。清单也存在 OpenViking 的 `viking://~/resources/superagent/<实例>/onboarding.md` 里。
+- 设成答疑助手的话，它不读你的聊天，第一步换成问你主要回答哪个产品或项目的问题，进群要你去拉它，最后没有提醒那一步。
 
 ## 确认它在工作 {#verify}
 
@@ -94,7 +117,7 @@ ovsa setup
 
 ```bash
 ovsa status          # 查看所有实例状态
-ovsa logs primary    # 跟踪 primary 实例日志
+ovsa logs            # 跟踪日志，有多个实例时在后面写实例名
 ```
 
 浏览器打开 `http://127.0.0.1:3737` 可进入本机控制台，查看每条消息的处理过程、后台任务进度、记忆同步和定时器状态（详见 [运维](./operations.md#console)）。
@@ -112,6 +135,7 @@ ovsa logs primary    # 跟踪 primary 实例日志
 | `/new` | 开启新会话，历史记忆仍保留在 OpenViking 中 |
 | `/tasks` | 查看后台任务列表；`/tasks t12` 查看详情，`/tasks stop t12` 停止指定任务 |
 | `/primary` | 将当前聊天渠道设为主渠道 |
+| `/onboard` | 打开入门清单：看做到哪一步，或让它换一个角色 |
 
 飞书上的命令回复以交互卡片呈现，其他渠道回复纯文本。在飞书群里 `@` 它可以使用只读的 `/help`、`/status`、`/tasks` 和 `/task`；涉及切换引擎、新建会话等变更命令只在主人私聊中生效。Slack 客户端会拦截斜杠命令，发送时在斜杠前加一个空格（例如 ` /new`）。
 
@@ -120,10 +144,12 @@ ovsa logs primary    # 跟踪 primary 实例日志
 | 现象 | 排查项 |
 | --- | --- |
 | OpenViking 验证失败 | 检查服务地址、网络连通性与凭证；若 OpenViking 部署在私有网络，需确保运行 SuperAgent 的机器能直接访问 |
-| 向导里没有可选的 Runtime | 确认对应 CLI 已在当前机器完成登录；或运行 `ovsa pi` 为随包附带的 Pi 配置模型 |
+| setup 说这台机器上的 agent 都用不了 | 确认对应 CLI 已在当前机器完成登录；或按提示登录随包附带的 Pi |
+| 提示某个模型需要更新版本的 Codex | 运行 `ovsa upgrade`，它会一起更新实例在用的 Codex 或 Claude Code 并重启实例 |
+| Codex 提示 hook 没有 review，担心记忆没存 | 不影响。对话由 SuperAgent 自己写进 OpenViking，不经过 Codex 的 hook |
 | 飞书收不到消息 | 核对应用是否启用长连接、是否已订阅消息事件、应用版本是否发布或通过审批，以及是否有其他机器人服务在监听同一应用 |
-| 能收消息但调用飞书工具报权限错误 | 检查应用权限与个人授权，执行 `ovsa login lark` 可自动检测并补齐缺失授权 |
-| 服务启动或附件处理报错 | 查看 `ovsa logs primary` 定位具体错误 |
+| 能收消息但调用飞书工具报权限错误 | 检查应用权限与个人授权，执行 `ovsa login lark` 会检测并补齐。飞书不开放的权限补不上，它会列出是哪些、影响什么，见 [飞书授权范围](./channels.md#lark-access) |
+| 服务启动或附件处理报错 | 查看 `ovsa logs` 定位具体错误 |
 
 ## 从旧版本迁移 {#migrate-from-pre-release}
 

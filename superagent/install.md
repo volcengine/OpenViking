@@ -6,14 +6,14 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 - **System:** macOS / Linux / WSL2 (x64 or arm64), or Windows 10/11 (x64, preview). macOS / Linux needs sh, curl, tar, and sha256sum (or shasum); musl / Alpine is unsupported. Native Windows needs PowerShell 5.1 or 7 and a normal user account, without administrator rights. Node, npm, PM2, and lark-cli are bundled.
 - **Windows runtimes:** Pi requires Git Bash. Slack needs a separately installed CLI configured with `SLACK_CLI_BIN`.
-- **OpenViking:** a reachable OV service is required, either local or remote. Have its address and required credentials ready, or import an existing configuration during setup. There is no skip option.
-- **Runtime:** choose one below and prepare its model authentication or API configuration.
+- **OpenViking:** an API key for OpenViking on Volcengine, or the address of an OpenViking of your own that this machine can reach. A connection this machine already has is used as it is. It cannot be skipped: it holds the assistant's memory.
+- **Runtime:** one of the coding agents below, installed and signed in. Setup picks the first that works, and brings Codex and Claude Code up to date.
 - **Chat account:** Feishu requires a phone-registered or enterprise account; signing in to Feishu through a Doubao account is not supported for this integration. For other channels, prepare the bot or app credentials requested by setup.
 
 | Runtime | Preparation |
 |---|---|
-| Codex | Install Codex CLI and sign in |
-| Claude Code | Install version 2.1.259 or later and sign in |
+| Codex | Install Codex CLI and sign in; setup and `ovsa upgrade` keep it current |
+| Claude Code | Install it and sign in (2.1.259 or later); setup and `ovsa upgrade` keep it current |
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
@@ -57,14 +57,16 @@ Releases are published to the TOS bucket in Beijing and to [GitHub Releases](htt
 ovsa setup
 ```
 
-Follow the wizard:
+It asks two things and does the rest:
 
-1. **Connect OV.** Select a detected configuration or enter the local / remote address and credentials. Continue after validation succeeds.
-2. **Configure the agent.** Set its name and workspace, then choose an available runtime. The first instance ID is `primary`.
-3. **Connect chat.** Select and authorize a channel. With multiple IM channels, choose the primary one for proactive notifications. Email requires an IM channel alongside it.
-4. **Verify delivery.** Saving starts the service. The Feishu bot sends a greeting; reply to confirm that incoming messages work too.
+1. **Which OpenViking keeps the memory.** Press Enter for a connection this machine has already, paste an API key for the hosted service, or enter the address of your own.
+2. **Where to chat with it.** Feishu by default: two pages open in your browser, one creates the bot, the other lets it read and write Feishu as you. Setup says what that covers and links to [the details](https://docs.openviking.ai/en/superagent/channels#lark-access). WeChat, Slack, Telegram and QQ work too.
 
-For Feishu, scan a QR code to create or select an app, or enter its App ID and App Secret manually. An existing app must use a long connection and must not also be monitored by another bot service. Setup asks whether to allow reading messages as your user; review [message access](docs/usage-reference.md#message-access) before authorizing.
+Then it starts the instance under a name of its own, sets it to start with your computer, and waits for the bot's hello: answer it to confirm that incoming messages work. Its name, workspace, runtime, role and further channels have defaults, and `ovsa setup` changes them later.
+
+In Feishu, the bot leads you through the first uses, one card at a time: it gets to know you, takes a first job, joins a group, sets a reminder. `/onboard` opens the list again. See [getting to know you](docs/usage-reference.md#getting-to-know-you).
+
+To use a Feishu app you have already, change the instance's bot in `ovsa setup`, or choose "Use a bot that exists" when the first page was not confirmed. It must use a long connection and must not also be monitored by another bot service.
 
 Other channel setup: [WeChat](docs/installation-reference.md#wechat-setup) · [QQ](docs/installation-reference.md#qq-setup) · [Telegram](docs/installation-reference.md#telegram-setup) · [Slack](docs/installation-reference.md#slack-setup) · [QQ over OneBot](docs/installation-reference.md#onebot-setup) · [DingTalk](docs/installation-reference.md#dingtalk-group-setup).
 
@@ -72,18 +74,18 @@ Other channel setup: [WeChat](docs/installation-reference.md#wechat-setup) · [Q
 
 ```bash
 ovsa status
-ovsa logs primary
-ovsa restart primary
+ovsa logs [instance]
+ovsa restart [instance]
 ```
 
 Open `http://127.0.0.1:3737` for the console and its activity trace. Send a specific task in a direct chat and verify both the reply and the workspace result. An online process alone does not prove that messaging works.
 
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.
-- Restart: `ovsa restart primary` hands the restart to the console and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
-- Upgrade: `ovsa upgrade primary` (`--wait` to follow it, or `ovsa job <id>` later); the instance's owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
+- Restart: `ovsa restart <instance>` hands the restart to the console and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
+- Upgrade: `ovsa upgrade <instance>` (`--wait` to follow it, or `ovsa job <id>` later) also updates the Codex or Claude Code the instance uses; its owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
   For native Termux arm64, see [Termux updates](docs/termux.md#updates).
-- Enable startup at login: `ovsa autostart enable`. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
+- Startup at login is on from the first instance; `ovsa autostart disable` turns it off. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
 - Change the interface language: `ovsa --lang zh` or `ovsa --lang en`.
 
 Configuration defaults to `~/.ov-superagent/config.json`. For a custom location, set the same absolute `OV_SUPERAGENT_CONFIG` path for related commands. Editing a source checkout does not update an installed service.
@@ -94,6 +96,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 |---|---|
 | OV validation fails | Address, connectivity, and credentials; private services must be reachable from the machine running OpenViking SuperAgent |
 | No runtime is available | CLI authentication, or configure the bundled model with `ovsa pi` |
+| A model needs a newer Codex | `ovsa upgrade`, which updates it and restarts the instances that use it |
 | Antigravity is not offered | `agy models` works for this user, and `AGY_BIN` points at the Antigravity CLI |
 | Copilot is not offered | `copilot login` was run for this user, and `COPILOT_BIN` points at the GitHub Copilot CLI |
 | Droid is not offered | `droid` is signed in for this user or `FACTORY_API_KEY` is set, and `DROID_BIN` points at Factory Droid |
@@ -101,7 +104,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 | DeepSeek Harness is not offered, or a route is missing from `/model` | `dsh --version` is 0.2.x on Node 24.9+ and `DSH_BIN` points at it; `ovsa dsh model list` names unready routes and why |
 | Feishu receives no messages | Long connection, message events, app publication / approval, and competing bot services |
 | Messages work but tools fail with permission errors | App permissions and user authorization; see [manual Feishu setup](docs/installation-reference.md#manual-feishu-setup) |
-| Startup or attachment operations fail | `ovsa logs primary`; see [attachment temporary directories](docs/installation-reference.md#attachment-temporary-directories) |
+| Startup or attachment operations fail | `ovsa logs`; see [attachment temporary directories](docs/installation-reference.md#attachment-temporary-directories) |
 
 The release-process guide below is currently in Chinese.
 

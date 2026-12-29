@@ -83,10 +83,10 @@ irm https://openviking.ai/superagent/install.ps1 | iex
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` asks which OpenViking keeps the memory and where to chat with it, and does the rest itself: it picks a runtime, authorizes the bot in your browser and starts it. In Feishu, the bot then leads you through the first uses, one card at a time. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **DeepSeek Harness**, install `dsh` yourself (`npm i -g @deepseek-ai/dsh`, 0.2.2-rc.5 or newer, Node 24.22.3), then select it in `ovsa setup` and manage its model routes with `ovsa dsh model`.
+- For **DeepSeek Harness**, install `dsh` yourself (`npm i -g @deepseek-ai/dsh`, 0.2.2-rc.5 or newer, Node 24.22.3), then switch to it with `/runtime` or in `ovsa setup`, and manage its model routes with `ovsa dsh model`.
 - For **Qoder**, install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); nothing else is needed.
 
 Once configured, send the bot a task in a direct chat:
@@ -108,6 +108,7 @@ Send these slash commands in a direct chat with your agent:
 - `/worker` — see preferences for new worker tasks, fallback runtime, and slot usage in the owner's direct chat
 - `/model` and `/effort` — inspect or switch model settings
 - `/new` — start a new session
+- `/onboard` — open the getting-started list, or give it the other role
 
 Lark presents command replies as cards. Connectors without card support receive text.
 
@@ -116,7 +117,7 @@ Lark presents command replies as cards. Connectors without card support receive 
 ```bash
 ovsa setup           # Add or edit an instance
 ovsa status          # Check running instances
-ovsa logs primary    # Tail logs for the primary instance
+ovsa logs            # Tail the logs; name the instance when there are several
 ```
 
 For upgrades and rollbacks, see the [platform-specific instructions](docs/installation-reference.md#upgrade-and-rollback).
@@ -126,7 +127,7 @@ For upgrades and rollbacks, see the [platform-specific instructions](docs/instal
 Open `http://127.0.0.1:3737` for the console: status, Router conversation, tasks, the activity trace of every turn (messages, tool calls, delivery), channels, OpenViking, timers and settings of every instance. Use [decision review](docs/router-evaluation-evidence.md) to inspect individual messages or [connect a remote Console](docs/usage-reference.md#remote-console-sources) through SSH.
 
 > [!IMPORTANT]
-> **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. Feishu setup asks whether to authorize searching and reading messages as your user; review the scope before granting access. See [message access](docs/usage-reference.md#message-access).
+> **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. With Feishu, the bot reads documents, calendar and messages as you, and can change documents and calendar, once you agree in setup; review what that covers before agreeing, and switch off what you do not want afterwards. See [message access](docs/usage-reference.md#message-access).
 
 ---
 

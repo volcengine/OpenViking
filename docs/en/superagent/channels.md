@@ -12,7 +12,7 @@ One SuperAgent instance can connect to multiple chat platforms simultaneously. A
 
 | Channel | Direct Chats | Groups | How Owner Is Bound | Capabilities and Notes |
 | --- | --- | --- | --- | --- |
-| **Feishu / Lark** | Yes | Yes | Feishu account authorized by QR scan | Fullest support: document comments, rich text, interactive cards, choice buttons, meeting notes, and message search as you |
+| **Feishu / Lark** | Yes | Yes | Feishu account that authorizes it in the browser | Fullest support: document comments, rich text, interactive cards, choice buttons, meeting notes, and message search as you |
 | **Slack** | Yes | Yes (channels) | One-time passphrase sent in DM | Socket Mode (no public callback needed); Slack Connect external channels are treated as external groups |
 | **WeChat** | Yes | No | Scanning WeChat account | Only the scanning account can chat; after each scan, send it one message before it can initiate messages to you |
 | **QQ (official bot)** | Yes | No | Binding code sent in DM | Official QQ Open Platform bot, not a personal account |
@@ -25,15 +25,15 @@ One SuperAgent instance can connect to multiple chat platforms simultaneously. A
 
 ## Connect and reauthorize {#connect}
 
-Select channels for a new instance during `ovsa setup`; to add or remove channels later, run `ovsa setup` again and choose edit. When tokens expire or passwords change, reauthorize with:
+A new instance starts with one channel, picked in `ovsa setup`. To add another channel or a mailbox, or to remove one, run `ovsa setup` again and choose the instance. When tokens expire or passwords change, reauthorize with:
 
 ```bash
-ovsa login <channel> [instance]   # e.g. ovsa login lark, ovsa login weixin primary
+ovsa login <channel> [instance]   # e.g. ovsa login lark, ovsa login weixin bob
 ```
 
 Binding steps per channel:
 
-- **Feishu**: Two QR scans—one to create or select the app and one for user authorization. Existing apps must use long-connection delivery and cannot be shared with another bot service.
+- **Feishu**: Two pages open in your browser: the first creates the bot, the second is your authorization, whose extent is under [Feishu access](#lark-access). To use an app that exists, change the bot in `ovsa setup` once the instance is there, or choose "Use a bot that exists" when the first page was not confirmed. It must use long-connection delivery and cannot be shared with another bot service.
 - **WeChat**: Scan the terminal QR code and confirm on your phone. One WeChat account binds to one bot at a time; scanning for another instance disconnects the previous one.
 - **QQ official bot**: Create a bot on the [QQ Open Platform](https://q.qq.com/#/), enter AppID and AppSecret in setup, and send the terminal's `superagent-bind …` code to the bot in DM within 3 minutes.
 - **QQ (OneBot)**: Enable a token-protected WebSocket endpoint in your OneBot implementation reachable only locally or on your private network; enter address and token in setup, then send the one-time code from your own QQ (friended with the account) within 5 minutes.
@@ -42,6 +42,36 @@ Binding steps per channel:
 - **DingTalk**: Enable a Stream-mode bot on an internal enterprise app, grant group-send permission, publish it, add it to a trusted internal group, and enter AppKey and AppSecret in setup.
 
 ![Owner binding methods and attachment/format adaptation: left compares channel binding flows and re-auth commands; right shows lazy inbound media loading, the 20 MiB workspace outbound file cap, and per-platform formatting capabilities](/superagent/15-channel-auth-and-media.en.svg)
+
+## Feishu access {#lark-access}
+
+Choosing "Agree and open Feishu/Lark" in setup agrees to what this section says. Feishu's page lists many permissions because reading a document, a table and a view are each a permission of their own there.
+
+| What it can do as you | Default | Where to switch it off |
+| --- | --- | --- |
+| Read the documents, wiki pages, sheets and Bases you can see | On | Privacy consent |
+| Look at your calendar, free/busy times and contacts | On | Privacy consent |
+| Read your chat history, direct chats and groups without the bot included | On for an AI colleague, off for a Q&A assistant | Privacy consent |
+| Store the AI notes and transcripts of your meetings in OpenViking | On for an AI colleague, off for a Q&A assistant | Meeting notes |
+| Give a whole group read access when it posts a document link | Off | Privacy consent |
+
+Both switches are in `ovsa setup`: choose the instance, then Other settings. The authorization also covers tasks, slides, boards and Feishu mail (reading it, not sending), and writing as you: creating, changing and deleting documents, events and tasks, sharing documents, and adding members to groups. It writes only for the work you hand it.
+
+**Where it goes**
+
+- To the model service behind the runtime, such as the provider of Codex or Claude Code.
+- Conversations, the points it took from what it read, and its summaries are stored in your OpenViking, and are found and quoted in later conversations.
+- Everyone in a group sees its replies there. What it reads as you goes back only to the person who asked, it changes nothing beyond what you asked for, and it asks you before deleting. These three are rules given to the model, not a technical barrier.
+
+**Once switched off**
+
+- Without your chat history, history and search run as the bot, which sees only its own groups and direct chats. The program enforces this.
+- Without documents or calendar, it is told not to read them as you, and works with what is shared with the bot.
+- To never give it your identity, give the instance a new Feishu bot in `ovsa setup` and choose "As the bot only".
+
+**When permissions are missing**
+
+What your organization's security policy blocks, or Feishu does not offer to such apps, is dropped by its page without a word, and authorizing again does not add it. Setup says once which kinds are missing, and `ovsa login lark` names them. Everything that does not need them works. If you do need one, ask an administrator to allow it, then run `ovsa login lark` again.
 
 ## Primary channel {#primary-channel}
 
