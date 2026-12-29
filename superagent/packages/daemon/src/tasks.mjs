@@ -318,6 +318,8 @@ const COLUMNS = [
 // asked in a thread. Created after COLUMNS (outbox_id is a later column).
 const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
+  CREATE INDEX IF NOT EXISTS tasks_origin ON tasks(origin_seq);
+  CREATE INDEX IF NOT EXISTS task_reports_round ON task_reports(task_id, round);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);

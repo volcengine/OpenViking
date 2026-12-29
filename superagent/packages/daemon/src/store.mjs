@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { migrateActivityBatches } from './activity-batches.mjs';
+import { reviewIndexes } from './review-indexes.mjs';
 import { opaqueRef } from './logger.mjs';
 import {
   activityDefinition,
@@ -300,6 +302,7 @@ export class Store {
         ON outbox(remote_message_id);
       CREATE INDEX IF NOT EXISTS outbox_chat_updated
         ON outbox(chat_id, updated_at_ms);
+      ${reviewIndexes()}
 
       -- One terminal decision state per accepted inbound event: a final
       -- delivery ('delivered'), an explicit stay_silent ('silent'), or
@@ -345,6 +348,8 @@ export class Store {
         recorded_at_ms INTEGER NOT NULL
       );
 
+      CREATE INDEX IF NOT EXISTS activities_prompt_time
+        ON activities(occurred_at_ms, id) WHERE kind IN ('agent.turn_started','agent.steered');
       CREATE INDEX IF NOT EXISTS activities_time
         ON activities(occurred_at_ms DESC, id DESC);
       CREATE INDEX IF NOT EXISTS activities_priority
@@ -438,6 +443,7 @@ export class Store {
       `);
     });
     migrateMeetingStore(this.db);
+    this.transaction(() => migrateActivityBatches(this.db));
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS activities_source
         ON activities(source_ref, id DESC)

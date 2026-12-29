@@ -779,6 +779,12 @@ function loadDeploymentManifest(env) {
   } catch {
     throw new Error(`deployment manifest must be valid JSON: ${manifestPath}`);
   }
+  return parseDeploymentManifest(value, manifestPath);
+}
+
+// Offline consoles supply a manifest in memory, with the same validation
+// and defaults as a deployment loaded from disk.
+function parseDeploymentManifest(value, manifestPath = null) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('deployment manifest must be an object');
   }
@@ -999,6 +1005,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  parseDeploymentManifest,
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,
