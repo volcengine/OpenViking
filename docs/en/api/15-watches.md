@@ -249,14 +249,17 @@ Getting one task and a successful update return the same task object directly in
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "bb88c69c-35a5-4bd5-9163-134c302f2a25",
+    "reused": false
   }
 }
 ```
 
-`scheduled=true` only confirms that background execution was scheduled. It does not mean
-re-ingestion has completed; read the task again until `last_execution_time` changes, then inspect
-`last_status` and `last_error`.
+`task_id` identifies the Watch. With `scheduled=true`, `execution_task_id` identifies the
+ingestion task and `reused` reports whether the Watch reused an execution already in progress.
+Read `GET /api/v1/tasks/{execution_task_id}` for the execution status. A
+`scheduled=false` response omits `execution_task_id` and `reused`.
 
 **Migrating from MCP**
 

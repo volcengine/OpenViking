@@ -342,14 +342,14 @@ async def delete_watch_by_uri(
 async def _trigger_impl(target: WatchTask):
     """Report whether an ingestion Task was submitted or reused."""
     receipt = await _wm().trigger(target.task_id)
-    return Response(
-        status="ok",
-        result={
-            "task_id": target.task_id,
-            "to_uri": target.to_uri,
-            "scheduled": receipt is not None,
-        },
-    )
+    result = {
+        "task_id": target.task_id,
+        "to_uri": target.to_uri,
+        "scheduled": receipt is not None,
+    }
+    if receipt is not None:
+        result.update(execution_task_id=receipt.task_id, reused=receipt.reused)
+    return Response(status="ok", result=result)
 
 
 @router.post("/watches/{task_id}/trigger")

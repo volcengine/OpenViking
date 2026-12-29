@@ -238,13 +238,16 @@ ov task watch rm viking://resources/guide.md
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "bb88c69c-35a5-4bd5-9163-134c302f2a25",
+    "reused": false
   }
 }
 ```
 
-`scheduled=true` 只表示后台执行已调度，不表示重新摄取已经完成；应再次查看任务，直到
-`last_execution_time` 更新，并检查 `last_status` 和 `last_error`。
+`task_id` 表示 Watch ID。`scheduled=true` 时，`execution_task_id` 表示本次导入任务 ID，
+`reused` 表示是否复用了在途执行。可通过 `GET /api/v1/tasks/{execution_task_id}`
+查询该执行的状态。`scheduled=false` 时省略 `execution_task_id` 和 `reused`。
 
 **从 MCP 迁移**
 
