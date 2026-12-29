@@ -70,6 +70,9 @@ UPSTREAM_MODELS_RESPONSE_LIMIT = 1_048_576
 DETAILS = {
     "management_key_invalid": "The gateway management key is incorrect.",
     "management_key_required": "Changing upstreams and profiles requires the management key.",
+    "management_key_not_configured": "This Context API has no management key, so upstreams and "
+    "profiles are read-only. The operator can set management_key "
+    "(OPENVIKING_GATEWAY_MANAGEMENT_KEY) and restart.",
     "other_account": "This OpenViking API key cannot access the selected account.",
     "forbidden": "This OpenViking role cannot perform the operation.",
     "not_found": "The object does not exist.",
@@ -82,8 +85,6 @@ DETAILS = {
     "unknown_upstream": "An upstream does not exist.",
     "upstream_address_blocked": "The gateway blocked this upstream address under its HTTPS egress policy.",
     "vlm_import_unavailable": "This gateway cannot read OpenViking model settings.",
-    "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
-    "or, without one, OpenViking root.",
 }
 
 
@@ -196,7 +197,6 @@ class Caller:
     account_id: str
     credential: str
     identity: dict | None
-    manager: bool
     can_write: bool
 
     @property
@@ -252,10 +252,11 @@ async def caller(request, *, require_identity=True, write=False):
     if identity and account != identity["account_id"] and identity["role"] != "root":
         if require_identity or not manager:
             fail(403, "other_account")
-    can_write = manager or not configured
+    # A dev-mode OpenViking is local and has no users to tell apart, so it needs no key.
+    can_write = manager or (not configured and identity.get("auth_mode") == "dev")
     if write and not can_write:
-        fail(403, "management_key_required")
-    return Caller(account, credential, identity, manager, can_write)
+        fail(403, "management_key_required" if configured else "management_key_not_configured")
+    return Caller(account, credential, identity, can_write)
 
 
 async def register_user(app, account_id, user_id, ttl=None):
@@ -350,13 +351,6 @@ async def import_vlm_objects(app, account_id):
     return {"imported": imported, "needs_confirmation": confirmation, "skipped": skipped}
 
 
-def can_import(app, who):
-    return bool(
-        app.state.vlm_source
-        and (who.manager if app.state.config.management_key else who.role == "root")
-    )
-
-
 def register_management(app):
     router = APIRouter(prefix=PREFIX, tags=["gateway"])
     management, store = app.state.management, app.state.store
@@ -371,16 +365,17 @@ def register_management(app):
     @router.get("/access")
     async def access(request: Request):
         who = await caller(request, require_identity=False)
+        managed = bool(app.state.config.management_key)
         return {
-            "managed": bool(app.state.config.management_key),
+            "managed": managed,
             "can_write_objects": who.can_write,
-            "can_import_vlm": can_import(app, who),
+            "can_import_vlm": bool(app.state.vlm_source) and who.can_write,
             "can_issue_for_others": who.role in {"root", "admin"}
             and (who.identity or {}).get("auth_mode") != "dev",
             "role": who.role,
             "account_id": who.account_id,
             "user_id": who.user_id,
-            "warnings": app.state.warnings,
+            "warnings": [] if managed or who.can_write else ["management_key_not_configured"],
         }
 
     @router.get("/overview")
@@ -448,11 +443,10 @@ def register_management(app):
 
     @router.post("/upstreams/import-vlm")
     async def import_vlm(request: Request):
-        who = await caller(request, require_identity=False)
-        if app.state.vlm_source is None:
+        available = app.state.vlm_source is not None
+        who = await caller(request, require_identity=False, write=available)
+        if not available:
             fail(404, "vlm_import_unavailable")
-        if not can_import(app, who):
-            fail(403, "vlm_import_forbidden")
         return await import_vlm_objects(app, who.account_id)
 
     def object_routes(kind, model):

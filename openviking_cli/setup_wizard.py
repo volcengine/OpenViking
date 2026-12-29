@@ -2117,7 +2117,7 @@ def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | No
 def _wizard_gateway(
     server: dict[str, Any], current: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Enable the gateway on the server port and choose who may configure it."""
+    """Enable the gateway on the server port, with a management key for API-key servers."""
     from openviking_gateway.config import EmbeddedGatewayConfig
 
     # Settings the embedded gateway no longer reads are dropped on save.
@@ -2129,7 +2129,7 @@ def _wizard_gateway(
     )
     if gateway["enabled"]:
         _check_gateway_public_url(server, gateway)
-        _prompt_gateway_access(server, gateway)
+        _ensure_gateway_management_key(server, gateway)
     return gateway
 
 
@@ -2146,17 +2146,11 @@ def _check_gateway_public_url(server: dict[str, Any], gateway: dict[str, Any]) -
         gateway.pop("public_url")
 
 
-def _prompt_gateway_access(server: dict[str, Any], gateway: dict[str, Any]) -> None:
-    """Remote servers choose whether users may configure upstreams themselves."""
+def _ensure_gateway_management_key(server: dict[str, Any], gateway: dict[str, Any]) -> None:
+    """API-key servers need a management key to change upstreams and profiles."""
     if not (server.get("root_api_key") or server.get("auth_mode") == "api_key"):
         return
-    allow_users = _prompt_confirm(
-        "Allow users to configure their own gateway upstreams?",
-        default=not bool(gateway.get("management_key")),
-    )
-    if allow_users:
-        gateway.pop("management_key", None)
-    elif not gateway.get("management_key"):
+    if not gateway.get("management_key"):
         gateway["management_key"] = "ovgm_" + secrets.token_urlsafe(32)
         print(f"\n  {_green('Generated gateway management key — copy it to unlock editing:')}")
         print(f"\n    {_bold(gateway['management_key'])}\n")
@@ -2378,11 +2372,11 @@ def _update_existing_config(config_path: Path, section: str) -> int:
         data["server"] = updated_server
         gateway = _config_section(data, "gateway")
         if gateway.get("enabled"):
-            # Local dev has no restricted configuration; remote asks who may configure.
+            # Local dev needs no management key; API-key servers do.
             if server_dict.get("host") == "127.0.0.1":
                 gateway.pop("management_key", None)
             else:
-                _prompt_gateway_access(updated_server, gateway)
+                _ensure_gateway_management_key(updated_server, gateway)
             data["gateway"] = gateway
 
     print(f"\n  {_bold('Change:')} {old_summary}")
@@ -2454,7 +2448,7 @@ def _summarize_server(server: dict[str, Any]) -> str:
 def _summarize_gateway(gateway: dict[str, Any]) -> str:
     if not gateway.get("enabled"):
         return "disabled"
-    access = "management key required" if gateway.get("management_key") else "users can configure"
+    access = "management key required" if gateway.get("management_key") else "no management key"
     return f"enabled on server port · {access}"
 
 
@@ -2585,7 +2579,10 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
     config_dict["server"] = server_dict
-    config_dict["gateway"] = _wizard_gateway(server_dict)
+    gateway = _config_section(data or {}, "gateway")
+    if server_dict.get("host") == "127.0.0.1":
+        gateway.pop("management_key", None)
+    config_dict["gateway"] = _wizard_gateway(server_dict, gateway)
 
     # Summary — providers/models/dimensions are shown, secrets never are.
     emb = config_dict.get("embedding", {}).get("dense", {})
