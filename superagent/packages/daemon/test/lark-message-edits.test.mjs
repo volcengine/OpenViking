@@ -108,6 +108,41 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
   assert.deepEqual(tasks.check(task.id), []);
 });
 
+it('returns a shared Lark edit to the router when a second task was assigned during lookup', async t => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-shared-edit-'));
+  const logger = { info() {}, debug() {}, warn() {}, error() {} };
+  const store = new Store(':memory:', logger);
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const tasks = new TaskManager({ db: store.db, inbox, config: { workspace }, lineFor: row => row.content,
+    executor: { start: () => ({ done: new Promise(() => {}), stop() {} }) } });
+  t.after(() => { tasks.shutdown(); inbox.stop(); store.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
+  const now = Date.now();
+  const rows = messageId => {
+    const event = chatEvent({ messageId, createTimeMs: now, chatType: 'group' });
+    store.ingest(event, null, now);
+    return store.acceptedEvents(event.eventId, 'lark');
+  };
+  const a = tasks.create({ rows: rows('om_a'), title: 'A', runtime: 'pi' });
+  const b = tasks.create({ rows: rows('om_b'), title: 'B', runtime: 'pi' });
+  const shared = rows('om_shared');
+  tasks.route(a.id, shared, 'owner');
+  tasks.check(a.id);
+  const routed = [];
+  const edits = new LarkMessageEdits({
+    store, tasks, logger, maxEventBytes: 10_000, now: () => now + 1000,
+    router: envelope => routed.push(envelope),
+    connectors: { available: () => true, async invoke() {
+      tasks.route(b.id, shared, 'owner');
+      tasks.check(b.id);
+      return [{ id: 'om_shared', chatId: shared[0].chat_id, updatedAt: now + 500, text: 'Only change A' }];
+    } },
+  });
+  await edits.check();
+  assert.deepEqual(routed.map(event => [event.kind, event.content.text]), [['message.edited', 'Only change A']]);
+  assert.deepEqual(tasks.check(a.id), []);
+  assert.deepEqual(tasks.check(b.id), []);
+});
+
 it('watches private messages and groups that address the bot without scanning group traffic', async (t) => {
   const logger = { info() {}, warn() {}, debug() {}, error() {} };
   const store = new Store(':memory:', logger);

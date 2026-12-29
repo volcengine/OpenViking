@@ -1213,6 +1213,51 @@ describe('TaskManager', () => {
     assert.equal(tasks.routerTurnEnded({ receiptIds: [second], ok: false }), 0, 'nothing to offer after the answer');
   });
 
+  it('settles shared origin reports only for the named tasks after reopening', async t => {
+    const { tasks, executor } = setup(t);
+    const shared = row();
+    const old = row();
+    for (const id of ['t1', 't2']) {
+      tasks.create({ rows: [row()], title: id, runtime: 'pi' });
+      tasks.route(id, [old], 'owner');
+      tasks.check(id);
+      executor.turns.at(-1).finish({ text: 'Original result' });
+      await settle();
+      assert.equal(tasks.settleReports({ taskIds: [id] }), 1);
+    }
+    for (const id of ['t1', 't2']) {
+      tasks.route(id, [shared], 'owner');
+      assert.deepEqual(tasks.inputsBySeq(id, [old.seq]), []);
+      assert.equal(tasks.get(id).round, 2);
+      executor.turns.at(-1).finish({ text: 'Revised' });
+      await settle();
+      tasks.route(id, [shared], 'owner');
+      assert.equal(tasks.get(id).round, 2);
+    }
+    assert.equal(executor.turns.length, 4);
+    assert.equal(tasks.settleReports({ seqs: [shared.seq] }), 0);
+    assert.equal(tasks.settleReports({ seqs: [shared.seq], taskIds: ['t1'] }), 1);
+    assert.equal(tasks.settleReports({ seqs: [shared.seq], taskIds: ['t1'] }), 0);
+    assert.equal(tasks.settleReports({ seqs: [shared.seq], taskIds: ['t2'] }), 1);
+  });
+
+  it('returns an unseen shared assignment on stop and leaves the other copy with its worker', t => {
+    const { tasks, relayed } = setup(t);
+    const shared = row();
+    for (const id of ['t1', 't2']) {
+      tasks.create({ rows: [row()], title: id, runtime: 'pi' });
+      tasks.route(id, [shared], 'owner');
+    }
+    tasks.stop('t1');
+    tasks.stop('t1');
+    assert.equal(relayed.length, 1);
+    assert.match(relayed[0].item.text, /task=t1 .*\[also assigned to t2\]/s);
+    assert.equal(tasks.liveHolder(shared.seq), 't2');
+    assert.deepEqual(tasks.check('t2').map(input => input.seq), [shared.seq]);
+    tasks.stop('t2');
+    assert.equal(relayed.length, 1);
+  });
+
   it('a background line seen on an interrupted turn stays unseen as work until the worker takes it', async t => {
     const { tasks, relayed } = setup(t);
     tasks.create({ rows: [row()], title: 'Check', runtime: 'pi' });

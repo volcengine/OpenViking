@@ -25,6 +25,12 @@ export class LarkMessageEdits {
           ORDER BY input.id DESC LIMIT 1
         )
         LEFT JOIN tasks t ON t.id = i.task_id` : '';
+    // An edit can change just one part of a shared request. Let the router
+    // choose its targets instead of sending it to whichever task was last.
+    const target = tasks ? `CASE WHEN NOT EXISTS (
+      SELECT 1 FROM task_inputs other WHERE other.seq = i.seq AND other.task_id != t.id
+        AND other.role = 'owner' AND other.handed_back_at_ms IS NULL
+    ) THEN t.id END` : 'NULL';
     const routedVersion = tasks ? `
           OR EXISTS (
             SELECT 1 FROM task_inputs routed
@@ -32,7 +38,7 @@ export class LarkMessageEdits {
           )` : '';
     this.inputs = store.db.prepare(`
       SELECT task_id, seq, message_id FROM (
-        SELECT ${tasks ? 't.id' : 'NULL'} AS task_id, e.seq, e.message_id,
+        SELECT ${target} AS task_id, e.seq, e.message_id,
           ROW_NUMBER() OVER (
             PARTITION BY e.message_id ORDER BY e.create_time_ms DESC, e.seq DESC
           ) AS version_rank

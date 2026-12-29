@@ -3567,7 +3567,7 @@ describe('workers scheduler', () => {
     assert.equal(tasks.undelivered(a).length, 0);
   });
 
-  for (const state of ['pending', 'seen', 'ended', 'new round']) {
+  for (const state of ['pending', 'seen', 'released', 'ended', 'new round']) {
     it('only promotes context in the same active round: ' + state, async t => {
       const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
       const { tasks, turns } = attachTasks(service, store, workspace);
@@ -3594,9 +3594,13 @@ describe('workers scheduler', () => {
         assert.equal(tasks.get(b).status, 'done');
         if (state === 'new round') await route(b, 'owner', more);
       }
+      const release = () => tasks.handBack(a, tasks.inputsBySeq(a, [line.seq]).map(row => row.id), 'Wrong task');
+      if (state === 'released') release();
       const result = await route(b, 'owner', line);
-      assert.deepEqual(tasks.check(a).map(row => [row.seq, row.role]), [[line.seq, 'owner']]);
-      tasks.handBack(a, tasks.inputsBySeq(a, [line.seq]).map(row => row.id), 'Wrong task');
+      if (state !== 'released') {
+        assert.deepEqual(tasks.check(a).map(row => [row.seq, row.role]), [[line.seq, 'owner']]);
+        release();
+      }
       const replay = await route(a, 'owner', line);
       assert.equal(replay.data.duplicate, true);
       if (ended) {

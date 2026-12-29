@@ -161,6 +161,8 @@ Both creation and routing check the connector account, tenant and chat.
 Only the owner may contribute lines from another chat. When a follow-up changes
 several tasks, route it as `owner` to each affected task separately.
 Each worker receives its own copy. Use `context` for background only.
+When a Lark edit affects a line assigned to several tasks, the router
+chooses which tasks need the correction.
 When the owner reopens a task in another chat, the first new input
 sets the chat for that round, including other lines in the same batch.
 Only the current round holds inputs. Repeating a route returns the task
@@ -286,7 +288,7 @@ pull request, a document), and it takes only what is about that result:
   hands back the follow-ups no turn ever took. Each handback reaches the
   router as one `[task handback]` item. It identifies other assignments so
   the router can address only the unfinished part for the returning task.
-  A return leaves other workers’ copies intact.
+  A return leaves all other copies intact.
 
 ### Router tools
 
@@ -811,7 +813,9 @@ do not expire under the incoming-event age limit.
 
 A report is **settled** when the router answers for its task, not when it was
 shown: a final delivery or `stay_silent` that names the task (`task_ids`,
-offered on those tools only with this scheduler) or is made on its origin. An
+offered on those tools only with this scheduler) or is made on its origin.
+When a line reopens multiple tasks or is also assigned to another task,
+name the tasks the answer covers in `task_ids` to settle their reports. An
 answer to a later input of the task settles nothing, since it may be an
 acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:

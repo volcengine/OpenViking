@@ -1952,8 +1952,15 @@ export class TaskManager {
     const targets = [];
     const named = new Set(taskIds.filter((id) => this.get(id)));
     for (const id of named) for (const round of this.roundsAnswered(id, decided, scopes)) targets.push([id, round]);
+    // A follow-up can reopen several tasks or reopen one while another
+    // is still working. A delivery on that line alone cannot identify a report.
+    const unambiguous = this.db.prepare(`SELECT r.task_id, r.round FROM task_rounds r
+      WHERE r.origin_seq = ? AND NOT EXISTS (
+        SELECT 1 FROM task_inputs i WHERE i.seq = r.origin_seq AND i.role = 'owner'
+          AND (i.task_id != r.task_id OR i.handed_back_at_ms IS NOT NULL)
+      )`);
     for (const seq of decided) {
-      for (const row of this.db.prepare('SELECT task_id, round FROM task_rounds WHERE origin_seq = ?').all(seq)) {
+      for (const row of unambiguous.all(seq)) {
         if (!named.has(row.task_id)) targets.push([row.task_id, row.round]);
       }
     }
