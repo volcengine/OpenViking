@@ -352,7 +352,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 
 `GET /api/v1/sessions/{session_id}/context` · 权限：`USER / ADMIN`
 
-按 `token_budget` 组装可直接送入 LLM 的会话上下文：优先为未完成归档与活跃消息分配预算，剩余预算分配给 `latest_archive_overview`。
+默认情况下，如果最新已完成归档的概览小于总预算，先为它预留空间。未完成归档中的消息和活跃消息使用剩余预算。
 
 **请求参数**
 
@@ -360,6 +360,9 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 |---|---|---|---|---|---|
 | `session_id` | Path | string | 是 | — | 会话 ID |
 | `token_budget` | Query | int | 否 | `128000` | 非负总 token 预算（`>= 0`） |
+| `compact_overview` | Query | bool | 否 | `false` | 优先保留消息，按需压缩归档概览 |
+
+开启 `compact_overview=true` 后，未完成归档中的消息和活跃消息优先使用全部预算。剩余空间能放下概览时，直接返回原文。还有空间但放不下概览时，服务端会把概览和保留下来的最新用户问题文本发送给该账户配置的 VLM，可能增加延迟和模型费用。压缩仅影响本次返回的概览，不写回归档。如果没有可用的问题文本、模型不可用、调用失败、超过 10 秒或压缩结果仍然超出剩余预算，返回空概览。
 
 **请求示例**
 
@@ -384,7 +387,7 @@ curl "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000
 }
 ```
 
-**返回字段**：`latest_archive_overview`（预算允许时的最新已完成归档概览）、`pre_archive_abstracts`（兼容字段固定返回 `[]`，请直接检查 `latest_archive_overview` 而非 `stats.includedArchives`）、`messages`（未完成归档与活跃消息）、`estimatedTokens` 与 `stats`。常见错误：`400 INVALID_ARGUMENT`（`token_budget < 0`）、`404 NOT_FOUND`。
+**返回字段**：`latest_archive_overview`（最新已完成归档的原始概览、压缩概览或空字符串）、`pre_archive_abstracts`（兼容字段固定返回 `[]`，请直接检查 `latest_archive_overview` 而非 `stats.includedArchives`）、`messages`（未完成归档与活跃消息）、`estimatedTokens` 与 `stats`。常见错误：`400 INVALID_ARGUMENT`（`token_budget < 0`）、`404 NOT_FOUND`。
 **SDK**：Python `client.get_session_context(session_id, token_budget=128000)` · TypeScript `client.getSessionContext(sessionId, tokenBudget)` · Go `client.GetSessionContext(ctx, sessionID, tokenBudget)`
 
 ### 读取会话归档
