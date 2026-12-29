@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openviking.concurrency import AsyncSemaphore
 from openviking.models.embedder.local_embedders import (
     DEFAULT_BGE_ZH_QUERY_INSTRUCTION,
     DEFAULT_LOCAL_DENSE_MODEL,
@@ -191,3 +193,41 @@ def test_local_embedder_serializes_native_calls(
             assert result.dense_vector == [0.1] * 512
             assert BlockingLlama.inputs[-1] == f"{DEFAULT_BGE_ZH_QUERY_INSTRUCTION}second"
         assert not overlapping.is_set()
+
+
+@pytest.mark.asyncio
+async def test_local_async_embedding_yields_to_the_event_loop(monkeypatch, tmp_path):
+    loop = asyncio.get_running_loop()
+    progressed = Event()
+
+    class WaitingLlama(_FakeLlama):
+        def create_embedding(self, payload):
+            loop.call_soon_threadsafe(progressed.set)
+            assert progressed.wait(2), "local embedding blocked the event loop"
+            return super().create_embedding(payload)
+
+    model = tmp_path / "local.gguf"
+    model.write_bytes(b"gguf")
+    monkeypatch.setattr(LocalDenseEmbedder, "_import_llama", lambda self: WaitingLlama)
+    embedder = LocalDenseEmbedder(model_path=str(model))
+
+    result = await embedder.embed_async("document")
+    assert result.dense_vector == [0.1] * 512
+    assert _FakeLlama.inputs == ["document"]
+
+
+@pytest.mark.asyncio
+async def test_local_queries_bypass_occupied_document_slot(monkeypatch, tmp_path):
+    model = tmp_path / "local.gguf"
+    model.write_bytes(b"gguf")
+    monkeypatch.setattr(LocalDenseEmbedder, "_import_llama", lambda self: _FakeLlama)
+    embedder = LocalDenseEmbedder(model_path=str(model))
+    slots = AsyncSemaphore(1)
+    monkeypatch.setattr(embedder, "_account_semaphore", slots, raising=False)
+
+    async with slots:
+        document = asyncio.create_task(embedder.embed_async("document"))
+        await asyncio.sleep(0)
+        await asyncio.wait_for(embedder.embed_async("query", is_query=True), timeout=2)
+    await document
+    assert _FakeLlama.inputs == [f"{DEFAULT_BGE_ZH_QUERY_INSTRUCTION}query", "document"]
