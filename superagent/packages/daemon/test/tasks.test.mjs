@@ -48,8 +48,8 @@ function setup(t, options = {}) {
   // The joins TaskManager reads for message links.
   db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, tenant_key TEXT, kind TEXT);
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY, inbound_seq INTEGER, chat_id TEXT, thread_id TEXT,
-      kind TEXT, status TEXT, text TEXT, detail_json TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
+      kind TEXT, status TEXT, text TEXT, detail_json TEXT, dedupe_key TEXT);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, connector TEXT DEFAULT 'lark', status TEXT DEFAULT 'SENT');`);
   const executor = fakeExecutor();
   const relayed = [];
   const activities = [];
@@ -330,7 +330,7 @@ describe('TaskManager', () => {
       [{ task: 't1', round: 2, from: 'done', workdir: 'kept', session: 'kept' }]);
     assert.deepEqual(activities.filter(entry => entry.kind === 'task.turn_started').map(entry => entry.metadata.round), [1, 2]);
     const brief = executor.turns[1].prompt;
-    assert.match(brief, /^\[task t1\] Round 2: a new request on this task, from Bob\. Your result for the previous round went to the requester; this is more work on the same task\.\n/);
+    assert.match(brief, /^\[task t1\] Round 2: a new request on this task, from Bob\. This is more work on the same task\. Do not assume the requester saw the previous report\.\n/);
     assert.match(brief, /\[chat=oc_a message_id=om_\d+ event=e\d+\] @TestBot @Alice 函数改名叫 toSlug\n[\s\S]*Request context: source=lark chat_type=group[\s\S]*Before you start, check the state of your directory/);
     assert.equal(executor.turns[1].task.native_session, tasks.get('t1').session_id, 'the session carries on');
     assert.ok(tasks.liveScopes().has(again.scope_key), 'OnIt stays where the round was asked');
@@ -343,6 +343,10 @@ describe('TaskManager', () => {
     assert.match(report.item.text, /^\[task report\] task=t1 round=2 state=done title="slugify PR" requester=Bob\n/);
     assert.match(report.item.text, new RegExp(`\\norigin: chat=oc_a thread=omt_2 source=lark chat_type=group message_id=${again.message_id} event=${again.event_id}\\n`));
     assert.equal(report.meta.threadId, 'omt_2');
+    const last = activities.findLast(a => a.kind === 'task.reported');
+    assert.equal(last.inboundSeq, again.seq);
+    assert.equal(last.metadata.round, 2);
+    assert.equal(last.metadata.reportId, tasks.db.prepare('SELECT id FROM task_reports WHERE round = 2').get().id);
     assert.equal(report.item.scopeKey, again.scope_key);
     assert.equal(tasks.settleReports({ seqs: [first.seq], by: 'reply_message' }), 0, 'an answer on round 1 does not answer round 2');
     assert.equal(tasks.settleReports({ seqs: [again.seq], by: 'reply_message' }), 1);
@@ -376,7 +380,7 @@ describe('TaskManager', () => {
     assert.deepEqual(activities.filter((entry) => entry.kind === 'task.reopened').map((entry) => entry.metadata),
       [{ task: 't1', round: 2, from: 'blocked', workdir: 'kept', session: 'kept' }]);
     assert.match(executor.turns[1].prompt, new RegExp([
-      '^\\[task t1\\] Round 2: a new request on this task, from Alice\\. Your previous round ended blocked, and the requester was told why; this request takes the same work up again\\.',
+      '^\\[task t1\\] Round 2: a new request on this task, from Alice\\. Your previous round ended blocked\\. This request takes the same work up again\\.',
       '\\[chat=oc_a message_id=om_\\d+ event=e\\d+\\] 权限开好了，再推一下',
       'Why the previous round ended:',
       '\\| 没有仓库写权限，修复在本地分支 fix/slugify 上推不上去',
@@ -453,6 +457,7 @@ describe('TaskManager', () => {
     assert.equal(large.task.native_session, null);
     assert.notEqual(large.task.session_id, before, 'a fresh session');
     assert.match(large.prompt, /^Your session from the earlier rounds of this task grew too long to carry on: you start a fresh one from this brief, rebuilt from the task record\.\n\[task t3\] C\n/);
+    assert.match(large.prompt, /Your draft for the previous round\. Do not assume the requester saw the previous report\.\n\| C 做完了\n/);
     now += 11 * day;
     await tasks.sweepDirs();
     const dir = tasks.get('t1').workdir;
@@ -465,9 +470,9 @@ describe('TaskManager', () => {
       [['t2', 'pruned', 'kept'], ['t3', 'pruned', 'large'], ['t1', 'removed', 'deleted']]);
     const brief = executor.turns.at(-1).prompt;
     assert.match(brief, /^Your session from the earlier rounds of this task was deleted to save disk some days after it ended: this brief is rebuilt from the task record\.\n\[task t1\] A\n/);
-    assert.match(brief, /This task has had 2 rounds, each a request on the same work, answered in turn; the last is the one to do now\. The requests, as the agent received them:\nRound 1, from Alice \(done\):\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob:\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 再加个参数\n/);
+    assert.match(brief, /This task has had 2 rounds, each a request on the same work\. Work on the last request\. The requests, as the agent received them:\nRound 1, from Alice \(done\):\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob:\n\[chat=oc_a message_id=om_\d+ event=e\d+\] 再加个参数\n/);
     assert.match(brief, new RegExp(`Your directory: ${escapeRegExp(dir)}\\nYour directory \\(${escapeRegExp(dir)}\\) was deleted to save disk some days after the task ended, and is empty again: start from your results`));
-    assert.match(brief, /What your earlier rounds found:\n\| A 的结论\nYour answer to the previous round \(the requester has it\):\n\| A 做完了\nPrevious artifacts: \["branch-A"\]\nWork on the request of round 2, then finish with task_report: its result answers that request\./);
+    assert.match(brief, /What your earlier rounds found:\n\| A 的结论\nYour draft for the previous round\. Do not assume the requester saw the previous report\.\n\| A 做完了\nPrevious artifacts: \["branch-A"\]\nWork on the request of round 2, then finish with task_report: its result answers that request\./);
   });
 
   it('takes a round its worker hands back entirely as one that never happened: nothing relayed, the task as it was', async (t) => {
@@ -476,7 +481,8 @@ describe('TaskManager', () => {
     tasks.report('t1', { state: 'done', summary: 'S1', draft: 'D1' });
     executor.turns[0].finish({ text: '' });
     await settle();
-    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message' });
+    tasks.db.exec("INSERT INTO outbox(id, status) VALUES (1, 'SENT')");
+    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message', outboxId: 1 });
     const other = row({ content: '基于这个函数写份新人培训文档' });
     tasks.route('t1', [other], 'owner');
     tasks.handBack('t1', tasks.inputsBySeq('t1', [other.seq]).map((input) => input.id), 'another result');
@@ -494,6 +500,28 @@ describe('TaskManager', () => {
     tasks.route('t1', [row({ content: '改个名' })], 'owner');
     assert.equal(tasks.get('t1').round, 3);
     assert.match(executor.turns[2].prompt, /^\[task t1\] Round 3: /);
+  });
+
+  it('ignores only the returned origin when matching an unbound reply after a stop', async (t) => {
+    const { tasks, executor, db } = setup(t, { slots: 1, reservedSlots: 0 });
+    const origin = row();
+    tasks.create({ rows: [origin], title: 'First', runtime: 'pi' });
+    tasks.route('t1', [row()], 'owner');
+    executor.turns[0].finish({ error: 'exit 1: boom' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'failed');
+
+    // Occupy the only slot so stop returns the new round's unseen input.
+    tasks.create({ rows: [row()], title: 'Busy', runtime: 'pi' });
+    const next = row();
+    tasks.route('t1', [next], 'owner');
+    tasks.stop('t1');
+    assert.equal(tasks.rounds('t1')[1].outcome, 'stopped');
+    const replacement = tasks.create({ rows: [next], title: 'Replacement', runtime: 'pi' });
+
+    db.prepare("INSERT INTO outbox(inbound_seq, remote_message_id) VALUES (?, 'old'), (?, 'new')").run(origin.seq, next.seq);
+    assert.deepEqual(tasks.tasksForMessage({ parentId: 'old' }), ['t1'], 'returning a different line keeps the original');
+    assert.deepEqual(tasks.tasksForMessage({ parentId: 'new' }), [replacement.id]);
   });
 
   it('settles only the rounds an answer covers: a reply in one thread leaves another round\'s report offered', async (t) => {

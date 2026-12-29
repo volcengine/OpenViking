@@ -595,6 +595,23 @@ describe('listen gate rows', () => {
     removeTempDir(directory);
   });
 
+  it('keeps a confirmed message and its published card text together across late callbacks', () => {
+    const create = key => store.reserveOutbox({ connector: 'lark', action: 'message.send',
+      idempotencyKey: key, payload: {}, caller: 'agent', summary: 'card', chatId: 'oc_room' }).id;
+    const row = id => store.db.prepare(`SELECT o.status, o.remote_message_id, j.text, j.status AS journal
+      FROM outbox o JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id WHERE o.id = ?`).get(id);
+    const id = create('confirmed');
+    store.settleOutbox(id, 'UNCERTAIN', { error: 'timeout' });
+    store.settleOutbox(id, 'SENT', { result: { message_id: 'first' }, journalText: 'Published' });
+    store.settleOutbox(id, 'UNCERTAIN', { error: 'late timeout' });
+    store.settleOutbox(id, 'SENT', { result: { message_id: 'late' }, journalText: 'Wrong' });
+    assert.deepEqual({ ...row(id) }, { status: 'SENT', remote_message_id: 'first', text: 'Published', journal: 'COMMITTED' });
+    const failed = create('rejected');
+    store.settleOutbox(failed, 'FAILED', { error: 'rejected' });
+    store.settleOutbox(failed, 'SENT', { result: { message_id: 'late' }, journalText: 'Wrong' });
+    assert.deepEqual({ ...row(failed) }, { status: 'FAILED', remote_message_id: null, text: 'card', journal: 'FAILED' });
+  });
+
   it('adds the listen column to a database from before it, leaving old rows routed', () => {
     say('old');
     store.db.exec('ALTER TABLE connector_events DROP COLUMN listen');

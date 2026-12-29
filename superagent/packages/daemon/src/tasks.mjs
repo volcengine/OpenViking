@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { conversationKeyFor } from './event.mjs';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, externalTag, groupExternal, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
@@ -11,6 +12,7 @@ import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
+import { answeredQuestions, bindParts, partBoundary, partSummary, reportDelivery, reportDestination } from './task-delivery.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
@@ -185,6 +187,14 @@ const SCHEMA = `
     inbox_id INTEGER,
     created_at_ms INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS task_report_parts (
+    report_id INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    destination TEXT NOT NULL,
+    outbox_id INTEGER NOT NULL,
+    PRIMARY KEY (report_id, part)
+  );
   -- A task directory's clean-up: pruned_at_ms, its dependency folders were
   -- last deleted; removed_at_ms, the directory itself is gone.
   CREATE TABLE IF NOT EXISTS task_workdirs (
@@ -256,6 +266,8 @@ const ORIGIN = ['origin_seq', 'origin_event', 'origin_instance', 'origin_scope',
 // Columns added after the first release of this schema.
 const COLUMNS = [
   ['tasks', 'parent_id', 'TEXT'],
+  ['tasks', 'work_key', 'TEXT'],
+  ['tasks', 'request_key', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
   // NULL means the task predates explicit report routing.
@@ -264,8 +276,8 @@ const COLUMNS = [
   ['task_inputs', 'seen_at_ms', 'INTEGER'],
   ['task_report_deliveries', 'settled_at_ms', 'INTEGER'],
   ['task_report_deliveries', 'offers', 'INTEGER NOT NULL DEFAULT 0'],
-  // How a report was settled: the tool that answered for it, or 'unrelayed';
-  // and the message a delivery sent.
+  // A tool decision or a lifecycle disposition (handed back, superseded, unrelayed).
+  // The outbox ID identifies the actual delivery attempt.
   ['task_report_deliveries', 'settled_by', 'TEXT'],
   ['task_report_deliveries', 'outbox_id', 'INTEGER'],
   ['task_report_deliveries', 'while_working', 'INTEGER NOT NULL DEFAULT 0'],
@@ -301,6 +313,7 @@ const COLUMNS = [
   ['tasks', 'asked_refused', "TEXT NOT NULL DEFAULT '[]'"],
   // How the worker that filed a report ran, when that was not what was asked
   // (workerLine); the router is told with the report.
+  ['task_reports', 'owner_input_id', 'INTEGER'],
   ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
   // Interim updates of a round (extensions/task-progress.mjs): when the last
   // one reached the router and the last one went out, how many went out, and
@@ -315,8 +328,12 @@ const COLUMNS = [
 // tasks as with ten: the working set by end time, a message's task, the tasks
 // asked in a thread. Created after COLUMNS (outbox_id is a later column).
 const INDEXES = `
+  CREATE UNIQUE INDEX IF NOT EXISTS tasks_work_key ON tasks(origin_seq, work_key) WHERE work_key IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS tasks_request_key ON tasks(origin_seq, request_key);
+  CREATE INDEX IF NOT EXISTS task_reports_task_round ON task_reports(task_id, round, id);
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
+  CREATE INDEX IF NOT EXISTS task_report_parts_outbox ON task_report_parts(outbox_id);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
@@ -406,6 +423,14 @@ export class TaskManager {
     this.db.exec(INDEXES);
     this.reportAudiences = new Map(); // report id -> audience shown in the active router turn
     inbox.prepareReport = (item) => this.prepareReport(item);
+    // A router may have reserved the final send while this copy was still
+    // parked. Only its current, unsettled offer can survive a restart.
+    const offered = db.prepare(`SELECT 1 FROM task_report_deliveries
+      WHERE report_id = ? AND inbox_id = ? AND settled_at_ms IS NULL`);
+    inbox.reportObsolete = ({ item, id }) => {
+      const reportId = RECEIPT.exec(item.receiptId)?.[1];
+      return reportId != null && !offered.get(Number(reportId), id);
+    };
     this.progress?.attach(this);
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
@@ -508,14 +533,16 @@ export class TaskManager {
   // reaches past the working set. A thread opened on a chat message: the root
   // arrived without a thread id, so a round it asked records only the
   // message; a reply there that names the root joins the round to the thread.
-  threadTasks(chatId, threadId, threadRootId = null) {
+  threadTasks(chatId, threadId, threadRootId = null, scopes = null) {
     if (!chatId || !threadId) return [];
     if (threadRootId) {
-      this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?')
-        .run(threadId, chatId, threadRootId);
+      this.db.prepare(`UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL
+        AND origin_message = ? AND (? IS NULL OR origin_scope = ?)`).run(threadId, chatId, threadRootId, scopes?.root ?? null, scopes?.root ?? null);
     }
     return this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
-      GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
+        AND (? IS NULL OR origin_scope IN (?, ?))
+      GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, scopes?.root ?? null,
+      scopes?.root ?? null, scopes?.thread ?? null, THREAD_TASKS).map((row) => row.task_id);
   }
 
   // One round of a task (its current one by default): where it was asked and
@@ -539,10 +566,39 @@ export class TaskManager {
   }
 
   // The live task that holds this input line as part of its request, if any.
-  liveHolder(seq) {
+  liveHolder(seq, workKey = null) {
     return this.db.prepare(`SELECT t.id FROM task_inputs i JOIN tasks t ON t.id = i.task_id
       WHERE i.seq = ? AND i.role = 'owner' AND i.handed_back_at_ms IS NULL
-        AND t.status NOT IN ${ENDED_SQL} LIMIT 1`).get(seq)?.id ?? null;
+        AND t.status NOT IN ${ENDED_SQL}
+        AND (? IS NULL OR t.work_key IS NULL OR t.work_key = ? OR t.origin_seq != i.seq)
+      LIMIT 1`).get(seq, workKey, workKey)?.id ?? null;
+  }
+
+  assignment(seq, workKey, requestKey) {
+    // An explicit key survives reopening, hand-back and restart. Legacy
+    // dispatches are replayable only for the exact original assignment.
+    if (workKey) {
+      const keyed = this.db.prepare('SELECT * FROM tasks WHERE origin_seq = ? AND work_key = ?').get(seq, workKey);
+      if (keyed) return keyed;
+    }
+    return this.db.prepare(`SELECT t.* FROM tasks t WHERE origin_seq = ? AND request_key = ?
+          AND NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1 AND i.handed_back_at_ms IS NOT NULL)
+          ORDER BY created_at_ms DESC LIMIT 1`).get(seq, requestKey);
+  }
+
+  // A pre-upgrade task has no request digest. Only reuse one unique,
+  // fully matching plain assignment. Never guess or backfill a key.
+  legacyAssignment(seq, input) {
+    const rows = this.db.prepare(`SELECT t.id, t.status FROM tasks t
+      WHERE t.origin_seq = ? AND t.request_key IS NULL AND t.work_key IS NULL
+        AND t.title = ? AND t.note = ? AND t.report_to_owner = ? AND t.leads = ?
+        AND t.parent_id IS NULL AND t.worker_profile IS NULL AND t.asked_runtime IS NULL
+        AND t.asked_model IS NULL AND t.asked_effort IS NULL AND t.status = 'done'
+        AND 1 = (SELECT COUNT(*) FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1)
+        AND EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1
+          AND i.seq = t.origin_seq AND i.role = 'owner' AND i.handed_back_at_ms IS NULL)
+      LIMIT 2`).all(seq, input.title, input.note ?? '', input.report_to_owner ? 1 : 0, (input.leads ?? '').trim());
+    return rows.length === 1 ? rows[0] : null;
   }
 
   workerFor(token) {
@@ -552,7 +608,7 @@ export class TaskManager {
   card(task, { detail = false } = {}) {
     const where = task.origin_chat ? `chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : `source=${task.origin_source}`;
     const delivery = this.delivery(task);
-    const showDraft = delivery && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
+    const showDraft = delivery && ['offered', 'pending', 'unrelayed', 'partial'].includes(delivery.state);
     const parts = showDraft ? this.reportParts(delivery.reportId) : [];
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on, and what a CLI refused of it.
@@ -573,6 +629,7 @@ export class TaskManager {
     const question = waitingQuestion ? final?.question ?? task.question : task.question;
     return [head,
       `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
+      ...(delivery ? [`report_id=${delivery.reportId}${task.work_key ? ` work_key=${task.work_key}` : ''}`] : []),
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
         + ` message_id=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
       ...(task.summary ? [`summary: ${oneLine(clip(task.summary, SUMMARY_CHARS))}`] : []),
@@ -580,7 +637,7 @@ export class TaskManager {
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
       ...parts.map((part) => `${part.status === 'COMMITTED' ? 'Already sent' : 'Delivery unconfirmed'}: ${oneLine(clip(part.text, SUMMARY_CHARS))}`),
-      ...(showDraft && draft ? [`${parts.length ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...(showDraft && draft ? [`${parts.length || delivery.parts?.confirmed ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
@@ -601,10 +658,12 @@ export class TaskManager {
       const what = delivery.reportState === 'needs_user' ? 'question' : 'result';
       if (delivery.state === 'sent') parts.push(`${what} sent ${this.ago(delivery.sent?.at ?? delivery.at)} ago${delivery.sent?.messageId ? ` as message_id=${metadataTag(delivery.sent.messageId)}` : ''}`);
       else if (delivery.state === 'silent') parts.push(`${what} not sent: you stayed silent on it`);
-      else if (partial) parts.push(`${what} delivery incomplete`);
+      else if (['sending', 'uncertain', 'failed'].includes(delivery.state)) parts.push(`${what} delivery ${delivery.state}, check receipts before retrying`);
+      else if (partial || delivery.state === 'partial') parts.push(`${what} delivery incomplete`);
       else if (delivery.state === 'unrelayed') parts.push(`${what} never sent`);
-      else if (delivery.state === 'settled') parts.push(`${what} handled ${this.ago(delivery.at)} ago`);
+      else if (delivery.state === 'settled') parts.push(`${what} handled, delivery not verified`);
       else parts.push(`${what} not sent yet`);
+      if (delivery.parts) parts.push(`${delivery.parts.confirmed} of ${delivery.parts.total} parts confirmed`);
     }
     return parts.length ? ` · ${parts.join(' · ')}` : '';
   }
@@ -620,21 +679,9 @@ export class TaskManager {
         WHERE x.task_id = r.task_id AND x.round = r.round AND x.outcome = 'handed_back')
       ORDER BY r.id DESC LIMIT 1`).get(task.id);
     if (!row) return null;
-    const state = row.settled_at_ms == null ? (row.inbox_id != null ? 'offered' : 'pending')
-      : row.settled_by === 'stay_silent' ? 'silent' : row.settled_by === 'unrelayed' ? 'unrelayed' : row.settled_by ? 'sent' : 'settled';
-    let sent = null;
-    if (state === 'sent' && row.outbox_id != null) {
-      try {
-        const out = this.db.prepare('SELECT remote_message_id, chat_id, payload_json, sent_at_ms FROM outbox WHERE id = ?').get(row.outbox_id);
-        if (out) {
-          const content = JSON.parse(out.payload_json || '{}').content;
-          // { type: 'markdown', text } for text; a card or a file shows as its type.
-          const text = typeof content === 'string' ? content : content?.text ?? (content?.type ? `[${content.type}]` : '');
-          sent = { at: out.sent_at_ms ?? row.settled_at_ms, messageId: out.remote_message_id, chatId: out.chat_id, text: String(text) };
-        }
-      } catch { /* no outbox table (tests) */ }
-    }
-    return { reportId: row.id, reportState: row.state, createdAt: row.created_at_ms, state, at: row.settled_at_ms, sent };
+    const { state, sent = null, parts } = reportDelivery(this.db, row);
+    return { reportId: row.id, reportState: row.state, createdAt: row.created_at_ms, state,
+      at: row.settled_at_ms, sent, ...(parts && { parts: partSummary(parts) }) };
   }
 
   // requester: { id, chatId, direct } lists what one person asked for (a
@@ -695,24 +742,50 @@ export class TaskManager {
     return this.list({ query, requester });
   }
 
-  // Message ids that belong to a task: its routed inputs and what the router
-  // sent for it: outbox rows attributed to the origin of one of its rounds, and
-  // the message that relayed one of its reports (the delivery that settled it,
-  // whatever input the router decided it on).
-  // The task a message belongs to: one it was input to, or one whose request
-  // or report the agent sent as it. `ownOnly` asks only about the agent's own
-  // messages: a thread's root is every reply's parent, so a person's request
-  // that opened a thread says nothing about whom a later reply there is for.
-  taskForMessage(messageId, { ownOnly = false } = {}) {
-    if (!messageId) return null;
-    const viaInput = ownOnly ? null : this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-      WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`).get(messageId);
-    if (viaInput) return viaInput.task_id;
-    const viaOrigin = this.db.prepare(`SELECT r.task_id AS id FROM task_rounds r JOIN outbox o ON o.inbound_seq = r.origin_seq
-      WHERE o.remote_message_id = ? ORDER BY r.opened_at_ms DESC LIMIT 1`).get(messageId)?.id;
-    if (viaOrigin) return viaOrigin;
-    return this.db.prepare(`SELECT r.task_id AS id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
-      JOIN outbox o ON o.id = d.outbox_id WHERE o.remote_message_id = ? ORDER BY d.settled_at_ms DESC LIMIT 1`).get(messageId)?.id ?? null;
+  // An outbox receipt is stronger than a shared inbound sequence. Preserve
+  // all explicitly combined reports. A generic acknowledgement on a shared
+  // origin gives no evidence about which item the person meant.
+  tasksForMessage(event) {
+    const { parentId, connectorInstance: instance = null } = event;
+    if (!parentId) return [];
+    const sent = this.db.prepare(`SELECT id, inbound_seq FROM outbox WHERE remote_message_id = ?
+      AND status = 'SENT' AND (? IS NULL OR connector = ?)`).all(parentId, instance, instance);
+    if (sent.length) {
+      const bound = this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt)`);
+      let partBindings;
+      const reports = sent.flatMap(row => {
+        // bindReports records the same report set for a final part and its final receipt.
+        const final = bound.all({ receipt: row.id });
+        if (final.length) return final;
+        partBindings ??= this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
+          SELECT report_id FROM task_report_parts WHERE outbox_id = :receipt)`);
+        return partBindings.all({ receipt: row.id });
+      });
+      if (reports.length) return reports.map(r => r.task_id);
+      // An interim can identify the result before a final binding exists.
+      // Older or damaged journal entries provide no evidence.
+      const interim = this.db.prepare(`SELECT DISTINCT r.task_id FROM cognition_journal j
+        JOIN json_each(CASE WHEN json_valid(j.detail_json) THEN
+          CASE WHEN json_type(j.detail_json, '$.reportIds') = 'array'
+            THEN json_extract(j.detail_json, '$.reportIds') END END) ids
+        JOIN task_reports r ON r.id = ids.value
+        WHERE j.dedupe_key = ? AND j.status = 'COMMITTED' AND ids.type = 'integer'`);
+      const parts = sent.flatMap(row => interim.all(`outbox:${row.id}`));
+      if (parts.length) return parts.map(r => r.task_id);
+      // A failed or stopped round can return its origin without voiding the round.
+      const origins = this.db.prepare(`SELECT r.task_id FROM task_rounds r
+        WHERE r.origin_seq = ? AND r.outcome IS NOT 'handed_back'
+          AND NOT EXISTS (SELECT 1 FROM task_inputs i
+            WHERE i.task_id = r.task_id AND i.round = r.round AND i.seq = r.origin_seq
+              AND i.role = 'owner' AND i.handed_back_at_ms IS NOT NULL)`);
+      const items = new Set(sent.flatMap(row => origins.all(row.inbound_seq).map(r => r.task_id)));
+      return items.size === 1 ? [...items] : [];
+    }
+    if (parentId === event.threadRootId) return [];
+    return this.db.prepare(`SELECT DISTINCT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
+      WHERE e.message_id = ? AND i.handed_back_at_ms IS NULL AND (? IS NULL OR e.connector_instance = ?)`)
+      .all(parentId, instance, instance).map(row => row.task_id);
   }
 
   // Tasks an incoming line may belong to, with why. Exact signals first; word
@@ -727,15 +800,19 @@ export class TaskManager {
     };
     // In a thread every reply's parent is the root: only a root the agent
     // sent itself makes the reply one to its task's message.
-    const replyTask = this.taskForMessage(event.parentId, {
-      ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
-    });
+    const replyTasks = new Set(this.tasksForMessage(event));
     const query = bigrams(event.content);
     // The working set, and past it the tasks an exact signal names: the one
     // this line replies to and those asked in its thread, however long ago.
     const pool = this.workingSet();
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId, event.threadRootId)]) {
+    const chat = { id: event.chatId, tenant_id: event.tenantKey };
+    const scopes = event.connectorInstance && event.chatId ? {
+      root: conversationKeyFor(event.connectorInstance, chat),
+      thread: conversationKeyFor(event.connectorInstance, { ...chat, thread_id: event.threadId }),
+    } : null;
+    const threaded = this.threadTasks(event.chatId, event.threadId, event.threadRootId, scopes);
+    for (const id of [...replyTasks, ...threaded]) {
       if (!id || known.has(id)) continue;
       const task = this.get(id);
       if (task) { pool.push(task); known.add(id); }
@@ -745,10 +822,12 @@ export class TaskManager {
       const rounds = this.rounds(task.id);
       const asked = rounds.length ? rounds : [this.roundOf(task, 1)];
       const current = asked.find((round) => round.round === task.round) ?? asked.at(-1);
-      const sameChat = asked.some((round) => round.origin_chat && round.origin_chat === event.chatId);
-      if (!owner && !sameChat && replyTask !== task.id) continue;
-      if (replyTask === task.id) add(task, 'replies to its message', 5);
-      if (event.threadId && asked.some((round) => round.origin_chat === event.chatId && round.origin_thread === event.threadId)) {
+      const sameChat = asked.filter(round => round.origin_chat && round.origin_chat === event.chatId
+        && (!scopes || round.origin_scope === scopes.root || round.origin_scope === conversationKeyFor(event.connectorInstance,
+          { ...chat, thread_id: round.origin_thread })));
+      if (!owner && !sameChat.length) continue;
+      if (replyTasks.has(task.id)) add(task, 'replies to its message', 5);
+      if (event.threadId && sameChat.some(round => round.origin_thread === event.threadId)) {
         add(task, 'same thread', 4);
       }
       if (task.status === 'waiting' && current.requester_id === event.senderId && current.origin_scope === event.scopeKey) {
@@ -827,7 +906,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, title, workKey = null, requestKey = null, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -843,12 +922,14 @@ export class TaskManager {
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, report_to_owner, leads, runtime, model, effort,
-        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms,
+        work_key, request_key)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), reportToOwner ? 1 : 0, clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
         workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
+        workKey, requestKey,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
@@ -859,7 +940,7 @@ export class TaskManager {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
       }
     });
-    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
+    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workKey ? { workKey } : {}), ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
     this.request(id);
     return this.get(id);
   }
@@ -1325,14 +1406,23 @@ export class TaskManager {
     return { task, round: this.roundOf(task), turn: slot.turn, origin };
   }
 
+  // Take this snapshot before settleInputs clears the turn's claims.
+  // A worker may return its answer without calling task_report.
+  claimedOwnerInput(task) {
+    return this.db.prepare(`SELECT MAX(i.id) AS id FROM task_input_claims c JOIN task_inputs i ON i.id = c.input_id
+      WHERE c.task_id = ? AND c.turn = ? AND i.round = ? AND i.role = 'owner'
+        AND i.seq IS NOT NULL AND i.handed_back_at_ms IS NULL`).get(task.id, task.turns, task.round ?? 1).id;
+  }
+
   report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
-      JSON.stringify(reportArtifacts), this.workerLine(task));
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured,
+        created_at_ms, round, artifacts_json, worker, owner_input_id)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+        JSON.stringify(reportArtifacts), this.workerLine(task), state === 'progress' ? null : this.claimedOwnerInput(task));
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
@@ -1419,8 +1509,9 @@ export class TaskManager {
       return [
         ...prefix,
         `[task ${task.id}] ${task.title}`,
+        ...(task.work_key ? [`Independent item ${task.work_key}: do only the part named in the title. The full request below supplies context and constraints. Other items have their own workers. Avoid shared writes.`] : []),
         ...(round
-          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work, answered in turn; the last is the one to do now. The requests, as the agent received them:`,
+          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work. Work on the last request. The requests, as the agent received them:`,
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
@@ -1434,7 +1525,7 @@ export class TaskManager {
         `Your directory: ${task.workdir}`,
         ...dirNote,
         ...(recovery && task.summary ? [opening ? 'What your earlier rounds found:' : 'Previous work summary (may be incomplete):', quoted(task.summary)] : []),
-        ...(recovery && task.draft ? [opening ? 'Your answer to the previous round (the requester has it):' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
+        ...(recovery && task.draft ? [opening ? 'Your draft for the previous round. Do not assume the requester saw the previous report.' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
         ...(recovery && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
         round
           ? `Work on the request of round ${task.round}, then finish with task_report: its result answers that request. You cannot message anyone: the agent replies to the requester from your report.`
@@ -1447,8 +1538,8 @@ export class TaskManager {
       const unfinished = ['blocked', 'failed'].includes(round.reopened_from);
       return [
         `[task ${task.id}] Round ${task.round}: a new request on this task, from ${round.requester_name ?? 'the requester'}. ${unfinished
-          ? `Your previous round ended ${round.reopened_from}, and the requester was told why; this request takes the same work up again.`
-          : 'Your result for the previous round went to the requester; this is more work on the same task.'}`,
+          ? `Your previous round ended ${round.reopened_from}. This request takes the same work up again.`
+          : 'This is more work on the same task. Do not assume the requester saw the previous report.'}`,
         ...owner.map((row) => row.text),
         ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
         ...(unfinished && task.summary ? ['Why the previous round ended:', quoted(clip(task.summary, SUMMARY_CHARS))] : []),
@@ -1668,6 +1759,7 @@ export class TaskManager {
     // exited after that (often a rate limit on its closing words): the report
     // stands, and running the turn again could repeat what it did outside.
     const failed = Boolean(result.error) && !final;
+    const fallbackInput = final ? null : this.claimedOwnerInput(task);
     this.settleInputs(task, result, { reported: Boolean(final) });
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
@@ -1711,9 +1803,9 @@ export class TaskManager {
       // No final report: the worker's last words are its answer, marked as
       // such; a failed turn reports the failure.
       const state = result.error ? 'failed' : 'done';
-      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
+      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker, owner_input_id)
+        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
+        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task), fallbackInput).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
       if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
     }
@@ -1736,6 +1828,14 @@ export class TaskManager {
     // restore() must still resume the pending input if publication is interrupted.
     this.transaction(() => {
       this.setStatus(taskId, ahead ? 'queued' : STATUS_FOR[report.state] ?? 'done');
+      // When new input wakes a waiting worker, its next selected report
+      // replaces the unanswered question. Never retire catch-up results
+      // or a numbered bundle that has already started.
+      this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = 'superseded'
+        WHERE settled_at_ms IS NULL AND while_working = 0 AND report_id IN (
+          SELECT r.id FROM task_reports r WHERE r.task_id = ? AND r.round = ? AND r.id < ?
+            AND r.state = 'needs_user' AND NOT EXISTS (SELECT 1 FROM task_report_parts p WHERE p.report_id = r.id)
+        )`).run(this.now(), taskId, task.round ?? 1, report.id);
       this.db.prepare('INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, while_working) VALUES (?, ?, ?)')
         .run(report.id, this.now(), ahead ? 1 : 0);
     });
@@ -1782,38 +1882,115 @@ export class TaskManager {
   // thread can change the group's audience without tripping the thread fence.
   prepareReport(item) {
     const id = Number(RECEIPT.exec(item.receiptId)?.[1]);
-    const report = this.db.prepare(`SELECT r.*, d.offers, d.while_working FROM task_reports r
+    const report = this.db.prepare(`SELECT r.*, d.offers, d.while_working,
+      EXISTS(SELECT 1 FROM task_report_parts p WHERE p.report_id = r.id) AS has_parts FROM task_reports r
       JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.id = ?`).get(id);
     if (!report) return item;
     const task = this.get(report.task_id);
     const origin = this.roundOf(task, report.round);
-    if (origin.origin_chat_type !== 'group') return item;
     const audience = this.originAudience(origin);
-    this.reportAudiences.set(id, audience);
+    if (origin.origin_chat_type === 'group') this.reportAudiences.set(id, audience);
     return { ...item, text: this.reportText(task, report, {
-      again: report.offers > 0, working: Boolean(report.while_working), audience,
+      again: report.offers > 0 || Boolean(report.has_parts), working: Boolean(report.while_working), audience,
     }) };
   }
 
-  // A round can have several reports while its worker catches up. Prefer
-  // outstanding reports, then the last delivery for retries after settlement.
-  checkReportDelivery(taskIds, seqs, scope) {
-    const reports = [];
-    const offered = this.db.prepare(`SELECT r.id, d.settled_at_ms, t.origin_seq, t.origin_chat_type FROM task_reports r
-      JOIN task_report_deliveries d ON d.report_id = r.id
-      JOIN task_rounds t ON t.task_id = r.task_id AND t.round = r.round
-      WHERE r.task_id = ? AND r.round = ? AND t.origin_scope = ? AND t.origin_chat = ?
-        AND d.inbox_id IS NOT NULL ORDER BY r.id DESC`);
-    const scopes = new Set([scope.convKey]);
-    for (const id of taskIds) {
-      for (const round of this.roundsAnswered(id, seqs, scopes)) {
-        const rows = offered.all(id, round, scope.convKey, scope.chatId);
-        const pending = rows.filter(row => row.settled_at_ms == null);
-        reports.push(...(pending.length ? pending : rows.slice(0, 1)));
-      }
+  // Resolve once, before any side effect. Explicit IDs narrow the set.
+  // An origin is a fallback, never permission to settle sibling tasks.
+  reportTargets({ taskIds = [], reportIds = [], seqs = [], by, scope, strict = false }) {
+    const ambiguous = () => {
+      throw Object.assign(new Error('Cannot identify the report here. Check task_ids and report_ids, then use a decision from the requested chat and thread. Reply to a thread root with reply_in_thread=true.'),
+        { code: 'ambiguous_report' });
+    };
+    const decided = [...new Set(seqs.filter(seq => seq != null))];
+    const named = taskIds.length > 0;
+    const decisionSeq = by === 'stay_silent' && decided.length === 1 ? decided[0] : scope?.decisionSeq;
+    if (!named && reportIds.length) ambiguous();
+    // A task-only store may acquire its event ledger after construction.
+    // Cache a usable lookup, never the absence of a scope column.
+    if (decided.length && !this.eventScopes && this.db.prepare('PRAGMA table_info(connector_events)').all()
+      .some(column => column.name === 'scope_key')) {
+      this.eventScopes = this.db.prepare('SELECT scope_key FROM connector_events WHERE seq = ?');
     }
-    this.assertAudienceFresh(reports);
-    return reports.map(row => row.id).sort((a, b) => a - b);
+    const scopes = new Set(decided.map(seq => this.eventScopes?.get(seq)?.scope_key).filter(Boolean));
+    if (scope?.convKey) scopes.add(scope.convKey);
+    const query = this.db.prepare(`SELECT r.id, r.task_id, r.round, r.state, r.created_at_ms, r.owner_input_id,
+        d.settled_at_ms, d.settled_by, d.outbox_id,
+        t.origin_seq, t.origin_scope, t.origin_chat, t.origin_chat_type, t.origin_instance, t.origin_thread, t.origin_message,
+        d.while_working, a.status, a.round AS current_round, a.report_to_owner, a.note
+      FROM task_reports r JOIN task_report_deliveries d ON d.report_id = r.id JOIN tasks a ON a.id = r.task_id
+      JOIN task_rounds t ON t.task_id = r.task_id AND t.round = r.round
+      WHERE ${named ? 'r.task_id' : 't.origin_seq'} = ? AND d.inbox_id IS NOT NULL ORDER BY r.id DESC`);
+    const result = [];
+    const matched = new Set();
+    // The first line of a reopened round remains its historical origin
+    // even when the worker hands that line back and keeps other work.
+    const returned = this.db.prepare(`SELECT 1 FROM task_inputs
+      WHERE task_id = ? AND seq = ? AND handed_back_at_ms IS NOT NULL LIMIT 1`);
+    const matchesDestination = row => {
+      if (scope?.timerOrigin) {
+        return row.origin_instance === 'timer' && row.round === row.current_round
+          && !returned.get(row.task_id, row.origin_seq) && scope.timerOrigin(row.origin_seq);
+      }
+      if (by === 'notify_owner' && scope?.approvalSeq == null) return !row.origin_chat || this.reportsToOwner(row);
+      return reportDestination(this.db, row, scope);
+    };
+    for (const key of named ? new Set(taskIds) : decided) {
+      const retained = named ? decided.filter(seq => !returned.get(key, seq)) : decided;
+      if (named && decided.length && !retained.length) {
+        if (strict) ambiguous();
+        continue;
+      }
+      const rounds = named ? this.roundsAnswered(key, retained, scopes, {
+        requireInput: strict && by === 'stay_silent',
+      }) : null;
+      const rows = query.all(key).filter(row =>
+        (named || !returned.get(row.task_id, key))
+        && matchesDestination(row)
+        && (!rounds || rounds.includes(row.round) || (rounds.includes(null)
+          && (!scopes.size || scopes.has(row.origin_scope) || scope?.threadId === row.origin_thread)))
+        && (!reportIds.length || reportIds.includes(row.id)));
+      if (reportIds.length) for (const row of rows) {
+        if (row.settled_by === 'superseded') ambiguous();
+        matched.add(row.id);
+      }
+      const open = rows.filter(row => row.settled_at_ms == null
+        || (named && row.settled_by === 'unrelayed' && by !== 'stay_silent'));
+      // The other worker may still be running, so a single report does not
+      // prove a shared follow-up was answered for this particular task.
+      if (!named && open.length && this.db.prepare(`SELECT 1 FROM task_inputs
+        WHERE seq = ? AND role = 'owner' AND task_id != ? AND handed_back_at_ms IS NULL LIMIT 1`)
+        .get(key, open[0].task_id)) {
+        if (strict) ambiguous();
+        continue;
+      }
+      // A retry without report IDs must not consume a later result, even
+      // when both reports belong to the same task and round.
+      if (!reportIds.length && open.length && rows.length > 1
+          && !(open.length === 1 && open[0] === rows[0] && answeredQuestions(this.db, rows, decisionSeq))) {
+        ambiguous();
+      }
+      if (strict && by !== 'stay_silent' && open.some(row => row.round === row.current_round
+        && !row.while_working && ['queued', 'running'].includes(row.status))) {
+        throw Object.assign(new Error('New input superseded this report. Wait for the next task report.'), { code: 'task_working' });
+      }
+      if (named && strict && !rows.length) ambiguous();
+      // Only a named delivery can retry a prior outbox entry. Otherwise
+      // later conversation must remain independent of a settled result.
+      const retry = named && strict && by !== 'stay_silent' && !open.length;
+      result.push(...(retry ? rows.slice(0, reportIds.length || 1) : open));
+    }
+    if (reportIds.some(id => !matched.has(id))) ambiguous();
+    if (by !== 'stay_silent' && reportIds.some(id => !result.some(row => row.id === id))) ambiguous();
+    if (by === 'send_message' || by === 'reply_message') {
+      for (const row of result) {
+        if (this.reportsToOwner(row)) {
+          throw Object.assign(new Error('Private task result. Use notify_owner.'), { code: 'private_report' });
+        }
+      }
+      this.assertAudienceFresh(result);
+    }
+    return result.sort((a, b) => a.id - b.id);
   }
 
   // One check for the whole destination, even when combining several reports.
@@ -1836,14 +2013,24 @@ export class TaskManager {
       JOIN cognition_journal j ON j.chat_id = t.origin_chat AND j.thread_id IS t.origin_thread
       WHERE r.id = ? AND j.kind = 'outbound' AND j.status IN ('COMMITTED', 'PENDING', 'UNCERTAIN')
         AND j.seq > COALESCE((SELECT MIN(seq) FROM cognition_journal WHERE inbound_seq = t.origin_seq), 0)
-        AND json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
-        AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value = r.id)
+        AND CASE WHEN json_valid(j.detail_json) THEN
+          json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
+          AND json_type(j.detail_json, '$.reportIds') = 'array'
+          AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE type = 'integer' AND value = r.id)
+        END
       ORDER BY j.seq`).all(reportId);
   }
 
   reportReminder(task, report) {
     const parts = this.reportParts(report.id);
-    const target = `task_ids=["${task.id}"]`;
+    const target = `task_ids=["${task.id}"] report_ids=[${report.id}]`;
+    const last = partBoundary(this.db, report.id);
+    if (last) return [
+      last.status === 'SENT' && last.part < last.total
+        ? `Resume with ${target} report_part={"index":${last.part + 1},"total":${last.total}}. Keep the original destination.`
+        : `Part ${last.part} of ${last.total} is unconfirmed. Verify delivery before continuing. Do not resend or mark complete.`,
+      ...parts.map(part => quoted(part.text)),
+    ];
     if (!parts.length) return [`You were shown this report before and have not answered for ${task.id}: relay it now with ${target}, or, if a reply you already sent covers it, call stay_silent on its origin event= with ${target}.`];
     return [
       `This report is unfinished. Send only the remaining parts with ${target}. Verify uncertain deliveries before retrying. If already complete, call stay_silent with ${target} on its origin event=.`,
@@ -1866,6 +2053,7 @@ export class TaskManager {
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? this.reportReminder(task, report) : []),
+      `report_id=${report.id}`,
       // This is execution context, not a compact task-list preview. Keep the
       // stored summary and exact handoff paths available to the Router.
       ...(report.summary ? ['summary:', quoted(report.summary)] : []),
@@ -1902,60 +2090,51 @@ export class TaskManager {
     });
     if (entry) {
       this.inbox.publish(entry);
-      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: task.origin_seq,
-        metadata: { task: task.id, state: report.state, structured: Boolean(report.structured) } });
+      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: origin.origin_seq,
+        metadata: { task: task.id, round: report.round ?? 1, reportId: report.id, state: report.state, structured: Boolean(report.structured) } });
     }
   }
 
-  // The router answered for these tasks: by naming them (task_ids on a
-  // delivery or a silence), or with a delivery or silence on a round's origin.
-  // The reports it was shown are settled, of the rounds that answer covers
-  // only: another round's report, asked elsewhere or still to be relayed,
-  // stays offered. An answer to a later input of a round, with no task named,
-  // settles nothing: it may be an acknowledgement.
-  settleReports({ taskIds = [], seqs = [], by = null, outboxId = null } = {}) {
-    const decided = seqs.filter((value) => value != null);
-    const scopes = new Set(decided.map((seq) => {
-      try { return this.db.prepare('SELECT scope_key FROM connector_events WHERE seq = ?').get(seq)?.scope_key; } catch { return null; }
-    }).filter(Boolean));
-    const targets = [];
-    const named = new Set(taskIds.filter((id) => this.get(id)));
-    for (const id of named) for (const round of this.roundsAnswered(id, decided, scopes)) targets.push([id, round]);
-    for (const seq of decided) {
-      for (const row of this.db.prepare('SELECT task_id, round FROM task_rounds WHERE origin_seq = ?').all(seq)) {
-        if (!named.has(row.task_id)) targets.push([row.task_id, row.round]);
-      }
+  // Invoked synchronously inside the outbox reservation. A duplicate key
+  // must never acquire a report that arrived after the original send.
+  bindReports(reports, { part, destination, outboxId, by, final }) {
+    if (!part && reports.some(row => row.outbox_id != null)) {
+      throw Object.assign(new Error('This report already has a delivery attempt. Check its receipt before taking any further action.'),
+        { code: 'report_already_reserved' });
     }
-    let settled = 0;
-    const settleTask = this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = ?, outbox_id = ?
-      WHERE settled_at_ms IS NULL AND inbox_id IS NOT NULL AND report_id IN (SELECT id FROM task_reports WHERE task_id = ?)`);
-    const settleRound = this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = ?, outbox_id = ?
-      WHERE settled_at_ms IS NULL AND inbox_id IS NOT NULL AND report_id IN (SELECT id FROM task_reports WHERE task_id = ? AND round = ?)`);
-    // A report the daemon stopped offering ('unrelayed') may still go out
-    // later. A delivery that names its task settles it then, for the round it
-    // answers only; silence or an earlier delivery stays as it was, and nothing
-    // is offered again.
-    const settleLate = this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = ?, outbox_id = ?
-      WHERE settled_by = 'unrelayed' AND report_id IN (SELECT id FROM task_reports WHERE task_id = ? AND round = ?)`);
-    for (const [id, round] of targets) {
-      settled += Number((round == null ? settleTask.run(this.now(), by, outboxId ?? null, id)
-        : settleRound.run(this.now(), by, outboxId ?? null, id, round)).changes);
-      if (round != null && named.has(id)) settled += Number(settleLate.run(this.now(), by, outboxId ?? null, id, round).changes);
+    bindParts(this.db, reports, part, destination, outboxId);
+    if (!final) return 0;
+    const settled = this.settleReports({ reports, by, outboxId });
+    if (settled !== reports.length) {
+      throw Object.assign(new Error('The selected reports changed before reservation. Check their receipts.'),
+        { code: 'report_already_reserved' });
     }
     return settled;
   }
 
-  // The rounds of a named task an answer covers: the round it was decided on
-  // (its origin, or another of its inputs); else the rounds asked where it
-  // went; else, an answer given somewhere no round was asked, every round.
-  roundsAnswered(taskId, seqs, scopes) {
+  settleReports({ taskIds = [], seqs = [], by = null, outboxId = null,
+    reports = this.reportTargets({ taskIds, seqs, by }) } = {}) {
+    const settle = this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = ?, outbox_id = ?
+      WHERE report_id = ? AND inbox_id IS NOT NULL AND (settled_at_ms IS NULL OR settled_by = 'unrelayed')`);
+    let settled = 0;
+    for (const row of reports) settled += Number(settle.run(this.now(), by, outboxId, row.id).changes);
+    return settled;
+  }
+
+  // Router silence needs the original request or an active owner input.
+  // A visible reply may use a newer decision in the same conversation.
+  // Internal settlement by task ID has no router decision to validate.
+  roundsAnswered(taskId, seqs, scopes, { requireInput = false } = {}) {
     const rounds = new Set();
     for (const seq of seqs) {
       const origin = this.db.prepare('SELECT round FROM task_rounds WHERE task_id = ? AND origin_seq = ?').get(taskId, seq);
       if (origin) rounds.add(origin.round);
-      const input = this.db.prepare('SELECT round FROM task_inputs WHERE task_id = ? AND seq = ? ORDER BY id DESC LIMIT 1').get(taskId, seq);
+      // Background supplied from another conversation cannot close a result.
+      const input = this.db.prepare(`SELECT round FROM task_inputs WHERE task_id = ? AND seq = ?
+        AND role = 'owner' AND handed_back_at_ms IS NULL ORDER BY id DESC LIMIT 1`).get(taskId, seq);
       if (input) rounds.add(input.round);
     }
+    if (requireInput) return [...rounds];
     if (rounds.size === 0) {
       for (const round of this.rounds(taskId)) if (round.origin_scope && scopes.has(round.origin_scope)) rounds.add(round.round);
     }
@@ -2257,7 +2436,7 @@ export class TaskManager {
       movedFrom: this.movedFrom(task),
       refused: refusals(task),
       report: delivery ? { id: delivery.reportId, state: delivery.reportState, createdAt: delivery.createdAt,
-        delivery: delivery.state, sentAt: delivery.sent?.at ?? null } : null,
+        delivery: delivery.state, sentAt: delivery.sent?.at ?? null, ...(delivery.parts && { parts: delivery.parts }) } : null,
     };
   }
 
@@ -2297,8 +2476,13 @@ export class TaskManager {
     return {
       ...this.facts(task),
       inputs: this.db.prepare('SELECT * FROM task_inputs WHERE task_id = ? ORDER BY id').all(task.id),
-      reports: this.db.prepare(`SELECT r.*, d.inbox_id, d.settled_at_ms, d.settled_by, d.offers FROM task_reports r
-        LEFT JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = ? ORDER BY r.id`).all(task.id),
+      reports: this.db.prepare(`SELECT r.*, d.inbox_id, d.settled_at_ms, d.settled_by, d.offers, d.outbox_id FROM task_reports r
+        LEFT JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = ? ORDER BY r.id`).all(task.id)
+        .map(row => {
+          if (row.state === 'progress') return row;
+          const { state, parts } = reportDelivery(this.db, row);
+          return { ...row, delivery: state, ...(parts && { parts }) };
+        }),
       children: this.db.prepare('SELECT id, title, status FROM tasks WHERE parent_id = ? ORDER BY created_at_ms').all(task.id),
       rounds: this.rounds(task.id),
       handovers: this.handovers(task.id),

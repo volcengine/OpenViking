@@ -1451,7 +1451,8 @@ export class Store {
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
     connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
-    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
+    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {}, onReserve = null,
+    timerResult = null,
   }, now = Date.now()) {
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM outbox WHERE connector = ? AND idempotency_key = ?')
@@ -1475,24 +1476,42 @@ export class Store {
           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
         `).run(connector, action, idempotencyKey, JSON.stringify(payload), summary, caller,
           chatId, convKey, inboundSeq, now, now).lastInsertRowid);
+        onReserve?.(id);
         this.appendCognitionJournal({
           kind: 'outbound', status: 'PENDING', atMs: now, chatId, threadId, actor: 'me', text: summary,
           runtimeToken, dedupeKey: `outbox:${id}`,
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
       }
-      this.recordActivity({
-        eventKey: `outbox:${id}:${attempt}:queued`, kind: 'delivery.queued', conversationKey: convKey,
+      const recorded = this.recordActivity({
+        eventKey: `${timerResult ? 'timer-final:' + timerResult.ref : 'outbox'}:${id}:${attempt}:queued`,
+        kind: 'delivery.queued', conversationKey: convKey,
         inboundSeq, outboxId: id, status: 'PENDING', summary, occurredAtMs: now,
-        metadata: { connector, action, attempt },
+        metadata: { connector, action, attempt, ...(timerResult && { timerResult }) },
       }, now);
+      if (timerResult && !recorded) throw new Error('Timer delivery reservation was not recorded.');
       return { id, claimed: true, status: 'PENDING', attempt, result: null };
     });
+  }
+
+  // The queued activity is committed with the reservation. Look it up by
+  // occurrence digest even after a change of connector, label or content.
+  // A missing outbox row (retention) is not evidence that nothing was sent.
+  timerResult(ref) {
+    const row = this.db.prepare(`SELECT a.detail_json, o.id, o.action, o.connector, o.caller,
+        o.payload_json, o.inbound_seq, o.chat_id, o.conv_key, o.status
+      FROM activities a LEFT JOIN outbox o ON o.id = a.outbox_id
+      WHERE a.event_key GLOB ? AND a.kind = 'delivery.queued' AND o.status IS NOT 'FAILED'
+      ORDER BY a.event_key LIMIT 1`).get(`timer-final:${ref}:*`);
+    if (row) row.receipt = parseJsonObject(row.detail_json).timerResult;
+    return row;
   }
 
   settleOutbox(id, status, { result = null, error = null, journalText = null } = {}, now = Date.now()) {
     return this.transaction(() => {
       const row = this.db.prepare('SELECT * FROM outbox WHERE id = ?').get(id);
+      // A delayed callback must not overwrite a terminal provider receipt.
+      if (row.status === 'SENT' || row.status === 'FAILED' || row.status === status) return;
       const remoteMessageId = typeof result?.message_id === 'string' ? result.message_id : null;
       this.db.prepare(`
         UPDATE outbox SET status = ?, result_json = ?, remote_message_id = ?, last_error = ?, updated_at_ms = ?,
