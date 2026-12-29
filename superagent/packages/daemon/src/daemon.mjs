@@ -40,6 +40,7 @@ import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
+import { MeetingWatch } from './meeting/watch.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent, withLastKnownName } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
@@ -617,6 +618,12 @@ export class PersonalAgentDaemon {
         isStopping: () => this.shuttingDown,
         blockedDelayMs: this.config.decisionReminderDelayMs,
       });
+      if (this.tasks && this.meeting.adapter && !this.config.ovCommitOnly) {
+        const watch = new MeetingWatch({ store: this.store.meetings, tasks: this.tasks,
+          runtime: this.agentRuntime, config: this.config, logger: this.logger,
+          connectors: this.connectors, adapter: this.meeting.adapter });
+        this.actions.meetingWatch = this.tasks.meetingWatch = this.meeting.watch = watch;
+      }
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
       // The example onboarding's tip on what it runs on names: looked up now

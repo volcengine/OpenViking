@@ -24,7 +24,9 @@ export class MeetingPlugin {
       store: this.store.meetings,
       lark: this.lark,
       logger: this.logger,
-      onInboxReady: (batch) => this.inbox?.signal(batch),
+      onInboxReady: (batch) => {
+        if (!this.watch?.capture(batch.meetingId)) this.inbox?.signal(batch);
+      },
     });
     return this;
   }
@@ -39,6 +41,7 @@ export class MeetingPlugin {
   }
 
   start() {
+    this.watch?.start();
     this.inbox?.start();
     return this.adapter?.start() ?? Promise.resolve();
   }
@@ -48,6 +51,7 @@ export class MeetingPlugin {
   }
 
   async stop() {
+    await this.watch?.stop();
     this.inbox?.stop();
     try { await this.adapter?.stop(); } catch {}
   }

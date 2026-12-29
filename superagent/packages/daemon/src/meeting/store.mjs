@@ -418,6 +418,13 @@ export class MeetingStore {
     ).changes) > 0;
   }
 
+  // A completed pull may exhaust its cursor. Do not erase a newer token
+  // that arrived via push while the page request was in flight.
+  advancePullCursor(id, previous, next) {
+    this.db.prepare('UPDATE meeting_sessions SET page_token = ? WHERE meeting_id = ? AND page_token IS ?')
+      .run(next, id, previous);
+  }
+
   meetingHasSequenceGap(id, sequence) {
     const last = this.meetingSessionById(id)?.lastSequence;
     return Number.isSafeInteger(sequence)

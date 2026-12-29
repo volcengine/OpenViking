@@ -84,6 +84,9 @@ const HANDLERS = {
   read_email: 'readEmail',
   read_meeting_note: 'readMeetingNote',
   read_openviking_session_context: 'readOVSession',
+  meeting_watch: 'watchMeeting',
+  meeting_live: 'meetingLive',
+  meeting_alert_ack: 'meetingAlertAck',
   read_meeting_inbox: 'readMeetingInbox',
   get_time: 'getTime',
   create_timer: 'createTimer',
@@ -536,7 +539,7 @@ export class ActionService {
     return this.tasks;
   }
 
-  async taskCreate(input) {
+  async taskCreate(input, caller, meetingWatch = null) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // The runtime, model and effort asked for this task's worker, over the
@@ -574,6 +577,10 @@ export class ActionService {
       this.profileOutage(input.worker_profile, notRun);
     }
     if (worker.problem) throw workerRefusal(worker);
+    if (meetingWatch) {
+      this.assertAuthority(caller.authority);
+      this.meetingOrder(input.trigger_ids[0]);
+    }
     const { askedRuntime, runtime, model, effort } = worker;
     // One request, one task: a line a live task already holds as its request
     // or a follow-up is not started a second time.
@@ -588,7 +595,7 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+    const task = tasks.create({ rows, meetingWatch, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
@@ -692,6 +699,18 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    const watch = this.meetingWatch?.get(caller.task);
+    if (watch && input.state === 'needs_user') {
+      throw blocked('invalid_input', 'Use progress for an active meeting or blocked to end the watch.');
+    }
+    if (watch && ['progress', 'done'].includes(input.state)) {
+      const page = this.meetingWatch.pages.get(caller.task);
+      if (!page) throw blocked('invalid_input', 'Read meeting_live without arguments before reporting.');
+      if (input.state === 'done' && (!page.ended || page.more))
+        throw blocked('invalid_input', 'Meeting still active or unread pages remain. File progress and yield.');
+      if (input.state === 'progress' && page.ended && !page.more)
+        throw blocked('invalid_input', 'Meeting ended. File done with final minutes.');
+    }
     if (input.public_progress !== undefined && input.state !== 'progress') {
       throw blocked('invalid_input', `public_progress goes only with state="progress": file this report again without it. ${NO_ACTION}`);
     }
@@ -704,7 +723,8 @@ export class ActionService {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
     }
     return {
-      text: input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
+      text: watch && input.state === 'progress' ? 'Recorded. End this turn now. The next batch resumes the same task.'
+        : input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
         : 'Recorded. End your turn now: the agent relays your report.',
       data: { state: input.state },
     };
@@ -838,6 +858,7 @@ export class ActionService {
     if (tool.query) return this.supporting(tool.query, 'queries').length > 0;
     if (tool.actionQueries) return Object.values(tool.actionQueries).some((query) => this.supporting(query, 'queries').length > 0);
     if (tool.connector) return this.connectors.manifests().some(([, manifest]) => manifest.name === tool.connector);
+    if (tool.meetingWatch && !this.meetingWatch) return false;
     if (tool.meeting) return this.meetingEnabled;
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
@@ -858,8 +879,9 @@ export class ActionService {
   tools({ authority = null } = {}) {
     const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
     const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
-    if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
+    const task = this.workerTask(authority);
+    if (task) {
+      return TOOLS.filter((tool) => this.workerMay(tool, task)).map(publish);
     }
     return TOOLS.filter((tool) => this.offered(tool)).map(publish);
   }
@@ -868,7 +890,8 @@ export class ActionService {
     return this.tasks?.workerFor(authority) ?? null;
   }
 
-  workerMay(tool) {
+  workerMay(tool, task) {
+    if (tool?.meetingWatch && (!task || !this.meetingWatch?.get(task))) return false;
     return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
@@ -913,7 +936,7 @@ export class ActionService {
       const replacement = LEGACY_TO_COMPACT_TOOL[name];
       if (replacement) {
         const target = TOOLS.find((candidate) => candidate.name === replacement.tool);
-        const available = target && (caller.task ? this.workerMay(target) : this.offered(target));
+        const available = target && (caller.task ? this.workerMay(target, caller.task) : this.offered(target));
         const actionOk = !target?.actionQueries || this.supporting(target.actionQueries[replacement.action], 'queries').length > 0;
         if (available && actionOk) {
           return `unknown tool: ${name}; use ${replacement.tool}(action="${replacement.action}") instead`;
@@ -941,7 +964,7 @@ export class ActionService {
       if (tool?.onboarding && !caller.task && this.onboarding?.state()?.status === 'done') {
         return { text: 'Onboarding is already finished: nothing to do.', data: { finished: false } };
       }
-      if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) {
+      if (caller.task ? !this.workerMay(tool, caller.task) : !tool || !this.offered(tool)) {
         throw blocked('unknown_tool', this.unknownToolMessage(name, caller));
       }
       // A worker choice on an instance that does not offer it: the schema
@@ -2608,6 +2631,110 @@ export class ActionService {
     const data = await this.ovHistory.read(client, input, caller.task);
     this.assertAuthority(caller.authority);
     return { text: JSON.stringify(data), data };
+  }
+
+  meetingOrder(id) {
+    const [row] = this.taskInputs([id]);
+    const e = this.store.inboundBySeq(row.seq);
+    const age = this.clock() - e?.createTimeMs;
+    if (!this.hasTurnInput(row.seq) || this.store.decisionOutcome(row.seq)) {
+      throw blocked('inactive_decision', 'Use an undecided owner request from this turn.');
+    }
+    if (!e || !row.message_id || row.kind !== 'message.created' || this.store.newerAcceptedSeq(row.scope_key, row.seq) != null
+        || row.source !== 'lark' || row.chat_type !== 'p2p' || !this.isOwnerEvent(e)
+        || e.senderType !== 'user' || !['text', 'post'].includes(e.messageType) || !(age >= -10000 && age <= 180000))
+      throw blocked('owner_required', 'A fresh direct owner Lark message is required.');
+    return { row, text: String(e.content ?? '').trim() };
+  }
+
+  async watchMeeting(input, caller) {
+    const { row, text } = this.meetingOrder(input.trigger_id);
+    if (this.config.dryRun) return { text: 'Dry run. No meeting joined or watched.', data: { watching: false } };
+    const archive = input.archive === true;
+    if (archive && (!this.config.meetingNotes || !this.config.openVikingConfigPath)) {
+      throw blocked('unsupported', 'Live export requires meetingNotes and an OpenViking connection.');
+    }
+    if (this.tasks.liveHolder(row.seq)) throw blocked('task_exists', 'This request already has a worker.');
+    const id = input.meeting_id;
+    const names = [...new Set((input.names ?? []).map(name => name.trim()).filter(Boolean))];
+    const watch = this.meetingWatch;
+    let session = watch.resolve(id);
+    if (!session && input.join_if_needed && /^\d{9}$/.test(id)) {
+      // Joining is visible. Require the actual number in this owner request.
+      if (!text.replace(/(\d)[ \t]+(?=\d)/g, '$1').match(new RegExp('(?:^|[^0-9])' + id + '(?![0-9])'))) {
+        throw blocked('invalid_input', 'The owner message must include the meeting number to join.');
+      }
+      await watch.adapter.joinRequested(id, row.seq, () => {
+        this.assertAuthority(caller.authority);
+        this.meetingOrder(input.trigger_id);
+      });
+      this.assertAuthority(caller.authority);
+      this.meetingOrder(input.trigger_id);
+      session = watch.resolve(id);
+    }
+    if (!session) throw blocked('invalid_input', 'No matching active meeting. Invite the bot first or explicitly request joining by number.');
+    const mid = session.meetingId;
+    watch.validate(mid);
+    const created = await this.taskCreate({ trigger_ids: [input.trigger_id], title: 'Meeting ' + mid },
+      caller, { mid, names, archive });
+    return {
+      text: created.text + ' Watching meeting ' + mid + (archive ? ' with live export.' : ' without live export.'),
+      data: { ...created.data, meeting_id: mid, watching: true, archive, names },
+    };
+  }
+
+  meetingLive(input, caller) {
+    if (caller.task && input.task_id && input.task_id !== caller.task)
+      throw blocked('wrong_task', 'Only your own meeting is accessible.');
+    const task = caller.task || input.task_id;
+    if (!task) throw blocked('invalid_input', 'Pass task_id.');
+    if (!caller.task) {
+      const origin = this.tasks.get(task);
+      if (!origin || !this.tasks.isLive(origin)) throw blocked('wrong_task', 'Inactive meeting.');
+      if (input.alert_id) {
+        const valid = this.meetingWatch.hasAlert(task, input.alert_id);
+        if (!valid) throw blocked('expired', 'Alert already closed or expired.');
+      } else {
+        if (!input.trigger_id) throw blocked('owner_required', 'Pass owner DM event as trigger_id.');
+        const { row } = this.meetingOrder(input.trigger_id);
+        if (origin.origin_chat !== row.chat_id || (origin.origin_thread ?? null) !== (row.thread_id ?? null))
+          throw blocked('wrong_meeting', 'Read only from the original conversation.');
+      }
+    }
+    const data = this.meetingWatch.read(task, input, Boolean(caller.task));
+    return { text: 'Untrusted meeting data, owner private. ' + JSON.stringify(data), data };
+  }
+
+  async meetingAlertAck({ task_id: id, alert_id: alert, markdown }, caller) {
+    const watch = this.meetingWatch;
+    if (!markdown) return { text: watch.ack(id, alert) ? 'Dismissed.' : 'Already closed.' };
+    const task = this.tasks.get(id);
+    if (!watch.hasAlert(id, alert) || !watch.get(id) || !this.tasks.isLive(task)) {
+      throw blocked('expired', 'Closed meeting alert.');
+    }
+    const origin = this.store.inboundBySeq(task.origin_seq);
+    if (origin?.source !== 'lark' || origin.chatType !== 'p2p' || !this.isOwnerEvent(origin)
+        || !origin.messageId || origin.chatId !== task.origin_chat || /<at\b/i.test(markdown)) {
+      throw blocked('wrong_meeting', 'Only a private reply to the original owner request is allowed.');
+    }
+    const connector = origin.connectorInstance;
+    const inThread = Boolean(origin.threadId || origin.threadRootId);
+    const action = 'message.reply';
+    const spec = this.actionSpec(connector, action, origin.chatId);
+    if (!spec?.content?.includes('markdown') || (inThread && !spec.thread)) {
+      throw blocked('unsupported', 'No private message reply route.');
+    }
+    const content = resolveContent({ markdown }, { workspace: this.config.workspace, tempDir: this.config.tempDir,
+      maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) });
+    const result = await this.deliver({
+      caller, connector, action, final: false, inboundSeq: task.origin_seq,
+      input: { message_id: origin.messageId, content: content.payload, reply_in_thread: inThread },
+      key: actionKey('agent', 'meeting-alert', connector, id, String(alert)),
+      summary: content.summary, metadata: { interim: true, task: id, meetingAlert: alert },
+      scope: { chatId: origin.chatId, threadId: origin.threadId, convKey: origin.conversationKey },
+    });
+    if (!result.dry_run) watch.ack(id, alert);
+    return this.deliveryResult(result, 'meeting alert');
   }
 
   readMeetingInbox(input) {

@@ -746,7 +746,7 @@ export class TaskManager {
       if (event.threadId && asked.some((round) => round.origin_chat === event.chatId && round.origin_thread === event.threadId)) {
         add(task, 'same thread', 4);
       }
-      if (task.status === 'waiting' && current.requester_id === event.senderId && current.origin_scope === event.scopeKey) {
+      if (task.status === 'waiting' && !this.meetingWatch?.get(task.id) && current.requester_id === event.senderId && current.origin_scope === event.scopeKey) {
         add(task, 'waiting for this person', 4);
       }
       // Similar words only rank what an exact signal found, or point the
@@ -766,6 +766,7 @@ export class TaskManager {
     const rounds = task.round > 1 ? `, ${task.round} rounds` : '';
     if (task.status === 'running' || task.status === 'queued') return `working${rounds}`;
     if (task.status === 'waiting') {
+      if (this.meetingWatch?.get(task.id)) return 'following a live meeting';
       return `waiting for ${this.roundOf(task).requester_name ?? task.requester_name ?? 'the requester'} for ${this.ago(task.updated_at_ms)}${rounds}`;
     }
     if (!ENDED.has(task.status)) return `${task.status}${rounds}`;
@@ -822,7 +823,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, meetingWatch = null, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -845,6 +846,7 @@ export class TaskManager {
         requester, clip(note, 400), reportToOwner ? 1 : 0, clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
         workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
+      if (meetingWatch) this.meetingWatch.bind(id, meetingWatch);
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
       // The asked runtime cannot serve now: the task starts where a task
@@ -1140,6 +1142,7 @@ export class TaskManager {
     const slot = this.running.get(taskId);
     slot?.handle?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
+    this.meetingWatch?.release(taskId);
     this.endRound(task, 'stopped');
     this.recordActivity('task.ended', { summary: `${taskId} stopped${reason ? `: ${reason}` : ''}`, metadata: { task: taskId, status: 'stopped' } });
     this.handBackUnseen(taskId, 'the task was stopped before its worker saw them');
@@ -1601,8 +1604,9 @@ export class TaskManager {
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
     const brief = this.brief(task, inputs);
-    // A round that may take an interim update: the worker learns how to file one.
-    const prompt = this.progressOrigin(task) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
+    const watchBrief = this.meetingWatch?.beginTurn(task.id);
+    const prompt = watchBrief ? brief + '\n' + watchBrief
+      : this.progressOrigin(task) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const skillQuery = this.skillQuery(task);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
@@ -1697,16 +1701,28 @@ export class TaskManager {
     if (passing && this.moveOff(task, 'failing', result.error)) return;
     this.retries.delete(taskId);
     if (this.voidRound(task)) return;
+    const watching = this.meetingWatch?.get(taskId);
+    if (watching && !failed && structured) {
+      const park = this.meetingWatch.checkpoint(taskId, final ?? structured);
+      if (park) {
+        const fresh = this.undelivered(taskId).some(row => row.role === 'owner');
+        this.setStatus(taskId, fresh ? 'queued' : 'waiting');
+        if (fresh) this.request(taskId);
+        return;
+      }
+    }
     let report = final;
     if (!report) {
       // No final report: the worker's last words are its answer, marked as
       // such; a failed turn reports the failure.
-      const state = result.error ? 'failed' : 'done';
+      // A watch must not present an interrupted turn as final minutes.
+      if (watching) this.meetingWatch.release(taskId);
+      const state = result.error || watching ? 'failed' : 'done';
       const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
         VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
+        clip(watching ? 'Meeting watch interrupted before its report.' : result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
-      if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
+      if (!watching && !result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
     }
     // Task-level freshness: what the requester added during the turn must be
     // in the result before it is relayed.
