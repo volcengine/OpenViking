@@ -218,7 +218,7 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
 }
 ```
 
-**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), `attrs.metadata` (non-indexed external metadata, including internal keys), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
@@ -270,53 +270,6 @@ curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
 **Response fields**: `updated_uris` lists updated semantic records; `tags_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Errors: `400 INVALID_ARGUMENT` (unsupported `mode`, unsupported namespace, or unknown field), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
-
-### Update External Metadata
-
-`PATCH /api/v1/fs/attrs/metadata` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`; per-URI checks in batch mode)
-
-Updates non-indexed external metadata for one URI or a batch of 1–50 URIs. Metadata is stored with the vector index records but is not embedded or filterable; use retrieval tags when filterable attributes are needed. Top-level `file_info` and `__*` keys are reserved for internal read-only metadata and are rejected. A single URI returns the item result directly; a batch returns `items` and per-URI `failed` entries without failing the whole request.
-
-**Parameters**
-
-| Parameter | In | Type | Required | Default | Description |
-|---|---|---|---|---|---|
-| `uri` | Body | `string \| string[]` | Yes | — | Target `viking://` URI, or a batch of 1–50 URIs |
-| `metadata` | Body | `object` | No | `null` | External metadata (max 32KB serialized; not filterable; `file_info` and `__*` keys are reserved). In `merge` mode, `null` values delete keys (RFC 7396 JSON Merge Patch) |
-| `mode` | Body | `string` | No | `"merge"` | `merge`, `replace` (replace all external keys, preserving internal keys), or `clear` (remove all external metadata, preserving internal keys) |
-| `recursive` | Body | `boolean` | No | `false` | Apply recursively to descendants under a directory |
-| `telemetry` | Body | `boolean \| object` | No | `false` | Include operation telemetry in the response |
-
-**Request**
-
-```bash
-curl -X PATCH http://localhost:1933/api/v1/fs/attrs/metadata \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"uri":"viking://resources/docs/api.md","metadata":{"doc_id":"biz-1","extra":{"a":1}},"mode":"merge"}'
-```
-
-**Response**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/docs/api.md",
-    "updated_uris": ["viking://resources/docs/api.md"],
-    "root_uri": "viking://resources/docs/api.md",
-    "context_type": "resource",
-    "metadata": {"doc_id": "biz-1", "extra": {"a": 1}},
-    "mode": "merge",
-    "success_count": 1,
-    "skipped_count": 0,
-    "failed_count": 0,
-    "metadata_updated": true
-  }
-}
-```
-
-**Response fields**: `updated_uris` lists updated semantic records; `metadata_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Batch requests return `{"items": [...], "failed": [{"uri": "...", "error": {"code": "...", "message": "..."}}]}`. Errors: `400 INVALID_ARGUMENT` (reserved key, metadata over 32KB, unsupported `mode` or namespace, or invalid URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 ## Mutate
 
