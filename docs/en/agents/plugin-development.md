@@ -16,7 +16,7 @@ One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles
 | Session start | Inject `<openviking-context>` (user profile, `preferences/` & `entities/` index, `<available-skills>` catalog) and replay offline queue | On (`profileTokenBudget` 10,000; `skillCatalogTokenBudget` 1,200) |
 | Every prompt | Context-mode recall injected with the prompt (stripped before capture to prevent backflow) | On; `dedup_turns=5` (server default is `0`) |
 | Every turn end | Capture new turns past the session cursor in batches (<= 100 messages) | On |
-| During session | Server auto-commit policy registered once after first write (requires server >= 0.4.14) | 100,000 pending tokens (20,000 on Hermes) or 1,800s idle (`memory.session_auto_commit.enabled=true` needed for idle) |
+| During session | Server auto-commit policy set once, before the session's first write (requires server >= 0.4.14) | 100,000 pending tokens (20,000 on Hermes) or 1,800s idle (`memory.session_auto_commit.enabled=true` needed for idle) |
 | Before compaction | Capture and commit; post-compaction/resume injects a `session_history` note | On (`autoCommitOnCompact`) |
 | Session end | Capture and commit | On (where host fires session end) |
 | Write failure | Buffer retryable failures (`408`/`429`/`5xx`/network) on disk (`~/.openviking/pending` for coding hosts; separate state/queue dirs for OpenClaw, Hermes, magpie) and replay at session start (at-least-once delivery) | Retained for 7 days, up to 50 entries per start (2 on Kimi Code). Only retryable HTTP responses count toward the 3 retries per entry. |

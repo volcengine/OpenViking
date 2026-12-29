@@ -104,7 +104,7 @@ class RedisBackend:
     def script(self, name):
         if name not in self.scripts:
             self.scripts[name] = self.client.register_script(
-                (Path(__file__).parent / "lua" / f"{name}.lua").read_text()
+                (Path(__file__).parent / "lua" / f"{name}.lua").read_text(encoding="utf-8")
             )
         return self.scripts[name]
 

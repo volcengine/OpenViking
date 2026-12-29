@@ -132,6 +132,26 @@ describe('AddResourceForm watch options', () => {
     )
   })
 
+  it('auto-detects Feishu folder and file URLs as Feishu', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddResourceForm initialMode="remote" />
+      </QueryClientProvider>,
+    )
+
+    const urlInput = screen.getByRole('textbox', { name: 'remoteUrl' })
+    for (const url of [
+      'https://example.feishu.cn/drive/folder/folder-token',
+      'https://example.feishu.cn/file/file-token',
+    ]) {
+      fireEvent.change(urlInput, { target: { value: url } })
+      expect(screen.getByText('feishu.auth.title')).toBeTruthy()
+    }
+  })
+
   it('hides unfinished TOS imports in the watch creation flow', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

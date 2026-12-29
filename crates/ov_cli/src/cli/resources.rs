@@ -188,7 +188,7 @@ pub(crate) struct CompileChanges {
     /// Enable or disable automatic updates without removing the schedule
     #[arg(long)]
     pub(crate) auto_update: Option<bool>,
-    /// Replace the schedule with a daily or weekly JSON object (Beijing time)
+    /// Replace the schedule with an hourly, daily, or weekly JSON object (Beijing time)
     #[arg(
         long,
         value_name = "json",

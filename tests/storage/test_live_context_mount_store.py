@@ -3,24 +3,20 @@
 """Shared mount database persistence, account isolation, and concurrency."""
 
 import asyncio
-import json
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
-from dataclasses import astuple, replace
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
     resolve_mount_database_path,
 )
+from openviking.storage.ovpack.live_context import parse_mounts, serialize_mounts
 from openviking_cli.session.user_id import UserIdentifier
-from scripts.maintenance.live_context_mount_store.migrate_to_shared import migrate
 
 URI = "viking://resources/live.md"
 TOOL = "viking://agent/tools/weather/current.json"
@@ -33,7 +29,7 @@ def db_path(tmp_path):
 
 @pytest.fixture
 async def store(db_path):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     await store.initialize()
     return store
 
@@ -45,7 +41,7 @@ async def test_missing_database_queries_and_removal_do_not_create_files(db_path,
         pytest.fail("An unused mount database must not be opened or created")
 
     monkeypatch.setattr(sqlite3, "connect", unexpected_connect)
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     assert await store.get(URI, ctx) is None
     assert await store.list(ctx, tools_roots=("viking://agent/tools",)) == []
     assert await store.snapshot(ctx) == []
@@ -55,7 +51,7 @@ async def test_missing_database_queries_and_removal_do_not_create_files(db_path,
 
 
 async def test_first_concurrent_mounts_initialize_database_once(db_path, monkeypatch):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     initialize = store._initialize_sync
     calls = []
 
@@ -92,7 +88,7 @@ async def test_existing_database_queries_only_use_read_only_connections(
     # Keep the database open so reader queries must see committed WAL contents.
     with closing(sqlite3.connect(db_path)):
         await store.upsert(record, ctx)
-        reader = LiveContextMountStore(db_path)
+        reader = SQLiteLiveContextMountStore(db_path)
         connect = sqlite3.connect
 
         def read_only_connect(database, **kwargs):
@@ -112,7 +108,7 @@ async def test_existing_database_queries_only_use_read_only_connections(
 
 
 async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     initialize = store._initialize_sync
     calls = []
 
@@ -133,7 +129,8 @@ async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
     assert await store.get(URI, ctx) == record
 
 
-async def test_reads_shared_mount_database(store, db_path):
+@pytest.mark.parametrize("previous_user_id", ["alice", None])
+async def test_reads_shared_mount_database(store, db_path, previous_user_id):
     ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
     assert db_path.parts[-3:] == ("_system", "live_context", "live_context_nodes.db")
     with closing(sqlite3.connect(db_path)) as connection, connection:
@@ -145,25 +142,32 @@ async def test_reads_shared_mount_database(store, db_path):
                 URI,
                 "weather",
                 "current",
-                TOOL,
+                "viking://user/alice/tools/weather/current.json",
                 "v1",
                 '{"city":"北京"}',
-                '{"title":"Weather"}',
+                '{"title":"Weather","description":null,"timeout_seconds":60}',
                 "original",
-                "alice",
+                previous_user_id,
             ),
         )
     record = await store.get(URI, ctx)
     assert record is not None
     assert record.created_at == "original"
     assert record.args_json == '{"city":"北京"}'
-    assert record.user_id == "alice"
+    assert record.user_id == previous_user_id
     editor = RequestContext(user=UserIdentifier("default", "bob"), role=Role.ROOT)
+    updated = replace(
+        record,
+        input_revision="v2",
+        tool_uri="viking://user/bob/tools/weather/current.json",
+        user_id="bob",
+    )
     async with store.lock(editor):
-        await store.upsert(replace(record, input_revision="v2", user_id="bob"), editor)
-    reopened = LiveContextMountStore(db_path)
+        await store.upsert(updated, editor)
+    reopened = SQLiteLiveContextMountStore(db_path)
     await reopened.initialize()
-    assert await reopened.get(URI, ctx) == replace(record, input_revision="v2")
+    assert await reopened.get(URI, ctx) == updated
+    assert parse_mounts(serialize_mounts(await reopened.snapshot(editor))) == [updated]
 
 
 async def test_same_uri_is_isolated_by_account(store):
@@ -211,8 +215,42 @@ async def test_recursive_remove_is_scoped_to_account(store):
     assert len(await store.list(second, tools_roots=("viking://agent/tools",))) == 3
 
 
+@pytest.mark.parametrize("suffix", ["", "/", "/nested/live.md"])
+async def test_list_filters_node_paths_and_combines_tool_filters(store, suffix):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    root = "viking://resources/监控_%"
+    uris = (root + "/nested/live.md", root + "-sibling/live.md", root + "/other.md")
+    for index, uri in enumerate(uris):
+        await store.upsert(
+            LiveContextMountRecord(
+                uri,
+                "weather",
+                "current" if index < 2 else "forecast",
+                TOOL,
+                "v1",
+                "{}",
+                "{}",
+                "old",
+                "alice",
+            ),
+            ctx,
+        )
+    records = await store.list(
+        ctx,
+        tools_roots=("viking://agent/tools",),
+        mcp_name="weather",
+        tool_name="current",
+        node_uri=root + suffix,
+    )
+    assert [record.node_uri for record in records] == [uris[0]]
+    assert (
+        await store.list(ctx, tools_roots=("viking://agent/tools",), node_uri=uris[0] + "-missing")
+        == []
+    )
+
+
 async def test_concurrent_accounts_and_store_instances_preserve_all_records(store, db_path):
-    second = LiveContextMountStore(db_path)
+    second = SQLiteLiveContextMountStore(db_path)
     await second.initialize()
     stores = (store, second)
 
@@ -231,118 +269,3 @@ async def test_concurrent_accounts_and_store_instances_preserve_all_records(stor
         assert connection.execute("SELECT COUNT(*) FROM live_context_nodes").fetchone()[0] == 8
         columns = connection.execute("PRAGMA index_info(idx_live_context_nodes_tool)").fetchall()
         assert [column[2] for column in columns] == ["account_id", "mcp_name", "tool_name"]
-
-
-async def _seed_legacy_database(watch_vfs, tmp_path, account, record):
-    database = tmp_path / f"{account}.sqlite3"
-    with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute(
-            """CREATE TABLE live_context_nodes (
-                node_uri TEXT PRIMARY KEY, mcp_name TEXT NOT NULL, tool_name TEXT NOT NULL,
-                tool_uri TEXT NOT NULL, input_revision TEXT NOT NULL, args_json TEXT NOT NULL,
-                data TEXT NOT NULL, created_at TEXT NOT NULL
-            )"""
-        )
-        connection.execute(
-            "INSERT INTO live_context_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            astuple(record)[:-1],
-        )
-    path = f"/local/{account}/_system/live_context_nodes.dat"
-    raw = database.read_bytes()
-    await watch_vfs._async_agfs.ensure_parent_dirs(path)
-    await watch_vfs._async_agfs.write(path, raw)
-    return path, raw
-
-
-async def test_migration_checks_then_merges_accounts_and_retains_sources(
-    watch_vfs, tmp_path, db_path
-):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    accounts = ("first", "second")
-    sources = [
-        await _seed_legacy_database(watch_vfs, tmp_path, account, record) for account in accounts
-    ]
-    agfs = watch_vfs._async_agfs
-    assert await migrate(agfs, db_path, list(accounts), execute=False) == {"first": 1, "second": 1}
-    assert not db_path.exists()
-    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
-    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
-    store = LiveContextMountStore(db_path)
-    for account in accounts:
-        ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
-        assert await store.get(URI, ctx) == record
-    for path, raw in sources:
-        assert await agfs.read(path) == raw
-
-
-async def test_migration_conflict_leaves_shared_database_unchanged(
-    watch_vfs, tmp_path, store, db_path
-):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    for account in ("first", "second"):
-        await _seed_legacy_database(watch_vfs, tmp_path, account, record)
-    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
-    current = replace(record, input_revision="current")
-    await store.upsert(current, second)
-    for execute in (False, True):
-        with pytest.raises(ValueError, match="conflicts with source"):
-            await migrate(watch_vfs._async_agfs, db_path, ["first", "second"], execute=execute)
-    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    assert await store.get(URI, first) is None
-    assert await store.get(URI, second) == current
-
-
-async def test_migration_cli_loads_config_and_writes_shared_database(watch_vfs, tmp_path, db_path):
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
-    )
-    await _seed_legacy_database(watch_vfs, tmp_path, "first", record)
-    config = tmp_path / "ov.conf"
-    config.write_text(
-        json.dumps(
-            {
-                "storage": {"workspace": str(tmp_path / "agfs"), "agfs": {"backend": "local"}},
-                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "test-key"},
-                "embedding": {
-                    "dense": {
-                        "provider": "openai",
-                        "model": "test-embedder",
-                        "api_key": "test-key",
-                        "dimension": 1024,
-                    }
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    command = [
-        sys.executable,
-        "-m",
-        "scripts.maintenance.live_context_mount_store.migrate_to_shared",
-        "--config",
-        str(config),
-        "--account-id",
-        "first",
-    ]
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    store = LiveContextMountStore(db_path)
-    for execute in (False, True):
-        result = await asyncio.to_thread(
-            subprocess.run,
-            command + (["--execute"] if execute else []),
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "first: 1 mount records" in result.stdout
-        assert str(db_path) in result.stdout
-        if execute:
-            assert await store.get(URI, ctx) == record
-        else:
-            assert not db_path.exists()

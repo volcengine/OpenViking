@@ -16,7 +16,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | 会话开始 | 注入 `<openviking-context>`（用户画像、`preferences/` 与 `entities/` 索引、`<available-skills>` 目录）并重放离线队列 | 开启（`profileTokenBudget` 10,000；`skillCatalogTokenBudget` 1,200） |
 | 每次提问 | 触发 context 模式召回并随提问注入（捕获前剥离，防止回流） | 开启；`dedup_turns=5`（服务端默认 `0`） |
 | 每轮结束 | 按游标增量批量捕获新轮次（每批 ≤ 100 条消息） | 开启 |
-| 会话进行中 | 首次写入后注册一次服务端自动提交策略（需服务端 ≥ 0.4.14） | 待提交 100,000 tokens（Hermes 为 20,000）或空闲 1,800 秒（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`） |
+| 会话进行中 | 首次写入前设置一次服务端自动提交策略（需服务端 ≥ 0.4.14） | 待提交 100,000 tokens（Hermes 为 20,000）或空闲 1,800 秒（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`） |
 | 压缩前 | 捕获并提交；压缩或恢复后注入 `session_history` 提示 | 开启（`autoCommitOnCompact`） |
 | 会话结束 | 捕获并提交 | 开启（宿主支持会话结束事件时） |
 | 写入失败 | 将可重试失败（`408`/`429`/`5xx`/网络异常）写入本地离线队列（编码宿主默认 `~/.openviking/pending`；OpenClaw、Hermes、magpie 使用独立目录），下次会话启动重放（至少一次投递） | 保留 7 天，每次启动最多重放 50 条（Kimi Code 为 2 条）。每条最多重试 3 次，仅收到可重试的 HTTP 响应时计次。 |

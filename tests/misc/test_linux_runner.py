@@ -281,6 +281,7 @@ def test_all_musl_targets_stay_hosted():
     assert {row["target"] for row in targets if row["npm_os"] == "linux"} == {
         "x86_64-unknown-linux-musl",
         "aarch64-unknown-linux-musl",
+        "riscv64gc-unknown-linux-musl",
     }
     for row in targets:
         assert labels(build["runs-on"], row) == [row["os"]]

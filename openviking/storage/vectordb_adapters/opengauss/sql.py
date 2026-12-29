@@ -82,6 +82,7 @@ _FIELD_TYPE_MAP: Dict[str, str] = {
     "list<string>": "TEXT[]",
     "list<int64>": "BIGINT[]",
     "text": "TEXT",
+    "json": "JSONB",
     "vector": None,  # handled separately
     "sparse_vector": "JSONB",
 }

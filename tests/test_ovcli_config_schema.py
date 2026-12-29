@@ -49,11 +49,10 @@ def test_shipped_example_loads(load):
 @LOADERS
 def test_plugin_section_is_accepted(load, tmp_path):
     path = tmp_path / "ovcli.conf"
-    path.write_text(
-        json.dumps({"url": "http://localhost:1933", "plugin": {"recallCompress": "off"}})
-    )
+    data = {"url": "http://localhost:1933", "agent_id": "测试", "plugin": {"recallCompress": "off"}}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    assert load(str(path)) is not None
+    assert load(str(path)).agent_id == "测试"
 
 
 @LOADERS
