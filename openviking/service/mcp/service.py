@@ -1172,6 +1172,11 @@ class MCPService:
                 self._registry_path_for_root(ctx, tools_root),
                 registry,
             )
+            privacy = self._service.privacy_configs
+            if privacy is not None:
+                target = self._credential_target(name, tools_root)
+                await privacy.delete(ctx, "credential", target)
+                await privacy.delete(ctx, "credential", f"{target}.query")
         result = {"name": name, "root_uri": tools_root, "removed": True}
         if unmount:
             result["unmounted"] = unmounted
