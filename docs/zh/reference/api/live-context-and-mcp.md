@@ -30,8 +30,9 @@ description: 注册、同步、挂载和调用 MCP 服务及实时上下文能�
 - **网络访问**：服务端 `ov.conf` 的 `live_context.mcp_allow_private_networks` 默认 `true`，开源自部署可直接连接内网或回环 MCP，无需维护白名单。云上部署必须由管理员在租户不可修改的服务端配置中强制设置 `"live_context": {"mcp_allow_private_networks": false}`；面向不可信用户的自部署也应设为 `false`，此时所有 MCP 出站请求（包括已有注册）仅允许公网目标。两种模式均禁止链路本地、未指定、多播、保留（已允许的回环除外）及已知元数据地址。MCP 不继承 `allow_private_networks` 或代码托管白名单；禁用重定向及环境代理，请填写最终端点 URL。传输/协议错误仅返回服务或工具标识及异常类型，不回显上游响应正文和凭据值。禁止自定义控制路由或 HTTP 消息边界的 Header（如 `Host`、`Content-Length`、`Transfer-Encoding`）。
 - **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（校验时上游未上报身份则 `server_info: null`）。
 - **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。工具操作的 `target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。`GET /api/v1/mcps/mounts` 始终查询两个空间，`target_uri` 用于过滤实时上下文节点路径。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
-- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 同时清理当前调用方对应的 Privacy 及历史版本，不删除其他用户的数据。存在关联挂载时返回 `CONFLICT`，须指定 `unmount=true` 一并删除关联节点和挂载记录。
-- **凭据引用限制**：注册时 Header 和 URL 查询参数必须提供实际值，禁止传入 Privacy 引用（包括指向当前 MCP 的引用），否则返回 `INVALID_ARGUMENT`。连接时仅接受服务端为当前 MCP 空间、名称及对应 Header/查询参数字段生成的引用；历史自定义引用不符合此规则时返回 `PERMISSION_DENIED`，须删除后使用实际凭据重新注册。多个 MCP 可以使用相同凭据值，但各自维护独立的 Privacy 配置。
+- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>.<id>` 及 `.query`），注册表仅存相对引用，并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须按 `show` 返回的引用配置自己的 Privacy（缺失报 `NOT_FOUND`，不共享），不要按名称猜测路径。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 同时清理当前调用方对应的 Privacy 及历史版本，不删除其他用户的数据。存在关联挂载时返回 `CONFLICT`，须指定 `unmount=true` 一并删除关联节点和挂载记录。
+- **历史兼容与重新注册**：历史 MCP 缺少 `id` 时，继续读取原来的 `credential/mcp.{user|agent}.<name>` 及 `.query`，无需重新配置。新注册始终生成 `id`；同名、同地址重新注册也使用新的凭据路径，不回退读取历史路径。其他调用方须按新引用重新配置 Privacy；`sync` 和凭据轮换保持现有 `id`，历史 MCP 不会因此自动补 ID。格式错误的 `id` 返回 `PERMISSION_DENIED`，不会按历史记录处理。
+- **凭据引用限制**：注册时 Header 和 URL 查询参数必须提供实际值，禁止传入 Privacy 引用（包括指向当前 MCP 的引用），否则返回 `INVALID_ARGUMENT`。连接时仅接受服务端为当前 MCP 空间、名称、注册 ID 及对应 Header/查询参数字段生成的引用；历史自定义引用不符合此规则时返回 `PERMISSION_DENIED`，须删除后使用实际凭据重新注册。多个 MCP 可以使用相同凭据值，但各自维护独立的 Privacy 配置。
 - **实时读取与超时**：通过[内容 API](content.md)读取已挂载 `.md` 节点时，对只读工具（缺失 annotations 默认按只读处理）自动执行并追加 `## Live Result`。`read?raw=true` 与分页读取跳过执行；`annotations.readOnlyHint: false`、`destructiveHint: true`、上游 `isError: true` 或仅图片/音频输出返回 `PROCESSING_ERROR`（写工具请显式调用 `POST /api/v1/mcps/invoke`）。`wait` 控制后台索引等待，`timeout_seconds` 控制单次上游工具调用超时。
 
 ## MCP Server 生命周期
@@ -111,8 +112,9 @@ curl -X POST http://localhost:1933/api/v1/mcps \
     "name": "weather",
     "root_uri": "viking://agent/tools",
     "url": "https://mcp.example.com/mcp",
+    "id": "0123456789abcdef0123456789abcdef",
     "headers": {
-      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
     },
     "query_params": {},
     "created_by": "alice",
@@ -125,7 +127,7 @@ curl -X POST http://localhost:1933/api/v1/mcps \
 }
 ```
 
-**返回字段说明**：返回脱敏后的 Server 元数据（`url` 已剥离查询串，`headers`/`query_params` 仅含普通值或相对 Privacy 引用，`header_names`、`root_uri`、`tool_count`、`protocol_version`，`wait=true` 时另含 `processing`）。常见错误：`409 ALREADY_EXISTS`（同空间重名）、`409 CONFLICT`（提交了已轮换凭据的历史值）、`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`503 UNAVAILABLE`。
+**返回字段说明**：返回脱敏后的 Server 元数据（`id` 标识本次注册，`url` 已剥离查询串，`headers`/`query_params` 仅含普通值或相对 Privacy 引用，`header_names`、`root_uri`、`tool_count`、`protocol_version`，`wait=true` 时另含 `processing`）。常见错误：`409 ALREADY_EXISTS`（同空间重名）、`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`503 UNAVAILABLE`。
 **SDK**：Python `client.add_mcp(name, url, headers=..., target_uri=..., wait=...)` · TypeScript `client.addMCP(name, url, headers, options)` · Go `client.AddMCP(ctx, name, serverURL, headers, opts...)`
 
 ### 列出 MCP Server
@@ -156,10 +158,11 @@ curl "http://localhost:1933/api/v1/mcps" \
     "servers": [
       {
         "name": "weather",
+        "id": "0123456789abcdef0123456789abcdef",
         "root_uri": "viking://agent/tools",
         "url": "https://mcp.example.com/mcp",
         "headers": {
-          "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+          "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
         },
         "query_params": {},
         "created_by": "alice",
@@ -207,8 +210,9 @@ curl "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%
     "name": "weather",
     "root_uri": "viking://agent/tools",
     "url": "https://mcp.example.com/mcp",
+    "id": "0123456789abcdef0123456789abcdef",
     "headers": {
-      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
     },
     "query_params": {},
     "created_by": "alice",
@@ -735,9 +739,9 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount \
 | 错误码 | 常见原因 |
 |---|---|
 | `INVALID_ARGUMENT` | 名称/URL/URI 非法、节点非 `.md`、参数不符合 schema、空批次或批量 URI 重复 |
-| `ALREADY_EXISTS` / `CONFLICT` | 同空间重名 Server，或重新注册提交了已轮换凭据字段的历史值 |
+| `ALREADY_EXISTS` / `CONFLICT` | 同空间重名 Server，或删除时仍有关联挂载 |
 | `NOT_FOUND` | Server、工具、挂载或调用方 Privacy 凭据目标/字段不存在 |
-| `PERMISSION_DENIED` | 目录/工具 ACL 拒绝，或凭据引用不符合当前 MCP 的空间、名称及字段 |
+| `PERMISSION_DENIED` | 目录/工具 ACL 拒绝，或凭据引用不符合当前 MCP 的空间、名称、注册 ID 及字段 |
 | `UNAVAILABLE` | 上游连接、协议协商或工具调用失败/超时（不自动重试） |
 | `PROCESSING_ERROR` | 实时读取命中非只读工具、上游返回 `isError=true` 或挂载记录持久化失败 |
 

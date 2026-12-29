@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from uuid import uuid4
 
 import httpx2
 import yaml
@@ -61,6 +62,7 @@ except ImportError:
     from exceptiongroup import BaseExceptionGroup
 
 _SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SERVER_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _CREDENTIAL_HEADER_RE = re.compile(
@@ -222,6 +224,11 @@ class MCPService:
                     raise ValueError(f"{name}.name must match the registry key")
                 if not isinstance(server.get("url"), str):
                     raise ValueError(f"{name}.url must be a string")
+                server_id = server.get("id")
+                if server_id is not None and (
+                    not isinstance(server_id, str) or _SERVER_ID_RE.fullmatch(server_id) is None
+                ):
+                    raise ValueError(f"{name}.id must be 32 lowercase hex digits")
                 headers = server.get("headers", {})
                 if not isinstance(headers, dict):
                     raise ValueError(f"{name}.headers must be an object")
@@ -428,8 +435,9 @@ class MCPService:
         return dict(headers)
 
     @staticmethod
-    def _credential_target(name: str, tools_root: str) -> str:
-        return f"mcp.{'agent' if tools_root == _AGENT_TOOLS_ROOT else 'user'}.{name}"
+    def _credential_target(name: str, tools_root: str, server_id: str | None) -> str:
+        target = f"mcp.{'agent' if tools_root == _AGENT_TOOLS_ROOT else 'user'}.{name}"
+        return f"{target}.{server_id}" if server_id else target
 
     @classmethod
     def _prepare_credentials(
@@ -438,10 +446,11 @@ class MCPService:
         headers: dict[str, str],
         ctx: RequestContext,
         tools_root: str,
+        server_id: str,
     ) -> tuple[dict[str, str], dict[str, str], str]:
         """Replace secret headers with caller-relative references without writing Privacy."""
         headers = cls._validate_headers(headers)
-        target = cls._credential_target(name, tools_root)
+        target = cls._credential_target(name, tools_root, server_id)
         prepared: dict[str, str] = {}
         values: dict[str, str] = {}
         find_matches = prepare_privacy_extractor()
@@ -510,44 +519,20 @@ class MCPService:
     async def _apply_credentials(
         self, target: str, headers: dict[str, str], ctx: RequestContext
     ) -> None:
-        """Preserve current fields and reject stale credential values, as Skill ingestion does."""
+        """Store credentials in the new registration's independent Privacy target."""
         if not headers:
             return
         privacy = self._service.privacy_configs
         if privacy is None:
             raise InvalidArgumentError("MCP credentials require an initialized Privacy service")
-        async with privacy._config_lock(ctx, "credential", target) as lease:
-            current = await privacy.get_current(ctx, "credential", target)
-            existing_fields = set(current.values) if current is not None else set()
-            changed = {
-                field: value
-                for field, value in headers.items()
-                if current is not None
-                and field in current.values
-                and current.values[field] != value
-            }
-            if changed:
-                for number in await privacy.list_versions(ctx, "credential", target):
-                    previous = await privacy.get_version(ctx, "credential", target, number)
-                    if previous is None:
-                        continue
-                    for field, value in changed.items():
-                        if previous.values.get(field) == value:
-                            raise ConflictError(
-                                "MCP registration contains a previous value of a rotated field; "
-                                "use its current value.",
-                                resource=f"credential/{target}/{field}",
-                            )
-            await privacy.upsert(
-                ctx=ctx,
-                category="credential",
-                target_key=target,
-                values=headers,
-                updated_by=ctx.user.user_id,
-                change_reason="auto-extracted from add_mcp",
-                owner_lease_ref=lease,
-                preserve_fields=existing_fields,
-            )
+        await privacy.upsert(
+            ctx=ctx,
+            category="credential",
+            target_key=target,
+            values=headers,
+            updated_by=ctx.user.user_id,
+            change_reason="auto-extracted from add_mcp",
+        )
 
     @staticmethod
     def _public_server(
@@ -569,18 +554,33 @@ class MCPService:
     ) -> dict[str, str]:
         """Resolve current Privacy values only after checking the caller's resource access."""
         headers = self._validate_headers(server.get("headers", {}))
-        target = self._credential_target(server["name"], tools_root)
+        server_id = server.get("id")
+        target = self._credential_target(server["name"], tools_root, server_id)
         for header, template in headers.items():
             headers[header] = await self._resolve_credential_value(
-                template, ctx, target=target, field=header
+                template, ctx, target=target, field=header, server_id=server_id
             )
         return self._validate_headers(headers)
 
     async def _resolve_credential_value(
-        self, template: str, ctx: RequestContext, *, target: str, field: str
+        self,
+        template: str,
+        ctx: RequestContext,
+        *,
+        target: str,
+        field: str,
+        server_id: str | None,
     ) -> str:
         if "ov_privacy:" not in template:
             return template
+        if server_id is not None and (
+            not isinstance(server_id, str) or _SERVER_ID_RE.fullmatch(server_id) is None
+        ):
+            raise PermissionDeniedError(
+                f"MCP credential/{target}/{field} has an invalid registration ID; "
+                "remove the MCP server and register it again with actual credentials.",
+                resource=f"credential/{target}/{field}",
+            )
         reference = PrivacyFieldReference(ctx.user.user_id, "credential", target, field)
         if template != self._relative_header_reference(reference):
             raise PermissionDeniedError(
@@ -602,9 +602,12 @@ class MCPService:
         self, server: dict[str, Any], ctx: RequestContext, tools_root: str
     ) -> dict[str, Any]:
         """Resolve query credentials into a temporary connection configuration."""
-        target = f"{self._credential_target(server['name'], tools_root)}.query"
+        server_id = server.get("id")
+        target = f"{self._credential_target(server['name'], tools_root, server_id)}.query"
         params = {
-            name: await self._resolve_credential_value(value, ctx, target=target, field=name)
+            name: await self._resolve_credential_value(
+                value, ctx, target=target, field=name, server_id=server_id
+            )
             for name, value in server.get("query_params", {}).items()
         }
         return {**server, "query_params": params}
@@ -1068,11 +1071,13 @@ class MCPService:
         tools_root = self._resolve_tools_root(ctx, target_uri)
         name = self._validate_server_name(name)
         url = self._validate_url(url)
+        server_id = uuid4().hex
         prepared_headers, values, privacy_target = self._prepare_credentials(
             name,
             headers,
             ctx,
             tools_root,
+            server_id,
         )
         query_target = f"{privacy_target}.query"
         raw_query_params = dict(parse_qsl(urlsplit(url).query, keep_blank_values=True))
@@ -1107,6 +1112,7 @@ class MCPService:
             timestamp = _now()
             server = {
                 "name": name,
+                "id": server_id,
                 "url": url,
                 "headers": prepared_headers,
                 "query_params": query_params,
@@ -1148,7 +1154,8 @@ class MCPService:
     ) -> dict[str, Any]:
         async with self._lock(ctx.account_id):
             tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
-            self._check_server_owner(registry["servers"][name], ctx, tools_root)
+            server = registry["servers"][name]
+            self._check_server_owner(server, ctx, tools_root)
             await self._service.fs.ensure_remove_access(f"{tools_root}/{name}", ctx)
             async with self._mount_store.lock(ctx):
                 rows = await self._mount_store.list(
@@ -1174,7 +1181,7 @@ class MCPService:
             )
             privacy = self._service.privacy_configs
             if privacy is not None:
-                target = self._credential_target(name, tools_root)
+                target = self._credential_target(name, tools_root, server.get("id"))
                 await privacy.delete(ctx, "credential", target)
                 await privacy.delete(ctx, "credential", f"{target}.query")
         result = {"name": name, "root_uri": tools_root, "removed": True}
