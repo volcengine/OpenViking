@@ -19,7 +19,8 @@ from openviking.observability.provider_usage import understanding_total_tokens
 logger = logging.getLogger(__name__)
 
 UsageRows = list[dict[str, Any]]
-_COUNTERS = ("input", "output", "total", "prompt_cached")
+_DETAIL_COUNTERS = ("prompt_cached", "completion_reasoning")
+_COUNTERS = ("input", "output", "total", *_DETAIL_COUNTERS, "missing_calls")
 _SUBSCRIBER_NAME = "task_usage"
 
 
@@ -96,7 +97,7 @@ def record_understanding_usage(response_id: str, response: dict) -> None:
         {
             "source": "understanding",
             "response_id": response_id,
-            **({"total": total} if total is not None else {}),
+            **({"total": total} if total is not None else {"missing_calls": 1}),
         },
     )
 
@@ -141,14 +142,17 @@ def _collect_model_usage(event: ObservabilityEvent) -> None:
         ("input", input_tokens),
         ("output", output_tokens),
         ("prompt_cached", payload.get("prompt_cached_tokens")),
+        ("completion_reasoning", payload.get("completion_reasoning_tokens")),
     ):
         if _valid_count(value):
             metrics[key] = value
     if "input" in metrics and ("output" in metrics or source == "embedding"):
         metrics["total"] = metrics["input"] + metrics.get("output", 0)
-    elif source == "llm" or not _valid_count(payload.get("prompt_tokens")):
-        # An estimate is expected for some embedding backends.
-        logger.warning("Task token usage unavailable source=%s", source)
+    else:
+        metrics["missing_calls"] = 1
+        if source == "llm" or not _valid_count(payload.get("prompt_tokens")):
+            # An estimate is expected for some embedding backends.
+            logger.warning("Task token usage unavailable source=%s", source)
     from openviking.telemetry.context import get_current_telemetry_stage
 
     stage = get_current_telemetry_stage() or ("vlm" if source == "llm" else "")
@@ -163,7 +167,7 @@ def _collect_model_usage(event: ObservabilityEvent) -> None:
 
 def _add(target, item):
     for key in _COUNTERS:
-        if key in item:
+        if key in item and (key not in _DETAIL_COUNTERS or item[key] > 0):
             target[key] = target.get(key, 0) + item[key]
 
 
@@ -180,7 +184,7 @@ def summarize_usage(work_rows: Iterable[dict[str, Any]]) -> dict[str, Any] | Non
             source = row["source"]
             fields = _COUNTERS if source == "llm" else ("total",)
             for field in fields:
-                if row.get(field, 0) > 0:
+                if field != "missing_calls" and row.get(field, 0) > 0:
                     output = stages.setdefault(stage, {}).setdefault(source, {})
                     output[field] = output.get(field, 0) + row[field]
 
@@ -191,15 +195,17 @@ def summarize_usage(work_rows: Iterable[dict[str, Any]]) -> dict[str, Any] | Non
             merge(row)
     if not rows and not understanding:
         return None
-    result: dict[str, Any] = {"total": 0}
+    result: dict[str, Any] = {}
     if stages:
         result["stages"] = stages
 
     def add_totals(source, row):
-        fields = _COUNTERS if source == "llm" else ("total",)
-        totals = {key: row.get(key, 0) for key in fields}
+        fields = _COUNTERS if source == "llm" else ("total", "missing_calls")
+        totals = {key: row[key] for key in fields if key in row}
         _add(result.setdefault(source, {}), totals)
-        result["total"] += totals["total"]
+        for key in ("total", "missing_calls"):
+            if key in totals:
+                result[key] = result.get(key, 0) + totals[key]
         return totals
 
     for key in sorted(rows):
