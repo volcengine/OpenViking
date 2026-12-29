@@ -1635,7 +1635,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   scrollbar-color: var(--gov-line) transparent; padding: var(--gov-gap) var(--gov-inset);
 }
 .gov-persona { gap: var(--gov-gap); }
-.gov-line, .gov-modes, .gov-fields h2, .gov-access, .gov-search {
+.gov-line, .gov-modes, .gov-fields h2 {
   display: flex; align-items: center; gap: 8px; min-width: 0;
 }
 .gov-line { justify-content: space-between; }
@@ -1667,8 +1667,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-fields .gov-source textarea { flex: 1; min-height: 260px; resize: none; font-family: var(--mono, monospace); line-height: 1.6; }
 .gov-rule-head { flex: none; padding-top: var(--gov-gap); border-top: 1px solid var(--line); }
 .gov-count { padding: 0 7px; line-height: 21px; color: var(--muted); background: var(--surface-inset); font-size: 12px; border-radius: 6px; font-weight: 550; }
-.gov-fields :is(.gov-add, .gov-pick) { color: var(--conv-accent-text); border-color: var(--blue-border); background: var(--blue-bg); font-weight: 550; box-shadow: none; }
-.gov-fields :is(.gov-add, .gov-pick):hover { border-color: var(--blue); }
+.gov-fields .gov-add { color: var(--conv-accent-text); border-color: var(--blue-border); background: var(--blue-bg); font-weight: 550; box-shadow: none; }
+.gov-fields .gov-add:hover { border-color: var(--blue); }
 .gov-rules {
   min-height: 96px; flex: 1; overflow-y: auto; overscroll-behavior-y: contain;
   scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--gov-toggle) transparent;
@@ -1790,7 +1790,6 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 .gov-persona-foot { padding-top: 12px; border-top: 1px solid var(--line); }
 .gov-persona-foot .btn[data-save] { min-height: 36px; padding-inline: 20px; }
-.gov-editor .gov-policy-body { display: grid; gap: 6px; }
 .gov-editor .gov-line .chip { white-space: nowrap; font-size: 12px; }
 .gov-editor .gov-policy .gov-model-row .chip { margin-inline-end: auto; }
 .gov-editor .gov-policy .gov-switch { margin: 0; }
@@ -1808,15 +1807,11 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .instance-settings-tabs { margin-inline-start: 0; }
   .gov-editor .gov-policy > section { gap: 10px; }
   .gov-editor .gov-policy .gov-option { padding-block: 9px; }
-  .gov-access-line { flex-wrap: wrap; }
   .gov-editor .gov-line { flex-wrap: wrap; }
 }
 
 /* Native single-choice controls remain fully visible at a glance. */
 .gov-policy > section:first-child h2 { min-height: 32px; }
-.gov-fixed { font-size: var(--type-label); font-weight: 500; min-height: 23px; }
-.gov-fixed span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 400; }
-.gov-fixed .gov-icon { width: 14px; height: 14px; }
 .gov-policy { border-left: 1px solid var(--line); gap: min(20px, var(--gov-gap)); }
 .gov-judge-current:not([hidden]) {
   flex: 0 0 100%; min-width: 0; display: flex; align-items: center; flex-wrap: wrap;
@@ -1846,12 +1841,7 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 .gov-policy .gov-switch input:checked { background: var(--gov-primary); }
 .gov-switch input::before { content: ''; display: block; border-radius: 50%; background: white; width: 16px; height: 16px; box-shadow: 0 1px 2px #0002; transition: transform .14s; }
 .gov-switch input:checked::before { transform: translateX(16px); }
-.gov-access { gap: 6px; }
-.gov-access .gov-option { padding: 7px 12px; border-radius: 7px; }
-.gov-access .gov-option strong { font-size: var(--type-label); }
-.gov-limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.gov-limits label { color: var(--muted); }
-.gov-fields .gov-limits input[type="number"] { font-variant-numeric: tabular-nums; font-weight: 550; }
+.gov-fields .gov-limits input[type="number"] { width: 6em; font-variant-numeric: tabular-nums; font-weight: 550; }
 
 .gov-dialog {
   width: min(530px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 20px;
@@ -1860,26 +1850,12 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 .gov-dialog[open] { display: flex; flex-direction: column; gap: 16px; }
 .gov-dialog::backdrop { background: rgb(13 23 43 / 38%); }
-.gov-dialog > header, .gov-dialog > footer, .gov-picker-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gov-dialog > header, .gov-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .gov-dialog > footer { padding-top: 14px; border-top: 1px solid var(--line); justify-content: flex-end; }
-.gov-dialog :is(.gov-remove,.gov-picked) { margin-inline-end: auto; }
+.gov-dialog .gov-remove { margin-inline-end: auto; }
 .gov-dialog .gov-remove { color: var(--red); border: 0; box-shadow: none; background: transparent; }
 .gov-dialog textarea { resize: vertical; min-height: 160px; }
-.gov-dialog small, .gov-picked { font-size: var(--type-label); color: var(--muted); }
-.gov-directory { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-.gov-directory p:empty { display: none; }
-.gov-directory p[role="status"]:not(:empty) { font-size: 13px; padding: 16px; background: var(--conv-list); border-radius: 8px; line-height: 1.65; }
-.gov-group-list { max-height: min(42vh, 360px); overflow-y: auto; min-height: 0; scrollbar-width: thin; }
-.gov-group-list:empty { display: none; }
-.gov-directory .gov-group-row, .gov-directory .gov-only { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 28px; font-size: 13px; }
-.gov-directory .gov-group-row { padding: 10px 8px; min-height: 44px; border-radius: 6px; font-size: 14px; }
-.gov-group-row:has(:checked) { background: var(--blue-bg); }
-.gov-group-row:not(:has(:checked, :disabled)):hover { background: var(--conv-list); }
-.gov-group-row:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
-.gov-group-row:has(:disabled) { cursor: not-allowed; color: var(--muted); }
-.gov-group-row span { flex: 1; overflow-wrap: anywhere; }
-.gov-group-row span small { display: block; }
-.gov-directory input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
+.gov-dialog small { font-size: var(--type-label); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .gov-editor .gov-switch input, .gov-switch input::before { transition: none; }
 }
@@ -1889,20 +1865,16 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 @media (min-width: 1341px) and (min-height: 870px) {
   .gov-layout { --gov-gap: clamp(16px, 2.1vh, 28px); }
-  /* Keep the model summary compact and align quotas with the persona footer. */
+  /* Keep the model summary compact and align the Router limit with the persona footer. */
   .gov-policy > section:has(.gov-options) { flex-grow: 2; grid-template-rows: max-content minmax(max-content, 5fr) repeat(2, minmax(max-content, 1fr)); }
-  .gov-policy > .gov-permissions { flex-grow: 1; grid-template-rows: max-content max-content auto; }
-  .gov-policy .gov-fixed { align-self: center; }
 
-  .gov-policy > .gov-permissions:has(.gov-policy-body[hidden]) { flex-grow: 0; }
   .gov-options { gap: clamp(10px, 1.2vh, 24px); }
   .gov-policy > section + section {
     padding-top: clamp(17px, 4vh - 26px, 52px);
     row-gap: clamp(12px, 3vh - 20px, 38px);
   }
   .gov-description { font-size: var(--type-label); line-height: 20px; }
-  .gov-fixed { min-height: 26px; }
-  .gov-fields :is(.gov-add, .gov-pick) { height: 34px; font-size: 13px; }
+  .gov-fields .gov-add { height: 34px; font-size: 13px; }
   .gov-switch { padding-block: 3px; }
 }
 @media (min-width: 2100px) and (min-height: 1260px) {
@@ -1935,7 +1907,7 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 @media (max-width: 760px) {
   .page-head:has(.gov-actions) { position: sticky; top: 0; z-index: 3; background: var(--conv-shell); padding: 8px 0; }
-  .page-head .gov-actions .btn, .gov-dialog .btn, .gov-add, .gov-pick, .gov-switch, .gov-modes .btn { min-height: 44px; }
+  .page-head .gov-actions .btn, .gov-dialog .btn, .gov-add, .gov-switch, .gov-modes .btn { min-height: 44px; }
   .gov-dialog { padding: 14px; gap: 10px; }
   .gov-actions .btn { flex: auto; justify-content: center; }
   .gov-policy .gov-option { min-height: 44px; }
@@ -1950,9 +1922,6 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .page-head .gov-actions .btn { padding-inline: 8px; }
   .gov-identity { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .gov-layout { --gov-inset: 13px; }
-  .gov-access-line, .gov-permissions > .gov-line { flex-wrap: wrap; }
-  .gov-permissions .gov-access { width: 100%; }
-  .gov-access .gov-option { flex: auto; justify-content: center; }
   .gov-limits { gap: 6px; }
   .gov-stack > label > textarea { height: 188px; }
   .gov-rule { gap: 6px; }

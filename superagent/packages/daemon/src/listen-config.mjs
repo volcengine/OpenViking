@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { InstanceLock } from './lock.mjs';
-import { isRetryableFileReplace } from './platform/index.mjs';
+import { replaceFile } from './file-replace.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 // `<dataDir>/listen.json`: which group lines wake the agent, per chat. The
@@ -145,33 +145,18 @@ function listenBytes(file) {
   }
 }
 
-// Windows can briefly deny an atomic rename while another reader has a
-// handle open. Hand edits need not honor our lock, so check both snapshots
-// after each delay. Missing and an existing empty JSON object are distinct.
-function replaceListenFile(temporary, file, staged, original) {
-  const delays = [10, 20, 40];
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      fs.renameSync(temporary, file);
-      return;
-    } catch (error) {
-      if (!isRetryableFileReplace(error, ['EPERM']) || attempt >= delays.length) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
-      const source = listenBytes(temporary);
-      const target = listenBytes(file);
-      if (!source?.equals(staged) || (original === null ? target !== null : !target?.equals(original))) {
-        throw new Error('listen.json or its temporary file changed during replacement', { cause: error });
-      }
-    }
-  }
-}
-
 // Locked read, `mutate` on the file's plain JSON value (in place), validate,
 // then replace the file. The hand-written shape of untouched entries is kept.
 // An invalid current file is not edited: its error is thrown for the owner.
-export function updateListenFile(file, mutate, { judge = false } = {}) {
+function editListen(file, mutate, judge, live) {
   const lock = new InstanceLock(`${file}.lock`);
   lock.acquire();
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  const cleanup = () => {
+    try { fs.rmSync(temporary, { force: true }); }
+    finally { lock.release(); }
+  };
+  let pending;
   try {
     const original = listenBytes(file);
     const text = original?.toString('utf8') ?? '{}';
@@ -181,18 +166,28 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
     const next = `${JSON.stringify(value, null, 2)}\n`;
     const config = parseListenConfig(next, { judge });
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      const staged = Buffer.from(next);
-      fs.writeFileSync(temporary, staged, { mode: 0o600, flag: 'wx' });
-      replaceListenFile(temporary, file, staged, original);
-    } finally {
-      fs.rmSync(temporary, { force: true });
+    fs.writeFileSync(temporary, next, { mode: 0o600, flag: 'wx' });
+    const current = listenBytes(file);
+    if (original === null ? current !== null : !current?.equals(original)) throw new Error('listen.json changed during replacement');
+    if (live) {
+      pending = replaceFile(temporary, file, { conflict: 'listen.json or its temporary file changed during replacement' });
+      return pending.then(() => config).finally(cleanup);
     }
+    fs.renameSync(temporary, file);
     return config;
   } finally {
-    lock.release();
+    if (!pending) cleanup();
   }
+}
+
+// Boot migration and setup have a synchronous contract. Live saves hold the
+// same lock while yielding the event loop on short Windows sharing violations.
+export function updateListenFile(file, mutate, { judge = false } = {}) {
+  return editListen(file, mutate, judge, false);
+}
+
+export async function updateListenFileAsync(file, mutate, { judge = false } = {}) {
+  return editListen(file, mutate, judge, true);
 }
 
 // Writes `"*": "mention"` into the file, creating it, when it has no `"*"`;

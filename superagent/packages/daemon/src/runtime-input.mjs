@@ -287,18 +287,13 @@ export function chatTag(chatId, threadId) {
 // A missing observation does not change the audience. Threads share the
 // latest explicit boolean for their group, scoped to one connector and tenant.
 export function groupExternal(db, seq) {
-  const origin = db.prepare('SELECT connector_instance, tenant_key, chat_id FROM connector_events WHERE seq = ?').get(seq);
-  return origin && knownGroupExternal(db, origin.connector_instance, origin.tenant_key, origin.chat_id);
-}
-
-// Ingress must make its access decision before storing the event. Use the
-// same audience history as delivery without inventing a new observation.
-export function knownGroupExternal(db, connector, tenant, chat) {
-  const row = db.prepare(`SELECT json_extract(event_json, '$.conversation.external') AS external
-    FROM connector_events
-    WHERE connector_instance = ? AND tenant_key IS ? AND chat_id = ? AND chat_type = 'group' AND kind = 'message.created'
-      AND json_type(event_json, '$.conversation.external') IN ('true', 'false')
-    ORDER BY seq DESC LIMIT 1`).get(connector, tenant ?? null, chat);
+  const row = db.prepare(`SELECT json_extract(e.event_json, '$.conversation.external') AS external
+    FROM connector_events origin JOIN connector_events e
+      ON e.connector_instance = origin.connector_instance AND e.tenant_key IS origin.tenant_key
+      AND e.chat_id = origin.chat_id
+    WHERE origin.seq = ? AND e.kind = 'message.created'
+      AND json_type(e.event_json, '$.conversation.external') IN ('true', 'false')
+    ORDER BY e.seq DESC LIMIT 1`).get(seq);
   return row && Boolean(row.external);
 }
 

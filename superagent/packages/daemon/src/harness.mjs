@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { groupAccess, larkGroup, resolveAudience } from './governance-policy.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -115,7 +114,6 @@ export class Harness {
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
       submit: (items, options) => this.runtime.submit(items, options),
-      recheckQueuedItem: item => this.recheckQueuedItem(item),
       isConnected: () => this.runtime.snapshot().session.connected,
       isTurnInProgress: () => this.runtime.snapshot().work.turnInProgress,
     });
@@ -162,14 +160,12 @@ export class Harness {
       });
       return;
     }
-    if (this.config.governance) event = resolveAudience(this.store.db, event);
-    const access = groupAccess(this.config.governance, event);
-    const filterReason = deterministicFilter(event, this.config) ?? (access === 'observe_only' ? 'governance_observe_only' : null);
+    const filterReason = deterministicFilter(event, this.config);
     const mention = this.mentionTarget(event);
     // Only eligible, replyable messages can invoke local slash commands: a
     // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason || access === 'external_redacted' ? null : commandCandidate(event, { mention });
+    const commandText = filterReason ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
@@ -209,7 +205,6 @@ export class Harness {
       });
       return;
     }
-    if (access === 'observe_only') return;
     if (event.source === 'lark' && event.chatId) this.onInboundChat?.(event.chatId);
     if (command) {
       this.logger.info('event_slash_command', {
@@ -296,16 +291,7 @@ export class Harness {
   // wake the model only through the judge: when it is woken anyway they
   // become context, and when they are all that waits the judge is asked.
   async releaseWaiting(scope, upto, trigger = null) {
-    const waiting = [];
-    const denied = [];
-    for (const row of this.store.waitingListen(scope, upto)) {
-      const event = this.admittedEvent(row);
-      if (event) waiting.push(event);
-      else denied.push(row.seq);
-    }
-    if (denied.length) this.store.setListen(denied, 'held');
-    if (trigger && !this.admittedEvent(trigger.event, trigger.inbound.seq)) trigger = null;
-    if (!trigger && !waiting.length) return;
+    const waiting = this.store.waitingListen(scope, upto);
     const candidates = waiting.filter((row) => row.listen === 'judge');
     if (!trigger && candidates.length === waiting.length) {
       this.listen.judgeBatch(scope, candidates, (rows, wake) => this.enqueueIngress(() => this.settleJudged(scope, rows, wake)));
@@ -339,14 +325,6 @@ export class Harness {
     return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
   }
 
-  // A queued row contains the original envelope, not the audience inferred
-  // at ingress. Its sequence also lets newer external observations take effect.
-  admittedEvent(event, seq = event.seq) {
-    if (!this.config.governance || !larkGroup(event)) return event;
-    const current = resolveAudience(this.store.db, { ...event, seq });
-    return groupAccess(this.config.governance, current) === 'observe_only' ? null : current;
-  }
-
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
@@ -363,14 +341,7 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
-    event = this.admittedEvent(event, inbound.seq);
-    if (!event) return;
-    let memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
-    // Access can change while OV is reading. Drop the whole attachment,
-    // including preferences, skills and its onAttached callback.
-    event = this.admittedEvent(event, inbound.seq);
-    if (!event) return;
-    if (groupAccess(this.config.governance, event) === 'external_redacted') memory = {};
+    const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
@@ -401,8 +372,7 @@ export class Harness {
   }
 
   async deliveryMemory(event, seq, scope) {
-    const access = groupAccess(this.config.governance, event);
-    if (!this.recall || access === 'observe_only' || access === 'external_redacted') return {};
+    if (!this.recall) return {};
     let candidates;
     const { recall, skills, preferences } = await this.recall.forEventResult(event, {
       ...scope, report: (attached) => { candidates = attached; },
@@ -423,34 +393,16 @@ export class Harness {
   // The receiving runtime may never have seen these inputs. Restore standing
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
-    const event = this.admittedEvent(row);
-    if (!event) return null;
-    const { item, meta } = this.redelivery(event, { seq: row.seq, undecided: false });
-    let memory;
+    const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
     try {
-      memory = await this.deliveryMemory(event, row.seq, {
-        owner: meta.owner, sender: recallScope(event, meta.mention).sender, search: false, skills: false,
+      const memory = await this.deliveryMemory(row, row.seq, {
+        owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
       });
+      return { ...item, ...memory };
     } catch {
       this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
+      return item;
     }
-    return this.recheckResumeItem(event, { ...item, ...memory });
-  }
-
-  // A backend can return an input with only its seq identifying the audience.
-  // Reuse the persisted connector event without starting another recall.
-  recheckQueuedItem(item, { undecided = false } = {}) {
-    if (!this.config.governance || item.seq == null || (item.chatType && item.chatType !== 'group')) return item;
-    const row = this.store.inboundBySeq(item.seq);
-    if (!row) return null;
-    return this.recheckResumeItem(row, item, { undecided });
-  }
-
-  recheckResumeItem(row, item, { undecided = false } = {}) {
-    const event = this.admittedEvent(row);
-    if (!event) return null;
-    if (groupAccess(this.config.governance, event) !== 'external_redacted') return item;
-    return this.redelivery(event, { seq: row.seq, undecided }).item;
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -506,9 +458,7 @@ export class Harness {
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
-      const event = this.admittedEvent(row);
-      if (!event) return false;
-      const { item, meta } = this.redelivery(event, { seq, undecided });
+      const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);
       return true;
     });

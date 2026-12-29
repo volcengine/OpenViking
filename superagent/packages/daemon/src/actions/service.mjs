@@ -29,12 +29,11 @@ import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isComp
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
-import { canDelegate, groupAccess, guardDelivery, larkGroup, redactExternal, resolveAudience, sameGroup } from '../governance-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
-import { updateListenFile } from '../listen-config.mjs';
+import { updateListenFileAsync } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -518,17 +517,6 @@ export class ActionService {
       }
       return found[0];
     });
-    const policy = this.config.governance;
-    if (policy) {
-      const events = rows.map(row => resolveAudience(this.store.db, this.store.inboundBySeq(row.seq)));
-      if (events.some(event => !event || !canDelegate(policy, event, this.isOwnerEvent(event)))) {
-        throw blocked('group_delegation_denied', 'This source cannot delegate work. No task was created or changed.');
-      }
-      const group = events.find(larkGroup);
-      if (group && events.some(e => !larkGroup(e) || !sameGroup(group, e))) {
-        throw blocked('other_chat', 'Group work must stay in its original chat.');
-      }
-    }
     return [...new Map(rows.map((row) => [row.seq, row])).values()].sort((a, b) => a.seq - b.seq);
   }
 
@@ -600,19 +588,6 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    if (this.config.governance) {
-      // The worker lookup above awaited. Check the current policy again.
-      const parent = input.follows && tasks.get(input.follows);
-      for (const row of rows) {
-        const event = resolveAudience(this.store.db, this.store.inboundBySeq(row.seq));
-        if (!event || !canDelegate(this.config.governance, event, this.isOwnerEvent(event))) {
-          throw blocked('group_delegation_denied', 'Delegation permission changed.');
-        }
-        if (parent && larkGroup(event) && !this.sameTaskGroup(parent, event)) {
-          throw blocked('other_chat', 'Group work cannot follow another conversation.');
-        }
-      }
-    }
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -632,19 +607,10 @@ export class ActionService {
     };
   }
 
-  sameTaskGroup(task, event) {
-    const origin = task.origin_seq == null ? null : this.store.inboundBySeq(task.origin_seq);
-    return larkGroup(origin) && sameGroup(origin, event);
-  }
-
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
-    if (this.config.governance && target && rows.some(row => {
-      const event = this.store.inboundBySeq(row.seq);
-      return larkGroup(event) && !this.sameTaskGroup(target, event);
-    })) throw blocked('other_chat', 'Group work cannot change another conversation.');
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
     const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
@@ -1776,40 +1742,10 @@ export class ActionService {
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
-    const policy = this.config.governance;
-    if (!policy && this.config.groupPreferences?.hideIntermediateToolNoise && metadata.interim === true
+    if (this.config.groupPreferences?.hideIntermediateToolNoise && metadata.interim === true
         && scope.chatId && this.manifest(connector)?.name === 'lark') {
       const last = this.store.db.prepare('SELECT chat_type FROM connector_events WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL ORDER BY seq DESC LIMIT 1').get(connector, scope.chatId);
       if (last?.chat_type === 'group') throw blocked('intermediate_output_disabled', 'Intermediate group output is disabled.');
-    }
-    if (policy) {
-      const seq = fence?.seq ?? inboundSeq;
-      const event = seq == null ? null : this.store.inboundBySeq(seq);
-      const chatId = scope.chatId;
-      let target = null;
-      if (chatId && this.manifest(connector)?.name === 'lark') {
-        // A reply may target a different message. Never borrow a private
-        // decision's audience or rely on a group ID supplied by the model.
-        const message = input.message_id && this.store.eventByMessageId(input.message_id, connector);
-        const sameChat = event?.connectorInstance === connector && event.chatId === chatId;
-        const tenant = message ? message.tenant_key : sameChat ? event.tenantKey : undefined;
-        // An ID alone cannot choose between two tenants. A reply's own target
-        // takes precedence over the decision, even for identical chat IDs.
-        const rows = this.store.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events
-          WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL AND (? OR tenant_key IS ?)
-          GROUP BY tenant_key LIMIT 2`).all(connector, chatId, tenant === undefined ? 1 : 0, tenant ?? null);
-        if (rows.length > 1) throw blocked('unverified_target', 'Ambiguous destination. No delivery.');
-        const [last] = rows;
-        target = last ? resolveAudience(this.store.db, this.store.inboundBySeq(last.seq)) : null;
-        if (!target && caller.authority) throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
-      }
-      const reason = guardDelivery(policy, { event, target, connector, chatId, action, input,
-        interim: metadata.interim === true, owner: Boolean(event && this.isOwnerEvent(event)), toOwner: metadata.notify === 'owner' });
-      if (reason) throw blocked(reason, 'The current group policy does not allow this delivery.');
-      if (groupAccess(policy, target) === 'external_redacted' && input.content?.type === 'markdown') {
-        summary = redactExternal(input.content.text);
-        input = { ...input, content: { type: 'markdown', text: summary } };
-      }
     }
     if (this.config.dryRun) {
       this.settleDecision(caller, fence, final);
@@ -3052,7 +2988,7 @@ export class ActionService {
   // What wakes the agent in a group (listen.json). Only the owner may change
   // it, by the connector's authenticated identity as with openviking_remember;
   // the file is the only record and the gate reads it again on its next line.
-  listenSet(input, caller) {
+  async listenSet(input, caller) {
     const row = this.resolveDecision(input, caller, 'Not changed');
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!this.isOwnerEvent(event)) {
@@ -3084,7 +3020,7 @@ export class ActionService {
       else target[key] = value;
     };
     try {
-      updateListenFile(this.listen.path, (value) => {
+      await updateListenFileAsync(this.listen.path, (value) => {
         if (all) {
           set(value, '*', input.level);
           set(value, 'keywords', input.keywords);

@@ -354,26 +354,6 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(activities.at(-1).status, 'MISSING');
   });
 
-  it('does not notify a group revoked after the first loop-stop recovery', async t => {
-    const notices = [];
-    const { policy, ingest, stopped, submitted, activities, store } = setup(t, {
-      notifyFailure: info => notices.push(info),
-    });
-    const group = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_recovery' };
-    policy.harness.config.governance = { whitelist: [group], internalAccess: 'delegate' };
-    const row = ingest({ ...group, messageId: 'first', chatType: 'group', external: false });
-    await stopped([row.seq]);
-    assert.deepEqual(submitted.map(item => item.seq), [row.seq]);
-    assert.equal(policy.recovered.has(row.seq), true);
-
-    policy.harness.config.governance.whitelist = [];
-    await stopped([row.seq]);
-    assert.deepEqual(notices, []);
-    assert.equal(submitted.length, 1);
-    assert.deepEqual(activities.map(entry => entry.status), ['NUDGED']);
-    assert.equal(store.decisionOutcome(row.seq), null);
-  });
-
   it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
     const { policy, submitted, ingest, stopped, fire } = setup(t);
     const row = ingest({ messageId: 'om_staleThenStop1' });
@@ -386,122 +366,7 @@ describe('loop-stopped turn recovery', () => {
   });
 });
 
-describe('group inputs waiting across a transition', () => {
-  for (const mode of ['wake', 'check', 'drain', 'notify', 'burst']) {
-    it(`rechecks queued inputs before ${mode} without repeating recall`, t => {
-      const { store, policy, submitted, ingest } = setup(t);
-      const { harness } = policy;
-      const post = (chatId, messageId, external = false) => ingest({ chatType: 'group', chatId, messageId, external });
-      const denied = post('revoked', 'm1');
-      const changed = post('changed', 'm2');
-      const allowed = post('allowed', 'm3');
-      harness.config.governance = { internalAccess: 'delegate', whitelist: [denied, changed, allowed] };
-      harness.recall = { forEventResult() { assert.fail('queued inputs must not recall again'); } };
-      const options = {
-        db: store.db, runtime: harness.runtime, capabilities: () => ({ agentTools: 'core', activeInput: 'steer' }),
-        recheckQueuedItem: (item, meta) => harness.recheckQueuedItem(item, meta),
-      };
-      if (mode !== 'burst') harness.inbox = new MessageInbox(options);
-      for (const row of [denied, changed, allowed]) {
-        const { item, meta } = harness.redelivery(row, { seq: row.seq, undecided: false });
-        harness.route({ ...item, recall: 'old memory', skills: 'old skill' }, meta);
-      }
-      if (harness.inbox) {
-        harness.inbox.stop();
-        harness.inbox = new MessageInbox(options);
-        assert.equal(harness.inbox.restore(), 3);
-      }
-      harness.config.governance.whitelist = [changed, allowed];
-      post('changed', 'm4', true);
-      if (mode === 'notify') {
-        harness.runtime.snapshot = () => ({ work: { turnInProgress: true } });
-        harness.inbox.notify();
-        assert.equal(submitted.length, 1);
-        assert.doesNotMatch(submitted[0].text, /revoked/);
-        assert.match(submitted[0].text, /waiting=2/);
-        return;
-      }
-      if (mode === 'burst') harness.flushBufferedIngress();
-      else harness.inbox[mode]();
-      assert.deepEqual(submitted.map(item => item.seq), [changed.seq, allowed.seq]);
-      assert.match(submitted[0].text, /external=true/);
-      assert.equal(submitted[0].recall, undefined);
-      assert.equal(submitted[0].skills, undefined);
-      assert.equal(submitted[1].recall, 'old memory');
-    });
-  }
-});
-
 describe('inputs a /runtime switch cut off', () => {
-  it('rechecks Lark groups on resume and reminders, including while other preferences are pending', async t => {
-    const { policy, ingest, submitted, activities } = setup(t);
-    const { harness } = policy;
-    const scope = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_resume' };
-    const governance = { whitelist: [scope], internalAccess: 'delegate' };
-    harness.config.governance = governance;
-    const post = (messageId, external) => ingest({ ...scope, messageId, chatType: 'group', external });
-    const resume = (...rows) => policy.resumeInterrupted({ inboundSeqs: rows.map(row => row.seq), from: 'pi', to: 'codex' });
-    const recalls = [];
-    harness.recall = { async forEventResult(event) {
-      recalls.push(event.messageId);
-      return { preferences: 'private' };
-    } };
-    const unknown = post('unknown');
-    assert.equal(await resume(unknown), null);
-    post('internal', false);
-    const allowed = post('allowed');
-    const [item] = (await resume(allowed)).items;
-    assert.equal(item.preferences, 'private');
-    assert.match(item.text, /external=false/);
-    post('external', true);
-    const [external] = (await resume(allowed)).items;
-    assert.equal(external.preferences, undefined);
-    assert.match(external.text, /external=true/);
-    const revoked = post('revoked', false);
-    governance.whitelist = [];
-    assert.equal(await resume(revoked), null);
-    assert.equal(await harness.redeliverUndecided(revoked), false);
-    assert.deepEqual(submitted, []);
-    assert.deepEqual(recalls, ['allowed']);
-
-    governance.whitelist = [scope];
-    const other = ingest({ messageId: 'direct' });
-    const wait = Promise.withResolvers();
-    harness.recall = { async forEventResult(event) {
-      if (event.seq === other.seq) await wait.promise;
-      return { preferences: 'private' };
-    } };
-    const switching = resume(revoked, other);
-    await new Promise(resolve => setImmediate(resolve));
-    governance.invalid = true;
-    wait.resolve();
-    const plan = await switching;
-    assert.deepEqual(plan.items.map(item => item.seq), [other.seq]);
-    assert.deepEqual(activities.at(-1).metadata.inboundSeqs, [other.seq]);
-    assert.equal(activities.at(-1).metadata.decided, 0);
-  });
-
-  it('rechecks access after a failed preference read and removes attachments on a switch to an external audience', async t => {
-    const { policy, ingest } = setup(t);
-    const { harness } = policy;
-    const scope = { connectorInstance: 'lark', tenantKey: 'tenant', chatId: 'oc_change' };
-    const governance = { whitelist: [scope], internalAccess: 'delegate' };
-    harness.config.governance = governance;
-    const post = (messageId, external) => ingest({ ...scope, messageId, chatType: 'group', external });
-    harness.recall = { async forEventResult() {
-      post('later', true);
-      return { preferences: 'private' };
-    } };
-    const item = await harness.resumeItem(post('first', false));
-    assert.match(item.text, /external=true/);
-    assert.equal(item.preferences, undefined);
-    harness.recall = { async forEventResult() {
-      governance.whitelist = [];
-      throw new Error('offline');
-    } };
-    assert.equal(await harness.resumeItem(post('next', false)), null);
-  });
-
   it('rechecks decisions during preference reads and keeps the input if OV fails', async (t) => {
     const { policy, ingest, silence } = setup(t);
     const settled = ingest({ messageId: 'settled' });

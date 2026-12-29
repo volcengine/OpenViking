@@ -100,7 +100,6 @@ export class AgentRuntime {
     // Which inputs a /runtime switch cut off go on, as what: ({ inboundSeqs,
     // from, to, failed }) => { items, notice } | null (DecisionPolicy).
     this.resumeInterrupted = options.resumeInterrupted ?? null;
-    this.recheckQueuedItem = options.recheckQueuedItem ?? null;
     this.clock = options.clock ?? (() => Date.now());
     this.loopCancelGraceMs = options.loopCancelGraceMs ?? LOOP_CANCEL_GRACE_MS;
     this.loopResetWindowMs = options.loopResetWindowMs ?? LOOP_RESET_WINDOW_MS;
@@ -1134,7 +1133,7 @@ export class AgentRuntime {
 
   // The transition is over: what its interrupt made the backend let go of goes
   // on in the backend that stays, the new one or, when the change failed, the
-  // old one. Unstarted inputs still need current group access. A /runtime switch
+  // old one. Inputs no turn had started go on as they were. A /runtime switch
   // that resumes also hands on the turn it cut off: those inputs, and the
   // unstarted ones with a seq, are the decision ledger's to rebuild
   // (_resumeCut), and a task's receipt goes back to the task, which offers it
@@ -1163,11 +1162,6 @@ export class AgentRuntime {
   // take ends as failed: its sender is told, its task gets the receipt back.
   _handOn(items) {
     if (items.length === 0 || !this.backend) return;
-    // /new, loop resets and fallback switches do not rebuild from the ledger.
-    if (this.recheckQueuedItem) {
-      items = items.map(item => item.seq == null ? item : this.recheckQueuedItem(item)).filter(Boolean);
-      if (items.length === 0) return;
-    }
     const batches = [items];
     for (const batch of batches) {
       const result = this._send(batch);
@@ -1269,8 +1263,8 @@ export class AgentRuntime {
     }
 
     this.config.soulText = config.soulText;
-    this.config.soulUri = config.soulUri;
     this.config.agentName = config.agentName;
+    this.config.soulUri = config.soulUri;
     this.config.soulMissing = config.soulMissing;
     // A fresh native session has no loop stops of its own.
     this.loopStops = [];

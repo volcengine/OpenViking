@@ -15,8 +15,6 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
-import { Store } from '../../daemon/src/store.mjs';
-import { chatEvent } from '../../daemon/test/event-fixture.mjs';
 import { Governance } from '../../daemon/src/governance.mjs';
 import { ListenFile } from '../../daemon/src/listen-config.mjs';
 import { createConsoleRouter, CONSOLE_GOVERNANCE_PATH, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
@@ -1396,14 +1394,12 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       agentName: 'Alpha', soulUri: OV_SOUL_URI, soulText: 'Old', workerSlots: 3, workerReservedSlots: 1 };
     const listenFile = new ListenFile({ file: path.join(dataDir, 'listen.json') });
     let document = config.soulText;
-    const store = new Store(':memory:', logger);
-    store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_team', external: false }));
     const governance = new Governance({
-      config, store, listenFile, logger, actions: { routerToolBudget: { limit: 6 },
+      config, listenFile, logger, actions: { routerToolBudget: { limit: 6 },
         ovClient: { read: async () => document },
         ovToolClient: () => ({ async write({ content, uri }) { assert.equal(uri, OV_SOUL_URI); document = content; } }),
       },
-      async reloadSoulWhenIdle() { governance.load(config); },
+      async reloadSoulWhenIdle() { await governance.load(config); },
     });
     const daemon = await startHttpApi({
       config, logger, store: {},
@@ -1419,28 +1415,18 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       assert.equal((await get(route)).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: initial } = await get(route, headers);
-      assert.equal(initial.sections.permissions, 'disabled');
-      const change = { ...initial, action: 'persona', expected: initial.revision, role: 'Review changes', mode: 'form',
-        internalAccess: 'delegate', whitelist: ['oc_team'] };
+      assert.equal(initial.sections.permissions, undefined);
+      const change = { ...initial, action: 'persona', expected: initial.revision, role: 'Review changes', mode: 'form' };
       assert.equal((await post(route, change)).status, 200);
       await governance.pending;
       const { body: saved } = await get(route, headers);
       assert.equal(saved.status, 'applied');
       assert.equal(saved.soulMarkdown, config.soulText);
       assert.match(config.soulText, /Review changes/);
-      assert.equal(saved.permissionsEnabled, false);
-      assert.deepEqual(saved.whitelist, []);
+      assert.equal(saved.permissionsEnabled, undefined);
       assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).agents[0].soulUri, undefined);
-      const { body: choices } = await post(route, { action: 'group_scopes', chatIds: ['oc_team'] });
-      const group = { chatId: 'oc_team', tenantKey: 'tenant', connectorInstance: 'lark' };
-      assert.deepEqual(choices.groups, [{ ...group, external: false }]);
-      const enabled = await post(route, { ...change, action: 'permissions', expected: saved.revision, permissionsEnabled: true, whitelist: [group] });
-      assert.equal(enabled.body.effective.internalAccess, 'delegate');
-      assert.deepEqual(enabled.body.whitelist, [group]);
       assert.equal((await post(route, change)).status, 409);
     } finally {
-      governance.stop();
-      store.close();
       await new Promise(resolve => daemon.close(resolve));
     }
   }, { apiKey });

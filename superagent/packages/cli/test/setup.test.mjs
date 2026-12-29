@@ -1124,10 +1124,10 @@ test('setup keeps a console runtime judge when enabling smart and clears it when
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'smart' });
 
   const swap = harness(t, ['2', '10', '5', '2', '', '', '', 'example-key', '7', '11']);
-  const { listenJudgeRuntime, ...rest } = existing(swap, { listenJudgeRuntime: { source: 'codex', model: 'example-v1' } });
+  const { listenJudgeRuntime, ...rest } = existing(swap, { listenJudgeRuntime: { source: 'pi', model: 'sample/example-v1' } });
   assert.equal(await setupCommand(swap.options), 0);
   assert.deepEqual(swap.manifest().agents, [{ ...rest, listenJudge: { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' } }]);
-  assert.match(swap.written(), /codex · example-v1 → systemone/);
+  assert.match(swap.written(), /pi · sample\/example-v1 → systemone/);
 });
 
 test('removing the judge moves a smart default back, and is refused while listen.json still uses smart elsewhere', async (t) => {

@@ -39,7 +39,6 @@ export function watchApplication(client, initial, update, delay = 1500) {
 }
 
 const symbols = {
-  lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   save: 'M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2zM8 3v6h8V3M7 21v-7h10v7',
   reload: 'M20 10a8 8 0 1 0-1.5 7M20 4v6h-6',
   check: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 12l3 3 6-6',
@@ -47,12 +46,10 @@ const symbols = {
   rules: 'M3 6l1.5 1.5L7 4.5M11 6h10M3 12l1.5 1.5L7 10.5M11 12h10M3 18l1.5 1.5L7 16.5M11 18h10',
   chat: 'M6 19l-3 2V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3zM7 9h10M7 13h6',
   quiet: 'M4 5l16 15M6 7a6 6 0 0 0 0 2c0 5-2 6-2 7h12M9 4a6 6 0 0 1 9 5c0 2 .3 3 1 5M10 20a3 3 0 0 0 4 0',
-  shield: 'M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5zM8.5 11.5l2.5 2.5 4.5-5',
   quota: 'M3 6h5M12 6h9M3 18h9M16 18h5M8 4h4v4H8zM12 16h4v4h-4z',
   add: 'M5 12h14M12 5v14', close: 'M6 6l12 12M18 6L6 18',
   edit: 'M15 5l4 4M4 16l-1 5 5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0z',
   prev: 'M15 6l-6 6 6 6', next: 'M9 6l6 6-6 6',
-  group: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4a4 4 0 0 1 0 8M18 14a5 5 0 0 1 4 5v1',
 };
 
 function icon(key) {
@@ -216,153 +213,10 @@ function personaFields(data, changed, modal) {
   };
 }
 
-// Keep selected scopes even when the bot directory is partial or unavailable.
-// A legacy ID is a pending selection, never a wildcard for matching scopes.
-const groupKey = g => typeof g === 'string' ? g : JSON.stringify([g.connectorInstance, g.tenantKey, g.chatId]);
-const directoryGroup = item => typeof item?.id === 'string' && /^oc_[a-zA-Z0-9_-]{3,125}$/.test(item.id)
-  && (!item.type || item.type === 'group') && (!item.source || item.source === 'lark');
-
-export function groupChoices(items, selected, scopes = []) {
-  const directory = new Map();
-  for (const item of items) if (directoryGroup(item) && !directory.has(item.id)) directory.set(item.id, item);
-  const rows = new Map();
-  for (const [id, item] of directory) {
-    const name = String(item.name ?? '').trim();
-    const matches = scopes.filter(g => g.chatId === id);
-    if (!matches.length) rows.set(id, { id, name, group: id, external: item.external === true, unknown: true });
-    for (const { connectorInstance, tenantKey, external } of matches) {
-      const group = { connectorInstance, tenantKey, chatId: id };
-      rows.set(groupKey(group), { id, name, group, external: external === true || item.external === true, unknown: external == null });
-    }
-  }
-  for (const group of selected) {
-    const key = groupKey(group);
-    const id = group.chatId ?? group;
-    if (!rows.has(key)) rows.set(key, { id, group, missing: true, name: directory.get(id)?.name ?? '' });
-    if (typeof group === 'string') rows.get(key).pending = true;
-  }
-  const names = new Set(), duplicate = new Set();
-  for (const { name } of rows.values()) {
-    if (names.has(name)) duplicate.add(name);
-    names.add(name);
-  }
-  return [...rows.values()].map(row => ({ ...row, disambiguate: !row.name || duplicate.has(row.name) }));
-}
-
-function groupPicker(data, client, changed, modal) {
-  if (!Array.isArray(data.whitelist)) {
-    return { control: hint(t("飞书内部白名单（{0} 个群）", data.whitelistCount ?? '—')), values: () => ({}) };
-  }
-  let groups = data.whitelist.slice();
-  const label = h('span');
-  const setCount = () => {
-    const pending = groups.filter(g => typeof g === 'string').length;
-    label.textContent = pending ? t("选择白名单群（{0} 个待确认）", pending) : t("选择白名单群（{0}）", groups.length);
-  };
-  setCount();
-  const control = button([icon('group'), label], open, { class: 'btn small gov-pick', 'aria-haspopup': 'dialog' });
-  function open() {
-    const chosen = new Map(groups.map(g => [groupKey(g), g]));
-    const search = input('', { type: 'search', autofocus: true, placeholder: t("搜索群名"), 'aria-label': t("搜索群名"), oninput: draw });
-    const refresh = button([icon('reload'), t("刷新")], load);
-    const picked = input('', { type: 'checkbox', onchange: draw });
-    const count = h('span', { class: 'gov-picked', 'aria-live': 'polite' });
-    const note = h('p', { class: 'muted', role: 'status' });
-    const list = h('div', { class: 'gov-group-list' });
-    const apply = button(t("确定"), () => {
-      if (isDifferent()) {
-        groups = [...chosen.values()];
-        setCount();
-        changed();
-      }
-      dialog.close();
-    }, { class: 'btn primary' });
-    const isDifferent = () => chosen.size !== groups.length || groups.some(g => !chosen.has(groupKey(g)));
-    const dialog = editorDialog(t("飞书内部白名单"), h('div', { class: 'gov-directory' },
-      hint(t("按连接器、租户和群 ID 授权。待确认的旧条目仅旁听，勾选对应内部群后会替换旧条目。")),
-      h('div', { class: 'gov-search' }, search, refresh),
-      h('label', { class: 'gov-only' }, picked, t("只看已选")), note, list,
-    ), count, apply);
-    let items = [], scopes = [];
-    let state = 'loading';
-    let partial = false;
-    function updateCount() {
-      count.textContent = t("已选 {0} 个群", chosen.size);
-      apply.disabled = !isDifferent();
-    }
-    function draw() {
-      updateCount();
-      const rows = groupChoices(items, [...groups, ...chosen.values()], scopes);
-      const query = search.value.trim().toLocaleLowerCase();
-      const visible = rows.filter(row => (!picked.checked || chosen.has(groupKey(row.group))) &&
-        (!query || row.name.toLocaleLowerCase().includes(query) || groupKey(row.group).toLowerCase().includes(query)));
-      const tips = {
-        loading: t("正在读取飞书群聊…"),
-        failed: t("群列表读取失败，已选群仍保留。请重试。"),
-        forbidden: t("机器人没有读取群列表的权限。已选群仍保留。"),
-        unknown: t("当前实例未连接飞书。已选群仍保留。"),
-      };
-      note.textContent = state !== 'ok' ? tips[state] || tips.failed
-        : partial ? t("当前只显示部分已加入的群，未显示的已选群将保留。")
-        : !items.length ? t("机器人尚未加入飞书群。将机器人添加到群后，请稍等一分钟再刷新。")
-        : !visible.length ? t("没有符合条件的群聊。") : '';
-      list.replaceChildren();
-      for (const row of visible) {
-        const key = groupKey(row.group);
-        const unavailable = row.external || row.unknown || row.missing;
-        const check = input('', { type: 'checkbox', checked: chosen.has(key), disabled: unavailable && !chosen.has(key) });
-        check.addEventListener('change', () => {
-          const index = document.activeElement === check
-            ? Array.from(list.querySelectorAll('input:enabled')).indexOf(check) : -1;
-          if (check.checked) {
-            chosen.delete(row.id);
-            chosen.set(key, row.group);
-          } else chosen.delete(key);
-          draw();
-          // The selected-only filter can remove this row. Keep focus in the directory.
-          if (index >= 0) {
-            const controls = list.querySelectorAll('input:enabled');
-            const target = controls[Math.min(index, controls.length - 1)] ?? picked;
-            target.focus();
-          }
-        });
-        const title = row.name || (row.missing ? t("未在当前群列表中找到") : t("未命名群聊"));
-        const detail = row.pending ? t("旧条目待确认，仅旁听") : row.external ? t("外部群不可委派")
-          : row.unknown ? t("尚未确认内部群，请在收到群消息后刷新") : row.missing ? t("未在当前群列表中找到") : '';
-        list.append(h('label', { class: 'gov-group-row' }, check,
-          h('span', {}, title, row.group.tenantKey && h('small', {}, t("连接器 {0} · 租户 {1}", row.group.connectorInstance, row.group.tenantKey)),
-            detail && h('small', {}, detail)),
-          row.disambiguate && h('small', { class: 'num', title: row.id }, '…' + row.id.slice(-8))));
-      }
-    }
-    async function load() {
-      refresh.disabled = true;
-      state = 'loading';
-      items = [];
-      scopes = [];
-      draw();
-      try {
-        const { chats } = await client.lark();
-        if (!dialog.open) return;
-        if (!Array.isArray(chats?.items)) throw new Error('unavailable');
-        state = chats.state;
-        items = state === 'ok' ? chats.items.filter(directoryGroup) : [];
-        partial = Boolean(chats.hasMore);
-        if (items.length) {
-          const result = await client.saveGovernance({ action: 'group_scopes', chatIds: items.map(item => item.id) });
-          if (!Array.isArray(result.groups)) throw new Error('unavailable');
-          scopes = result.groups;
-        }
-      } catch {
-        state = 'failed';
-        items = [];
-      }
-      if (dialog.open) { refresh.disabled = false; draw(); }
-    }
-    modal(dialog, isDifferent);
-    void load();
-  }
-  return { control, values: () => ({ whitelist: groups.slice() }) };
+// Older consoles advertised Codex implicitly. An explicit empty list disables independent mode.
+export function judgeRuntime({ current, router, runtimes = ['codex'] }) {
+  if (runtimes.includes(current?.source)) return current.source;
+  return runtimes.includes(router?.runtime) ? router.runtime : runtimes[0];
 }
 
 function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon, runtimeLabel }) {
@@ -372,9 +226,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const router = options.router;
   const availableRuntimes = options.runtimes ?? ['codex'];
   const savedMode = current?.source && current.source !== 'router' ? 'independent' : current?.source ?? (current ? 'api' : '');
-  let mode = savedMode;
-  let runtime = savedMode === 'independent' ? current.source
-    : availableRuntimes.includes(router?.runtime) ? router.runtime : 'codex';
+  let mode = savedMode === 'independent' && !availableRuntimes.includes(current.source) ? '' : savedMode;
+  let runtime = judgeRuntime(options);
   const routerUnavailable = t("当前 Router 无法用于隔离判定，请选择可用的独立模型或自定义 API。");
   const labels = { router: t("跟随 Router"), independent: t("独立模型"), api: t("自定义 API") };
   const modeButtons = Object.entries(labels).map(([value, label]) => {
@@ -382,7 +235,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     modes.append(h('label', value === 'router' && !router?.available ? { title: routerUnavailable } : {}, radio, h('span', {}, label)));
     return radio;
   });
-  const unavailable = value => value === 'router' && !router?.available;
+  const unavailable = value => (value === 'router' && !router?.available)
+    || (value === 'independent' && !availableRuntimes.length);
   const stat = (label, value) => h('div', {}, h('small', {}, label), h('strong', {}, value));
   const followed = h('div', { class: 'gov-judge-summary', role: 'group', 'aria-label': t("当前 Router 设置") },
     stat('Runtime', [runtimeIcon(router?.runtime), runtimeLabel(router?.runtime)]),
@@ -405,7 +259,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const pair = h('div', { class: 'gov-judge-pair' }, field(t("判定模型"), modelChoice), field(t("推理强度"), effort));
   const independent = h('div', { class: 'gov-judge-fields' }, runtimeRow, pair);
   const selections = new Map();
-  if (savedMode === 'independent') selections.set(runtime, { model: current.model, effort: current.effort ?? '' });
+  if (savedMode === 'independent' && runtime === current.source) selections.set(runtime, { model: current.model, effort: current.effort ?? '' });
   const byRuntime = new Map([['codex', options.models ?? []]]);
   let catalog = [], loading = false, failed = false, sequence = 0;
   const fillEfforts = () => {
@@ -489,7 +343,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
       control.setAttribute('aria-pressed', String(runtime === id));
     });
     effort.disabled = !catalog.find(entry => entry.id === modelChoice.value)?.efforts?.length;
-    if (!mode) detail.textContent = '';
+    if (!mode) detail.textContent = savedMode ? t("此模型或推理强度已不可用，请重新读取后选择。") : '';
     else if (mode === 'independent') {
       detail.textContent = loading ? t("正在读取 {0} 的模型…", runtimeLabel(runtime))
         : failed ? t("无法读取 {0} 的模型，请检查登录或重试。", runtimeLabel(runtime))
@@ -607,7 +461,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
 }
 
 
-function policyFields(data, client, changed, modal, notify, runtimeUI) {
+function policyFields(data, client, modal, notify, runtimeUI) {
   function radio(name, value, title, description = '', unavailable = false) {
     const control = input(value, { type: 'radio', name, checked: data[name] === value, disabled: unavailable,
       'aria-label': title });
@@ -661,48 +515,21 @@ function policyFields(data, client, changed, modal, notify, runtimeUI) {
   syncJudge(data);
   const ack = toggle(data.preferReactionAck, t("轻量确认优先用表情回复"), t("收到指示或确认状态时用表情反馈，避免“收到”“好的”刷屏"));
   const quiet = toggle(data.hideIntermediateToolNoise, t("飞书群隐藏中间工具噪音"), t("中间检索与命令输出仅在桌面动态与控制台可见，群内只发最终结果"));
-  const access = h('div', { class: 'gov-access', role: 'radiogroup', 'aria-label': t("内部白名单群") },
-    radio('internalAccess', 'delegate', t("允许委派任务")), radio('internalAccess', 'observe_only', t("仅旁听")));
-  const groups = groupPicker(data, client, changed, modal);
-  const enabled = input('', { type: 'checkbox', role: 'switch', checked: data.permissionsEnabled,
-    'aria-label': t("启用飞书群权限") });
-  const allow = h('div', { class: 'gov-policy-body' },
-    h('div', { class: 'gov-line gov-access-line' }, groups.control, access),
-    h('div', { class: 'gov-line gov-fixed' }, t("Owner 私聊"),
-      h('span', {}, icon('lock'), t("允许委派任务"))),
-    h('div', { class: 'gov-line gov-fixed' }, t("含外部成员群"),
-      h('span', {}, icon('lock'), t("自动脱敏，禁止委派"))));
-  const boundary = hint('');
-  function toggleAccess() {
-    allow.hidden = !enabled.checked;
-    boundary.textContent = enabled.checked
-      ? t("仅适用于飞书群。未选中的内部群和属性未知的群只旁听。")
-      : t("仅适用于飞书群。关闭时沿用原有群权限，保留白名单。");
-  }
-  toggleAccess();
-  enabled.addEventListener('change', toggleAccess);
-  const number = (value, min, max) => input(value, { type: 'number', min, max, required: true });
-  const workers = number(data.workerSlots, 1, 12);
-  const reserved = number(data.reservedSlots, 0, 4);
-  const limit = number(data.routerToolLimit, 1, 20);
+  const limit = input(data.routerToolLimit, { type: 'number', min: 1, max: 20, required: true });
   const judge = h('section', { class: 'gov-line gov-model-row' },
     heading('chat', t("旁听判定模型")), judgeButton, judgeCurrent);
   const behavior = h('section', {}, h('div', { class: 'gov-line' }, heading('quiet', t("群聊行为"))),
     proactive, ack.row, quiet.row);
-  const permissions = h('section', { class: 'gov-permissions' },
-    h('div', { class: 'gov-line' }, heading('shield', t("飞书群权限")),
-      h('label', { class: 'gov-switch' }, enabled)), boundary, allow);
-  const limits = h('section', {}, h('div', { class: 'gov-line' }, heading('quota', t("执行配额"))),
-    h('div', { class: 'gov-limits' }, field(t("Worker 并发槽位"), workers), field(t("跟进预留槽位"), reserved),
-      field(t("Router 工具上限"), limit)));
+  const limits = h('section', {}, h('div', { class: 'gov-line gov-limits' },
+    heading('quota', t("Router 工具上限")), limit));
+  limit.setAttribute('aria-label', t("Router 工具上限"));
   return {
-    syncJudge, judge, behavior, permissions, limits,
-    panel: h('section', { class: 'gov-policy' }, judge, behavior, permissions, limits),
+    syncJudge, judge, behavior, limits,
+    panel: h('section', { class: 'gov-policy' }, judge, behavior, limits),
     values: {
       behavior: () => ({ proactivity: proactive.querySelector(':checked').value,
         preferReactionAck: ack.control.checked, hideIntermediateToolNoise: quiet.control.checked }),
-      permissions: () => ({ permissionsEnabled: enabled.checked, internalAccess: access.querySelector(':checked').value, ...groups.values() }),
-      limits: () => ({ workerSlots: workers.valueAsNumber, reservedSlots: reserved.valueAsNumber, routerToolLimit: limit.valueAsNumber }),
+      limits: () => ({ routerToolLimit: limit.valueAsNumber }),
     },
   };
 }
@@ -729,7 +556,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     return ({
       soul_unavailable: t("未能核实原人设文件的读写结果。请检查原位置并重新读取。"),
       governance_unavailable: t("暂时无法读取或保存配置，请检查实例连接。"),
-      invalid_governance: t("配置无效，请检查人设、白名单和执行配额。"),
+      invalid_governance: t("配置无效，请检查人设、群聊行为和 Router 工具上限。"),
       listen_judge_required: t("尚未配置判定模型，无法选择静默旁听。"),
     })[error.code] ?? errorText(error);
   }
@@ -782,12 +609,12 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       node.showModal();
     }
     const labels = { persona: t("保存人设"), behavior: t("保存群聊行为"),
-      permissions: t("保存权限"), limits: t("保存配额") };
+      limits: t("保存上限") };
     const badges = Object.fromEntries([...Object.keys(labels), 'judge'].map(id =>
       [id, h('span', { class: 'chip', 'data-status': id, 'aria-live': 'polite' })]));
     const buttons = Object.fromEntries(Object.keys(labels).map(id =>
       [id, button(labels[id], () => submit(id), { class: 'btn primary small', 'data-save': id, disabled: true })]));
-    const policy = policyFields(data, client, changed, modal, (text, fresh) => {
+    const policy = policyFields(data, client, modal, (text, fresh) => {
       if (!conflict) message.textContent = text;
       if (fresh) status(fresh);
     }, runtimeUI);
@@ -848,7 +675,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       if (current.sections.persona === 'unavailable') message.textContent = t("未能核实原人设文件的读写结果。请检查原位置并重新读取。");
       if (current.status === 'invalid') {
         conflict = true;
-        message.textContent = t("群权限配置异常，已暂停飞书群处理。请修复配置并重新读取。");
+        message.textContent = t("配置无效，请检查人设、群聊行为和 Router 工具上限。");
       }
       if (current.sections.persona === 'external' && !conflict) message.textContent = t("原位置的内容已更改。加载后将在当前轮结束时生效。");
       const judge = current.sections.judge;

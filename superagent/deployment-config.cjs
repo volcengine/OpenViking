@@ -650,7 +650,7 @@ function parseRuntimeJudge(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_judge');
   const keys = Object.keys(value);
   if (value.source === 'router' && keys.length === 1) return Object.freeze({ source: 'router' });
-  if (!['codex', 'copilot', 'pi'].includes(value.source) || keys.some(k => !['source', 'model', 'effort'].includes(k))
+  if (value.source !== 'pi' || keys.some(k => !['source', 'model', 'effort'].includes(k))
       || typeof value.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,255}$/.test(value.model)
       || (value.effort != null && (typeof value.effort !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value.effort)))) {
     throw new Error('invalid_judge');

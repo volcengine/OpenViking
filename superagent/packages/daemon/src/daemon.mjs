@@ -47,7 +47,7 @@ import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
-import { activeJudge } from './codex-judge.mjs';
+import { activeJudge } from './runtime-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
@@ -253,7 +253,6 @@ export class PersonalAgentDaemon {
       // gets one try, so startup does not wait on it.
       if (this.config.instanceId && this.config.manifestPath) this.governance = new Governance(this);
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
-      this.governance?.prime();
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId, {
@@ -433,12 +432,12 @@ export class PersonalAgentDaemon {
         onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
         onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        refreshPolicy: (config, { keepLastOnError = false } = {}) => this.governance?.load(config) || loadSoul(config, ovClient, {
-          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
-        }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => {
+          const options = { logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}) };
+          return this.governance ? this.governance.load(config, ovClient, options) : loadSoul(config, ovClient, options);
+        },
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
-        recheckQueuedItem: item => this.harness.recheckQueuedItem(item),
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
           ? (runtime) => updateRuntimePreference(this.config, runtime)
           : null,
@@ -469,7 +468,6 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
-        recheckQueuedItem: (item, meta) => this.harness.recheckQueuedItem(item, meta),
         isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
           || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;
@@ -1226,7 +1224,6 @@ export class PersonalAgentDaemon {
   async shutdown(reason = 'shutdown', exitCode = 0) {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
-    this.governance?.stop();
     this.ready = false;
     this.decisionPolicy?.stop();
     this.shutdownPromise = (async () => {

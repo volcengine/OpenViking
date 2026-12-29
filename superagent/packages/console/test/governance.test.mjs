@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
-import { groupChoices, personaSavePlan, watchApplication } from '../console/governance.js';
+import { judgeRuntime, personaSavePlan, watchApplication } from '../console/governance.js';
 
 test('persona editor is a settings tab with a memory shortcut on writable local sources', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
@@ -45,12 +45,7 @@ test('real persona edits keep the overwrite and discard protections in both dire
 const initial = { revision: 'r1', applied: false, status: 'pending' };
 
 test('instance governance reads and writes the same configuration with the original revision', async () => {
-  const change = {
-    expected: 'r1', mode: 'markdown', displayName: 'Example', soulMarkdown: '# Example\n',
-    role: '', styleTags: [], standingRules: [], proactivity: 'proactive', preferReactionAck: false,
-    hideIntermediateToolNoise: true, internalAccess: 'delegate', whitelist: ['oc_example'],
-    workerSlots: 4, reservedSlots: 0, routerToolLimit: 12,
-  };
+  const change = { action: 'limits', expected: 'r1', routerToolLimit: 12 };
   const calls = [];
   const client = createConsoleClient({ fetch: async (url, options) => {
     calls.push([url, options.method ?? 'GET', options.body && JSON.parse(options.body)]);
@@ -102,37 +97,6 @@ test('closing or reloading the editor invalidates in-flight status reads', async
   assert.deepEqual(updates, []);
 });
 
-test('only joined Feishu groups are candidates and unavailable saved IDs survive a partial directory', () => {
-  const saved = new Set(['oc_old', 'oc_one']);
-  const rows = groupChoices([
-    { id: 'oc_one', name: 'Operations' },
-    { id: 'oc_one', name: 'duplicate id' },
-    { id: 'oc_two', name: 'Operations' },
-    { id: 'oc_out', name: 'External', external: true },
-    { id: 'oc_p2p', type: 'p2p' }, { id: 'oc_wechat', source: 'weixin' },
-    { id: 'invalid' }, { id: ['oc_malformed'] }, null,
-  ], saved);
-  assert.deepEqual(rows.map(row => row.id), ['oc_one', 'oc_two', 'oc_out', 'oc_old']);
-  assert.ok(rows[0].disambiguate && rows[1].disambiguate);
-  assert.ok(rows[2].external);
-  assert.ok(rows[3].missing);
-  assert.deepEqual(groupChoices([], saved).map(row => row.id), [...saved]);
-  assert.deepEqual(groupChoices([], []), []);
-});
-
-test('the picker distinguishes identical IDs and names by connector and tenant, retaining pending and missing entries', () => {
-  const group = { connectorInstance: 'lark', tenantKey: 'a', chatId: 'oc_team' };
-  const other = { ...group, tenantKey: 'b' };
-  const missing = { ...group, connectorInstance: 'other' };
-  const rows = groupChoices([{ id: group.chatId, name: 'Operations' }], [group.chatId, missing], [
-    { ...group, external: false }, { ...other, external: true },
-  ]);
-  assert.deepEqual(rows.map(row => row.group), [group, other, group.chatId, missing]);
-  assert.equal(rows[0].external, false);
-  assert.ok(rows[1].external && rows[2].pending && rows[3].missing);
-  assert.ok(groupChoices([{ id: group.chatId }], [])[0].unknown);
-});
-
 test('continuous rule list is contained within the persona pane and does not paginate or clamp text', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
   const [ui, styles] = await Promise.all([read('governance.js'), read('console.css')]);
@@ -140,4 +104,13 @@ test('continuous rule list is contained within the persona pane and does not pag
   assert.doesNotMatch(ui, /rulePageSize|gov-pages/);
   assert.match(styles, /\.gov-rules \{[^}]+overflow-y: auto/);
   assert.doesNotMatch(styles, /\.gov-rule-text \{[^}]+line-clamp/);
+});
+
+test('independent judges use the advertised runtimes and never infer support from the Router', () => {
+  const router = { runtime: 'codex', available: true };
+  assert.equal(judgeRuntime({ router, runtimes: ['pi'] }), 'pi');
+  assert.equal(judgeRuntime({ router, runtimes: [] }), undefined);
+  assert.equal(judgeRuntime({ router, runtimes: ['pi', 'codex'] }), 'codex');
+  assert.equal(judgeRuntime({ router, current: { source: 'copilot' }, runtimes: ['copilot', 'codex'] }), 'copilot');
+  assert.equal(judgeRuntime({ router }), 'codex');
 });

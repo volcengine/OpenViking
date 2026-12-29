@@ -278,16 +278,10 @@ Each section has a separate save action and status. Saving one section leaves dr
 
 - **Persona** writes to the source the instance already uses. This can be `viking://~/SOUL.md`, the resolved legacy file, a custom `viking://` URI or an absolute local path. Saving keeps `agents[].soulUri` intact. You can edit the structured fields or the original Markdown. Switching views leaves the document unchanged. Review the warning before replacing custom Markdown with generated text.
 - **Group behavior** sets the default wake level (`mention`, `smart` or `all`) and acknowledgement and output preferences. Per-chat overrides in `listen.json` take precedence. Configure the [judge](#what-wakes-the-agent-in-groups) before selecting `smart`. Saving a judge alone leaves the wake level unchanged.
-- **Feishu group access** is optional. To activate these rules, turn on **Enable Feishu group access rules**, choose the groups and click **Save access**. Only confirmed internal groups on the allowlist can delegate when **Allow task delegation** is selected. Other internal groups and groups with unknown membership are listen-only. External groups cannot delegate. The outbound filter masks recognizable sensitive text and restricts content types. It cannot detect every confidential statement. Turning the rules off retains the allowlist.
-
-  Each entry identifies a connector instance, tenant and group ID. For an older ID-only entry, the daemon remembers a unique confirmed internal match from local message history in the instance database. Missing or ambiguous matches stay pending and cannot delegate. After a group message confirms the group is internal, refresh the picker and select the correct connector and tenant. **Save access** writes resolved entries to `governance-groups.json` and retains any remaining pending IDs.
-- **Execution limits** control Worker slots, reserved slots and the Router tool limit. Changing these values leaves the persona and group settings untouched.
+- **Router tool limit** controls the Router's tool budget independently of group behavior.
 
 A saved persona can be pending until the current Router turn finishes while the judge is already active. Check each status separately. If another editor saved first, copy any drafts you need before clicking **Read latest**.
 
-A new instance starts without the optional Feishu rules. An existing valid policy stays active. If a saved policy is corrupt or a required companion file is missing, the daemon refuses to start. If it detects invalid settings during a reload, it suspends Feishu group processing until a valid configuration is restored. Repair the affected instance's files before retrying.
-
-![Persona and group permissions in a sample local instance](images/persona-group-settings.png)
 
 ## What wakes the agent in groups
 
@@ -323,11 +317,9 @@ What it costs: one judge call per quiet batch that nothing else woke. The judge 
 
 Choose **Configure judge** on the **Persona & chats** page to change the judge independently of the wake level. Saving the judge does not enable `smart` or send a trial request. When `smart` is active, the chosen provider receives the batch and its context, and the call can use model quota.
 
-- **From Router** uses the current supported runtime, model and effort for each decision. It runs a separate classification request without the Router's session or tools. If the Router is unsupported, select an independent model or API.
-- **Separate model** selects a runtime (`codex`, `copilot` or `pi`), model and optional effort from the available catalog. For these two modes the console stores `agents[].listenJudgeRuntime`, for example `{ "source": "router" }` or `{ "source": "codex", "model": "example-v1" }`. Replace the example model with an available one.
+- **From Router** follows the current Pi model and effort. If the Router changes to an unsupported runtime, the judge reports an error instead of sending messages to a different provider.
+- **Separate model** selects a Pi model from the available catalogue. Classification uses the model API with no tools or session history.
 - **Custom API** uses the existing `agents[].listenJudge` format below. The two manifest fields are mutually exclusive. The editor never returns the stored key. A new key uses the judge-specific `LISTEN_JUDGE_API_KEY` in `secrets.env`. Switch every chat away from `smart` before removing the judge.
-
-![Router settings in the judge dialog with an example model](images/persona-judge.png)
 
 The judge is set per instance in the manifest, not in `listen.json`, because the agent can write that file. Until one is set, `smart` cannot be chosen anywhere. Start with `systemone` on Volcengine Ark, the backend this was measured on; `chat` is for an account or a provider without such an API, and also starts on Ark:
 

@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { updateManifest } from './deployment-manifest.mjs';
+import { replaceFile } from './file-replace.mjs';
+import { updateJudgeManifest } from './deployment-manifest.mjs';
 import { createJudge } from './listen-judge.mjs';
-import { activeJudge, judgeChoices, validateChoice } from './codex-judge.mjs';
+import { activeJudge, judgeChoices, validateChoice } from './runtime-judge.mjs';
 import { parseListenConfig } from './listen-config.mjs';
 import { InstanceLock } from './lock.mjs';
 
@@ -37,13 +38,16 @@ function readSecretFile(file) {
   return fs.readFileSync(file, 'utf8');
 }
 
-function replaceSecretFile(file, before, after) {
+async function replaceSecretFile(file, before, after) {
   const temp = file + '.' + randomUUID() + '.tmp';
   try {
     if (after !== null) fs.writeFileSync(temp, after, { mode: 0o600, flag: 'wx' });
     requireValue(readSecretFile(file) === before, 'judge_changed');
     if (after === null) fs.unlinkSync(file);
-    else fs.renameSync(temp, file);
+    else await replaceFile(temp, file, {
+      conflict: 'judge_changed',
+      verify: () => requireValue(readSecretFile(file) === before, 'judge_changed'),
+    });
   } finally {
     fs.rmSync(temp, { force: true });
   }
@@ -51,7 +55,7 @@ function replaceSecretFile(file, before, after) {
 
 // Never expose the key or accept arbitrary environment names from the browser.
 // Only the judge-specific entry is writable. Protect keys used by other instances.
-function storeKey(file, apiKey) {
+async function storeKey(file, apiKey) {
   const before = readSecretFile(file);
   const raw = before ?? '';
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
@@ -68,7 +72,7 @@ function storeKey(file, apiKey) {
   }
   const after = next.join(eol);
   if (before === after) return () => {};
-  replaceSecretFile(file, before, after);
+  await replaceSecretFile(file, before, after);
   return () => replaceSecretFile(file, after, before);
 }
 
@@ -140,7 +144,7 @@ export class JudgeSettings {
     return editor;
   }
 
-  save(body, controller) {
+  async save(body, controller) {
     const { config, listenFile, harness } = this.host;
     const listen = harness?.listen;
     requireValue(listen && listenFile && config.manifestPath && this.file, 'judge_unavailable');
@@ -159,7 +163,7 @@ export class JudgeSettings {
           && ![...levels.chats.values()].some(chat => chat.level === 'smart'), 'judge_in_use');
       }
       let next, active;
-      updateManifest(config.manifestPath, (manifest, deployment) => {
+      await updateJudgeManifest(config.manifestPath, async (manifest, deployment) => {
         const agent = manifest.agents.find(item => item.id === config.instanceId);
         const old = deployment.agents.find(item => item.id === config.instanceId)?.listenJudge;
         requireValue(agent && signature(agent) === this.signature, 'judge_changed');
@@ -171,7 +175,7 @@ export class JudgeSettings {
           requireValue(!deployment.agents.some(item => item.id !== config.instanceId
             && item.listenJudge?.apiKeyEnv === dedicated), 'judge_shared_key');
           requireValue(!this.externalKey && !Object.hasOwn(manifest.env, dedicated), 'judge_shared_key');
-          undo = storeKey(this.file, v.apiKey);
+          undo = await storeKey(this.file, v.apiKey);
         }
         if (next.entry?.source) {
           delete agent.listenJudge;
@@ -193,7 +197,7 @@ export class JudgeSettings {
       listenFile.stamp = null;
       return this.view();
     } catch (error) {
-      if (undo) undo();
+      if (undo) await undo();
       throw error;
     } finally {
       lock.release();
