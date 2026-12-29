@@ -1726,9 +1726,7 @@ class CompileLifecycle:
                 # Removing configuration/history does not revoke Runtime's outcome or
                 # remove its outputs. The caller still settles Task, Work, and admission.
                 if self._settled_outcome(task):
-                    return self._finished_snapshot(
-                        self._checkpoint(task)["outcome"], snapshot.error_code
-                    )
+                    return self._finished_snapshot(self._checkpoint(task)["outcome"], snapshot)
                 return snapshot
             raise
 
@@ -1779,17 +1777,21 @@ class CompileLifecycle:
         """Close a run after cleanup fails, preserving the first error and any racing terminal result."""
         run = await self._read_run(task)
         if run["status"] in TERMINAL:
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         code = snapshot.error_code or _FINALIZE_FAILED
         message = sanitize_error(snapshot.error_message or "Compile cleanup failed")
         logger.error("Compile rollback incomplete, task_id=%s", task.task_id)
-        result = {"rollback_incomplete": True, "start_snapshot": run["meta"]["start_snapshot"]}
+        result = {
+            "code": code,
+            "rollback_incomplete": True,
+            "start_snapshot": run["meta"]["start_snapshot"],
+        }
         changes = {
             "status": "failed",
             "finished_at": time.time(),
             "error": message,
             "result": result,
-            "meta": {**run["meta"], **_run_runtime_meta(task, snapshot), "error_code": code},
+            "meta": {**run["meta"], **_run_runtime_meta(task, snapshot)},
         }
         name = self._compile_name(task)
         if name:
@@ -1826,15 +1828,15 @@ class CompileLifecycle:
                     raise NotFoundError(scope[2], "compile configuration")
                 run = new_run(task)
             if self._settled_outcome(task):
-                return self._finished_snapshot(run, snapshot.error_code)
+                return self._finished_snapshot(run, snapshot)
             message = f"Compile rollback incomplete after {ROLLBACK_LOCK_MAX_RETRIES} lock retries"
             if snapshot.error_message:
                 message += f": {snapshot.error_message}"
             result = {
+                "code": snapshot.error_code or _ROLLBACK_LOCK_EXHAUSTED,
                 "rollback_incomplete": True,
                 "start_snapshot": run["meta"]["start_snapshot"],
             }
-            run["meta"]["error_code"] = snapshot.error_code or _ROLLBACK_LOCK_EXHAUSTED
             run.update(status="failed", result=result, error=message, finished_at=time.time())
             run["meta"].update(_run_runtime_meta(task, snapshot))
             run["error"] = sanitize_error(message)
@@ -1847,12 +1849,7 @@ class CompileLifecycle:
                     "outcome": self._run_outcome(task, run),
                 },
             )
-            return ExternalTaskSnapshot(
-                status="failed",
-                error_code=run["meta"]["error_code"],
-                error_message=message,
-                result=result,
-            )
+            return self._finished_snapshot(run, snapshot)
 
         if not scope:
             return await save_outcome()
@@ -1865,16 +1862,21 @@ class CompileLifecycle:
             return ExternalTaskSnapshot(status="cancelling", stage="cancelling")
 
     @staticmethod
-    def _finished_snapshot(run: dict, error_code: str | None = None) -> ExternalTaskSnapshot:
-        """Replay the saved outcome with its original Runtime cause, including incomplete rollback."""
+    def _finished_snapshot(
+        run: dict, snapshot: ExternalTaskSnapshot | None = None
+    ) -> ExternalTaskSnapshot:
+        """Build the Task outcome from a settled Run and any Runtime-only failure details."""
         result = run.get("result")
-        error_code = (run.get("meta") or {}).get("error_code") or error_code
-        if not error_code and isinstance(result, dict) and result.get("rollback_incomplete"):
-            error_code = _ROLLBACK_LOCK_EXHAUSTED
+        if snapshot and snapshot.status == run["status"] and snapshot.result:
+            # Only the Task exposes Runtime details. Run fields take precedence on failure.
+            if run["status"] == "failed":
+                result = {**snapshot.result, **result}
+            elif run["status"] == "completed" and not result:
+                result = snapshot.result
         return ExternalTaskSnapshot(
             status=run["status"],
             result=result,
-            error_code=error_code,
+            error_code=result["code"] if run["status"] == "failed" else None,
             error_message=run.get("error"),
         )
 
@@ -1883,22 +1885,19 @@ class CompileLifecycle:
 
         run = await self._read_run(task)
         if self._settled_outcome(task):
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         if self._published_run_pending(task, run):
             # Old terminal Runs can precede Task settlement. Replay pending progress
             # without recounting outputs, resubmitting Runtime, or guessing missing undo.
             await self._finish_progress(task, run)
             await self._save_checkpoint(task, {"outcome": self._run_outcome(task, run)})
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         target = task.meta["request"]["to"]
         meta = run["meta"]
         # Finalization can replace the Runtime snapshot.
         measured = _run_runtime_meta(task, snapshot)
-        if (
-            not task.has_compile_failure()
-            and await get_task_tracker().is_cancellation_requested(
-                task.task_id, account_id=task.account_id, user_id=task.user_id
-            )
+        if snapshot.status != "failed" and await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
         ):
             snapshot = ExternalTaskSnapshot(status="cancelled")
         try:
@@ -2032,6 +2031,7 @@ class CompileLifecycle:
                 status="failed",
                 error_code=snapshot.error_code or _FINALIZE_FAILED,
                 error_message=message,
+                result=snapshot.result if snapshot.status == "failed" else None,
             )
             run["result"] = (
                 {"rollback_incomplete": True, "start_snapshot": meta["start_snapshot"]}
@@ -2041,7 +2041,7 @@ class CompileLifecycle:
             run["error"] = message
         run["status"] = snapshot.status
         if snapshot.status == "failed":
-            meta["error_code"] = snapshot.error_code or "UNKNOWN"
+            run["result"] = {**(run["result"] or {}), "code": snapshot.error_code or "UNKNOWN"}
         # Publish the terminal Run after progress settles so recovery can still cancel
         # and compensate a baseline whose checkpoint write was interrupted.
         await self._finish_progress(task, run)
@@ -2055,12 +2055,7 @@ class CompileLifecycle:
                 "run_outcome_pending": False,
             },
         )
-        return ExternalTaskSnapshot(
-            status=run["status"],
-            result=run.get("result") or snapshot.result,
-            error_code=meta.get("error_code") or snapshot.error_code,
-            error_message=run.get("error"),
-        )
+        return self._finished_snapshot(run, snapshot)
 
     async def _finish_progress(self, task: Any, run: dict) -> None:
         try:

@@ -1465,13 +1465,14 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     loaded = await tracker3.get(task.task_id, **_owner_kwargs())
     assert loaded is not None
     assert loaded.status == TaskStatus.FAILED
-    assert loaded.result == final_result
+    assert "error_code" not in loaded.meta
+    assert loaded.result == {**final_result, "code": "COMPILE_INCOMPLETE"}
     assert await tracker3.get_task_auth(task.task_id, **_owner_kwargs()) == {}
     monkeypatch.setattr(tasks_router, "get_task_tracker", lambda: tracker3)
     response = await tasks_router.get_task(task.task_id, include_events=False, _ctx=_make_ctx())
     assert response.result["status"] == "failed"
     assert response.result["error"] == "COMPILE_INCOMPLETE: Incomplete output"
-    assert response.result["result"] == final_result
+    assert response.result["result"] == loaded.result
     assert provider.get.await_count == (external_outcome == "poll")
 
 

@@ -695,7 +695,9 @@ async def test_deleted_history_settles_delegated_task(
             error_code="RUNTIME_FAILED" if status == "failed" else None,
             error_message="Runtime failed" if status == "failed" else None,
         )
-        expected_result = terminal.result
+        expected_result = (
+            {**terminal.result, "code": "RUNTIME_FAILED"} if status == "failed" else terminal.result
+        )
         if deletion == "during_finish":
             update_run = compile_store.update_run
 
@@ -1098,7 +1100,7 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
         await connection.run_sync(tables[2].metadata.create_all)
         for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
             await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
-        for column in ("noop_reason", "error_code", "token_usage", "model_id"):
+        for column in ("noop_reason", "token_usage", "model_id"):
             await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
@@ -1424,6 +1426,8 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
                     await external.cancel_recovered(task.task_id, failure=failure, **owner)
             auth = await tracker.get_task_auth(task.task_id, **owner)
             assert auth["external_cleanup_failure"].get("http_status") == http_status
+            pending = await tracker.get(task.task_id, **owner)
+            assert pending.result is None and "error_code" not in pending.meta
             await tracker.close()
             tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
             await tracker.load()
@@ -1450,7 +1454,8 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         run = await setup.store.get_run("acme", "alice", name, task.task_id)
         assert durable is not None and run is not None
         assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
-        assert durable.meta["error_code"] == run["meta"]["error_code"] == code
+        assert "error_code" not in durable.meta and "error_code" not in run["meta"]
+        assert durable.result["code"] == run["result"]["code"] == code
         assert durable.error == f"{code}: {message}"
         assert run["error"] == message and run["finished_at"] is not None
     finally:
@@ -2189,14 +2194,19 @@ async def test_submit_timeout_rolls_back_after_lock_contention(
     monkeypatch.setattr(setup.files, "pathlock_acquire_exact", acquire_lock)
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     snapshot = ExternalTaskSnapshot(
-        status="failed", error_code="UNAVAILABLE", error_message="ConnectTimeout"
+        status="failed",
+        error_code="UNAVAILABLE",
+        error_message="ConnectTimeout",
+        result={"coverage": {"completed": 1}},
     )
     for _ in range(lock_failures):
         assert (await setup.lifecycle.on_finish(task, snapshot)).status == "cancelling"
     result = await setup.lifecycle.on_finish(task, snapshot)
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
     assert result.status == run["status"] == "failed"
-    assert run["meta"]["error_code"] == "UNAVAILABLE"
+    assert run["result"] == {"code": "UNAVAILABLE"}
+    assert result.result == {**snapshot.result, **run["result"]}
+    assert (await setup.lifecycle.on_start(task)).error_code == "UNAVAILABLE"
     assert run["error"] == "ConnectTimeout" and run["finished_at"] is not None
     setup.fs.restore.assert_awaited_once()
 
@@ -2304,13 +2314,14 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     await tracker.mark_work_done(task.task_id, "work", **owner)
     failed = await tracker.get(task.task_id, **owner)
     assert failed.status is TaskStatus.FAILED and failed.meta["rollback_lock_retries"] == 60
-    assert failed.result == {"rollback_incomplete": True, "start_snapshot": baseline}
+    code = "COMPILE_ROLLBACK_LOCK_EXHAUSTED" if cancelled else "RUNTIME_FAILED"
+    assert "error_code" not in failed.meta
+    assert failed.result == {"code": code, "rollback_incomplete": True, "start_snapshot": baseline}
     assert failed.error == save_failure.await_args.args[1]
-    assert failed.error.startswith(
-        "COMPILE_ROLLBACK_LOCK_EXHAUSTED:" if cancelled else "RUNTIME_FAILED:"
-    )
+    assert failed.error.startswith(f"{code}:")
     if not cancelled:
         run = await setup.store.get_run("acme", "alice", registered[1], task.task_id)
         assert run["status"] == "failed"
         assert run["finished_at"] is not None and run["result"] == failed.result
+        assert "error_code" not in run["meta"]
         assert run["meta"]["token_usage"] == failed.meta["token_usage"] == {"input_tokens": 22}
