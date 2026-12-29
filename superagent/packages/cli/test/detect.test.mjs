@@ -386,8 +386,8 @@ test('TraeX: resolves and deduplicates aliases before probing or pinning a binar
   }
   f.options.probe = async (bin) => { f.probed.push(bin); return { compatible: false }; };
   const runtime = await f.detect();
-  assert.deepEqual(f.probed, [fs.realpathSync(path.join(f.bin, 'actual'))]);
-  assert.equal(runtime.bin, fs.realpathSync(path.join(f.bin, 'actual')));
+  assert.deepEqual(f.probed, [path.join(f.bin, 'traex')]);
+  assert.equal(runtime.bin, path.join(f.bin, 'traex'));
 });
 
 test('OpenCode: an installed supported 1.x CLI is offered after an ACP handshake', async (t) => {

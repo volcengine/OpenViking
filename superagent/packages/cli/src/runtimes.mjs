@@ -270,22 +270,22 @@ async function detectTraex({ env, execFileImpl, probe }) {
   let best = null;
   for (const candidate of candidates) {
     const located = locateBinary(candidate, env);
-    let bin = located || candidate;
+    const bin = located || candidate;
+    let identity = bin;
     let installed = false;
     try {
       if (located) {
         fs.accessSync(located, fs.constants.X_OK);
         installed = fs.statSync(located).isFile();
-        // Keep the resolved candidate path as the pinned binary; only follow a
-        // symlink so aliases that point at the same real file deduplicate.
-        // /var -> /private/var on macOS must not rewrite a plain file path.
+        // Pin the command path, not the versioned file behind its symlink,
+        // which an update can remove. The real path only deduplicates aliases.
         if (installed && fs.lstatSync(located).isSymbolicLink()) {
-          bin = fs.realpathSync(located);
+          identity = fs.realpathSync(located);
         }
       }
     } catch {}
-    if (seen.has(bin)) continue;
-    seen.add(bin);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     const result = {
       id: 'traex', label: 'TraeX', model: 'traex', bin, binEnv: 'TRAECLI_BIN',
       installed, protocolCompatible: false, loggedIn: false, available: false,
