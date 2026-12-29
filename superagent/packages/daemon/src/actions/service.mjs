@@ -566,7 +566,7 @@ export class ActionService {
 
   // A check has a new event ID. It must not inadvertently start a second
   // worker for the same run or answer a question on behalf of a person.
-  checkTimerAssignment(rows, target = null, independent = false) {
+  checkTimerAssignment(rows, target = null) {
     for (const row of rows) {
       if (!this.isTimerReminder(row)) continue;
       const id = JSON.parse(row.event_json).data?.timer?.occurrence_id;
@@ -577,7 +577,9 @@ export class ActionService {
         || !(this.clock() <= timerResumeUntil(check))) {
         throw blocked('inactive_occurrence', 'This occurrence is no longer available for delegation.');
       }
-      if (independent || state.phase === 'none' || state.phase === 'multiple') continue;
+      // A keyed first assignment already marks the occurrence as multiple.
+      // A later check cannot turn a bound single worker into independent work.
+      if (state.phase === 'none' || state.phase === 'multiple') continue;
       if (target?.id === state.taskId && (state.originSeq === row.seq || (this.hasTurnInput(row.seq)
         && (state.canRetry || state.phase === 'ended' || state.reason === 'handed_off')))) continue;
       throw blocked('task_exists', `Already assigned to ${state.taskId} (${state.reason}). Do not repeat this work.`);
@@ -667,7 +669,7 @@ export class ActionService {
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
     if (rows.some((row) => this.isTimerReminder(row))) {
       this.assertAuthority(caller.authority);
-      this.checkTimerAssignment(rows, null, Boolean(input.work_key));
+      this.checkTimerAssignment(rows);
     }
     const task = tasks.create({ rows, workKey, requestKey, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,

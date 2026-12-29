@@ -163,6 +163,10 @@ for (const backend of ['sqlite', 'ov']) {
     }
     assert.deepEqual(f.events, [due, `timer-check:${occurrence}:5`]);
     assert.equal(f.repository.getOccurrenceCheck(occurrence).status, 'exhausted');
+    await assert.rejects(f.call('task', {
+      action: 'create', title: 'Extra', trigger_ids: [f.events.at(-1)], work_key: 'extra',
+    }), { code: 'task_exists' });
+    assert.equal(f.tasks.get('t2'), null);
     assert.equal(await f.tick(38), false);
     await f.report();
     await f.restart();
