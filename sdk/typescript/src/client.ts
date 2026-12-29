@@ -56,6 +56,7 @@ import type {
   SearchContextResult,
   SearchOptions,
   SetTagsOptions,
+  TargetURI,
   TaskListOptions,
   TreeOptions,
   TreePage,
@@ -94,6 +95,16 @@ const normalizeSearchScope = (uri: string | readonly string[]) =>
   typeof uri === "string"
     ? normalizeURI(uri)
     : uri.map((scope) => scope && normalizeURI(scope));
+
+const normalizeOptionalURI = (uri: string | undefined): string | undefined =>
+  uri ? normalizeURI(uri) : uri;
+
+const normalizeTargetURI = (
+  uri: TargetURI | undefined,
+): TargetURI | undefined =>
+  typeof uri === "string"
+    ? normalizeOptionalURI(uri)
+    : uri?.map((scope) => (scope ? normalizeURI(scope) : scope));
 
 /** HTTP client for an existing OpenViking server. */
 export class OpenVikingClient {
@@ -179,8 +190,8 @@ export class OpenVikingClient {
     if (options.to && options.parent)
       throw new TypeError("OpenViking: cannot specify both to and parent");
     const body: JsonObject = compact({
-      to: options.to,
-      parent: options.parent,
+      to: normalizeOptionalURI(options.to),
+      parent: normalizeOptionalURI(options.parent),
       create_parent: options.createParent,
       reason: options.reason,
       instruction: options.instruction,
@@ -223,7 +234,7 @@ export class OpenVikingClient {
     const body: JsonObject = compact({
       wait: options.wait ?? false,
       telemetry: options.telemetry,
-      target_uri: options.targetUri,
+      target_uri: normalizeOptionalURI(options.targetUri),
     });
     const local =
       typeof source === "string"
@@ -243,7 +254,7 @@ export class OpenVikingClient {
     return this.request("GET", "/api/v1/skills", {
       query: {
         node_limit: options.nodeLimit ?? 1000,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
       },
     });
   }
@@ -264,7 +275,7 @@ export class OpenVikingClient {
         limit: options.limit ?? 10,
         score_threshold: options.scoreThreshold,
         level: options.level,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
         telemetry: options.telemetry,
       }),
     });
@@ -285,7 +296,7 @@ export class OpenVikingClient {
         strict: options.strict ?? false,
         source_path: options.sourcePath,
         skill_dir_name: options.skillDirName,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
       }),
     });
   }
@@ -297,7 +308,7 @@ export class OpenVikingClient {
         include_files: options.includeFiles ?? true,
         include_source: options.includeSource ?? false,
         level: options.level,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
       },
     });
   }
@@ -314,7 +325,7 @@ export class OpenVikingClient {
     const body: JsonObject = compact({
       wait: options.wait ?? false,
       source_metadata: options.sourceMetadata,
-      target_uri: options.targetUri,
+      target_uri: normalizeOptionalURI(options.targetUri),
       telemetry: options.telemetry,
     });
     const local =
@@ -331,7 +342,7 @@ export class OpenVikingClient {
   /** Delete an installed skill. */
   deleteSkill(name: string, targetUri?: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/skills/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** Register a Streamable HTTP MCP server and discover its tools. */
@@ -346,7 +357,7 @@ export class OpenVikingClient {
         name,
         url,
         headers,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
         wait: options.wait ?? false,
       }),
     });
@@ -354,13 +365,13 @@ export class OpenVikingClient {
   /** Remove an MCP server and its tool catalog. */
   removeMCP(name: string, targetUri?: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/mcps/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** List registered MCP servers. */
   listMCPs(targetUri?: string): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps", {
-      query: { target_uri: targetUri },
+      query: { target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** Search the MCP tool catalog semantically. */
@@ -370,7 +381,11 @@ export class OpenVikingClient {
     targetUri?: string,
   ): Promise<JsonObject> {
     return this.request("POST", "/api/v1/mcps/find", {
-      body: compact({ query, limit, target_uri: targetUri }),
+      body: compact({
+        query,
+        limit,
+        target_uri: normalizeOptionalURI(targetUri),
+      }),
     });
   }
   /** Validate and discover an MCP server without registering it. */
@@ -386,7 +401,7 @@ export class OpenVikingClient {
   /** Get a registered MCP server and its current tool catalog. */
   getMCP(name: string, targetUri?: string): Promise<JsonObject> {
     return this.request("GET", `/api/v1/mcps/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** Refresh an MCP tool catalog and report affected live context mounts. */
@@ -397,14 +412,14 @@ export class OpenVikingClient {
     return this.request("POST", `/api/v1/mcps/${pathPart(name)}/sync`, {
       body: compact({
         wait: options.wait ?? false,
-        target_uri: options.targetUri,
+        target_uri: normalizeOptionalURI(options.targetUri),
       }),
     });
   }
   /** Check whether an MCP server is reachable. */
   getMCPStatus(name: string, targetUri?: string): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps/status", {
-      query: { name, target_uri: targetUri },
+      query: { name, target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** Invoke a registered MCP tool through OpenViking. */
@@ -494,7 +509,7 @@ export class OpenVikingClient {
     targetUri?: string,
   ): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps/mounts", {
-      query: { mcp, tool, target_uri: targetUri },
+      query: { mcp, tool, target_uri: normalizeOptionalURI(targetUri) },
     });
   }
   /** List resource watches. */
@@ -585,7 +600,7 @@ export class OpenVikingClient {
     }
     const body = compact({
       query,
-      target_uri: options.targetUri,
+      target_uri: normalizeTargetURI(options.targetUri),
       image_url: imageUrl,
       session_id:
         kind === "search" ? (options as SearchOptions).sessionId : undefined,

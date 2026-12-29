@@ -128,6 +128,52 @@ describe("OpenVikingClient", () => {
     );
   });
 
+  it("normalizes short URIs passed through option targets", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({ resources: [] }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    await client.find("hello", {
+      targetUri: ["/resources/demo", "viking://resources/kept", ""],
+    });
+    await client.search("hello", { targetUri: "resources/demo" });
+    await client.addResource("https://example.com/guide.pdf", {
+      to: "resources/guide",
+    });
+    await client.addResource("https://example.com/guide.pdf", {
+      parent: "/resources/guides",
+    });
+    await client.addMCP(
+      "weather",
+      "https://mcp.example.com",
+      {},
+      { targetUri: "agent/tools" },
+    );
+
+    const bodies = fetcher.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    );
+    expect(bodies[0]).toMatchObject({
+      target_uri: ["viking://resources/demo", "viking://resources/kept", ""],
+    });
+    expect(bodies[1]).toMatchObject({ target_uri: "viking://resources/demo" });
+    expect(bodies[2]).toMatchObject({
+      to: "viking://resources/guide",
+      path: "https://example.com/guide.pdf",
+    });
+    expect(bodies[3]).toMatchObject({
+      parent: "viking://resources/guides",
+      path: "https://example.com/guide.pdf",
+    });
+    expect(bodies[4]).toMatchObject({
+      target_uri: "viking://agent/tools",
+    });
+  });
+
   it("sends identity headers and the Python/Go compatible search body", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
