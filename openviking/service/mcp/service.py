@@ -35,6 +35,7 @@ from openviking.privacy.validation import (
 )
 from openviking.pyagfs import AGFSNotFoundError, AsyncAGFSClient
 from openviking.server.identity import RequestContext
+from openviking.service.mcp.transport import MCPTransport
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
@@ -52,6 +53,10 @@ from openviking_cli.exceptions import (
     ProcessingError,
     UnavailableError,
 )
+from openviking_cli.utils import get_logger
+from openviking_cli.utils.config import get_openviking_config
+
+logger = get_logger(__name__)
 
 try:
     from builtins import BaseExceptionGroup
@@ -87,7 +92,7 @@ _LIVE_CONTEXT_TAG = "node_type=live_context"
 def _mcp_error_reason(exc: BaseException) -> str:
     if isinstance(exc, BaseExceptionGroup):
         return "; ".join(_mcp_error_reason(error) for error in exc.exceptions)
-    reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    reason = type(exc).__name__
     if exc.__cause__ is not None:
         reason += f" (caused by {_mcp_error_reason(exc.__cause__)})"
     return reason
@@ -411,6 +416,19 @@ class MCPService:
                 or any(ord(char) < 32 or ord(char) > 126 for char in value)
             ):
                 raise InvalidArgumentError("Invalid MCP HTTP header")
+            if name.lower() in {
+                "host",
+                "content-length",
+                "transfer-encoding",
+                "connection",
+                "proxy-authorization",
+                "proxy-connection",
+                "upgrade",
+                "trailer",
+            }:
+                raise InvalidArgumentError(f"MCP HTTP header is managed by the transport: {name}")
+        if len({name.lower() for name in headers}) != len(headers):
+            raise InvalidArgumentError("Duplicate MCP HTTP header")
         return dict(headers)
 
     @classmethod
@@ -425,8 +443,6 @@ class MCPService:
         shared_root = tools_root == _AGENT_TOOLS_ROOT
         headers = cls._validate_headers(headers)
         target = f"mcp.{'agent' if shared_root else 'user'}.{name}"
-        if len({header.lower() for header in headers}) != len(headers):
-            raise InvalidArgumentError("Duplicate MCP HTTP header")
         prepared: dict[str, str] = {}
         values: dict[str, str] = {}
         find_matches = prepare_privacy_extractor()
@@ -673,11 +689,21 @@ class MCPService:
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
     ) -> AsyncIterator[Client]:
         timeout = httpx2.Timeout(timeout_seconds, read=timeout_seconds)
-        url = server["url"]
+        url = self._validate_url(server["url"])
+        headers = self._validate_headers(headers)
         if server.get("query_params"):
             url = urlsplit(url)._replace(query=urlencode(server["query_params"])).geturl()
         try:
-            async with httpx2.AsyncClient(headers=headers, timeout=timeout) as http_client:
+            transport = MCPTransport(
+                url, get_openviking_config().live_context.mcp_allow_private_networks
+            )
+            async with httpx2.AsyncClient(
+                headers=headers,
+                timeout=timeout,
+                transport=transport,
+                follow_redirects=False,
+                trust_env=False,
+            ) as http_client:
                 async with Client(
                     streamable_http_client(
                         url, http_client=http_client, max_sse_event_size=10 * 1024 * 1024
@@ -688,10 +714,12 @@ class MCPService:
         except OpenVikingError:
             raise
         except Exception as exc:
+            reason = _mcp_error_reason(exc)
+            logger.warning("MCP server %s session failed: %s", server.get("name"), reason)
             raise UnavailableError(
                 "MCP server",
-                f"{server.get('name', 'MCP server')} session failed: {_mcp_error_reason(exc)}",
-            ) from exc
+                f"{server.get('name', 'MCP server')} session failed: {reason}",
+            ) from None
 
     async def _discover(
         self,
@@ -1347,6 +1375,7 @@ class MCPService:
     ) -> dict[str, Any]:
         name = self._validate_server_name(name)
         server = {"name": name, "url": self._validate_url(url)}
+        headers = self._validate_headers(headers)
         protocol_version, server_info, tools = await self._discover(server, headers)
         return {
             "name": name,
@@ -2225,9 +2254,10 @@ class MCPService:
                     read_timeout_seconds=timeout_seconds,
                 )
             except Exception as exc:
+                reason = _mcp_error_reason(exc)
+                logger.warning("MCP tool %s call failed: %s", uri, reason)
                 raise UnavailableError(
                     "MCP tool",
-                    f"{uri} call failed: {_mcp_error_reason(exc)}; "
-                    "outcome may be unknown and was not retried",
-                ) from exc
+                    f"{uri} call failed: {reason}; outcome may be unknown and was not retried",
+                ) from None
         return result.model_dump(mode="json", by_alias=True, exclude_none=True)
