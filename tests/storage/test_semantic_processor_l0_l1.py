@@ -29,7 +29,7 @@ async def test_directory_generation_uses_the_same_summary_for_l0_and_l1():
     result = await generate_directory_semantics(
         "viking://resources/product docs",
         {
-            "guide #1.md": {"kind": "file", "summary": "Getting started."},
+            "guide #1.md": {"kind": "file", "summary": "### Summary\n\nGetting started."},
             "api": {"kind": "directory", "summary": "API references."},
         },
         previous=None,
@@ -41,7 +41,9 @@ async def test_directory_generation_uses_the_same_summary_for_l0_and_l1():
     )
     assert result.abstract == first_sentence
     assert f"\n\n{full_abstract}\n\n" in result.overview
-    assert "viking://resources/product%20docs/guide%20%231.md" in result.overview
+    assert "- [api](./api): API references." in result.overview
+    assert "- [guide #1.md](./guide%20%231.md): Summary Getting started." in result.overview
+    assert "viking://resources/product%20docs/" not in result.overview
     assert result.overview.index("[api]") < result.overview.index("[guide #1.md]")
     assert "Only some entries are listed" in result.overview
     assert "Access guide" in result.overview
@@ -147,6 +149,34 @@ async def test_overview_truncates_an_overlong_summary_and_keeps_the_access_guide
     assert lines == []
     assert "Only some entries are listed" in result.overview
     assert result.overview.endswith("support these operations.")
+
+    crowded = await generate_directory_semantics(
+        "viking://resources/team/XFN_Projects/Data-Arch_GEC_Resource_Tracker",
+        {
+            f"screenshot_{index:02d}_BqeSblz4Qoq8WvxYU5muVK6Eswc.png": {
+                "kind": "file",
+                "summary": (
+                    f"### Image Summary\n\nSpreadsheet {index} tracking USTTP cloud "
+                    "resource allocation, HDD capacity, and GPU scaling approvals."
+                ),
+            }
+            for index in range(32)
+        },
+        previous=None,
+        total_entries=32,
+        config=SemanticConfig(),
+        language="en",
+        complete=AsyncMock(return_value="Resource allocation tracker for USTTP."),
+        max_concurrent_llm=2,
+    )
+    assert len(crowded.overview) <= SemanticConfig().overview_max_chars
+    crowded_lines = [line for line in crowded.overview.splitlines() if line.startswith("- [")]
+    assert 1 < len(crowded_lines) < 32
+    assert "Only some entries are listed" in crowded.overview
+    for line in crowded_lines:
+        _, desc = line.split("): ", 1)
+        assert not desc.startswith("#")
+        assert len(desc) >= 60
 
 
 @pytest.mark.asyncio
