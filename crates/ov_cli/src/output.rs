@@ -1019,22 +1019,16 @@ fn format_value(v: &serde_json::Value) -> String {
 }
 
 fn format_counts_value(v: &serde_json::Value) -> String {
-    let Some(counts) = v.as_object() else {
-        return format_value(v);
-    };
-    let parts: Vec<String> = ["l0", "l1", "l2"]
-        .iter()
-        .filter_map(|level| {
+    v.as_object()
+        .map(|counts| {
             counts
-                .get(*level)
-                .map(|count| format!("{level}={}", format_value(count)))
+                .iter()
+                .map(|(level, count)| format!("{level}={}", format_value(count)))
+                .collect::<Vec<_>>()
+                .join(" ")
         })
-        .collect();
-    if parts.is_empty() {
-        format_value(v)
-    } else {
-        parts.join(" ")
-    }
+        .filter(|rendered| !rendered.is_empty())
+        .unwrap_or_else(|| format_value(v))
 }
 
 fn pad_cell(content: &str, width: usize, align_right: bool) -> String {

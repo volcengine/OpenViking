@@ -693,23 +693,14 @@ fn cli_status_parses_verbose_flag() {
 fn cli_stat_parses_counts_flag() {
     let default = Cli::try_parse_from(["ov", "stat", "viking://resources/docs"])
         .expect("stat default parses");
-    assert!(matches!(
-        default.command,
-        Commands::Stat {
-            uri,
-            counts: false,
-        } if uri == "viking://resources/docs"
-    ));
+    assert!(matches!(default.command, Commands::Stat { counts: false, .. }));
 
     let cli = Cli::try_parse_from(["ov", "stat", "viking://resources/docs", "--counts"])
         .expect("stat counts parses");
-    match cli.command {
-        Commands::Stat { uri, counts } => {
-            assert_eq!(uri, "viking://resources/docs");
-            assert!(counts);
-        }
-        _ => panic!("expected stat command"),
-    }
+    assert!(matches!(
+        cli.command,
+        Commands::Stat { uri, counts: true } if uri == "viking://resources/docs"
+    ));
 }
 
 #[test]

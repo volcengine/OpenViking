@@ -1532,34 +1532,23 @@ class _OpsMixin:
                                     ),
                                     return_exceptions=True,
                                 )
-                                failures = [
-                                    (level, count)
-                                    for level, count in enumerate(level_counts)
-                                    if isinstance(count, BaseException)
-                                ]
+                                failures = []
+                                for level, count in enumerate(level_counts):
+                                    if isinstance(count, BaseException):
+                                        if not isinstance(count, Exception):
+                                            raise count
+                                        failures.append(f"level={level}:{type(count).__name__}")
                                 if failures:
-                                    for _, failure in failures:
-                                        if not isinstance(failure, Exception):
-                                            raise failure
                                     logger.info(
                                         "Failed to count nodes for directory stat: %s",
-                                        ", ".join(
-                                            f"level={level}:{type(failure).__name__}"
-                                            for level, failure in failures
-                                        ),
+                                        ", ".join(failures),
                                     )
-                                    if need_count and not isinstance(
-                                        level_counts[2], BaseException
-                                    ):
-                                        result["count"] = level_counts[2]
                                 else:
-                                    result["counts"] = {
-                                        "l0": level_counts[0],
-                                        "l1": level_counts[1],
-                                        "l2": level_counts[2],
-                                    }
-                                    if need_count:
-                                        result["count"] = level_counts[2]
+                                    result["counts"] = dict(
+                                        zip(("l0", "l1", "l2"), level_counts, strict=True)
+                                    )
+                                if need_count and not isinstance(level_counts[2], BaseException):
+                                    result["count"] = level_counts[2]
                             else:
                                 result["count"] = await vector_store.count(
                                     filter=And([scope, Eq("level", 2)]),
