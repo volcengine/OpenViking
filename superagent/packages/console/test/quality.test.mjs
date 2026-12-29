@@ -548,6 +548,9 @@ test('tool failures and empty results use tool status, same-input compaction req
   tool(6,'bash',null,'ok');
   add(6,'agent.context_compacted',null,{runtime:'pi'});
   tool(6,'bash',null,'ok');
+  tool(5,'bash',null,'ok');
+  add(null,'agent.context_compacted',null,{runtime:'pi'});
+  tool(5,'bash',null,'ok');
   tool(8,'reply_message','Delivery blocked: a newer input');
   const hits = await check(db,agent);
   assert.deepEqual(hits('toolFailure'),[8,4,3,2,1]);
@@ -556,7 +559,7 @@ test('tool failures and empty results use tool status, same-input compaction req
   assert.deepEqual(hits('toolTimeout'),[8,3]);
   assert.deepEqual(hits('toolBudget'),[4]);
   assert.deepEqual(hits('searchEmpty'),[5]);
-  assert.deepEqual(hits('compactRepeat'),[6]);
+  assert.deepEqual(hits('compactRepeat'),[6,5]);
 });
 
 test('OV transport and HTTP failures remain visible separately from tool timeouts', async (t) => {

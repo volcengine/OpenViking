@@ -1189,7 +1189,8 @@ export function routerReviewView({
     const steps = turn.steps.filter((step) => {
       if (drawerTraceFilter === 'tools') return step.type === 'tool' || step.type === 'delivery';
       if (drawerTraceFilter === 'thinking') return step.type === 'think';
-      return step.type === 'tool' || step.type === 'think' || step.type === 'delivery' || step.type === 'note';
+      return step.type === 'tool' || step.type === 'think' || step.type === 'delivery' || step.type === 'note'
+        || step.row?.kind === 'agent.context_compacted';
     });
 
     const stepNodes = steps.length ? steps.map((step, idx) => {
@@ -1218,6 +1219,12 @@ export function routerReviewView({
             h('span', { class: 'num muted' }, ts)),
           h('div', { class: 'conv-debug-body' },
             h('div', { class: 'conv-summary-reason' }, step.text || '—')));
+      }
+      if (step.row?.kind === 'agent.context_compacted') {
+        return h('div', { class: 'conv-summary-box' },
+          h('div', { class: 'conv-summary-head' },
+            h('span', { class: 'chip' }, step.text),
+            h('span', { class: 'conv-summary-metrics num' }, ts)));
       }
       if (step.type === 'delivery') {
         return h('div', { class: 'conv-summary-box' },

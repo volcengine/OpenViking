@@ -11,7 +11,7 @@ async def run(runtime, node, shards):
         """Read the shard's snapshots through evidence tools; provenance is attached by runtime."""
         index, assigned = item
         refs = [source.source_id for source in assigned]
-        pages = runtime.shard_pages[index] if runtime.shard_pages else []
+        topics = runtime.shard_topics[index] if runtime.shard_topics else []
         try:
             outputs = await runtime.generate(
                 f"{node.name}-{index}",
@@ -24,7 +24,7 @@ async def run(runtime, node, shards):
                         }
                         for source in assigned
                     ],
-                    "pages": pages,
+                    **({"topics": topics} if topics else {}),
                 },
                 refs,
                 stage="map",

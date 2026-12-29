@@ -12,7 +12,7 @@
  * BOM-free JSON that parses; every registration file the renderer makes for
  * the home where HOME_FILES places it, TRAE's MCP file under %APPDATA%
  * included; a re-install over the first one; and an uninstall
- * that leaves nothing of ours in the hosts the installer removes.
+ * that leaves nothing of ours in any host.
  *
  * win32 only. OPENVIKING_E2E_ANY_OS=1 runs the same run on the current OS
  * (with its own file locations), which is how the test itself is debugged
@@ -32,7 +32,6 @@ import { installFakes, readCliLog } from "../testing/fake-cli.mjs";
 import { stagedBundle } from "../testing/staged-bundle.mjs";
 import { withMockOpenViking, writeJson } from "../testing/support.mjs";
 import { renderHost } from "../lib/install/registrations.mjs";
-import { harness } from "./catalog.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE = path.join(HERE, "install.mjs");
@@ -226,14 +225,19 @@ test("every agent: install, re-install and uninstall through the engine in a CJK
 
     const removed = await runEngine(["--uninstall", "--yes", "--lang", "en", "--harness", HARNESSES.join(",")], env);
     assert.equal(removed.code, 0, `${removed.stdout}\n${removed.stderr}`);
-    for (const host of HOSTS.filter((id) => harness(id)?.uninstall === "installer")) {
-      for (const file of written[host]) {
-        if (!existsSync(file)) continue;
-        assert.doesNotMatch(readFileSync(file, "utf8"), OURS, `${host}: ${file} still holds OpenViking entries`);
-      }
-      const dir = harness(host).integrationDir;
-      assert.ok(!existsSync(path.join(home, ".openviking", "agent-integrations", dir)), `${host}: its integration directory is still there`);
+    const records = [[".codex", "config.toml"], [".claude", "plugins", "installed_plugins.json"], [".dsh", "profiles", "web", "package.json"]]
+      .map((names) => path.join(home, ...names));
+    for (const file of [...Object.values(written).flat(), ...records]) {
+      if (existsSync(file)) assert.doesNotMatch(readFileSync(file, "utf8"), OURS, `${file} still holds OpenViking entries`);
     }
+    for (const file of records) assert.ok(existsSync(file), `${file}: the fake CLI did not keep it`);
+    assert.ok(!existsSync(path.join(home, ".config", "opencode", "plugins", "openviking")), "the OpenCode plugin is still there");
+    assert.ok(!existsSync(path.join(home, ".pi", "agent", "extensions", "openviking")), "the pi extension is still there");
+    // With every agent uninstalled, what they shared goes too.
+    for (const dir of ["agent-integrations", "memory-plugin-marketplace"]) {
+      assert.ok(!existsSync(path.join(home, ".openviking", dir)), `${dir} is still there`);
+    }
+    assert.ok(existsSync(path.join(home, ".openviking", "ovcli.conf")));
     assert.ok(!existsSync(path.join(home, ".kimi-code", "plugins", "managed", "openviking-memory")), "the Kimi Code plugin is still there");
     assert.ok(!existsSync(path.join(home, ".gemini", "config", "plugins", "openviking-memory")), "the Antigravity plugin is still there");
   });

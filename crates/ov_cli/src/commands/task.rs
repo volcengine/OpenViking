@@ -319,17 +319,19 @@ mod tests {
                 "processing_seconds": 1.6078941822052002,
                 "resource_id": "directory_task",
                 "meta": {
-                    "scope": "sessions",
+                    "scope": "user",
+                    "target": "sessions",
                     "older_than": "7d",
                     "older_than_days": 7,
                     "cutoff_ms": 1796970709168u64
                 },
                 "stage": "completed",
                 "result": {
-                    "scope": "sessions",
+                    "scope": "user",
+                    "target": "sessions",
                     "older_than_days": 7,
                     "cutoff_ms": 1796970709168u64,
-                    "scopes": {
+                    "targets": {
                         "sessions": {
                             "scanned": 48,
                             "deleted": 48,

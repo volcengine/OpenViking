@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
+from . import host_metrics
 from .client import VikingError
 from .storage import STORE_ERRORS
 from .tool_protocols.common import ToolLoopError
@@ -234,6 +235,7 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        self.observation = None
         # A status the gateway produced itself, which no upstream answered.
         self.refused = False
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
@@ -257,8 +259,10 @@ class RequestRecord:
         for field in HOST_HEADERS:
             if value := host_header(app.state.config, request.headers, field):
                 self.metrics[field] = value
-        if app.state.config.trusted_host_headers and request.headers.get(PROBE_HEADER) == "true":
-            self.metrics["probe"] = True
+        if app.state.config.trusted_host_headers:
+            self.observation = host_metrics.from_headers(request.headers)
+            if request.headers.get(PROBE_HEADER) == "true":
+                self.metrics["probe"] = True
 
     @contextlib.contextmanager
     def stage(self, name):
@@ -311,6 +315,7 @@ class RequestRecord:
     def headers(self, error=False):
         """Response headers; ``error`` adds the ones of a status the gateway produced itself."""
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
+        host_metrics.observe(self, headers)
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
         if not (error or self.refused) and (upstream := self.metrics.get("upstream_id")):
@@ -354,6 +359,7 @@ class RequestRecord:
             upstream_attempted=self.attempted,
             total_ms=elapsed_ms(self.started),
         )
+        host_metrics.observe(self)
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

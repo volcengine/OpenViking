@@ -2221,9 +2221,8 @@ async def test_rm_and_mv_respect_caller_permissions(service):
 async def test_write_default_creates_and_replaces_file(service):
     uri = "viking://resources/test_write/notes.md"
     for mode, content, expected in (
-        ("append", "first\n", "first\n"),
+        ("create", "first\n", "first\n"),
         ("append", "second\n", "first\nsecond\n"),
-        ("create", "new", "new"),
         (None, "replacement", "replacement"),
     ):
         options = {"mode": mode} if mode else {}

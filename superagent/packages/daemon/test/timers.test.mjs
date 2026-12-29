@@ -132,6 +132,16 @@ it('reads a run_at or anchor_at without an offset as wall time in the schedule t
   }
 });
 
+it('schedules a daily HH:mm at the start of the next matching minute', () => {
+  const daily = { type: 'daily', time: '07:30', timezone: 'Asia/Dubai' };
+  const today = Date.parse('2030-01-02T07:30:00+04:00');
+  const tomorrow = Date.parse('2030-01-03T07:30:00+04:00');
+  const next = nowMs => TimerSchedule.normalize(daily, { nowMs }).nextRunAtMs;
+  assert.equal(next(today - 1), today);
+  assert.equal(next(today), tomorrow);
+  assert.equal(next(today + 17_123), tomorrow);
+});
+
 it('fires a daily time on the day daylight saving starts at that wall time', () => {
   // 00:00 EST on March 8, 2026; clocks go from 02:00 EST to 03:00 EDT.
   const nowMs = Date.parse('2026-03-08T05:00:00Z');
@@ -900,6 +910,22 @@ describe('timer MCP tools', () => {
 
     assert.equal(submitted.length, 1);
     assert.equal(repository.nextWakeAtMs(), null);
+  });
+
+  it('keeps the next daily reminder on the minute after firing an overdue one', async (t) => {
+    const { call, acceptChat, repository } = setup(t, { now: Date.parse('2030-01-01T07:29:00Z') });
+    acceptChat();
+    const { data } = await call('timer', {
+      action: 'create', title: 'Stretch', text: 'Stretch', decision_id: 'evt-timer-request',
+      schedule: { type: 'daily', time: '07:30' }, timezone: 'UTC', delivery: { mode: 'owner' },
+    });
+    const connector = new TimerConnector({
+      repository, now: () => Date.parse('2030-01-02T07:29:17.456Z'), submitEvent: () => {}, logger, autoStart: false,
+    });
+    assert.equal(await connector.fireDueOnce(), true);
+    const row = repository.get(data.timer_id);
+    assert.equal(row.lastRunAtMs, Date.parse('2030-01-01T07:30:00Z'));
+    assert.equal(row.nextRunAtMs, Date.parse('2030-01-02T07:30:00Z'));
   });
 
   it('advances a daily timer to the next future planned wall-clock time', async (t) => {

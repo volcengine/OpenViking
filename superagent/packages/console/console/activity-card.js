@@ -394,16 +394,16 @@ export function resolveDecisionPresentation(round = {}) {
     };
   }
 
-  if (decision === 'silent') {
+  if (decision === 'silent' || decision === 'held') {
     return {
-      kind: 'silent',
+      kind: decision,
       iconKind: 'silent',
       iconTone: 'silent',
       answerTone: 'tone-silent',
       bridgeTone: 'tone-silent',
       isRunning: false,
       isQuiet: true,
-      tagKind: 'silent',
+      tagKind: decision,
       tagTone: 'silent',
       deliveryTone: null,
     };

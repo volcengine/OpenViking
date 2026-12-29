@@ -24,13 +24,6 @@ const readRecord = (ctx) => readIfParses(recordPath(ctx))?.[RECORD_KEY] || null;
 
 const hookItems = (json) => Object.values(json?.hooks || {}).flatMap((list) => (Array.isArray(list) ? list : []));
 
-/** Whether the hooks or MCP file holds an OpenViking entry, by the same tests the shared remover uses. */
-function holdsOurEntries(sel) {
-  const server = JSON.stringify(readIfParses(sel.paths.mcp)?.mcpServers?.openviking || "");
-  return hookItems(readIfParses(sel.paths.hooks)).some((item) => hostJsonConfig.ownsHook(item))
-    || (server.includes("agent-integrations") && server.includes("mcp-proxy.mjs"));
-}
-
 export default createConfigHost({
   ids: ["mcode"],
   kind: "mcode",
@@ -60,9 +53,6 @@ export default createConfigHost({
   },
   removeConfigs(ctx, sel) {
     const before = readRecord(ctx);
-    // `--uninstall --yes` selects every detected harness, so this also runs where OpenViking was never installed:
-    // with no record and none of our entries, neither file (nor its .bak) is touched.
-    if (!before && !holdsOurEntries(sel)) return;
     hostJsonConfig.removeHostJsonConfigs({ hooksPath: sel.paths.hooks, mcpPath: sel.paths.mcp, os: ctx.platform.os });
     // Without a record the "enabled" value the install found is unknown, so it is left as it is.
     if (!before || !ctx.exists(sel.paths.hooks)) return;

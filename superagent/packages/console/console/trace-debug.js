@@ -3,6 +3,16 @@
 
 import { t } from './i18n.js';
 import { timelineScroll } from './timeline-scroll.js';
+
+// An idle compaction is a session event. A partial page can also start
+// with a compaction linked to an input from a turn on the previous page.
+export function isTurnActivity({ kind, inboundSeq }, open) {
+  if (!open && kind === 'agent.context_compacted') return inboundSeq != null;
+  if (!open) return kind.startsWith('agent.') && kind !== 'agent.decision_missing';
+  return kind.startsWith('agent.') || kind.startsWith('delivery.') || kind === 'inbox.delivered'
+    || (kind.startsWith('task.') && inboundSeq != null);
+}
+
 export function createTraceDebug({ h, clock, duration, locate }) {
   const timeline = h('section', { class: 'panel trace-debug-strip', 'aria-label': t("回合时间带") });
   const sidebar = h('aside', { class: 'panel trace-debug-side', 'aria-label': t("运行状态与系统事件") });

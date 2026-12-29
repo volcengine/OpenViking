@@ -26,6 +26,7 @@ Zero-token rules loaded from `<dataDir>/listen.json` in priority order:
 | **3. Group tier** | No signal above: `all` → `pending`; `smart` → `judge`; `mention` → **`held`** | Only `pending`/`judge` continue |
 
 - `held` rows never wake the model, need no `decisions` row, and never trip Freshness Fence; on the next wake, up to 20 unhandled rows (including `held`) attach in `[daemon context]`.
+- Continuous exchanges use only new lines. If the runtime cannot reliably report compaction, or the agent returns from another conversation within 30 minutes, older lines fill the history up to 2 lines. The minimum is 5 on first use, after 30 minutes away, or after compaction, a failed turn or a session reset. Only the first input in a batch carries history, excluding the batch itself. A thread with fewer than 5 history lines can also include its root message.
 
 ### Layer 2: Quiet-Window Batching (`ReleaseGate`) {#layer-2-release-gate}
 

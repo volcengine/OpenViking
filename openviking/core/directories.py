@@ -295,7 +295,12 @@ class DirectoryInitializer:
 
         await ensure_agent_file(viking_fs, ctx, lease_ref=lease_ref)
         if self.user_config_defaults.preset_global_policy:
-            await ensure_global_policy_file(viking_fs, ctx, lease_ref=lease_ref)
+            await ensure_global_policy_file(
+                viking_fs,
+                ctx,
+                language=self.user_config_defaults.global_policy_language,
+                lease_ref=lease_ref,
+            )
         return created
 
     async def _initialize_directory_trees(

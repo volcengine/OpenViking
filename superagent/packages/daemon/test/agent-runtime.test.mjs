@@ -13,7 +13,8 @@ import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { createAgyDriver } from '../src/runtime/drivers/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
-import { unstartedInfo } from '../src/runtime-input.mjs';
+import { OVRecall } from '../src/ov-recall.mjs';
+import { composeTurnInput, unstartedInfo } from '../src/runtime-input.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
 import { ActionService } from '../src/actions/service.mjs';
@@ -1482,6 +1483,18 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     return { runtime, store, config, instances, seen, control, unstarted };
   }
 
+  it('ignores background compaction from a replaced backend', async (t) => {
+    let resets = 0;
+    const { runtime, instances } = sessionRuntime(t, { onContextCompacted: () => { resets += 1; } });
+    await runtime.start();
+    await runtime.transition({ kind: 'new-session' });
+    const [original, replacement] = instances;
+    original.options.onContextCompacted();
+    assert.equal(resets, 0);
+    replacement.options.onContextCompacted();
+    assert.equal(resets, 1);
+  });
+
   for (const [prompt, refreshPolicy] of [
     ['the prompt unchanged', undefined],
     ['a changed prompt', async (candidate) => { candidate.soulText = 'updated soul'; }],
@@ -1955,10 +1968,10 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
 
   // The decision ledger for real: inputs of three conversations, some in the
   // cut turn (one steered in, one already decided), some not started.
-  function ledgerSwitch(t, { target = 'claude', targetFails = false } = {}) {
+  function ledgerSwitch(t, { target = 'claude', targetFails = false, recall = null } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ledger-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    const harness = new Harness({ config: {}, store, logger: quietLogger, recordActivity() {},
+    const harness = new Harness({ config: {}, store, logger: quietLogger, recall, recordActivity() {},
       runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => ({ accepted: false }) } });
     const policy = new DecisionPolicy({ store, harness, logger: quietLogger, recordActivity() {} });
     const ingest = (fields) => store.ingest(chatEvent(fields)).inbound;
@@ -2011,6 +2024,31 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
     return { runtime, store, rows, backends, seen, scopeOf };
   }
   const seqsOf = (batches) => batches.map((batch) => batch.map((item) => item.seq));
+
+  for (const targetFails of [false, true]) {
+    it(`restores preferences on the first handoff batch after a ${targetFails ? 'failed' : 'successful'} switch`, async (t) => {
+      const recall = new OVRecall({ logger: quietLogger, autoRecall: true, skillRecall: true });
+      const requests = [];
+      const read = recall.forEventResult.bind(recall);
+      recall.forEventResult = async (event, scope) => {
+        requests.push([event.seq, scope.search, scope.skills]);
+        return read(event, scope);
+      };
+      recall.preferences = async ({ owner }) => ({ files: 1, text: owner ? 'standing' : 'personal' });
+      const { runtime, rows, backends } = ledgerSwitch(t, { targetFails, recall });
+      await runtime.start();
+      const switching = runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true });
+      if (targetFails) await assert.rejects(switching, /target would not start/);
+      else await switching;
+      const [batch] = (targetFails ? backends.codex : backends.claude).submitted;
+      assert.deepEqual(requests, [rows.opened, rows.steered, rows.unstarted].map(({ seq }) => [seq, false, false]));
+      const { text } = composeTurnInput(batch);
+      assert.equal(text.match(/who="owner"/g).length, 1);
+      assert.equal(text.match(/who="sender"/g).length, 1);
+      assert.equal(text.match(/same sender as message_id=om-a1/g).length, 2);
+      assert.doesNotMatch(text, /daemon recall|openviking_skills|daemon context/);
+    });
+  }
 
   it('resumes every undecided input of every conversation once on the target, and no decided one', async (t) => {
     const { runtime, rows, backends, seen } = ledgerSwitch(t);

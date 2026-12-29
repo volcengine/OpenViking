@@ -1,6 +1,8 @@
 """A trusted host can supply upstreams and a base profile for a single request."""
 
+import base64
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ from conftest import mcp_tool
 from starlette.datastructures import Headers
 
 from openviking_gateway import proxy
+from openviking_gateway.host_metrics import HEADER
 from openviking_gateway.storage import digest
 
 AUTH = {"Authorization": "Bearer user-key"}
@@ -111,6 +114,7 @@ async def test_affinity_uses_current_delivery_and_rotated_credentials(
 @pytest.mark.parametrize(
     ("status", "unlisted", "enabled", "winner"),
     [
+        (None, False, True, "b"),
         (500, False, True, "b"),
         (404, True, True, "b"),
         (404, False, True, "a"),
@@ -123,23 +127,38 @@ async def test_delivered_failover_tier_and_keys(
     app, client, _, _, _, _ = host_gateway
     base = gateway_backend[0]
     calls = []
+    received = []
+    reports = []
+    app.state.report_observation = reports.append
 
     async def record(request):
         if request.path.startswith(("/a/", "/b/")):
             calls.append((request.path, request.headers["Authorization"]))
             if request.path.startswith("/a/"):
-                return web.json_response({"error": "unavailable"}, status=status)
+                await request.read()
+                received.append(time.time_ns() // 1000)
+                if status is None:
+                    request.transport.close()
+                return web.json_response({"error": "unavailable"}, status=status or 500)
 
     app.state.test_backend["handler"] = record
     a = upstream("a", base + "/a", priority=2, failover=enabled, accept_unlisted=unlisted)
     b = upstream("b", base + "/b", priority=1, accept_unlisted=unlisted)
     hints = {
+        HEADER: "1",
+        "X-OpenViking-Metric-Attempt": "a" * 32 + "." + "b" * 32,
+        "X-OpenViking-Metric-Account": "lab",
+        "X-OpenViking-Resource-Id": "store",
         "X-OpenViking-Upstream-Url": "https://legacy.example.org",
         "X-OpenViking-Upstream-Key": "legacy",
     }
     response = await client.post(CHAT, headers=headers([a, b], **hints), json=BODY)
     assert response.status_code == (200 if winner == "b" else status)
     assert response.headers["x-openviking-upstream-id"] == winner
+    facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+    assert facts["forwarded"] and facts["upstream_status"] == response.status_code
+    (report,) = reports
+    assert 0 < report["main_send_us"] == facts["main_send_us"] <= received[0]
     expected_calls = [("/a/chat/completions", "Bearer key-a")]
     if winner == "b":
         expected_calls.append(("/b/chat/completions", "Bearer key-b"))

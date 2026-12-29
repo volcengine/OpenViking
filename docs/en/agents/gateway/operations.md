@@ -21,21 +21,28 @@ Operations guide covering deployment, reverse proxies, management keys, encrypti
 
 Disabled by default; enable via any of three ways (stores data in `<storage.workspace>/gateway`):
 1. **CLI wizard**: `openviking-server init` → enable same-port gateway and restart.
-2. **Config**: add `{"gateway": {"enabled": true}}` to `ov.conf` and restart.
+2. **Config**: add `{"gateway": {"enabled": true, "management_key": "<management-key>"}}` to `ov.conf` and restart.
 3. **Studio**: `root` clicks **Context API → Enable gateway** (requires single worker and writable `ov.conf`).
+
+With API keys, the wizard and Studio generate a [management key](#gateway-management-key) if there is none and show it once. A local dev-mode server needs no key.
 
 ### Docker Compose and Docker {#docker-compose}
 
-Set `OPENVIKING_GATEWAY_ENABLED=true` in `.env` (plus optional `OPENVIKING_GATEWAY_MANAGEMENT_KEY`, `OPENVIKING_PUBLIC_BASE_URL`) and run `docker compose up -d` (use `up -d`, not `restart`, after editing `.env`).
+Set `OPENVIKING_GATEWAY_ENABLED=true` and `OPENVIKING_GATEWAY_MANAGEMENT_KEY` in `.env` (plus optional `OPENVIKING_PUBLIC_BASE_URL`) and run `docker compose up -d` (use `up -d`, not `restart`, after editing `.env`).
 
 ### Embedded Helm chart {#embedded-helm}
 
 Keep `replicaCount: 1` in `deploy/helm/openviking` (encryption inherits `config.encryption`; see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)):
 
+```bash
+kubectl create secret generic openviking-gateway \
+  --from-literal=management-key="$(openssl rand -base64 32)"
+```
+
 ```yaml
 gateway:
   enabled: true
-  existingSecret: ""  # optional Secret with key: management-key
+  existingSecret: openviking-gateway
 config:
   gateway:
     public_url: https://ov.example.com
@@ -51,7 +58,8 @@ Run `openviking-gateway init` to create `~/.openviking/gateway.conf` (overridabl
 {
   "openviking_url": "https://ov.example.com",
   "host": "127.0.0.1",
-  "port": 1935
+  "port": 1935,
+  "management_key": "<management-key>"
 }
 ```
 
@@ -64,13 +72,16 @@ docker run -d --no-healthcheck -p 1935:1935 \
   ghcr.io/volcengine/openviking:'<gateway-image-tag>' openviking-gateway
 ```
 
-Startup checks: exits if Redis `PING` fails; rejects `trusted` auth; public binds probe OpenViking with backoff until `api_key` mode is confirmed (size K8s `startupProbe`); always set `OPENVIKING_GATEWAY_MANAGEMENT_KEY` when pointing at public cloud endpoints.
+Startup checks: exits if Redis `PING` fails; rejects `trusted` auth; public binds probe OpenViking with backoff until `api_key` mode is confirmed (size K8s `startupProbe`).
 
 ### Standalone Helm chart (`deploy/helm/openviking-gateway`) {#standalone-helm}
 
 ```bash
+kubectl create secret generic gateway-credentials \
+  --from-literal=management-key="$(openssl rand -base64 32)"
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
   --set-string image.tag='<gateway-image-tag>' \
+  --set-string existingSecret=gateway-credentials \
   --set-string config.openviking_url=https://ov.example.com
 ```
 
@@ -96,7 +107,10 @@ Four required proxy rules ([Encryption & public access](../../operate/security/e
 
 ### Gateway management key {#gateway-management-key}
 
-Optional secret (≥ 32 chars, e.g. `openssl rand -base64 32`). When set, **only** requests carrying `X-OpenViking-Gateway-Management-Key` can edit upstreams and profiles (even `root`/admins). Configure via `init`, `management_key`, `OPENVIKING_GATEWAY_MANAGEMENT_KEY`, or Helm Secret; restart to apply (rotation never affects issued keys).
+Changing upstreams and context profiles, including importing OpenViking model settings, requires this deployment-wide key in `X-OpenViking-Gateway-Management-Key`, even for `root` and admins. **Without a key configured, upstreams and profiles are read-only for everyone.** The one exception is a local dev-mode OpenViking server, which needs no key.
+
+- **Set it**: use at least 32 characters (e.g. `openssl rand -base64 32`) via `init`, `management_key`, `OPENVIKING_GATEWAY_MANAGEMENT_KEY`, or the Helm Secret, then restart. Rotation never affects issued keys.
+- **Not needed for**: model requests, issuing keys, logs, and `management_api: false` deployments.
 
 ### Encryption {#encryption}
 
@@ -192,6 +206,7 @@ Check three places first: Studio **Overview → OpenViking** card, **Requests** 
 | `host_routing requires trusted_host_headers: true and management_api: false` | Set both, or turn [`host_routing`](#host-routing) off |
 | Studio: **Gateway not enabled (404)** / **Invalid API key (401)** | Enable `gateway.enabled: true` and restart, or fix key / `openviking_url` |
 | Read-only Upstreams/Profiles (`management_key_required`) | Click **Enter gateway management key** to unlock |
+| Read-only Upstreams/Profiles (`management_key_not_configured`) | Set a [management key](#gateway-management-key) and restart |
 
 ### Key issuance and client/upstream errors {#key-and-request-errors}
 

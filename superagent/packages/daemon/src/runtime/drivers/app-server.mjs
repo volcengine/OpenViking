@@ -236,6 +236,19 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     const threadId = params.threadId ?? params.turn?.threadId ?? null;
     if (threadId && link.threadId && threadId !== link.threadId) return;
     const { turn } = link;
+    if (method === 'thread/compacted' || (method === 'item/completed' && params.item?.type === 'contextCompaction')) {
+      if (params.item?.error || (params.item?.status && params.item.status !== 'completed')) return;
+      // Some servers send both notifications. Pair them only within
+      // the same identified turn, never pin the protocol for the connection.
+      const previous = link.compactionSignal;
+      if (params.turnId && previous?.turnId === params.turnId && previous.method !== method) {
+        link.compactionSignal = null;
+        return;
+      }
+      link.compactionSignal = { turnId: params.turnId, method };
+      host.contextCompacted();
+      return;
+    }
     if (!turn) return;
     if (method === 'error') {
       // What the app-server is retrying, with its kind (`willRetry`).

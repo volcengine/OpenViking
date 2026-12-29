@@ -121,6 +121,15 @@ file in OpenViking changed only on the owner's request; the owner's
 standing rules are the owner's preferences. Sessions created before this
 kept the server's default policy until `/new`.
 Native reasoning and arbitrary tool results are not session archives.
+
+When delivery of an agent's inline Lark card succeeds, the same outbound
+journal row carries up to 4,000 characters of visible text for handoff and OV
+sync. This includes titles, Markdown, nested panels and supported table cells
+in one language. Callback values, image keys and local paths stay out. Cards
+without readable text and uncertain deliveries keep the placeholder. Previously
+synced messages are not backfilled. The outbox summary and delivery key do
+not change.
+
 An outbound row still `PENDING` holds the sync cursor until it settles; a
 handoff prepared meanwhile carries the rows before it.
 
@@ -263,6 +272,12 @@ requests up to two lines before and after it in the same file. Grep keeps live `
 `history/archive_*/messages.jsonl` hits and excludes Working Memory checkpoints.
 A nonzero `failed_sessions` or `truncated: true` means incomplete results.
 Use a narrower query if OV reaches its 256-hit limit per session.
+
+The first line of each tool response is pagination metadata in JSON. The
+body fragment follows the first newline. Concatenate the fragments within
+each batch to reconstruct the original JSON. Offsets count UTF-16 code units.
+Pages keep surrogate pairs intact, so a page with `max_chars=1` can contain
+two code units for a single character.
 
 Continue with the returned cursor until `next_cursor` is null. Repeating
 options is allowed if they match the initial request, including defaults

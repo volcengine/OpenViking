@@ -101,7 +101,7 @@ export class ConsoleError extends Error {
  * @property {string | null} sender
  * @property {string} text
  * @property {string | null} messageType
- * @property {'reply' | 'task' | 'silent' | 'reaction' | 'recorded' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
+ * @property {'reply' | 'task' | 'silent' | 'held' | 'reaction' | 'recorded' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
  * @property {string | null} group  Rounds one decision settled share a group.
  * @property {number | null} epoch  The router session the message went to.
  * @property {{ id: string, title: string, status: string, runtime: string | null, reopened: boolean }[]} tasks

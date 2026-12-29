@@ -140,7 +140,7 @@ export class Telemetry {
   // Deliberately exclude the compacted summary and the original transcript.
   contextCompacted() {
     this._record('agent.context_compacted', {
-      inboundSeq: this.turn.lastSeq,
+      inboundSeq: this.turn?.lastSeq,
       metadata: { runtime: this.runtime },
     });
   }

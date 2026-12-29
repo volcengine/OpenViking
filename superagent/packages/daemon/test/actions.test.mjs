@@ -1138,6 +1138,62 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
   });
 
+  it('exposes OV page metadata and the unescaped search body through MCP', async (t) => {
+    const uri = 'viking://session/s';
+    const first = { line: 1, content: JSON.stringify({ role: 'user', text: 'say "hello"' }) };
+    const second = { line: 2, content: 'hello {broken' };
+    const matches = [
+      { uri, ...first, after_context: [second] },
+      { uri, ...second, before_context: [first] },
+    ];
+    let reads = 0;
+    const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
+    state.store.ovSessionFor = () => ({ session_id: 's', uri });
+    const socketPath = localSocketPath(state.directory);
+    const server = await startActionApi({ socketPath, service: state.service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    let input = { query: 'hello', max_chars: 89 };
+    let body = '';
+    do {
+      const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'read_openviking_session_context', arguments: input } });
+      const text = result.content[0].text;
+      const split = text.indexOf('\n');
+      const page = JSON.parse(text.slice(0, split));
+      const fragment = text.slice(split + 1);
+      assert.ok(fragment.length <= 89);
+      assert.equal(page.offset, body.length);
+      assert.equal(page.remaining_sessions, 0);
+      body += fragment;
+      if (!page.next_cursor) assert.equal(page.total_chars, body.length);
+      else await assert.rejects(state.service.ovHistory.read(null, { cursor: page.next_cursor }, 'other-task'), /expired/);
+      input = { cursor: page.next_cursor };
+    } while (input.cursor);
+    assert.equal(reads, 1);
+    assert.equal(body, JSON.stringify({ matches, searched_sessions: 1, failed_sessions: 0, truncated: false }));
+  });
+
+  it('keeps emoji intact on every OV page, even with max_chars=1', async (t) => {
+    const context = { messages: ['a😀🚀中'] };
+    const expected = JSON.stringify(context);
+    const { store, call } = setup(t, { ovClient: { async context() { return context; } } });
+    store.ovSessionFor = () => ({ session_id: 's', uri: 'viking://session/s' });
+    for (let size = 1; size <= expected.length; size++) {
+      let input = { max_chars: size };
+      let body = '';
+      do {
+        const { text, data } = await call('read_openviking_session_context', input);
+        assert.ok(text.isWellFormed());
+        assert.equal(data.offset, body.length);
+        assert.ok(data.text.length > 0 && data.text.length <= Math.max(2, size));
+        body += data.text;
+        input = { cursor: data.next_cursor };
+      } while (input.cursor);
+      assert.equal(body, expected);
+    }
+  });
+
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
     const sessions = Array.from({ length: 29 }, (_, i) => ({
       epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
@@ -1185,6 +1241,7 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { query: 'release' }), /No OpenViking session/);
     const request = { query: 'release', include_past_sessions: true };
     const result = await call(tool, request);
+    assert.ok(result.text.endsWith('\n' + result.data.text));
     assert.deepEqual(JSON.parse(result.data.text), { matches: [], searched_sessions: 1, failed_sessions: 1, truncated: true });
     sessions.shift();
     await assert.rejects(() => call(tool, request), /OV unavailable/);

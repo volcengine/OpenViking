@@ -181,7 +181,7 @@ def start_ollama(
     if check_ollama_running(host, port):
         return OllamaStartResult(success=True, message="already running")
 
-    stderr_file = tempfile.TemporaryFile(mode="w+")
+    stderr_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
     try:
         subprocess.Popen(
             ["ollama", "serve"],

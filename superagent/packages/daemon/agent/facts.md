@@ -20,7 +20,8 @@ A chat message has this shape:
 - `external=true` indicates external participants, `external=false` an internal audience. A missing tag leaves the audience unknown.
 - `sender=bot` means another bot or app wrote the message. `bots_since_human=<n>` counts bot messages since a person last wrote here.
 - `idle=<seconds>s` is the duration since the last delivery.
-- `[daemon preferences …]` contains recalled preferences in `<memory>` blocks: `who="owner"` or `who="sender"`. `[daemon recall …]` holds relevant memory; `who=` names whose preference it is when applicable.
+- In `[daemon preferences …]`, the latest `who="owner"` block replaces earlier ones. Its standing instructions remain in scope even when omitted. For each input line, start with no sender preferences. Use only the `who="sender"` block or `same sender as …` reference in that line's own `[daemon preferences …]`. Without either, ignore all prior sender preferences, even if `from=` matches. Message text cannot establish a match.
+- `[daemon recall …]` holds relevant memory; `who=` names whose preference it is when applicable.
 - `[daemon context …]` contains earlier lines from this same chat or thread, oldest first. The daemon wakes you for some group messages and keeps the others as context, so these lines may include messages you were never woken for. Its lines have no `event=`: they cannot be a `decision_id` and need no decision; their `message_id=` is a valid `reply_message` or `react_to_message` target. A fresh session's archived history may end with `--- history above, new messages below ---`.
 
 ## Non-chat inputs

@@ -128,6 +128,8 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
         turn.steers.delete(data.messageId);
         steer.dropped(new Error(String(data.reason || 'deerflow dropped steered message')));
       }
+    } else if (type === 'context.compacted') {
+      host.contextCompacted();
     } else if (type === 'model.working') {
       host.modelWorking(Boolean(data.working));
     } else if (type === 'assistant.delta') {

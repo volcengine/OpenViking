@@ -121,6 +121,7 @@ class _TurnState:
     steer_queue: "queue.Queue[_SteerItem]" = field(default_factory=queue.Queue)
     worker: threading.Thread | None = None
     finished: threading.Event = field(default_factory=threading.Event)
+    summary: str | None = None
     last_model_exc: BaseException | None = None
     tool_outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -1442,7 +1443,14 @@ class DeerFlowBridge:
         if not isinstance(data, dict):
             return
 
-        if etype == "messages-tuple":
+        if etype == "values" and "summary_text" in data:
+            # The first snapshot can contain a summary restored from a checkpoint.
+            # Only a change within this turn is evidence of a new summarization.
+            summary = data["summary_text"] or ""
+            if summary and turn.summary is not None and summary != turn.summary:
+                self.rpc.emit_event("context.compacted", session_id)
+            turn.summary = summary
+        elif etype == "messages-tuple":
             msg_type = data.get("type")
             if msg_type == "ai":
                 extra = data.get("additional_kwargs")

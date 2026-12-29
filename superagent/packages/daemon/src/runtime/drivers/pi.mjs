@@ -177,6 +177,8 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
       answered(message, null);
     } else if (type === 'extension_ui_request') {
       extensionAsked(message);
+    } else if (type === 'compaction_end') {
+      if (message.result && !message.aborted && !message.errorMessage) host.contextCompacted();
     } else if (link.turn) {
       onTurnEvent(link.turn, type, message);
     }
@@ -214,8 +216,6 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
   function onTurnEvent(turn, type, message) {
     if (type === 'agent_start') {
       host.modelWorking(true);
-    } else if (type === 'compaction_end') {
-      if (message.result && !message.aborted && !message.errorMessage) host.contextCompacted();
     } else if (type === 'message_update') {
       const event = message.assistantMessageEvent ?? {};
       if (['thinking_start', 'thinking_delta', 'text_start', 'text_delta'].includes(event.type)) host.modelWorking(true);

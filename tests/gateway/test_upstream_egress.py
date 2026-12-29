@@ -1,5 +1,7 @@
 """Public egress checks the HTTPS URL and the addresses returned by the resolver."""
 
+import base64
+import json
 import socket
 import ssl
 from datetime import datetime, timedelta, timezone
@@ -10,7 +12,7 @@ import pytest
 import pytest_asyncio
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import RawTestServer
-from conftest import serve_gateway
+from conftest import MANAGER, serve_gateway
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -21,10 +23,11 @@ from yarl import URL
 
 from openviking_gateway import proxy
 from openviking_gateway.config import GatewayConfig
+from openviking_gateway.host_metrics import HEADER
 from openviking_gateway.models import routable
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
-ADMIN = {"X-API-Key": "admin-key"}
+ADMIN = {"X-API-Key": "admin-key", **MANAGER}
 
 
 @pytest.mark.parametrize("mode", ["any", "public"])
@@ -364,18 +367,22 @@ async def test_delivered_upstreams_follow_public_egress_and_can_fail_over(
         ):
             blocked = delivered_upstream("blocked", url, priority=1, failover=True)
             response = await client.post(
-                "/v1/chat/completions", json=CHAT, headers=headers([blocked])
+                "/v1/chat/completions", json=CHAT, headers=headers([blocked], **{HEADER: "1"})
             )
             assert (
                 response.status_code == 403
                 and response.json()["reason"] == "upstream_address_blocked"
             )
+            facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+            assert facts["forwarded"] is False and "main_send_us" not in facts
         assert not received
         response = await client.post(
-            "/v1/chat/completions", json=CHAT, headers=headers([blocked, allowed])
+            "/v1/chat/completions", json=CHAT, headers=headers([blocked, allowed], **{HEADER: "1"})
         )
         assert response.status_code == 200, response.text
         assert response.headers["x-openviking-upstream-id"] == "allowed"
+        facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+        assert facts["forwarded"] is True and facts["main_send_us"] > 0
         assert received == [("/v1/chat/completions", "Bearer key-allowed")]
     finally:
         await server.close()
