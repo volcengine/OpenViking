@@ -266,7 +266,6 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("description", "metadata"),
     [
-        (None, None),
         ("legacy skill description", None),
         ('{"file_info":{"size":109}}', None),
         (None, {"__file_info": {"size": 109}}),

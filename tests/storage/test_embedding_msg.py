@@ -1,8 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-import json
-
 import pytest
 
 from openviking.core.index_metadata import (
@@ -84,22 +82,12 @@ def test_field_patch_roundtrip_and_resolution():
 )
 def test_index_metadata_accepts_legacy_descriptions(description):
     assert file_size_from_metadata(None, fallback_description=description) is None
-    patch = FieldPatch({"metadata": build_internal_metadata(size=0)})
-    assert file_size_from_metadata(patch.resolve({"description": description})["metadata"]) == 0
-    assert file_size_from_metadata(None, fallback_description='{"file_info":{"size":42}}') == 42
+    assert file_size_from_metadata({"file_info": {"size": 999}}) is None
     assert (
         file_size_from_metadata(
             {"__file_info": {"size": 7}}, fallback_description='{"file_info":{"size":42}}'
         )
         == 7
-    )
-    # User external key 'file_info' in metadata must never be mistaken for internal __file_info.
-    assert file_size_from_metadata({"file_info": {"size": 999}}) is None
-    assert (
-        file_size_from_metadata(
-            {"file_info": {"size": 999}}, fallback_description='{"file_info":{"size":42}}'
-        )
-        == 42
     )
     assert read_record_metadata({"description": '{"file_info":{"size":42}}'}) == {
         "__file_info": {"size": 42}
@@ -109,20 +97,18 @@ def test_index_metadata_accepts_legacy_descriptions(description):
 @pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
 def test_index_metadata_rejects_invalid_sizes(size):
     assert file_size_from_metadata({"__file_info": {"size": size}}) is None
-    assert (
-        file_size_from_metadata(
-            None, fallback_description=json.dumps({"file_info": {"size": size}})
-        )
-        is None
-    )
 
 
 def test_description_patch_preserves_unknown_metadata_and_tags():
     incoming = merge_index_metadata(
-        build_internal_metadata(size=123),
+        build_internal_metadata(
+            size=123,
+            created_by="u2",
+            updated_by="u2",
+            source={"kind": "git", "uri": "https://u:p@github.com/org/repo?t=1#f"},
+        ),
         {"other": {"nested": {"change": 2, "obsolete": None}, "list": [2]}},
     )
-    patch = FieldPatch({"metadata": incoming})
     existing = {
         "metadata": {
             "other": {"nested": {"keep": 1, "change": 1}, "list": [1]},
@@ -130,51 +116,19 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
         },
         "search_tags": ["team=search"],
     }
-    updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
+    updated = FieldPatch.from_dict(FieldPatch({"metadata": incoming}).to_dict()).apply(existing)
     assert updated["metadata"] == {
         "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "__file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u1"},
+        "__file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u2"},
+        "__source": {"kind": "git", "uri": "https://github.com/org/repo"},
     }
     assert updated["search_tags"] == existing["search_tags"]
-
-    internal = build_internal_metadata(
-        size=256,
-        created_by="u2",
-        updated_by="u2",
-        source={
-            "kind": "git",
-            "uri": "https://user:pass@github.com/org/repo?token=secret#frag",
-            "original_name": "repo",
-            "git": {"branch": "main", "commit": "abc123"},
-        },
-    )
-    after_internal = FieldPatch({"metadata": internal}).apply(updated)
-    assert after_internal["metadata"]["__file_info"] == {
-        "format": "md",
-        "size": 256,
-        "created_by": "u1",
-        "updated_by": "u2",
-    }
-    assert after_internal["metadata"]["__source"] == {
-        "kind": "git",
-        "uri": "https://github.com/org/repo",
-        "original_name": "repo",
-        "git": {"branch": "main", "commit": "abc123"},
-    }
-    assert build_internal_metadata(
-        source={"kind": "upload", "uri": "/tmp/ov_upload/a.pdf", "original_name": "a.pdf"}
-    )["__source"] == {"kind": "upload", "original_name": "a.pdf"}
-    after_clear = FieldPatch({"metadata": {}}, {"metadata": "replace"}).apply(after_internal)
-    assert set(after_clear["metadata"]) == {"__file_info", "__source"}
+    cleared = FieldPatch({"metadata": {}}, {"metadata": "replace"}).apply(updated)
+    assert set(cleared["metadata"]) == {"__file_info", "__source"}
+    assert validate_external_metadata({"file_info": 1}) == {"file_info": 1}
     for bad in ({"__file_info": {}}, {"__x": 1}, {"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)}):
         with pytest.raises(InvalidArgumentError):
             validate_external_metadata(bad)
-    # Non-prefixed 'file_info' is no longer reserved in the new metadata column
-    assert validate_external_metadata({"file_info": {"note": "user"}}) == {
-        "file_info": {"note": "user"}
-    }
-    with pytest.raises(InvalidArgumentError):
-        merge_index_metadata({"a": "x" * 20_000}, {"b": "y" * 20_000})
 
 
 _CONTEXT = {

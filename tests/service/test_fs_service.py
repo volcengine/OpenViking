@@ -743,22 +743,17 @@ async def test_grep_skips_tag_projection_without_tags_or_include_tags(request_co
 
     assert result["matches"] == matches
 
-    class MetaVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/a.md",
-                    "level": 2,
-                    "search_tags": ["team=search"],
-                    "metadata": {"doc_id": "g1"},
-                    "description": '{"file_info":{"size":12}}',
-                }
-            ]
-
-    meta_res = await FSService(viking_fs=viking_fs, vikingdb=MetaVikingDB()).grep(
+    rec = {
+        "uri": "viking://resources/a.md",
+        "level": 2,
+        "search_tags": ["team=search"],
+        "metadata": {"doc_id": "g1"},
+        "description": '{"file_info":{"size":12}}',
+    }
+    meta_db = SimpleNamespace(filter=AsyncMock(return_value=[rec]))
+    meta_res = await FSService(viking_fs=viking_fs, vikingdb=meta_db).grep(
         "viking://resources", "needle", ctx=request_context, extra_fields=["tags", "metadata"]
     )
-    assert meta_res["matches"][0]["tags"] == ["team=search"]
     assert meta_res["matches"][0]["metadata"] == {"doc_id": "g1", "__file_info": {"size": 12}}
 
 

@@ -893,47 +893,21 @@ async def test_init_context_collection_backfills_metadata_for_empty_legacy_colle
     } == {"tags"}
     assert set(scalar_index) - set(existing_scalar_index) == {"tags"}
 
-    # pgvector / opengauss also auto-add missing fields, degrading cleanly on 42501 privilege errors.
-    class _PrivilegeError(RuntimeError):
+    # pgvector / opengauss auto-add missing metadata column and degrade cleanly on SQLSTATE 42501.
+    class _PrivErr(RuntimeError):
         sqlstate = "42501"
 
-    class _FakePgStorage:
-        def __init__(self, fields_list, should_raise):
-            self._fields_list = fields_list
-            self._should_raise = should_raise
-            self.updates = []
-
-        async def create_collection(self, name, schema):
-            return False
-
-        async def get_collection_meta(self):
-            return {
-                "Description": "Unified context collection",
-                "Fields": self._fields_list,
-                "ScalarIndex": existing_schema["ScalarIndex"],
-            }
-
-        async def count(self):
-            return 0
-
-        async def update_collection_description(self, description):
-            return True
-
-        async def update_collection_schema(self, f, s):
-            if self._should_raise:
-                raise _PrivilegeError("permission denied")
-            self.updates.append((f, s))
-
-    for backend_name, raise_priv in (("pgvector", False), ("opengauss", True)):
-        pg_config = _DummyConfig(_DummyEmbedder(), backend=backend_name)
-        pg_fields = [f for f in existing_schema["Fields"] if f["FieldName"] != "metadata"]
-        pg_storage = _FakePgStorage(pg_fields, raise_priv)
-        monkeypatch.setattr(
-            "openviking_cli.utils.config.get_openviking_config",
-            lambda cfg=pg_config: cfg,
-        )
-        assert await init_context_collection(pg_storage) is False
-        assert len(pg_storage.updates) == (0 if raise_priv else 1)
+    for backend_name, err in (("pgvector", None), ("opengauss", _PrivErr("denied"))):
+        schema_updates.clear()
+        existing_fields[:] = [f for f in existing_schema["Fields"] if f["FieldName"] != "metadata"]
+        existing_scalar_index[:] = existing_schema["ScalarIndex"]
+        cfg = _DummyConfig(_DummyEmbedder(), backend=backend_name)
+        monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda c=cfg: c)
+        storage = _FakeStorage()
+        if err:
+            storage.update_collection_schema = AsyncMock(side_effect=err)
+        assert await init_context_collection(storage) is False
+        assert len(schema_updates) == (0 if err else 1)
 
 
 @pytest.mark.asyncio

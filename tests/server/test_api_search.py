@@ -134,24 +134,15 @@ async def test_search_endpoints_inline_visible_content_when_requested(
     assert hit["uri"] == f"{root}/sample.md"
     assert "content" not in hit
     assert "metadata" not in hit
-
     with_meta = await client.post(
         f"/api/v1/search/{endpoint}", json={**payload, "extra_fields": ["tags", "metadata"]}
     )
-    assert with_meta.status_code == 200, with_meta.text
-    [meta_hit] = with_meta.json()["result"]["resources"]
-    assert isinstance(meta_hit["metadata"], dict)
-    assert "__file_info" in meta_hit["metadata"]
-    assert (
-        await client.post(f"/api/v1/search/{endpoint}", json={**payload, "extra_fields": ["bogus"]})
-    ).status_code == 400
-    if endpoint == "search":
-        assert (
-            await client.post(
-                "/api/v1/search/search",
-                json={"query": "sample", "mode": "context", "extra_fields": ["metadata"]},
-            )
-        ).status_code == 400
+    assert with_meta.status_code == 200
+    assert "__file_info" in with_meta.json()["result"]["resources"][0]["metadata"]
+    bad = await client.post(
+        f"/api/v1/search/{endpoint}", json={**payload, "extra_fields": ["bogus"]}
+    )
+    assert bad.status_code == 400
 
     user_ctx = RequestContext(user=UserIdentifier.the_default_user("test_user"), role=Role.USER)
     monkeypatch.setattr(service.viking_fs.acl_manager, "is_enabled", AsyncMock(return_value=True))

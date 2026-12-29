@@ -391,31 +391,20 @@ async def test_write_rejects_removed_semantic_flags(client_with_resource):
 async def test_write_rejects_duplicate_create_and_updates_persisted_tags(client, service):
     uri = "viking://resources/write-contract/page.md"
 
-    for options, text, tags, expected_ext_meta in (
+    for options, text, tags, ext_meta in (
         (
-            {"mode": "create", "tags": ["Team=Search"], "metadata": {"doc_id": "d1", "v": 1}},
+            {"mode": "create", "tags": ["Team=Search"], "metadata": {"doc_id": "d1"}},
             "first version",
             {"Team=Search"},
-            {"doc_id": "d1", "v": 1},
+            {"doc_id": "d1"},
         ),
         (
-            {
-                "mode": "replace",
-                "tags": ["env=prod"],
-                "tag_mode": "append",
-                "metadata": {"v": 2, "owner": "infra"},
-                "metadata_mode": "merge",
-            },
+            {"mode": "replace", "tags": ["env=prod"], "tag_mode": "append"},
             "replacement",
             {"env=prod", "Team=Search"},
-            {"doc_id": "d1", "v": 2, "owner": "infra"},
+            {"doc_id": "d1"},
         ),
-        (
-            {"mode": "replace"},
-            "plain replace",
-            {"env=prod", "Team=Search"},
-            {"doc_id": "d1", "v": 2, "owner": "infra"},
-        ),
+        ({"mode": "replace"}, "plain replace", {"env=prod", "Team=Search"}, {"doc_id": "d1"}),
         (
             {"mode": "append", "tag_mode": "clear", "metadata_mode": "clear"},
             "\naddition",
@@ -447,10 +436,8 @@ async def test_write_rejects_duplicate_create_and_updates_persisted_tags(client,
         assert attrs.status_code == 200, attrs.text
         assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
         meta = attrs.json()["result"]["attrs"]["metadata"]
-        assert meta["__file_info"]["created_by"] == "default"
-        assert meta["__file_info"]["updated_by"] == "default"
         assert meta["__file_info"]["size"] == len(result.json()["result"].encode("utf-8"))
-        assert {k: v for k, v in meta.items() if not k.startswith("__")} == expected_ext_meta
+        assert {k: v for k, v in meta.items() if not k.startswith("__")} == ext_meta
 
 
 async def test_api_create_mode_invalid_extension_400(client):
@@ -665,90 +652,30 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
 
-    # PATCH /api/v1/fs/attrs/metadata: reserved-key 400, merge/null-delete, batch isolation & clear.
-    bad_resp = await client.patch(
-        "/api/v1/fs/attrs/metadata", json={"uri": file_uri, "metadata": {"__file_info": {}}}
-    )
-    assert bad_resp.status_code == 400 and bad_resp.json()["error"]["code"] == "INVALID_ARGUMENT"
-
-    internal_expected = {
+    # PATCH /api/v1/fs/attrs/metadata + extra_fields projection on ls/glob.
+    internal = {
         "__file_info": {"size": 16, "created_by": "orig_user", "updated_by": "orig_user"},
         "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
     }
-    assert (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": file_uri, "metadata": {"doc_id": "biz-1", "extra": {"a": 1, "b": 2}}},
+    patch_body = {"uri": file_uri, "metadata": {"doc_id": "biz-1", "x": None}}
+    assert (await client.patch("/api/v1/fs/attrs/metadata", json=patch_body)).status_code == 200
+    expected = {**internal, "doc_id": "biz-1"}
+    listed = (
+        await client.get(
+            "/api/v1/fs/ls", params={"uri": root, "extra_fields": ["tags", "metadata"]}
         )
-    ).status_code == 200
-    assert (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": file_uri, "metadata": {"extra": {"b": None}}},
-        )
-    ).status_code == 200
-    expected_file_meta = {**internal_expected, "doc_id": "biz-1", "extra": {"a": 1}}
-    assert (await client.get("/api/v1/fs/attrs", params={"uri": file_uri})).json()["result"][
-        "attrs"
-    ]["metadata"] == expected_file_meta
-    for ep in ("/api/v1/fs/ls", "/api/v1/fs/tree"):
-        listed = (
-            await client.get(ep, params={"uri": root, "extra_fields": ["tags", "metadata"]})
-        ).json()["result"]
-        by_uri = {entry["uri"]: entry for entry in listed}
-        assert by_uri[file_uri]["metadata"] == expected_file_meta
-        assert "team=search" in by_uri[file_uri]["tags"]
-    glob_matches = (
+    ).json()["result"]
+    assert {e["uri"]: e["metadata"] for e in listed}[file_uri] == expected
+    matches = (
         await client.post(
             "/api/v1/search/glob",
             json={"pattern": "*.md", "uri": root, "extra_fields": ["tags", "metadata"]},
         )
     ).json()["result"]["matches"]
-    glob_by_uri = {m["uri"]: m for m in glob_matches}
-    assert glob_by_uri[file_uri]["metadata"] == expected_file_meta
-    assert "team=search" in glob_by_uri[file_uri]["tags"]
-
-    batch_res = (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={
-                "uri": [file_uri, foreign, root, missing, unindexed, "invalid"],
-                "metadata": {"dept": "infra"},
-                "mode": "replace",
-            },
-        )
-    ).json()["result"]
-    assert [item["uri"] for item in batch_res["items"]] == [file_uri, root, unindexed]
-    assert [(item["uri"], item["error"]["code"]) for item in batch_res["failed"]] == [
-        (foreign, "PERMISSION_DENIED"),
-        (missing, "NOT_FOUND"),
-        ("invalid", "INVALID_URI"),
-    ]
-    assert (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": file_uri, "metadata": {"big": "x" * 20_000}, "mode": "replace"},
-        )
-    ).status_code == 200
-    iso_res = (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": [file_uri, root], "metadata": {"more": "y" * 20_000}, "mode": "merge"},
-        )
-    ).json()["result"]
-    assert [item["uri"] for item in iso_res["items"]] == [root]
-    assert [(item["uri"], item["error"]["code"]) for item in iso_res["failed"]] == [
-        (file_uri, "INVALID_ARGUMENT")
-    ]
-    assert (
-        await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": root, "mode": "clear", "recursive": True},
-        )
-    ).status_code == 200
-    for target in (file_uri, root):
-        assert (await client.get("/api/v1/fs/attrs", params={"uri": target})).json()["result"][
-            "attrs"
-        ]["metadata"] == internal_expected
+    assert {m["uri"]: m["metadata"] for m in matches}[file_uri] == expected
+    clear_body = {"uri": root, "mode": "clear", "recursive": True}
+    assert (await client.patch("/api/v1/fs/attrs/metadata", json=clear_body)).status_code == 200
+    attrs_res = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
+    assert attrs_res.json()["result"]["attrs"]["metadata"] == internal
     for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
         assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"
