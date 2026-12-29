@@ -3,6 +3,32 @@ import test from "node:test";
 import host from "./host.mjs";
 import { decode } from "./decode.mjs";
 import { turnMessages } from "./shared/flow/capture.mjs";
+import { loadAgentHookConfig } from "./shared/agent-hook-runtime.mjs";
+import { buildRecallBlockDetailed } from "./shared/recall-core.mjs";
+
+test("disabling planning preserves context dedup and reranking on raw fallback", async () => {
+  const cfg = loadAgentHookConfig(host.id, null, { env: {
+    OPENVIKING_CREDENTIAL_SOURCE: "env", OPENVIKING_USER: "alice",
+    OPENVIKING_RECALL_QUERY_EXPANSION: "off", OPENVIKING_RECALL_COMPRESS: "server",
+  } });
+  const requests = [];
+  await buildRecallBlockDetailed(async (path, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({ path, body });
+    return body.mode === "context" ? { ok: false, status: 404 } : { ok: true, result: {} };
+  }, cfg, "tea", { sessionId: "native-session" });
+
+  const [{ body: context }, ...raw] = requests;
+  assert.equal(context.session_id, "native-session");
+  assert.equal(context.query_expansion, "off");
+  assert.ok(context.dedup_turns > 0);
+  assert.equal(context.rewrite, true);
+  assert.ok(requests.every(({ path }) => path === "/api/v1/search/search"));
+  assert.ok(raw.every(({ body }) => !("session_id" in body)));
+  assert.deepEqual(raw.map(({ body }) => body.target_uri).sort(), [
+    "viking://user/alice/memories", "viking://user/alice/skills", "viking://~/memories", "viking://~/skills",
+  ]);
+});
 
 test("host preserves native session and scopes reads without directory inference", () => {
   assert.equal(host.sessionPrefix, "");

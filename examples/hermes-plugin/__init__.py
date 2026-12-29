@@ -148,6 +148,8 @@ _CONFIG_SCHEMA = [
     _cfg_field("agent", "Optional peer ID for separate assistant context. Uses user memory when no peer is configured.", default=_DEFAULT_AGENT),
     _cfg_field("recall_scope", "Automatic recall: all peers (shared) or current sender (peer). Unset uses shared recall.",
                type="string", choices=["shared", "peer"], default=None),
+    _cfg_field("session_aware_search", "Use conversation history to plan automatic recall.",
+               type="boolean", default=True),
     _cfg_field(
         "recall_compress",
         "Cloud recall compression: off, server or auto (no local compressor)",

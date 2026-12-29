@@ -51,6 +51,8 @@ The plugin maps Hermes callbacks to the shared OpenViking flow. `prefetch` suppl
 
 User messages from chat platforms carry `<platform>.<sender>` as their peer; assistant messages carry the configured agent peer. CLI turns carry no peer. With `recall_scope: peer`, recall includes shared user context and the current sender's context; `shared` and an unset scope search across peers. Peers organize context within an OpenViking user, rather than authorizing access between users.
 
+Set `memory.openviking.session_aware_search: false` to stop using conversation history to plan automatic recall. It defaults to `true`. The profile's `OPENVIKING_SESSION_AWARE_SEARCH` overrides YAML. Context requests keep the session ID for deduplication and send `query_expansion: off`. Raw search fallback omits the session ID. Reranking, compression and explicit MCP calls are unchanged.
+
 The server commits at **20,000 pending tokens** by default and according to its idle policy. The plugin also commits at session end and before compression; reset, branch, and resume transitions end the old session and start the new one. Idle commits require `memory.session_auto_commit.enabled=true` on the server. Captured context becomes available for recall after extraction finishes.
 
 Retryable writes go to a profile-specific offline queue under `$HERMES_HOME/openviking/`. Delivery is at least once; a lost acknowledgement can cause duplicates when a write is retried. Cron, subagent, and flush contexts can recall, but skip automatic capture, commits, and native context mirroring. Their MCP tools remain available, including write tools; these explicit calls are separate from automatic capture.

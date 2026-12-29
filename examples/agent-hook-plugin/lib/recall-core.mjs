@@ -295,6 +295,8 @@ async function searchOneSource(fetchJSON, cfg, query, source, limit, options) {
   const targets = [...new Set(cfg.user
     ? [`viking://user/${cfg.user}/${source.bucket}`, home] : [home])];
   const sessionId = String(options.sessionId || "").trim();
+  // Raw search has no query_expansion flag. Keep the reranking endpoint but omit the planning ID.
+  const planningSession = cfg.recallQueryExpansionConfigured && cfg.recallQueryExpansion === "off" ? "" : sessionId;
   const search = async (target, session) => {
     const body = { query, target_uri: target, limit, score_threshold: 0 };
     if (session) body.session_id = session;
@@ -314,10 +316,10 @@ async function searchOneSource(fetchJSON, cfg, query, source, limit, options) {
     return items.map((item) => ({ ...item, _sourceType: source.type }));
   };
   for (const target of targets) {
-    const items = await search(target, sessionId);
+    const items = await search(target, planningSession);
     if (items.length) return items;
   }
-  if (sessionId) {
+  if (planningSession) {
     for (const target of targets) {
       const items = await search(target, "");
       if (items.length) return items;

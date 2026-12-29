@@ -49,6 +49,8 @@ hermes
 
 聊天平台用户消息使用 `<平台>.<发送者>` 作为 peer，助手消息使用配置的 agent peer，CLI 轮次不带 peer。`recall_scope: peer` 召回共享用户上下文及当前发送者的上下文；`shared` 和未设置 scope 时跨 peer 检索。peer 用于组织同一 OpenViking 用户内的上下文，不承担用户间授权。
 
+将 `memory.openviking.session_aware_search` 设为 `false`，自动召回时就不会用对话历史规划检索。默认值为 `true`，当前 profile 的环境变量 `OPENVIKING_SESSION_AWARE_SEARCH` 优先于 YAML 配置。上下文请求会发送 `query_expansion: off` 并保留会话 ID 用于去重，回退到普通搜索时省略会话 ID。重排、压缩和显式 MCP 工具调用保持原有行为。
+
 服务端默认在 **20,000 待提交 token** 时提交，也按空闲策略提交。插件在会话结束和压缩前主动提交；重置、分支和恢复会话时结束旧会话并开启新会话。空闲提交需要服务端开启 `memory.session_auto_commit.enabled=true`。采集的上下文完成抽取后才能被召回。
 
 可重试写入进入 `$HERMES_HOME/openviking/` 下按 profile 隔离的离线队列。投递为至少一次，确认丢失后重试可能产生重复。定时任务、子代理和 flush 上下文可以召回，但跳过自动采集、提交和原生上下文镜像；MCP 工具仍可用，包括写入工具。这些显式工具调用独立于自动采集。

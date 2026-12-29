@@ -78,6 +78,8 @@ def child_env(provider):
         "RECALL_PREFER_ABSTRACT": "1" if setting("recall_prefer_abstract") else "0",
         "CAPTURE_TOOL_RESULTS": "1", "TIMEOUT_MS": "6000",
     }
+    if not setting("session_aware_search"):
+        values["RECALL_QUERY_EXPANSION"] = "off"
     recall_max_tokens = setting("recall_max_tokens")
     if recall_max_tokens is not None:
         values["RECALL_MAX_TOKENS"] = recall_max_tokens

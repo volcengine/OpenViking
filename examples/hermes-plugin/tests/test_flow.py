@@ -83,6 +83,24 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
 
 
+@pytest.mark.parametrize(("configured", "override", "expected"), [
+    (None, None, None), ("false", None, "off"), ("true", "false", "off"), ("false", "true", None),
+])
+def test_session_planning_uses_the_bound_profile(external_provider, configured, override, expected):
+    home, provider, bridge = wired(external_provider)
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("    recall_compress: server\n    recall_scope: peer\n")
+        if configured is not None:
+            config.write(f"    session_aware_search: {configured}\n")
+    if override is not None:
+        (home / ".env").write_text(f"OPENVIKING_SESSION_AWARE_SEARCH={override}\n")
+
+    env = bridge.child_env(provider)
+    assert env.get("OPENVIKING_RECALL_QUERY_EXPANSION") == expected
+    assert env["OPENVIKING_RECALL_COMPRESS"] == "server"
+    assert env["OPENVIKING_RECALL_PEER_SCOPE"] == "actor"
+
+
 @pytest.mark.parametrize(("budget", "expected"), [(None, None), (63, "64"), (900, "900"), (32001, "32000")])
 def test_dynamic_recall_budget_is_independent_of_profile(external_provider, budget, expected):
     home, provider, bridge = wired(external_provider)

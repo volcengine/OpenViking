@@ -33,6 +33,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `recall_scope` | `shared` when unset | `shared` searches all peers; `peer` limits reads to the current sender. |
+| `session_aware_search` | `true` | Set to `false` to skip conversation-based query planning for automatic recall. Context deduplication, reranking, compression and explicit MCP calls are independent. The profile's `OPENVIKING_SESSION_AWARE_SEARCH` overrides YAML. |
 | `recall_limit` | 6 | Maximum recalled items. Shared flow caps this at 50. |
 | `recall_max_tokens` | Server default | Token budget for dynamic recall, independent of `profile_token_budget`. Integers are clamped to 64–32,000. Leave unset to omit `max_tokens` from the search request. |
 | `recall_score_threshold` | 0.15 | Minimum relevance score. |
