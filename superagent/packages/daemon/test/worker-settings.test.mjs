@@ -3,6 +3,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Store } from '../src/store.mjs';
+import { removeTempDir } from './safe-rm.mjs';
 import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
 import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
 import { applySettings, currentSettings } from '../src/settings-card.mjs';
@@ -30,6 +35,47 @@ describe('console Worker defaults', () => {
       effort: '', fallback: '', taskChoice: '', slots: null, reservedSlots: null, ...changes });
     return { read, save, state, settings };
   };
+
+  it('commits slot pairs atomically and preserves command edits across restarts', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-limits-'));
+    const config = { scheduler: 'workers', workerSlots: 4, workerReservedSlots: 1 };
+    const file = path.join(dir, 'state.sqlite3');
+    let store = new Store(file);
+    t.after(() => { store.close(); removeTempDir(dir); });
+    let settings = new WorkerSettings({ config, store });
+    const pumped = [];
+    const tasks = { pump: () => pumped.push(settings.slotOverrides()) };
+    const call = body => consoleWorkers({ config, settings, tasks, generation: 'test', body, modelsFor: assert.fail });
+    const read = async () => (await call()).body;
+    const save = (expected, slots, reservedSlots) => call({ action: 'defaults', expected, slots, reservedSlots });
+    const initial = await read();
+    for (const pair of [[0, 0], [65, 0], [1, -1], [1, 65], [1.5, 0], [1, '0'], [1, undefined]]) {
+      assert.equal((await save(initial.revision, ...pair)).status, 400);
+    }
+    assert.deepEqual(await read(), initial);
+    assert.equal((await save(initial.revision, 1, 0)).status, 200);
+    const current = await read();
+    assert.equal((await applyWorkerSetting('limits', { slots: '16', reservedSlots: '5' }, { settings, tasks })).ok, true);
+    assert.equal((await save(current.revision, 2, 0)).status, 409);
+    store.close();
+    store = new Store(file);
+    settings = new WorkerSettings({ config, store });
+    const restarted = await read();
+    assert.deepEqual(settings.slotOverrides(), { slots: 16, reservedSlots: 5 });
+    store.db.exec(`CREATE TEMP TRIGGER reject_reserved BEFORE INSERT ON meta
+      WHEN NEW.key = 'setting:worker_reserved_slots' BEGIN SELECT RAISE(ABORT, 'reserved write failed'); END`);
+    await assert.rejects(save(restarted.revision, 64, 64), /reserved write failed/);
+    assert.deepEqual(await read(), restarted);
+    assert.deepEqual(pumped, [{ slots: 1, reservedSlots: 0 }, { slots: 16, reservedSlots: 5 }]);
+    store.db.exec('DROP TRIGGER reject_reserved');
+    const high = await save(restarted.revision, 64, 64);
+    assert.equal(high.status, 200);
+    assert.deepEqual(pumped.at(-1), { slots: 64, reservedSlots: 64 });
+    const partial = await save(high.body.revision, null, 0);
+    assert.deepEqual(settings.limits(partial.body.base), { slots: 4, reservedSlots: 0 });
+    const cleared = await save(partial.body.revision, null, null);
+    assert.deepEqual(settings.limits(cleared.body.base), { slots: 4, reservedSlots: 1 });
+  });
 
   it('rejects incompatible explicit and inherited efforts before writing any defaults', async () => {
     const { read, save, state } = await request(async (runtime) => {

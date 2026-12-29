@@ -439,9 +439,17 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     // A pinned executable takes precedence over the bundled Pi, even when missing.
     const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     deployment.env.PI_BIN = path.join(dataDir, 'missing-pi');
+    deployment.env.OV_SUPERAGENT_WORKER_SLOTS = '16';
+    deployment.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '0';
     fs.writeFileSync(manifest, JSON.stringify(deployment));
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.runtimes.find(entry => entry.id === 'pi').available, false);
+    assert.deepEqual([runtime.worker.slots, runtime.worker.reservedSlots], [16, 0]);
+    for (const route of ['status', 'tasks']) {
+      const { body } = await get('/api/instances/alpha/' + route);
+      const counts = route === 'status' ? body.tasks.slots : body.slots;
+      assert.deepEqual([counts.of, counts.reservedOf], [16, 0]);
+    }
     assert.equal(runtime.router.runtime, 'codex');
     assert.equal(runtime.basics.workspace, path.join('~', 'ws'));
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
@@ -1599,6 +1607,7 @@ test('worker editor shares card settings and updates live profiles across the au
     workerSettings.setEffort('codex', 'low');
     assert.equal((await save('/worker', changes)).status, 409);
     assert.equal((await read('/worker')).overrides.codex.effort, 'low');
+    assert.equal(state.supportsSlotUpdate, true);
     const limits = { expected: (await read('/worker')).revision, slots: 16, reservedSlots: 5 };
     const saved = await save('/worker', limits);
     assert.equal(saved.status, 200);
@@ -2445,6 +2454,7 @@ test('aggregated settings authenticate both endpoints, use one scan and match fr
       const { initialWorker, ...rest } = (await get(route + '?settings=1', headers)).body.live;
       assert.equal(scans, 1);
       const worker = (await get('/api/instances/alpha/worker', headers)).body;
+      assert.equal(initialWorker.defaults.supportsSlotUpdate, true);
       assert.deepEqual(initialWorker, { runtime: 'claude', defaults: worker, models: [] });
       assert.equal(scans, 1);
       assert.deepEqual(rest, (await get(route, headers)).body.live);

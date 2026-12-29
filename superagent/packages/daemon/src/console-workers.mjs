@@ -20,7 +20,7 @@ function defaults(settings, generation) {
     base: { slots: settings.config.workerSlots, reservedSlots: settings.config.workerReservedSlots,
       taskChoice: settings.defaultTaskChoice(), fallback: settings.defaultFallback() },
   };
-  return { ...state, revision: profileRevision([generation, state]) };
+  return { ...state, supportsSlotUpdate: true, revision: profileRevision([generation, state]) };
 }
 
 // Read the catalog against this Router request's discovery. A slow optional
