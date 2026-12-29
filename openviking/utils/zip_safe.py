@@ -17,6 +17,16 @@ def _contains_cjk(text: str) -> bool:
     return any(
         "\u3400" <= ch <= "\u4dbf"
         or "\u4e00" <= ch <= "\u9fff"
+        or "\uf900" <= ch <= "\ufaff"
+        or "\U00020000" <= ch <= "\U0002a6df"
+        or "\U0002a700" <= ch <= "\U0002b73f"
+        or "\U0002b740" <= ch <= "\U0002b81f"
+        or "\U0002b820" <= ch <= "\U0002ceaf"
+        or "\U0002ceb0" <= ch <= "\U0002ebef"
+        or "\U0002ebf0" <= ch <= "\U0002ee5f"
+        or "\U0002f800" <= ch <= "\U0002fa1f"
+        or "\U00030000" <= ch <= "\U0003134f"
+        or "\U00031350" <= ch <= "\U000323af"
         or "\u3000" <= ch <= "\u303f"
         or "\uff00" <= ch <= "\uffef"
         for ch in text

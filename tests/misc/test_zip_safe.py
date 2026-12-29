@@ -156,7 +156,7 @@ class TestNormalizeZipFilenames:
             normalize_zip_filenames(zf)
             assert zf.infolist()[0].filename == "readme.txt"
 
-    @pytest.mark.parametrize("cjk_name", ["测试文件.txt", "怀.txt"])
+    @pytest.mark.parametrize("cjk_name", ["测试文件.txt", "怀.txt", "𠀀.txt"])
     def test_repairs_cjk_filename_from_cp437_mojibake(
         self,
         cjk_name: str,
