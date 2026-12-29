@@ -244,9 +244,9 @@ class ToolProtocol(ABC):
         return body.get(cls.field, [])
 
     @staticmethod
-    def enhanced_supported(body: dict) -> bool:
-        """Whether the body carries the whole history, which recall and replay need."""
-        return True
+    def context_block_reason(body: dict) -> str:
+        """Why the body lacks the whole history, which recall and replay need, or ``""``."""
+        return ""
 
     @staticmethod
     def is_reply(message: dict) -> bool:
@@ -400,6 +400,11 @@ class ToolProtocol(ABC):
     def begin(self) -> None:
         self.output, self.calls, self.usage, self.envelope = [], [], {}, {}
         self.finish = None
+
+    @property
+    def stop_reason(self) -> str | None:
+        """The upstream's stop reason, where the envelope does not hold it."""
+        return None
 
     @abstractmethod
     def accumulate(self, value: dict) -> None:

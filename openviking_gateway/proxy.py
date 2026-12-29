@@ -620,12 +620,14 @@ class ProxyRequest:
         while True:
             with self.record.stage("prepare"):
                 await self.prepare()
-            # A replay reports zero recalls; the tool loop merges prepared.metrics again.
+            # A replay reports zero recalls.
             if self.prepared:
                 for name in ("recall_count", "recall_ms"):
                     kept[name] = kept.get(name, 0) + self.prepared.metrics.get(name, 0)
-                self.prepared.metrics.update(kept)
             self.record.merge(kept)
+            if self.prepared:
+                # From here on the tool loop writes into the request's own record.
+                self.prepared.metrics = self.metrics
             if self.body != original:
                 self.raw = await asyncio.to_thread(orjson.dumps, self.body)
             self.target = self.url(self.upstream)
@@ -641,6 +643,7 @@ class ProxyRequest:
             )
             self.response, failure, retry = None, None, False
             rest = self.fallbacks(self.upstream)
+            sent = time.monotonic()
             try:
                 self.response = await open_upstream(
                     self.app.state.upstream_http,
@@ -687,7 +690,7 @@ class ProxyRequest:
         self.metrics.update(
             status=self.response.status,
             upstream_status=self.response.status,
-            upstream_ttfb_ms=elapsed_ms(self.started),
+            upstream_ttfb_ms=elapsed_ms(sent),
             upstream_id=self.upstream["id"],
         )
         self.capture = ResponseCapture(self.protocol or self.upstream["protocol"])
@@ -813,6 +816,18 @@ class ProxyRequest:
             entry["kind"] = kind
         self.metrics.setdefault("failover", []).append(entry)
 
+    def context_skip_reason(self):
+        """Why the kernel does not see this model request, or ``""``."""
+        if self.metrics.get("probe"):
+            # A host's connectivity check is a plain model call: the kernel adds nothing to
+            # it and keeps nothing of it, whatever conversation it names.
+            return "probe"
+        if self.request.headers.get("content-encoding"):
+            return "compressed_body"
+        if not self.body:
+            return "unsafe_json"
+        return tool_protocol(self.protocol).context_block_reason(self.body)
+
     async def prepare(self):
         # Read from the current profile, never the session's copy; the context header
         # cannot set it.
@@ -834,15 +849,11 @@ class ProxyRequest:
             )
             # Sealing copies only a body it changed.
             replaced = self.body is not original
-        # A host's connectivity check is a plain model call: the kernel adds nothing to
-        # it and keeps nothing of it, whatever conversation it names.
-        if (
-            self.protocol
-            and self.body
-            and not self.metrics.get("probe")
-            and tool_protocol(self.protocol).enhanced_supported(self.body)
-            and not self.request.headers.get("content-encoding")
-        ):
+        # A failed attempt's reason says nothing about this one.
+        self.metrics.pop("context_skip_reason", None)
+        if self.protocol and (reason := self.context_skip_reason()):
+            self.metrics["context_skip_reason"] = reason
+        elif self.protocol:
             if not self.policy:
                 raise GatewayError("policy_unavailable", "Context policy is unavailable")
             self.body, self.prepared, metrics = await self.app.state.kernel.enhance(
@@ -977,9 +988,10 @@ class ProxyRequest:
             failure = "summary_unavailable"
             raise SummaryError("summary_unavailable") from error
         except BaseException as error:
-            failure = (
-                "client_disconnected" if isinstance(error, asyncio.CancelledError) else str(error)
-            )
+            if isinstance(error, asyncio.CancelledError):
+                failure = "client_disconnected"
+            else:
+                failure = str(error) if isinstance(error, SummaryError) else "summary_failed"
             raise
         finally:
             self.billing.end(
@@ -1031,6 +1043,7 @@ class ProxyRequest:
                 status=self.response.status,
                 envelope=assembler.envelope if assembler else None,
                 usage=assembler.usage if assembler else None,
+                stop_reason=assembler.stop_reason if assembler else None,
                 complete=self.capture.finished and not self.metrics.get("error_reason"),
                 error=self.metrics.get("error_reason", "")
                 or ("upstream_error" if self.response.status >= 300 else ""),
@@ -1158,6 +1171,7 @@ class ProxyRequest:
                 status=upstream_response.status if upstream_response is not None else None,
                 envelope=adapter.envelope,
                 usage=adapter.usage,
+                stop_reason=adapter.stop_reason,
                 complete=error is None,
                 error=(
                     tool_failure(error).code
@@ -1227,7 +1241,6 @@ class ProxyRequest:
                 if not finished:
                     capture.complete = False
                     self.record.stream_failed(response.status, "client_disconnected")
-                self.record.merge(prepared.metrics)
 
         async def cleanup():
             if not completed:
@@ -1259,7 +1272,6 @@ class ProxyRequest:
                 failed = self.record.error_response(error)
             await self.finish()
             return failed
-        self.record.merge(prepared.metrics)
         await self.relay()
         self.record.deferred = True
         return _FinishingResponse(
@@ -1393,6 +1405,7 @@ class ProxyRequest:
                         status=response.status,
                         envelope=assembler.envelope if assembler else None,
                         usage=assembler.usage if assembler else None,
+                        stop_reason=assembler.stop_reason if assembler else None,
                         error=error.code,
                     )
                     raise GatewayError(error.code, str(error)) from None

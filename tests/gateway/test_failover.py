@@ -9,6 +9,7 @@ from aiohttp import web
 from test_app import completion, tool_call
 from test_compaction import summary_response
 
+from openviking_gateway.proxy import ProxyRequest
 from openviking_gateway.tool_protocols.common import SUMMARY_HEADROOM, sse
 
 CHAT = "/v1/chat/completions"
@@ -111,6 +112,30 @@ async def test_qualifying_status_records_failed_and_successful_attempts(running_
     assert first["error"] == "upstream_error"
     assert second["status"] == 200 and second["complete"]
     assert [first["model"], second["model"]] == ["a-model", "b-model"]
+
+
+async def test_timings_cover_every_attempt_once(running_gateway, monkeypatch):
+    app, client, _, _, _, _ = running_gateway
+    app.state.config.default_upstreams["a"].failover = True
+    prepare = ProxyRequest.prepare
+
+    async def slow_prepare(self):
+        await asyncio.sleep(0.05)
+        await prepare(self)
+
+    async def handle(request):
+        if request.headers.get("Authorization") == "Bearer a-secret":
+            await asyncio.sleep(0.15)
+            return reject()
+
+    monkeypatch.setattr(ProxyRequest, "prepare", slow_prepare)
+    app.state.test_backend["handler"] = handle
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 200, response.text
+    row = await log(app)
+    assert row["prepare_ms"] >= 100
+    # The first byte is the answering upstream's, not counted from the failed attempt.
+    assert row["upstream_ttfb_ms"] < 150 < row["duration_ms"]
 
 
 @pytest.mark.parametrize(
@@ -563,6 +588,10 @@ async def test_hidden_tool_continuation_failure_does_not_restart_on_another_upst
     assert "failover" not in row
     assert [call["kind"] for call in row["upstream_calls"]] == ["model", "tool_continuation"]
     assert row["upstream_calls"][-1]["status"] == 429
+    # What the loop did before it failed is still in the record.
+    assert row["hidden_rounds"] == 1 and row["first_upstream_input_tokens"] == 100
+    assert [(t["name"], t["outcome"]) for t in row["tools"]] == [("openviking_find", "done")]
+    assert row["upstream_calls"][0]["stop_reason"] == "tool_calls"
 
 
 async def test_compaction_summary_and_main_request_fail_over_separately(running_gateway):

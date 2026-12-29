@@ -322,7 +322,9 @@ async def test_probe_is_a_plain_model_call_when_trusted(running_gateway, capsys)
     else:
         assert enhanced(sent) == (True, True)
         assert "/api/v1/search/search" in calls
-    assert only_record(capsys).get("probe") is (True if trusted else None)
+    record = only_record(capsys)
+    assert record.get("probe") is (True if trusted else None)
+    assert record.get("context_skip_reason") == ("probe" if trusted else None)
     assert bool(writes) is not trusted
 
 

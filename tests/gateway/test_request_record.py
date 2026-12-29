@@ -396,6 +396,38 @@ async def test_record_carries_ids_and_timings(running_gateway, capsys):
         assert record["total_ms"] >= record["added_ms"]
         assert 0 < record["received_at"] <= record["time"]
         assert ("first_chunk_ms" in record) is stream
+        assert record["upstream_calls"][0]["stop_reason"] == "stop"
+        assert "context_skip_reason" not in record
+
+
+@pytest.mark.parametrize(
+    "reason,headers,body",
+    [
+        ("responses_store_enabled", {}, {"input": "hello"}),
+        (
+            "responses_server_state",
+            {},
+            {"input": "hello", "store": False, "previous_response_id": "resp_1"},
+        ),
+        ("compressed_body", {"Content-Encoding": "identity"}, CHAT),
+        ("unsafe_json", {}, {**CHAT, "seed": 2**70}),
+        ("memory_store_failure", {}, {**CHAT, "messages": "malformed"}),
+        ("plugin_present", {}, {**CHAT, "system": "<openviking-context>x</openviking-context>"}),
+        ("auxiliary_request", {"X-Claude-Code-Request-Class": "auxiliary"}, CHAT),
+        ("subagent_request", {"X-Claude-Code-Request-Class": "subagent"}, CHAT),
+    ],
+)
+async def test_record_says_why_no_context_was_added(running_gateway, capsys, reason, headers, body):
+    _, client, _, issued, _, _ = running_gateway
+    path = "/v1/responses" if "input" in body else "/v1/chat/completions"
+    capsys.readouterr()
+    response = await client.post(
+        path,
+        headers=bearer(issued, **{"Content-Type": "application/json", **headers}),
+        content=json.dumps({"model": "model", **body}),
+    )
+    assert response.status_code == 200, response.text
+    assert only_record(capsys)["context_skip_reason"] == reason
 
 
 async def test_degradations_lists_every_value_and_degradation_is_unchanged(running_gateway, capsys):

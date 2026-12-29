@@ -270,7 +270,9 @@ class RequestRecord:
         try:
             yield
         finally:
-            self.metrics[name + "_ms"] = elapsed_ms(started)
+            # A failover prepares again.
+            spent = self.metrics.get(name + "_ms", 0) + elapsed_ms(started)
+            self.metrics[name + "_ms"] = round(spent, 2)
 
     def identify(self, credential):
         self.account, self.user_id = credential["account"], credential["user_id"]
