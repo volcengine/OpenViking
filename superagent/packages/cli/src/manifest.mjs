@@ -106,11 +106,33 @@ export function instanceIdProblem(id, manifest) {
   return null;
 }
 
-export function suggestInstanceId(manifest) {
-  if (!manifest?.agents?.length) return 'primary';
-  for (let index = 2; ; index += 1) {
-    const id = `agent${index}`;
-    if (!manifest.agents.some((agent) => agent.id === id)) return id;
+// The ids that have data on this machine; a removed instance keeps its own.
+export function dataLeftBehind(env = process.env) {
+  try { return fs.readdirSync(path.join(superagentHome(env), 'data')); } catch { return []; }
+}
+
+// The names a new instance starts with: first names that are easy to say and
+// type, and are not words a chat about work would use.
+const NAMES = Object.freeze(['Bob', 'Ken', 'Alice', 'Leo', 'Mia', 'Tom', 'Amy', 'Zoe', 'Ben', 'Lily', 'Luke', 'Nina',
+  'Finn', 'Eva', 'Hugo', 'Emma', 'Oscar', 'Lucy', 'Milo', 'Nora', 'Theo', 'Ella', 'Felix', 'Cora']);
+
+// The name a new instance gets without being asked for one, { id, displayName }:
+// what people call the bot, and the same in lower case for commands and
+// folders. Picked at random, so that the bots of several people in one group
+// chat are not all called the same. `taken`: ids in use somewhere else. `name`:
+// one it goes by already, which it keeps unless an instance here has it.
+export function suggestInstance(manifest, { taken = [], name = null, random = Math.random } = {}) {
+  const here = (manifest?.agents ?? []).flatMap(({ id, displayName }) => [id, displayName ?? id]).map((other) => other.toLowerCase());
+  const used = new Set([...here, ...taken.map((other) => other.toLowerCase())]);
+  if (name && !here.includes(name.toLowerCase())) {
+    const id = name.toLowerCase();
+    return { id: used.has(id) || instanceIdProblem(id, manifest) ? suggestInstance(manifest, { taken, random }).id : id, displayName: name };
+  }
+  for (let round = 1; ; round += 1) {
+    const free = NAMES.map((name) => (round === 1 ? name : `${name}${round}`)).filter((name) => !used.has(name.toLowerCase()));
+    if (free.length === 0) continue;
+    const displayName = free[Math.floor(random() * free.length)];
+    return { id: displayName.toLowerCase(), displayName };
   }
 }
 

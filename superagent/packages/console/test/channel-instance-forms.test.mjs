@@ -10,6 +10,7 @@ import { createConsoleServer } from '../src/console/server.mjs';
 import { createChannelFlows, validateChannelInput } from '../src/console/channel-flow.mjs';
 import { createInstanceCreator } from '../src/console/instance-create.mjs';
 import { createConsoleClient } from '../console/client.js';
+import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 
 function makeTempEnv(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-console-forms-'));
@@ -55,6 +56,9 @@ function writeTestManifest({ configPath, superagentHome, home }, agents = null) 
   fs.writeFileSync(configPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return { manifest, dataDir, workspace, ovConfig };
 }
+
+// No test here reaches an OpenViking of this machine.
+const offline = async () => { throw new Error('offline'); };
 
 function createFakeJobs() {
   const started = [];
@@ -394,6 +398,8 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     env: ctx.env,
     jobs,
     channelFlows,
+    // What this OpenViking user keeps for instances (knownInstances).
+    fetchImpl: async () => Response.json({ status: 'ok', result: [{ uri: 'viking://~/resources/superagent/ken', isDir: true }] }),
     allocate: async () => 19955,
     detect: {
       runtimes: async () => [
@@ -427,8 +433,9 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
 
   // Preflight hides api_key from candidates and exposes only the 6 primary-capable channels
   const pre = await client.newInstance.preflight();
+  assert.ok(pre.reservedIds.includes('console'), 'refused as it is typed, not after everything else is filled in');
   assert.equal(pre.writable, true);
-  assert.equal(pre.suggestedId, 'agent2');
+  assert.equal(pre.suggestedId, pre.suggestedName.toLowerCase());
   assert.equal(pre.ovCandidates.length, 1);
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
@@ -436,10 +443,17 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.deepEqual(pre.privacyConsent.capabilities.find((c) => c.value === 'ownerMessages'),
     { value: 'ownerMessages', owner: true, initial: false, initialRoles: ['colleague'] });
 
+  // The id a new instance is offered here lives on another machine with this
+  // OpenViking user already: another one is offered instead.
+  const elsewhere = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'ken' });
+  assert.notEqual(elsewhere.suggestedId, undefined);
+  assert.notEqual(elsewhere.suggestedId, 'ken');
+
   // Check OV detects legacy 0.5.4 version warning and existing soul
   const ov = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'work' });
   assert.equal(ov.usable, true);
   assert.equal(ov.legacySoulWarning, true);
+  assert.equal(ov.suggestedId, undefined);
   assert.equal(ov.soulExists, true);
   assert.ok(ov.ovToken);
 
@@ -521,7 +535,8 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(fs.readFileSync(path.join(workDataDir, 'telegram.sqlite3'), 'utf8'), 'staged-db');
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
   assert.equal(listenDoc['*'], 'all');
-  assert.ok(soulWritten?.content.includes('Work Bot'));
+  // The daemon puts the instance's name in as it reads the soul.
+  assert.ok(soulWritten?.content.includes('{{AGENT_NAME}}'));
   // The daemon's first start gets to know the owner as a Q&A assistant (onboarding.mjs).
   assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, 'qa');
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
@@ -559,6 +574,7 @@ test('new-instance early binding error cleans up staging files and supports firs
     env: ctx.env,
     jobs,
     channelFlows,
+    fetchImpl: offline,
     allocate: async () => 19901,
     detect: {
       runtimes: async () => [
@@ -577,7 +593,6 @@ test('new-instance early binding error cleans up staging files and supports firs
 
   const pre = await client.newInstance.preflight();
   assert.equal(pre.isFirst, true);
-  assert.equal(pre.suggestedId, 'primary');
   const ov = await client.newInstance.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'primary' });
   assert.equal(ov.usable, true);
 
@@ -730,6 +745,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     env: ctx.env,
     jobs,
     channelFlows: flowsA,
+    fetchImpl: offline,
     allocate: async () => {
       allocCount += 1;
       if (allocCount === 1) await allocGate.promise;
@@ -776,6 +792,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     env: ctx.env,
     jobs,
     channelFlows: flowsB,
+    fetchImpl: offline,
     allocate: async () => 19961,
     detect: {
       runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
@@ -817,7 +834,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
-test('new-instance OV check: the hosted service offers no user creation and says how to make one in its console; a refused creation is reported', async (t) => {
+test('new-instance OV check: runs as the key it was given; a user of its own is a choice where the server makes them, and a refused one is reported', async (t) => {
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
@@ -828,7 +845,7 @@ test('new-instance OV check: the hosted service offers no user creation and says
     channelFlows: createChannelFlows({ env: ctx.env, jobs }),
     allocate: async () => 19962,
     fetchImpl: async (url, init) => {
-      posts.push(url);
+      if (init?.method === 'POST') posts.push(url);
       return Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
     },
     detect: {
@@ -836,7 +853,7 @@ test('new-instance OV check: the hosted service offers no user creation and says
       discoverOV: async () => [],
       openViking: async ({ config }) => ({
         usable: true, url: config.url, authMode: 'api_key', version: '0.5.8',
-        ...(config.api_key === 'assistant-key' ? { user: 'alice-assistant', role: 'user', account: 'acct' } : { user: 'alice', role: 'admin', account: 'acct' }),
+        user: 'alice', role: 'admin', account: 'acct',
       }),
     },
     soulTools: { read: async () => '', write: async () => {} },
@@ -844,11 +861,7 @@ test('new-instance OV check: the hosted service offers no user creation and says
   const pre = await creator.preflight({ writable: true });
 
   const hosted = await creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' });
-  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', admin: true }]);
-  assert.equal(hosted.hostedUserHint, true);
-  const assistant = await creator.checkOv({ mode: 'hosted', apiKey: 'assistant-key', instanceId: 'work' });
-  assert.deepEqual(assistant.identityChoices, [{ mode: 'key', user: 'alice-assistant', admin: false }]);
-  assert.equal(assistant.hostedUserHint, false, 'a key of its own needs no advice');
+  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', sharedWith: null }]);
 
   const payload = (ovToken) => ({
     revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
@@ -860,13 +873,63 @@ test('new-instance OV check: the hosted service offers no user creation and says
 
   // A self-hosted administrator key may still be refused: reported, nothing left behind.
   const own = await creator.checkOv({ mode: 'manual', url: 'https://ov.example', apiKey: 'admin-key', instanceId: 'work' });
-  assert.equal(own.identityChoices[0].mode, 'register');
-  assert.equal(own.hostedUserHint, false);
+  assert.deepEqual(own.identityChoices.map(({ mode }) => mode), ['key', 'register']);
   await assert.rejects(() => creator.startCreateFlow(payload(own.ovToken)),
     (e) => e.status === 502 && e.code === 'ov_register_failed' && /HTTP 403/.test(e.details?.message));
   assert.deepEqual(posts, ['https://ov.example/api/v1/admin/accounts/acct/users']);
   assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov', 'work.json')), false);
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
+});
+
+test('a new instance on the OpenViking user of another one gets a soul of its own, as in the terminal setup', async (t) => {
+  const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
+  for (const { choice, refused, own, content, listens } of [
+    { choice: { role: 'qa' }, own: true, content: rolePresetText('qa'), listens: 'all' },
+    { choice: { role: null }, own: true, content: `${rolePresetText('colleague')}Answer in rhyme.\n`, listens: 'mention' },
+    // Not written: it goes on with the one that is there, whatever was picked.
+    { choice: { role: 'qa' }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
+  ]) {
+    const ctx = makeTempEnv(t);
+    const { ovConfig } = writeTestManifest(ctx);
+    const connection = { url: 'https://ov.example', api_key: 'owner-key', user: 'amy' };
+    fs.writeFileSync(ovConfig, JSON.stringify(connection));
+    const jobs = createFakeJobs();
+    const written = [];
+    const creator = createInstanceCreator({
+      env: ctx.env,
+      jobs,
+      channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: { async bindWeixin() { return {}; } } }),
+      allocate: async () => 19963,
+      fetchImpl: offline,
+      detect: {
+        runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+        discoverOV: async () => [],
+        openViking: async () => ({ usable: true, url: connection.url, authMode: 'api_key', version: '0.6.0', user: 'amy', account: 'default' }),
+      },
+      soulTools: {
+        read: async () => soulThere,
+        write: async ({ uri, content: text }) => { written.push([uri, text]); if (refused) throw new Error('HTTP 503'); },
+      },
+    });
+    const pre = await creator.preflight({ writable: true });
+    const ov = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
+    assert.deepEqual(ov.identityChoices, [{ mode: 'key', user: 'amy', sharedWith: 'Vika' }]);
+    let flow = await creator.startCreateFlow({
+      revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+      ...choice, soulAction: 'keep', ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+    });
+    for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+      flow = await creator.readFlow(flow.id);
+    }
+    assert.equal(flow.state, 'done');
+    const uri = 'viking://~/resources/superagent/work/SOUL.md';
+    assert.deepEqual(written, [[uri, content]], 'nothing is written over the first one’s');
+    const [, agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+    assert.equal(agent.soulUri, own ? uri : OV_SOUL_URI);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8')).role, own && choice.role ? choice.role : 'colleague');
+  }
 });
 
 test('concurrent manual Lark bindings cannot bypass busy check or orphan the active flow', async (t) => {

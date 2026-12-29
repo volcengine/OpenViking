@@ -10,6 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
@@ -41,6 +42,8 @@ import {
 } from './pm2.mjs';
 
 export { cleanPm2ControlEnv, requestPm2Env, resolveRelease, verifyPm2App } from './pm2.mjs';
+
+const { loadDeploymentManifest } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // pm2 is a shell shim on POSIX and a batch file on Windows; the platform adapter
 // runs the Node entrypoint behind either one.
@@ -156,6 +159,7 @@ async function upgradeApp(spec, {
   fetchImpl,
   readyOptions,
   pm2Env,
+  restart = false,
 }) {
   const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
   const previous = processes.find((processInfo) => processInfo?.name === spec.app) || null;
@@ -165,8 +169,9 @@ async function upgradeApp(spec, {
   const stopTimeout = pm2StopTimeout(previous);
   // Already on the release being published and answering: restarting it would
   // only take a working instance down, which is what makes `upgrade` on the
-  // installed version a no-op. An instance still behind keeps its restart.
-  if (previousWasOnline && (await releaseOfRunningProcess(baseDir, previous)) === path.basename(release)) {
+  // installed version a no-op. An instance still behind keeps its restart, and
+  // so does one whose agent CLI was just updated (`restart`): it runs the old one.
+  if (!restart && previousWasOnline && (await releaseOfRunningProcess(baseDir, previous)) === path.basename(release)) {
     const ready = await waitUntilReady(spec.readyUrl, fetchImpl, { ...(readyOptions ?? {}), attempts: 2, intervalMs: 500 })
       .then(() => true, () => false);
     if (ready) return { skipped: true };
@@ -288,6 +293,7 @@ export async function upgradeTarget(target, {
   mode = upgradeMode(),
   republishPreviousImpl = republishPrevious,
   restartSelfImpl = null,
+  updateRuntimes = async () => [],
   selfEntry = fileURLToPath(import.meta.url),
 } = {}) {
   // The manifest is read on every request, so an instance added since the
@@ -319,6 +325,8 @@ export async function upgradeTarget(target, {
     if (!isInside(release, configPath)) throw new Error('ecosystem config resolves outside the release');
 
     const specs = getUpgradeTargets(target, targets).map(([, spec]) => spec);
+    const runtimes = await updateRuntimes(target, { env: pm2Env }).catch(() => []);
+    const renewed = new Set(runtimes.flatMap(({ instances }) => instances).map((id) => `superagent-${id}`));
 
     const startSpec = (appRelease, appConfig, spec) => upgradeApp(spec, {
       baseDir,
@@ -329,6 +337,7 @@ export async function upgradeTarget(target, {
       fetchImpl,
       readyOptions,
       pm2Env,
+      restart: renewed.has(spec.app),
     });
 
     const upgraded = [];
@@ -410,6 +419,7 @@ export async function upgradeTarget(target, {
       upgraded: upgradedApps,
       previousReleases,
       removedApps,
+      ...(runtimes.length ? { runtimes } : {}),
       release,
       commit: publication.commit,
       version: publication.version,
@@ -475,11 +485,24 @@ export function installedPublication(record) {
   };
 }
 
+// Codex and Claude Code are the owner's own installs, and an old one is refused
+// the newer models: an upgrade brings the ones its instances run on up to date
+// too. The CLI has what does it and is loaded only here, so that nothing about
+// it can keep an upgrade from running.
+async function updateTargetRuntimes(target, { env }) {
+  // Targets that stand in for the manifest (targets.mjs) have no runtime.
+  if (process.env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON) return [];
+  const manifest = loadDeploymentManifest(process.env);
+  const { updateRuntimesOf } = await import('../../cli/src/runtime-update.mjs');
+  return updateRuntimesOf(manifest.agents.filter(({ id }) => target === 'all' || id === target), { env: { ...manifest.env, ...env } });
+}
+
 // An upgrade job. The publication record is consumed once the job has rolled
 // onto it, whatever came of that; a job that never got that far (another
 // deploy held the lock) leaves it for the retry.
 export async function upgradeInstalled(target, {
   releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
+  updateRuntimes = updateTargetRuntimes,
   ...options
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
@@ -492,6 +515,7 @@ export async function upgradeInstalled(target, {
   try {
     return await upgradeTarget(target, {
       releaseLink,
+      updateRuntimes,
       ...options,
       publishReleaseImpl: (publishOptions) => {
         used = true;

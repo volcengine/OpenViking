@@ -211,7 +211,8 @@ export function validateChannelInput(type, payload = {}, {
 
   if (type === 'lark') {
     if (!larkCliAvailable) throw new FlowError(503, 'lark_cli_missing');
-    const source = payload.source === 'manual' ? 'manual' : 'select';
+    // A new bot, one picked on the Feishu/Lark page, or one typed in.
+    const source = ['manual', 'create'].includes(payload.source) ? payload.source : 'select';
     const access = source === 'manual' ? 'owner' : (payload.access === 'bot' ? 'bot' : 'owner');
     let app = null;
     if (source === 'manual') {
@@ -285,8 +286,8 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
     },
 
     async bindLark({ plan, input, profile, larkCliBin, signal, onScan, onStep, onWarning }) {
-      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, scanApp },
-        { LarkCli }, { larkScopes }] = await Promise.all([
+      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, saveUnavailable, scanApp },
+        { LarkCli }, { larkScopes, readSettled }] = await Promise.all([
         import('../../../cli/src/lark-app.mjs'),
         import('../../../cli/src/lark-cli.mjs'),
         import('../../../cli/src/setup.mjs'),
@@ -297,21 +298,22 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
 
       let app = input.app;
       if (!app) {
-        onStep(1, totalSteps, 'lark_scan_app');
+        onStep(1, totalSteps, 'lark_app');
         try {
           app = await scanApp({
-            mode: 'select',
+            mode: input.source,
             name: plan.displayName,
             description: 'https://openviking.ai/superagent Your local coding agent in Agent IM',
             scopes,
             signal,
             onQRCode: ({ url, expiresIn }) => {
               onScan({
-                titleKey: totalSteps === 1 ? 'lark_scan_app_single' : 'lark_scan_app_first',
+                titleKey: input.source === 'create' ? 'lark_create' : 'lark_select',
+                titleArgs: [plan.displayName],
+                page: true,
                 where: 'lark',
                 url,
                 matrix: qrRows(url),
-                statusKey: 'waiting_scan',
                 expiresAt: Date.now() + (Number(expiresIn) || 300) * 1000,
                 notes: [],
               });
@@ -331,7 +333,8 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
 
       let inspected = null;
       try {
-        inspected = await inspectApp(app, { fetchImpl });
+        const read = () => inspectApp(app, { fetchImpl });
+        inspected = input.app ? await read() : await readSettled(read, scopes);
       } catch (error) {
         if (error instanceof LarkPolicyError) throw new FlowError(400, 'lark_policy_refused', { message: error.message });
         if (error instanceof LarkCredentialsError) throw new FlowError(400, 'lark_credentials_invalid', { message: error.message });
@@ -340,15 +343,20 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (inspected?.callbacks.type === 'webhook') {
         throw new FlowError(400, 'lark_webhook_unsupported');
       }
-      if (inspected && lacksAny(missingConfig(scopes, inspected))) {
-        onWarning('lark_missing_config');
+      const missing = inspected && missingConfig(scopes, inspected);
+      if (missing && lacksAny(missing)) {
+        // What a page of ours was confirmed without is not on offer, or awaits
+        // an administrator: kept with the instance, so that nothing asks for it
+        // again (lark-app.mjs).
+        if (!input.app) saveUnavailable(plan.dataDir, app.appId, missing);
+        onWarning(input.app ? 'lark_missing_config' : inspected.online && !inspected.pendingReview ? 'lark_unavailable' : 'lark_awaiting');
       }
 
       if (scopes.user.length === 0) {
         await larkCli.logoutUser({ profile }).catch(() => {});
         await larkCli.configureProfile({ profile, ...app });
         await larkCli.logoutUser({ profile }).catch(() => {});
-        return { profile, ownerOpenId: app.ownerOpenId ?? null, appName: inspected?.botName ?? inspected?.name ?? null };
+        return { profile, ownerOpenId: app.ownerOpenId ?? null, appId: app.appId, appName: inspected?.botName ?? inspected?.name ?? null };
       }
 
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
@@ -356,13 +364,14 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
       const login = await larkCli.beginUserLogin({ profile, scopes: grantedUserScopes(scopes, inspected) });
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
-      onStep(totalSteps, totalSteps, 'lark_scan_user');
+      onStep(totalSteps, totalSteps, 'lark_authorize');
       onScan({
-        titleKey: input.source === 'manual' ? 'lark_scan_user_single' : 'lark_scan_user_second',
+        titleKey: 'lark_authorize',
+        titleArgs: [inspected?.botName ?? plan.displayName],
+        page: true,
         where: 'lark',
         url: login.url,
         matrix: qrRows(login.url),
-        statusKey: 'waiting_auth',
         expiresAt: Date.now() + 15 * 60_000,
         notes: [],
       });
@@ -382,7 +391,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
         onWarning('lark_different_owner_accounts');
       }
-      return { profile, ownerOpenId, appName: inspected?.botName ?? inspected?.name ?? null };
+      return { profile, ownerOpenId, appId: app.appId, appName: inspected?.botName ?? inspected?.name ?? null };
     },
 
     async bindWeixin({ dataDir, signal, onScan, onStatus, onInputRequest }) {

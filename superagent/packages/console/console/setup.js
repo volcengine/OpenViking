@@ -1,3 +1,4 @@
+import { pageCard, qrImage } from './channel-form.js';
 import { localized, language, t } from './i18n.js';
 
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
@@ -14,30 +15,6 @@ const ENDED = localized(() => ({
 }));
 const SVG = 'http://www.w3.org/2000/svg';
 
-// A code from its rows of '0' and '1', one path, on white so any scanner reads it.
-function qrImage(matrix) {
-  const size = matrix.length;
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
-  svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', t("二维码"));
-  const path = document.createElementNS(SVG, 'path');
-  let d = '';
-  matrix.forEach((row, y) => {
-    for (let x = 0; x < row.length; x += 1) {
-      if (row[x] !== '1') continue;
-      let end = x;
-      while (row[end + 1] === '1') end += 1;
-      d += `M${x} ${y}h${end - x + 1}v1h-${end - x + 1}z`;
-      x = end;
-    }
-  });
-  path.setAttribute('d', d);
-  svg.append(path);
-  return svg;
-}
-
 export function createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged }) {
   let session = null;
   let timer = null;
@@ -48,6 +25,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
   let lost = false;
   // The end state the instance list was last refreshed for.
   let ended = null;
+  // Whether the code of a page to open is unfolded.
+  let phone = false;
 
   const web = (text) => /^https?:\/\//i.test(text);
   // Text with its links clickable: setup prints addresses to open.
@@ -115,16 +94,21 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
 
   // ---- the open question
 
+  const optionText = (choice) => h('span', { class: 'setup-option-text' }, h('b', {}, choice.label), choice.hint ? h('small', {}, choice.hint) : null);
+
   function questionForm(question) {
     const error = h('div', { class: 'setup-error', role: 'alert' }, question.error ?? '');
     const buttons = [];
     let read = () => null;
     let body;
+    let options = [];
     const submit = (value) => {
       for (const button of buttons) button.disabled = true;
       answer({ question: question.id, value });
     };
-    const ok = h('button', { class: 'btn primary', type: 'submit' }, t("确定"));
+    // With one way on, the button says it: no list to pick from.
+    const only = question.type === 'select' && question.choices.length === 1 ? question.choices[0] : null;
+    const ok = h('button', { class: 'btn primary', type: 'submit' }, only?.label ?? t("确定"));
     buttons.push(ok);
 
     if (question.type === 'text' || question.type === 'secret') {
@@ -142,16 +126,20 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       buttons.push(yes, no);
       body = null;
       queueMicrotask(() => (question.initial ? yes : no).focus());
+    } else if (only) {
+      body = only.hint ? h('div', { class: 'setup-foot' }, only.hint) : null;
+      read = () => 0;
+      queueMicrotask(() => ok.focus());
     } else {
       const multiple = question.type === 'multiselect';
       const chosen = new Set(question.initial ?? []);
       const enabled = question.choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
       if (!multiple && !chosen.size) chosen.add(enabled[0]);
-      const options = question.choices.map((choice, index) => h('button', {
+      options = question.choices.map((choice, index) => h('button', {
         class: 'setup-option', type: 'button', role: multiple ? 'checkbox' : 'radio', disabled: choice.disabled,
         'aria-checked': String(chosen.has(index)), tabindex: '-1',
         onclick: () => pick(index), ondblclick: () => { if (!multiple) submit(index); },
-      }, h('span', { class: `setup-mark ${multiple ? 'box' : ''}` }), h('span', { class: 'setup-option-text' }, h('b', {}, choice.label), choice.hint ? h('small', {}, choice.hint) : null)));
+      }, h('span', { class: `setup-mark ${multiple ? 'box' : ''}` }), optionText(choice)));
       const refresh = () => options.forEach((option, index) => option.setAttribute('aria-checked', String(chosen.has(index))));
       let cursor = enabled.includes([...chosen][0]) ? [...chosen][0] : enabled[0];
       const focus = (index) => {
@@ -191,7 +179,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       error,
       h('div', { class: 'setup-actions' }, back, h('span', { class: 'grow' }), question.type === 'confirm' ? buttons : ok));
     form.relabel = () => {
-      ok.textContent = t("确定");
+      if (!only) ok.textContent = t("确定");
       if (back) back.textContent = t("← 上一步");
       if (question.type === 'confirm') {
         buttons[0].textContent = t("是");
@@ -200,6 +188,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       const warning = form.querySelector('.setup-foot.warn');
       if (warning) warning.textContent = t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。");
     };
+    // What is known by now of the choices: some of it is looked up while they show.
+    form.setChoices = (choices) => options.forEach((option, index) => option.lastChild.replaceWith(optionText(choices[index])));
     form.setError = (text) => {
       error.textContent = text ?? '';
       for (const button of buttons) button.disabled = false;
@@ -216,6 +206,10 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       keys?.back ? h('button', { class: 'btn', type: 'button', onclick: () => press({ back: true }) }, t("← 返回")) : null,
     ];
     if (!scan) return h('div', { class: 'setup-ask panel setup-wait' }, h('div', { class: 'setup-actions' }, buttons));
+    if (scan.page) {
+      return h('div', { class: 'setup-ask panel setup-page' }, pageCard(h, { ...scan, phone, onPhone: (open) => { phone = open; }, actions: buttons }),
+        scan.notes.map((note) => h('div', { class: 'setup-line info' }, h('span', { class: 'setup-icon' }, '·'), h('span', {}, note))));
+    }
     return h('div', { class: 'setup-ask panel setup-scan' },
       h('div', { class: 'setup-qr' }, qrImage(scan.matrix)),
       h('div', { class: 'setup-scan-text' },
@@ -255,8 +249,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     show(head(null), note,
       h('section', { class: 'panel setup-intro' },
         h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("新建、修改或删除实例"))),
-        h('p', {}, t("向导会依次问 OpenViking 连接、机器人的名字和角色、Agent 运行时、要接入的消息渠道，确认后扫码接入并启动。修改已有实例时只改你选的那几项。")),
-        h('p', { class: 'muted' }, t("确认之前不会保存任何配置，中途可以取消。同一时间只能有一个向导在进行。")),
+        h('p', {}, t("新建只问两件事：记忆存在哪个 OpenViking，在哪里和它聊天。修改已有实例时只改你选的那几项。")),
+        h('p', { class: 'muted' }, t("中途可以取消。同一时间只能有一个向导在进行。")),
         h('div', { class: 'setup-actions' }, begin)));
   }
 
@@ -274,7 +268,10 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       const kept = formFor === session.question.id ? document.querySelector('.setup-ask') : null;
       if (kept?.setError) {
         if (relabel) kept.relabel();
-        else kept.setError(session.question.error);
+        else {
+          kept.setError(session.question.error);
+          if (session.question.choices) kept.setChoices(session.question.choices);
+        }
         active = kept;
       } else {
         active = questionForm(session.question);

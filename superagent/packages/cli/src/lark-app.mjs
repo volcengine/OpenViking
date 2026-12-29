@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { registerApp } from '@larksuiteoapi/node-sdk';
+import { MEETING_EVENT_TYPES } from '../../daemon/src/meeting/events.mjs';
 
 // Get a Feishu/Lark bot app by QR scan, then read back what it has. The scan
 // goes through the official SDK's registerApp (the device flow of the app
@@ -15,14 +18,17 @@ import { registerApp } from '@larksuiteoapi/node-sdk';
 // drops unknown scope names silently, so the caller compares the granted
 // scopes with the request.
 
-// Messages to the bot, their recalls and reactions, and comments on documents
-// that mention it or answer it (drive.notice.comment_add_v1).
+// Messages to the bot, their recalls and reactions, comments on documents that
+// mention it or answer it (drive.notice.comment_add_v1), and the meetings it is
+// invited to. These are the events the daemon listens for on the long
+// connection: one the app does not have never arrives.
 export const EVENTS = Object.freeze([
   'im.message.receive_v1', 'im.message.recalled_v1', 'im.message.reaction.created_v1', 'im.message.reaction.deleted_v1',
-  'drive.notice.comment_add_v1',
+  'drive.notice.comment_add_v1', ...MEETING_EVENT_TYPES,
 ]);
 export const MESSAGE_EVENT = 'im.message.receive_v1';
 export const COMMENT_EVENT = 'drive.notice.comment_add_v1';
+export const MEETING_EVENTS = MEETING_EVENT_TYPES;
 export const CALLBACKS = Object.freeze(['card.action.trigger']);
 
 export class LarkRegistrationError extends Error {
@@ -191,8 +197,46 @@ export function missingConfig(scopes, inspected) {
   };
 }
 
+export const lackCount = (missing) => missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length;
+
 export function lacksAny(missing) {
-  return missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length > 0;
+  return lackCount(missing) > 0;
+}
+
+// Whether the bot gets no messages until an administrator approves its version.
+export function awaitsApproval(inspected, missing) {
+  return !inspected.online || (inspected.pendingReview && Boolean(missing.events?.includes(MESSAGE_EVENT)));
+}
+
+// What Feishu/Lark does not open to this app. Its confirm page leaves out,
+// without a word, every scope the platform or the organization's policy does
+// not offer there, so scanning again never adds it: what an app still lacks
+// after a confirmed scan is kept beside the instance and is no longer reported
+// as something to complete. So is what a version awaiting an administrator may
+// still bring: once it has, the app no longer lacks it. Never the message
+// event: every bot can have it, and is of no use without.
+const unavailableFile = (dataDir) => path.join(dataDir, 'lark-app.json');
+
+export function saveUnavailable(dataDir, appId, missing) {
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const unavailable = { ...missing, events: missing.events?.filter((event) => event !== MESSAGE_EVENT) ?? null };
+  fs.writeFileSync(unavailableFile(dataDir), `${JSON.stringify({ appId, unavailable }, null, 2)}\n`, { mode: 0o600 });
+}
+
+// `missing` (missingConfig) without what is known to be unavailable to the app.
+export function withoutUnavailable(missing, { dataDir, appId }) {
+  let known = null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(unavailableFile(dataDir), 'utf8'));
+    if (saved.appId === appId) known = saved.unavailable;
+  } catch { /* None kept. */ }
+  if (!known) return missing;
+  const left = (items, gone) => items && items.filter((item) => !gone?.includes(item));
+  return {
+    scopes: { tenant: left(missing.scopes.tenant, known.scopes?.tenant), user: left(missing.scopes.user, known.scopes?.user) },
+    events: left(missing.events, known.events),
+    callbacks: left(missing.callbacks, known.callbacks),
+  };
 }
 
 // The user scopes to ask the owner for: those the app has, when it has any.

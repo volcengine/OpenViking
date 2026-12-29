@@ -58,7 +58,7 @@ export async function loginCommand([connector, requested, ...extra], {
   const label = IM_LABELS[connector];
   const deployment = loadInstances(env);
   if (!deployment) throw new Error(t('还没有任何实例：先运行 ovsa setup', 'No instance yet: run ovsa setup first'));
-  const named = requested && deployment.agents.find((agent) => agent.id === requested);
+  const named = requested && deployment.agents.find((agent) => agent.id === requested.toLowerCase());
   if (named && !named.connectors.includes(connector)) {
     throw new Error(t(`实例 ${requested} 没有接${label}；要接入，运行 ovsa setup，选择修改 ${requested}`,
       `Instance ${requested} has no ${label}; to connect it, run ovsa setup and change ${requested}`));

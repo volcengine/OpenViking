@@ -15,9 +15,11 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
+import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
 import { Prompter } from '../src/prompt.mjs';
+import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
 import { validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
 
@@ -113,10 +115,12 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', OV_SUPERAGENT_LANG: 'en' },
     homeDir: home,
     detect: {
-      runtimes: async () => runtimes,
+      search: () => foundRuntimes(runtimes),
       openViking: async () => ({ configPath: null, url: 'http://127.0.0.1:1933', usable: true }),
       dsh: async (args) => dsh.probe(args),
     },
+    updates: { plan: async () => null },
+    suggest: () => ({ id: 'primary', displayName: 'OpenViking SuperAgent' }),
     dshModels: { validate: dsh.validate },
     configureOV: async ({ preferredConfigPath, detect, ...rest }) => {
       const detected = await detect({ ...rest, configPath: preferredConfigPath });
@@ -145,14 +149,9 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
 }
 
 // Every answer the DSH questions need, in a terminal flow, with `weixin` as the
-// only IM (no Feishu scan, so the DSH questions are the only interactive ones).
-function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {}) {
+// chat app (no Feishu page, so the DSH questions are the only interactive ones).
+function dshAnswers({ add = true, pasteKey = 'sk-test-only' } = {}) {
   return [
-    { match: /Bot name/, answer: 'OpenViking SuperAgent' },
-    { match: /Its role/, answer: 'colleague' },
-    { match: /Workspace/, answer: '' },
-    { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
-    { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),
     // so the four answers below are the whole wizard.
@@ -162,23 +161,16 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {
     { match: /^Credential$/, answer: 'paste' },
     { match: /Key value/, answer: pasteKey },
     { match: /Write it this way\?/, answer: true },
-    { match: /Which IMs/, answer: ['weixin'] },
-    { match: /Start scanning\?/, answer: true },
+    { match: /Where to chat with it/, answer: 'weixin' },
   ];
 }
 
-test('DSH setup keeps an independent profile while selecting a host skill root', async (t) => {
-  const h = harness(t, {
-    runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null,
-    script: dshAnswers({ skills: ['host-dsh'] }),
-  });
+test('a new DSH instance has a profile of its own and the default skill directories, without being asked about them', async (t) => {
+  const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
   assert.equal(await setupCommand(h.options), 0);
   const agent = h.manifest().agents[0];
   assert.equal(agent.dshHomeMode, 'isolated');
-  assert.deepEqual(agent.dshSkillRoots, ['host-dsh']);
-  const skills = h.prompter.choices.get('Which skill directories are enabled (6 isolated; unchecked roots stay off)');
-  assert.equal(skills.length, 6);
-  assert.equal(h.prompter.questions.includes('DSH configuration'), false);
+  assert.deepEqual(agent.dshSkillRoots, defaultDshSkillRoots('isolated'));
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
   assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml')), true);
 });
@@ -231,7 +223,7 @@ test('the draft is not written to the instance home before the instance is saved
     detectDsh: () => null,
     script: dshAnswers(),
     onAsk: (question) => {
-      if (/Start scanning\?/.test(question)) existingAtSavePrompt = fs.existsSync(h.dataDir);
+      if (/Where to chat with it/.test(question)) existingAtSavePrompt = fs.existsSync(h.dataDir);
     },
   });
   assert.equal(await setupCommand(h.options), 0);
@@ -259,8 +251,7 @@ test('without a terminal, setup prints the hint and refuses to save a model-less
     runtimes: [dshRuntime()],
     detectDsh: () => null,
     // A line-driven Prompter (no isTTY): the wizard must not add a question.
-    // name, role, workspace, runtime, DSH mode, skill roots, IMs, confirm
-    answers: ['小V', '', '', '1', '1', '', '2', 'y'],
+    answers: [],
   });
   await assert.rejects(setupCommand(h.options), /DeepSeek Harness has no usable model; nothing was saved/);
   // On Windows the command is the batch launcher, so the hint names

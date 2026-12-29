@@ -7,7 +7,7 @@ import test from 'node:test';
 import { BANNER_ROWS, BANNER_WIDTH, COMPACT_BANNER_WIDTH, bannerLines, openingBanner, playBanner } from '../src/banner.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { urlOpenCommand, qrLines, showScan } from '../src/qr.mjs';
-import { ansi256, box, colorDepth, flushOutput, mix, stripAnsi, width } from '../src/ui.mjs';
+import { ansi256, box, colorDepth, flushOutput, mix, stripAnsi, width, wrapText } from '../src/ui.mjs';
 
 // A colour terminal of a given size, recording what is written.
 function screen({ columns = 100, rows = 40, depth = 24 } = {}) {
@@ -43,6 +43,15 @@ test('widths count CJK as two columns and escape codes as none', () => {
   assert.equal(width('飞书 · 微信'), 11);
   assert.equal(width('\x1b[38;2;1;2;3m飞\x1b[0m'), 2);
   assert.equal(stripAnsi('\x1b[1mOV\x1b[22m'), 'OV');
+});
+
+test('a long line breaks between words, and never inside a command or an address', () => {
+  assert.deepEqual(wrapText('其他不受影响。运行 ovsa login lark 可以看', 24), ['其他不受影响。运行 ovsa', 'login lark 可以看']);
+  assert.deepEqual(wrapText('读文档、日历、聊天', 9), ['读文档、', '日历、聊', '天'], 'no row starts with punctuation');
+  const url = `https://ov.example/${'x'.repeat(30)}`;
+  assert.deepEqual(wrapText(`open ${url} first`, 20), ['open', url, 'first']);
+  const linked = '点一下 \x1b]8;;https://ov.example\x07打开飞书\x1b]8;;\x07，再继续';
+  assert.deepEqual(wrapText(linked, 14).map(width), [13, 10], 'escape codes take no room');
 });
 
 test('colours fall back to 256 colours, and nothing without a terminal', () => {

@@ -8,7 +8,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 import { GoBack, PromptAborted } from '../src/prompt.mjs';
-import { showScan } from '../src/qr.mjs';
+import { showPage, showScan } from '../src/qr.mjs';
+import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
 import { WebPrompter } from '../src/web-prompter.mjs';
 import { PRIVACY_CONSENT_VERSION } from '../src/privacy-consent.mjs';
@@ -51,10 +52,22 @@ test('choices are answered by index and come back as their values; a secret is n
   prompter.answer({ question: many.id, value: [1, 0] });
   assert.deepEqual(await ims, ['lark', 'weixin']);
 
+  // What takes time to find out joins the open question.
+  const late = prompter.select('要做什么', [{ label: '修改 Bob', value: 'bob' }], { later: Promise.resolve([{ label: '修改 Bob', value: 'bob', hint: '缺 3 个权限' }]) });
+  assert.deepEqual(prompter.view().question.choices, [{ label: '修改 Bob' }]);
+  await tick();
+  assert.deepEqual(prompter.view().question.choices, [{ label: '修改 Bob', hint: '缺 3 个权限' }]);
+  prompter.answer({ question: prompter.view().question.id, value: 0 });
+  assert.equal(await late, 'bob');
+
   const secret = prompter.secret('App Secret');
   prompter.answer({ question: prompter.view().question.id, value: 's3cret' });
   assert.equal(await secret, 's3cret');
   assert.ok(!JSON.stringify(prompter.view()).includes('s3cret'));
+  const key = prompter.secret('API Key', { tail: 5 });
+  prompter.answer({ question: prompter.view().question.id, value: `${'k'.repeat(40)}7k2qx` });
+  assert.equal(await key, `${'k'.repeat(40)}7k2qx`);
+  assert.equal(prompter.view().entries.at(-1).text, '******7k2qx');
 
   const sure = prompter.confirm('确认删除这个实例？', false);
   assert.equal(prompter.view().question.initial, false);
@@ -62,7 +75,7 @@ test('choices are answered by index and come back as their values; a secret is n
   assert.equal(await sure, true);
 });
 
-test('back leaves a question only while setup lets it, and a confirm nobody answers resolves to null', async () => {
+test('back leaves a question only while setup lets it', async () => {
   const prompter = new WebPrompter();
   const first = prompter.select('要做什么', [{ label: '新建一个实例', value: 'new' }], { back: false });
   prompter.navigable = true;
@@ -76,9 +89,6 @@ test('back leaves a question only while setup lets it, and a confirm nobody answ
   assert.equal(prompter.view().question.back, true);
   prompter.answer({ question: prompter.view().question.id, back: true });
   await assert.rejects(second, GoBack);
-
-  assert.equal(await prompter.confirm('开机后自动启动？', true, { timeoutMs: 5 }), null);
-  assert.equal(prompter.view().question, null);
 });
 
 test('the record follows the terminal: spinners settle in place and rewind takes back what came after the mark', () => {
@@ -151,41 +161,42 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const calls = [];
   const prompter = new WebPrompter();
-  const consent = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs'] };
   const running = setupCommand({
     prompter,
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', LANG: 'zh_CN.UTF-8' },
     homeDir: home,
     detect: {
-      runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex:', bin: '/opt/codex/bin/codex', binEnv: 'CODEX_BIN', available: true, note: '已登录' }],
+      search: () => foundRuntimes([{ id: 'codex', label: 'Codex', model: 'codex:', bin: '/opt/codex/bin/codex', binEnv: 'CODEX_BIN', available: true, note: '已登录' }]),
       openViking: async () => ({ configPath: null, url: 'http://127.0.0.1:1933', usable: true }),
     },
     configureOV: async ({ detect, ...options }) => detect(options),
     soul: { read: async () => '', write: async (input) => input.uri },
     connect: {
-      // The scan is drawn through the prompter, and resolves once the page shows it.
+      // The page to confirm is shown through the prompter, for the browser this one is open in.
       lark: async ({ plan, profile, prompter: asking }) => {
-        const scan = showScan(asking, { url: 'https://open.feishu.cn/page/launcher?user_code=ABCD', title: '第 1 次扫码', label: '等待扫码' });
-        calls.push(['lark', plan.id, asking.view().scan.title]);
-        scan.stop();
-        return { profile, ownerOpenId: 'ou_owner' };
+        const page = showPage(asking, { url: 'https://open.feishu.cn/page/launcher?user_code=ABCD', title: '创建飞书机器人 Bob', todo: '在页面上点创建' });
+        const { title, page: opens, todo } = asking.view().scan;
+        calls.push(['lark', plan.id, [title, opens, todo]]);
+        page.stop();
+        return { profile, ownerOpenId: 'ou_owner', name: '小维' };
       },
       greet: async (message) => { calls.push(['greet', message.userId]); },
     },
     control: { start: async (target) => { calls.push(['start', target]); return 0; } },
+    updates: { plan: async () => null },
+    suggest: () => ({ id: 'bob', displayName: 'Bob' }),
     listen: async () => ({ wait: async () => true }),
     allocate: async () => 3738,
-    consent: async () => consent,
   });
 
-  // The page: every question takes the value it shows, except the name.
+  // The page: every question takes the value it shows.
   const seen = [];
   const answering = (async () => {
     for (;;) {
       const { question, keys } = prompter.view();
       if (question) {
         seen.push(question.label);
-        const value = { text: question.label.startsWith('机器人名字') ? '小维' : '', confirm: true, select: question.initial?.[0] ?? 0, multiselect: question.initial }[question.type];
+        const value = { text: '', confirm: true, select: question.initial?.[0] ?? 0, multiselect: question.initial }[question.type];
         prompter.answer({ question: question.id, value });
       } else if (keys?.keys.some((item) => item.key === 's')) {
         prompter.press({ key: 's' });
@@ -199,17 +210,14 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   await answering;
 
   assert.equal(code, 0);
-  assert.deepEqual(seen.filter((label) => /机器人名字|它的角色|工作目录|Agent 运行时|接入哪些 IM|飞书机器人|开始/.test(label)).map((label) => label.replace(/[（(].*$/, '')),
-    ['机器人名字', '它的角色', '工作目录', 'Agent 运行时', '接入哪些 IM', '飞书机器人', '开始扫码？']);
+  assert.deepEqual(seen, ['在哪里和它聊天', '可以开始吗']);
   const manifest = JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8'));
-  assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent],
-    ['primary', '小维', ['lark'], consent]);
-  assert.deepEqual(calls.map((call) => call.slice(0, 2)),
-    [['lark', 'primary'], ['start', 'primary'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
-  assert.equal(calls[0][2], '第 1 次扫码');
+  assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent.version],
+    ['bob', '小维', ['lark'], PRIVACY_CONSENT_VERSION]);
+  assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'bob'], ...(capabilities.console ? [['start', 'console']] : [])]);
   const record = prompter.view().entries;
   assert.deepEqual(record.filter((entry) => entry.kind === 'section').map((entry) => [entry.text, entry.step]),
-    [['OpenViking 记忆', 1], ['机器人', 2], ['消息渠道', 3], ['确认', 4], ['启动', undefined]]);
-  assert.ok(record.some((entry) => entry.kind === 'answer' && entry.label.startsWith('机器人名字') && entry.text === '小维'));
-  assert.ok(record.some((entry) => entry.text.includes('小维 (primary) 已就绪')), 'the summary is the last thing the page shows');
+    [['连接 OpenViking', 1], ['接入聊天', 2], ['启动', 3]]);
+  assert.ok(record.some((entry) => entry.kind === 'answer' && entry.label === '聊天' && entry.text === '飞书'));
+  assert.ok(record.some((entry) => entry.text.includes('小维 (bob) 已就绪')), 'the summary is the last thing the page shows');
 });

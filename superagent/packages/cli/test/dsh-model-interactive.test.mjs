@@ -252,7 +252,7 @@ test('the menu\'s 添加 model runs the four questions and writes what was answe
     'Protocol',
     'Model id (may contain /)',
     'Credential',
-    'Key value (not echoed)',
+    'Key value',
     'Write it this way?',
     'What to do',
   ]);

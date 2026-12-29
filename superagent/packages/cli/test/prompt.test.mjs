@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { Prompter, PromptAborted } from '../src/prompt.mjs';
+import { Prompter, PromptAborted, maskSecret } from '../src/prompt.mjs';
 import { stripAnsi, width } from '../src/ui.mjs';
 
 function piped(lines) {
@@ -167,6 +167,27 @@ test('a select footer sits under the rows; a drawn one links the address it name
   assert.match(piped1.written(), /2\) B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
 });
 
+test('what takes time to find out joins the open question where the cursor is; a script waits for it', async () => {
+  const known = [{ label: '新建一个实例', value: 'new' }, { label: '修改 Bob', value: 'bob', hint: '缺 3 个权限' }];
+  const bare = known.map(({ label, value }) => ({ label, value }));
+  const ticks = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  for (const { prompter, type, shown } of [drawnTerminal(), plainTerminal()]) {
+    let find;
+    const asked = prompter.select('要做什么', bare, { later: new Promise((resolve) => { find = resolve; }) });
+    type(DOWN);
+    await ticks();
+    assert.doesNotMatch(shown(), /缺 3 个权限/);
+    find(known);
+    await ticks();
+    assert.match(stripAnsi(shown()), /修改 Bob +缺 3 个权限/);
+    type('\r');
+    assert.equal(await asked, 'bob');
+  }
+  const script = piped(['2']);
+  assert.equal(await script.prompter.select('要做什么', bare, { later: Promise.resolve(known) }), 'bob');
+  assert.match(script.written(), /2\) 修改 Bob {2}缺 3 个权限/);
+});
+
 test('terminal: typed text, backspace, and ctrl-c', async () => {
   const { prompter, type } = terminal();
   type('a', 'b', 'x', '\x7f', '\r');
@@ -200,7 +221,34 @@ test('terminal: a key can interrupt a wait, and a secret shows only stars', asyn
   type('abcd efgh', 'x', '\x7f', '\r');
   assert.equal(await asked, 'abcd efgh');
   assert.match(echoed, /没有收到输入/);
-  assert.match(echoed, /授权码: \*{10}\x08 \x08\n/);
+  assert.match(echoed, /授权码: \*{9}\n/);
+});
+
+test('a secret is one short mask on one line; a long key ends with its last characters', async () => {
+  const key = `${'k'.repeat(160)}7k2qx`;
+  assert.equal(maskSecret(key, { tail: 5 }), '******7k2qx');
+  assert.equal(maskSecret(key), '******', 'a password never shows any of itself, nor how long it is');
+  assert.equal(maskSecret('short-key', { tail: 5 }), '******', 'too short to be a generated key');
+  assert.equal(maskSecret('abc', { tail: 5, typing: true }), '***');
+  assert.equal(maskSecret(key, { typing: true }), '*'.repeat(15));
+
+  const { prompter, type, shown } = drawnTerminal();
+  type(key, '\r');
+  assert.equal(await prompter.secret('API Key', { tail: 5 }), key);
+  const lines = stripAnsi(shown());
+  assert.match(lines, /API Key › \*{6}7k2qx/, 'the tail shows while the key is still being typed');
+  assert.match(lines, /API Key · \*{6}7k2qx\n$/);
+  assert.doesNotMatch(lines, /\*{16}|kkk|165/);
+});
+
+test('a secret refused by its check is asked again', async () => {
+  const { prompter, type, shown } = drawnTerminal();
+  const asked = prompter.secret('API Key', { tail: 5, validate: (value) => (/\s/.test(value) ? '不能有空格' : null) });
+  type('a b', '\r');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  type('ab', '\r');
+  assert.equal(await asked, 'ab');
+  assert.match(stripAnsi(shown()), /不能有空格/);
 });
 
 test('terminal: a yes/no question is typed and then submitted, as text is', async () => {
@@ -234,46 +282,4 @@ test('terminal: a confirm that is typed into and then interrupted leaves raw mod
   type('y', '\x03');
   await assert.rejects(prompter.confirm('开始？'), PromptAborted);
   assert.equal(input.raw, false);
-});
-
-test('terminal: a yes/no question gives up when no key ever arrives', async () => {
-  const { prompter, input, shown } = drawnTerminal();
-  const started = Date.now();
-  assert.equal(await prompter.confirm('开始？', true, { timeoutMs: 80 }), null, 'no answer, not yes and not no');
-  assert.ok(Date.now() - started >= 60, 'it waited for the answer first');
-  assert.equal(input.raw, false, 'raw mode is given back');
-  assert.match(stripAnsi(shown()), /· （没有回答）\n$/, 'the question folds, saying nothing came');
-});
-
-test('terminal: a line-mode yes/no takes y, n or Enter, and anything else is asked again', async () => {
-  const { prompter, input, type, shown } = drawnTerminal();
-  type('y', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  type('\r');
-  assert.equal(await prompter.confirm('开始？', false, { line: true }), false, 'Enter takes the value in brackets');
-  type('n', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), false);
-  type('maybe', '\r', 'yes', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  assert.match(stripAnsi(shown()), /输入 y 或 n 再回车/, 'a word that is not y/n says what is expected');
-  assert.equal(input.raw, false, 'the console keeps its own line mode');
-  assert.equal(await prompter.confirm('开始？', true, { line: true, timeoutMs: 60 }), null, 'no line at all is still an answer-less end');
-});
-
-test('plain terminal: the yes/no question reads the line the console completes, and gives up too', async () => {
-  const { prompter, input, type, shown } = plainTerminal();
-  assert.equal(prompter.fancy, false, 'the colours are off');
-  type('y', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  type('\r');
-  assert.equal(await prompter.confirm('开始？', false, { line: true }), false, 'Enter takes the value in brackets');
-  type('n', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), false);
-  type('maybe', '\r', 'yes', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  assert.match(shown(), /不是 y 或 n/, 'a word that is not y/n says what is expected');
-  assert.equal(input.raw, false, 'the console keeps its own line mode');
-  const started = Date.now();
-  assert.equal(await prompter.confirm('开始？', true, { line: true, timeoutMs: 60 }), null, 'no line at all is still an answer-less end');
-  assert.ok(Date.now() - started >= 40, 'it waited for the answer first');
 });

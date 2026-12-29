@@ -3,7 +3,9 @@
 
 // New-instance form API (#/instances/new): preflight discovery, OpenViking and
 // DSH verification, staging preparation, and atomic commit + start built on
-// top of the shared single-channel binding engine (channel-flow.mjs).
+// top of the shared single-channel binding engine (channel-flow.mjs). What it
+// starts from and what it asks for are the terminal setup's (cli/src/setup.mjs):
+// a name of its own, the API key as it is, and only what the server needs.
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -11,21 +13,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as platform from '../../../daemon/src/platform/index.mjs';
-import { OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
+import { OV_SOUL_URI, ownSoulUri, rolePresetText, seededSoul, withNamePlaceholder } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
 import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
-import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
+import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import { validateDshModelDraft, writeDshModelDraft, routeFromGateway, guessProtocol } from '../../../cli/src/dsh-model-wizard.mjs';
 import {
   allocatePort,
   availableInstanceOvConfig,
+  dataLeftBehind,
   detectionEnv,
   instanceIdProblem,
   readManifest,
-  suggestInstanceId,
+  suggestInstance,
   superagentHome,
   withDefaultTempDir,
   withInstance,
@@ -33,22 +36,27 @@ import {
 import {
   HOSTED_OV_CONSOLE_URL,
   HOSTED_OV_URL,
-  LOCAL_OV_URL,
   OVRegistrationError,
   OVRegistrations,
   canRegisterUser,
   detectOpenViking,
   instanceOvConfig,
-  instanceUserName,
   isHostedOV,
+  ovAddresses,
+  ovMissing,
+  ovPlace,
   requestNamesUser,
   writeInstanceOvConfig,
 } from '../../../cli/src/ov.mjs';
 import {
+  connectionRows,
   discoverOpenViking,
+  findOpenViking,
+  knownInstances,
   readOVSoul,
   saveOVConnection,
   takenIdentities,
+  typedConfigPath,
   writeOVSoul,
 } from '../../../cli/src/ov-setup.mjs';
 import { consentChoices, PRIVACY_CONSENT_VERSION } from '../../../cli/src/privacy-consent.mjs';
@@ -57,7 +65,7 @@ import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
 import { FlowError, manifestRevision, resolveLarkCliBin, validateChannelInput } from './channel-flow.mjs';
 
 const require = createRequire(import.meta.url);
-const { BUILTIN_CHANNELS, ROLE_PRESETS } = require('../../../../deployment-config.cjs');
+const { BUILTIN_CHANNELS, RESERVED_INSTANCE_IDS, ROLE_PRESETS } = require('../../../../deployment-config.cjs');
 
 const CACHE_TTL_MS = 30 * 60_000;
 const BARE_DSH_MODELS = new Set(['dsh', 'deepseek-harness']);
@@ -80,6 +88,10 @@ function shortenHome(file, homeDir) {
   if (!file || !homeDir) return file ?? '';
   return file === homeDir || file.startsWith(`${homeDir}${path.sep}`) ? `~${file.slice(homeDir.length)}` : file;
 }
+
+// Where a connection goes, for the page to show. Null for the hosted service,
+// which the page calls by its name.
+const placeOf = (url) => (isHostedOV(url) ? null : ovPlace(url));
 
 function safeAddress(value) {
   try {
@@ -180,7 +192,7 @@ export function createInstanceCreator({
     const { value: manifest } = readManifest(env);
     const revision = manifestRevision(manifest);
     const isFirst = !manifest?.agents?.length;
-    const suggestedId = suggestInstanceId(manifest);
+    const { id: suggestedId, displayName: suggestedName } = suggestInstance(manifest, { taken: dataLeftBehind(env) });
     const larkCliAvailable = Boolean(resolveLarkCliBin(env, manifest));
 
     const [runtimes, rawCandidates] = await Promise.all([
@@ -189,24 +201,20 @@ export function createInstanceCreator({
     ]);
 
     const taken = takenIdentities({ agents: manifest?.agents ?? [], homeDir });
-    const ovCandidates = rawCandidates.map((candidate) => {
+    // The rows the terminal lists. `needs` is what one of them lacks (ovMissing).
+    const ovCandidates = connectionRows(rawCandidates).map((candidate) => {
       const id = randomBytes(6).toString('hex');
       const config = candidate.config ?? (candidate.configPath ? (() => { try { return readOVConfig(candidate.configPath); } catch { return null; } })() : null);
       candidateCache.set(id, { at: Date.now(), candidate, config });
-      const url = safeAddress(candidate.url || config?.url || '');
-      const holder = config ? holderOf(taken, { url: candidate.url || config.url, apiKey: config.api_key, user: candidate.user }) : null;
+      const url = candidate.url || config?.url || '';
+      const holder = config ? holderOf(taken, { url, apiKey: config.api_key, user: candidate.user }) : null;
       return {
         id,
-        label: candidate.label,
-        url,
-        usable: Boolean(candidate.usable),
-        authMode: candidate.authMode ?? null,
-        user: candidate.user ?? null,
-        role: candidate.role ?? null,
-        version: candidate.version ?? null,
-        reason: candidate.reason ?? null,
-        sharedWith: holder?.label ?? null,
-        requestNamesUser: config ? requestNamesUser(candidate.authMode, config) : false,
+        local: Boolean(candidate.local),
+        place: placeOf(url),
+        user: config && !requestNamesUser(candidate.authMode, config) ? candidate.user ?? null : null,
+        needs: candidate.missing,
+        sharedWith: holder?.instance ?? null,
       };
     });
 
@@ -227,16 +235,18 @@ export function createInstanceCreator({
       revision,
       isFirst,
       suggestedId,
+      suggestedName,
+      takenIds: (manifest?.agents ?? []).map((agent) => agent.id),
+      reservedIds: RESERVED_INSTANCE_IDS,
       workspaceBase: shortenHome(path.join(homeDir, 'superagent-workspace'), homeDir),
-      hostedOvUrl: HOSTED_OV_URL,
       hostedOvConsoleUrl: HOSTED_OV_CONSOLE_URL,
-      localOvUrl: LOCAL_OV_URL,
       ovCandidates,
       runtimes: runtimes.map((rt) => ({
         id: rt.id,
         label: rt.label,
         model: rt.model,
         available: Boolean(rt.available),
+        found: Boolean(rt.available || rt.builtIn || rt.bin),
         builtIn: Boolean(rt.builtIn),
         note: rt.note || '',
         route: rt.route || '',
@@ -276,52 +286,50 @@ export function createInstanceCreator({
 
     let config = null;
     let configPath = null;
-    let via = mode;
+    let result = null;
+    // What this server asked for, once the page has shown a field for it.
+    const typed = Object.fromEntries([['api_key', body.apiKey], ['account', body.account], ['user', body.user]]
+      .map(([field, value]) => [field, trimString(value)]).filter(([, value]) => value));
 
     if (mode === 'candidate') {
       const entry = candidateCache.get(trimString(body.candidateId));
       if (!entry || !entry.config) throw new FlowError(400, 'ov_candidate_expired');
       config = structuredClone(entry.config);
       configPath = entry.candidate.configPath ?? null;
-      via = entry.candidate.label;
     } else if (mode === 'hosted') {
-      const apiKey = trimString(body.apiKey);
-      if (!apiKey) fieldErrors.apiKey = 'required';
-      if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-      config = { url: HOSTED_OV_URL, api_key: apiKey };
+      if (!typed.api_key) throw new FlowError(400, 'validation_failed', { fieldErrors: { apiKey: 'required' } });
+      config = { url: HOSTED_OV_URL };
     } else if (mode === 'manual') {
-      const url = trimString(body.url);
-      try { new OVConnection({ url }); } catch { fieldErrors.url = 'invalid_ov_url'; }
+      const address = trimString(body.url);
+      configPath = typedConfigPath(address, homeDir);
+      if (configPath) {
+        try { config = readOVConfig(configPath); } catch { fieldErrors.url = 'ov_config_unreadable'; }
+      } else if (!ovAddresses(address).length) fieldErrors.url = 'invalid_ov_url';
       if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-      config = { url };
-      const apiKey = trimString(body.apiKey);
-      if (apiKey) config.api_key = apiKey;
-      for (const field of ['account', 'user', 'agent']) {
-        const val = trimString(body[field]);
-        if (val) config[field] = val;
-      }
-    } else if (mode === 'file') {
-      const rawPath = trimString(body.configPath);
-      if (!rawPath) {
-        fieldErrors.configPath = 'required';
-        throw new FlowError(400, 'validation_failed', { fieldErrors });
-      }
-      configPath = path.resolve(expandHome(rawPath, homeDir));
-      try {
-        config = readOVConfig(configPath);
-      } catch {
-        throw new FlowError(400, 'ov_config_unreadable', { fieldErrors: { configPath: 'ov_config_unreadable' } });
+      if (!config) {
+        const found = await findOpenViking(address, { detect: detectors.openViking, env, homeDir, fetchImpl });
+        config = { url: found.url };
+        result = found.result;
       }
     } else {
       throw new FlowError(400, 'invalid_body');
     }
+    if (Object.keys(typed).length) {
+      config = { ...config, ...typed };
+      configPath = null;
+      result = null;
+    }
 
-    const result = await detectors.openViking({ env, homeDir, fetchImpl, config });
-    if (!result?.usable) {
+    result ??= await detectors.openViking({ env, homeDir, fetchImpl, config });
+    const missing = ovMissing(result);
+    if (missing && missing !== 'user') {
       return {
         usable: false,
-        url: safeAddress(result?.url || config.url),
-        reason: result?.reason || 'check_failed',
+        place: placeOf(result?.url || config.url),
+        needs: missing,
+        // Whether what it lacks was sent and turned down, not just absent.
+        refused: missing === 'key' ? Boolean(config.api_key) : missing === 'identity' && Boolean(config.account && config.user),
+        httpStatus: result?.httpStatus ?? null,
       };
     }
 
@@ -331,39 +339,25 @@ export function createInstanceCreator({
 
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
-    const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
-    // The hosted service makes users only in its console; there an
-    // administrator's key is the owner's own, so the page says how to give
-    // the assistant a user of its own instead of offering to create one.
-    const hostedUserHint = !namesUser && isHostedOV(result.url || normalizedConfig.url)
-      && (result.role === 'admin' || Boolean(holder));
+    // The key as it is, unless a user of the instance's own is asked for. A
+    // Root key reads and writes no memory, so it can only make one.
+    const canRegister = missing === 'user' || (!namesUser && canRegisterUser(result, normalizedConfig));
     const identityChoices = [];
-    if (namesUser) {
-      identityChoices.push({ mode: 'instance', derivedUser: instanceUserName(result.user ?? normalizedConfig.user, trimString(body.instanceId) || '<id>') });
-    } else {
-      if (canRegister) {
-        identityChoices.push({ mode: 'register', derivedUser: instanceUserName(result.user, trimString(body.instanceId) || '<id>') });
-      }
-      if (holder) {
-        identityChoices.push({ mode: 'shared', user: result.user ?? null, sharedWith: holder.label });
-      } else {
-        identityChoices.push({ mode: 'key', user: result.user ?? null, admin: result.role === 'admin' });
-      }
+    if (namesUser) identityChoices.push({ mode: 'instance' });
+    else {
+      if (missing !== 'user') identityChoices.push({ mode: 'key', user: result.user ?? null, sharedWith: holder?.instance ?? null });
+      if (canRegister) identityChoices.push({ mode: 'register' });
     }
 
-    // Best-effort check whether target soul already has content (relevant when not registering a new user).
-    let soulExists = false;
-    let soulExcerpt = '';
-    if (!namesUser) {
+    // Best-effort: the soul that is there already (relevant when not registering a new user).
+    let soulText = '';
+    if (identityChoices[0].mode === 'key') {
       try {
         const tmpFile = path.join(os.tmpdir(), `ov-soul-check-${randomUUID()}.json`);
         fs.writeFileSync(tmpFile, `${JSON.stringify(normalizedConfig)}\n`, { mode: 0o600 });
         try {
           const text = await soul.read({ configPath: tmpFile, uri: OV_SOUL_URI });
-          if (text && text.trim()) {
-            soulExists = true;
-            soulExcerpt = text.trim().split('\n').slice(0, 6).join('\n').slice(0, 300);
-          }
+          if (text?.trim()) soulText = text;
         } finally {
           fs.rmSync(tmpFile, { force: true });
         }
@@ -372,28 +366,32 @@ export function createInstanceCreator({
       }
     }
 
+    // Another machine's instance of this id on this OpenViking user would run
+    // the same timers, so a name that was only suggested gives way to a free one.
+    const known = missing || namesUser ? [] : await knownInstances({ config: normalizedConfig }, { fetchImpl });
+    const { id: freeId, displayName: freeName } = known.includes(trimString(body.instanceId))
+      ? suggestInstance(manifest, { taken: [...known, ...dataLeftBehind(env)] }) : {};
+
     const ovToken = randomBytes(8).toString('hex');
     ovVerifiedCache.set(ovToken, {
       at: Date.now(),
-      detected: { ...result, configPath, config: normalizedConfig, via },
-      soulExists,
+      detected: { ...result, usable: true, configPath, config: normalizedConfig },
+      soulText,
+      sharedWith: holder?.instance ?? null,
       canRegister,
     });
 
     return {
       usable: true,
       ovToken,
-      url: safeAddress(result.url || normalizedConfig.url),
-      authMode: result.authMode ?? null,
-      user: result.user ?? null,
-      role: result.role ?? null,
+      place: placeOf(result.url || normalizedConfig.url),
+      user: namesUser ? null : result.user ?? null,
       version: result.version ?? null,
       legacySoulWarning: hasLegacySoulExtraction(result.version),
       identityChoices,
-      defaultIdentityMode: identityChoices[0]?.mode ?? 'key',
-      hostedUserHint,
-      soulExists,
-      soulExcerpt,
+      soulExists: Boolean(soulText),
+      soulExcerpt: soulText.trim().split('\n').slice(0, 6).join('\n').slice(0, 300),
+      ...(freeId ? { suggestedId: freeId, suggestedName: freeName } : {}),
     };
   }
 
@@ -457,7 +455,7 @@ export function createInstanceCreator({
       if (body.revision && body.revision !== manifestRevision(manifest)) throw new FlowError(409, 'manifest_conflict');
 
       const fieldErrors = {};
-      const id = trimString(body.id) || suggestInstanceId(manifest);
+      const id = trimString(body.id);
       const idProblem = instanceIdProblem(id, manifest);
       if (idProblem) fieldErrors.id = idProblem;
 
@@ -522,6 +520,9 @@ export function createInstanceCreator({
       // Only a connection checked as able to create users is asked to.
       if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
+      // Two instances of this machine on one OpenViking user: the new one gets
+      // a soul of its own, as in the terminal setup.
+      const ownSoul = identityMode === 'key' && Boolean(ovEntry.sharedWith);
 
       // Build candidate manifest and validate BEFORE touching disk or showing QR.
       const candidatePort = await allocate(manifest);
@@ -539,7 +540,7 @@ export function createInstanceCreator({
           dataDir,
           workspace,
           model,
-          soulUri: OV_SOUL_URI,
+          soulUri: ownSoul ? ownSoulUri(id) : OV_SOUL_URI,
           ovConfig,
           scheduler: WORKER_RUNTIMES.includes(runtime.id) ? 'workers' : 'legacy',
         };
@@ -640,33 +641,33 @@ export function createInstanceCreator({
               });
             }
 
-            // Write default listen.json based on role preset.
-            const listenLevel = role === 'qa' ? 'all' : 'mention';
+            // The soul: the role chosen, where that is allowed, or the one that
+            // is there, of which an instance with a soul of its own gets a copy.
+            const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
+            const preset = role && (!kept || ownSoul || soulAction === 'replace') ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
+            const content = preset ? rolePresetText(preset) : ownSoul ? withNamePlaceholder(kept) : null;
+            let seededRole = seededSoul(content ?? kept).role;
+            if (content) {
+              try {
+                await soul.write({ configPath: ownedOvConfig, uri: finalAgent.soulUri, content });
+              } catch {
+                // Non-fatal, as in setup.mjs: it goes on with what is there.
+                finalAgent.soulUri = OV_SOUL_URI;
+                seededRole = seededSoul(kept).role;
+              }
+            }
+
+            // Write default listen.json based on the role.
+            const listenLevel = seededRole === 'qa' ? 'all' : 'mention';
             try {
               updateListenFile(path.join(dataDir, 'listen.json'), (value) => { value['*'] = listenLevel; }, { judge: false });
             } catch {
               // Non-fatal fallback; daemon initializes default listen config on start.
             }
 
-            // Seed Soul if a role preset was selected and allowed.
-            const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
-            let seededRole = null;
-            if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
-              try {
-                await soul.write({
-                  configPath: ownedOvConfig,
-                  uri: OV_SOUL_URI,
-                  content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
-                });
-                seededRole = role;
-              } catch {
-                // Non-fatal: matches setup.mjs seedSoul behavior.
-              }
-            }
-
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
-            // The role the first start's onboarding goes by, as setup leaves it.
-            try { writeOnboardingSeed(dataDir, { role: seededRole }); } catch {}
+            // What the first start's onboarding goes by, as setup leaves it.
+            try { writeOnboardingSeed(dataDir, { role: seededRole, language: body.language, appId: bound?.appId }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}

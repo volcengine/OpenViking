@@ -149,7 +149,27 @@ function writeAutostartFile(file, contents) {
   };
 }
 
-export async function autostartCommand([action, ...extra], {
+// `disable` leaves a note, and `enable` takes it away: a later first instance
+// must not turn this on again unasked (setup.mjs).
+const declinedNote = (homeDir) => path.join(homeDir, '.ov-superagent', 'autostart-off');
+
+export function autostartDeclined({ env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir() } = {}) {
+  return fs.existsSync(declinedNote(homeDir));
+}
+
+export async function autostartCommand(args, options = {}) {
+  const { env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir() } = options;
+  const code = await changeAutostart(args, options);
+  if (code !== 0) return code;
+  if (args[0] === 'enable') fs.rmSync(declinedNote(homeDir), { force: true });
+  else {
+    fs.mkdirSync(path.dirname(declinedNote(homeDir)), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(declinedNote(homeDir), '');
+  }
+  return code;
+}
+
+async function changeAutostart([action, ...extra], {
   env = process.env,
   homeDir = defaultPlatform.homeDir(env) || os.homedir(),
   platform = defaultPlatform,

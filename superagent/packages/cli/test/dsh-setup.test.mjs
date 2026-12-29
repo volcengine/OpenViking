@@ -13,6 +13,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { Prompter } from '../src/prompt.mjs';
+import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
 
 const RUNTIMES = [
@@ -36,9 +37,8 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     // A Chinese locale settles the language; the English run and the question have tests of their own.
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', LANG: 'zh_CN.UTF-8' },
     homeDir: home,
-    detect: { runtimes: async () => runtimes, openViking: async () => ov },
-    // Most tests focus on IM/navigation. The actual OV form is exercised below
-    // and in ov-setup.test.mjs, independently of these canned IM answers.
+    detect: { search: () => foundRuntimes(runtimes), openViking: async () => ov },
+    updates: { plan: async () => null },
     configureOV: async ({ preferredConfigPath, detect, ...options }) => {
       const detected = await detect({ ...options, configPath: preferredConfigPath });
       return preferredConfigPath ? { ...detected, configPath: preferredConfigPath } : detected;
@@ -70,10 +70,10 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   // into the manifest exactly like CODEX_BIN, so a restart does not depend on the
   // operator still exporting it.
   const DSH = { id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true, route: 'deepseek/deepseek-chat', note: 'SDK bridge 兼容（0.2.2-rc.1）' };
-  //         name  role  workspace  runtime  DSH mode skills IMs  channel reads-as-you privacy agree   confirm
-  const h = harness(t, ['小V', '',   '',        '1',      '',     '1',  '',     '',          '',     '同意', 'y'], { runtimes: [DSH] });
+  //                    chat app: Feishu, agree
+  const h = harness(t, ['',               ''], { runtimes: [DSH] });
   let probeEnv = null;
-  h.options.detect.runtimes = async ({ env }) => { probeEnv = env; return [DSH]; };
+  h.options.detect.search = ({ env }) => { probeEnv = env; return foundRuntimes([DSH]); };
   assert.equal(await setupCommand(h.options), 0);
 
   const manifest = h.manifest();
@@ -84,7 +84,6 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   assert.deepEqual(manifest.agents[0].dshSkillRoots, [
     'workspace-dsh', 'project-agents', 'data-dsh', 'data-agents',
   ], 'the two host skill roots stay unchecked in isolated mode');
-  assert.equal(manifest.agents[0].displayName, '小V');
   assert.equal(probeEnv.DSH_BIN, undefined, 'nothing is pinned yet on the first run');
   assert.deepEqual(manifest.agents[0].privacyConsent.capabilities, ['ownerMessages', 'ownerDocs', 'ownerCalendar'],
     'Enter keeps the defaults: an AI colleague reads chat history as the owner, no group grants');

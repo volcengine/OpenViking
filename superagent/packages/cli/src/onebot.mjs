@@ -69,8 +69,8 @@ function savedUrl(dataDir) {
   try { return state.account()?.url ?? ''; } finally { state.close(); }
 }
 
-export async function connectOneBot({ plan, prompter, WebSocketImpl = globalThis.WebSocket, canGoBack = false }) {
-  prompter.section(IM_LABELS.onebot);
+export async function connectOneBot({ plan, prompter, WebSocketImpl = globalThis.WebSocket, canGoBack = false, heading = IM_LABELS.onebot }) {
+  if (heading) prompter.section(heading);
   prompter.info(t('1. 用 NapCat、LLOneBot 或 Lagrange.OneBot 登录一个给 OpenViking SuperAgent 用的 QQ 号，在里面开一个 WebSocket 服务器（正向 WebSocket），消息格式选 array，并设置 access token。',
     '1. Log a QQ account for OpenViking SuperAgent in to NapCat, LLOneBot or Lagrange.OneBot, and open a WebSocket server (forward WebSocket) there with the array message format and an access token.'));
   prompter.info(t('2. 用你自己的 QQ 加这个号为好友：绑定主人要在好友私聊里发口令。',

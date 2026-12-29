@@ -7,12 +7,13 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isLocalSoul } from '../../daemon/src/conversation-policy.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
+import { listDirectory } from '../../daemon/src/ov-person.mjs';
 import { availableInstanceOvConfig } from './manifest.mjs';
 import {
   HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
-  isHostedOV, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
+  ovAddresses, ovMissing, ovPlace, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
 } from './ov.mjs';
-import { GoBack, PromptAborted } from './prompt.mjs';
+import { GoBack, KEY_TAIL } from './prompt.mjs';
 import { t } from './i18n.mjs';
 
 // Only display the address, never URL credentials or a query string.
@@ -32,10 +33,6 @@ const canonical = (value) => (Array.isArray(value) ? value.map(canonical)
     ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]))
     : value);
 
-// A new instance is named after its connection is chosen, so until then its
-// OV user can only be shown with the name still to come.
-const UNNAMED = () => t('<实例名称>', '<instance name>');
-
 // Older OV releases let memory extraction update soul.md. An absent or
 // unfamiliar version cannot prove that behavior, so it never blocks setup or
 // produces a speculative warning.
@@ -49,8 +46,8 @@ function hasLegacySoulExtraction(version) {
 
 function warnAboutLegacySoulExtraction(prompter, version) {
   if (!hasLegacySoulExtraction(version)) return;
-  prompter.warn(t(`当前 OpenViking 版本为 ${version}，低于 0.5.5；记忆抽取链路可能更新 soul，覆盖角色设定。建议升级到 0.5.5 或更高版本。`,
-    `OpenViking ${version} is older than 0.5.5; its memory extraction pipeline may update the soul and overwrite the role. Upgrade to OpenViking 0.5.5 or later.`));
+  prompter.warn(t(`OpenViking ${version} 会自动改写助手的角色设定，建议升级到 0.5.5 以上`,
+    `OpenViking ${version} rewrites the assistant’s role on its own; upgrade it to 0.5.5 or later`));
 }
 
 // Everything an instance copy takes from a config: all of it but the peer the
@@ -69,19 +66,17 @@ export async function discoverOpenViking({
 } = {}) {
   const sources = [];
   const seen = new Set();
-  const add = (configPath, label) => {
+  const add = (configPath, more = {}) => {
     if (!configPath || seen.has(configPath)) return;
     seen.add(configPath);
-    sources.push({ configPath, label });
+    sources.push({ configPath, ...more });
   };
-  // Labels say what choosing does, not where a file lives.
-  add(preferredConfigPath, t('保持现在的连接', 'Keep the current connection'));
-  add((env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
-    t('用环境变量 OPENVIKING_CLI_CONFIG_FILE 指的配置', 'Use the config OPENVIKING_CLI_CONFIG_FILE points to'));
-  for (const [file, label] of [
-    [savedOVConfigPath(homeDir), t('用上次在 setup 里填的连接', 'Use the connection entered in setup last time')],
-    [path.join(homeDir, '.openviking', 'ovcli.conf'), t('用 OpenViking 命令行的配置', 'Use the OpenViking CLI’s config')],
-  ]) if (fs.existsSync(file)) add(file, label);
+  add(preferredConfigPath, { current: true });
+  add((env.OPENVIKING_CLI_CONFIG_FILE || '').trim());
+  // The connection entered in setup last time, and the OpenViking CLI's own.
+  for (const file of [savedOVConfigPath(homeDir), path.join(homeDir, '.openviking', 'ovcli.conf')]) {
+    if (fs.existsSync(file)) add(file);
+  }
   // Choosing either of two identical connections gives the instance the same
   // config (its own identity is kept), so only the first is offered.
   const keys = new Set();
@@ -99,7 +94,7 @@ export async function discoverOpenViking({
   // A configured local connection already checks this service with its identity.
   // Probing it again without credentials produces misleading Trusted-mode errors.
   if (!candidates.some(({ url }) => url === LOCAL_OV_URL)) {
-    const source = { label: t('用本机默认地址（不带凭据）', 'Use the local default address (no credentials)'), config: { url: LOCAL_OV_URL } };
+    const source = { config: { url: LOCAL_OV_URL }, local: true };
     const result = await detect({ env, homeDir, fetchImpl, ...source });
     if (result.usable && result.authMode !== 'dev') {
       result.usable = false;
@@ -108,92 +103,6 @@ export async function discoverOpenViking({
     candidates.push({ ...result, ...source });
   }
   return candidates;
-}
-
-// Where it goes, who the instance would be there, and whether it works or why
-// not. Where requests name the user, choosing it makes the instance a user of
-// its own (instanceOvConfig), not the connection's user; the instance's own
-// config, kept as it is, stays what it says. Under an API key the key's user
-// is the instance, and anyone else logging in with it is named.
-function describe(candidate, { preferredConfigPath = null, instanceId = null, taken = [] } = {}) {
-  const where = address(candidate.url || candidate.config?.url);
-  if (!candidate.usable) return `${where} · ${candidate.reason ?? t('不可用', 'unavailable')}`;
-  const config = sourceConfig(candidate);
-  const kept = Boolean(preferredConfigPath) && candidate.configPath === preferredConfigPath;
-  let user = candidate.user;
-  let holder = null;
-  if (!kept && requestNamesUser(candidate.authMode, config)) {
-    user = instanceUserName(candidate.user ?? config.user, instanceId || UNNAMED());
-  } else if (!kept) {
-    holder = holderOf(taken, { url: candidate.url || config.url, apiKey: config.api_key, user: candidate.user });
-  }
-  return `${where}${user ? ` · user=${user}` : ''}${holder ? ` · ${t(`${holder.label} 也在用`, `also used by ${holder.label}`)}` : ''}`
-    + ` · ${t('可用', 'ready')}`;
-}
-
-async function manualConfig(prompter, previous = {}) {
-  const config = { ...previous };
-  delete config.api_key;
-  config.url = await prompter.text(t('OpenViking URL（支持远端地址和自定义端口）', 'OpenViking URL (remote hosts and custom ports supported)'), {
-    initial: previous.url ? address(previous.url) : LOCAL_OV_URL,
-    validate: (url) => {
-      try { new OVConnection({ url }); return null; } catch {
-        return t('请输入有效的 http:// 或 https:// 地址；凭据请在后续步骤填写', 'Enter a valid http:// or https:// URL; enter credentials in the following steps');
-      }
-    },
-  });
-  // Never carry a credential or an identity to a different address without
-  // the owner's input: another server's user would name a private area this
-  // one refuses.
-  const sameServer = config.url === previous.url;
-  const credential = await prompter.select(t('API Key', 'API key'), [
-    ...(previous.api_key && sameServer ? [{ label: t('保留已配置的密钥', 'Keep the configured key'), value: 'keep' }] : []),
-    { label: t('输入 API Key', 'Enter an API key'), value: 'enter' },
-    { label: t('服务不需要 API Key', 'The service does not require an API key'), value: 'none' },
-  ]);
-  if (credential === 'keep') config.api_key = previous.api_key;
-  if (credential === 'enter') config.api_key = await prompter.secret(t('API Key（隐藏输入）', 'API key (hidden input)'));
-  for (const [key, label] of [['account', 'Account'], ['user', 'User'], ['agent', 'Agent']]) {
-    const value = await prompter.text(t(`${label}（可选；回车沿用默认值，输入 - 清空）`, `${label} (optional; Enter keeps the default, - clears it)`), {
-      initial: sameServer ? previous[key] || '' : '',
-    });
-    if (value && value !== '-') config[key] = value;
-    else delete config[key];
-  }
-  return config;
-}
-
-// The hosted service has one address and takes identity from the key alone.
-async function hostedConfig(prompter, previous = {}) {
-  const config = previous.url === HOSTED_OV_URL ? { ...previous } : { url: HOSTED_OV_URL };
-  for (const key of ['api_key', 'account', 'user', 'agent']) delete config[key];
-  const keep = previous.url === HOSTED_OV_URL && previous.api_key
-    && await prompter.select(t('API Key', 'API key'), [
-      { label: t('保留已配置的密钥', 'Keep the configured key'), value: true },
-      { label: t('输入 API Key', 'Enter an API key'), value: false },
-    ]);
-  if (!keep) {
-    prompter.info(t('想让助手的记忆和你自己的分开：先在 OpenViking 控制台 → 用户管理 给助手新建一个用户，这里填它的 API Key。',
-      'To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management, and enter that user’s API key here.'));
-  }
-  config.api_key = keep ? previous.api_key : await prompter.secret(
-    t('API Key（OpenViking 控制台 → 用户管理 → API Key；隐藏输入）',
-      'API key (OpenViking console → User management → API Key; hidden input)'));
-  return config;
-}
-
-// The hosted service makes users only in its console. The owner who wants the
-// assistant apart is told how, and the connection is tried again with the key
-// of the user made there, everything else about it kept.
-async function hostedUserKey(prompter, config) {
-  prompter.info(t('火山版不能在 setup 里新建用户，请先在控制台建好：', 'Volcengine’s service cannot create users from setup; create one in its console first:'));
-  for (const line of [
-    t(`1. 打开 ${HOSTED_OV_CONSOLE_URL}`, `1. Open ${HOSTED_OV_CONSOLE_URL}`),
-    t('2. 用户管理 → 新建用户，给助手用', '2. User management → create a user for the assistant'),
-    t('3. 复制这个用户的 API Key，粘贴到下面', '3. Copy that user’s API key and paste it below'),
-  ]) prompter.write(`    ${line}\n`);
-  const { api_key: _key, account: _account, user: _user, agent: _agent, ...rest } = config;
-  return { ...rest, api_key: await prompter.secret(t('助手用户的 API Key（隐藏输入）', 'The assistant user’s API key (hidden input)')) };
 }
 
 // An API key alone decides who a request runs as; the server ignores Account
@@ -208,21 +117,31 @@ function keyIdentity(config, result) {
 // Who the other instances, and the owner's own OpenViking CLI (which their
 // Claude Code or Codex plugins use too), are in OV. Under an API key the key is
 // the identity, so one of theirs is not handed to another instance unasked.
+// `instance` names one of the owner's instances among them.
 export function takenIdentities({ agents = [], exclude = null, homeDir = os.homedir() } = {}) {
   const taken = [];
   for (const agent of agents) {
     if (agent.id === exclude || !agent.ovConfig) continue;
     try {
       const config = readOVConfig(agent.ovConfig);
-      taken.push({ label: t(`实例 ${agent.id}`, `instance ${agent.id}`), url: config.url, user: config.user ?? null, apiKey: config.api_key ?? null });
+      taken.push({ instance: agent.displayName || agent.id, url: config.url, user: config.user ?? null, apiKey: config.api_key ?? null });
     } catch {}
   }
   try {
     const config = readOVConfig(path.join(homeDir, '.openviking', 'ovcli.conf'));
     // Its user field does not say who its key logs in as; only the key does.
-    if (config.api_key) taken.push({ label: t('OpenViking 命令行', 'the OpenViking CLI'), url: config.url, user: null, apiKey: config.api_key });
+    if (config.api_key) taken.push({ url: config.url, user: null, apiKey: config.api_key });
   } catch {}
   return taken;
+}
+
+// The ids of the instances that keep something of theirs with this OpenViking
+// user, on this machine or on another one: two instances of one id would run
+// each other's timers. None when it cannot be read.
+export async function knownInstances(detected, { fetchImpl = globalThis.fetch } = {}) {
+  const connection = new OVConnection(sourceConfig(detected), { fetch: fetchImpl });
+  const entries = await listDirectory((route) => connection.json(route), 'viking://~/resources/superagent').catch(() => null);
+  return (entries ?? []).filter(({ isDir }) => isDir).map(({ uri }) => String(uri).replace(/\/+$/, '').split('/').pop());
 }
 
 // Who of `taken` already logs in as this identity on that server, if anyone.
@@ -232,140 +151,238 @@ function holderOf(taken, { url, apiKey, user }) {
 }
 
 // Who the instance is in OV. Where requests name the user, each instance gets
-// its own (instanceOvConfig). Under an API key the key decides, so a key that
-// another instance or the owner's CLI logs in with would share that memory,
-// which only the owner can choose; an administrator's key can instead create a
-// user of the instance's own, the administrator's key itself not kept. On the
-// hosted service, which makes users only in its console, an administrator's
-// key is the owner's own: the owner is told how to make the assistant a user
-// there instead ('console'). Null goes back to the connection menu.
-async function chooseIdentity(prompter, { result, config, taken, instanceId }) {
+// its own (instanceOvConfig). Under an API key the instance is whoever the key
+// logs in as: the key the owner gave also opens that memory for them in
+// OpenViking itself, which the key of a user made here would not. Two cases
+// make a user of the instance's own: a Root key, which reads and writes no
+// memory itself, and an administrator's key when the owner, changing an
+// instance, asks for one; neither key is kept then.
+async function chooseIdentity({ prompter, instanceId, changing }, { result, config }) {
   if (requestNamesUser(result.authMode, config)) return { mode: 'instance' };
-  const holder = holderOf(taken, { url: result.url || config.url, apiKey: config.api_key, user: result.user });
-  const canRegister = canRegisterUser(result, config);
-  const inConsole = isHostedOV(result.url || config.url) && (result.role === 'admin' || Boolean(holder));
-  if (!holder && !canRegister && !inConsole) return { mode: 'key' };
-  const user = result.user ?? t('这把 Key 的用户', 'the key’s user');
-  const created = instanceUserName(result.user, instanceId || UNNAMED());
-  const choice = await prompter.select(t('这个实例在 OpenViking 里的身份', 'This instance’s identity in OpenViking'), [
-    ...(canRegister ? [{
-      label: t('为这个实例新建用户', 'Create a user for this instance'),
-      hint: t(`用这把管理员 Key 创建 ${created}；管理员 Key 不保存`, `${created}, created with this administrator key, which is not kept`),
-      value: 'register',
-    }] : []),
-    holder
-      ? { label: t(`共用 ${user}（${holder.label} 也在用）`, `Share ${user} with ${holder.label}`),
-        hint: t('两边的记忆不隔离', 'their memories are not kept apart'), value: 'shared' }
-      : { label: t(`以 ${user} 运行`, `Run as ${user}`),
-        hint: inConsole ? t('管理员身份；和用这把 Key 的其他地方共用记忆', 'an administrator; memory is shared with everything else using this key')
-          : t('管理员身份', 'an administrator'),
-        value: 'key' },
-    ...(inConsole ? [{
-      label: t('给助手单独建一个用户', 'Give the assistant a user of its own'),
-      hint: t('火山版需先在控制台建好，再填它的 API Key', 'On Volcengine, create it in the console first, then enter its API key'),
-      value: 'console',
-    }] : []),
-    { label: t('换一个连接或 Key', 'Choose another connection or key'), value: 'back' },
-  ]);
-  return choice === 'back' ? null : { mode: choice };
+  if (ovMissing(result) === 'user') {
+    prompter.info(t('这是 Root Key，读写不了记忆，会用它给助手新建一个用户', 'This is a Root key, which reads and writes no memory: it is used to create a user for the assistant'));
+    return { mode: 'register' };
+  }
+  if (!changing || !canRegisterUser(result, config)) return { mode: 'key' };
+  return { mode: await prompter.select(t('用谁的身份', 'Which identity to use'), [
+    { label: t(`直接用 ${result.user}`, `${result.user}, the key’s own user`),
+      hint: t('你用这个 Key 也能看到它的记忆', 'you see its memory with the same key'), value: 'key' },
+    { label: t('给这个实例新建用户', 'A new user for this instance'),
+      hint: t(`${instanceUserName(result.user, instanceId)}，记忆和你的分开`, `${instanceUserName(result.user, instanceId)}, its memory apart from yours`), value: 'register' },
+  ]) };
 }
 
-// Always offer both manual entry and importing a file, even if discovery found
-// a healthy connection. Failures return to the menu; nothing is persisted here.
-// `canGoBack` lets ← leave the menu; `leaveTo` names where its last option goes
-// back to, instead of quitting setup. `previous` is what the menu returned
-// before, offered again when ← comes back to it. `taken` (takenIdentities) and
-// `instanceId` decide who the instance is in OV (chooseIdentity).
+const askKey = (prompter) => prompter.secret('API Key', {
+  tail: KEY_TAIL,
+  validate: (value) => (/^[\x21-\x7e]+$/.test(value) ? null
+    : t('这不像一个 API Key，重新复制一次', 'That does not look like an API key; copy it again')),
+});
+
+// Trusted mode takes the identity from the request, so someone has to say it.
+async function askIdentity(prompter, config) {
+  prompter.info(t('这个服务按 Account 和 User 区分身份（Trusted 模式）', 'This server tells people apart by Account and User (Trusted mode)'));
+  const validate = (value) => (/^[A-Za-z0-9_.@-]+$/.test(value) ? null
+    : t('只能用字母、数字和 _ . @ -', 'Use letters, digits and _ . @ - only'));
+  const account = await prompter.text('Account', { initial: config.account || 'default', validate });
+  const user = await prompter.text('User', { initial: config.user || '', validate });
+  return { account, user };
+}
+
+async function check({ prompter, detect, env, homeDir, fetchImpl }, config) {
+  const spin = prompter.spin(t('正在连接', 'Connecting'));
+  try {
+    return await detect({ env, homeDir, fetchImpl, config });
+  } finally { spin.stop(); }
+}
+
+function unanswered(place, { httpStatus, authMode }) {
+  if (!httpStatus) return t(`连不上 ${place}，确认它在运行，并且这台机器能访问`, `Cannot reach ${place}: check that it is running and that this machine can get to it`);
+  return httpStatus >= 500 || authMode
+    ? t(`${place} 出错了（HTTP ${httpStatus}）`, `${place} failed (HTTP ${httpStatus})`)
+    : t(`${place} 有响应，但不像是 OpenViking（HTTP ${httpStatus}）`, `${place} answers, but not like an OpenViking (HTTP ${httpStatus})`);
+}
+
+// Finds out what the server needs by asking it, and asks the owner for just
+// that, one thing at a time, until it lets the instance in. Null when what is
+// missing cannot be typed here: the server does not answer, or is not one.
+// `config` comes back as it was given when nothing had to be asked.
+async function connect(ctx, start, known = null) {
+  const { prompter } = ctx;
+  let config = start;
+  let result = known;
+  for (;;) {
+    result ??= await check(ctx, config);
+    const missing = ovMissing(result);
+    const place = ovPlace(config.url);
+    if (!missing || missing === 'user') return { config, result };
+    if (missing === 'key') {
+      if (config.api_key) {
+        prompter.warn(t(`${place} 没有接受这个 API Key（HTTP ${result.httpStatus}），重新贴一次`,
+          `${place} did not accept this API key (HTTP ${result.httpStatus}); paste it again`));
+      }
+      config = { ...config, api_key: await askKey(prompter) };
+    } else if (missing === 'identity') {
+      if (config.account && config.user) prompter.warn(result.reason);
+      config = { ...config, ...await askIdentity(prompter, config) };
+    } else {
+      prompter.warn(unanswered(place, result));
+      // A key typed a moment ago is not typed again for a network that failed.
+      if (!config.api_key || !await prompter.confirm(t('再试一次', 'Try again'), true)) return null;
+    }
+    result = null;
+  }
+}
+
+// The hosted service has one address and knows everyone by their key.
+async function hostedServer(ctx) {
+  const { prompter } = ctx;
+  prompter.info(t(`在控制台「用户管理」里复制 API Key，没开通过也从这里开通\n    ${HOSTED_OV_CONSOLE_URL}`,
+    `Copy the API key under User management in the console, which is also where to sign up\n    ${HOSTED_OV_CONSOLE_URL}`));
+  return connect(ctx, { url: HOSTED_OV_URL, api_key: await askKey(prompter) });
+}
+
+// The path in what was typed for an address, when it is one: an OpenViking
+// client config works in place of its server's address.
+export function typedConfigPath(input, homeDir) {
+  return /^(~|\.{0,2})[\\/]|^[A-Za-z]:[\\/]/.test(input) ? path.resolve(input.replace(/^~/, homeDir)) : null;
+}
+
+// The server a typed address means: of the ones it may stand for, the one that
+// is an OpenViking, or else one that answers at all.
+export async function findOpenViking(input, { detect = detectOpenViking, env = process.env, homeDir = os.homedir(), fetchImpl = globalThis.fetch } = {}) {
+  const tried = await Promise.all(ovAddresses(input).map(async (url) => ({ url, result: await detect({ env, homeDir, fetchImpl, config: { url } }) })));
+  const is = (...kinds) => tried.find(({ result }) => kinds.includes(ovMissing(result)));
+  return is(null, 'key', 'identity') ?? is('other') ?? tried[0];
+}
+
+// A server by its address.
+async function ownServer(ctx) {
+  const { prompter, homeDir } = ctx;
+  for (;;) {
+    const input = await prompter.text(t('OpenViking 的地址', 'Address of the OpenViking'), {
+      initial: ctx.typed,
+      validate: (value) => (typedConfigPath(value, homeDir) || ovAddresses(value).length ? null
+        : t('这不像一个地址，填域名或 IP 加端口', 'That does not look like an address; enter a host name, or an IP address and port')),
+    });
+    ctx.typed = input;
+    const configPath = typedConfigPath(input, homeDir);
+    if (configPath) {
+      let config;
+      try { config = readOVConfig(configPath); } catch {
+        prompter.warn(t('读不了这个文件，确认路径和 JSON 格式', 'Cannot read that file; check its path and that it is JSON'));
+        continue;
+      }
+      const found = await connect(ctx, config);
+      if (found) return { ...found, configPath: found.config === config ? configPath : null };
+      continue;
+    }
+    const spin = prompter.spin(t('正在连接', 'Connecting'));
+    let server;
+    try { server = await findOpenViking(input, ctx); } finally { spin.stop(); }
+    const found = await connect(ctx, { url: server.url }, server.result);
+    if (found) return found;
+  }
+}
+
+// The connections this machine has already, one row for each server and user.
+// One that cannot be used as it is stays offered, as a new key or a server
+// started again makes it work, but only while no other connection works.
+export function connectionRows(candidates, typed = null) {
+  const rows = typed ? [{ ...typed, typed: true }] : [];
+  const at = (row) => address(row.url || row.config?.url);
+  for (const candidate of candidates) {
+    if (!candidate.url && !candidate.config?.url) continue;
+    const missing = ovMissing(candidate);
+    // A server only guessed to be here is mentioned when it answers.
+    if (candidate.local && missing && !candidate.authMode) continue;
+    const here = rows.filter((row) => at(row) === at(candidate));
+    if (here.some((row) => missing || (!row.missing && (!row.user || !candidate.user || row.user === candidate.user)))) continue;
+    rows.push({ ...candidate, missing });
+  }
+  // A Root key is enough: it makes the assistant a user.
+  const works = (row) => !row.missing || row.missing === 'user';
+  return rows.some(works) ? rows.filter((row) => works(row) || row.current) : rows;
+}
+
+function rowLabel(row) {
+  if (row.typed) return t('用刚才填的连接', 'The connection just entered');
+  if (row.current) return t('保持现在的连接', 'Keep the current connection');
+  return row.local ? t('本机的 OpenViking', 'The OpenViking on this machine') : t('沿用已有连接', 'The connection already set up here');
+}
+
+function rowHint(row) {
+  const place = ovPlace(row.url || row.config?.url);
+  const user = row.user && !requestNamesUser(row.authMode, sourceConfig(row)) ? row.user : null;
+  const state = { key: row.local ? t('需要 API Key', 'needs an API key') : t('API Key 失效了，需要重新填', 'its API key no longer works; enter a new one'),
+    identity: t('还差 Account 和 User', 'needs an Account and User'), server: t('现在连不上', 'not answering now'),
+    other: t('现在用不了', 'not usable now') }[row.missing];
+  return [place, user ? t(`用户 ${user}`, `user ${user}`) : null, state].filter(Boolean).join(' · ');
+}
+
+// Where the assistant's memory is kept: a connection this machine has, the
+// hosted service, or a server by its address. What a server needs beyond that
+// is found out from the server. Failures return to the menu; nothing is
+// persisted here. `preferredConfigPath` is the connection of the instance
+// being changed. `canGoBack` lets ← leave the menu; `leaveTo` names a last
+// row that does too. `previous` is what the menu returned before, offered
+// again when ← comes back to it. `taken` (takenIdentities) and `instanceId`
+// decide who the instance is in OV (chooseIdentity).
 export async function configureOpenViking({
   prompter, env = process.env, homeDir = env.HOME || os.homedir(), fetchImpl = globalThis.fetch,
   preferredConfigPath, detect = detectOpenViking, title = 'OpenViking', canGoBack = false, leaveTo = null, previous = null,
   taken = [], instanceId = null,
 } = {}) {
   if (title) prompter.section(title);
-  const options = { env, homeDir, fetchImpl, preferredConfigPath, detect };
-  let candidates = await discoverOpenViking(options);
-  let draft;
-  try {
-    draft = previous ? structuredClone(previous.config)
-      : sourceConfig((preferredConfigPath && candidates.find((entry) => entry.configPath === preferredConfigPath))
-        || candidates.find((entry) => entry.usable) || candidates[0]);
-  } catch { draft = {}; }
-  // The connection with the key of a user just made in the hosted console,
-  // checked next without the menu.
-  let again = null;
+  const ctx = { prompter, env, homeDir, fetchImpl, detect, instanceId, changing: Boolean(preferredConfigPath), typed: '' };
+  let candidates = null;
   for (;;) {
-    // The rows after the detected connections, in the order the menu shows them.
-    const rows = { manual: candidates.length, hosted: candidates.length + 1, file: candidates.length + 2 };
-    const before = rows[previous?.via] ?? candidates.findIndex(({ label }) => label === previous?.via);
-    const ready = candidates.findIndex(({ usable }) => usable);
-    // Where to get the hosted service, unless this machine is on it already.
-    const onHosted = [draft?.url, ...candidates.map(({ url }) => url)].includes(HOSTED_OV_URL);
-    const choice = again ? 'again' : await prompter.select(t('选择 OpenViking 连接', 'Choose an OpenViking connection'), [
-      ...candidates.map((candidate) => ({ label: candidate.label,
-        hint: describe(candidate, { preferredConfigPath, instanceId, taken }), value: candidate })),
-      // An open-source OpenViking on its default address is detected above;
-      // this is the one elsewhere (another port or machine).
-      { label: t('手动填写／修改地址和凭据', 'Enter or edit the address and credentials'),
-        hint: t('装过开源版 OpenViking：填它的地址和端口', 'Installed the open-source OpenViking? Enter its address and port'), value: 'manual' },
-      { label: t('火山引擎 OpenViking 托管服务', 'OpenViking Service on Volcengine'),
-        hint: t('推荐 · 接入简单 · 低至 0.01 元/小时', 'Recommended · easy setup · from ¥0.01/hour'), value: 'hosted' },
-      { label: t('指定 OV 配置文件', 'Choose an OV configuration file'), value: 'file' },
-      { label: t('重新检测', 'Detect again'), value: 'retry' },
-      { label: leaveTo ?? t('退出', 'Exit'), value: 'exit' },
+    if (!candidates) {
+      const spin = prompter.spin(t('正在找这台机器上已有的 OpenViking', 'Looking for an OpenViking this machine already uses'));
+      try {
+        candidates = await discoverOpenViking({ env, homeDir, fetchImpl, preferredConfigPath, detect });
+      } finally { spin.stop(); }
+    }
+    const rows = connectionRows(candidates, previous && !previous.configPath ? previous : null);
+    const before = rows.findIndex((row) => previous && (row.typed || (row.configPath && row.configPath === previous.configPath)));
+    const ready = rows.findIndex((row) => !row.missing || row.missing === 'user');
+    const mark = prompter.mark();
+    const choice = await prompter.select(t('助手的记忆存在哪个 OpenViking', 'Which OpenViking keeps the assistant’s memory'), [
+      ...rows.map((row) => ({ label: rowLabel(row), hint: rowHint(row), value: row })),
+      { label: t('火山引擎 OpenViking', 'OpenViking on Volcengine'),
+        hint: t('推荐，填一个 API Key 就能用', 'recommended: an API key is all it needs'), value: 'hosted' },
+      { label: t('自己部署的 OpenViking', 'An OpenViking of your own'), hint: t('填它的地址', 'enter its address'), value: 'own' },
+      ...(leaveTo ? [{ label: leaveTo, value: 'leave' }] : []),
     ], {
-      back: canGoBack,
-      // Nothing usable found: the recommended hosted service is where the cursor starts.
-      initial: [before, ready].find((index) => index >= 0) ?? rows.hosted,
-      footer: onHosted ? '' : t(`开通 OpenViking 火山版：${HOSTED_OV_CONSOLE_URL}`, `Get OpenViking on Volcengine: ${HOSTED_OV_CONSOLE_URL}`),
+      back: canGoBack, label: 'OpenViking',
+      initial: [before, ready].find((index) => index >= 0) ?? rows.length,
     });
-    if (choice === 'exit') throw leaveTo ? new GoBack() : new PromptAborted();
-    if (choice === 'retry') { candidates = await discoverOpenViking(options); continue; }
+    if (choice === 'leave') throw new GoBack();
+    let chosen;
     try {
-      let configPath = null;
-      let config;
-      let via = choice;
-      if (choice === 'again') {
-        ({ config, via } = again);
-        again = null;
-        draft = config;
-      } else if (choice === 'hosted') {
-        draft = await hostedConfig(prompter, draft);
-        config = draft;
-      } else if (choice === 'manual') {
-        draft = await manualConfig(prompter, draft);
-        config = draft;
-      } else if (choice === 'file') {
-        const input = await prompter.text(t('OV 配置文件路径', 'OV configuration file path'), {
-          initial: previous?.via === 'file' ? previous.configPath : undefined,
-          validate: (value) => value ? null : t('请输入配置文件路径', 'Enter a configuration file path'),
-        });
-        configPath = path.resolve(input === '~' ? homeDir : input.replace(/^~(?=\/)/, homeDir));
-        config = readOVConfig(configPath);
-      } else {
-        configPath = choice.configPath ?? null;
-        config = sourceConfig(choice);
-        via = choice.label;
+      if (choice === 'hosted') chosen = await hostedServer(ctx);
+      else if (choice === 'own') chosen = await ownServer(ctx);
+      else {
+        const config = sourceConfig(choice);
+        chosen = await connect(ctx, config);
+        if (chosen?.config === config) chosen.configPath = choice.configPath;
       }
-      const result = await detect({ env, homeDir, fetchImpl, config });
-      if (!result?.usable) {
-        prompter.warn(t(`OpenViking 验证失败：${result?.reason ?? '检查失败'}。请修改配置或重试。`,
-          `OpenViking check failed: ${result?.reason ?? 'check failed'}. Edit the configuration or retry.`));
-        continue;
-      }
-      prompter.success(t(`OpenViking 连接已验证：${address(result.url || config.url)}`, `OpenViking connection verified: ${address(result.url || config.url)}`));
+      if (!chosen) { candidates = null; continue; }
+      const { config, result, configPath = null } = chosen;
+      const identity = await chooseIdentity(ctx, { result, config });
+      const user = identity.mode === 'key' ? result.user : null;
+      prompter.success(t(`已连接 ${ovPlace(config.url)}${user ? ` · 用户 ${user}` : ''}`, `Connected to ${ovPlace(config.url)}${user ? ` · user ${user}` : ''}`));
       warnAboutLegacySoulExtraction(prompter, result.version);
-      const identity = await chooseIdentity(prompter, { result, config, taken, instanceId });
-      if (!identity) continue;
-      if (identity.mode === 'console') {
-        // Back in the menu, the row that offers this key again.
-        again = { config: await hostedUserKey(prompter, config), via: config.url === HOSTED_OV_URL ? 'hosted' : 'manual' };
-        continue;
+      const holder = identity.mode === 'key'
+        ? holderOf(taken.filter(({ instance }) => instance), { url: config.url, apiKey: config.api_key, user: result.user }) : null;
+      if (holder) {
+        prompter.info(t(`和 ${holder.instance} 用同一个 OpenViking 用户，它们共用一份记忆`,
+          `${holder.instance} uses the same OpenViking user: they share one memory`));
       }
-      return { ...result, configPath, config: keyIdentity(structuredClone(config), result), via, identity };
+      return { ...result, usable: true, configPath, config: keyIdentity(structuredClone(config), result), identity, sharedWith: holder?.instance ?? null };
     } catch (error) {
-      if (error instanceof PromptAborted) throw error;
-      if (!(error instanceof GoBack)) prompter.warn(t('无法读取 OV 配置，请检查文件路径和 JSON 格式后重试。',
-        'Cannot read the OV configuration; check the file path and JSON format, then retry.'));
+      // ← inside a form is back at the menu, as it was before the form.
+      if (!(error instanceof GoBack)) throw error;
+      prompter.rewind(mark);
     }
   }
 }

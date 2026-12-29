@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream';
 import { inflateSync, crc32 } from 'node:zlib';
 import test from 'node:test';
 import { qrMatrix, qrPng, terminalQr } from '../src/qr-code.mjs';
-import { showScan } from '../src/qr.mjs';
+import { showPage, showScan } from '../src/qr.mjs';
 import { setLanguage } from '../src/i18n.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { stripAnsi, width } from '../src/ui.mjs';
@@ -137,4 +137,73 @@ test('a link too long to print waits for l, and the page speaks the run\'s langu
   const small = screen(100, 40);
   showScan(small.prompter, { url: FEISHU, title: 'Create', env: {} }).stop();
   assert.match(small.text(), /This code needs a \d+×\d+ terminal \(now 100×40\): shrink the font or enlarge the window/);
+});
+
+const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+const page = (s, options) => showPage(s.prompter, { url: FEISHU, title: '创建飞书机器人', todo: '在页面上点创建', env: {}, ...options });
+
+test('a page to confirm opens by itself: no code, no link, until a key asks for them', async (t) => {
+  const s = screen(100, 40, true);
+  const opened = [];
+  const scan = page(s, { open: async (url) => { opened.push(url); return true; }, onBack() {} });
+  t.after(() => scan.stop());
+  await settled();
+  assert.deepEqual(opened, [FEISHU]);
+  const text = stripAnsi(s.text());
+  assert.match(text, /创建飞书机器人[\s\S]*已在浏览器打开，在页面上点创建[\s\S]*等你在页面上确认 0:00 +│ l 链接 · q 二维码 · ← 返回/);
+  assert.doesNotMatch(text, /[▀▄█]|open\.feishu\.cn/);
+
+  s.input.write('l');
+  await settled();
+  assert.ok(stripAnsi(s.text()).includes(`\n${FEISHU}\n`), 'the whole address, on a line of its own');
+  // The code is far wider than this window, and nothing here shows images.
+  s.input.write('q');
+  await settled();
+  const [, image] = stripAnsi(s.text()).match(/存成了图片：(\S+scan\.png)/);
+  assert.equal(fs.existsSync(image), true);
+  scan.stop();
+  assert.equal(fs.existsSync(image), false);
+});
+
+test('a browser that does not open leaves the link: whole on a plain terminal, as a word where links are drawn', async (t) => {
+  const plain = screen(100, 40, true);
+  const first = page(plain, { open: async () => false });
+  t.after(() => first.stop());
+  await settled();
+  assert.ok(stripAnsi(plain.text()).includes(`这里打不开浏览器。在你电脑上打开这个链接，在页面上点创建：\n`));
+  assert.ok(stripAnsi(plain.text()).includes(`\n${FEISHU}\n`));
+
+  // It looked open, and then the opener gave up.
+  const late = screen(100, 40, true);
+  let failed;
+  const third = page(late, { open: async (url, { onFailed }) => { failed = onFailed; return true; } });
+  t.after(() => third.stop());
+  await settled();
+  assert.ok(!stripAnsi(late.text()).includes(FEISHU));
+  failed();
+  assert.ok(stripAnsi(late.text()).includes(`\n${FEISHU}\n`));
+
+  const linked = screen(100, 40, true);
+  const second = page(linked, { open: async () => false, env: { LC_TERMINAL: 'iTerm2' } });
+  t.after(() => second.stop());
+  await settled();
+  assert.match(stripAnsi(linked.text()), /按住 ⌘ 或 Ctrl 点一下 打开飞书，在页面上点创建/);
+  assert.ok(linked.text().includes(`\x1b]8;;${FEISHU}\x07`));
+  assert.ok(!stripAnsi(linked.text()).includes(FEISHU), 'the address waits for l');
+});
+
+test('a page that is over says nothing more, and piped output gets the link at once', async () => {
+  const s = screen(100, 40, true);
+  let answer;
+  const scan = page(s, { open: () => new Promise((resolve) => { answer = resolve; }) });
+  scan.stop();
+  const before = s.text();
+  answer(false);
+  await settled();
+  assert.equal(s.text(), before);
+
+  const piped = screen(100, 40);
+  page(piped, { open: () => assert.fail('nothing opens for a script') }).stop();
+  assert.ok(stripAnsi(piped.text()).includes(`在你电脑上打开这个链接，在页面上点创建：\n`));
+  assert.ok(stripAnsi(piped.text()).includes(FEISHU));
 });

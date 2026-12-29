@@ -1043,9 +1043,11 @@ test('console shows an instance as a process: pm2\'s state, the release it runs 
     assert.equal(body.busy, null);
     Object.assign(jobs.records[0], { status: 'succeeded', finishedAt: new Date(NOW + 5000).toISOString(),
       result: { apps: ['superagent-alpha', 'superagent-beta'], skipped: ['superagent-alpha'], upgraded: ['superagent-beta'], version: '0.5.7-preview',
-        release: '/home/someone/.ov-superagent/releases/0.5.7', published: true, restartsConsole: true, notified: ['beta'] } });
+        release: '/home/someone/.ov-superagent/releases/0.5.7', published: true, restartsConsole: true, notified: ['beta'],
+        runtimes: [{ label: 'Codex', from: '0.141.0', version: '0.177.3', instances: ['beta'] }] } });
     ({ body } = await get('/api/instances/alpha/service'));
-    assert.deepEqual(body.job.result, { version: '0.5.7-preview', unchanged: true, published: true, skippedOlder: false, staleVersion: null, restartsConsole: true });
+    assert.deepEqual(body.job.result, { version: '0.5.7-preview', unchanged: true, published: true, skippedOlder: false, staleVersion: null, restartsConsole: true,
+      runtimes: ['Codex 0.141.0 → 0.177.3'] });
     assert.equal(body.job.phase, null);
     jobs.records.push({ id: 'job-2', action: 'restart', target: 'beta', status: 'running', error: null, result: null, createdAt: new Date(NOW).toISOString(), finishedAt: null });
     ({ body } = await get('/api/instances/alpha/service'));

@@ -21,6 +21,7 @@ import {
   PROTOCOLS, addModelOps, credentialRefProblem, deriveKeyRef, modelIdProblem, routeIdProblem,
 } from './dsh-model-plan.mjs';
 import { modelSpecFromDraft, writeModelDraft } from './dsh-model-store.mjs';
+import { KEY_TAIL } from './prompt.mjs';
 import { probeDsh } from './runtime-probe.mjs';
 import { dshHomePath } from '../../daemon/src/dsh-config.mjs';
 
@@ -337,7 +338,7 @@ export async function askDshModelDraft({ prompter, seed = null, known = [] }) {
   let keyEnv = namedRef;
   let keyRefDerived = !seed?.keyEnv;
   if (credential === 'paste') {
-    keyValue = String(await prompter.secret(t('密钥值（不会回显）', 'Key value (not echoed)')) ?? '').trim() || null;
+    keyValue = String(await prompter.secret(t('密钥值', 'Key value'), { tail: KEY_TAIL }) ?? '').trim() || null;
   } else {
     keyEnv = await prompter.text(t('credential reference', 'Credential reference'), {
       label: t('credential reference', 'Credential reference'),

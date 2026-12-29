@@ -8,7 +8,7 @@ import { setLanguage } from '../src/i18n.mjs';
 import { stripAnsi } from '../src/ui.mjs';
 import { GoBack, Prompter } from '../src/prompt.mjs';
 import {
-  PRIVACY_CONSENT_VERSION, askPrivacyConsent, consentOutdated, consentShown, defaultCapabilities,
+  PRIVACY_CONSENT_VERSION, askPrivacyConsent, askSetupConsent, consentOutdated, consentShown, defaultCapabilities,
 } from '../src/privacy-consent.mjs';
 
 const NOW = () => new Date('2026-12-02T08:00:00.000Z');
@@ -22,95 +22,69 @@ function asked(lines) {
   return { prompter: new Prompter({ input, output, env: {} }), written: () => written };
 }
 
-test('the consent shows each risk, starts from the conservative defaults, and needs a typed agreement', async () => {
-  setLanguage('zh');
-  // Enter keeps the defaults; Enter and "y" are not an agreement.
-  const { prompter, written } = asked(['', '', 'y', '同意']);
-  const consent = await askPrivacyConsent(prompter, { now: NOW });
-  assert.deepEqual(consent, { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] });
-  const text = written();
-  assert.match(text, /OpenViking 记忆/, 'what is stored is said even though it is not a choice');
-  assert.match(text, /会议纪要/);
-  assert.match(text, /1\) 以你的身份读文档/);
-  assert.match(text, /3\) 以你的身份读聊天记录\s+能搜索和读取你所在的所有单聊、群聊/);
-  assert.match(text, /4\) 发文档链接时给群开权限\s+在群里发文档链接时，顺带给整个群开通阅读权限/);
-  assert.equal(text.match(/要输入「同意」才能继续/g)?.length, 2, 'an empty answer and "y" are both refused');
-});
-
-// A terminal answered key by key: [text to wait for, ...keys], each wait after the last match.
-function keyed() {
+// A colour terminal whose keys arrive once the question is on screen.
+function keyed(...keys) {
   const input = new PassThrough();
   Object.assign(input, { isTTY: true, setRawMode() {} });
   const output = new PassThrough();
+  Object.assign(output, { isTTY: true, columns: 100, rows: 40, getColorDepth: () => 24 });
   let written = '';
   output.on('data', (chunk) => { written += chunk; });
   const prompter = new Prompter({ input, output, env: {} });
   prompter.navigable = true;
-  const drive = async (steps) => {
-    let from = 0;
-    for (const [text, ...keys] of steps) {
-      const deadline = Date.now() + 5000;
-      while (written.indexOf(text, from) < 0) {
-        if (Date.now() >= deadline) throw new Error(`not shown: ${text}: ${stripAnsi(written.slice(-1500))}`);
-        await new Promise((resolve) => setTimeout(resolve, 2));
-      }
-      from = written.indexOf(text, from) + text.length;
-      for (const key of keys) {
-        input.write(key);
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-    }
-  };
-  return { prompter, drive };
+  setImmediate(() => { for (const key of keys) input.write(key); });
+  return { prompter, written: () => stripAnsi(written) };
 }
 
-test('← on the agreement goes back to the choices with what was ticked; ← on the choices leaves the consent', async () => {
+test('a new instance agrees once: what is read, where it goes, and a single button', async () => {
+  setLanguage('zh');
+  const colleague = keyed('\r');
+  const consent = await askSetupConsent(colleague.prompter, { role: 'colleague', meetingNotes: true, now: NOW });
+  assert.deepEqual(consent, { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-02T08:00:00.000Z',
+    capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] });
+  const text = colleague.written();
+  assert.match(text, /打开两个飞书页面：建机器人，再授权它用你的身份读写飞书\n/);
+  assert.match(text, /它会读你的文档、日历、聊天、会议纪要，发给模型，并存进你的 OpenViking\n/);
+  assert.match(text, /可以开始吗 {2}回车确认 · ← 返回\s+◼ 同意，打开飞书\s+完整说明 https:\/\/docs\.openviking\.ai\/zh\/superagent\/channels#lark-access/);
+  assert.doesNotMatch(text, /↑↓/, 'one row has nowhere to move to');
+
+  // A Q&A assistant serves other people: it does not read the owner's chats, and says so.
+  setLanguage('en');
+  const qa = asked(['']);
+  assert.deepEqual((await askSetupConsent(qa.prompter, { role: 'qa', now: NOW })).capabilities, ['ownerDocs', 'ownerCalendar']);
+  assert.match(qa.written(), /It reads your documents, calendar; they go to the model/);
+  setLanguage('zh');
+});
+
+test('← is how to say no, and comes back to whoever asked', async () => {
   setLanguage('zh');
   const LEFT = '\x1b[D';
-  const back = keyed();
-  // Untick the first default (documents), confirm; ← on the agreement; the
-  // choices come back as they were left, and are confirmed and agreed to.
-  const driving = back.drive([
-    ['允许机器人做哪些事', ' ', '\r'],
-    ['输入「同意」', LEFT],
-    ['允许机器人做哪些事', '\r'],
-    ['输入「同意」', '同', '意', '\r'],
-  ]);
-  const consent = await askPrivacyConsent(back.prompter, { now: NOW });
-  await driving;
-  assert.deepEqual(consent.capabilities, ['ownerCalendar']);
-
-  const leave = keyed();
-  const leaving = leave.drive([['允许机器人做哪些事', LEFT]]);
-  await assert.rejects(askPrivacyConsent(leave.prompter, { now: NOW }), GoBack);
-  await leaving;
+  await assert.rejects(askSetupConsent(keyed(LEFT).prompter, { now: NOW }), GoBack);
+  await assert.rejects(askPrivacyConsent(keyed(LEFT).prompter, { now: NOW }), GoBack);
 });
 
-test('the owner can switch everything on, or everything off', async () => {
+test('each capability can be switched later; confirming the list is the agreement', async () => {
   setLanguage('en');
-  const all = asked(['1,2,3,4', 'agree']);
+  const all = asked(['1,2,3,4']);
   assert.deepEqual((await askPrivacyConsent(all.prompter, { now: NOW })).capabilities,
     ['ownerMessages', 'ownerDocs', 'ownerCalendar', 'linkAutoGrant'], 'saved in a stable order');
-  const none = asked(['0', 'I agree']);
-  assert.deepEqual((await askPrivacyConsent(none.prompter, { now: NOW })).capabilities, []);
+  assert.deepEqual((await askPrivacyConsent(asked(['0']).prompter, { now: NOW })).capabilities, []);
   setLanguage('zh');
-});
-
-test('asked again, the consent starts from what was allowed; a bot-only bot is offered only what needs no login', async () => {
-  setLanguage('zh');
-  const again = asked(['', '同意']);
+  const again = asked(['']);
   const current = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-01-01T00:00:00.000Z', capabilities: ['ownerMessages', 'linkAutoGrant'] };
   assert.deepEqual((await askPrivacyConsent(again.prompter, { current, now: NOW })).capabilities, ['ownerMessages', 'linkAutoGrant']);
+  assert.match(again.written(), /完整说明 https:\/\/docs\.openviking\.ai\/zh\/superagent\/channels#lark-access/);
 
-  const bot = asked(['', '同意']);
-  assert.deepEqual(defaultCapabilities({ botOnly: true }), []);
-  // Reading chats as the owner starts ticked for an AI colleague only.
+  const bot = asked(['']);
+  assert.deepEqual((await askPrivacyConsent(bot.prompter, { botOnly: true, now: NOW })).capabilities, []);
+  assert.match(bot.written(), /1\) 以你的身份读文档\s+仅机器人权限下没有你的身份（不可选）/);
+});
+
+test('reading chats as the owner starts on for an AI colleague only', () => {
   assert.deepEqual(defaultCapabilities(), ['ownerDocs', 'ownerCalendar']);
   assert.deepEqual(defaultCapabilities({ role: 'colleague' }), ['ownerDocs', 'ownerCalendar', 'ownerMessages']);
   assert.deepEqual(defaultCapabilities({ role: 'qa' }), ['ownerDocs', 'ownerCalendar']);
   assert.deepEqual(defaultCapabilities({ botOnly: true, role: 'colleague' }), []);
-  assert.deepEqual((await askPrivacyConsent(bot.prompter, { botOnly: true, now: NOW })).capabilities, []);
-  assert.match(bot.written(), /1\) 以你的身份读文档\s+仅机器人权限下没有你的身份（不可选）/);
 });
 
 test('consent to an older notice, or none, is outdated and says so', () => {

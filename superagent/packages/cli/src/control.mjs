@@ -75,14 +75,15 @@ function defaults(options = {}) {
 }
 
 // The apps a target names: one instance, `console`, or (no target) every
-// instance plus the console.
+// instance plus the console. An instance is named by its id in any case, so the
+// name people see (Bob) works too.
 export function appsFor(target, targets = loadTargets()) {
   const instances = Object.entries(targets).map(([id, spec]) => ({ id, ...spec }));
   const consoleApp = { id: 'console', app: CONSOLE_APP };
   if (target === undefined) return [...instances, ...(capabilities.console ? [consoleApp] : [])];
   if (target === 'console' && !capabilities.console) throw new Error('The console is not available on this platform.');
   if (target === 'console') return [consoleApp];
-  const instance = instances.find((spec) => spec.id === target);
+  const instance = instances.find((spec) => spec.id === target.toLowerCase());
   if (!instance) {
     throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'console'].join(', ')}`);
   }

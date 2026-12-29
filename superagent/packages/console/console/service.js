@@ -66,7 +66,8 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
     if (job.action === 'restart') return ['ok', t("已重启并就绪{0}（{1}）", scope, when)];
     if (result.skippedOlder) return ['', t("发布通道的版本{0}比当前的旧，保持 {1} 不动（{2}）", result.staleVersion ? ` ${result.staleVersion} ` : '', version, when)];
     const moved = result.unchanged ? t("已经是最新版本 {0}，没有重启", version) : t("已升级到 {0} 并就绪", version);
-    return ['ok', `${moved}${scope}（${when}）${result.restartsConsole ? t("。管理台正在切到新版本，页面稍后自动刷新。") : ''}`];
+    const runtimes = result.runtimes?.length ? t("。同时更新了 {0}", result.runtimes.join(', ')) : '';
+    return ['ok', `${moved}${scope}（${when}）${runtimes}${result.restartsConsole ? t("。管理台正在切到新版本，页面稍后自动刷新。") : ''}`];
   }
 
   function createBlock(instance) {

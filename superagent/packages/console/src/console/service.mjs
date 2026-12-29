@@ -94,6 +94,8 @@ function jobView(job, app) {
       skippedOlder: result.skippedOlder === true,
       staleVersion: result.staleVersion ?? null,
       restartsConsole: result.restartsConsole === true,
+      // The agent CLIs an upgrade updated on the way.
+      runtimes: (result.runtimes ?? []).map(({ label, from, version }) => `${label} ${from} → ${version}`),
     } : null,
   };
 }

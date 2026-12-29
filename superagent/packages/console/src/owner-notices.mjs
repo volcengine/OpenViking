@@ -59,9 +59,13 @@ export function upgradeNotices({ jobId, target, result = null, error = null, age
   return (result?.upgraded ?? []).map((app) => instanceOf(app)).filter((instanceId) => agents.has(instanceId)).map((instanceId) => {
     const from = result.previousReleases?.[`superagent-${instanceId}`];
     const was = from && from !== version ? `（原来是 ${from}）` : '';
+    // The agent CLI it runs on, when that was updated with it, or alone.
+    const runtimes = (result.runtimes ?? []).filter(({ instances }) => instances.includes(instanceId))
+      .map((runtime) => `${runtime.label} 已从 ${runtime.from} 更新到 ${runtime.version}`);
+    const news = [...(runtimes.length && from === version ? [] : [`OpenViking SuperAgent 已升级到 ${version}${was}`]), ...runtimes];
     return {
       id, instanceId, kind: 'upgrade', createdAt,
-      text: `✅ OpenViking SuperAgent 已升级到 ${version}${was}，${agents.get(instanceId).name} 已重启并就绪。`,
+      text: `✅ ${news.join('，')}，${agents.get(instanceId).name} 已重启并就绪。`,
     };
   });
 }

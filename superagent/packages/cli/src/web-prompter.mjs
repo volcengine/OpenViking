@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.mjs';
-import { GoBack, PromptAborted } from './prompt.mjs';
+import { GoBack, PromptAborted, maskSecret } from './prompt.mjs';
 import { qrMatrix } from './qr-code.mjs';
 import { stripAnsi, styler } from './ui.mjs';
 
@@ -92,13 +92,11 @@ export class WebPrompter {
 
   // Opens a question and waits for answer(). `read(value)` turns what the page
   // sent into the answer, or throws what to say about it.
-  ask(question, read, { timeoutMs = 0 } = {}) {
+  ask(question, read) {
     if (this.aborted) return Promise.reject(new PromptAborted());
     this.asked += 1;
     return new Promise((resolve, reject) => {
-      const timer = timeoutMs ? setTimeout(() => settle(resolve, null), timeoutMs) : null;
       const settle = (how, value) => {
-        clearTimeout(timer);
         this.pending = null;
         this.changed();
         how(value);
@@ -145,23 +143,24 @@ export class WebPrompter {
     });
   }
 
-  async secret(question) {
-    return this.ask({ type: 'secret', label: stripAnsi(question) }, (typed) => {
-      const value = String(typed ?? '');
-      if (!value) throw new Error(t('没有收到输入', 'Nothing came through'));
-      return { value, shown: '••••••' };
+  async secret(question, { tail = 0, label = question, validate = () => null } = {}) {
+    return this.ask({ type: 'secret', label: stripAnsi(question), short: label }, (typed) => {
+      const value = String(typed ?? '').trim();
+      const problem = value ? validate(value) : t('没有收到输入', 'Nothing came through');
+      if (problem) throw new Error(stripAnsi(problem));
+      return { value, shown: maskSecret(value, { tail }) };
     });
   }
 
-  async confirm(question, initial = true, { timeoutMs = 0 } = {}) {
+  async confirm(question, initial = true) {
     return this.ask({ type: 'confirm', label: stripAnsi(question), initial }, (value) => {
       if (typeof value !== 'boolean') throw new Error(t('选是或否', 'Choose yes or no'));
       return { value, shown: value ? t('是', 'Yes') : t('否', 'No') };
-    }, { timeoutMs });
+    });
   }
 
-  async select(question, choices, { initial = 0, label, back = true, footer = '' } = {}) {
-    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], min: 1, label, back, footer });
+  async select(question, choices, { initial = 0, label, back = true, footer = '', later = null } = {}) {
+    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], min: 1, label, back, footer, later });
     return value;
   }
 
@@ -169,13 +168,14 @@ export class WebPrompter {
     return this.pick(question, choices, { multiple: true, initial, min, label });
   }
 
-  pick(question, choices, { multiple, initial, min, label = question, back = true, footer = '' }) {
+  pick(question, choices, { multiple, initial, min, label = question, back = true, footer = '', later = null }) {
     const enabled = choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
     if (enabled.length === 0) throw new Error(`${question}: nothing to choose from`);
-    const shown = choices.map(({ label: text, hint, disabled }) => ({
+    const show = (rows) => rows.map(({ label: text, hint, disabled }) => ({
       label: stripAnsi(text), ...(hint ? { hint: stripAnsi(hint) } : {}), ...(disabled ? { disabled: true } : {}),
     }));
-    return this.ask({
+    const shown = show(choices);
+    const asked = this.ask({
       type: multiple ? 'multiselect' : 'select', label: stripAnsi(question), short: label, choices: shown,
       initial: initial.filter((index) => enabled.includes(index)), min, back, ...(footer ? { footer: stripAnsi(footer) } : {}),
     }, (value) => {
@@ -187,6 +187,13 @@ export class WebPrompter {
       picked.sort((a, b) => a - b);
       return { value: picked.map((index) => choices[index].value), shown: picked.map((index) => shown[index].label).join('、') || t('（无）', '(none)') };
     });
+    const open = this.pending;
+    later?.then((next) => {
+      if (!open || this.pending !== open) return;
+      open.question.choices = show(next);
+      this.changed();
+    }, () => {});
+    return asked;
   }
 
   // Buttons instead of keys. `key` ends the wait; the keys in `also` run and
@@ -225,13 +232,15 @@ export class WebPrompter {
     return true;
   }
 
-  // What qr.mjs's showScan does on a terminal: the page draws the code from
-  // its matrix and offers the link. Opening it on this machine's desktop or as
-  // an image file has no meaning for a browser somewhere else.
-  scan({ url, title, where, label, stopKey = null, stopLabel = '', keys = {}, onBack = null }) {
+  // What qr.mjs's showScan and showPage do on a terminal: the console draws
+  // the code from its matrix and offers the link, which comes first for a page
+  // to confirm in the browser (`page`, with what to do there in `todo`).
+  // Opening it on this machine's desktop or as an image file has no meaning
+  // for a browser somewhere else.
+  scan({ url, title, where, label, todo = '', page = false, stopKey = null, stopLabel = '', keys = {}, onBack = null }) {
     if (this.aborted) throw new PromptAborted();
     const code = {
-      title: stripAnsi(title), url, where, status: stripAnsi(label), notes: [],
+      title: stripAnsi(title), url, where, status: stripAnsi(label), notes: [], page, todo: stripAnsi(todo),
       matrix: qrMatrix(url).map((row) => row.map((cell) => (cell ? '1' : '0')).join('')),
     };
     this.code = code;

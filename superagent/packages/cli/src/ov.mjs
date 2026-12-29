@@ -30,12 +30,86 @@ export function isHostedOV(url) {
   }
 }
 
+// How setup names where a connection goes: the hosted service by its name, a
+// server of the owner's own by its address, without the scheme nobody reads.
+export function ovPlace(url) {
+  if (isHostedOV(url)) return t('火山引擎 OpenViking', 'OpenViking on Volcengine');
+  try {
+    const { host, pathname } = new URL(url);
+    return `${host}${pathname.replace(/\/$/, '')}`;
+  } catch { return t('地址未配置', 'no address configured'); }
+}
+
+// Where the owner reads this memory themselves, in a browser: the console of
+// the hosted service, or the Studio a server of their own serves next to its
+// API. Null when that server has none.
+export async function ovMemoryPage(url, { fetchImpl = globalThis.fetch, timeoutMs = 2_000 } = {}) {
+  if (isHostedOV(url)) return HOSTED_OV_CONSOLE_URL;
+  try {
+    const page = `${String(url).replace(/\/+$/, '')}/studio/`;
+    const response = await fetchImpl(page, { signal: AbortSignal.timeout(timeoutMs) });
+    await response.body?.cancel?.();
+    return response.ok && /text\/html/i.test(response.headers.get('content-type') ?? '') ? page : null;
+  } catch {
+    return null;
+  }
+}
+
+// The addresses to try for what someone typed. Without a scheme, https first
+// for a public name and http first for a machine nearby (an IP address,
+// localhost, or anything with a port); a nearby one without a port is tried on
+// OpenViking's own port. A page of the server's instead of the server (its
+// Studio, its MCP endpoint) and the hosted service's console both say which
+// server is meant. Empty when it is no address at all.
+export function ovAddresses(input) {
+  const typed = String(input ?? '').trim();
+  if (!typed || /\s/.test(typed)) return [];
+  const scheme = /^https?:\/\//i.test(typed);
+  if (!scheme && /^[a-z][a-z0-9+.-]*:\/\//i.test(typed)) return [];
+  let url;
+  try { url = new URL(scheme ? typed : `http://${typed}`); } catch { return []; }
+  if (!url.hostname || url.username || url.password) return [];
+  if (/^console\.volcengine\.com$/i.test(url.hostname)) return [HOSTED_OV_URL];
+  const nearby = /^(localhost|\[.*\]|\d{1,3}(\.\d{1,3}){3})$/i.test(url.hostname);
+  if (!nearby && !url.hostname.includes('.') && !url.port) return [];
+  const pathname = url.pathname.replace(/\/(studio|mcp|health|docs)(\/.*)?$/i, '').replace(/\/+$/, '');
+  const at = (protocol, port = url.port) => `${protocol}//${url.hostname}${port ? `:${port}` : ''}${pathname}`;
+  // A server that only answers on https is found from its http address too.
+  if (scheme) return url.protocol === 'http:' && !nearby && !url.port ? [at('http:'), at('https:')] : [at(url.protocol)];
+  if (nearby && !url.port) return [at('http:', '1933'), at('http:'), at('https:')];
+  return nearby || url.port ? [at('http:'), at('https:')] : [at('https:'), at('http:')];
+}
+
 // Whether setup can make the instance a user of its own with this key: an
 // administrator's key, on a server that says its account and user and that
 // lets an administrator make users.
 export function canRegisterUser(result, config = {}) {
   return result?.role === 'admin' && Boolean(result.account) && Boolean(result.user)
     && !isHostedOV(result.url || config.url);
+}
+
+// Under api_key auth a server's Root key manages accounts and users and is
+// refused everyone's data, though the status call every other key is checked
+// with still answers it. Asked of the file the daemon reads first.
+async function refusedData(connection) {
+  try {
+    await connection.json(`/api/v1/content/read?uri=${encodeURIComponent('viking://~/SOUL.md')}&offset=0&limit=1&raw=true`);
+    return false;
+  } catch (error) {
+    return error.httpStatus === 403;
+  }
+}
+
+// What an unusable connection lacks, for setup to ask for just that:
+// 'key' (none, or one the server refuses), 'identity' (Trusted mode without an
+// Account and User), 'user' (a Root key, which can only make users), 'server'
+// (nothing answers there) or 'other' (something answers, but not as OpenViking).
+export function ovMissing(result) {
+  if (result?.usable) return null;
+  if (result?.authMode === 'api_key' && result.role === 'root') return 'user';
+  if (result?.authMode === 'trusted' && result.httpStatus === 400) return 'identity';
+  if ([401, 403].includes(result?.httpStatus)) return 'key';
+  return result?.httpStatus ? 'other' : 'server';
 }
 
 export async function detectOpenViking({ env = process.env, homeDir = os.homedir(), fetchImpl = globalThis.fetch, configPath, config: suppliedConfig } = {}) {
@@ -55,6 +129,12 @@ export async function detectOpenViking({ env = process.env, homeDir = os.homedir
     if (!selected && !suppliedConfig && health.auth_mode !== 'dev') {
       return { configPath: null, url: connection.url, usable: false, user: null, authMode: health.auth_mode ?? null,
         reason: t('OpenViking 服务已启动，请配置身份信息和凭据', 'OpenViking is running; configure identity and credentials') };
+    }
+    if (health.auth_mode === 'api_key' && health.role === 'root' && await refusedData(connection)) {
+      return { configPath: selected, url: connection.url, usable: false, user: null, account: health.account_id ?? 'default',
+        role: 'root', version: health.version ?? null, authMode: 'api_key', httpStatus: 403,
+        reason: t('这是 Root Key，只能管理用户，不能读写记忆；请换成普通用户或管理员的 API Key',
+          'this is a Root key: it manages users and cannot read or write memory; use a user’s or an administrator’s API key') };
     }
     // Under an API key the configured user is not who the server sees. A
     // server that knows the caller says its account and role on /health.
@@ -89,7 +169,7 @@ export async function detectOpenViking({ env = process.env, homeDir = os.homedir
         : t('OpenViking 服务不可用或 3 秒内未响应', 'OpenViking is unavailable or did not respond within 3 seconds');
     }
     return { configPath: selected, url: connection?.url ?? '', usable: false, user: null, authMode: health?.auth_mode ?? null,
-      reason };
+      httpStatus: error.httpStatus ?? null, reason };
   }
 }
 
@@ -137,10 +217,12 @@ const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled']);
 
 // OV did not make the instance's user. Setup asks for another connection or
 // key instead of stopping: an administrator's key may still lack the right.
+// `taken`: a user of that name exists already, so another name may do.
 export class OVRegistrationError extends Error {
-  constructor(message) {
+  constructor(message, { taken = false } = {}) {
     super(message);
     this.name = 'OVRegistrationError';
+    this.taken = taken;
   }
 }
 
@@ -174,7 +256,8 @@ export class OVRegistrations {
         ? t(`OpenViking 里已有用户 ${user}。刚取消过 setup 的话，它可能还在删除中，稍等再试；如果它就是这个实例之前的身份，请改用它自己的 API Key`,
           `OpenViking already has a user ${user}. After a cancelled setup it may still be being deleted, so retry in a moment; if it is this instance’s earlier identity, use that user’s own API key`)
         : t(`无法在 OpenViking 里创建用户 ${user}（${error.httpStatus ? `HTTP ${error.httpStatus}` : '连不上或超时'}）`,
-          `Could not create the OpenViking user ${user} (${error.httpStatus ? `HTTP ${error.httpStatus}` : 'unreachable or timed out'})`));
+          `Could not create the OpenViking user ${user} (${error.httpStatus ? `HTTP ${error.httpStatus}` : 'unreachable or timed out'})`),
+      { taken: error.httpStatus === 409 });
     }
     if (typeof result?.user_key !== 'string' || !result.user_key) {
       throw new OVRegistrationError(t(`OpenViking 创建了用户 ${user}，但没有返回它的 API Key`, `OpenViking created the user ${user} but returned no API key for it`));

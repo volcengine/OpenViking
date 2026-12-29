@@ -14,55 +14,59 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, ownSoulUri, rolePresetText, seededSoul, withNamePlaceholder } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
-  COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
-  scanApp, tenantToken,
+  COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MEETING_EVENTS, MESSAGE_EVENT, awaitsApproval, grantedUserScopes, inspectApp, lackCount,
+  lacksAny, missingConfig, readApp, saveUnavailable, scanApp, tenantToken, withoutUnavailable,
 } from './lark-app.mjs';
 import {
-  ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, detectionEnv, instanceIdProblem, readManifest, suggestInstanceId, validateManifest, superagentCommand,
+  ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, dataLeftBehind, detectionEnv, readManifest, suggestInstance, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
-import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
-import { configureOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
+import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, ovMemoryPage, writeInstanceOvConfig } from './ov.mjs';
+import { configureOpenViking, knownInstances, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
 import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
-import { detectDsh, detectRuntimes, which } from './runtimes.mjs';
+import { RUNTIME_LABELS, detectDsh, foundRuntimes, searchRuntimes, which } from './runtimes.mjs';
+import { belowMinimum, planRuntimeUpdate, runRuntimeUpdate } from './runtime-update.mjs';
 import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
-import { onboardingApplies, onboardingVariant, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
+import { HELLO_ACTIVITY, onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
-import { showScan } from './qr.mjs';
+import { showPage, showScan, showWait } from './qr.mjs';
 import { restartCommand, startCommand } from './control.mjs';
 import { removeInstance } from './remove-instance.mjs';
-import { autostartCommand, autostartEnabled } from './autostart.mjs';
+import { autostartCommand, autostartDeclined, autostartEnabled } from './autostart.mjs';
 import { openingBanner } from './banner.mjs';
-import { SYMBOLS, box, padEnd, width } from './ui.mjs';
-import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t, tags } from './i18n.mjs';
+import { SYMBOLS, box, padEnd, width, wrapText } from './ui.mjs';
+import { LANGUAGES, language, languageChoice, list, saveLanguage, setLanguage, t, tags } from './i18n.mjs';
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
-import { GoBack } from './prompt.mjs';
+import { GoBack, KEY_TAIL } from './prompt.mjs';
 import { IM_LABELS, connectorsOf, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
+import { askPrivacyConsent, askSetupConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
-// `ovsa setup`: add, change or remove an instance. A new instance is asked
-// question by question; a change is a list of every setting with its current
-// value, where the owner opens the ones to change and saves. Then the QR scans
-// (only for a newly connected IM), then the manifest is written and the
-// instance (re)started. A new instance's OV config is prepared and checked
-// before IM setup, then removed on cancellation until its manifest is saved.
-// It is also the one place that connects an IM; `ovsa login` only renews.
+// `ovsa setup`: add, change or remove an instance. A new instance is asked only
+// what cannot be found out or decided for it: which OpenViking keeps its
+// memory, which IM to talk to it on, and the agreement to what it reads there.
+// Everything else starts at a default, and is altered by changing the instance:
+// a list of every setting with its current value, where the owner opens the
+// ones to change and saves. Then the IM is connected (only a newly chosen one),
+// the manifest is written and the instance (re)started. A new instance's OV
+// config is prepared and checked before that, and removed on cancellation until
+// its manifest is saved. It is also the one place that connects an IM;
+// `ovsa login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
 const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, listenJudgeUrlProblem, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
@@ -122,39 +126,44 @@ const imChoices = () => [
     hint: t('Stream 群机器人，需要另选一个主渠道', 'Stream group bot; pick an owner-capable primary IM as well') },
 ].filter(choice => capabilities.connectors[choice.value] !== false);
 
-// IMs connected by pasting tokens rather than scanning a code.
-const TOKEN_IMS = ['telegram', 'slack', 'qq', 'onebot', 'dingtalk'];
+// The IMs a new instance can start on. One is all it takes to talk to it; the
+// others are added by changing the instance, as are email and DingTalk, which
+// need another IM beside them.
+const firstImChoices = () => [
+  { label: IM_LABELS.lark, value: 'lark', hint: t('推荐，在浏览器里确认两次就好', 'recommended; confirm twice in your browser') },
+  { label: IM_LABELS.weixin, value: 'weixin', hint: t('用手机扫码', 'scan with your phone') },
+  { label: 'Slack', value: 'slack', hint: t('粘贴两个 token', 'paste two tokens') },
+  { label: 'Telegram', value: 'telegram', hint: t('粘贴 @BotFather 给的 token', 'paste the token @BotFather gives you') },
+  { label: 'QQ', value: 'qq', hint: t('填 AppID 和 AppSecret', 'enter an AppID and AppSecret') },
+  { label: IM_LABELS.onebot, value: 'onebot', hint: t('已经在用 NapCat、LLOneBot 或 Lagrange 才选', 'if you already run NapCat, LLOneBot or Lagrange') },
+].filter(choice => capabilities.connectors[choice.value] !== false);
 
-// Where the Feishu/Lark bot app comes from. The same scan page can create an
-// app or pick one the scanner owns or administers. A test tenant cannot scan
-// at all; then the App ID and App Secret are typed in, and the app's settings
-// are the owner's to complete in the developer console.
+// Where another Feishu/Lark app comes from, for an instance that exists: the
+// page creates an app or picks one the owner owns or administers. Someone who
+// is neither, or in a test tenant, types in the App ID and App Secret, and
+// completes the app's settings in the developer console.
 const larkSources = () => [
-  { value: 'select', label: t('扫码创建或选择机器人', 'Scan to create or pick a bot'),
-    hint: t('可以新建应用，或选你是所有者/管理员的应用；权限和事件在确认页配好',
-      'create an app, or pick one you own/administer; its permissions and events are configured on the confirm page') },
-  { value: 'manual', label: t('手动填 App ID 和 App Secret', 'Enter the App ID and App Secret'),
-    hint: t('不是所有者或管理员、在测试企业等扫不了码时；缺的配置要去开放平台补',
-      'when a scan cannot be used (not an owner or administrator, a test tenant); what the app lacks is added in the developer console') },
+  { value: 'select', label: t('新建或选一个机器人', 'Create or pick a bot'),
+    hint: t('打开飞书页面操作，权限和事件会一起配好', 'on a Feishu/Lark page, which sets up its permissions and events too') },
+  { value: 'manual', label: t('填 App ID 和 App Secret', 'Enter an App ID and App Secret'),
+    hint: t('你不是它的所有者或管理员时用，缺的配置要去开放平台补', 'for an app you do not own or administer; what it lacks is added in the developer console') },
 ];
 
-// Which identity the app may use, asked for each scanned app before its scans.
+// Which identity the app may use, asked for each app from the page before it opens.
 // What the owner grants an app stays with it, so the choice is not offered
 // again for the same app.
 const larkAccessChoices = () => [
-  { value: 'owner', label: t('完整用户权限（默认）', 'Full user access (default)'),
-    hint: t('机器人权限 + 你的全部用户权限，可访问你能访问的文档、消息、日历、邮箱、任务等；会扫码两次',
-      'bot permissions plus all of your user permissions, for documents, messages, calendar, mail, tasks and more; requires two scans') },
-  { value: 'bot', label: t('仅机器人权限', 'Bot only'),
-    hint: t('不获取任何用户权限，只能访问明确授权给应用/机器人的资源和机器人所在会话；只扫码一次',
-      'requests no user permissions; limited to resources explicitly shared with the app/bot and chats the bot is in; requires one scan') },
+  { value: 'owner', label: t('机器人和你的身份', 'As the bot and as you'),
+    hint: t('能读你能看到的文档、消息、日历、邮箱和任务，也能改文档、日历和任务', 'reads the documents, messages, calendar, mail and tasks you can see, and can change documents, calendar and tasks') },
+  { value: 'bot', label: t('只用机器人的身份', 'As the bot only'),
+    hint: t('只能读它所在的会话，和单独授权给它的内容', 'reads only the chats it is in and what is shared with it') },
 ];
 
 const larkAccessShown = (access) => (access === 'bot' ? t('仅机器人权限', 'bot only') : null);
 
 async function askLarkAccess(prompter, initial) {
   const choices = larkAccessChoices();
-  return prompter.select(t('授予 OpenViking SuperAgent 哪些飞书权限？', 'Which Feishu/Lark permissions may OpenViking SuperAgent use?'), choices,
+  return prompter.select(t('机器人用谁的身份', 'Whose identity the bot uses'), choices,
     { initial: Math.max(0, choices.findIndex(({ value }) => value === initial)), label: t('飞书权限', 'Feishu/Lark access') });
 }
 
@@ -178,7 +187,7 @@ function larkAppSource(state, current, needs) {
   const source = larkSource(state, current);
   if (source === 'manual' && state.larkApp?.app) return t(`应用 ${state.larkApp.app.appId}`, `the app ${state.larkApp.app.appId}`);
   if (source === 'keep' && state.larkRepair) {
-    return t(`现在的应用，保存时扫码补齐缺的 ${needs.count} 项`, `the current app; saving adds the ${needs.count} missing with a scan`);
+    return t(`现在的应用，保存时补齐缺的 ${needs.count} 项`, `the current app; saving adds the ${needs.count} missing`);
   }
   if (source === 'keep') return needs ? t(`现在的应用（缺 ${needs.count} 项：${needsShown(needs)}）`, `the current app (${needs.count} missing: ${needsShown(needs)})`) : t('现在的应用', 'the current app');
   return larkSources().find(({ value }) => value === source)?.label ?? t('没有接', 'none');
@@ -191,36 +200,33 @@ function needsShown({ missing, login }) {
     ...(scopes ? [t(`${scopes} 个权限`, `${scopes} ${scopes === 1 ? 'permission' : 'permissions'}`)] : []),
     ...(missing.events?.includes(MESSAGE_EVENT) ? [t('接收消息事件', 'the message event')] : []),
     ...(missing.events?.includes(COMMENT_EVENT) ? [t('文档评论事件', 'the document comment event')] : []),
-    ...(missing.events?.some((event) => ![MESSAGE_EVENT, COMMENT_EVENT].includes(event))
+    ...(missing.events?.some((event) => MEETING_EVENTS.includes(event)) ? [t('会议事件', 'the meeting events')] : []),
+    ...(missing.events?.some((event) => ![MESSAGE_EVENT, COMMENT_EVENT, ...MEETING_EVENTS].includes(event))
       ? [t('撤回和表情回复事件', 'the recall and reaction events')] : []),
     ...(missing.callbacks.length ? [t('卡片回调', 'the card callback')] : []),
     ...(login.length ? [t('你的授权', 'your authorization')] : []),
   ]);
 }
 
-// An app made elsewhere may already be someone's receiver. Picking one by
-// scan changes it, on the platform's confirm page: the page adds what it
-// lacks and publishes, withdrawing a version under review first (seen in the
-// page's own code), and an app with a webhook keeps it.
-function existingAppNotes(source, access = 'owner') {
-  const { tenant, user } = larkScopes(access);
+// An app made elsewhere may already be someone's receiver. Picking one changes
+// it, on the platform's confirm page: the page adds what it lacks and
+// publishes, withdrawing a version under review first (seen in the page's own
+// code), and an app with a webhook keeps it.
+function existingAppNotes(source) {
   return [
-    ...(source === 'select' ? [t(
-      `扫码后飞书的确认页会列出要给它补的权限（最多 ${tenant.length + user.length} 个）、消息事件和卡片回调，确认后发布一个新版本（企业可能要管理员审核）；它要是有版本正在审核，会先被撤回。不确认就什么都不改。`,
-      `After the scan, Feishu/Lark's confirm page lists what it will add (up to ${tenant.length + user.length} permissions, the message event and the card callback); confirming publishes a new version (an organization may need admin approval), and a version under review is withdrawn first. Nothing changes unless you confirm.`,
-    )] : []),
-    t('同一个飞书应用不能两处同时收消息：长连接每条消息只随机推给其中一个连接，确认它没被别的程序（OpenClaw、botmux、另一台机器上的 OpenViking SuperAgent）用着。',
-      'One Feishu/Lark app cannot receive messages in two places: the long connection hands each message to one of its connections at random, so make sure no other program (OpenClaw, botmux, OpenViking SuperAgent on another machine) uses it.'),
-    t('OpenViking SuperAgent 只接用长连接接收消息的机器人：用 webhook 的，先在开放平台「事件与回调」把事件和回调都改成长连接（原来的服务随之收不到），再来接。',
-      'OpenViking SuperAgent only takes bots that receive over the long connection: for one on a webhook, first switch its events and callbacks to the long connection under Events & Callbacks in the developer console (the webhook service then stops getting them).'),
+    ...(source === 'select' ? [t('选已有的应用时，飞书会补上缺的权限和事件，再发布一个新版本；正在审核的版本会先撤回',
+      'For an app that exists, Feishu/Lark adds the permissions and events it lacks and publishes a new version; one under review is withdrawn first')] : []),
+    t('这个应用不能同时被别的程序收消息，否则每条消息只会到其中一处', 'No other program may receive with the same app: each message would reach only one of them'),
+    t('它要用长连接收消息，用 webhook 的先在开放平台「事件与回调」改成长连接',
+      'It has to receive over the long connection: switch one on a webhook under Events & Callbacks in the developer console first'),
   ];
 }
 
 // OpenViking SuperAgent receives over the long connection only. No API tells how an app's
 // events arrive; its callbacks on a webhook say it has one.
 const webhookRefusal = () => t(
-  '这个机器人的卡片回调走 webhook，事件多半也是，OpenViking SuperAgent 接不了：在开放平台「事件与回调」把事件和回调都改成长连接（原来用 webhook 的服务就收不到了）再来接它，或者换一个机器人。',
-  'This bot\'s card callbacks go to a webhook, and its events most likely do too, so OpenViking SuperAgent cannot take it: switch both to the long connection under Events & Callbacks in the developer console (the webhook service then stops getting them) and connect it again, or pick another bot.',
+  '这个机器人用 webhook 收消息，接不了。在开放平台「事件与回调」把事件和回调都改成长连接再来，或者换一个机器人',
+  'This bot receives over a webhook and cannot be connected. Switch its events and callbacks to the long connection under Events & Callbacks in the developer console, or pick another bot',
 );
 
 // Feishu signed in with a Doubao account makes and publishes an app, but the
@@ -228,53 +234,52 @@ const webhookRefusal = () => t(
 // bot. Said where Feishu is first offered, and again when it happens.
 // Registering with a phone number makes an organization (Feishu's help
 // center: 注册即视为你创建了一个企业), so that is what the owner is told.
-const larkAccounts = () => t('手机号注册的飞书账号（注册时会建一个免费企业，你是管理员）或公司的飞书账号',
-  'a Feishu/Lark account registered with a phone number (registering makes a free organization you administer) or a company one');
+const larkAccounts = () => t('手机号注册的飞书账号或公司的飞书账号', 'a Feishu/Lark account registered with a phone number, or a company one');
 
-const larkAccountNote = () => t(`${larkAccounts()}；用豆包账号登录的飞书不行`,
+const larkAccountNote = () => t(`${larkAccounts()}，用豆包账号登录的飞书不行`,
   `${larkAccounts()}; Feishu signed in with a Doubao account will not do`);
 
 // Why the platform gives the app no token, and what to do instead. `made`:
-// the scan has just made the app, which stays there unusable; `typed`: the
+// the page has just made the app, which stays there unusable; `typed`: the
 // App ID was typed in, so another app is what to try.
 const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
-  `飞书不给应用 ${appId} 发访问凭证（${error.message}）：它所在的飞书账号不能运行机器人，用豆包账号登录的飞书就是这样。${made ? '这个应用已经建好但用不了，可以在开放平台删掉。' : ''}${typed
-    ? `换一个${larkAccounts()}下的应用，或者不接飞书，先用微信等其他渠道。`
-    : `用${larkAccounts()}重新扫码，或者回去不接飞书，先用微信等其他渠道。`}`,
-  `Feishu/Lark gives the app ${appId} no token (${error.message}): the account it belongs to cannot run bots, as with Feishu signed in with a Doubao account. ${made ? 'The app was made but cannot be used; you may delete it in the developer console. ' : ''}${typed
-    ? `Use an app of ${larkAccounts()}, or connect another IM such as WeChat instead.`
-    : `Scan again with ${larkAccounts()}, or go back and connect another IM such as WeChat instead.`}`,
+  `这个飞书账号不能运行机器人（${error.message}），用豆包账号登录的飞书就是这样。${typed
+    ? `换一个${larkAccounts()}下的应用，或者先用微信等其他渠道` : `换${larkAccounts()}再来，或者先用微信等其他渠道`}${made ? `。刚建的应用 ${appId} 用不了，可以在开放平台删掉` : ''}`,
+  `This Feishu/Lark account cannot run bots (${error.message}), as with Feishu signed in with a Doubao account. ${typed
+    ? `Use an app of ${larkAccounts()}, or another IM such as WeChat` : `Come back with ${larkAccounts()}, or use another IM such as WeChat`}${made ? `. The app just made, ${appId}, cannot be used; you may delete it in the developer console` : ''}`,
 );
 
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
 const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
 // What an instance's Feishu/Lark set-up needs, said as what to do: the app
-// lacks scopes, events or callbacks (its owner or an administrator scans to
-// add them), or only the owner's login is short of what the app has.
+// lacks scopes, events or callbacks (its owner or an administrator adds them on
+// a page), or only the owner's login is short of what the app has.
 function larkNeedsHint(needs) {
-  const { scopes, events = [], callbacks } = needs.missing;
-  return scopes.tenant.length + scopes.user.length + events.length + callbacks.length > 0
-    ? t('飞书应用缺权限，需扫码补齐', 'the Feishu/Lark app lacks permissions; scan to complete it')
+  return lacksAny(needs.missing) ? t('飞书应用缺权限，进去补齐', 'the Feishu/Lark app lacks permissions; open to complete it')
     : t('飞书需重新授权', 'Feishu/Lark needs authorizing again');
 }
 
 // Which instance to change, or a new one. An instance whose Feishu/Lark app
 // lacks what this release needs says so, apart from its IMs; its 飞书应用
-// setting completes it.
-async function chooseTarget(prompter, manifest, lacking = []) {
+// setting completes it. `lacking` (a promise, checkLarkApps) asks Feishu/Lark,
+// so the menu does not wait for it.
+async function chooseTarget(prompter, manifest, lacking) {
   const agents = manifest?.agents ?? [];
   if (agents.length === 0) return null;
-  const needsOf = (agent) => lacking.find((needs) => needs.agent.id === agent.id);
-  return prompter.select(t('要做什么', 'What to do'), [
-    { label: t('新建一个实例', 'Add an instance'), value: null },
-    ...agents.map((agent) => ({
-      label: t(`修改 ${instanceName(agent)}`, `Change ${instanceName(agent)}`),
-      hint: `${tags(imNames(connectorsOf(agent), agent.emailAccounts?.length))}${needsOf(agent) ? `  ${SYMBOLS.warn} ${larkNeedsHint(needsOf(agent))}` : ''}`,
-      value: agent,
-    })),
-    { label: t('删除一个实例', 'Remove an instance'), value: 'remove' },
-  ], { back: false });
+  const choices = (found = []) => {
+    const needsOf = (agent) => found.find((needs) => needs.agent.id === agent.id);
+    return [
+      { label: t('新建一个实例', 'Add an instance'), value: null },
+      ...agents.map((agent) => ({
+        label: t(`修改 ${instanceName(agent)}`, `Change ${instanceName(agent)}`),
+        hint: `${tags(imNames(connectorsOf(agent), agent.emailAccounts?.length))}${needsOf(agent) ? `  ${SYMBOLS.warn} ${larkNeedsHint(needsOf(agent))}` : ''}`,
+        value: agent,
+      })),
+      { label: t('删除一个实例', 'Remove an instance'), value: 'remove' },
+    ];
+  };
+  return prompter.select(t('要做什么', 'What to do'), choices(), { back: false, later: lacking.then(choices) });
 }
 
 // Back to the first question, 要做什么: setup starts over from there.
@@ -290,6 +295,42 @@ async function orElse(ask, menu, value) {
   }
 }
 
+// What was started earlier and is needed now: nothing shows when it is there
+// already, and a spinner when it still takes a moment.
+async function ready(prompter, promise, text, patienceMs = 250) {
+  let timer;
+  const soon = await Promise.race([
+    promise.then((value) => ({ value })),
+    new Promise((resolve) => { timer = setTimeout(resolve, patienceMs, null); }),
+  ]).finally(() => clearTimeout(timer));
+  if (soon) return soon.value;
+  const spinning = prompter.spin(text);
+  return promise.finally(() => spinning.stop());
+}
+
+// The runtime an instance runs on as its manifest says it, until this machine
+// has been searched for it (`searched`).
+function savedRuntime(agent) {
+  const { runtime: id } = resolveRuntimeModelTarget(agent.model);
+  return { id, label: RUNTIME_LABELS[id] ?? id, model: agent.model, available: true, kept: true, searched: false };
+}
+
+// How long setup waits at its end for an agent that is still being updated,
+// before it starts the instance on the one that is there.
+const UPDATE_WAIT_MS = 60_000;
+
+// What an update came to (runRuntimeUpdate), or null when it was not waited for
+// any longer: s was pressed, or `waitMs` went by. It then goes on by itself.
+async function updateResult(prompter, updating, { label, stopLabel, waitMs = null }) {
+  const wait = showWait(prompter, { label, stopKey: 's', stopLabel });
+  let timer = null;
+  const enough = new Promise((resolve) => {
+    wait.pressed.then((pressed) => { if (pressed) resolve(null); });
+    if (waitMs) timer = setTimeout(resolve, waitMs, null);
+  });
+  return Promise.race([updating, enough]).finally(() => { clearTimeout(timer); wait.stop(); });
+}
+
 // A runtime that is no longer detected stays selectable as it is.
 function keptRuntime(current, runtimes) {
   if (!current || runtimes.some((runtime) => runtime.available && runtime.model === current.model)) return null;
@@ -297,6 +338,7 @@ function keptRuntime(current, runtimes) {
   const detected = runtimes.find(runtime => runtime.id === id);
   return {
     ...detected,
+    id,
     label: t(`保持现在的（${current.model}）`, `Keep the current one (${current.model})`),
     model: current.model,
     available: detected?.available ?? true,
@@ -305,20 +347,37 @@ function keptRuntime(current, runtimes) {
   };
 }
 
-// The answers being put together: defaults for a new instance, or the
-// instance's own values when changing one. Mailboxes change only at the end.
-function initialState({ id, env, homeDir, current, runtimes, kept }) {
+// The runtime of an instance being changed, among the ones found here.
+const runtimeOf = (current, runtimes) => keptRuntime(current, runtimes)
+  ?? runtimes.find((runtime) => runtime.available && runtime.model === current.model);
+
+// `Codex · gpt-6.3`: the runtime, and the model when the instance names one.
+function runtimeShown({ runtime, dshModel }) {
+  const model = runtime.kept ? String(runtime.model).split(':').slice(1).join(':') : '';
+  return `${RUNTIME_LABELS[runtime.id] ?? runtime.label}${model ? ` · ${model}` : ''}${dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}`;
+}
+
+// The answers being put together: defaults for a new instance, which gets its
+// name once its OpenViking is known, or the instance's own values when changing
+// one. Mailboxes change only at the end.
+function initialState({ current, runtime }) {
   const connectors = current ? [...connectorsOf(current)] : ['lark'];
   const listen = current ? savedListenLevel(current) : null;
   return {
-    id,
-    dataDir: current?.dataDir ?? path.join(superagentHome(env), 'data', id),
-    displayName: current?.displayName ?? 'OpenViking SuperAgent',
-    // The shipped role to seed the soul in OpenViking with on save, or null to
-    // leave the soul as it is (what changing an instance starts from).
-    role: current ? null : ROLE_PRESETS[0],
-    workspace: current?.workspace ?? path.join(homeDir, 'superagent-workspace', id),
-    runtime: kept ?? runtimes.find((runtime) => runtime.available && (!current || runtime.model === current.model)),
+    id: current?.id ?? null,
+    dataDir: current?.dataDir ?? null,
+    displayName: current?.displayName ?? null,
+    // The shipped role to replace the soul in OpenViking with on save, or null
+    // to leave the soul as it is.
+    role: null,
+    // A new instance's, once its OpenViking is known (settleOV): the role it
+    // has there, where its soul is kept, and the text to write there, if any.
+    persona: ROLE_PRESETS[0],
+    soulUri: null,
+    soulText: null,
+    memoryPage: null,
+    workspace: current?.workspace ?? null,
+    runtime,
     connectors,
     externalConnectors: current?.externalConnectors ?? [],
     channel: current?.channel ?? connectors[0],
@@ -423,11 +482,12 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
   return shown.split('\n').map((line) => `    ${line}`).join('\n');
 }
 
-// The chosen persona and bundled habits seed one Soul as the instance's OV
-// user. A Soul with text is shown and replaced only when the owner says so.
-// Nothing here stops a save. Resolves whether the role's text is the soul now.
-async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }) {
-  if (!role) return false;
+// The role chosen while changing an instance becomes the soul of its OV user.
+// A soul with text is shown and replaced only when the owner says so. Nothing
+// here stops a save.
+async function seedSoul(ctx, { role, configPath, uri }) {
+  const { prompter, soul } = ctx;
+  if (!role) return;
   const label = ROLE_CHOICES()[role].label;
   let text;
   try {
@@ -435,7 +495,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
   } catch (error) {
     prompter.warn(t(`读不到 soul（${uri}），没有改它：${error.message}`,
       `Could not read the soul (${uri}), so it is left unchanged: ${error.message}`));
-    return false;
+    return;
   }
   if (text.trim()) {
     prompter.info(t(`soul（${uri}）已经有内容：\n${soulExcerpt(text)}`,
@@ -446,35 +506,34 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
     ], { initial: 0, label: 'Soul', back: false });
     if (choice !== 'replace') {
       prompter.info(t('soul 保持不变', 'The soul is left unchanged'));
-      return false;
+      return;
     }
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
-      () => soul.write({ configPath, uri, content: substitutePromptPlaceholders(rolePresetText(role), { agentName }) }),
-      () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
-    return true;
+      () => soul.write({ configPath, uri, content: rolePresetText(role) }), () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
       `Could not write the soul: ${error.message}; run setup again and choose the role later`));
-    return false;
   }
 }
 
+// The agents on this machine: the ones that can run first, then the others with
+// why they cannot, which are not to be chosen.
 async function askRuntime(ctx, state) {
-  const { prompter, runtimes, kept } = ctx;
+  const { prompter, current } = ctx;
+  const runtimes = await ctx.runtimes();
+  const kept = keptRuntime(current, runtimes);
   const previousRuntime = state.runtime;
-  const choices = [...(kept ? [kept] : []), ...runtimes];
+  const usable = runtimes.filter(({ available }) => available);
+  const broken = runtimes.filter(({ available, builtIn, bin }) => !available && (builtIn || bin));
+  const absent = runtimes.filter((runtime) => !usable.includes(runtime) && !broken.includes(runtime)).map(({ label }) => label);
+  const choices = [...(kept ? [kept] : []), ...usable, ...broken];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
-    label: runtime.label, value: runtime,
+    label: runtime.label, value: runtime, disabled: broken.includes(runtime),
     hint: runtime.builtIn ? tags([t('内置', 'built in'), runtime.note].filter(Boolean)) : runtime.note,
-  })), { initial: Math.max(0, choices.findIndex((runtime) => runtime.available && runtime.model === state.runtime?.model)) });
-  if (!state.runtime.available) {
-    throw new Error(t(
-      `${state.runtime.label} 现在不能运行：${state.runtime.note || '未安装、未登录或没有可用模型'}。未保存任何改动，请先修好再运行 setup。`,
-      `${state.runtime.label} cannot run now: ${state.runtime.note || 'not installed, not logged in, or no model is available'}. Nothing was saved; fix this and run setup again.`,
-    ));
-  }
+  })), { initial: Math.max(0, choices.findIndex((runtime) => !broken.includes(runtime) && runtime.model === state.runtime?.model)),
+    footer: absent.length ? t(`这台机器上没有 ${list(absent)}，装好并登录后会列在这里`, `Not on this machine: ${list(absent)}. Once installed and logged in they are listed here`) : '' });
   if (await askDshConfig(ctx, state) === false) { state.runtime = previousRuntime; return; }
   // DSH cannot serve a turn without a route: guide the operator into adding one
   // instead of saving an instance whose runtime has nothing to run.
@@ -611,8 +670,9 @@ async function askLarkApp(ctx, state) {
   const connected = Boolean(current && connectorsOf(current).includes('lark'));
   const needs = connected ? ctx.larkNeeds : null;
   const choices = [
-    ...(needs ? [{ value: 'repair', label: t(`扫码补齐缺的 ${needs.count} 项`, `Add the ${needs.count} missing with a scan`),
-      hint: t(`${needsShown(needs)}；保存时扫码，你要是这个应用的所有者或管理员`, `${needsShown(needs)}; scanned on saving, by an owner or administrator of the app`) }] : []),
+    ...(needs ? [{ value: 'repair', label: t(`补齐缺的 ${needs.count} 项`, `Add the ${needs.count} missing`),
+      hint: t(`${needsShown(needs)}；保存时打开飞书页面确认，你要是这个应用的所有者或管理员`,
+        `${needsShown(needs)}; confirmed on a Feishu/Lark page on saving, by an owner or administrator of the app`) }] : []),
     ...(connected ? [{ value: 'keep', label: t('不换，用现在的应用', 'Keep the current app') }] : []),
     ...larkSources(),
   ];
@@ -626,16 +686,12 @@ async function askLarkApp(ctx, state) {
       state.larkApp = null;
       break;
     }
-    // A new app: typed in, or one to scan; then which identity it may use,
-    // which decides whether a user authorization scan follows.
+    // Another app: typed in, or from the page; then which identity it may use,
+    // which decides whether the owner's authorization follows.
     try {
       const app = source === 'manual' ? await enterApp(ctx, { previous: state.larkApp?.app }) : null;
       const access = source === 'manual' ? 'owner'
         : await askLarkAccess(prompter, state.larkApp?.access ?? current?.larkMessageAccess ?? 'owner');
-      if (source === 'manual') note(ctx, t(
-        '手动填写凭据时要扫码授权用户身份来绑定主人；仅机器人权限请改用扫码新建或选择机器人。',
-        'Entering credentials by hand needs a user authorization scan to bind the owner; use a scan-created or selected bot for bot-only access.',
-      ));
       state.larkApp = { source, ...(app ? { app } : {}), access };
       break;
     } catch (error) {
@@ -644,7 +700,7 @@ async function askLarkApp(ctx, state) {
     }
   }
   if (state.larkApp && state.larkApp.source !== 'create') {
-    for (const text of existingAppNotes(state.larkApp.source, state.larkApp.access)) note(ctx, text);
+    for (const text of existingAppNotes(state.larkApp.source)) note(ctx, text);
   }
   if (state.larkApp?.access === 'bot' && state.switches.meetingNotes) {
     state.switches.meetingNotes = false;
@@ -812,8 +868,8 @@ async function askJudge({ prompter, env }, state) {
   const saved = Boolean(String(env[keyEnv] ?? '').trim() || loadSecretsFile(env, [keyEnv])[keyEnv]);
   let key = null;
   if (!saved || await prompter.confirm(t(`已经有 ${keyEnv}，换一个？`, `${keyEnv} is set already; replace it?`), false)) {
-    key = String(await prompter.secret(t(`粘贴 ${keyEnv}（不回显，保存时写入 secrets.env）`,
-      `Paste ${keyEnv} (hidden; saved to secrets.env with the instance)`)) || '').trim();
+    key = String(await prompter.secret(t(`粘贴 ${keyEnv}（保存时写入 secrets.env）`,
+      `Paste ${keyEnv} (saved to secrets.env with the instance)`), { tail: KEY_TAIL, label: keyEnv }) || '').trim();
     if (!key && !saved) return t(`没有 ${keyEnv}，判断用的小模型没有改`, `No ${keyEnv}, so the judging model is unchanged`);
   }
   // Only what differs from the API's defaults is written; a threshold or a
@@ -836,12 +892,9 @@ const larkBotOnly = (state, current) => state.connectors.includes('lark')
 
 // A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
 // another instance here already does; a Q&A bot, which serves other people,
-// does not, and neither does a bot-only one, since the notes are read as the
-// owner.
-function defaultMeetingNotes(state, agents, current) {
-  return state.role === 'colleague' && state.connectors.includes('lark')
-    && !larkBotOnly(state, current)
-    && !agents.some((agent) => agent.id !== state.id && agent.meetingNotes);
+// does not.
+function defaultMeetingNotes(state, role, agents) {
+  return role === 'colleague' && state.connectors.includes('lark') && !agents.some((agent) => agent.meetingNotes);
 }
 
 // Why meeting notes cannot be switched on here, or null.
@@ -978,8 +1031,8 @@ async function askSwitches(ctx, state) {
   }
 }
 
-// The privacy consent of a Feishu/Lark instance: the disclaimer, which
-// capabilities to allow, and a typed agreement. Nothing for other IMs.
+// The privacy consent of a Feishu/Lark instance: which capabilities to allow.
+// Nothing for other IMs.
 async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
   if (!state.connectors.includes('lark')) return;
   state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current), role: state.role });
@@ -992,7 +1045,7 @@ const SETTINGS = [
   { key: 'role', label: () => t('角色', 'Role'), ask: askRole, shown: (state) => roleShown(state) },
   { key: 'workspace', label: () => t('工作目录', 'Workspace'), ask: askWorkspace, shown: (state, { homeDir }) => shortenHome(state.workspace, homeDir) },
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
-    shown: (state) => `${state.runtime.kept ? state.runtime.model : state.runtime.label}${state.dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}` },
+    shown: runtimeShown },
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
     ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
@@ -1078,14 +1131,11 @@ async function editInstance(ctx, state, { describe, check, before, page }) {
 }
 
 // A new instance is asked step by step, in sections. ← goes back to the
-// step that asked before (steps that only said something are passed over),
-// and from the first question back to 要做什么 when there is one. A step
-// returns DECLINED to stop the setup.
-const DECLINED = Symbol('declined');
-
-// `run` remembers the way through: the steps answered, and where on screen
-// each began, so ← takes the screen back to how it was when that step was
-// reached. From the scans, setup comes back in at the last step.
+// question before, and from the first one back to 要做什么 when there is one.
+// `run` remembers the way through: the steps that asked something, and where on
+// screen each began, so ← takes the screen back to how it was when that step
+// was reached. A step marked `once` settles what is not asked again, so ←
+// passes over it. A step that returns a number ends setup with that exit code.
 async function wizard(ctx, state, steps, run) {
   const { prompter } = ctx;
   run.answered ??= [];
@@ -1107,8 +1157,9 @@ async function wizard(ctx, state, steps, run) {
     }
     const asked = prompter.asked;
     try {
-      if (await steps[index].ask(ctx, state) === DECLINED) return DECLINED;
-      if (prompter.asked !== asked) run.answered.push(index);
+      const code = await steps[index].ask(ctx, state);
+      if (typeof code === 'number') return code;
+      if (prompter.asked !== asked && !steps[index].once) run.answered.push(index);
       index += 1;
     } catch (error) {
       if (!(error instanceof GoBack)) throw error;
@@ -1120,28 +1171,23 @@ async function wizard(ctx, state, steps, run) {
   return null;
 }
 
-// Back in at the last step (the confirmation), as it was before it was answered.
-function returnToLast(prompter, steps, run) {
-  run.answered.pop();
-  run.at = steps.length - 1;
+// Back in at the last question, as it was before it was answered.
+function returnToLast(prompter, run) {
+  run.at = run.answered.pop();
   prompter.rewind(run.marks[run.at], { whole: true });
 }
 
 // The App ID and App Secret (developer console → 凭证与基础信息), asked until
 // the platform accepts them. Declining to type them again is GoBack.
-// `created`: the app was just made by a scan whose confirmation never came.
-async function enterApp({ prompter, fetchImpl = globalThis.fetch }, { previous = null, created = false } = {}) {
-  prompter.write(created
-    ? t('\n  在飞书开放平台打开刚创建的应用 →「凭证与基础信息」，复制下面两项：\n',
-      '\n  In the Feishu/Lark developer console, open the app just created → Credentials & Basic Info, and copy these two:\n')
-    : t('\n  在飞书开放平台打开要用的应用 →「凭证与基础信息」，复制下面两项：\n',
-      '\n  In the Feishu/Lark developer console, open the app to use → Credentials & Basic Info, and copy these two:\n'));
+async function enterApp({ prompter, fetchImpl = globalThis.fetch }, { previous = null } = {}) {
+  prompter.info(t('在飞书开放平台打开要用的应用，从「凭证与基础信息」复制下面两项',
+    'In the Feishu/Lark developer console, open the app to use → Credentials & Basic Info, and copy these two'));
   const brands = [{ label: t('飞书', 'Feishu'), value: 'feishu' }, { label: t('Lark（国际版）', 'Lark (international)'), value: 'lark' }];
   let last = previous;
   for (;;) {
     const appId = await prompter.text('App ID', { initial: last?.appId ?? '',
       validate: (value) => (/^cli_[0-9a-z]+$/.test(value) ? null : t('App ID 以 cli_ 开头', 'An App ID starts with cli_')) });
-    const appSecret = await prompter.secret('App Secret');
+    const appSecret = await prompter.secret('App Secret', { tail: KEY_TAIL });
     const brand = await prompter.select(t('租户', 'Tenant'), brands, { initial: last?.brand === 'lark' ? 1 : 0 });
     const app = { appId, appSecret, brand, ownerOpenId: null };
     const spinning = prompter.spin(t('核对 App ID 和 App Secret', 'Checking the App ID and App Secret'));
@@ -1172,25 +1218,28 @@ async function enterApp({ prompter, fetchImpl = globalThis.fetch }, { previous =
   }
 }
 
-const scanTitles = {
-  create: (minutes, _appId, single) => t(`${single ? '' : '第 1 次扫码：'}用飞书 App 扫码，创建机器人应用（${minutes} 分钟内有效）`,
-    `${single ? 'Scan with' : 'Scan 1 of 2: scan with'} the Feishu/Lark app to create the bot app (valid for ${minutes} minutes)`),
-  select: (minutes, _appId, single) => t(`${single ? '' : '第 1 次扫码：'}用飞书 App 扫码，创建或选择机器人应用（${minutes} 分钟内有效）`,
-    `${single ? 'Scan with' : 'Scan 1 of 2: scan with'} the Feishu/Lark app to create or pick a bot app (valid for ${minutes} minutes)`),
-  update: (minutes, appId) => t(`用飞书 App 扫码，给应用 ${appId} 补上缺的权限和事件（${minutes} 分钟内有效）`,
-    `Scan with the Feishu/Lark app to add what ${appId} lacks (valid for ${minutes} minutes)`),
+// What each Feishu/Lark page is for, and what to do on it.
+const larkPages = {
+  create: ({ name }) => ({ title: t(`创建飞书机器人 ${name}`, `Create the Feishu/Lark bot ${name}`),
+    todo: t('在页面上点创建', 'click Create on the page'), label: t('等你在页面上创建', 'Waiting for you to create it') }),
+  select: () => ({ title: t('新建或选一个飞书机器人', 'Create or pick a Feishu/Lark bot'),
+    todo: t('在页面上选好并确认', 'pick one on the page and confirm') }),
+  update: ({ appId }) => ({ title: t(`给飞书应用 ${appId} 补上缺的权限和事件`, `Add what the Feishu/Lark app ${appId} lacks`),
+    todo: t('在页面上确认', 'confirm on the page') }),
+  authorize: ({ name }) => ({ title: t(`授权 ${name} 用你的身份读写飞书`, `Let ${name} read and write Feishu/Lark as you`),
+    todo: t('在页面上点授权', 'click Authorize on the page'), label: t('等你在页面上授权', 'Waiting for you to authorize it') }),
 };
 
-// One scan for the app: `create` or `select` (see scanApp), or `update` the
-// app `appId`. canGoBack: ← while the code waits stops the registration
-// (nothing changes before the scan is confirmed) and rejects with GoBack.
-// While a create or select waits, m switches to typing the App ID and Secret;
-// while an update waits, s skips it and resolves with null.
+// One page for the app: `create` or `select` (see scanApp), or `update` the
+// app `appId`. canGoBack: ← while the page waits stops the registration
+// (nothing changes before it is confirmed) and rejects with GoBack. While a
+// select waits, m switches to typing the App ID and Secret; while an update
+// waits, s skips it and resolves with null.
 export async function registerApp({
-  plan, prompter, scopes, debug, register = null, canGoBack = false, mode = 'create', appId = null, fetchImpl = globalThis.fetch,
+  plan, prompter, scopes, debug, register = null, canGoBack = false, mode = 'create', appId = null, fetchImpl = globalThis.fetch, env = process.env,
 }) {
   const controller = new AbortController();
-  let scan = null;
+  let page = null;
   let wantManual;
   const manual = new Promise((resolve) => { wantManual = resolve; });
   let wantBack;
@@ -1203,23 +1252,19 @@ export async function registerApp({
     scopes,
     signal: controller.signal,
     ...(register ? { register } : {}),
-    onQRCode: ({ url, expiresIn }) => {
-      scan?.stop();
-      scan = showScan(prompter, {
-        url,
-        where: IM_LABELS.lark,
-        title: scanTitles[mode](Math.round(expiresIn / 60), appId, scopes.user.length === 0),
-        ...(mode === 'update' ? { stopKey: 's', stopLabel: t('跳过', 'skip') }
-          : { stopKey: 'm', stopLabel: t('手动填 App ID', 'enter the App ID by hand') }),
+    onQRCode: ({ url }) => {
+      page?.stop();
+      page = showPage(prompter, {
+        url, env, ...larkPages[mode]({ name: plan.displayName, appId }),
+        ...(mode === 'update' ? { stopKey: 's', stopLabel: t('跳过', 'skip') } : {}),
+        ...(mode === 'select' ? { stopKey: 'm', stopLabel: t('填 App ID', 'enter the App ID') } : {}),
         onBack: canGoBack ? () => wantBack() : null,
       });
-      scan.pressed.then((pressed) => { if (pressed) wantManual(); });
+      page.pressed.then((pressed) => { if (pressed) wantManual(); });
     },
     onStatus: (status) => {
-      if (debug) scan?.say(`[registration] ${status}`);
-      if (status === 'domain_switched') scan?.say(t('识别到国际版 Lark 租户', 'This is a Lark (international) tenant'));
-      if (status === 'polling') scan?.status(t('等待扫码确认', 'Waiting for the scan to be confirmed'));
-      if (status === 'slow_down') scan?.status(t('平台要求放慢轮询，继续等待', 'Asked to poll more slowly; still waiting'));
+      if (debug) page?.say(`[registration] ${status}`);
+      if (status === 'domain_switched') page?.say(t('识别到国际版 Lark 租户', 'This is a Lark (international) tenant'));
     },
   });
   try {
@@ -1229,13 +1274,42 @@ export async function registerApp({
     if (winner.app) return winner.app;
     controller.abort();
     created.catch(() => {});
-    scan?.stop();
-    scan = null;
+    page?.stop();
+    page = null;
     if (winner.back) throw new GoBack();
     if (mode === 'update') return null;
-    return await enterApp({ prompter, fetchImpl }, { created: mode === 'create' });
+    return await enterApp({ prompter, fetchImpl });
   } finally {
-    scan?.stop();
+    page?.stop();
+  }
+}
+
+// Why the page gave no app. Feishu's own codes are access_denied (declined
+// there) and expired_token (left open too long).
+const registrationProblem = ({ code, message }) => ({
+  access_denied: t('飞书页面上取消了', 'It was declined on the Feishu/Lark page'),
+  expired_token: t('飞书页面过期了', 'The Feishu/Lark page expired'),
+})[code] ?? t(`飞书没有建好机器人（${code}）：${message}`, `Feishu/Lark did not make the bot (${code}): ${message}`);
+
+// The app from its page. A page that was declined or left open too long is
+// opened again from here, or an app that exists is used instead: an
+// organization can keep its members from making one.
+async function appFromPage(options) {
+  const { prompter, fetchImpl, canGoBack } = options;
+  for (;;) {
+    try {
+      return await registerApp(options);
+    } catch (error) {
+      if (!(error instanceof LarkRegistrationError) || !prompter.tty) throw error;
+      prompter.warn(registrationProblem(error));
+      const next = await prompter.select(t('接下来', 'What next'), [
+        { label: t('再打开一次', 'Open the page again'), value: 'again' },
+        { label: t('用已有的机器人', 'Use a bot that exists'), hint: t('填它的 App ID 和 App Secret', 'enter its App ID and App Secret'), value: 'manual' },
+        ...(canGoBack ? [{ label: t('返回', 'Go back'), value: 'back' }] : []),
+      ], { back: false });
+      if (next === 'back') throw new GoBack();
+      if (next === 'manual') return enterApp({ prompter, fetchImpl });
+    }
   }
 }
 
@@ -1244,12 +1318,15 @@ function warnRegistration(prompter, error) {
   prompter.warn(t(`${error.message}。请换一个连接或 Key。`, `${error.message}. Choose another connection or key.`));
 }
 
-// A step with a spinner: it ends in a tick, or a cross and the error.
+// A step with a spinner: it ends in a tick, or a cross and the error. `done`
+// is what the tick says, none when null.
 async function step(prompter, text, run, done = text) {
   const spinning = prompter.spin(text);
   try {
     const result = await run();
-    spinning.succeed(typeof done === 'function' ? done(result) : done);
+    const said = typeof done === 'function' ? done(result) : done;
+    if (said === null) spinning.stop();
+    else spinning.succeed(said);
     return result;
   } catch (error) {
     spinning.fail(text);
@@ -1257,26 +1334,61 @@ async function step(prompter, text, run, done = text) {
   }
 }
 
+// What the scopes are for, in the owner's words; a kind not listed is named by
+// its first part.
+const SCOPE_FEATURES = () => ({
+  im: t('消息', 'messages'), vc: t('会议', 'meetings'), minutes: t('会议', 'meetings'), calendar: t('日历', 'calendar'), contact: t('通讯录', 'contacts'),
+  mail: t('邮箱', 'mail'), task: t('任务', 'tasks'), search: t('搜索', 'search'),
+  ...Object.fromEntries(['docs', 'docx', 'drive', 'wiki', 'sheets', 'base', 'board', 'slides', 'space'].map((kind) => [kind, t('文档', 'documents')])),
+  application: t('机器人菜单和资料', 'the bot’s menu and profile'), cardkit: t('卡片', 'cards'),
+});
+
+function scopeFeatures(scopes) {
+  const features = SCOPE_FEATURES();
+  return [...new Set(scopes.map((scope) => scope.split(':')[0]).map((kind) => features[kind] ?? kind))];
+}
+
+// How an app stands that a page has just been confirmed for. What it still
+// lacks is kept (saveUnavailable) rather than asked for at every setup, and
+// said once, by what it is for. While a version awaits an administrator that is
+// all there is to say: the approval brings what Feishu/Lark offers.
+function reportConfirmed(prompter, inspected, missing) {
+  if (awaitsApproval(inspected, missing)) {
+    prompter.warn(t('机器人在等管理员审核，通过后就能收消息，不用重新 setup',
+      'The bot awaits an administrator\'s approval; it gets messages once approved, with no need to run setup again'));
+    return;
+  }
+  if (inspected.pendingReview) {
+    prompter.info(t('新加的权限在等管理员审核，通过后自动生效', 'The permissions just added await an administrator\'s approval and work once approved'));
+    return;
+  }
+  if (!lacksAny(missing)) return;
+  const scopes = [...missing.scopes.tenant, ...missing.scopes.user];
+  const events = missing.events ?? [];
+  const parts = [
+    ...(scopes.length ? [t(`${scopes.length} 个权限（${list(scopeFeatures(scopes))}）`, `${scopes.length} ${scopes.length === 1 ? 'permission' : 'permissions'} (${list(scopeFeatures(scopes))})`)] : []),
+    ...(events.length + missing.callbacks.length ? [t(`${events.length + missing.callbacks.length} 个事件`, `${events.length + missing.callbacks.length} ${events.length + missing.callbacks.length === 1 ? 'event' : 'events'}`)] : []),
+  ];
+  prompter.info(t(`飞书没有开放 ${list(parts)}，用到它们的功能会用不了，其他不受影响。运行 ovsa login lark 可以看是哪些`,
+    `Feishu/Lark does not offer ${list(parts)}: what needs them will not work, the rest is not affected. ovsa login lark names them`));
+}
+
 // What the app lacks of what OpenViking SuperAgent needs, said once each; resolves with it.
-// `manual`: the app was not set up by a scan, so how its events arrive
+// `manual`: the app was not set up by a page of ours, so how its events arrive
 // (which no API tells) is left for the owner to check.
 export function reportApp(prompter, scopes, inspected, { manual = false } = {}) {
   const missing = missingConfig(scopes, inspected);
   if (!inspected.online) {
-    prompter.warn(t('应用还没有上线版本，可能在等管理员审核；审核通过后机器人才能收消息，不用重新 setup。',
-      'The app has no live version yet, perhaps awaiting admin approval; the bot gets messages once it is approved, with no need to run setup again.'));
+    prompter.warn(t('应用还没有上线版本，可能在等管理员审核。审核通过后机器人就能收消息，不用重新 setup',
+      'The app has no live version yet, perhaps awaiting admin approval; the bot gets messages once it is approved, with no need to run setup again'));
   } else if (inspected.pendingReview) {
-    prompter.info(t('应用有一个新版本在等管理员审核：下面缺的可能就在里面，审核通过后生效。',
-      'A new version of the app awaits admin approval: what is missing below may be in it, and takes effect once approved.'));
+    prompter.info(t('应用有一个新版本在等管理员审核，下面缺的可能就在里面',
+      'A new version of the app awaits admin approval; what is missing below may be in it'));
   }
   const absent = [...missing.scopes.tenant, ...missing.scopes.user];
   if (absent.length) {
-    const some = list(absent.slice(0, 8));
-    prompter.warn(t(`有 ${absent.length} 个权限没开通，相关功能会不可用：${some}${absent.length > 8 ? ' 等' : ''}`,
-      `${absent.length} permissions are not granted, so what needs them will not work: ${some}${absent.length > 8 ? ', …' : ''}`));
-  } else {
-    prompter.success(t(`权限核对通过：${scopes.tenant.length} 个机器人权限、${scopes.user.length} 个用户权限`,
-      `Permissions check out: ${scopes.tenant.length} bot and ${scopes.user.length} user scopes`));
+    prompter.warn(t(`有 ${absent.length} 个权限没开通（${list(scopeFeatures(absent))}）：${list(absent)}`,
+      `${absent.length} permissions are not granted (${list(scopeFeatures(absent))}): ${list(absent)}`));
   }
   if (missing.events?.includes(MESSAGE_EVENT)) {
     prompter.warn(t(`没有订阅接收消息事件（${MESSAGE_EVENT}）：机器人收不到消息`,
@@ -1286,7 +1398,12 @@ export function reportApp(prompter, scopes, inspected, { manual = false } = {}) 
     prompter.warn(t(`没有订阅文档评论事件（${COMMENT_EVENT}）：在飞书文档的评论里 @ 机器人，它收不到`,
       `The document comment event (${COMMENT_EVENT}) is not subscribed: the bot misses @mentions in document comments`));
   }
-  const others = missing.events?.filter((event) => ![MESSAGE_EVENT, COMMENT_EVENT].includes(event)) ?? [];
+  const meeting = missing.events?.filter((event) => MEETING_EVENTS.includes(event)) ?? [];
+  if (meeting.length) {
+    prompter.warn(t(`没有订阅会议事件（${list(meeting)}）：邀请机器人入会，它收不到`,
+      `The meeting events (${list(meeting)}) are not subscribed: the bot misses meeting invitations`));
+  }
+  const others = missing.events?.filter((event) => ![MESSAGE_EVENT, COMMENT_EVENT, ...MEETING_EVENTS].includes(event)) ?? [];
   if (others.length) {
     prompter.warn(t(`没有订阅撤回和表情回复事件（${list(others)}）：消息被撤回、被点表情，机器人都不知道`,
       `The recall and reaction events (${list(others)}) are not subscribed: the bot does not notice recalled messages or reactions`));
@@ -1299,11 +1416,23 @@ export function reportApp(prompter, scopes, inspected, { manual = false } = {}) 
     prompter.warn(t(`卡片回调（${list(missing.callbacks)}）没有用长连接订阅：卡片上的按钮点了没反应`,
       `The card callback (${list(missing.callbacks)}) is not subscribed over the long connection: card buttons do nothing`));
   }
+  if (!lacksAny(missing)) prompter.success(t('权限和事件都齐了', 'It has every permission and event it needs'));
   if (manual) {
     prompter.info(t('事件走长连接还是 webhook 读不到：在开放平台「事件与回调 → 事件配置」确认是长连接，用 webhook 的话机器人收不到消息',
       'Whether events come over the long connection or a webhook cannot be read: check Events & Callbacks → Event configuration in the developer console says long connection, or the bot gets no messages'));
   }
   return missing;
+}
+
+// An app read right after its page was confirmed, once more when something is
+// missing: the platform may still be applying the change.
+const SETTLE_MS = 2_000;
+
+export async function readSettled(read, scopes, settleMs = SETTLE_MS) {
+  const inspected = await read();
+  if (!inspected || !lacksAny(missingConfig(scopes, inspected))) return inspected;
+  await new Promise((resolve) => { setTimeout(resolve, settleMs); });
+  return await read().catch(() => null) ?? inspected;
 }
 
 // Another instance on this machine receiving with the same app gets each
@@ -1319,49 +1448,73 @@ async function confirmUnshared({ prompter, larkCli, appId, others }) {
   if (!await prompter.confirm(t('仍然用这个应用？', 'Use this app anyway?'), false)) throw new GoBack();
 }
 
-// The app from `source`: a scan, or `app` typed in with the questions. It is
+// The owner lets the bot act as them, on the second page. One that was declined
+// or expired can be opened again: the app it is for exists already.
+async function authorizeOwner({ prompter, larkCli, profile, scopes, name, env = process.env }) {
+  for (;;) {
+    const login = await larkCli.beginUserLogin({ profile, scopes });
+    const page = showPage(prompter, { url: login.url, env, ...larkPages.authorize({ name }) });
+    const failure = await larkCli.finishUserLogin({ profile, deviceCode: login.deviceCode })
+      .then(() => null, (error) => error).finally(() => page.stop());
+    if (!failure) return;
+    if (!prompter.tty) throw failure;
+    prompter.warn(t(`授权没有完成：${failure.message}`, `The authorization did not finish: ${failure.message}`));
+    if (!await prompter.confirm(t('再打开一次授权页面', 'Open the page again'))) throw failure;
+  }
+}
+
+// The app from `source`: a page, or `app` typed in with the questions. It is
 // checked against what OpenViking SuperAgent needs and written to the
 // lark-cli profile. With full access the owner then authorizes as a user (the
-// second scan); bot-only uses the identity from the app scan and asks for no
-// user authorization. Resolves with { profile, ownerOpenId, name }, name being
-// the app's own, when it could be read.
+// second page); bot-only uses the identity from the first page and asks for no
+// user authorization. Resolves with { profile, ownerOpenId, appId, name,
+// awaiting, unavailable? }, name being the app's own, when it could be read.
+// `heading`: null inside a section.
 export async function connectLark({
   plan, prompter, larkCli, fetchImpl, profile, source = 'create', app: typed = null, access = 'owner', others = [], debug = false,
-  canGoBack = false, register = null,
+  canGoBack = false, register = null, heading = IM_LABELS.lark, env = process.env, settleMs = SETTLE_MS,
 }) {
   const scopes = larkScopes(access);
-  prompter.section(IM_LABELS.lark);
-  // Only the first code can be gone back from: once it is confirmed the app exists.
-  const app = typed ?? await registerApp({ plan, prompter, scopes, debug, canGoBack, mode: source, fetchImpl, register });
-  // A scan always says who confirmed it; an app without that was typed in.
+  if (heading) prompter.section(heading);
+  // Only the first page can be gone back from: once it is confirmed the app exists.
+  const app = typed ?? await appFromPage({ plan, prompter, scopes, debug, canGoBack, mode: source, fetchImpl, register, env });
+  // A page always says who confirmed it; an app without that was typed in.
   const manual = !app.ownerOpenId;
+  const made = source === 'create' && !manual;
   if (manual && scopes.user.length === 0) {
-    throw new GoBack(t('仅机器人权限需要扫码新建或选择机器人，不能手动填写 App ID 和 App Secret。',
-      'Bot-only access requires creating or selecting the bot by scan; App ID and App Secret cannot be entered by hand.'));
+    throw new GoBack(t('只用机器人身份时，要在飞书页面上新建或选择机器人，不能填 App ID 和 App Secret',
+      'For the bot’s identity only, create or pick the bot on the Feishu/Lark page; an App ID and App Secret cannot be entered'));
   }
-  prompter.success(source === 'create' && !typed ? t(`已创建应用 ${app.appId}`, `Created the app ${app.appId}`)
-    : t(`用应用 ${app.appId}`, `Using the app ${app.appId}`));
   let inspected = null;
+  const spinning = prompter.spin(t('核对机器人', 'Checking the bot'));
   try {
-    inspected = await step(prompter, t('核对应用的权限、事件和版本', 'Checking the app\'s permissions, events and version'),
-      () => inspectApp(app, { fetchImpl }), t('应用信息已读取', 'App checked'));
+    const read = () => inspectApp(app, { fetchImpl });
+    inspected = manual ? await read() : await readSettled(read, scopes, settleMs);
+    spinning.succeed(made ? t(`机器人 ${inspected.botName ?? plan.displayName} 已创建`, `The bot ${inspected.botName ?? plan.displayName} is made`)
+      : t(`用机器人 ${inspected.botName ?? inspected.name ?? app.appId}`, `Using the bot ${inspected.botName ?? inspected.name ?? app.appId}`));
   } catch (error) {
-    // The account cannot run the bot, whatever is scanned next with it:
+    spinning.stop();
+    // The account cannot run the bot, whatever is confirmed next with it:
     // back to the questions, saying so, before anything is written.
     if (error instanceof LarkPolicyError) {
-      throw new GoBack(policyRefusal(app.appId, error, { made: source === 'create' && !typed, typed: Boolean(typed) }));
+      throw new GoBack(policyRefusal(app.appId, error, { made, typed: Boolean(typed) }));
     }
     if (error instanceof LarkCredentialsError) throw error;
     prompter.warn(t(`读不到应用的配置，跳过核对：${error.message}`, `The app's settings could not be read, so they are not checked: ${error.message}`));
   }
   // Refused before anything is written: back to the questions, for another bot.
   if (inspected?.callbacks.type === 'webhook') throw new GoBack(webhookRefusal());
-  await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
-  if (inspected && lacksAny(reportApp(prompter, scopes, inspected, { manual }))) {
-    prompter.info(manual
-      ? t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ovsa setup 扫码补齐',
-        'Add what is missing in the developer console; if you own or administer the app, ovsa setup can add it with a scan later')
-      : t('之后运行 ovsa setup 可以扫码补齐', 'ovsa setup can add it with a scan later'));
+  if (!made) await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
+  const missing = inspected && missingConfig(scopes, inspected);
+  // For the caller to keep with the instance: what the platform does not offer
+  // this app, and whether the bot has to wait for an administrator's approval.
+  const about = { appId: app.appId, name: inspected?.botName ?? inspected?.name ?? null, awaiting: Boolean(inspected && awaitsApproval(inspected, missing)) };
+  if (missing && !manual) {
+    if (lacksAny(missing)) about.unavailable = { appId: app.appId, missing };
+    reportConfirmed(prompter, inspected, missing);
+  } else if (inspected && lacksAny(reportApp(prompter, scopes, inspected, { manual }))) {
+    prompter.info(t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，之后运行 ovsa setup 也能补',
+      'Add what is missing in the developer console; if you own or administer the app, ovsa setup can add it later'));
   }
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:
@@ -1385,28 +1538,18 @@ export async function connectLark({
       prompter.success(t(`已删除 ${profile} 本地保存的用户登录`, `Removed the saved user login from ${profile}`));
     }
     prompter.success(t('飞书已接好（仅机器人权限）', 'Feishu/Lark is connected (bot only)'));
-    return { profile, ownerOpenId: app.ownerOpenId, name: inspected?.botName ?? inspected?.name ?? null };
+    return { profile, ownerOpenId: app.ownerOpenId, ...about };
   }
   await larkCli.configureProfile({ profile, ...app });
-  const login = await larkCli.beginUserLogin({ profile, scopes: grantedUserScopes(scopes, inspected) });
-  const what = t('授权 OpenViking SuperAgent 使用你的完整用户权限', 'let OpenViking SuperAgent use your full user access');
-  const scan = showScan(prompter, {
-    url: login.url, where: IM_LABELS.lark, label: t('等待授权', 'Waiting for authorization'),
-    title: source === 'manual' ? t(`扫码${what}`, `Scan to ${what}`) : t(`第 2 次扫码：${what}`, `Scan 2 of 2: ${what}`),
-  });
-  try {
-    await larkCli.finishUserLogin({ profile, deviceCode: login.deviceCode });
-  } finally {
-    scan.stop();
-  }
+  await authorizeOwner({ prompter, larkCli, profile, scopes: grantedUserScopes(scopes, inspected), name: inspected?.botName ?? plan.displayName, env });
   const ownerOpenId = await larkCli.userOpenId({ profile });
   if (!ownerOpenId) throw new Error('lark-cli authorization finished without a user identity');
   if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
-    prompter.warn(t('两次扫码的不是同一个飞书账号；机器人会把第 2 次扫码的人当作主人。',
-      'The two scans came from different Feishu/Lark accounts; the bot takes the second as its owner.'));
+    prompter.warn(t('两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人',
+      'The two pages were confirmed by different Feishu/Lark accounts; the bot takes the one that authorized it as its owner'));
   }
   prompter.success(t('飞书已接好', 'Feishu/Lark is connected'));
-  return { profile, ownerOpenId, name: inspected?.botName ?? inspected?.name ?? null };
+  return { profile, ownerOpenId, ...about };
 }
 
 // The app as its bot reads it, through the instance's profile.
@@ -1422,47 +1565,51 @@ async function loginLacks(larkCli, agent, scopes, inspected) {
 }
 
 // What a Feishu/Lark instance lacks of what this release asks for: the
-// app's scopes, events and card callback, and the owner's login. Rejects
-// when the app cannot be read.
+// app's scopes, events and card callback, and the owner's login. What the
+// platform does not offer the app is left out, since nothing here adds it.
+// Rejects when the app cannot be read.
 export async function larkNeeds({ agent, larkCli, scopes = larkScopes(agent.larkMessageAccess) }) {
   const inspected = await readInstanceApp(larkCli, agent);
-  const missing = missingConfig(scopes, inspected);
+  const missing = withoutUnavailable(missingConfig(scopes, inspected), { dataDir: agent.dataDir, appId: inspected.appId });
   const login = await loginLacks(larkCli, agent, scopes, inspected);
-  const count = missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length;
-  return { inspected, missing, login, count: count + (login.length ? 1 : 0) };
+  return { inspected, missing, login, count: lackCount(missing) + (login.length ? 1 : 0) };
 }
 
-// The app checked against what OpenViking SuperAgent needs; one `update` scan adds what it
-// lacks, the platform's confirm page showing the change. Resolves with
+// The app checked against what OpenViking SuperAgent needs; one `update` page adds what it
+// lacks, showing the change for the owner to confirm. Resolves with
 // { inspected, updated }: what was read last (null when the app's settings
 // cannot be read) and whether the platform confirmed a change.
-export async function completeLarkApp({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null }) {
-  const read = async () => {
-    const spinning = prompter.spin(t('核对应用的权限和事件', 'Checking the app\'s permissions and events'));
-    try {
-      const app = await readInstanceApp(larkCli, agent);
-      spinning.succeed(t(`应用 ${app.appId} 已读取`, `Read the app ${app.appId}`));
-      return app;
-    } catch (error) {
-      spinning.warn(t(`读不到应用的配置，跳过核对：${error.message}`, `The app's settings could not be read, so they are not checked: ${error.message}`));
-      return null;
-    }
-  };
-  const inspected = await read();
-  if (!inspected || !lacksAny(reportApp(prompter, scopes, inspected))) return { inspected, updated: false };
-  // The confirm page withdraws a version under review before publishing its
-  // own, and the approval starts over: not by default.
-  if (inspected.pendingReview) {
-    prompter.warn(t('应用有一个版本正在审核：扫码补齐时，飞书会先撤回它再提交新版本，审批要重新排队。',
-      'A version of the app is under review: adding what is missing withdraws it first and submits a new one, so the approval starts over.'));
+export async function completeLarkApp({
+  agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null, env = process.env, settleMs = SETTLE_MS,
+}) {
+  const spinning = prompter.spin(t('核对应用的权限和事件', 'Checking the app\'s permissions and events'));
+  let inspected;
+  try {
+    inspected = await readInstanceApp(larkCli, agent);
+    spinning.succeed(t(`应用 ${inspected.appId} 已读取`, `Read the app ${inspected.appId}`));
+  } catch (error) {
+    spinning.warn(t(`读不到应用的配置，跳过核对：${error.message}`, `The app's settings could not be read, so they are not checked: ${error.message}`));
+    return { inspected: null, updated: false };
   }
-  if (!await prompter.confirm(t('扫码把缺的补上？要你是这个应用的所有者或管理员', 'Scan to add what is missing? You need to own or administer the app'),
-    !inspected.pendingReview)) {
+  const missing = reportApp(prompter, scopes, inspected);
+  if (!lacksAny(missing)) return { inspected, updated: false };
+  // The confirm page withdraws a version under review before publishing its
+  // own, and the approval starts over: not by default. Neither is asking again
+  // for what the platform did not offer the last time.
+  const refused = !lacksAny(withoutUnavailable(missing, { dataDir: agent.dataDir, appId: inspected.appId }));
+  if (inspected.pendingReview) {
+    prompter.warn(t('应用有一个版本正在审核：补齐时飞书会先撤回它再提交新版本，审批要重新排队',
+      'A version of the app is under review: adding what is missing withdraws it first and submits a new one, so the approval starts over'));
+  } else if (refused) {
+    prompter.info(t('这些上次补过，飞书没有开放。企业管理员放开以后再补', 'These were asked for before and Feishu/Lark does not offer them. Ask again once an administrator of the organization allows them'));
+  }
+  if (!await prompter.confirm(t('打开飞书页面补上缺的？要你是这个应用的所有者或管理员', 'Open a Feishu/Lark page to add what is missing? You need to own or administer the app'),
+    !inspected.pendingReview && !refused)) {
     return { inspected, updated: false };
   }
   let updated;
   try {
-    updated = await registerApp({ plan: agent, prompter, scopes, mode: 'update', appId: inspected.appId, ...(register ? { register } : {}) });
+    updated = await registerApp({ plan: agent, prompter, scopes, mode: 'update', appId: inspected.appId, env, ...(register ? { register } : {}) });
   } catch (error) {
     if (!(error instanceof LarkRegistrationError)) throw error;
     prompter.warn(t(`应用没有更新（${error.code}）：${error.message}`, `The app was not updated (${error.code}): ${error.message}`));
@@ -1472,39 +1619,35 @@ export async function completeLarkApp({ agent, prompter, larkCli, scopes = larkS
     prompter.info(t('跳过了，应用没有改动', 'Skipped; the app is unchanged'));
     return { inspected, updated: false };
   }
-  prompter.success(t('平台已确认', 'The platform confirmed it'));
-  const after = await read();
-  if (after) reportApp(prompter, scopes, after);
+  const after = await step(prompter, t('飞书已确认，再核对一次', 'Confirmed; checking once more'),
+    () => readSettled(() => readInstanceApp(larkCli, agent), scopes, settleMs).catch(() => null), t('飞书已确认', 'Feishu/Lark confirmed it'));
+  if (after) {
+    const left = missingConfig(scopes, after);
+    saveUnavailable(agent.dataDir, after.appId, left);
+    if (lacksAny(left)) reportConfirmed(prompter, after, left);
+    else prompter.success(t('权限和事件都齐了', 'It has every permission and event it needs'));
+  }
   return { inspected: after ?? inspected, updated: true };
 }
 
-// The owner authorizes OpenViking SuperAgent as a user again (a scan), for the user scopes
+// The owner authorizes OpenViking SuperAgent as a user again, for the user scopes
 // the app has.
-export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), inspected = null }) {
+export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), inspected = null, env = process.env }) {
   if (scopes.user.length === 0) return;
-  const login = await larkCli.beginUserLogin({ profile: agent.profile, scopes: grantedUserScopes(scopes, inspected) });
-  const scan = showScan(prompter, {
-    url: login.url, where: IM_LABELS.lark, label: t('等待授权', 'Waiting for authorization'),
-    title: t(`扫码重新授权 ${agent.displayName}（${agent.profile}）使用你的完整用户权限`,
-      `Scan to let ${agent.displayName} (${agent.profile}) use your full user access again`),
-  });
-  try {
-    await larkCli.finishUserLogin({ profile: agent.profile, deviceCode: login.deviceCode });
-  } finally {
-    scan.stop();
-  }
-  prompter.success(t(`${agent.profile} 已重新授权；运行中的实例会自动用上新的登录`, `${agent.profile} is authorized again; the running instance picks it up by itself`));
+  await authorizeOwner({ prompter, larkCli, profile: agent.profile, scopes: grantedUserScopes(scopes, inspected), name: agent.displayName, env });
+  prompter.success(t(`${agent.displayName} 已重新授权，运行中的实例会自动用上`, `${agent.displayName} is authorized again; the running instance picks it up by itself`));
 }
 
-// After an upgrade: the app gets what it lacks with one scan, then the owner authorizes again if their
-// login lacks scopes the app now has. Resolves with whether the app changed.
-export async function updateLarkApp({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null }) {
-  const { inspected, updated } = await completeLarkApp({ agent, prompter, larkCli, scopes, register });
+// After an upgrade: the app gets what it lacks on one page, then the owner
+// authorizes again if their login lacks scopes the app now has. Resolves with
+// whether the app changed.
+export async function updateLarkApp({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), register = null, env = process.env }) {
+  const { inspected, updated } = await completeLarkApp({ agent, prompter, larkCli, scopes, register, env });
   const lacking = await loginLacks(larkCli, agent, scopes, inspected);
   if (lacking.length) {
-    prompter.info(t(`你给 ${agent.displayName} 的授权还缺 ${lacking.length} 个权限（${list(lacking.slice(0, 5))}${lacking.length > 5 ? ' 等' : ''}），再扫码授权一次`,
-      `Your authorization of ${agent.displayName} lacks ${lacking.length} ${lacking.length === 1 ? 'permission' : 'permissions'} (${list(lacking.slice(0, 5))}${lacking.length > 5 ? ', …' : ''}); scan once more to authorize`));
-    await reauthorizeOwner({ agent, prompter, larkCli, scopes, inspected });
+    prompter.info(t(`你给 ${agent.displayName} 的授权还缺 ${lacking.length} 个权限（${list(scopeFeatures(lacking))}），再授权一次`,
+      `Your authorization of ${agent.displayName} lacks ${lacking.length} ${lacking.length === 1 ? 'permission' : 'permissions'} (${list(scopeFeatures(lacking))}); authorize it once more`));
+    await reauthorizeOwner({ agent, prompter, larkCli, scopes, inspected, env });
   }
   return updated;
 }
@@ -1512,19 +1655,14 @@ export async function updateLarkApp({ agent, prompter, larkCli, scopes = larkSco
 // Every Feishu/Lark instance checked at once, for setup's first menu and the
 // instance's 飞书应用 setting: the ones that lack something this release asks for. An app that cannot be
 // read is left out.
-export async function checkLarkApps({ prompter, env, manifest }) {
+export async function checkLarkApps({ env, manifest }) {
   const agents = (manifest?.agents ?? []).filter((agent) => connectorsOf(agent).includes('lark') && agent.profile);
   const bin = agents.length ? env.LARK_CLI_BIN || manifest.env?.LARK_CLI_BIN || resolveLarkCli(env) : null;
   if (!bin) return [];
   const larkCli = new LarkCli(bin);
-  const spinning = prompter.spin(t('核对飞书应用的权限和事件', 'Checking the Feishu/Lark apps\' permissions and events'));
   const checked = await Promise.all(agents.map((agent) => larkNeeds({ agent, larkCli }).then(
     (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
-  const lacking = checked.filter(Boolean);
-  // What is missing shows only beside the instance in the menu, not as a warning up front.
-  if (lacking.length) spinning.stop();
-  else spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
-  return lacking;
+  return checked.filter(Boolean);
 }
 
 // canGoBack: ← while the code waits stops the login before anything is bound
@@ -1540,8 +1678,8 @@ function weixinError(error) {
   return text ? Object.assign(new Error(text), { code: error.code }) : error;
 }
 
-export async function connectWeixin({ plan, prompter, canGoBack = false }) {
-  prompter.section(IM_LABELS.weixin);
+export async function connectWeixin({ plan, prompter, canGoBack = false, heading = IM_LABELS.weixin }) {
+  if (heading) prompter.section(heading);
   fs.mkdirSync(plan.dataDir, { recursive: true, mode: 0o700 });
   const state = new WeixinState(plan.dataDir);
   const controller = new AbortController();
@@ -1643,24 +1781,26 @@ export const weixinFirstMessage = () => t(
 
 // How messages reach the bot is the one thing no API tells (the long
 // connection, the message event, a published version, no other receiver),
-// so the owner writes to it and the instance's own activity feed (loopback
-// /api/activity) shows whether that arrived. The listener notes where the
-// feed stands when made; wait(signal) resolves true once a Feishu/Lark
-// message arrives after that, false when the signal aborts.
-export async function larkMessageListener({ port, fetchImpl = globalThis.fetch, intervalMs = 2_000 }) {
+// so the owner answers the bot and the instance's own activity feed (loopback
+// /api/activity) shows whether that arrived: a message, or a click on a card.
+// The listener notes where the feed stands when made, or takes all of it
+// (`all`) for an instance started for the first time. wait(signal) resolves
+// true once a Feishu/Lark message arrives after that, false when the signal
+// aborts; onHello hears whether the instance's own hello went out.
+export async function larkMessageListener({ port, all = false, fetchImpl = globalThis.fetch, intervalMs = 2_000 }) {
   const feed = async (query) => {
     const response = await fetchImpl(`http://127.0.0.1:${port}/api/activity?${query}`, { signal: AbortSignal.timeout(5_000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return (await response.json()).activities ?? [];
   };
   const latest = async () => (await feed('limit=1'))[0]?.id ?? 0;
-  let cursor = await latest().catch(() => null);
+  let cursor = all ? 0 : await latest().catch(() => null);
   const pause = (signal) => new Promise((resolve) => {
     const timer = setTimeout(resolve, intervalMs);
     signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
   });
   return {
-    async wait(signal) {
+    async wait(signal, { onHello = () => {} } = {}) {
       while (!signal.aborted) {
         try {
           // Without a starting point, what is there already does not count.
@@ -1668,6 +1808,7 @@ export async function larkMessageListener({ port, fetchImpl = globalThis.fetch, 
           else {
             const activities = await feed(`after=${cursor}&limit=100`);
             if (activities.some(({ kind, metadata }) => ['message.received', 'message.ignored'].includes(kind) && metadata?.source === 'lark')) return true;
+            for (const { kind, status } of activities) if (kind === HELLO_ACTIVITY) onHello(status === 'OK');
             cursor = Math.max(cursor, ...activities.map(({ id }) => id));
           }
         } catch { /* Not answering yet; ask again. */ }
@@ -1678,151 +1819,93 @@ export async function larkMessageListener({ port, fetchImpl = globalThis.fetch, 
   };
 }
 
-const receivingChecklist = (id, cli) => [
-  t('开放平台「事件与回调」里，事件订阅方式是长连接，并订阅了接收消息（im.message.receive_v1）',
-    'Under Events & Callbacks in the developer console, events come over the long connection and the message event (im.message.receive_v1) is subscribed'),
-  t('改过配置后创建了版本并发布（企业可能在等管理员审核）', 'After a change, a version was created and published (an organization may be awaiting admin approval)'),
-  t('这个应用没有同时被别的程序（OpenClaw、botmux、另一台机器上的 OpenViking SuperAgent）用长连接收消息', 'No other program (OpenClaw, botmux, OpenViking SuperAgent on another machine) receives with this app over the long connection'),
+// Why the owner's message may not have arrived. The page that makes a bot sets
+// up its events; an app typed in was set up by hand.
+const receivingChecklist = ({ id, cli, manual }) => [
+  t('公司的飞书要管理员审核机器人，审核通过前收不到消息', 'An organization’s administrator may still have to approve the bot; until then it gets no messages'),
+  ...(manual ? [
+    t('开放平台「事件与回调」里，事件订阅方式是长连接，订阅了接收消息（im.message.receive_v1），并且改完发布了版本',
+      'Under Events & Callbacks in the developer console, events come over the long connection, the message event (im.message.receive_v1) is subscribed, and a version was published after the change'),
+    t('这个应用没有同时被别的程序用来收消息', 'No other program receives with this app'),
+  ] : []),
   t(`运行 ${cli} logs ${id} 看飞书连接有没有报错`, `Run ${cli} logs ${id} for errors in the Feishu/Lark connection`),
 ];
 
-// The owner replies on Feishu/Lark and setup waits to see it arrive, a few
-// minutes at most; s skips. Resolves true when it arrived.
-async function confirmReceiving({ prompter, listener, greeted, asked = null, name, id, cli, timeoutMs = 180_000 }) {
-  prompter.info(greeted
-    ? asked
-      ? onboardingAsks(asked).confirm
-      : t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
-    : t(`在飞书里搜「${name}」给它发一句，确认它收得到你的消息`, `Search for "${name}" on Feishu/Lark and message it, to check it gets your messages`));
+// Waits until the owner's answer on Feishu/Lark is seen to arrive, a few
+// minutes at most; s skips. `own`: the instance says hello itself (the first
+// card of its onboarding), so what to do is said when that has gone out.
+// Resolves true when it arrived.
+async function confirmReceiving({ prompter, listener, own = false, greeted, name, id, cli, manual, timeoutMs = 180_000 }) {
+  const answer = t(`${name} 在飞书里跟你打招呼了，去回它一下`, `${name} said hello on Feishu/Lark; go and answer it`);
+  const search = t(`在飞书里搜「${name}」，给它发一句`, `Search for "${name}" on Feishu/Lark and message it`);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let skipped = false;
-  const spinning = prompter.spin(t('等你的消息（按 s 跳过）', 'Waiting for your message (s skips)'));
-  const watch = prompter.watchKey('s');
-  watch.pressed.then((pressed) => { if (pressed) { skipped = true; controller.abort(); } });
+  const wait = showWait(prompter, { stopKey: 's', stopLabel: t('跳过', 'skip'),
+    label: own ? t(`等 ${name} 在飞书里跟你打招呼`, `Waiting for ${name} to say hello on Feishu/Lark`) : greeted ? answer : search });
+  wait.pressed.then((pressed) => { if (pressed) { skipped = true; controller.abort(); } });
   let arrived;
   try {
-    arrived = await listener.wait(controller.signal);
+    arrived = await listener.wait(controller.signal, { onHello: (sent) => wait.status(sent ? answer : search) });
   } finally {
     clearTimeout(timer);
-    watch.stop();
+    wait.stop();
   }
   if (arrived) {
-    spinning.succeed(t('收到你的消息了，飞书这条路是通的', 'Your message arrived: Feishu/Lark gets through'));
+    prompter.success(t('收到你的回复了，飞书这条路是通的', 'Your answer arrived: Feishu/Lark gets through'));
     return true;
   }
-  spinning.stop();
-  if (skipped) prompter.info(t('跳过了；之后它要是收不到你的消息，按下面查：', 'Skipped; if it does not get your messages later, check:'));
-  else prompter.warn(t(`${Math.round(timeoutMs / 60_000)} 分钟没等到你的消息。它发得出、收不到，按下面查：`, `No message in ${Math.round(timeoutMs / 60_000)} minutes. It can send but not receive; check:`));
-  receivingChecklist(id, cli).forEach((line, index) => prompter.write(`    ${index + 1}. ${line}\n`));
-  prompter.write(t('    修好后不用重新 setup，直接给它发消息就行。\n', '    Once fixed, no need to run setup again: just message it.\n'));
+  if (skipped) return false;
+  prompter.warn(t('还没收到你的消息，可能是：', 'No message from you yet. It may be that:'));
+  receivingChecklist({ id, cli, manual }).forEach((line, index) => prompter.write(`    ${index + 1}. ${line}\n`));
   return false;
 }
 
-// What the terminal says of the hello of each onboarding (daemon
-// onboarding.mjs VARIANTS): while setup waits for the owner's answer
-// (`confirm`), and in what to do next (`next`).
-function onboardingAsks(variant) {
-  if (variant === 'colleague-tour') {
-    return {
-      confirm: t('它在飞书里问你有没有活想交给它：回它一句（比如“你先演示一下”），也确认它收得到你的消息',
-        'On Feishu/Lark it asks whether you have something to hand it: answer it ("show me" will do), which also checks it gets your messages'),
-      next: t('它在私聊里问你有没有活想交给它，回它就行', 'In your chat it asks whether you have something to hand it; just answer'),
-    };
-  }
-  if (variant === 'qa') {
-    return {
-      confirm: t('它在飞书里问你它负责哪个产品的答疑：回它一句（比如产品名），也确认它收得到你的消息',
-        'On Feishu/Lark it asks which product it answers questions about: answer it (the name will do), which also checks it gets your messages'),
-      next: t('它在私聊里问你它负责哪个产品的答疑，回它就行', 'In your chat it asks which product it answers questions about; just answer'),
-    };
-  }
-  return {
-    confirm: t('它在飞书里问你要不要先看看你最近在做什么：回它一句（比如“好”），也确认它收得到你的消息',
-      'On Feishu/Lark it asks whether to look at what you have been working on: answer it ("sure" will do), which also checks it gets your messages'),
-    next: t('它在私聊里问你要不要先看看你最近在做什么，回它就行', 'In your chat it asks whether to look at what you have been working on; just answer'),
-  };
-}
-
-// What the bot says on Feishu when it is newly connected; on the primary IM,
-// also that it reaches the owner there. A new instance that will get to know
-// its owner (daemon onboarding.mjs) opens with its onboarding's first lines
-// instead (daemon agent/onboarding*.md): the owner's reply answers them.
-// `onboarding`: that onboarding (VARIANTS), or null.
-export function greeting({ name, newInstance, primary, onboarding = null }) {
-  if (onboarding === 'colleague-tour') {
-    return t(`你好，我是 ${name}，你的 AI 搭档 👋 我能一边在后台帮你干活，一边接着陪你聊。有什么想交给我的吗？查资料、读文档、写脚本都行；暂时没有的话，回我一句「你先演示一下」，我给自己派个小活给你看。`,
-      `Hi, I'm ${name}, your AI partner 👋 I can work on things in the background and keep chatting with you meanwhile. Anything you'd like to hand me? Research, reading a doc, writing a script all work; if nothing comes to mind, reply "show me" and I'll give myself a small job to show you.`);
-  }
-  if (onboarding === 'qa') {
-    return t(`你好，我是 ${name}，你的答疑助手 👋 我主要负责哪个产品或项目的答疑？有相关文档的链接也可以一起发我。`,
-      `Hi, I'm ${name}, your Q&A assistant 👋 Which product or project do I answer questions about? Links to its documents are welcome too.`);
-  }
-  if (onboarding) {
-    return t(`你好，我是 ${name}，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？`,
-      `Hi, I'm ${name}, your AI partner 👋 Shall I take a few minutes to look at what you've been working on lately?`);
-  }
+// What the bot says on Feishu/Lark when it is newly connected; on the primary
+// IM, also that it reaches the owner there. A new instance that gets to know
+// its owner says hello itself instead, with a card (daemon onboarding.mjs).
+export function greeting({ name, newInstance, primary }) {
   const hello = newInstance
-    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
-      `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
+    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行。`, `Hi, I'm ${name}, now running on your computer. Just message me here.`)
     : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  const message = primary
-    ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
-      ' When I need to reach you on my own (new-mail alerts, replies waiting for your OK), it will be here.')}`
-    : hello;
-  return `${message}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
+  return primary && !newInstance
+    ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒）会发到这里。', ' When I need to reach you on my own (new-mail alerts, say), it will be here.')}` : hello;
 }
 
-// What the machine offers once the check is done: the runtimes that come
-// with OpenViking SuperAgent on one line, the ones found installed on the
-// next. A runtime that is selectable but has nothing to run yet (DSH without
-// a model route: setup asks for one before saving) says so rather than
-// reading as ready.
-function foundLine(runtimes, none = t('还没有能用的 agent', 'No usable agent yet')) {
-  const ready = runtimes.filter((runtime) => runtime.available);
-  if (ready.length === 0) return none;
-  const name = (runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label);
-  const rows = [[t('内置', 'Built in'), ready.filter((runtime) => runtime.builtIn)], [t('找到', 'Found'), ready.filter((runtime) => !runtime.builtIn)]]
-    .filter(([, group]) => group.length > 0);
-  const labelWidth = Math.max(...rows.map(([label]) => width(label)));
-  return rows.map(([label, group]) => `${padEnd(label, labelWidth)}  ${tags(group.map(name))}`).join('\n');
-}
-
-// Until some runtime can run: say why each cannot, and offer to log the
-// built-in Pi in to a model here. Resolves with the runtimes, or with the reason
-// it stopped: `quit` is the owner's own choice to log in elsewhere and run setup
-// again, which is not a failure; a machine setup cannot ask configured nothing.
+// No runtime can run yet: say why the installed ones cannot, and offer to log
+// the built-in Pi in to a model here. Resolves with the runtimes, or with the
+// code setup ends with: 0 when the owner goes to log in elsewhere first, which
+// is no failure, and 1 on a machine that cannot be asked, where nothing was
+// configured.
 async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes) {
   let detected = runtimes;
   while (!detected.some((runtime) => runtime.available)) {
-    prompter.warn(t('没有可用的 agent 运行时：', 'No agent runtime can run yet:'));
-    const labelWidth = Math.max(...detected.map((runtime) => width(runtime.label)));
-    for (const runtime of detected) prompter.write(`      ${padEnd(runtime.label, labelWidth)}  ${runtime.note}\n`);
-    const later = t(`登录好其中一个后，重新运行 ${displayCommand(env)} setup。`, `Log in to one of them, then run ${displayCommand(env)} setup again.`);
+    const installed = detected.filter((runtime) => runtime.bin && !runtime.builtIn);
+    prompter.warn(installed.length ? t('这台机器上的 agent 现在都用不了：', 'No agent on this machine can run now:')
+      : t('这台机器上还没有能干活的 agent', 'This machine has no agent to do the work yet'));
+    const labelWidth = Math.max(0, ...installed.map((runtime) => width(runtime.label)));
+    for (const runtime of installed) prompter.write(`      ${padEnd(runtime.label, labelWidth)}  ${runtime.note}\n`);
+    const later = t(`装好并登录 Codex 或 Claude Code，再运行 ${displayCommand(env)} setup`, `Install and log in to Codex or Claude Code, then run ${displayCommand(env)} setup again`);
     if (!prompter.tty || !connect.pi) {
       prompter.info(later);
-      return { stopped: 'unavailable' };
+      return { code: 1 };
     }
-    const choices = [];
-    if (connect.pi) {
-      choices.push({ label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
-        hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') });
-    }
-    choices.push({ label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' });
-    const next = await prompter.select(t('现在怎么办', 'What now'), choices, { back: false });
+    const next = await prompter.select(t('现在怎么办', 'What now'), [
+      { label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
+        hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') },
+      { label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' },
+    ], { back: false });
     if (next === 'quit') {
       prompter.info(later);
-      return { stopped: 'quit' };
+      return { code: 0 };
     }
-    if (next === 'pi') {
-      // Pi takes the whole screen while it runs.
-      live?.release();
-      await connect.pi({ prompter, env });
-      live?.resume();
-      prompter.redraw();
-    }
-    detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.runtimes({ env }),
-      (again) => foundLine(again, t('还是没有能用的 agent', 'Still no usable agent')));
+    // Pi takes the whole screen while it runs.
+    live?.release();
+    await connect.pi({ prompter, env });
+    live?.resume();
+    prompter.redraw();
+    detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.search({ env }).all(),
+      (again) => (again.some((runtime) => runtime.available) ? null : t('还是没有能用的 agent', 'Still no usable agent')));
   }
   return { runtimes: detected };
 }
@@ -2001,33 +2084,26 @@ async function ensureDshModel(ctx, state) {
 function table(prompter, title, rows) {
   const keyWidth = Math.max(...rows.map(([key]) => width(key)));
   if (prompter.fancy) {
-    const lines = rows.map(([key, value]) => `${prompter.s.gray(padEnd(key, keyWidth))}  ${key ? value : prompter.s.gray(value)}`);
+    // The border and its padding take six columns, and the last one stays free.
+    const lines = rows.flatMap(([key, value]) => wrapText(value, prompter.columns - keyWidth - 9)
+      .map((row, index) => `${prompter.s.gray(padEnd(index ? '' : key, keyWidth))}  ${row}`));
     prompter.write(`\n${box(lines, { output: prompter.output, env: prompter.env, title })}\n`);
     return;
   }
   prompter.write(`\n${title}${t('：', ':')}\n${rows.map(([key, value]) => `  ${padEnd(key, keyWidth)}  ${value}`).join('\n')}\n`);
 }
 
-// Feishu/Lark is one scan for bot-only, or when the app is typed in and only
-// the owner's authorization remains.
-const scansOf = (im, larkSource, larkAccess) => (im === 'lark' ? (larkSource === 'manual' || larkAccess === 'bot' ? 1 : 2) : 1);
-
-function connectionSteps(prompter, connectors, { saving = false, larkSource = 'select', larkAccess = 'owner' } = {}) {
-  if (!connectors.length) return;
-  const telegram = connectors.some((im) => TOKEN_IMS.includes(im));
-  const steps = connectors.map((im) => {
-    if (im === 'telegram') return t('Telegram Bot token + Start 绑定', 'Telegram bot token + Start');
-    if (im === 'qq') return t('QQ AppID / AppSecret + 私聊验证码绑定', 'QQ AppID / AppSecret + private-chat verification code');
-    if (im === 'slack') return t('Slack 新建或选已有 App + 两个 token + 私聊口令绑定', 'Slack app (new or existing) + two tokens + a code in a direct message');
-    if (im === 'onebot') return t(`${IM_LABELS.onebot} WebSocket 地址 + access token + 私聊口令绑定`, `${IM_LABELS.onebot} WebSocket address + access token + a code in a private message`);
-    if (im === 'dingtalk') return t('钉钉 AppKey + AppSecret', 'DingTalk AppKey + AppSecret');
-    const scans = scansOf(im, larkSource, larkAccess);
-    return t(`${IM_LABELS[im]} ${scans} 次`, `${IM_LABELS[im]} ${scans} ${scans === 1 ? 'scan' : 'scans'}`);
-  });
-  prompter.info(t(
-    `接下来${telegram ? '接入' : '扫码'}：${steps.join('，')}${saving ? `；${telegram ? '全部验证成功' : '扫完'}才保存实例` : ''}`,
-    `Next, ${telegram ? 'connecting' : 'scanning'}: ${steps.join(', ')}${saving ? `; the instance is saved after ${telegram ? 'all of it checks out' : 'the scans are done'}` : ''}`,
-  ));
+// Turns starting at login on, and resolves with why it could not be, or null.
+// It is not asked: the first instance turns it on, and `autostart disable`
+// turns it off for good, as nothing here turns it on again.
+async function enableAutostart({ env, homeDir, control }) {
+  let said = '';
+  try {
+    const code = await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } });
+    return code === 0 ? null : said.trim() || t('没有完整开启', 'not fully enabled');
+  } catch (error) {
+    return String(error.message).split('\n')[0];
+  }
 }
 
 // The language comes first, before the boat even, as everything after it
@@ -2096,7 +2172,9 @@ async function setupFlow({
   env = process.env,
   homeDir = platformHomeDir(env) || os.homedir(),
   fetchImpl = globalThis.fetch,
-  detect = { runtimes: detectRuntimes, openViking: detectOpenViking, larkApps: checkLarkApps, dsh: detectDsh },
+  detect = { search: searchRuntimes, openViking: detectOpenViking, larkApps: checkLarkApps, dsh: detectDsh },
+  updates = { plan: planRuntimeUpdate, run: runRuntimeUpdate },
+  suggest = suggestInstance,
   dshModels = null,
   configureOV = configureOpenViking,
   soul = null,
@@ -2108,6 +2186,7 @@ async function setupFlow({
   memo = {},
   pendingOV = new Set(),
   registrations,
+  agree = askSetupConsent,
   consent = askPrivacyConsent,
 }) {
   const out = (text) => prompter.write(text);
@@ -2115,25 +2194,22 @@ async function setupFlow({
   // The manifest is read before detection: a binary path pinned there is what the
   // daemon runs, so the probe has to see it too.
   const { path: configPath, value: manifest } = readManifest(env);
+  const others = manifest?.agents?.length > 0;
   const probeEnv = detectionEnv(env, manifest);
-  if (!memo.runtimes) {
-    if (!prompter.fancy) out(t('OpenViking SuperAgent setup：添加、修改或删除这台机器上的 agent 实例。\n\n', 'OpenViking SuperAgent setup: add, change or remove the agent instances on this machine.\n\n'));
-    memo.runtimes = await step(prompter, t('看看这台机器上有哪些 agent', 'Looking for agents on this machine'),
-      () => detect.runtimes({ env: probeEnv }), foundLine);
+  // What takes a while starts here and is waited for where its answer is
+  // needed, by which time it is mostly there: the agents on this machine, and
+  // which Feishu/Lark apps lack what this release needs (after an upgrade).
+  memo.search ??= detect.search({ env: probeEnv });
+  memo.lacking ??= others && detect.larkApps ? detect.larkApps({ env, manifest }).catch(() => []) : Promise.resolve([]);
+  if (memo.mark === undefined) {
+    if (!prompter.fancy) out('OpenViking SuperAgent setup\n');
     memo.mark = prompter.mark();
   } else {
     prompter.rewind(memo.mark);
   }
-  let runtimes = memo.runtimes;
-  // The connection this run chose (a new instance's, or a changed one), kept
-  // for the next instance once the manifest is saved.
-  let ov = null;
-  // Before anything is asked: which Feishu/Lark apps lack what this release
-  // needs (after an upgrade, say), to mark them in the menu and complete them.
-  if (detect.larkApps && manifest?.agents?.length) memo.lacking ??= await detect.larkApps({ prompter, env, manifest });
-  // ← and → move between the questions, until the scans begin.
+  // ← and → move between the questions, until something outside is confirmed.
   prompter.navigable = prompter.tty;
-  const current = await chooseTarget(prompter, manifest, memo.lacking ?? []);
+  const current = await chooseTarget(prompter, manifest, memo.lacking);
   if (current === 'remove') {
     try {
       return await removeInstance({ prompter, manifest, configPath, env, control });
@@ -2142,33 +2218,28 @@ async function setupFlow({
       throw error;
     }
   }
-  if (!current) {
-    const ensured = await ensureRuntime({ prompter, env: probeEnv, detect, connect, live }, runtimes);
-    // Logging in elsewhere and running setup again is the owner's own plan, so
-    // the installer must not call the release a failure over it; a machine that
-    // could not be asked configured nothing, which stays an error.
-    if (ensured.stopped === 'quit') return 0;
-    if (ensured.stopped) return 1;
-    runtimes = ensured.runtimes;
-    memo.runtimes = runtimes;
-  } else {
-    // An instance that already runs keeps its model routes in its own DSH home;
-    // the detection probe used a throwaway one and cannot see them.
-    runtimes = await refreshDshRoutes({ prompter, env: probeEnv, homeDir, detect, current, runtimes });
-  }
-  const kept = keptRuntime(current, runtimes);
-  const others = manifest?.agents?.length > 0;
+  const looking = () => t('看看这台机器上有哪些 agent', 'Looking for the agents on this machine');
+  // Every agent on this machine. An instance on DSH keeps its model routes in
+  // its own DSH home; the search used a throwaway one and cannot see them.
+  let found = null;
+  const runtimesHere = () => (found ??= ready(prompter, memo.search.all(), looking())
+    .then((runtimes) => refreshDshRoutes({ prompter, env: probeEnv, homeDir, detect, current, runtimes })));
   // Real DSH plumbing unless a caller (tests) replaced a piece of it.
   const dshTools = { validate: validateDshModelDraft, write: writeDshModelDraft, ...(dshModels ?? {}) };
   const ctx = {
-    prompter, out, env, probeEnv, homeDir, fetchImpl, runtimes, current, connect, kept, detect, dshTools,
+    prompter, out, env, probeEnv, homeDir, fetchImpl, current, connect, detect, dshTools, runtimes: runtimesHere,
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
     menu: Boolean(current), startOver: others, notes: [], consent,
     agents: manifest?.agents ?? [],
-    larkNeeds: (memo.lacking ?? []).find((needs) => needs.agent.id === current?.id) ?? null,
+    larkNeeds: current
+      ? (await ready(prompter, memo.lacking, t('核对飞书应用', 'Checking the Feishu/Lark app'))).find((needs) => needs.agent.id === current.id) ?? null : null,
   };
-  const state = initialState({ id: current?.id ?? suggestInstanceId(manifest), env, homeDir, current, runtimes, kept });
+  const state = initialState({ current, runtime: current ? savedRuntime(current) : null });
+  if (state.runtime?.id === 'dsh') state.runtime = runtimeOf(current, await ctx.runtimes());
   const port = current ? current.port : await allocate(manifest);
+  // The connection this run chose (a new instance's, or a changed one), kept
+  // for the next instance once the manifest is saved.
+  let ov = null;
   ctx.editOV = async () => {
     const pending = new Set();
     try {
@@ -2207,9 +2278,6 @@ async function setupFlow({
       for (const file of pending) fs.rmSync(file, { force: true });
     }
   };
-  // The instance's own OV config, written for this name and this connection;
-  // going back to change either writes it again.
-  let prepared = null;
   const checkOV = async () => {
     const checked = await detect.openViking({ env, homeDir, fetchImpl, configPath: state.ovConfig });
     if (!checked?.usable) {
@@ -2219,21 +2287,10 @@ async function setupFlow({
     return checked;
   };
   ctx.checkOV = checkOV;
-  // The instance is a user of its own in OV (instanceOvConfig), said once here.
+  // The new instance's own OpenViking config, for its name and this connection;
+  // going back to change the connection writes it again.
+  let prepared = null;
   const prepareOV = async () => {
-    // A user OV would not make sends the owner back to the connections, now
-    // with the instance's name to show who it would be.
-    for (;;) {
-      try {
-        return await prepareOVOnce();
-      } catch (error) {
-        if (!(error instanceof OVRegistrationError)) throw error;
-        warnRegistration(prompter, error);
-        ov = await pickOV(state.id);
-      }
-    }
-  };
-  const prepareOVOnce = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
     if (prepared?.id !== state.id || prepared?.ov !== ov) {
       for (const file of pendingOV) fs.rmSync(file, { force: true });
       pendingOV.clear();
@@ -2241,22 +2298,129 @@ async function setupFlow({
       const config = await instanceOvConfig({ detected: ov, instanceId: state.id, fetchImpl, registrations });
       writeInstanceOvConfig({ config, target: state.ovConfig, exclusive: true });
       pendingOV.add(state.ovConfig);
-      // Under an API key the key's user, as the connection check reported it.
-      prepared = { id: state.id, ov, user: config.user ?? ov?.user ?? null };
+      prepared = { id: state.id, ov, user: config.user ?? null };
     }
     await checkOV();
-    return prepared.user;
-  }, (user) => (user
-    ? t(`OpenViking 已就绪，接下来接入 IM（这个实例在 OpenViking 里是用户 ${user}）`,
-      `OpenViking is ready; next, connect your IMs (this instance is the OpenViking user ${user})`)
-    : t('OpenViking 已就绪，接下来接入 IM', 'OpenViking is ready; next, connect your IMs')));
-  // The section heading comes from the wizard; ← goes back to 要做什么, if there was a choice.
-  // Until the instance is named (the name is asked after the connection), who
-  // it would be in OV is shown with the name still to come.
-  const pickOV = (instanceId = null) => configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
-    canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId });
+  };
+  const nameInstance = (options) => {
+    Object.assign(state, suggest(manifest, options));
+    state.dataDir = path.join(superagentHome(env), 'data', state.id);
+    state.workspace = path.join(homeDir, 'superagent-workspace', state.id);
+  };
+  // What a new instance is in this OpenViking follows from the connection
+  // without a question: its name, its own config, and its role. A soul that is
+  // there already is the role; without one it starts as an AI colleague, and
+  // the owner chooses another in the onboarding.
+  const settleOV = async () => {
+    // Names in use elsewhere: an instance on another machine may live with the
+    // same OpenViking user, and a removed one leaves its data on this one.
+    const taken = [...dataLeftBehind(env), ...(ov.identity?.mode === 'key' ? await knownInstances(ov, { fetchImpl }) : [])];
+    if (!state.id || taken.includes(state.id)) nameInstance({ taken });
+    for (let left = 3; ; left -= 1) {
+      try {
+        await prepareOV();
+        break;
+      } catch (error) {
+        // OpenViking has a user of that name already: another name will do.
+        if (!(error instanceof OVRegistrationError && error.taken && left > 0)) throw error;
+        taken.push(state.id);
+        nameInstance({ taken });
+      }
+    }
+    // Two instances of this machine on one OpenViking user: the new one gets a
+    // soul of its own, a copy, so that changing its role leaves the other's alone.
+    const shared = Boolean(ov.sharedWith);
+    let kept = null;
+    try {
+      const text = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
+      if (text.trim()) kept = { text, ...seededSoul(text) };
+    } catch (error) {
+      kept = {};
+      prompter.warn(t(`读不到 OpenViking 里的角色设定，先不改它：${error.message}`, `Could not read the role in OpenViking, so it is left as it is: ${error.message}`));
+    }
+    state.persona = kept?.role ?? ROLE_PRESETS[0];
+    state.presetRole = kept ? kept.role ?? null : state.persona;
+    state.soulUri = shared ? ownSoulUri(state.id) : OV_SOUL_URI;
+    state.soulText = !kept ? rolePresetText(state.persona) : shared && kept.text ? withNamePlaceholder(kept.text) : null;
+    // The assistant this soul was written for comes back under its own name.
+    if (kept?.name && !shared && kept.name !== state.displayName) {
+      nameInstance({ taken, name: kept.name });
+      await prepareOV();
+    }
+  };
   const chooseOV = async () => {
-    ov = await pickOV();
+    for (;;) {
+      ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
+        canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId: state.id });
+      state.memoryPage = ovMemoryPage(ov.config?.url ?? ov.url, { fetchImpl });
+      try {
+        await ready(prompter, settleOV(), t('准备它的记忆', 'Preparing its memory'));
+        return;
+      } catch (error) {
+        // A user OV would not make sends the owner back to the connections.
+        if (!(error instanceof OVRegistrationError)) throw error;
+        warnRegistration(prompter, error);
+      }
+    }
+  };
+
+  const updateLog = ({ id: runtimeId }) => path.join(superagentHome(env), 'logs', `update-${runtimeId}.log`);
+
+  // The agent that does the work is the first one that can run, and is not
+  // asked about. Codex and Claude Code are brought up to date on the way: in the
+  // background, or here and now when the daemon cannot run the one there is.
+  // False when it stays too old.
+  const keepUpdated = async (runtime) => {
+    memo.plan ??= updates.plan(runtime, { env: probeEnv, fetchImpl });
+    const plan = await ready(prompter, memo.plan, t(`看看 ${runtime.label} 是不是最新的`, `Checking whether ${runtime.label} is current`));
+    if (!plan) return true;
+    const { from, latest, command, off } = plan;
+    const old = belowMinimum(runtime);
+    const how = command ? t(`，更新用 ${command.text}`, `; update it with ${command.text}`) : '';
+    const tooOld = t(`${runtime.label} ${from} 太旧，跑不了${how}`, `${runtime.label} ${from} is too old to run${how}`);
+    if (off || !command) {
+      if (old) prompter.warn(tooOld);
+      else if (!off) prompter.info(t(`${runtime.label} 是 ${from}，最新是 ${latest}，旧版本可能用不了新 model`, `${runtime.label} is ${from} and ${latest} is out; an old one may be refused the newer models`));
+      return !old;
+    }
+    const update = () => updates.run(plan, { env: probeEnv, logFile: updateLog(runtime) });
+    if (!old) {
+      prompter.info(t(`${runtime.label} 是 ${from}，正在后台更新到 ${latest}`, `${runtime.label} is ${from}; updating it to ${latest} in the background`));
+      memo.updating ??= new Map();
+      if (!memo.updating.has(runtime.id)) memo.updating.set(runtime.id, { from, done: update() });
+      return true;
+    }
+    const result = await updateResult(prompter, update(), { label: t(`${runtime.label} ${from} 太旧，正在更新`, `${runtime.label} ${from} is too old; updating it`),
+      stopLabel: t('不等了', 'do not wait') });
+    if (result && !belowMinimum({ ...runtime, version: result.version })) {
+      prompter.success(t(`${runtime.label} 已更新到 ${result.version}`, `${runtime.label} is now ${result.version}`));
+      return true;
+    }
+    prompter.warn(result ? t(`${tooOld}。这次没更新成，原因在 ${shortenHome(updateLog(runtime), homeDir)}`,
+      `${tooOld}. It could not be updated now; the reason is in ${shortenHome(updateLog(runtime), homeDir)}`) : tooOld);
+    return false;
+  };
+  const pickRuntime = async () => {
+    for (;;) {
+      const runtime = await ready(prompter, memo.search.best(), looking());
+      if (runtime && await keepUpdated(runtime)) {
+        state.runtime = runtime;
+        break;
+      }
+      let runtimes = await ready(prompter, memo.search.all(), looking());
+      if (runtime) {
+        runtimes = runtimes.map((other) => (other.id === runtime.id
+          ? { ...other, available: false, note: t('版本太旧', 'too old') } : other));
+      } else {
+        const ensured = await ensureRuntime({ prompter, env: probeEnv, detect, connect, live }, runtimes);
+        if (ensured.code !== undefined) return ensured.code;
+        runtimes = ensured.runtimes;
+      }
+      memo.search = foundRuntimes(runtimes);
+      memo.plan = null;
+    }
+    await ensureDshModel(ctx, state);
+    return null;
   };
 
   // The instance as the manifest will hold it.
@@ -2275,7 +2439,7 @@ async function setupFlow({
     // an old manifest that omitted it keeps the lowercase address it used.
     // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
     // explicit soulUri values remain untouched as user configuration.
-    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
+    agent.soulUri = current ? current.soulUri ?? LEGACY_OV_SOUL_URI : state.soulUri;
     // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
     // console-pinned managed copy is dropped once setup saves the instance.
     delete agent.dshVersion;
@@ -2294,7 +2458,7 @@ async function setupFlow({
     if (larkBotOnly(state, current)) agent.larkMessageAccess = 'bot';
     else delete agent.larkMessageAccess;
     // A bot-only bot has no user login to tell its owner by: it keeps who
-    // confirmed the new app's scan, and the app kept keeps its owner.
+    // confirmed the new app's page, and the app kept keeps its owner.
     const owner = state.larkApp ? state.larkOwnerOpenId : current?.larkOwnerOpenId;
     if (larkBotOnly(state, current) && owner) agent.larkOwnerOpenId = owner;
     else delete agent.larkOwnerOpenId;
@@ -2336,7 +2500,8 @@ async function setupFlow({
     const before = current ? connectorsOf(current) : [];
     return ims(state).filter((im) => !before.includes(im) || (im === 'lark' && larkSource(state, current) !== 'keep'));
   };
-  const pinned = () => ({
+  // Where the runtime was found. One an instance keeps has its place already.
+  const pinned = () => (state.runtime.searched === false ? {} : {
     ...(state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {}),
     ...(state.runtime.id === 'deerflow' && (probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG)
       ? { DEER_FLOW_CONFIG_PATH: probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG }
@@ -2344,73 +2509,34 @@ async function setupFlow({
   });
   const manifestWith = (agent) => (current
     ? withChangedInstance(manifest, agent, pinned()) : withInstance(manifest, { ...agent, port }, pinned()));
-  // The whole instance is known before any scan, so a manifest the daemon
-  // would reject fails here rather than after two QR codes.
+  // The whole instance is known before any page opens, so a manifest the daemon
+  // would reject fails here rather than after the owner confirmed two of them.
   const problem = (agent) => {
     try { validateManifest(configPath, manifestWith(agent)); return null; } catch (error) { return error.message; }
   };
 
-  // The first instance is simply `primary`; a second one needs a name, and
-  // its directories follow the name until the workspace is changed.
-  const askId = async () => {
-    if (!others) return;
-    const before = state.id;
-    state.id = await prompter.text(t('实例名称（用在命令和目录里）', 'Instance name (used in commands and folders)'), {
-      label: t('实例名称', 'Instance name'), initial: state.id, validate: (value) => instanceIdProblem(value, manifest),
-    });
-    state.dataDir = path.join(superagentHome(env), 'data', state.id);
-    if (state.workspace === path.join(homeDir, 'superagent-workspace', before)) state.workspace = path.join(homeDir, 'superagent-workspace', state.id);
+  const askFirstIm = async () => {
+    const choices = firstImChoices();
+    state.channel = await prompter.select(t('在哪里和它聊天', 'Where to chat with it'), choices, {
+      initial: Math.max(0, choices.findIndex(({ value }) => value === state.channel)), label: t('聊天', 'Chat'),
+      footer: t(`先接一个，其他的以后用 ${cli} setup 再加`, `One is enough to start; add others later with ${cli} setup`) });
+    state.connectors = [state.channel];
   };
-  // The mailboxes once the rest is known: checked first with a stand-in,
-  // since their names come from the addresses.
-  const askMail = async () => {
-    const wantsEmail = state.connectors.includes('email');
-    const early = problem(build(wantsEmail ? [{ id: 'email-check', config: emailAccountPath(env, state.id, 'check') }] : []));
-    if (early) throw new Error(early);
-    if (wantsEmail) await askMailboxes(ctx, state);
-    const late = problem(build());
-    if (late) throw new Error(late);
+  // Feishu's bot is made on a page, and then reads what its owner agrees to.
+  const askAgreement = async () => {
+    const lark = state.channel === 'lark';
+    state.larkApp = lark ? { source: 'create', access: 'owner' } : null;
+    state.switches.meetingNotes = defaultMeetingNotes(state, state.persona, ctx.agents);
+    state.listen = newListenLevel(state.persona);
+    state.privacyConsent = lark ? await agree(prompter, { role: state.persona, meetingNotes: state.switches.meetingNotes }) : null;
+    const wrong = problem(build());
+    if (wrong) throw new Error(wrong);
   };
-  const confirmNew = async () => {
-    state.switches.meetingNotes = defaultMeetingNotes(state, ctx.agents, current);
-    state.listen = newListenLevel(state.role);
-    const addresses = mailPlan(state).added;
-    const channels = ims(state).length > 1
-      ? t(`${imList(ims(state))}，主渠道：${imLabel(state.channel)}`, `${imList(ims(state))}; primary: ${imLabel(state.channel)}`)
-      : imList(ims(state));
-    table(prompter, t(`将添加实例 ${state.id}`, `New instance ${state.id}`), [
-      [t('机器人', 'Bot'), `${state.displayName} · ${state.runtime.label}`],
-      ...(state.dshModel ? [[t('model route', 'Model route'), `${state.dshModel.route}/${state.dshModel.model}${t('（保存时写入 DSH）', ' (written to DSH on save)')}`]] : []),
-      ...(state.runtime?.id === 'dsh' ? [[t('DSH 配置与技能', 'DSH configuration & skills'),
-        `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`]] : []),
-      [t('角色', 'Role'), roleShown(state, homeDir)],
-      [t('消息渠道', 'Channels'), channels],
-      ...(larkSource(state, null) ? [[t('飞书机器人', 'Feishu/Lark bot'), larkAppShown(state, null)]] : []),
-      ...(addresses.length ? [[t('邮箱', 'Email'), list(addresses)]] : []),
-      [t('记忆', 'Memory'), 'OpenViking'],
-      [t('其他设置', 'Other settings'), t(`${switchesShown(state)}（以后在修改实例里调）`, `${switchesShown(state)} (change them later by changing the instance)`)],
-      ...(state.connectors.includes('lark') ? [[t('隐私授权', 'Privacy consent'), privacyShown(state)]] : []),
-      [t('工作目录', 'Workspace'), shortenHome(state.workspace, homeDir)],
-      [t('数据目录', 'Data'), shortenHome(state.dataDir, homeDir)],
-    ]);
-    connectionSteps(prompter, ims(state), {
-      saving: true,
-      larkSource: larkSource(state, null),
-      larkAccess: state.larkApp?.access ?? 'owner',
-    });
-    const go = ims(state).some((im) => TOKEN_IMS.includes(im)) ? t('开始接入？', 'Start connecting?')
-      : ims(state).length ? t('开始扫码？', 'Start scanning?') : t('保存并启动？', 'Save and start?');
-    if (await prompter.confirm(go)) return null;
-    prompter.info(t(`什么都没保存；准备好了再运行 ${cli} setup。`, `Nothing was saved; run ${cli} setup when you are ready.`));
-    return DECLINED;
-  };
-
-  const steps = current ? [] : [
-    { section: { title: t('OpenViking 记忆', 'OpenViking memory'), step: 1, total: 4 }, ask: chooseOV },
-    { section: { title: t('机器人', 'Bot'), step: 2, total: 4 }, ask: askId }, { ask: askName }, { ask: askRole }, { ask: askWorkspace }, { ask: askRuntime },
-    { ask: prepareOV },
-    { section: { title: t('消息渠道', 'Channels'), step: 3, total: 4 }, ask: askIms }, { ask: askChannel }, { ask: askLarkApp }, { ask: askMail }, { ask: askConsent },
-    { section: { title: t('确认', 'Confirm'), step: 4, total: 4 }, ask: confirmNew },
+  const steps = [
+    { section: { title: t('连接 OpenViking', 'Connect OpenViking'), step: 1, total: 3 }, ask: chooseOV },
+    { ask: pickRuntime, once: true },
+    { section: { title: t('接入聊天', 'Connect a chat app'), step: 2, total: 3 }, ask: askFirstIm },
+    { ask: askAgreement },
   ];
   const run = {};
   const page = {};
@@ -2420,9 +2546,9 @@ async function setupFlow({
   let agent;
   let plan;
   let lark = null;
-  // The questions, then the codes to scan. ← while a code waits to be
-  // scanned comes back to the questions; its pending OV config can still be
-  // removed. Once a scan is confirmed (an app made, an account bound) it cannot.
+  // The questions, then the pages to confirm and the codes to scan. ← while one
+  // of those waits comes back to the questions; its pending OV config can still
+  // be removed. Once it is confirmed (an app made, an account bound) it cannot.
   for (;;) {
     prompter.navigable = prompter.tty;
     if (current) {
@@ -2441,12 +2567,15 @@ async function setupFlow({
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;
       out(`\n${t(`将修改 ${instanceName(current)}：`, `Changing ${instanceName(current)}:`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
-      connectionSteps(prompter, toConnect(), {
-        larkSource: larkSource(state, current),
-        larkAccess: state.larkApp?.access ?? current?.larkMessageAccess ?? 'owner',
-      });
-    } else if (await wizard(ctx, state, steps, run) === DECLINED) {
-      return 1;
+    } else {
+      const code = await wizard(ctx, state, steps, run);
+      if (code !== null) {
+        // They leave to log in to an agent: what they typed is there next time.
+        if (ov && saveOVConnection(ov, { env, homeDir })) {
+          prompter.info(t('OpenViking 的连接记住了，下次直接回车', 'The OpenViking connection is kept: next time, just press Enter'));
+        }
+        return code;
+      }
     }
     prompter.navigable = false;
     newIms = toConnect();
@@ -2462,82 +2591,75 @@ async function setupFlow({
     agent = build();
     plan = { id: state.id, displayName: state.displayName, dataDir: state.dataDir };
     // Answers and mailbox setup can take a while: check again before the
-    // first QR scan or bot token, using the actual instance identity.
+    // first page or bot token, using the actual instance identity.
     if (newIms.length) await checkOV();
     // A code to scan needs the whole screen; the boat comes back afterwards.
     if (newIms.length) live?.release();
     try {
+      let bound = false;
+      // A new instance connects inside its section, without a heading of its own.
+      const about = () => ({ plan, prompter, canGoBack: prompter.tty && !bound, ...(current ? {} : { heading: null }) });
       lark = newIms.includes('lark')
         ? await connect.lark({
-          plan, prompter, larkCli: new LarkCli(larkCliBin), fetchImpl, profile: agent.profile, debug: Boolean(env.OV_SUPERAGENT_DEBUG), canGoBack: prompter.tty,
+          ...about(), larkCli: new LarkCli(larkCliBin), fetchImpl, profile: agent.profile, debug: Boolean(env.OV_SUPERAGENT_DEBUG),
           source: larkSource(state, current), app: state.larkApp?.app ?? null, access: state.larkApp?.access ?? 'owner',
           others: (manifest?.agents ?? []).filter((other) => other.id !== state.id && other.profile),
         })
         : null;
       if (lark) {
+        bound = true;
         state.larkOwnerOpenId = lark.ownerOpenId ?? null;
+        // People @ the bot by its app's name, which can be changed on the page
+        // that makes it. An owner who has called an instance something else for
+        // long may keep that.
+        if (lark.name && lark.name !== state.displayName && lark.name.length <= 40
+          && (!current || await prompter.confirm(t(`这个机器人在飞书里叫「${lark.name}」，OpenViking SuperAgent 里也这么叫它？（选否就还叫「${state.displayName}」）`,
+            `This bot is called "${lark.name}" on Feishu/Lark; call it that in OpenViking SuperAgent too? (No keeps "${state.displayName}")`)))) {
+          state.displayName = lark.name;
+          plan.displayName = lark.name;
+        }
         agent = build();
       }
-      // People @ the bot by its app's name, so that is the default; an owner
-      // who has called it something else for long may keep that.
-      if (lark?.name && lark.name !== state.displayName && lark.name.length <= 40
-        && await prompter.confirm(t(`这个机器人在飞书里叫「${lark.name}」，OpenViking SuperAgent 里也这么叫它？（选否就还叫「${state.displayName}」）`,
-          `This bot is called "${lark.name}" on Feishu/Lark; call it that in OpenViking SuperAgent too? (No keeps "${state.displayName}")`))) {
-        state.displayName = lark.name;
-        plan.displayName = lark.name;
-        agent = build();
-      }
-      let bound = Boolean(lark);
-      if (newIms.includes('weixin')) {
-        await connect.weixin({ plan, prompter, canGoBack: prompter.tty && !bound });
+      for (const im of ['weixin', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']) {
+        if (!newIms.includes(im)) continue;
+        await connect[im]({ ...about(), fetchImpl });
         bound = true;
       }
-      if (newIms.includes('telegram')) {
-        await connect.telegram({ plan, prompter, fetchImpl, canGoBack: prompter.tty && !bound });
-        bound = true;
-      }
-      if (newIms.includes('slack')) {
-        await connect.slack({ plan, prompter, fetchImpl, canGoBack: prompter.tty && !bound });
-        bound = true;
-      }
-      if (newIms.includes('qq')) {
-        await connect.qq({ plan, prompter, fetchImpl, canGoBack: prompter.tty && !bound });
-        bound = true;
-      }
-      if (newIms.includes('onebot')) {
-        await connect.onebot({ plan, prompter, canGoBack: prompter.tty && !bound });
-        bound = true;
-      }
-      if (newIms.includes('dingtalk')) await connect.dingtalk({ plan, prompter, canGoBack: prompter.tty && !bound });
       break;
     } catch (error) {
       if (!(error instanceof GoBack)) throw error;
       live?.resume();
-      // What sent the scans back is said where they come back to, after the
-      // screen is taken back there.
+      // What sent it back is said where it comes back to, after the screen is
+      // taken back there.
       if (current) {
         page.notice = error.notice;
         prompter.rewind(page.mark, { whole: true });
       } else {
-        returnToLast(prompter, steps, run);
+        // A refusal is answered by another IM, not by agreeing once more.
+        if (error.notice) run.answered.length = run.answered.indexOf(steps.findIndex(({ ask }) => ask === askFirstIm)) + 1;
+        returnToLast(prompter, run);
         if (error.notice) prompter.warn(error.notice);
       }
     }
   }
-  // The app the instance keeps gets what it lacks (a scan) before the
+  // The app the instance keeps gets what it lacks (a page) before the
   // instance restarts, so it starts with it.
   if (current && state.larkRepair && !newIms.includes('lark')) {
     live?.release();
     await (connect.larkApp ?? updateLarkApp)({ agent, prompter, larkCli: new LarkCli(larkCliBin), register: connect.register });
   }
   live?.resume();
+  if (!current) prompter.section(t('启动', 'Start'), { step: 3, total: 3 });
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  const seeded = await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
-  // The role a new instance's onboarding goes by (daemon onboarding.mjs):
-  // the one now in its soul, none when the soul was kept.
-  const seededRole = seeded ? state.role : null;
+  if (current) await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri });
+  else if (state.soulText) {
+    await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
+      prompter.warn(t(`角色没能写进 OpenViking，之后运行 ${cli} setup 再选一次：${error.message}`,
+        `Its role could not be written to OpenViking; choose it again later with ${cli} setup: ${error.message}`));
+    });
+  }
 
   fs.mkdirSync(state.workspace, { recursive: true, mode: 0o700 });
   // The DSH route stayed in memory until here: this is where the instance is
@@ -2580,121 +2702,122 @@ async function setupFlow({
     }
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
+  if (lark?.unavailable) saveUnavailable(state.dataDir, lark.unavailable.appId, lark.unavailable.missing);
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
-  if (!current) writeOnboardingSeed(state.dataDir, { role: seededRole });
+  // What the onboarding goes by (daemon onboarding.mjs): the role only when
+  // the soul is one of the presets, which the owner may then change there.
+  if (!current) writeOnboardingSeed(state.dataDir, { role: state.presetRole, language: language(), appId: lark?.appId });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
   for (const mailbox of mail.removed) fs.rmSync(mailbox.config, { force: true });
 
-  prompter.section(current ? t('重启', 'Restart') : t('启动', 'Start'));
-  prompter.success(t(`配置已写入 ${shortenHome(configPath, homeDir)}`, `Saved ${shortenHome(configPath, homeDir)}`));
+  if (current) prompter.section(t('重启', 'Restart'));
+  // An update of what it runs on is waited for, for a while: the instance then
+  // starts on the new one.
+  const updating = memo.updating?.get(state.runtime.id);
+  if (updating) {
+    const { label } = state.runtime;
+    const result = await updateResult(prompter, updating.done, { label: t(`等 ${label} 更新完`, `Waiting for ${label} to finish updating`),
+      stopLabel: t('先用现在的', 'use the one there is'), waitMs: updates.waitMs ?? UPDATE_WAIT_MS });
+    if (!result) {
+      prompter.info(t(`${label} 还在后台更新，先用现在的 ${updating.from}`, `${label} is still updating in the background; going on with ${updating.from}`));
+    } else if (result.updated) prompter.success(t(`${label} 已更新到 ${result.version}`, `${label} is now ${result.version}`));
+    else {
+      prompter.warn(t(`${label} 没更新成，先用现在的 ${result.version}。原因在 ${shortenHome(updateLog(state.runtime), homeDir)}`,
+        `${label} could not be updated; going on with ${result.version}. The reason is in ${shortenHome(updateLog(state.runtime), homeDir)}`));
+    }
+  }
   // pm2's own progress lines stay out of the way; the spinners say it. A start
   // that reports failures (rather than throwing) is still a failed start: every
   // failing app and its reason has to reach the owner before anything claims
   // success.
-  const quiet = { write() {} };
+  const named = instanceName({ displayName: state.displayName, id });
   const failures = [];
-  const capture = () => {
-    let text = '';
-    return { stderr: { write: (chunk) => { text += chunk; } }, text: () => text.trim() };
-  };
-  const noteFailure = (label, detail) => failures.push({ label, detail: String(detail ?? '').trim() });
-  const command = current ? 'restart' : 'start';
-  const instanceErrors = capture();
-  {
-    const named = instanceName({ displayName: state.displayName, id });
-    const spinning = prompter.spin(t(`${current ? '重启' : '启动'} ${named}`, `${current ? 'Restarting' : 'Starting'} ${named}`));
-    let code = 0;
-    let thrown = '';
+  const launch = async (action, target, said) => {
+    const spinning = prompter.spin(said.doing);
+    let detail = '';
+    let code = 1;
     try {
-      code = await control[command](id, { env, stdout: quiet, stderr: instanceErrors.stderr });
-      if (code) spinning.warn(t(`${named} 没有起来`, `${named} did not start`));
-      else spinning.succeed(t(`${named} 在后台跑起来了`, `${named} is running in the background`));
+      code = await control[action](target, { env, stdout: { write() {} }, stderr: { write: (chunk) => { detail += chunk; } } });
     } catch (error) {
-      spinning.warn(t(`${named} 没有起来：${error.message}`, `${named} did not start: ${error.message}`));
-      code = 1;
-      thrown = error.message;
+      detail ||= error.message;
     }
-    if (code) noteFailure(id, instanceErrors.text() || thrown || t('没有就绪', 'not ready'));
+    if (!code) {
+      if (said.done) spinning.succeed(said.done); else spinning.stop();
+      return;
+    }
+    spinning.warn(said.failed);
+    failures.push(detail.trim() || t(`${target} 没有就绪`, `${target} is not ready`));
+  };
+  await launch(current ? 'restart' : 'start', id, {
+    doing: current ? t(`重启 ${named}`, `Restarting ${named}`) : t(`启动 ${named}`, `Starting ${named}`),
+    done: current ? t(`${named} 已重启`, `${named} is running again`)
+      : t(`${named} 跑起来了，用 ${RUNTIME_LABELS[state.runtime.id] ?? state.runtime.label} 干活`, `${named} is running, on ${RUNTIME_LABELS[state.runtime.id] ?? state.runtime.label}`),
+    failed: t(`${named} 没有起来`, `${named} did not start`),
+  });
+  // The console, which also runs upgrades (it reads the manifest on every
+  // request, so it needs no restart), says something only when it fails.
+  if (!current && capabilities.console) {
+    await launch('start', 'console', {
+      doing: t('启动控制台', 'Starting the console'),
+      failed: t(`控制台没有起来，之后运行 ${cli} start console`, `The console did not start; later, run ${cli} start console`),
+    });
   }
-  if (!current) {
-    // The instance is up. The console, which also runs upgrades (it reads
-    // the manifest on every request, so it needs no restart), is a helper: report, go on.
-    for (const [action, target, label] of capabilities.console
-      ? [['start', 'console', capabilities.upgrade
-        ? t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)
-        : t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)]] : []) {
-      const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
-      const errors = capture();
-      let code = 0;
-      let thrown = '';
-      try {
-        code = await control[action](target, { env, stdout: quiet, stderr: errors.stderr });
-        if (code) spinning.warn(t(`superagent-${target} 没有起来；之后运行 ${cli} ${action} ${target}`, `superagent-${target} did not start; later, run ${cli} ${action} ${target}`));
-        else spinning.succeed(label);
-      } catch (error) {
-        spinning.warn(t(`superagent-${target} 没有起来：${error.message}；之后运行 ${cli} ${action} ${target}`, `superagent-${target} did not start: ${error.message}; later, run ${cli} ${action} ${target}`));
-        code = 1;
-        thrown = error.message;
-      }
-      if (code) noteFailure(target, errors.text() || thrown || t('没有就绪', 'not ready'));
-    }
+  // Starting at login comes with the first instance, unasked, and is said once,
+  // also when that one has yet to start. Off by `ovsa autostart disable` it
+  // stays off: nothing here turns it on again.
+  if (!current && !others && capabilities.autostart && control.autostart && !autostartEnabled({ homeDir, env }) && !autostartDeclined({ homeDir, env })) {
+    const spinning = prompter.spin(t('设成开机自动启动', 'Setting it to start with this computer'));
+    const failed = await enableAutostart({ env, homeDir, control });
+    if (!failed) spinning.succeed(t(`以后开机自动启动，不想要就运行 ${cli} autostart disable`, `It now starts with this computer; ${cli} autostart disable turns that off`));
+    else spinning.warn(t(`没能设成开机自动启动，之后运行 ${cli} autostart enable：${failed}`, `It could not be set to start with this computer; later, run ${cli} autostart enable: ${failed}`));
   }
   if (failures.length) {
-    const lines = failures.map(({ label, detail }) => (detail ? detail.split('\n').map((line) => `  ${line}`).join('\n') : `  ${label}`)).join('\n');
-    out(t(`\n配置已保存，但启动没有完成：\n${lines}\n运行 ${cli} logs ${id} 查看具体错误；修好后运行 ${cli} start\n`,
-      `\nSaved, but the start did not finish:\n${lines}\nRun ${cli} logs ${id} for the exact error; once fixed, run ${cli} start\n`));
+    out(t(`\n配置已保存，但启动没有完成：\n${indented(failures)}\n运行 ${cli} logs ${id} 查看具体错误；修好后运行 ${cli} start\n`,
+      `\nSaved, but the start did not finish:\n${indented(failures)}\nRun ${cli} logs ${id} for the exact error; once fixed, run ${cli} start\n`));
     return 1;
   }
-  // Autostart is asked here, right after the instance starts, while the terminal
-  // is still answering questions - not after the Feishu wait, where it has been
-  // idle for minutes. On Windows a terminal that had gone quiet stopped giving
-  // the question any input; nothing that writes the same Startup entry needs to
-  // run that late. Only mechanisms this platform has, and only while it is off.
-  const autostartAvailable = capabilities.autostart && Boolean(control.autostart);
-  const autostartAttempt = prompter.tty && autostartAvailable && !autostartEnabled({ homeDir, env })
-    ? await offerAutostart({ prompter, env, homeDir, control, cli })
-    : null;
-  let greeted = false;
-  // Only someone at a terminal can write to the bot while setup waits; where
-  // the feed stood before the hello, so a quick reply still counts.
-  const listener = lark && prompter.tty ? await listen({ port, fetchImpl }) : null;
-  // A new instance that gets to know its owner, and how, as its daemon
-  // decides it at the first start (onboarding.mjs).
-  const reads = { larkMessageAccess: agent.larkMessageAccess, privacyConsent: agent.privacyConsent?.capabilities ?? null };
-  const onboarding = !current && state.channel === 'lark' && onboardingApplies({
-    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig, ...reads,
-    onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
-  }) ? onboardingVariant(reads, seededRole) : null;
-  if (lark) {
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
-    const spinning = prompter.spin(t('在飞书里跟你打个招呼', 'Saying hello on Feishu/Lark'));
-    await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
-      () => { greeted = true; spinning.succeed(t('已在飞书私聊里跟你打了招呼', 'Said hello in your Feishu/Lark chat')); },
-      (error) => spinning.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),
-    );
-  }
-  const received = listener
-    ? await confirmReceiving({ prompter, listener, greeted, asked: onboarding, name: state.displayName, id, cli })
-    : false;
 
-  // What to do next, one line per thing; on Weixin the owner has to write first.
+  // The hello on Feishu: a new instance that gets to know its owner says its own,
+  // with the first card of the onboarding (daemon onboarding.mjs); for the
+  // others setup sends one. Only someone at a terminal can answer it while setup
+  // waits; where the feed stood before counts from, so a quick answer still does.
+  const own = Boolean(lark) && !current && onboardingApplies({
+    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig, onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
+  });
+  let received = false;
+  let greeted = false;
+  if (lark?.awaiting) {
+    prompter.info(own ? t(`${state.displayName} 在等企业管理员审核，通过后它会在飞书里跟你打招呼`, `${state.displayName} waits for an administrator of your organization to approve it, and then says hello on Feishu/Lark`)
+      : t(`${state.displayName} 在等企业管理员审核，通过后在飞书里就能和它聊天`, `${state.displayName} waits for an administrator of your organization to approve it; then you can chat with it on Feishu/Lark`));
+  } else if (lark) {
+    const listener = prompter.tty ? await listen({ port, all: own, fetchImpl }) : null;
+    if (!own) {
+      const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
+      await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
+        () => { greeted = true; },
+        (error) => prompter.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),
+      );
+    }
+    if (listener) received = await confirmReceiving({ prompter, listener, own, greeted, name: state.displayName, id, cli, manual: larkSource(state, current) === 'manual' });
+  }
+
+  // Where to go from here, one line per place; on Weixin the owner has to write first.
   const next = [];
-  if (lark) {
-    next.push([IM_LABELS.lark, received ? t('已经收到你的消息，接着聊就行', 'Your message got through; carry on there')
-      : greeted && onboarding ? onboardingAsks(onboarding).next
-      : greeted ? t('私聊里它已经跟你打了招呼，直接回它', 'It said hello in your chat; just reply')
-        : t(`在飞书里搜「${state.displayName}」，给它发消息`, `Search for "${state.displayName}" and message it`)]);
+  if (lark && !lark.awaiting) {
+    next.push([IM_LABELS.lark, received ? t('接着跟它聊就行', 'carry on there')
+      : own || greeted ? t(`它在私聊里跟你打招呼，回它就行；没看到就搜「${state.displayName}」`, `it says hello in your chat; just answer. If you do not see it, search for "${state.displayName}"`)
+        : t(`搜「${state.displayName}」，给它发消息`, `search for "${state.displayName}" and message it`)]);
   }
   if (newIms.includes('weixin')) {
-    next.push([IM_LABELS.weixin, t('先给它发一句「你好」，在那之前它没法主动找你', 'Say "hi" to it first; until then it cannot reach you')]);
+    next.push([IM_LABELS.weixin, t('先给它发一句「你好」，在那之前它没法主动找你', 'say "hi" to it first; until then it cannot reach you')]);
   }
-  if (newIms.includes('telegram')) next.push(['Telegram', t('在刚绑定的 Bot 私聊中发一条任务', 'Message the bot you just bound')]);
-  if (newIms.includes('qq')) next.push(['QQ', t('在刚绑定的机器人私聊中发一条任务', 'Message the bot you just bound')]);
+  if (newIms.includes('telegram')) next.push(['Telegram', t('在刚绑定的 Bot 私聊里给它发消息', 'message the bot you just bound')]);
+  if (newIms.includes('qq')) next.push(['QQ', t('在刚绑定的机器人私聊里给它发消息', 'message the bot you just bound')]);
   if (newIms.includes('slack')) {
-    next.push(['Slack', t('私聊机器人发任务；要它参与频道，在频道里 /invite 它；命令前加个空格（ /new）',
-      'Message the bot directly; /invite it to channels it should join; put a space before commands ( /new)')]);
+    next.push(['Slack', t('私聊它就行；要它参与频道，在频道里 /invite 它；命令前加个空格（ /new）',
+      'message it directly; /invite it to channels it should join; put a space before commands ( /new)')]);
   }
   if (newIms.includes('dingtalk')) next.push([IM_LABELS.dingtalk,
     t('把机器人添加到企业内部群，再 @ 它发送文本。', 'Add the bot to an internal group and mention it in a text message.')]);
@@ -2710,31 +2833,21 @@ async function setupFlow({
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    if (capabilities.console) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (capabilities.console && env.SSH_CONNECTION) {
-      next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开，或 ovsa console auth 设 API key 后直接打开`,
-        `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, or ovsa console auth for an API key and open it directly`)]);
-    }
-    next.push([t('常用命令', 'Commands'), 'ovsa status · ovsa logs · ovsa setup']);
+    const memory = await state.memoryPage;
+    if (memory) next.push([t('记忆', 'Memory'), `${memory}${memoryLogin({ ov, user: prepared.user, file: shortenHome(agent.ovConfig, homeDir) })}`]);
+    if (capabilities.console) next.push([t('控制台', 'Console'), `http://127.0.0.1:${WEB_PORT}`]);
+    next.push([t('改设置', 'Settings'), `${cli} setup`]);
   }
-  // Where starting at login stands, whether it was asked in this run or an
-  // earlier one, and how to change it. What setup just did decides, not the
-  // file: a service the system refused to enable leaves the unit on disk, and
-  // the summary would then claim it is on.
-  if (autostartAvailable) {
-    const state = autostartAttempt ?? (autostartEnabled({ homeDir, env }) ? 'on' : 'off');
-    next.push([t('开机自启', 'Start at login'), state === 'on'
-      ? t(`开 · 想关：${cli} autostart disable`, `on · to turn it off: ${cli} autostart disable`)
-      : state === 'off'
-        ? t(`关 · 想开：${cli} autostart enable`, `off · to turn it on: ${cli} autostart enable`)
-        : t(`开失败 · 重试：${cli} autostart enable`, `failed to turn on · retry: ${cli} autostart enable`)]);
-  }
-  const title = t(`${instanceName({ displayName: state.displayName, id })} ${current ? '已更新' : '已就绪'}`,
-    `${instanceName({ displayName: state.displayName, id })} is ${current ? 'updated' : 'ready'}`);
-  if (prompter.fancy) {
-    table(prompter, title, next);
-  } else {
-    out(`\n${title}${t('。', '.')}\n${next.map(([key, value]) => `  ${key ? `${key}${t('：', ': ')}` : ''}${value}\n`).join('')}`);
+  const title = current ? t(`${named} 已更新`, `${named} is updated`) : t(`${named} 已就绪`, `${named} is ready`);
+  if (!next.length) prompter.success(title);
+  else if (prompter.fancy) table(prompter, title, next);
+  else out(`\n${title}\n${next.map(([key, value]) => `  ${key}${t('：', ': ')}${value}\n`).join('')}`);
+  // Over ssh the addresses above are the server's own.
+  const ports = env.SSH_CONNECTION ? next.flatMap(([, value]) => /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)/.exec(value)?.[1] ?? []) : [];
+  if (ports.length) {
+    const forwards = ports.map((port) => `-L ${port}:127.0.0.1:${port}`).join(' ');
+    prompter.info(t(`127.0.0.1 是这台服务器。想在自己电脑上打开，ssh 过来时加上：\n${forwards}`,
+      `127.0.0.1 is this server. To open these on your own computer, add this to your ssh command:\n${forwards}`));
   }
   if (cli !== 'ovsa' && cli !== 'ov-superagent' && !current) {
     prompter.info(t(`这个终端还找不到 ovsa：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
@@ -2743,40 +2856,21 @@ async function setupFlow({
   return 0;
 }
 
-// Starting at login is one question at the end of a setup that finds it off
-// (the summary then says where it stands). A machine without a user service
-// manager says so, and setup still succeeds.
-//
-// The answer is read as a line, in the terminal's own line mode: raw key events
-// depend on the terminal translating every key, and on Windows one setup run
-// stopped receiving them there - the question was left with nothing able to
-// answer it. A line arrives when Enter is pressed, and with no line at all the
-// answer shown as the default is what happens, so setup always ends.
-export async function offerAutostart({ prompter, env, homeDir, control, cli, timeoutMs = 120_000 }) {
-  const answer = await prompter.confirm(t('开机后自动启动 OpenViking SuperAgent？', 'Start OpenViking SuperAgent when this computer starts?'), true, { line: true, timeoutMs });
-  if (answer === null) {
-    prompter.warn(t(`没收到回答，按默认处理：开机自启开。之后想关：${cli} autostart disable`,
-      `No answer came through; using the default (on). To turn it off later: ${cli} autostart disable`));
-  } else if (!answer) {
-    prompter.info(t(`${cli} autostart enable`, `To turn it on later: ${cli} autostart enable`));
-    return 'off';
-  }
-  let said = '';
-  let code = -1;
-  try {
-    code = await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } });
-  } catch (error) {
-    prompter.warn(t(`这台机器开不了开机自启：${String(error.message).split('\n')[0]}。重试：${cli} autostart enable`,
-      `Autostart is not available here: ${String(error.message).split('\n')[0]}. To retry: ${cli} autostart enable`));
-    return 'failed';
-  }
-  if (code === 0) {
-    prompter.success(t('开机自启已开启', 'Autostart is on'));
-    return 'on';
-  }
-  prompter.warn(t(`${said.trim() || t('开机自启没有完整开启', 'Autostart was not fully enabled')}\n重试：${cli} autostart enable`,
-    `${said.trim() || 'Autostart was not fully enabled'}\nTo retry: ${cli} autostart enable`));
-  return 'failed';
+const indented = (texts) => texts.flatMap((text) => text.split('\n')).map((line) => `  ${line}`).join('\n');
+
+// How the owner gets in to read this memory, where their own key is not it: a
+// user made for the instance has a key of its own, and a server that goes by
+// the name in each request is told the instance's.
+function memoryLogin({ ov, user, file }) {
+  if (ov.identity?.mode === 'register') return t(`（用 ${file} 里的 api_key 登录）`, ` (log in with the api_key in ${file})`);
+  return ov.identity?.mode === 'instance' && user ? t(`（用户 ${user}）`, ` (user ${user})`) : '';
+}
+
+// What the owner has to do for its Feishu/Lark app: the page that makes, picks
+// or completes one, and the one that authorizes it as them.
+function larkWork(state, before) {
+  const pages = (larkSource(state, before) === 'manual' ? 0 : 1) + (larkBotOnly(state, before) || state.larkRepair ? 0 : 1);
+  return pages > 1 ? t('在浏览器里确认两次', 'confirm twice in your browser') : t('在浏览器里确认一次', 'confirm once in your browser');
 }
 
 // What a change to an instance does, one line each, for the confirmation.
@@ -2834,15 +2928,16 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
         : im === 'dingtalk' ? t('接入钉钉（需要 Stream 群机器人的 AppKey 和 AppSecret）', 'Connect DingTalk (needs the Stream bot AppKey and AppSecret)')
         : im === 'telegram' ? t(`接入${IM_LABELS[im]}（需要 Bot token 和 Start 绑定）`, `Connect ${IM_LABELS[im]} (needs a bot token and Start)`)
         : im === 'slack' ? t(`接入${IM_LABELS[im]}（需要新建或选已有 App、两个 token 和私聊口令绑定）`, `Connect ${IM_LABELS[im]} (needs a new or existing app, two tokens and a code)`)
-          : t(`接入${IM_LABELS[im]}（需要扫码）`, `Connect ${IM_LABELS[im]} (needs a scan)`));
+        : im === 'lark' ? t(`接入飞书（${larkWork(state, before)}）`, `Connect Feishu/Lark (${larkWork(state, before)})`)
+          : t(`接入${IM_LABELS[im]}（用手机扫码）`, `Connect ${IM_LABELS[im]} (scan a code with your phone)`));
     }
     if (was.includes(im) && !after.connectors.includes(im)) changes.push(t(`不再接${IM_LABELS[im]}`, `Disconnect ${IM_LABELS[im]}`));
   }
   if (state.larkRepair && larkSource(state, before) === 'keep') {
-    changes.push(t('补齐飞书应用缺的权限和事件（需要扫码）', 'Complete the Feishu/Lark app (needs a scan)'));
+    changes.push(t(`补齐飞书应用缺的权限和事件（${larkWork(state, before)}）`, `Complete the Feishu/Lark app (${larkWork(state, before)})`));
   }
   if (was.includes('lark') && !['keep', null].includes(larkSource(state, before))) {
-    changes.push(t(`换飞书应用：${larkAppShown(state, before)}（需要扫码）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (needs a scan)`));
+    changes.push(t(`换飞书应用：${larkAppShown(state, before)}（${larkWork(state, before)}）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (${larkWork(state, before)})`));
   }
   if (after.privacyConsent && JSON.stringify(before.privacyConsent ?? null) !== JSON.stringify(after.privacyConsent)) {
     changes.push(t(`隐私授权：${consentShown(after.privacyConsent)}`, `Privacy consent: ${consentShown(after.privacyConsent)}`));

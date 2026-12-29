@@ -155,12 +155,13 @@ export async function prepareConsole({
 }
 
 function succeeded(jobId, result) {
-  const { apps = [], skipped = [], notified = [], release } = result ?? {};
+  const { apps = [], skipped = [], notified = [], runtimes = [], release } = result ?? {};
   const restarted = apps.filter((app) => !skipped.includes(app));
+  const updated = runtimes.map(({ label, from, version }) => `${label} ${from} → ${version}`);
   return t(
-    `任务 ${jobId} 完成：${restarted.join('、') || '没有进程'} 已就绪${skipped.length ? `；${skipped.join('、')} 已在该版本，未重启` : ''}`
+    `任务 ${jobId} 完成：${restarted.join('、') || '没有进程'} 已就绪${skipped.length ? `；${skipped.join('、')} 已在该版本，未重启` : ''}${updated.length ? `；${updated.join('，')}` : ''}`
       + `${notified.length ? `；已通知 ${notified.join('、')} 的 owner` : ''}（${release}）\n`,
-    `Job ${jobId} succeeded: ${restarted.join(', ') || 'nothing'} ready${skipped.length ? `; ${skipped.join(', ')} already on the release, not restarted` : ''}`
+    `Job ${jobId} succeeded: ${restarted.join(', ') || 'nothing'} ready${skipped.length ? `; ${skipped.join(', ')} already on the release, not restarted` : ''}${updated.length ? `; ${updated.join(', ')}` : ''}`
       + `${notified.length ? `; told the owner of ${notified.join(', ')}` : ''} (${release})\n`);
 }
 
