@@ -271,6 +271,50 @@ async def user_key(auth_app):
     return await manager.register_user(account_id, "test_user")
 
 
+async def test_api_key_shared_mcp_management_requires_owner_or_admin(
+    auth_app, auth_client, service, monkeypatch
+):
+    from mcp.types import Tool
+
+    manager = auth_app.state.api_key_manager
+    account_id = _uid()
+    admin_key = await manager.create_account(account_id, "admin")
+    alice_key = await manager.register_user(account_id, "alice")
+    bob_key = await manager.register_user(account_id, "bob")
+    monkeypatch.setattr(
+        service.viking_fs.acl_manager, "is_enabled", AsyncMock(return_value=True)
+    )
+    discover = AsyncMock(
+        return_value=("2025-03-26", None, [Tool(name="current", input_schema={})])
+    )
+    monkeypatch.setattr(service.mcps, "_discover", discover)
+    response = await auth_client.post(
+        "/api/v1/mcps",
+        headers={"X-API-Key": alice_key},
+        json={
+            "name": "weather",
+            "url": "https://mcp.example.com/mcp",
+            "target_uri": "viking://agent/tools",
+            "wait": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    discover.reset_mock()
+    response = await auth_client.post(
+        "/api/v1/mcps/weather/sync", headers={"X-API-Key": bob_key}, json={}
+    )
+    assert response.status_code == 403, response.text
+    response = await auth_client.delete(
+        "/api/v1/mcps/weather", headers={"X-API-Key": bob_key}
+    )
+    assert response.status_code == 403, response.text
+    discover.assert_not_awaited()
+    response = await auth_client.delete(
+        "/api/v1/mcps/weather", headers={"X-API-Key": admin_key}
+    )
+    assert response.status_code == 200, response.text
+
+
 # ---- Basic auth tests ----
 
 

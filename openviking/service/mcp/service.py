@@ -34,8 +34,9 @@ from openviking.privacy.validation import (
     validate_privacy_values,
 )
 from openviking.pyagfs import AGFSNotFoundError, AsyncAGFSClient
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.service.mcp.transport import MCPTransport
+from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
@@ -639,7 +640,21 @@ class MCPService:
     async def _ensure_server_write(
         self, server: dict[str, Any], ctx: RequestContext, tools_root: str
     ) -> None:
+        self._check_server_owner(server, ctx, tools_root)
         await self._service.fs.ensure_write_access(f"{tools_root}/{server['name']}", ctx)
+
+    @staticmethod
+    def _check_server_owner(server: dict[str, Any], ctx: RequestContext, tools_root: str) -> None:
+        if (
+            tools_root == _AGENT_TOOLS_ROOT
+            and ctx.role not in {Role.ADMIN, Role.ROOT}
+            and server.get("created_by") != ctx.user.user_id
+        ):
+            raise PermissionDeniedError(
+                "Only the creator or an account administrator can manage shared MCP "
+                f"server {server['name']!r}",
+                resource=f"{tools_root}/{server['name']}",
+            )
 
     @staticmethod
     def _input_revision(tool: dict[str, Any]) -> str:
@@ -778,7 +793,13 @@ class MCPService:
         ]
         result = None
         if operations:
-            result = await self._service.fs.batch_write(
+            writer = ContentWriteCoordinator(
+                viking_fs=self._service.viking_fs,
+                vikingdb=self._service.vikingdb_manager,
+                privacy_sanitizer=self._service.privacy_sanitizer,
+                managed_root=server_root,
+            )
+            result = await writer.batch_write(
                 root_uri=server_root,
                 operations=operations,
                 ctx=ctx,
@@ -1152,6 +1173,7 @@ class MCPService:
     ) -> dict[str, Any]:
         async with self._lock(ctx.account_id):
             tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+            self._check_server_owner(registry["servers"][name], ctx, tools_root)
             await self._service.fs.ensure_remove_access(f"{tools_root}/{name}", ctx)
             async with self._mount_store.lock(ctx):
                 rows = await self._mount_store.list(
