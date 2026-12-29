@@ -2,9 +2,10 @@
 
 from fastapi import HTTPException
 
+from vikingbot.studio.providers.dingtalk import DingTalkProvider
 from vikingbot.studio.providers.feishu.provider import FeishuProvider
 
-PROVIDERS = {"feishu": FeishuProvider()}
+PROVIDERS = {"feishu": FeishuProvider(), "dingtalk": DingTalkProvider()}
 
 
 def get_provider(record):

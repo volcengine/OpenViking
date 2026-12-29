@@ -39,6 +39,26 @@ export default {
   connectedBots: 'Connected bots',
   noConnectedBots: 'No bots yet. Select “Add bot” to get started.',
   dingtalk: 'DingTalk',
+  dingtalkSetup: {
+    title: 'Connect a DingTalk app',
+    hint: 'Enter the credentials of an internal app and select the user the bot runs as.',
+    appKey: 'AppKey (Client ID)',
+    appSecret: 'AppSecret (Client Secret)',
+    allowedSenders: 'Allowed senders',
+    allowedSendersHint:
+      'Enter DingTalk staff IDs separated by commas or new lines. Use * to allow everyone in the organization. Each allowed sender can query the resources and memories of the selected user.',
+    saveSenders: 'Save senders',
+    instructions: 'Configuration: bot, permissions and publication',
+    stepBot:
+      'Create an internal app, add the Bot capability, and set message receiving to Stream mode. No public callback URL is needed.',
+    stepPermissions:
+      'Grant only the permission to send messages as an internal app robot. Contact and document permissions are not needed.',
+    stepPublish:
+      'Set the app visibility range, publish a version, then add the bot to a group.',
+    openPlatform: 'Open the DingTalk developer console',
+    connectedHint:
+      '@mention the bot in a group to get a reply in that group, or send it a direct message. Each sender has a separate session.',
+  },
 
   qr: {
     manualRecovery: 'Continue with manual setup',
@@ -148,9 +168,10 @@ export default {
   loading: 'Loading…',
   error: 'Something went wrong: {{error}}',
   addFeishu: 'Connect Feishu',
+  addDingtalk: 'Connect DingTalk',
   comingSoon: 'Coming soon',
   adminOnly:
-    'Only the server administrator can manage connections and view Feishu history.',
+    'Only the server administrator can manage connections and view platform chat history.',
   webReady: 'Web conversations use your current OpenViking identity.',
   manageHint:
     'Connect an application once, then add its bot to multiple groups.',
@@ -214,7 +235,7 @@ export default {
   connectionHelp: 'Troubleshoot connection (optional)',
   deleteConnection: 'Delete connection',
   deleteConnectionHint:
-    'Delete the connection for “{{title}}”? This stops the bot connection and permanently removes its Studio chat history. The Feishu app and group messages remain unchanged.',
+    'Delete the connection for “{{title}}”? This stops the bot connection and permanently removes its Studio chat history. The platform app and group messages remain unchanged.',
   deleteFailed: 'Deletion failed: {{error}}',
   cancelDelete: 'Cancel',
   deletingConnection: 'Deleting…',
@@ -229,18 +250,24 @@ export default {
   continueSetup: 'Continue setup',
   pause: 'Pause',
   resume: 'Resume',
-  state: { connected: 'Connected', connecting: 'Connecting', paused: 'Paused' },
+  state: {
+    connected: 'Connected',
+    connecting: 'Connecting',
+    paused: 'Paused',
+    error: 'Connection error, retrying',
+  },
   onlyMention: 'Responds when @mentioned',
   historyHint:
-    'Only messages received since this connection was set up are shown. This is not the complete Feishu group history.',
-  readonly: 'This is a Feishu conversation. Continue chatting in Feishu.',
-  group: 'Feishu conversation',
+    'Only messages received since this connection was set up are shown. This is not the complete group history.',
+  readonly:
+    'This conversation is read-only here. Continue it in the original chat app.',
+  group: 'Group conversation',
   unknownSender: 'Group member',
   noHistory: 'No received messages yet',
   earlier: 'Load earlier messages',
   delivery: {
     received: 'Received',
-    sent: 'Accepted by Feishu',
+    sent: 'Accepted by platform',
     send_failed: 'Sending failed',
   },
   connectionError: 'Bot service is unavailable. Check the service and retry.',

@@ -33,6 +33,15 @@ except ImportError:
     ChatbotMessage = None  # type: ignore[assignment,misc]
 
 
+async def request_token(http: httpx.AsyncClient, app_key: str, secret: str) -> dict:
+    response = await http.post(
+        "https://api.dingtalk.com/v1.0/oauth2/accessToken",
+        json={"appKey": app_key, "appSecret": secret},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 class NanobotDingTalkHandler(CallbackHandler):
     """
     Standard DingTalk Stream SDK Callback Handler.
@@ -165,20 +174,14 @@ class DingTalkChannel(BaseChannel):
         if self._access_token and time.time() < self._token_expiry:
             return self._access_token
 
-        url = "https://api.dingtalk.com/v1.0/oauth2/accessToken"
-        data = {
-            "appKey": self.config.client_id,
-            "appSecret": self.config.client_secret,
-        }
-
         if not self._http:
             logger.warning("DingTalk HTTP client not initialized, cannot refresh token")
             return None
 
         try:
-            resp = await self._http.post(url, json=data)
-            resp.raise_for_status()
-            res_data = resp.json()
+            res_data = await request_token(
+                self._http, self.config.client_id, self.config.client_secret
+            )
             self._access_token = res_data.get("accessToken")
             # Expire 60s early to be safe
             self._token_expiry = time.time() + int(res_data.get("expireIn", 7200)) - 60
@@ -187,46 +190,55 @@ class DingTalkChannel(BaseChannel):
             logger.exception(f"Failed to get DingTalk access token: {e}")
             return None
 
-    async def send(self, msg: OutboundMessage) -> None:
+    async def send(self, msg: OutboundMessage) -> bool:
         """Send a message through DingTalk."""
         # Only send normal response messages, skip thinking/tool_call/etc.
         if not msg.is_normal_message:
-            return
-
-        token = await self._get_access_token()
-        if not token:
-            return
+            return False
 
         # oToMessages/batchSend: sends to individual users (private chat)
         # https://open.dingtalk.com/document/orgapp/robot-batch-send-messages
-        url = "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend"
+        # chat_id is the user's staffId
+        return await self._deliver(
+            "oToMessages/batchSend", {"userIds": [msg.session_key.chat_id]}, msg.content
+        )
 
-        headers = {"x-acs-dingtalk-access-token": token}
-
-        data = {
-            "robotCode": self.config.client_id,
-            "userIds": [msg.session_key.chat_id],  # chat_id is the user's staffId
-            "msgKey": "sampleMarkdown",
-            "msgParam": json.dumps(
-                {
-                    "text": msg.content,
-                    "title": "Nanobot Reply",
-                }
-            ),
-        }
+    async def _deliver(
+        self, method: str, target: dict[str, Any], content: str, title: str = "Nanobot Reply"
+    ) -> bool:
+        """Call a robot send API. Return True only if DingTalk accepted the message."""
+        token = await self._get_access_token()
+        if not token:
+            return False
 
         if not self._http:
             logger.warning("DingTalk HTTP client not initialized, cannot send")
-            return
+            return False
 
         try:
-            resp = await self._http.post(url, json=data, headers=headers)
+            resp = await self._http.post(
+                f"https://api.dingtalk.com/v1.0/robot/{method}",
+                headers={"x-acs-dingtalk-access-token": token},
+                json={
+                    "robotCode": self.config.client_id,
+                    "msgKey": "sampleMarkdown",
+                    "msgParam": json.dumps({"text": content, "title": title}),
+                    **target,
+                },
+            )
             if resp.status_code != 200:
-                logger.exception(f"DingTalk send failed: {resp.text}")
-            else:
-                logger.debug(f"DingTalk message sent to {msg.session_key.chat_id}")
+                logger.error(f"DingTalk send failed: {resp.text}")
+                return False
+            result = resp.json()
         except Exception as e:
             logger.exception(f"Error sending DingTalk message: {e}")
+            return False
+        # DingTalk also returns 200 when it drops a recipient.
+        if result.get("invalidStaffIdList") or result.get("flowControlledStaffIdList"):
+            logger.error("DingTalk rejected or rate-limited the message recipient")
+            return False
+        logger.debug("DingTalk message sent")
+        return True
 
     async def _on_message(self, content: str, sender_id: str, sender_name: str) -> None:
         """Handle incoming message (called by NanobotDingTalkHandler).
