@@ -82,11 +82,18 @@ class CohereRerankClient(RerankBase):
                 duration_seconds=time.monotonic() - started,
             )
 
-            # Cohere returns results sorted by score desc with index field
-            # We need to map back to original order
+            # We request every document, so each input index must occur exactly once.
+            results = data.get("results", [])
+            if len(results) != len(documents):
+                raise ValueError("Unexpected Cohere rerank result count")
+
             scores = [0.0] * len(documents)
-            for result in data.get("results", []):
+            seen: set[int] = set()
+            for result in results:
                 idx = result["index"]
+                if type(idx) is not int or not 0 <= idx < len(documents) or idx in seen:
+                    raise ValueError("Invalid Cohere rerank result index")
+                seen.add(idx)
                 scores[idx] = result["relevance_score"]
 
             logger.debug(

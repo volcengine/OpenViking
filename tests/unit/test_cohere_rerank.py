@@ -4,6 +4,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from openviking.models.rerank import CohereRerankClient
 
 
@@ -35,6 +37,19 @@ class TestCohereRerankClient:
         assert payload["query"] == "What is UCW?"
         assert payload["documents"] == ["doc A", "doc B", "doc C"]
         assert payload["return_documents"] is False
+
+    @pytest.mark.parametrize(
+        "indexes",
+        [[], [0], [0, 0], [0, -1], [0, True], [0, 2]],
+        ids=["empty", "partial", "duplicate", "negative", "boolean", "out-of-range"],
+    )
+    @patch("openviking.models.rerank.cohere_rerank.httpx.Client")
+    def test_invalid_result_indexes_fall_back_to_vector_scores(self, mock_client_class, indexes):
+        mock_client_class.return_value.post.return_value.json.return_value = {
+            "results": [{"index": index, "relevance_score": 0.9} for index in indexes]
+        }
+        client = CohereRerankClient(api_key="test-key")
+        assert client.rerank_batch("query", ["first", "second"]) is None
 
     @patch("openviking.models.rerank.cohere_rerank.httpx.Client")
     def test_rerank_batch_empty(self, mock_client_class):
