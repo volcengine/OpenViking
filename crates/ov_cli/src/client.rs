@@ -926,8 +926,11 @@ impl HttpClient {
         self.post("/api/v1/fs/cp", &body).await
     }
 
-    pub async fn stat(&self, uri: &str) -> Result<serde_json::Value> {
-        let params = vec![("uri".to_string(), uri.to_string())];
+    pub async fn stat(&self, uri: &str, counts: bool) -> Result<serde_json::Value> {
+        let mut params = vec![("uri".to_string(), uri.to_string())];
+        if counts {
+            params.push(("counts".to_string(), "true".to_string()));
+        }
         self.get("/api/v1/fs/stat", &params).await
     }
 
@@ -3613,6 +3616,25 @@ mod tests {
             } if code == "PROCESSING_ERROR" && message == "Parse error: failed"
                 && details == json!({"source": "guide.md"})
         ));
+    }
+
+    #[tokio::test]
+    async fn stat_forwards_counts_flag() {
+        for counts in [false, true] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .stat("viking://resources/docs", counts)
+                .await
+                .expect("stat request should succeed");
+            let request = request_rx.await.expect("request should be captured");
+            assert!(request.starts_with("GET /api/v1/fs/stat?"));
+            if counts {
+                assert!(request.contains("counts=true"), "request = {request}");
+            } else {
+                assert!(!request.contains("counts="), "request = {request}");
+            }
+        }
     }
 
     async fn spawn_request_capture_server() -> (String, oneshot::Receiver<String>) {

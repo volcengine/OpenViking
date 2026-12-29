@@ -1518,6 +1518,8 @@ class _OpsMixin:
                     try:
                         vector_store = self._get_vector_store()
                         if vector_store and not may_include_hidden_actor_peers(uri, real_ctx):
+                            # PathScope includes the directory itself, so L0/L1 counts
+                            # include the target directory's own summary records.
                             scope = PathScope("uri", uri, depth=-1)
                             if need_counts:
                                 level_counts = await asyncio.gather(
@@ -1527,15 +1529,34 @@ class _OpsMixin:
                                             ctx=real_ctx,
                                         )
                                         for level in (0, 1, 2)
-                                    )
+                                    ),
+                                    return_exceptions=True,
                                 )
-                                result["counts"] = {
-                                    "l0": level_counts[0],
-                                    "l1": level_counts[1],
-                                    "l2": level_counts[2],
-                                }
-                                if need_count:
-                                    result["count"] = level_counts[2]
+                                failures = [
+                                    count
+                                    for count in level_counts
+                                    if isinstance(count, BaseException)
+                                ]
+                                if failures:
+                                    for failure in failures:
+                                        if isinstance(failure, asyncio.CancelledError):
+                                            raise failure
+                                    logger.info(
+                                        "Failed to count nodes for directory stat: %s",
+                                        ", ".join(type(f).__name__ for f in failures),
+                                    )
+                                    if need_count and not isinstance(
+                                        level_counts[2], BaseException
+                                    ):
+                                        result["count"] = level_counts[2]
+                                else:
+                                    result["counts"] = {
+                                        "l0": level_counts[0],
+                                        "l1": level_counts[1],
+                                        "l2": level_counts[2],
+                                    }
+                                    if need_count:
+                                        result["count"] = level_counts[2]
                             else:
                                 result["count"] = await vector_store.count(
                                     filter=And([scope, Eq("level", 2)]),

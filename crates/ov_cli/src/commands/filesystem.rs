@@ -993,10 +993,11 @@ pub async fn cp(
 pub async fn stat(
     client: &HttpClient,
     uri: &str,
+    counts: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let result = client.stat(uri).await?;
+    let result = client.stat(uri, counts).await?;
     output_success(&result, output_format, compact);
     Ok(())
 }

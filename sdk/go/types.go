@@ -286,7 +286,7 @@ type TreeOptions struct {
 	IncludeTags     bool
 }
 
-// StatOptions controls Stat.
+// StatOptions controls StatWithOptions.
 type StatOptions struct {
 	Counts bool
 }

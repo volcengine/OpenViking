@@ -2194,9 +2194,9 @@ pub async fn handle_cp(
     .await
 }
 
-pub async fn handle_stat(uri: String, ctx: CliContext) -> Result<()> {
+pub async fn handle_stat(uri: String, counts: bool, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
-    commands::filesystem::stat(&client, &uri, ctx.output_format, ctx.compact).await
+    commands::filesystem::stat(&client, &uri, counts, ctx.output_format, ctx.compact).await
 }
 
 pub async fn handle_attrs(uri: String, key: Option<String>, ctx: CliContext) -> Result<()> {

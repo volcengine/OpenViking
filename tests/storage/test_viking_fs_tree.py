@@ -42,7 +42,7 @@ async def test_stat_queries_lock_status_only_when_requested(monkeypatch, fs):
     async def ensure_access(_uri, _ctx):
         return None
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "example.md", "isDir": False}
 
     async def is_path_locked(queried_path):
@@ -80,7 +80,7 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -123,7 +123,7 @@ async def test_stat_returns_counts_by_level(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -168,7 +168,7 @@ async def test_stat_counts_only_does_not_add_count(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -195,7 +195,7 @@ async def test_file_stat_skips_counts(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "example.md", "isDir": False}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -221,7 +221,7 @@ async def test_stat_omits_counts_when_count_query_fails(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path, **_kwargs):
+    async def stat_path(_path, refresh=False):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -236,6 +236,41 @@ async def test_stat_omits_counts_when_count_query_fails(monkeypatch, fs):
     )
 
     assert "count" not in result
+    assert "counts" not in result
+
+
+@pytest.mark.asyncio
+async def test_stat_keeps_count_when_level_count_fails(monkeypatch, fs):
+    path = "/local/default/resources/docs"
+
+    async def fake_count(filter=None, ctx=None):
+        level = next(
+            cond.value for cond in filter.conds if isinstance(cond, Eq) and cond.field == "level"
+        )
+        if level == 0:
+            raise RuntimeError("level 0 failed")
+        return {1: 2, 2: 4}[level]
+
+    vector_store = SimpleNamespace(count=AsyncMock(side_effect=fake_count))
+
+    async def resolve_uri(uri, _ctx):
+        return uri
+
+    async def stat_path(_path, refresh=False):
+        return {"name": "docs", "isDir": True}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
+
+    result = await fs.stat(
+        "viking://resources/docs",
+        ctx=_default_ctx(),
+        extra_fields=("count", "counts"),
+    )
+
+    assert result["count"] == 4
     assert "counts" not in result
 
 

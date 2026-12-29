@@ -392,7 +392,11 @@ fn value_to_table_with_profile(value: &serde_json::Value, compact: bool) -> Opti
                 continue;
             }
             let is_uri = k == "uri";
-            let formatted_value = format_value(v);
+            let formatted_value = if k == "counts" {
+                format_counts_value(v)
+            } else {
+                format_value(v)
+            };
             // For single-line key-value pairs, use wider limit for complex values
             let max_width = if matches!(v, serde_json::Value::Object(_) | serde_json::Value::Array(_)) {
                 MAX_SINGLE_LINE_VALUE_WIDTH
@@ -1014,6 +1018,25 @@ fn format_value(v: &serde_json::Value) -> String {
     }
 }
 
+fn format_counts_value(v: &serde_json::Value) -> String {
+    let Some(counts) = v.as_object() else {
+        return format_value(v);
+    };
+    let parts: Vec<String> = ["l0", "l1", "l2"]
+        .iter()
+        .filter_map(|level| {
+            counts
+                .get(*level)
+                .map(|count| format!("{level}={}", format_value(count)))
+        })
+        .collect();
+    if parts.is_empty() {
+        format_value(v)
+    } else {
+        parts.join(" ")
+    }
+}
+
 fn pad_cell(content: &str, width: usize, align_right: bool) -> String {
     let display_width = content.width();
 
@@ -1204,6 +1227,21 @@ mod tests {
         assert!(rendered.contains("task_id"));
         assert!(rendered.contains("warnings"));
         assert!(rendered.contains("viking://resources/www.volcengine.com_1"));
+    }
+
+    #[test]
+    fn test_directory_counts_render_as_compact_level_pairs() {
+        let value = json!({
+            "isDir": true,
+            "counts": {"l0": 2, "l1": 2, "l2": 4},
+            "uri": "viking://resources/docs"
+        });
+
+        let rendered = value_to_table_with_profile(&value, true).expect("table should render");
+        let rendered = strip_ansi(&rendered);
+
+        assert!(rendered.contains("counts"));
+        assert!(rendered.contains("l0=2 l1=2 l2=4"));
     }
 
     fn strip_ansi(input: &str) -> String {

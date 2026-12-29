@@ -1544,7 +1544,7 @@ func TestStatForwardsCountsOption(t *testing.T) {
 	if _, err := client.Stat(context.Background(), "viking://resources/docs"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := client.Stat(context.Background(), "viking://resources/docs", StatOptions{Counts: true})
+	result, err := client.StatWithOptions(context.Background(), "viking://resources/docs", &StatOptions{Counts: true})
 	if err != nil {
 		t.Fatal(err)
 	}

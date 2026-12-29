@@ -180,9 +180,27 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
 }
 ```
 
+**目录示例**（`counts=true`）：
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "docs",
+    "isDir": true,
+    "counts": {
+      "l0": 2,
+      "l1": 2,
+      "l2": 4
+    },
+    "uri": "viking://resources/docs"
+  }
+}
+```
+
 **返回字段**：`isLocked` 为提示性锁状态（自身持 Exact 锁或任一祖先持 TreeLock；写入仍须处理 `ResourceBusyError`）。`id`（仅文件）为确定性 L2 向量主键 `md5(f"{account_id}:{uri}")`，未索引或已删除时按 `id` 查询返回 `404 NOT_FOUND`。`count`（仅目录，未传 `counts=true` 时）为子树下调用方可见的 `level=2` 向量记录数（受异步索引影响，非物理条目数；破坏性变更：不再统计全部层级）。`counts`（仅目录，传入 `counts=true` 时替代 `count`）为同一子树下调用方可见的分层向量记录数：`l0` 为 L0 abstract 记录数，`l1` 为 L1 overview 记录数，`l2` 为 L2 记录数（即原 `count`）；`PathScope` 包含目录自身，因此 `l0`/`l1` 包含该目录自身的记录；`FILE_ONLY` 命名空间或 actor-peer 隐藏视图下不返回。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.stat(uri, counts=True)` · TypeScript `client.stat(uri, { counts: true })` · Go `client.Stat(ctx, uri, openviking.StatOptions{Counts: true})`
+**SDK**：Python `client.stat(uri, counts=True)` · TypeScript `client.stat(uri, { counts: true })` · Go `client.StatWithOptions(ctx, uri, &openviking.StatOptions{Counts: true})`
 
 ### 获取扩展属性
 
