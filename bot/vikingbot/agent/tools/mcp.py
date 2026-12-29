@@ -9,6 +9,7 @@ Original implementation:
 import asyncio
 from contextlib import AsyncExitStack
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 from loguru import logger
@@ -151,6 +152,12 @@ class MCPToolWrapper(Tool):
         return text or "(no output)"
 
 
+def _infer_http_transport_type(url: str) -> str:
+    """Infer MCP HTTP transport from URL path, ignoring query strings and fragments."""
+    path = urlsplit(str(url).strip()).path.rstrip("/")
+    return "sse" if path.endswith("/sse") else "streamableHttp"
+
+
 async def connect_mcp_servers(
     mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack
 ) -> None:
@@ -166,10 +173,8 @@ async def connect_mcp_servers(
                 if cfg.command:
                     transport_type = "stdio"
                 elif cfg.url:
-                    # Convention: URLs ending with /sse use SSE transport; others use streamableHttp
-                    transport_type = (
-                        "sse" if cfg.url.rstrip("/").endswith("/sse") else "streamableHttp"
-                    )
+                    # Convention: URLs whose path ends with /sse use SSE transport; others use streamableHttp
+                    transport_type = _infer_http_transport_type(cfg.url)
                 else:
                     logger.warning("MCP server '{}': no command or url configured, skipping", name)
                     continue
