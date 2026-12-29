@@ -2850,6 +2850,19 @@
       "title": "JevConfig",
       "type": "object"
     },
+    "LiveContextConfig": {
+      "description": "Configuration for live context and MCP connections.",
+      "properties": {
+        "mcp_allow_private_networks": {
+          "default": true,
+          "description": "Allow MCP connections to private and loopback addresses for self-hosted deployments. Cloud deployments must set this to false to permit only public destinations. Link-local, unspecified, multicast, reserved (except loopback) and known metadata addresses are always rejected. Independent of resource-fetch allow_private_networks or code hosting domain lists.",
+          "title": "Mcp Allow Private Networks",
+          "type": "boolean"
+        }
+      },
+      "title": "LiveContextConfig",
+      "type": "object"
+    },
     "LocalEncryptionProviderConfig": {
       "description": "Local encryption provider configuration.\n\nReads the Root Key from a local file or directly from configuration.\nSuitable for single-user or development environments.",
       "properties": {
@@ -6389,6 +6402,10 @@
       "description": "Deprecated. No longer used — detection falls back to 'en' when no language can be inferred. Set output_language_override instead to pin an explicit language.",
       "title": "Language Fallback",
       "type": "string"
+    },
+    "live_context": {
+      "$ref": "#/$defs/LiveContextConfig",
+      "description": "Live context and MCP configuration"
     },
     "log": {
       "$ref": "#/$defs/LogConfig",

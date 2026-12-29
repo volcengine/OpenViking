@@ -54,13 +54,18 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
             requests.append((json.loads(request.content), request.headers))
 
     async_client = httpx2.AsyncClient
+
+    def create_client(**kwargs):
+        kwargs["transport"] = httpx2.ASGITransport(app=legacy_app if legacy else app)
+        return async_client(**kwargs, event_hooks={"request": [record]})
+
+    monkeypatch.setattr(
+        "openviking.service.mcp.service.get_openviking_config",
+        lambda: SimpleNamespace(live_context=SimpleNamespace(mcp_allow_private_networks=False)),
+    )
     monkeypatch.setattr(
         "openviking.service.mcp.service.httpx2.AsyncClient",
-        lambda **kwargs: async_client(
-            **kwargs,
-            transport=httpx2.ASGITransport(app=legacy_app if legacy else app),
-            event_hooks={"request": [record]},
-        ),
+        create_client,
     )
     service = MCPService(SimpleNamespace())
     connection = {"name": "weather", "url": "http://testserver/mcp"}

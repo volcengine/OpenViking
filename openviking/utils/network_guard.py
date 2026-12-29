@@ -113,6 +113,18 @@ def ensure_public_remote_target(source: str) -> None:
     Configured code hosts and allow_private_networks permit private networks,
     but never loopback, link-local, unspecified, multicast or metadata targets.
     """
+    resolve_public_remote_target(source)
+
+
+def resolve_public_remote_target(
+    source: str, *, allow_private_networks: bool | None = None
+) -> set[str]:
+    """Return validated addresses for connecting without a second DNS lookup.
+
+    An explicit boolean replaces the resource-fetch policy: True permits private
+    and loopback addresses, False permits only public addresses. None retains the
+    resource-fetch config and always rejects loopback addresses.
+    """
     host = extract_remote_host(source)
     if not host:
         raise PermissionDeniedError(
@@ -120,7 +132,9 @@ def ensure_public_remote_target(source: str) -> None:
         )
 
     normalized_host = _normalize_host(host)
-    if normalized_host in _LOCAL_HOSTNAMES or normalized_host.endswith(".localhost"):
+    if allow_private_networks is not True and (
+        normalized_host in _LOCAL_HOSTNAMES or normalized_host.endswith(".localhost")
+    ):
         raise PermissionDeniedError(
             "HTTP server only accepts public remote resource targets; "
             "loopback, link-local, private, and otherwise non-public destinations are not allowed."
@@ -133,11 +147,16 @@ def ensure_public_remote_target(source: str) -> None:
             f"host '{host}' could not be resolved to a verifiable public address."
         )
 
-    allow_private = _is_allow_private_networks() or normalized_host in {
-        _normalize_host(d) for d in _get_allowed_code_hosting_domains()
-    }
+    if allow_private_networks is None:
+        allow_private = _is_allow_private_networks() or normalized_host in {
+            _normalize_host(d) for d in _get_allowed_code_hosting_domains()
+        }
+    else:
+        allow_private = allow_private_networks
     for address in sorted(resolved_addresses):
         ip = _effective_address_for_policy(address)
+        if ip.is_loopback and allow_private_networks is True:
+            continue
         if (
             ip.is_loopback
             or ip.is_link_local
@@ -153,6 +172,10 @@ def ensure_public_remote_target(source: str) -> None:
             )
 
         if not allow_private and not ip.is_global:
+            if allow_private_networks is not None:
+                raise PermissionDeniedError(
+                    "Remote host resolves to a non-public address; private networks are disabled."
+                )
             raise PermissionDeniedError(
                 "HTTP server only accepts public remote resource targets; "
                 f"host '{host}' resolves to non-public address '{address}'. "
@@ -160,6 +183,7 @@ def ensure_public_remote_target(source: str) -> None:
                 "or code.code_hosting_domains "
                 "or set allow_private_networks=true in your ov.conf."
             )
+    return resolved_addresses
 
 
 def build_httpx_request_validation_hooks(
