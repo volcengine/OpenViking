@@ -3038,14 +3038,101 @@ describe('workers scheduler', () => {
     }
   });
 
-  it('keeps the same explicit Worker tool set in the authoritative catalog', () => {
+  it('restricts live reads to the bound worker and the originating owner DM', async t => {
+    const { MeetingWatch } = await import('../src/meeting/watch.mjs');
+    const deliveries = [];
+    let fakeNow = Date.now();
+    const { service, store, workspace, inbound, call } = setup(t, {
+      scheduler: 'workers', meetingEnabled: true, profile: 'default',
+      run: (...args) => { deliveries.push(args); return { message_id: 'om_delivered000001' }; },
+    });
+    service.clock = () => fakeNow;
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    store.meetings.ensureMeetingSession('734000000000000001', { meetingNumber: '123456789' });
+    tasks.meetingWatch = service.meetingWatch = new MeetingWatch({
+      store: store.meetings, tasks, logger, now: () => fakeNow,
+    });
+    const dm = { chatType: 'p2p', chatId: 'oc_dm12345678', senderId: OWNER.id };
+    const order = inbound({ ...dm, messageId: 'om_watch123456', content: 'Follow 123456789' });
+    const created = await call('meeting_watch', { trigger_id: order.eventId, meeting_id: '123456789', names: ['Projector'] });
+    assert.equal(created.data.task_id, 't1');
+    assert.equal(created.data.archive, false);
+    assert.equal(created.data.watching, true);
+    const auth = turns[0].authority;
+    assert.deepEqual(service.tools({ authority: auth }).map(x => x.name).filter(x => x.startsWith('meeting_')), ['meeting_live']);
+    const page = await call('meeting_live', {}, auth);
+    assert.equal(page.data.meeting, '734000000000000001');
+    assert.equal(page.data.archive, false);
+    await assert.rejects(call('meeting_live', { task_id: 't2' }, auth));
+    await assert.rejects(call('meeting_watch', { trigger_id: order.eventId }, auth));
+    await assert.rejects(call('task_report', { state: 'done', draft: 'premature' }, auth));
+    assert.match((await call('task_report', { state: 'progress', summary: 'waiting' }, auth)).text, /End this turn/);
+    turns[0].finish({});
+    await new Promise(resolve => setImmediate(resolve));
+    const query = inbound({ ...dm, messageId: 'om_watch123457', content: 'what happened?' });
+    assert.equal((await call('meeting_live', { task_id: 't1', trigger_id: query.eventId })).data.summary, 'waiting');
+    const mid = page.data.meeting;
+    store.meetings.ingestMeetingEvent({ meetingId: mid, eventKey: 'mention', eventType: 'activity',
+      occurredAtMs: fakeNow, payload: { transcript_items: [{ content: 'Projector?' }] } });
+    store.meetings.commitMeetingInboxBatch(mid, store.meetings.pendingMeetingEvents(mid));
+    service.meetingWatch.capture(mid);
+    const alert = { task_id: 't1', alert_id: 1 };
+    assert.equal((await call('meeting_live', alert)).data.items.length, 1);
+    await call('meeting_alert_ack', { ...alert, markdown: 'You were mentioned.' });
+    assert.equal(deliveries.length, 1);
+    assert.ok(JSON.stringify(deliveries[0]).includes(order.messageId));
+    await assert.rejects(call('meeting_alert_ack', { ...alert, markdown: 'Repeat.' }));
+    await assert.rejects(call('meeting_live', alert));
+    const other = inbound({ ...dm, threadId: 'omt_other', messageId: 'om_watch123458' });
+    await assert.rejects(call('meeting_live', { task_id: 't1', trigger_id: other.eventId }));
+    const group = inbound({ ...dm, chatType: 'group', messageId: 'om_watch123459' });
+    await assert.rejects(call('meeting_watch', { trigger_id: group.eventId }));
+    const stale = inbound({ ...dm, messageId: 'om_watch123460' });
+    fakeNow += 181_000;
+    await assert.rejects(call('meeting_watch', { trigger_id: stale.eventId }));
+    tasks.shutdown();
+  });
+
+  it('only joins by an explicit matching number and never duplicates an owner order', async t => {
+    const { MeetingWatch } = await import('../src/meeting/watch.mjs');
+    const { MeetingAdapter } = await import('../src/meeting/adapter.mjs');
+    const { service, store, workspace, inbound, call } = setup(t, { scheduler: 'workers', meetingEnabled: true });
+    const { tasks } = attachTasks(service, store, workspace);
+    const joins = [];
+    const adapter = new MeetingAdapter({ store: store.meetings, logger, lark: {
+      joinMeeting: async ({ meetingNumber }) => {
+        joins.push(meetingNumber);
+        return { meeting: { id: '734000000000000004', meeting_no: meetingNumber } };
+      },
+    } });
+    tasks.meetingWatch = service.meetingWatch = new MeetingWatch({ store: store.meetings, tasks, logger, adapter });
+    const dm = { chatType: 'p2p', chatId: 'oc_dm12345678', content: 'Join and follow 123 456 789' };
+    const guest = inbound({ ...dm, senderId: 'ou_guest123456', messageId: 'om_guest123456' });
+    const request = { trigger_id: guest.eventId, meeting_id: '123456789', join_if_needed: true };
+    await assert.rejects(call('meeting_watch', request));
+    const owner = inbound({ ...dm, senderId: OWNER.id, messageId: 'om_owner123456' });
+    request.trigger_id = owner.eventId;
+    await assert.rejects(call('meeting_watch', { ...request, archive: true }));
+    await assert.rejects(call('meeting_watch', { ...request, meeting_id: '111222333' }));
+    await assert.rejects(call('meeting_watch', { ...request, join_if_needed: false }));
+    assert.deepEqual(joins, []);
+    const result = await call('meeting_watch', request);
+    assert.equal(result.data.meeting_id, '734000000000000004');
+    assert.equal(result.data.watching, true);
+    await assert.rejects(call('meeting_watch', request));
+    assert.deepEqual(joins, ['123456789']);
+    tasks.shutdown();
+    await adapter.stop();
+  });
+
+  it('keeps an explicit Worker tool set in the authoritative catalog', () => {
     assert.deepEqual(TOOLS.filter(isWorkerTool).map((tool) => tool.name).toSorted(), [
       'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members',
       'chats', 'list_chat_messages', 'search_messages', 'list_thread_messages', 'messages', 'get_message_media',
-      'read_email', 'read_meeting_note', 'read_openviking_session_context', 'get_time',
+      'read_email', 'read_meeting_note', 'meeting_live', 'read_openviking_session_context', 'get_time',
       'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download',
     ].toSorted());
-    for (const name of ['list_timers', 'timer', 'task', 'read_meeting_inbox']) {
+    for (const name of ['list_timers', 'timer', 'task', 'read_meeting_inbox', 'meeting_watch', 'meeting_alert_ack']) {
       const tool = TOOLS.find((tool) => tool.name === name);
       if (name === 'list_timers') assert.equal(tool.annotations.readOnlyHint, true, name);
       assert.equal(isWorkerTool(tool), false, name);
