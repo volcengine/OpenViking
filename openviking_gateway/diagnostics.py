@@ -2,7 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0
 """The opt-in ``openviking_diagnostics`` object: allowlisted facts of the request record."""
 
+import re
+
+from .protocols import SSEDecoder, reframe, string_type
+
 KEY = "openviking_diagnostics"
+# The events that end a Messages or Responses stream; a Chat stream ends with ``[DONE]``.
+TERMINAL = {"message_stop", "response.completed", "response.incomplete", "response.failed"}
+DONE = re.compile(rb"^data: *\[DONE\]", re.MULTILINE)
 CALL_FIELDS = (
     "kind",
     "upstream_id",
@@ -63,3 +70,64 @@ def payload(metrics):
         **({"failover": entries(metrics, "failover", FAILOVER_FIELDS)} if get("failover") else {}),
         "degradations": list(get("degradations", ())),
     }
+
+
+class StreamAnnotator:
+    """Adds the object ``build`` returns to the frame that ends a streamed reply.
+
+    Every other frame stays as it is. The last chunk of a Chat reply is known only at
+    ``[DONE]`` or the end of the stream, so frames are held from the first
+    ``finish_reason`` on: the latest chunk, then whatever follows it.
+    """
+
+    def __init__(self, build):
+        self.build = build
+        self.decoder, self.held = SSEDecoder(), []
+
+    def annotated(self, frame):
+        event, found = SSEDecoder.data(frame), {KEY: self.build()}
+        if string_type(event).startswith("response."):
+            found = {"response": {**event["response"], **found}}
+        return reframe(frame, {**event, **found})
+
+    def feed(self, chunk):
+        """The bytes the client gets now; an event cut by the chunk's end waits for its rest."""
+        out = []
+        for frame in self.decoder.feed(chunk):
+            event = SSEDecoder.data(frame)
+            if string_type(event) in TERMINAL:
+                out.append(self.annotated(frame))
+            elif DONE.search(frame):
+                out += [self.finish(), frame]
+            elif (
+                event is not None
+                and not event.get("error")
+                and (self.held or any(c.get("finish_reason") for c in event.get("choices") or []))
+            ):
+                out += self.held
+                self.held = [frame]
+            else:
+                (self.held if self.held else out).append(frame)
+        return b"".join(out)
+
+    def finish(self):
+        """The held frames, the object on the reply's last chunk."""
+        if self.held:
+            self.held[0] = self.annotated(self.held[0])
+        frames, self.held = self.held, []
+        return b"".join(frames)
+
+    def end(self):
+        """What is left when the upstream ends, with or without ``[DONE]``."""
+        return self.finish() + self.release()
+
+    def fail(self, data):
+        """``data``, the gateway's error event and its terminator, with the object on the event."""
+        event, *rest = SSEDecoder().feed(data)
+        return b"".join([self.release(), self.annotated(event), *rest])
+
+    def release(self):
+        """Everything held, unchanged: this stream gets no object after all."""
+        data = b"".join(self.held) + self.decoder.buffer
+        self.held, self.decoder.buffer = [], b""
+        return data

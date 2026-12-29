@@ -1859,3 +1859,7 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
     assert response.status_code == 200
     kind = "server_error" if protocol == "responses" else "upstream_disconnected"
     assert stream_failure(protocol, response.content) == (kind, detail)
+    event = [e for f in SSEDecoder().feed(response.content) if (e := SSEDecoder.data(f))][-1]
+    found = (event["response"] if protocol == "responses" else event)["openviking_diagnostics"]
+    assert [c.get("error") for c in found["upstream_calls"]] == [None, "upstream_disconnected"]
+    assert [t["outcome"] for t in found["tools"]] == ["done"]

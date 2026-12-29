@@ -1227,6 +1227,9 @@ class ProxyRequest:
             nonlocal completed
             finished = False
             self.record.stream_started()
+            annotator = None
+            if self.record.diagnostics:
+                annotator = diagnostics.StreamAnnotator(self.diagnostics_payload)
             chunks = heartbeat(loop.run(response, send), HEARTBEAT_SECONDS)
             try:
                 async for chunk in chunks:
@@ -1234,6 +1237,8 @@ class ProxyRequest:
                         yield b": keep-alive\n\n"
                         continue
                     await self.relay()
+                    if annotator and not (chunk := annotator.feed(chunk)):
+                        continue
                     self.metrics.setdefault("first_chunk_ms", elapsed_ms(self.record.started))
                     yield chunk
                 finished = True
@@ -1242,7 +1247,8 @@ class ProxyRequest:
                 error = tool_failure(error)
                 degrade(self.metrics, "hidden_tool_loop_failed")
                 self.record.stream_failed(response.status, error.code, error)
-                yield loop.error(error)
+                event = loop.error(error)
+                yield annotator.fail(event) if annotator else event
             except Exception:
                 self.record.stream_failed(response.status, "internal_error")
                 raise
@@ -1307,6 +1313,9 @@ class ProxyRequest:
                 decoder = SSEDecoder()
                 observe = not response.headers.get("content-encoding")
                 finished, opened = False, ""
+                annotator = None
+                if self.record.diagnostics and observe and response.status < 300:
+                    annotator = diagnostics.StreamAnnotator(self.diagnostics_payload)
                 chunks = heartbeat(response.content.iter_any(), HEARTBEAT_SECONDS)
                 try:
                     async for chunk in chunks:
@@ -1345,20 +1354,30 @@ class ProxyRequest:
                             chunk = relay.feed(frames)
                             if not chunk:
                                 continue
+                        if annotator:
+                            chunk = (
+                                annotator.feed(chunk) if observe else annotator.release() + chunk
+                            )
+                            if not chunk:
+                                continue
                         self.metrics.setdefault("first_chunk_ms", elapsed_ms(self.record.started))
                         yield chunk
+                    tail = await relay.flush(decoder.buffer) if relay else b""
+                    if annotator:
+                        tail = annotator.feed(tail) + annotator.end()
+                    if tail:
+                        yield tail
                     if relay:
-                        if tail := await relay.flush(decoder.buffer):
-                            yield tail
                         self.metrics["secrets_unsealed"] = relay.unsealer.unsealed
                     finished = True
                 except ToolLoopError as error:
                     # Only an unsealing failure: the calls must not reach the client sealed.
                     capture.complete = False
                     self.record.stream_failed(response.status, error.code)
-                    yield unseal_failure(
+                    event = unseal_failure(
                         self.protocol, self.body, capture.response_id or opened, error
                     )
+                    yield annotator.fail(event) if annotator else event
                     finished = True
                 except (aiohttp.ClientError, asyncio.TimeoutError) as error:
                     # A provider error event ends the reply as much as its terminal event.
@@ -1369,10 +1388,13 @@ class ProxyRequest:
                     # Only between events and before the reply ended can an event be added
                     # that the client parses; otherwise the connection is cut.
                     if observe and not decoder.buffer and not ended and self.protocol:
-                        yield stream_failure(
+                        event = stream_failure(
                             self.protocol, self.body, reason, capture.response_id or opened
                         )
+                        yield annotator.fail(event) if annotator else event
                         return
+                    if annotator and (held := annotator.release()):
+                        yield held
                     raise
                 except Exception:
                     self.record.stream_failed(response.status, "internal_error")

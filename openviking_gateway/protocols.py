@@ -619,3 +619,15 @@ class SSEDecoder:
             return value if isinstance(value, dict) else None
         except ValueError:
             return None
+
+
+def reframe(frame, value):
+    """``frame`` with its data replaced by ``value``; its other lines stay."""
+    lines, data = [], b"data: " + orjson.dumps(value)
+    for line in frame.rstrip(b"\r\n").split(b"\n"):
+        if not line.startswith(b"data:"):
+            lines.append(line)
+        elif data:
+            lines.append(data)
+            data = b""
+    return b"\n".join(lines) + b"\n\n"
