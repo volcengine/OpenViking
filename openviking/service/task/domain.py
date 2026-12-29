@@ -310,8 +310,12 @@ class TaskRecord:
         }
 
     def has_compile_failure(self) -> bool:
-        """A checkpointed Runtime failure takes precedence over a Compile cancellation."""
-        return self.task_type == "compile" and bool(self.meta.get("error_code"))
+        """A recorded Runtime failure takes precedence over a concurrent cancellation."""
+        return (
+            self.task_type == "compile"
+            and (self.meta.get("request") or {}).get("skill") != "memory"
+            and bool((self.result or {}).get("code"))
+        )
 
     def is_terminal(self) -> bool:
         return self.status in TERMINAL_TASK_STATUSES
@@ -514,8 +518,6 @@ def resolve_task_error_code(
         if isinstance(result, dict)
         else (task.result if isinstance(task.result, dict) else {})
     )
-    if task.task_type == "compile" and task.meta.get("error_code"):
-        return task.meta["error_code"]
     raw_code = effective_result.get("code")
     if isinstance(raw_code, str) and raw_code:
         return raw_code
