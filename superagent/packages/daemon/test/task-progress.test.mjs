@@ -788,6 +788,20 @@ test('a reply to a shared part identifies all and only the selected tasks', asyn
   assert.deepEqual(matches.map(hit => hit.task.id).sort(), [first, third]);
 });
 
+test('a shared request still needs a named report when only one worker has finished', async t => {
+  const s = setup(t, { slots: 2 });
+  const running = await s.start({ title: 'Second', work_key: 'second' });
+  const ready = await finishReport(s, 'First', { work_key: 'first' });
+  const status = id => s.tasks.delivery(s.tasks.get(id)).state;
+  assert.notEqual(ready, running);
+  await assert.rejects(replyToReport(s, null, { markdown: 'First' }), { code: 'ambiguous_report' });
+  assert.equal(s.replies().length, 0);
+  assert.equal(status(ready), 'offered');
+  await replyToReport(s, [ready], { markdown: 'First' });
+  assert.equal(status(ready), 'sent');
+  assert.equal(s.replies().length, 1);
+});
+
 test('named delivery, silence and identical content keep independent reports separate', async t => {
   const s = setup(t);
   const a = await finishReport(s, 'First');

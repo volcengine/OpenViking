@@ -1956,6 +1956,14 @@ export class TaskManager {
       }
       const open = rows.filter(row => row.settled_at_ms == null
         || (named && row.settled_by === 'unrelayed' && by !== 'stay_silent'));
+      // The other worker may still be running, so a single report does not
+      // prove a shared follow-up was answered for this particular task.
+      if (!named && open.length && this.db.prepare(`SELECT 1 FROM task_inputs
+        WHERE seq = ? AND role = 'owner' AND task_id != ? AND handed_back_at_ms IS NULL LIMIT 1`)
+        .get(key, open[0].task_id)) {
+        if (strict) ambiguous();
+        continue;
+      }
       // A retry without report IDs must not consume a later result, even
       // when both reports belong to the same task and round.
       if (!reportIds.length && open.length && rows.length > 1
