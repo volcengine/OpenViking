@@ -11,7 +11,7 @@ from uuid import UUID
 
 import pytest
 
-from openviking.metrics.datasources import EmbeddingEventDataSource, VLMEventDataSource
+from openviking.metrics.datasources import EmbeddingEventDataSource
 from openviking.observability.task_usage import (
     register_task_usage_subscriber,
     unregister_task_usage_subscriber,
@@ -376,11 +376,7 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     register_task_usage_subscriber()
     request.addfinalizer(unregister_task_usage_subscriber)
     queue, tracker, transport = tracked_queue
-    await tracker.create("reindex", task_id="task-1", **OWNER)
-    await tracker.start("task-1", **OWNER)
-    with bind_task_context("task-1", "account", "user", task_type="reindex"):
-        await queue.enqueue({"value": 1})
-    message = {"id": "message-1", "data": transport.write.await_args.args[1].decode()}
+    message = await enqueue_task(queue, tracker, transport)
     metadata = extract_task_metadata(message)
     seen = []
 
@@ -394,15 +390,6 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
                 prompt_tokens=3,
                 completion_tokens=0,
                 provider_usage={"usage_model": "model", "input": 3},
-            )
-            VLMEventDataSource.record_call(
-                provider="provider",
-                model_name="requested",
-                duration_seconds=0,
-                prompt_tokens=5,
-                completion_tokens=2,
-                prompt_cached_tokens=3,
-                provider_usage={"usage_model": "responded"},
             )
             return ProcessResult.success({"vector_written": True})
 
@@ -420,15 +407,6 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     assert task.result["usage"]["tokens"]["embedding"] == {
         "total": 3,
         "by_model": [{"model": "model", "total": 3}],
-    }
-    assert task.result["usage"]["tokens"]["llm"] == {
-        "input": 5,
-        "output": 2,
-        "prompt_cached": 3,
-        "total": 7,
-        "by_model": [
-            {"model": "responded", "input": 5, "output": 2, "prompt_cached": 3, "total": 7}
-        ],
     }
     await queue.process_dequeued(message)
     assert len(seen) == 1

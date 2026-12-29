@@ -2560,6 +2560,10 @@ class ResourceService:
             details = task.result.get("details")
             if isinstance(details, dict):
                 failure["details"] = dict(details)
+            usage = failure.get("usage")
+            tokens = usage.get("tokens") if isinstance(usage, dict) else None
+            if isinstance(tokens, dict) and tokens:
+                failure.setdefault("details", {})["usage"] = {"tokens": tokens}
             if "total_files" in task.result:
                 failure.setdefault("details", {})["total_files"] = task.result["total_files"]
             work_errors = collect_queue_work_errors(task.result)

@@ -14,6 +14,7 @@ from openviking.observability.events import (
     register_event_subscriber,
     unregister_event_subscriber,
 )
+from openviking.observability.provider_usage import understanding_total_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -87,21 +88,15 @@ def record_understanding_usage(response_id: str, response: dict) -> None:
     collector = _current_usage.get()
     if collector is None:
         return
-    usage = response.get("usage")
-    total = (
-        usage.get("total_tokens")
-        if isinstance(usage, dict) and usage.get("status") == "complete"
-        else None
-    )
-    measured = _valid_count(total)
-    if not measured:
+    total = understanding_total_tokens(response)
+    if total is None:
         logger.warning("Task token usage unavailable source=understanding")
     collector.record_understanding(
         response_id,
         {
             "source": "understanding",
             "response_id": response_id,
-            **({"total": total} if measured else {}),
+            **({"total": total} if total is not None else {}),
         },
     )
 

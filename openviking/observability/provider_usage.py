@@ -3,6 +3,14 @@
 """Extract scalar provider facts at the existing token accounting boundary."""
 
 
+def understanding_total_tokens(response: dict) -> int | None:
+    usage = response.get("usage")
+    if not isinstance(usage, dict) or usage.get("status") != "complete":
+        return None
+    total = usage.get("total_tokens")
+    return total if type(total) is int and total >= 0 else None
+
+
 def _field(obj, key, default=None):
     try:
         return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
