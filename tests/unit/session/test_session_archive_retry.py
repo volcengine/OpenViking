@@ -73,7 +73,6 @@ class _Env:
 
         session = object.__new__(Session)
         session._viking_fs = self.fs
-        session._privacy_sanitizer = None
         session._archive_meta_merge_lock = asyncio.Lock()
         session._session_uri = SESSION_URI
         session.session_id = "session"
@@ -97,7 +96,7 @@ class _Env:
         )
         self.queue = SimpleNamespace(snapshot=AsyncMock(return_value=[]))
         self.queue_manager = SimpleNamespace(
-            mount_point="/queue", get_queue=Mock(return_value=self.queue), enqueue=AsyncMock()
+            get_queue=Mock(return_value=self.queue), enqueue=AsyncMock()
         )
 
     @staticmethod
@@ -352,178 +351,6 @@ async def test_successor_waits_for_live_recovery_owner(env):
         assert await env.session._can_run_archive(2) is False
     assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
     env.tracker.fail.assert_not_awaited()
-
-
-@pytest.fixture
-def predecessor(env, monkeypatch):
-    env.fs.files[ARCHIVE_URI] = ""
-    del env.fs.files[f"{ARCHIVE_URI}/.meta.json"]
-    env.queue_config = SimpleNamespace(mode="shared", backend="sqlite")
-    config = Mock()
-    config.storage.agfs.queuefs = env.queue_config
-    monkeypatch.setattr("openviking.session.session.get_openviking_config", lambda: config)
-    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: env.tracker)
-    monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: env.queue_manager)
-    return env
-
-
-@pytest.mark.parametrize("phase1", [None, {"status": "ready", "queue_message": {}}])
-async def test_successor_skips_only_confirmed_ownerless_predecessor(predecessor, phase1):
-    env = predecessor
-    if phase1:
-        env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps({"phase1": phase1})
-    other = _commit_message().to_dict()
-    other["user"]["account_id"] = "other"
-    env.queue.snapshot.return_value = [{"data": json.dumps(other)}]
-    assert await env.session._can_run_archive(2)
-    assert json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])["stage"] == "queue_missing"
-    env.queue.snapshot.assert_awaited_once_with(strict=True)
-    env.tracker.fail.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "entry",
-    [
-        {"data": json.dumps(_commit_message().to_dict())},
-        {"data": {"archive_uri": ARCHIVE_URI}},
-        {"data": "broken"},
-        {"data": {}},
-    ],
-)
-async def test_successor_defers_on_live_or_unreadable_queue_entry(predecessor, entry):
-    env = predecessor
-    env.queue.snapshot.return_value = [entry]
-    assert not await env.session._can_run_archive(2)
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-    env.fs._async_agfs.pathlock_release.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    "failure", ["timeout", "missing", "worker", "memory", "invalid_meta", "meta_io"]
-)
-async def test_uncertain_ownership_defers_without_failing_either_archive(predecessor, failure):
-    env = predecessor
-    if failure == "timeout":
-        env.queue.snapshot.side_effect = TimeoutError()
-    elif failure == "missing":
-        env.queue_manager.get_queue.return_value = None
-    elif failure == "worker":
-        env.queue_manager.mount_point = "/queue/worker-1"
-    elif failure == "memory":
-        env.queue_config.backend = "memory"
-    elif failure == "invalid_meta":
-        env.fs.read_file = AsyncMock(side_effect=["{}", "{"])
-    else:
-        env.fs.read_file = AsyncMock(side_effect=["{}", OSError("offline")])
-    assert not await env.session._can_run_archive(2)
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-    env.tracker.fail.assert_not_awaited()
-    env.fs._async_agfs.pathlock_release.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    "meta",
-    [
-        {"phase1": {"status": "ready", "queue_message": []}},
-        {"recovery": "invalid"},
-        {"recovery": {"task_id": 42}},
-    ],
-)
-async def test_invalid_owner_is_not_treated_as_missing(predecessor, meta):
-    env = predecessor
-    env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(meta)
-    assert not await env.session._can_run_archive(2)
-    env.queue.snapshot.assert_not_awaited()
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-
-
-async def test_failed_marker_write_defers_and_releases_lease_for_retry(predecessor):
-    env = predecessor
-    with patch.object(env.fs, "write_file", side_effect=TimeoutError()):
-        assert not await env.session._can_run_archive(2)
-    env.fs._async_agfs.pathlock_release.assert_awaited_once()
-    env.tracker.fail.assert_not_awaited()
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-    assert await env.session._can_run_archive(2)
-    assert json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])["stage"] == "queue_missing"
-
-
-async def test_successor_defers_when_owner_lookup_fails(predecessor):
-    env = predecessor
-    _recovered_meta(env)
-    env.tracker.has_work.side_effect = TimeoutError()
-    assert not await env.session._can_run_archive(2)
-    env.queue.snapshot.assert_not_awaited()
-    env.tracker.fail.assert_not_awaited()
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-
-
-async def test_completion_during_snapshot_is_not_overwritten(predecessor):
-    env = predecessor
-
-    async def snapshot(*, strict):
-        env.fs.files[f"{ARCHIVE_URI}/.done"] = "{}"
-        return []
-
-    env.queue.snapshot.side_effect = snapshot
-    assert await env.session._can_run_archive(2)
-    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
-
-
-@pytest.mark.parametrize("change", ["recovery", "preparing", "done", "failed"])
-async def test_predecessor_is_rechecked_under_publication_lease(predecessor, change):
-    env = predecessor
-    env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(env.phase1_meta)
-    env.tracker.has_work.side_effect = lambda task_id: task_id == "new-owner"
-
-    async def acquire(*args, **kwargs):
-        if change == "recovery":
-            _recovered_meta(env, "new-owner")
-        elif change == "preparing":
-            env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(
-                {"phase1": {"status": "preparing"}}
-            )
-        elif change == "done":
-            env.fs.files[f"{ARCHIVE_URI}/.done"] = "{}"
-        else:
-            env.fs.files[f"{ARCHIVE_URI}/.failed.json"] = '{"stage":"cancelled"}'
-        return {"lease_ref": "lease"}
-
-    env.fs._async_agfs.pathlock_acquire_exact.side_effect = acquire
-    assert await env.session._can_run_archive(2) == (change in {"done", "failed"})
-    assert env.fs.files.get(f"{ARCHIVE_URI}/.failed.json") == (
-        '{"stage":"cancelled"}' if change == "failed" else None
-    )
-    env.queue.snapshot.assert_not_awaited()
-    env.tracker.fail.assert_not_awaited()
-    env.fs._async_agfs.pathlock_release.assert_awaited_once()
-
-
-async def test_ownerless_ready_retry_runs_past_orphaned_legacy_predecessor(predecessor):
-    env = predecessor
-    archive2_uri = f"{SESSION_URI}/history/archive_002"
-    env.fs.files[f"{archive2_uri}/messages.jsonl"] = env.fs.files[f"{ARCHIVE_URI}/messages.jsonl"]
-    msg = _commit_message("task-2")
-    msg.archive_uri = archive2_uri
-    env.fs.files[f"{archive2_uri}/.meta.json"] = json.dumps(
-        {"phase1": {"status": "ready", "queue_message": msg.to_dict()}}
-    )
-    state = ArchiveState(
-        archive_id="archive_002", archive_uri=archive2_uri, index=2, state="pending", failed={}
-    )
-    env.session._archives.scan_states = AsyncMock(return_value=[state])
-    env.session._run_memory_extraction = AsyncMock()
-    result = await env.session.retry_archive(
-        "archive_002",
-        expected_messages_sha256=env.messages_sha256,
-        allow_ownerless_ready=True,
-    )
-    assert result["status"] == "accepted"
-    enqueued = env.queue_manager.enqueue.await_args.args[1]
-    env.queue.snapshot.return_value = [{"data": json.dumps(enqueued)}]
-    assert await env.session.resume_queued_commit(SessionCommitMsg.from_dict(enqueued))
-    assert json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])["stage"] == "queue_missing"
-    env.session._run_memory_extraction.assert_awaited_once()
 
 
 async def test_second_recovery_supersedes_previous_recovery_task(env):

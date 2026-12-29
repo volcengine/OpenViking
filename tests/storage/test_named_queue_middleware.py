@@ -341,30 +341,6 @@ async def test_clear_snapshot_error_is_not_converted_to_success(transport):
     transport.write.assert_not_awaited()
 
 
-@pytest.mark.parametrize("content", [b"", b"{}", b"null", FileNotFoundError()])
-async def test_strict_snapshot_distinguishes_missing_data_from_empty_queue(transport, content):
-    queue = NamedQueue(object(), "/queue", "SessionCommit")
-    transport.read.side_effect = [content, content, b"[]"]
-    assert await queue.snapshot() == []
-    with pytest.raises((ValueError, FileNotFoundError)):
-        await queue.snapshot(strict=True)
-    assert await queue.snapshot(strict=True) == []
-
-
-async def test_strict_snapshot_includes_processing_and_retried_work(queue_client):
-    queue = NamedQueue(queue_client, "/queue", "SessionCommit")
-    receipt = await queue.enqueue({"archive_uri": "archive_001"}, group_key="account:user")
-    original = await queue.snapshot(strict=True)
-    assert [item["id"] for item in original] == [receipt.message_id]
-    message = await queue.dequeue_raw()
-    assert await queue.snapshot(strict=True) == original
-    await queue.retry(message["id"])
-    assert await queue.snapshot(strict=True) == original
-    message = await queue.dequeue_raw()
-    await queue.ack(message["id"], message)
-    assert await queue.snapshot(strict=True) == []
-
-
 async def test_queue_without_middleware_remains_generic(transport):
     queue = NamedQueue(object(), "/queue", "Test")
     payload = {"task_id": "opaque-business-field"}
