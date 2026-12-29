@@ -898,6 +898,27 @@ test('mid-task updates are off unless the instance turns them on, always pinned 
   });
 });
 
+test('member timers are off unless the instance sets a limit, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].memberTimerLimit = 3;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_MEMBER_TIMER_LIMIT: '9' };
+    const deployment = loadDeploymentManifest(env);
+    applyDeploymentDaemonEnv(env, deployment);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_MEMBER_TIMER_LIMIT, '3');
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_MEMBER_TIMER_LIMIT, '0', 'neither the shell nor another instance leaks in');
+  });
+  for (const value of [-1, 101, 1.5, '3', true, null]) {
+    const broken = validManifest();
+    broken.agents[0].memberTimerLimit = value;
+    withManifest(broken, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.memberTimerLimit must be an integer between 0 and 100/);
+    });
+  }
+});
+
 test('Lark message access is the owner\'s unless an instance keeps to the bot\'s chats, and only a Lark instance has it', () => {
   const manifest = validManifest();
   manifest.agents[1].larkMessageAccess = 'bot';

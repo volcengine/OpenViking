@@ -349,12 +349,10 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    // Active timers each non-owner may have, for the chat they ask in
+    // (agents[].memberTimerLimit). 0: only the owner's. The legacy sqlite store keeps no creator.
+    memberTimerLimit: process.env.OV_SUPERAGENT_TIMER_STORAGE === 'sqlite' ? 0 : intEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', 0, { min: 0, max: 100 }),
     ovTimerCas: boolEnv('OV_SUPERAGENT_OV_TIMER_CAS', false),
-    // agents[].timers.policy: owner_only keeps timer create/list/cancel owner-only;
-    // members lets authenticated human chat members manage their own timers for the originating chat.
-    timerPolicy: enumEnv('OV_SUPERAGENT_TIMER_POLICY', 'owner_only', ['owner_only', 'members']),
-    // Optional cap on active timers per non-owner member (0 turns the cap off).
-    timerMaxActivePerUser: intEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', 0, { min: 0, max: 1_000 }),
     compactTools: boolEnv('OV_SUPERAGENT_COMPACT_TOOLS', true),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,

@@ -83,6 +83,16 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_STORAGE/);
   });
 
+  it('keeps timers to the owner by default and on SQLite, which stores no creator', () => {
+    setEnv('OV_SUPERAGENT_TIMER_STORAGE', undefined);
+    setEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', undefined);
+    assert.equal(getConfig().memberTimerLimit, 0);
+    setEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', '3');
+    assert.equal(getConfig().memberTimerLimit, 3);
+    setEnv('OV_SUPERAGENT_TIMER_STORAGE', 'sqlite');
+    assert.equal(getConfig().memberTimerLimit, 0);
+  });
+
   it('requires an explicit opt-in to OV timer CAS', () => {
     setEnv('OV_SUPERAGENT_OV_TIMER_CAS', undefined);
     assert.equal(getConfig().ovTimerCas, false);
@@ -602,25 +612,5 @@ describe('release-owned prompts and the instance role', () => {
     for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
       setEnv(name, undefined);
     }
-  });
-
-  it('defaults timerPolicy to owner_only and validates member timer settings', () => {
-    setEnv('OV_SUPERAGENT_TIMER_POLICY', undefined);
-    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', undefined);
-    assert.equal(getConfig().timerPolicy, 'owner_only');
-    assert.equal(getConfig().timerMaxActivePerUser, 0);
-
-    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'members');
-    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', '3');
-    assert.equal(getConfig().timerPolicy, 'members');
-    assert.equal(getConfig().timerMaxActivePerUser, 3);
-
-    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'anyone');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_POLICY/);
-    setEnv('OV_SUPERAGENT_TIMER_POLICY', 'members');
-    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', '-1');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER/);
-    setEnv('OV_SUPERAGENT_TIMER_POLICY', undefined);
-    setEnv('OV_SUPERAGENT_TIMER_MAX_ACTIVE_PER_USER', undefined);
   });
 });

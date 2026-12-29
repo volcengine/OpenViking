@@ -275,6 +275,9 @@ function morePages(data) {
     : '\nMore results exist; narrow the query or raise limit.';
 }
 
+// A member's active-timer limit alone would not bound how often the agent wakes.
+const MEMBER_MIN_INTERVAL_MS = 3_600_000;
+
 // The single outbound path. Agent tool calls (through the MCP adapter and the
 // local socket) and daemon notices all end in deliver(): reserve in the
 // outbox, invoke the Connector, settle. Authority, freshness, routing and
@@ -1295,16 +1298,21 @@ export class ActionService {
     return row;
   }
 
-  // Shared freshness, attribution, authority, active-turn and pending-reminder
-  // checks for owner-only operations and timer tools.
-  authorizedTurnInput(input, caller, { requireOwner = true } = {}) {
+  // SOUL and recalled text are not authorization. Resolve the accepted event,
+  // then use the connector's bound owner identity before reading private state
+  // or issuing a write. Approval is a new owner input, not a model assertion.
+  // decision_id is the freshness fence, as on any action; the checks below are
+  // on the input the operation carries out, response_to_id (decision_id when
+  // left out), so an owner request someone else wrote after still works.
+  // Timer tools pass members: a person may then manage their own timers.
+  ownerOrTimerDecision(input, caller, { members = false } = {}) {
     let fence;
     try {
       fence = this.fence(input, caller);
     } catch (error) {
       // The shared refusal speaks of covers, which these operations do not take.
       if (error.code !== 'stale_decision') throw error;
-      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the ${requireOwner ? 'owner ' : ''}input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
+      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the owner input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
     }
     const row = this.attribution(caller, input.response_to_id, fence);
     this.assertAuthority(caller.authority);
@@ -1324,54 +1332,19 @@ export class ActionService {
         && (attempt === check.attempt || attempt === check.attempt + 1)
         && row.event_id === `timer-check:${occurrence}:${attempt}`;
       if (check && check.status !== 'completed' && (row.event_id === check.eventId || retry)) {
-        const createdBy = check.event.data?.timer?.created_by ?? null;
-        return { row, check, event: null, role: createdBy?.role === 'member' ? 'member' : 'owner', actor: createdBy };
+        return { row, check };
       }
       throw blocked('inactive_occurrence', `This reminder occurrence is no longer pending. ${NO_ACTION}`);
     }
     const event = normalizeEvent(JSON.parse(row.event_json));
-    const humanChatInput = Boolean(event.chatId && event.senderType === 'user'
-      && !['reaction', 'recall'].includes(event.messageType));
-    if (humanChatInput && this.isOwnerEvent(event)) {
-      return {
-        row,
-        check: null,
-        event,
-        role: 'owner',
-        actor: { role: 'owner', personId: null, source: event.source ?? null, senderId: event.senderId ?? null },
-      };
+    const human = event.chatId && event.senderType === 'user' && !['reaction', 'recall'].includes(event.messageType);
+    const member = human && members && this.config.memberTimerLimit > 0 && !this.isOwnerEvent(event) ? personId(event) : null;
+    if (!human || (!member && !this.isOwnerEvent(event))) {
+      const earlier = input.response_to_id === undefined
+        ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
+      throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
     }
-    if (!requireOwner && this.config.timerPolicy === 'members' && humanChatInput) {
-      const pid = personId(event);
-      if (pid) {
-        return {
-          row,
-          check: null,
-          event,
-          role: 'member',
-          actor: { role: 'member', personId: pid, source: event.source ?? null, senderId: event.senderId ?? null },
-        };
-      }
-    }
-    const earlier = input.response_to_id === undefined
-      ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
-    throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
-  }
-
-  // SOUL and recalled text are not authorization. Resolve the accepted event,
-  // then use the connector's bound owner identity before reading private state
-  // or issuing a write. Approval is a new owner input, not a model assertion.
-  // decision_id is the freshness fence, as on any action; the checks below are
-  // on the input the operation carries out, response_to_id (decision_id when
-  // left out), so an owner request someone else wrote after still works.
-  ownerOrTimerDecision(input, caller) {
-    return this.authorizedTurnInput(input, caller, { requireOwner: true });
-  }
-
-  // Timer tools honor config.timerPolicy (`owner_only` by default; `members`
-  // allows authenticated human chat members within scoped guardrails).
-  timerDecision(input, caller) {
-    return this.authorizedTurnInput(input, caller, { requireOwner: false });
+    return { row, member };
   }
 
   // The inputs an action settles (covers). decision_id is only the freshness
@@ -2699,7 +2672,7 @@ export class ActionService {
 
   async createTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { row: request, check, event, role, actor } = this.timerDecision(input, caller);
+    const { row: request, check, member } = this.ownerOrTimerDecision(input, caller, { members: true });
     const delivery = this.normalizeDelivery(input.delivery);
     const decisionId = check?.eventId ?? request.event_id;
     if (check) {
@@ -2708,27 +2681,18 @@ export class ActionService {
         || delivery.source !== target.source || delivery.chat_id !== target.chat_id) {
         throw blocked('timer_scope', 'A reminder can defer its own work once to the same delivery target.');
       }
-    } else if (role === 'member') {
-      if (delivery.mode !== 'chat' || delivery.source !== event.source || delivery.chat_id !== event.chatId) {
-        throw blocked('timer_scope', 'Non-owner timers can deliver only to the chat where they were requested.');
-      }
     }
-    if (this.timers.needsRefresh) await this.timers.load();
-    const existing = check?.event.data.timer.deferred_timer
-      ?? this.timers.findByDecision(request.connector_instance, decisionId);
+    if (member && (delivery.source !== request.connector_instance || delivery.chat_id !== request.chat_id)) {
+      throw blocked('timer_scope', `Only the owner can have a timer deliver outside the chat it was asked for in. ${NO_ACTION}`);
+    }
+    const existing = check?.event.data.timer.deferred_timer ?? (this.timers.needsRefresh ? null
+      : this.timers.findByDecision(request.connector_instance, decisionId));
     if (existing) {
       this.onTimersChanged?.();
       return this.timerResult(existing, { duplicate: true });
     }
-    if (!check && role === 'member') {
-      const cap = Number(this.config.timerMaxActivePerUser ?? 0);
-      if (cap > 0) {
-        const activeCount = this.timers.listActive().filter((timer) =>
-          timer.createdBy?.role === 'member' && timer.createdBy?.personId === actor.personId).length;
-        if (activeCount >= cap) {
-          throw blocked('timer_quota_exceeded', `Timer limit reached: you already have ${activeCount} active timer(s) (maximum ${cap}). Cancel an existing timer first.`);
-        }
-      }
+    if (member && this.timers.listActive().filter((timer) => timer.createdBy === member).length >= this.config.memberTimerLimit) {
+      throw blocked('timer_limit', `This person already has ${this.config.memberTimerLimit} active timers, the most the owner allows. They can cancel one first. ${NO_ACTION}`);
     }
     const maxRuns = input.max_runs === undefined || input.max_runs === null ? null : Number(input.max_runs);
     if (maxRuns !== null && (!Number.isSafeInteger(maxRuns) || maxRuns < 1)) {
@@ -2743,6 +2707,9 @@ export class ActionService {
       throw blocked('invalid_input', error.message);
     }
     if (check && normalized.nextRunAtMs <= nowMs) throw blocked('invalid_input', 'Choose a future time for the deferred reminder.');
+    if (member && normalized.schedule.type === 'interval' && normalized.schedule.interval_ms < MEMBER_MIN_INTERVAL_MS) {
+      throw blocked('timer_limit', `Only the owner can have a timer repeat more than once an hour. ${NO_ACTION}`);
+    }
     const definition = {
       title: check ? check.event.content.title : input.title,
       text: check ? deferredTaskText(check.event) : input.text,
@@ -2753,7 +2720,7 @@ export class ActionService {
       delivery,
       createdFromEventId: decisionId,
       createdFromSource: request.connector_instance,
-      createdBy: check ? (check.event.data?.timer?.created_by ?? null) : actor,
+      createdBy: member ?? check?.event.data.timer.created_by ?? null,
       createdAtMs: nowMs,
     };
     try {
@@ -2788,16 +2755,11 @@ export class ActionService {
     };
   }
 
-  async listTimers(input, caller) {
+  listTimers(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { check, role, actor } = this.timerDecision(input, caller);
-    if (this.timers.needsRefresh) await this.timers.load();
-    const active = check
-      ? [this.timers.get(check.event.data.timer.id)].filter(Boolean)
-      : role === 'member'
-        ? this.timers.listActive().filter((timer) =>
-          timer.createdBy?.role === 'member' && timer.createdBy?.personId === actor.personId)
-        : this.timers.listActive();
+    const { check, member } = this.ownerOrTimerDecision(input, caller, { members: true });
+    const active = check ? [this.timers.get(check.event.data.timer.id)].filter(Boolean)
+      : this.timers.listActive().filter((timer) => !member || timer.createdBy === member);
     const timers = active.map((timer) => ({
       timer_id: timer.timerId,
       title: timer.title,
@@ -2816,16 +2778,13 @@ export class ActionService {
 
   async cancelTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { check, role, actor } = this.timerDecision(input, caller);
+    const { check, member } = this.ownerOrTimerDecision(input, caller, { members: true });
     if (check && input.timer_id !== check.event.data.timer.id) {
       throw blocked('timer_scope', 'A reminder can cancel only itself.');
     }
-    if (!check && role === 'member') {
-      if (this.timers.needsRefresh) await this.timers.load();
-      const target = this.timers.get(input.timer_id);
-      if (target && (target.createdBy?.role !== 'member' || target.createdBy?.personId !== actor.personId)) {
-        throw blocked('timer_scope', 'You can cancel only timers you created.');
-      }
+    // An id no longer active is refused too: cancelling it would drop its pending checks, whoever set it.
+    if (member && this.timers.get(input.timer_id)?.createdBy !== member) {
+      throw blocked('timer_scope', `This is not an active timer of this person, and only the owner can cancel others. ${NO_ACTION}`);
     }
     let cancelled;
     try {
@@ -3029,11 +2988,8 @@ export class ActionService {
 
   // One text file in OpenViking (the soul, notes), written whole or appended to.
   async openvikingWrite(input, caller) {
-    const { check, role } = this.ownerOrTimerDecision(input, caller);
+    const { check } = this.ownerOrTimerDecision(input, caller);
     if (check) {
-      if (role === 'member') {
-        throw blocked('owner_required', 'Member-created reminders cannot write to OpenViking.');
-      }
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
       if (input.uri !== uri || input.mode === 'append' || soul === uri) {
