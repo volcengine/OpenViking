@@ -260,7 +260,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const independent = h('div', { class: 'gov-judge-fields' }, runtimeRow, pair);
   const selections = new Map();
   if (savedMode === 'independent' && runtime === current.source) selections.set(runtime, { model: current.model, effort: current.effort ?? '' });
-  const byRuntime = new Map([['codex', options.models ?? []]]);
+  const byRuntime = new Map();
+  if (Array.isArray(options.models)) byRuntime.set('codex', options.models);
   let catalog = [], loading = false, failed = false, sequence = 0;
   const fillEfforts = () => {
     const choice = catalog.find(entry => entry.id === modelChoice.value);
