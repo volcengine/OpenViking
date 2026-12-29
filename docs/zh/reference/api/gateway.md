@@ -1092,9 +1092,9 @@ curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
 | 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 或 `models_url` 不是 HTTPS 或为非公网 IP |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout`、`openviking_version_mismatch`（含 `required_version`） | OpenViking 不可达、超时，或版本低于独立网关要求 |
 
-### 模型路由错误
+### 模型路由错误 {#model-route-errors}
 
-网关在 `/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。
+网关在 `/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。请求启用[诊断信息](../../agents/gateway/connect-clients.md#response-diagnostics)时，错误体还带 `openviking_diagnostics`。
 
 | 来源 | HTTP 与 `reason` |
 |---|---|

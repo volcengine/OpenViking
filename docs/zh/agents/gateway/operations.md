@@ -194,7 +194,7 @@ X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
 
 ## 排障速查 {#troubleshooting}
 
-优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。
+优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。调用方也可[在回复中取得诊断信息](connect-clients.md#response-diagnostics)。
 
 ### 启动失败与 Studio 设置卡片 {#startup-and-studio}
 

@@ -47,6 +47,67 @@ When one key serves multiple counterparts, pass `X-OpenViking-Actor-Peer: <peer-
 | OpenAI / Anthropic SDKs | Client `default_headers` or per-call `extra_headers` |
 | Open WebUI | Custom headers JSON on the connection |
 
+### Get diagnostics in the reply {#response-diagnostics}
+
+A reply can carry what the gateway did for that request: context, timings, provider calls, and built-in tool calls. The deployment sets [`response_diagnostics: true`](../../reference/config/gateway.md#gateway-fields) (off by default), and the request sends `X-OpenViking-Diagnostics: 1`; any other value is ignored.
+
+```bash
+curl https://ov.example.com/context/v1/chat/completions \
+  -H "Authorization: Bearer $OPENVIKING_GATEWAY_KEY" -H "Content-Type: application/json" \
+  -H "X-OpenViking-Diagnostics: 1" \
+  -d '{"model": "example-model", "messages": [{"role": "user", "content": "When is the release?"}]}'
+```
+
+The reply then has one more key, `openviking_diagnostics` (in the OpenAI Python SDK, `reply.openviking_diagnostics`), whose value looks like this:
+
+```json
+{
+  "request_id": "7c1e4a90b2d8435f9a06e3d15b7f2c84",
+  "context": {"applied": true, "recall_count": 4, "recall_reason": "recalled"},
+  "timings_ms": {"auth": 3.1, "read": 0.4, "route": 1.2, "prepare": {"total": 212.5, "recall": 180.3}, "upstream_ttfb": 640.8},
+  "upstream_calls": [
+    {"kind": "model", "upstream_id": "example-upstream", "model": "example-model", "status": 200, "duration_ms": 1830.2, "usage": {"prompt_tokens": 5200, "completion_tokens": 48, "total_tokens": 5248}, "stop_reason": "tool_calls", "response_id": "chatcmpl-example-1"},
+    {"kind": "tool_continuation", "upstream_id": "example-upstream", "model": "example-model", "status": 200, "duration_ms": 950.6, "usage": {"prompt_tokens": 6300, "completion_tokens": 120, "total_tokens": 6420}, "stop_reason": "stop", "response_id": "chatcmpl-example-2"}
+  ],
+  "tools": [{"round": 1, "name": "openviking_search", "outcome": "done", "duration_ms": 142.7, "result_bytes": 3810}],
+  "degradations": []
+}
+```
+
+| Reply | Where the key is |
+| --- | --- |
+| JSON reply, or a [gateway error](../../reference/api/gateway.md#model-route-errors) | Top level |
+| Chat Completions stream | Last chunk before `[DONE]` |
+| Messages stream | `message_stop` data |
+| Responses stream | `response` object of `response.completed`, `response.incomplete`, or `response.failed` |
+| Error event the gateway adds to a Chat Completions or Messages stream | Beside `error` |
+
+Fields without a value are left out; `upstream_calls`, `tools`, and `degradations` can be empty lists:
+
+| Field | Content |
+| --- | --- |
+| `request_id` | Same as the `X-OpenViking-Request-Id` response header |
+| `context.applied`, `.reason` | Whether conversation context was in effect (`true` even if nothing was recalled), and if not, why (table below). `context` is missing if the request failed before that |
+| `context.recall_count`, `.recall_reason` | Memories newly recalled for this request, and the outcome: `recalled`, `empty`, `disabled`, `budget`, `recall_timeout`, or an `openviking_*` error |
+| `context.compaction_tokens`, `.compaction_failed` | Size of a summary written for this request, or why compaction failed |
+| `timings_ms` | `auth`, `read`, `route`; `prepare.total`, which includes `prepare.recall` and `prepare.compaction`; `seal` (all [secret sealing](overview.md#seal-secrets)); `upstream_ttfb`, for the upstream that answered |
+| `upstream_calls[]` | Provider calls in order. `kind` is `model`, `tool_continuation`, or `summary`; `usage` holds the token counts the provider reported; `error` is a gateway reason code. Responses calls have `provider_status` / `incomplete_reason` instead of `stop_reason` |
+| `tools[]` | [Built-in tool](#openviking-tools) calls in order. `outcome` is `done`, `failed`, `skipped` (not run), or `unknown` (no result seen; a write may have taken effect). `result_bytes` is the size of the text the model received |
+| `tools[].reason` | Not run: `tools_closed`, `round_limit`, `token_budget`, `history_budget`. Unknown: `timeout`, `receipt_missing`. Failed: an error code such as `invalid_arguments`, `tool_error`, or `openviking_http_503`. `reused_receipt` marks the result of an earlier attempt |
+| `failover[]` | Upstreams given up on before another was tried: `upstream_id`, `status`, `reason`, and `kind: "summary"` for a summary call. Only after a failover |
+| `degradations[]` | [Degraded flags](operations.md#cache-compaction-and-degraded), as in `X-OpenViking-Degraded` |
+
+| `context.reason` | Meaning |
+| --- | --- |
+| `responses_store_enabled` / `responses_server_state` | Responses without `store: false`, or with `previous_response_id`, `conversation`, or `background` |
+| `plugin_present` / `auxiliary_request` / `subagent_request` | A native OpenViking plugin is active, or a housekeeping or sub-agent call with nothing to replay |
+| `compressed_body` / `unsafe_json` / `probe` | Request body has a `Content-Encoding`, is empty or cannot be parsed safely, or the request is a host's probe |
+| `prepare_timeout` / `memory_store_failure` | Context preparation ran out of time or failed; the model was called without it |
+
+- **Never included**: tool arguments and results, recalled text and URIs, provider error messages, upstream addresses, and keys.
+- **No key in**: provider error bodies and `error` events relayed as is; compressed or non-JSON provider replies; streams cut off without a gateway error event, or ending without the closing event above (for Chat Completions, a `finish_reason`); other routes such as `count_tokens`.
+- **Side effects**: a JSON reply is written out again, so number formatting may differ; the last Chat Completions chunk arrives together with `[DONE]`.
+
 ## Client setup guides {#client-setup}
 
 ### Claude Code {#claude-code}

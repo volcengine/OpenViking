@@ -158,7 +158,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
       <td>增删内置辅助请求、噪声文本与插件检测规则（见下文客户端规则）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="9">日志与观测</td>
+      <td class="ov-group" rowspan="10">日志与观测</td>
       <td class="ov-key"><code>log_path</code></td>
       <td class="ov-def">空</td>
       <td>（仅独立）应用日志写入轮转文件（256 MiB × 4，替代 stderr；须 <code>workers: 1</code>）</td>
@@ -202,6 +202,11 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
       <td class="ov-key"><code>host_routing</code></td>
       <td class="ov-def"><code>false</code></td>
       <td>由可信前置服务随请求下发上游与配置字段，见<a href="../../agents/gateway/operations#host-routing">前置服务下发上游与配置</a></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>response_diagnostics</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>允许调用方发送 <code>X-OpenViking-Diagnostics: 1</code>，在回复中取得诊断信息（含上游 ID 与模型），见<a href="../../agents/gateway/connect-clients#response-diagnostics">在回复中返回诊断信息</a></td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="11">超时、熔断与限流</td>
