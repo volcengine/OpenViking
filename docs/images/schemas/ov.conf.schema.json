@@ -2356,15 +2356,6 @@
           "minimum": 600,
           "title": "Grace Seconds",
           "type": "integer"
-        },
-        "scheduler": {
-          "default": "local",
-          "enum": [
-            "local",
-            "expiry"
-          ],
-          "title": "Scheduler",
-          "type": "string"
         }
       },
       "title": "GitSnapshotGcConfig",

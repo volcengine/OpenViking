@@ -132,7 +132,7 @@ Python SDK 对应方法为 `client.snapshot.set_gitignore(content=...)`、`get_g
 
 - `git.snapshot.gc.enabled` 默认为 `true`，宽限期 `grace_seconds` 默认 `3600`（最低 `600`）。
 - 使用 S3 时，物理回收要求存储桶**从未启用版本控制**（启动时通过 `GetBucketVersioning` 探测）。写入节点会刷新超过 300 秒的复用对象，因此在开启版本控制的桶上即使关闭本地 GC 仍可能产生新版本。
-- 多实例共享对象存储时，可使用 `git.snapshot.gc.scheduler: "expiry"`，要求各实例时钟同步、宽限期与 expiry 命名空间/共享缓存一致，且需先升级所有过期事件发布节点（expiry publisher）与队列工作节点（queue worker）。
+- 服务端通过 Expiry 调度 GC。单机默认使用 SQLite，`scheduler` 和 `queue_worker` 角色须访问同一个库。多机共享 Git 对象库时，须配置同一个 Redis 实例（`expiry.cache.instance`）、相同的 Expiry 命名空间和宽限期，并同步时钟。
 
 ### 按路径查询的日志索引（`git.snapshot.log`）
 

@@ -30,8 +30,7 @@ def load_expiry_config(path: Path):
     config = OpenVikingConfig.from_dict(raw)
     if not config.uses_expiry():
         raise ValueError(
-            "expiry publisher requires an expiry-backed Session or Compile scheduler "
-            "or git.snapshot.gc.scheduler='expiry'"
+            "expiry publisher requires snapshot GC or an expiry-backed Session or Compile scheduler"
         )
     config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:

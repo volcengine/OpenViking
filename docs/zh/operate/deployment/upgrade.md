@@ -31,6 +31,13 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 ## 近期关键变更与迁移
 
+### 快照 GC 调度 {#snapshot-gc-scheduling}
+
+- 旧字段 `git.snapshot.gc.scheduler` 不再生效。Git 和 GC 均开启时（默认），服务端沿用已有 Expiry 存储；未指定时，在工作区创建 `_system/expiry/expiry.db`。即使其他功能未用 Expiry，`scheduler` 角色也会启动发布器（默认为独立进程），并需要有 `queue_worker` 消费任务。
+- 自行嵌入服务且不启动独立发布器时，设置 `expiry.publisher_separate_process: false`，并运行 `scheduler` 和 `queue_worker` 角色。
+- 多机部署先配置共享 Redis，升级全部发布器和队列工作节点后再恢复删除快照。保持存储、命名空间和分片数不变，已有 Expiry 任务可以接续。
+- 待执行的 `local` 定时器不会随重启恢复。如需在升级前完成回收，先暂停删除快照，等待这些回收完成。否则，已删除的快照仍不可见，但物理对象可能一直占用空间，直到该账号下次执行 GC。
+
 ### 使用 HTTP Task Service 的 Compile 升级 {#compile-http-task-service}
 
 当 `storage.meta_store.provider="http"` 时，请按以下顺序升级。旧版 Task Service 可能拒绝带有 `sync_status` 的请求并返回 HTTP 422，或让配置中的最近任务状态停留在 `queued`。

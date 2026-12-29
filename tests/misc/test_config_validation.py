@@ -2273,48 +2273,47 @@ def test_compile_only_and_explicit_sqlite_expiry_defaults_are_resolved(tmp_path)
     )
 
 
-def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
+@pytest.mark.parametrize("gc", [{}, {"scheduler": "local"}, {"scheduler": "expiry"}])
+def test_snapshot_gc_defaults_to_sqlite_expiry(tmp_path, gc):
     config = OpenVikingConfig.from_dict(
         {
             "service_name": "snapshot",
             "storage": {"workspace": str(tmp_path)},
-            "git": {
-                "snapshot": {
-                    "gc": {
-                        "scheduler": "expiry",
-                    }
-                }
-            },
-            "expiry": {"sqlite": {}},
+            "git": {"snapshot": {"gc": gc}},
         }
     )
 
     assert config.uses_snapshot_gc_expiry()
     assert config.uses_expiry()
     assert not config.uses_redis_expiry()
+    assert "scheduler" not in config.to_dict()["git"]["snapshot"]["gc"]
     assert config.expiry.sqlite.path == str(
         tmp_path / "_system" / "expiry" / "expiry.db"
     )
 
 
-def test_snapshot_gc_expiry_requires_storage_backend(tmp_path):
-    with pytest.raises(
-        ValueError,
-        match="expiry.cache or expiry.sqlite is required when expiry scheduling is enabled",
-    ):
-        OpenVikingConfig.from_dict(
-            {
-                "storage": {"workspace": str(tmp_path)},
-                "git": {
-                    "snapshot": {
-                        "gc": {
-                            "scheduler": "expiry",
-                        }
-                    }
-                },
-                "expiry": {"service_name": "snapshot"},
-            }
-        )
+def test_snapshot_gc_uses_configured_redis_even_with_legacy_local(tmp_path):
+    cache = _redis_cache()
+    cache["instances"]["default"]["params"]["default_ttl_seconds"] = 0
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "git": {"snapshot": {"gc": {"scheduler": "local"}}},
+            "cache": cache,
+            "expiry": {"cache": {"instance": "default"}},
+        }
+    )
+
+    assert config.uses_snapshot_gc_expiry() and config.uses_redis_expiry()
+    assert config.expiry.sqlite is None
+
+
+@pytest.mark.parametrize("git", [{"enabled": False}, {"snapshot": {"gc": {"enabled": False}}}])
+def test_disabled_snapshot_gc_alone_does_not_enable_expiry(tmp_path, git):
+    config = OpenVikingConfig.from_dict({"storage": {"workspace": str(tmp_path)}, "git": git})
+
+    assert not config.uses_expiry()
+    assert config.expiry.sqlite is None
 
 
 def test_expiry_sqlite_optional_overrides(tmp_path):

@@ -602,13 +602,11 @@ class OpenVikingConfig(BaseModel):
         if len(backends) > 1:
             raise ValueError("Expiry-backed features must use the same scheduler backend")
         configured_backend = self.expiry.storage_backend()
-        backend = next(iter(backends)) if backends else configured_backend
+        backend = next(iter(backends), configured_backend)
         if backend is None:
-            if self.uses_expiry():
-                if not self.expiry.service_name:
-                    self.expiry.service_name = self.service_name
-                self.expiry.validate_for_runtime()
-            return
+            if not self.uses_snapshot_gc_expiry():
+                return
+            backend = "sqlite"
         if configured_backend is not None and configured_backend != backend:
             field = "cache" if backend == "redis" else "sqlite"
             raise ValueError(f"Expiry backend '{backend}' requires expiry.{field} configuration")
@@ -638,8 +636,7 @@ class OpenVikingConfig(BaseModel):
         return self.compile_api.scheduler_enabled and self.compile_api.scheduler_backend == "redis"
 
     def uses_snapshot_gc_expiry(self) -> bool:
-        gc = self.git.snapshot.gc
-        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
+        return self.git.enabled and self.git.snapshot.gc.enabled
 
     def uses_redis_expiry(self) -> bool:
         """Whether any feature selects Redis expiry scheduling."""
