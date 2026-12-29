@@ -16,6 +16,8 @@ ov language en   # or: ov lang en
 ov --version
 ```
 
+On Linux RISC-V, install Node.js and npm from your distribution; official Node.js builds do not currently provide `linux-riscv64` binaries.
+
 For scripts or CI agents, you can set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN` instead of saving a language file; an existing saved language still takes precedence.
 
 ## Connect to a Service

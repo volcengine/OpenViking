@@ -415,6 +415,27 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 **返回字段**：默认模式在 `result` 中返回任务数组（不含 `execution_events`）；传 `pagination=cursor` 时 `result` 为 `{"items": [...], "has_more": boolean, "next_cursor": string | null}`。
 **SDK**：Python `client.list_tasks(task_type=..., status=..., resource_id=..., limit=...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
 
+### 汇总任务结果
+
+`GET /api/v1/tasks/summary` · 需要认证。 沿用任务列表的可见范围并排除内部任务。仅统计近 24 小时内结束的成功或失败尝试，不受列表上限或分组影响。
+
+**请求参数**:
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `task_type` | Query | string | No | — | 按任务类型筛选 |
+
+```bash
+curl -H "X-API-Key: $OPENVIKING_API_KEY" \
+  "http://localhost:1933/api/v1/tasks/summary?task_type=session_commit"
+```
+
+返回窗口起止时间（`since`、`until`，Unix 秒）、`window_seconds`、`completed`、`failed`、`total` 及百分比 `success_rate`（无符合条件的任务时为 `null`）。
+
+```json
+{"status":"ok","result":{"window_seconds":86400,"since":1760000000,"until":1760086400,"completed":8,"failed":2,"total":10,"success_rate":80}}
+```
+
 ## 运行观测（Observer）
 
 提供各组件的即时状态快照。所有端点均支持 `format=table`（默认可读文本）或 `format=json`（结构化对象）。`queue`、`lock`、`retrieval` 与 `system` 端点按调用方角色自动隔离：`ROOT` 查看全局运行态，非 `ROOT` 调用方自动查看当前认证账号。Python 的 `client.observer.*` 为属性访问（不加括号），每次访问发起一次 HTTP 请求。

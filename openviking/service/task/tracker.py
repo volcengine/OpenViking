@@ -1090,6 +1090,23 @@ class TaskTracker:
         selected = ordered if limit is None else ordered[:limit]
         return [self._public(task) for task in selected]
 
+    async def count_task_outcomes(
+        self,
+        *,
+        since: float,
+        until: float,
+        owner: tuple[str, str] | None,
+        task_type: str | None,
+        exclude_task_types: Collection[str],
+    ) -> tuple[int, int]:
+        return await self._store.count_task_outcomes(
+            since=since,
+            until=until,
+            owner=owner,
+            task_type=task_type,
+            exclude_task_types=exclude_task_types,
+        )
+
     async def list_root_tasks(
         self,
         *,
