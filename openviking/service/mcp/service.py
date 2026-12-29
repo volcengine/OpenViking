@@ -25,14 +25,10 @@ from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.privacy.operations import require_privacy_owner, resolve_privacy_field
-from openviking.privacy.reference import PrivacyFieldReference, parse_privacy_field_selector
+from openviking.privacy.operations import resolve_privacy_field
+from openviking.privacy.reference import PrivacyFieldReference
 from openviking.privacy.rules import prepare_privacy_extractor
-from openviking.privacy.validation import (
-    validate_privacy_field_name,
-    validate_privacy_identifier,
-    validate_privacy_values,
-)
+from openviking.privacy.validation import validate_privacy_values
 from openviking.pyagfs import AGFSNotFoundError, AsyncAGFSClient
 from openviking.server.identity import RequestContext, Role
 from openviking.service.mcp.transport import MCPTransport
@@ -72,7 +68,6 @@ _CREDENTIAL_HEADER_RE = re.compile(
     r".*(?:api[-_]?key|token|secret|password|credential).*",
     re.IGNORECASE,
 )
-_PRIVACY_PLACEHOLDER_RE = re.compile(r"\{\{[ \t]*ov_privacy:[^{}\r\n]*\}\}")
 _TOOL_URI_RE = re.compile(
     r"^viking://(?P<scope>agent|user/[^/]+)/tools/"
     r"(?P<server>[A-Za-z0-9_-]{1,64})/"
@@ -432,6 +427,10 @@ class MCPService:
             raise InvalidArgumentError("Duplicate MCP HTTP header")
         return dict(headers)
 
+    @staticmethod
+    def _credential_target(name: str, tools_root: str) -> str:
+        return f"mcp.{'agent' if tools_root == _AGENT_TOOLS_ROOT else 'user'}.{name}"
+
     @classmethod
     def _prepare_credentials(
         cls,
@@ -441,16 +440,13 @@ class MCPService:
         tools_root: str,
     ) -> tuple[dict[str, str], dict[str, str], str]:
         """Replace secret headers with caller-relative references without writing Privacy."""
-        shared_root = tools_root == _AGENT_TOOLS_ROOT
         headers = cls._validate_headers(headers)
-        target = f"mcp.{'agent' if shared_root else 'user'}.{name}"
+        target = cls._credential_target(name, tools_root)
         prepared: dict[str, str] = {}
         values: dict[str, str] = {}
         find_matches = prepare_privacy_extractor()
         for header, value in headers.items():
-            sensitive = "ov_privacy:" not in value and bool(
-                _CREDENTIAL_HEADER_RE.fullmatch(header) or find_matches(value)
-            )
+            sensitive = bool(_CREDENTIAL_HEADER_RE.fullmatch(header) or find_matches(value))
             prepared[header] = cls._prepare_credential_value(
                 value, header, target, ctx, sensitive=sensitive
             )
@@ -470,14 +466,9 @@ class MCPService:
         sensitive: bool,
     ) -> str:
         if "ov_privacy:" in value:
-            placeholders = list(_PRIVACY_PLACEHOLDER_RE.finditer(value))
-            if len(placeholders) != value.count("ov_privacy:"):
-                raise InvalidArgumentError("Invalid MCP Privacy credential reference")
-            return _PRIVACY_PLACEHOLDER_RE.sub(
-                lambda match: cls._relative_header_reference(
-                    cls._parse_header_reference(match.group(), ctx)
-                ),
-                value,
+            raise InvalidArgumentError(
+                f"MCP registration does not accept Privacy references for {target}/{field}; "
+                "provide the actual credential value."
             )
         if sensitive:
             return cls._relative_header_reference(
@@ -496,14 +487,10 @@ class MCPService:
         values: dict[str, str] = {}
         find_matches = prepare_privacy_extractor()
         for name, value in params.items():
-            sensitive = (
-                bool(value)
-                and "ov_privacy:" not in value
-                and bool(
-                    name.lower() == "key"
-                    or _CREDENTIAL_HEADER_RE.fullmatch(name)
-                    or find_matches(value)
-                )
+            sensitive = bool(value) and bool(
+                name.lower() == "key"
+                or _CREDENTIAL_HEADER_RE.fullmatch(name)
+                or find_matches(value)
             )
             prepared[name] = cls._prepare_credential_value(
                 value, name, target, ctx, sensitive=sensitive
@@ -519,21 +506,6 @@ class MCPService:
             f"{{{{ov_privacy:viking://~/privacy/{quote(reference.category, safe='')}/"
             f"{quote(reference.target_key, safe='')}#/values/{quote(reference.field, safe='')}}}}}"
         )
-
-    @staticmethod
-    def _parse_header_reference(value: str, ctx: RequestContext) -> PrivacyFieldReference:
-        selector = value[2:-2].strip().removeprefix("ov_privacy:")
-        reference = parse_privacy_field_selector(
-            selector if selector.startswith("viking://") else value,
-            current_user_id=ctx.user.user_id,
-        )
-        if reference is None:
-            raise InvalidArgumentError("MCP header requires a field-level Privacy reference")
-        require_privacy_owner(reference.owner_user_id, ctx)
-        validate_privacy_identifier(reference.category, "category")
-        validate_privacy_identifier(reference.target_key, "target_key")
-        validate_privacy_field_name(reference.field)
-        return reference
 
     async def _apply_credentials(
         self, target: str, headers: dict[str, str], ctx: RequestContext
@@ -563,7 +535,7 @@ class MCPService:
                         if previous.values.get(field) == value:
                             raise ConflictError(
                                 "MCP registration contains a previous value of a rotated field; "
-                                "use its current value or an explicit Privacy reference.",
+                                "use its current value.",
                                 resource=f"credential/{target}/{field}",
                             )
             await privacy.upsert(
@@ -593,41 +565,46 @@ class MCPService:
         }
 
     async def _connection_headers(
-        self, server: dict[str, Any], ctx: RequestContext
+        self, server: dict[str, Any], ctx: RequestContext, tools_root: str
     ) -> dict[str, str]:
         """Resolve current Privacy values only after checking the caller's resource access."""
         headers = self._validate_headers(server.get("headers", {}))
+        target = self._credential_target(server["name"], tools_root)
         for header, template in headers.items():
-            headers[header] = await self._resolve_credential_value(template, ctx)
+            headers[header] = await self._resolve_credential_value(
+                template, ctx, target=target, field=header
+            )
         return self._validate_headers(headers)
 
-    async def _resolve_credential_value(self, template: str, ctx: RequestContext) -> str:
-        chunks: list[str] = []
-        cursor = 0
-        placeholders = list(_PRIVACY_PLACEHOLDER_RE.finditer(template))
-        if len(placeholders) != template.count("ov_privacy:"):
-            raise InvalidArgumentError("Invalid MCP Privacy credential reference")
-        for placeholder in placeholders:
-            reference = self._parse_header_reference(placeholder.group(), ctx)
-            resolved = await resolve_privacy_field(
-                self._service.privacy_configs, ctx, reference.render()
+    async def _resolve_credential_value(
+        self, template: str, ctx: RequestContext, *, target: str, field: str
+    ) -> str:
+        if "ov_privacy:" not in template:
+            return template
+        reference = PrivacyFieldReference(ctx.user.user_id, "credential", target, field)
+        if template != self._relative_header_reference(reference):
+            raise PermissionDeniedError(
+                f"MCP credential reference must use the server-managed Privacy field "
+                f"credential/{target}/{field}",
+                resource=f"credential/{target}/{field}",
             )
-            value = resolved["value"]
-            if not isinstance(value, str) or not value.strip():
-                raise InvalidArgumentError(
-                    "MCP Privacy credential value must be a non-empty string"
-                )
-            chunks.extend((template[cursor : placeholder.start()], value))
-            cursor = placeholder.end()
-        chunks.append(template[cursor:])
-        return "".join(chunks)
+        resolved = await resolve_privacy_field(
+            self._service.privacy_configs, ctx, reference.render()
+        )
+        value = resolved["value"]
+        if not isinstance(value, str) or not value.strip():
+            raise InvalidArgumentError(
+                f"MCP Privacy credential/{target}/{field} must be a non-empty string"
+            )
+        return value
 
     async def _connection_server(
-        self, server: dict[str, Any], ctx: RequestContext
+        self, server: dict[str, Any], ctx: RequestContext, tools_root: str
     ) -> dict[str, Any]:
         """Resolve query credentials into a temporary connection configuration."""
+        target = f"{self._credential_target(server['name'], tools_root)}.query"
         params = {
-            name: await self._resolve_credential_value(value, ctx)
+            name: await self._resolve_credential_value(value, ctx, target=target, field=name)
             for name, value in server.get("query_params", {}).items()
         }
         return {**server, "query_params": params}
@@ -1111,9 +1088,7 @@ class MCPService:
             "headers": {**prepared_headers, **values},
             "query_params": raw_query_params,
         }
-        resolved = await self._connection_headers(candidate, ctx)
-        connection = await self._connection_server(candidate, ctx)
-        protocol_version, _, discovered = await self._discover(connection, resolved)
+        protocol_version, _, discovered = await self._discover(candidate, candidate["headers"])
         tools = [self._tool_document(candidate, tool, tools_root) for tool in discovered]
         invalid_names = [
             tool["tool"]["name"]
@@ -1421,8 +1396,8 @@ class MCPService:
         server = registry["servers"][name]
         await self._ensure_server_write(server, ctx, tools_root)
         await self._ensure_server_read(name, ctx, tools_root)
-        headers = await self._connection_headers(server, ctx)
-        connection = await self._connection_server(server, ctx)
+        headers = await self._connection_headers(server, ctx, tools_root)
+        connection = await self._connection_server(server, ctx, tools_root)
         protocol_version, _, discovered = await self._discover(connection, headers)
         tools = [self._tool_document(server, tool, tools_root) for tool in discovered]
         invalid_names = [
@@ -1519,9 +1494,9 @@ class MCPService:
         tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
         server = registry["servers"][name]
         await self._ensure_server_read(name, ctx, tools_root)
-        headers = await self._connection_headers(server, ctx)
+        headers = await self._connection_headers(server, ctx, tools_root)
         try:
-            connection = await self._connection_server(server, ctx)
+            connection = await self._connection_server(server, ctx, tools_root)
             protocol_version, _, tools = await self._discover(connection, headers)
             return {
                 "name": name,
@@ -2258,7 +2233,7 @@ class MCPService:
                 source=uri,
             )
         self._validate_tool_arguments(tool_document, arguments)
-        headers = await self._connection_headers(server, ctx)
+        headers = await self._connection_headers(server, ctx, tools_root)
         # Only the current request may supply the downstream peer identity.
         peer_header = "X-OpenViking-Actor-Peer"
         headers = {
@@ -2266,7 +2241,7 @@ class MCPService:
         }
         if ctx.actor_peer_id:
             headers[peer_header] = ctx.actor_peer_id
-        connection = await self._connection_server(server, ctx)
+        connection = await self._connection_server(server, ctx, tools_root)
 
         async with self._session(connection, headers, timeout_seconds) as client:
             try:
