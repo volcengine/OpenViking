@@ -369,6 +369,7 @@ async def test_task_endpoints_require_auth():
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         for url in (
             "/api/v1/tasks",
+            "/api/v1/tasks/summary",
             "/api/v1/tasks/nonexistent-id",
             "/api/v1/tasks/nonexistent-id?include_events=true",
         ):
