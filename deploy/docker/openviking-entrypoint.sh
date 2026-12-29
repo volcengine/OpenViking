@@ -118,13 +118,37 @@ normalize_with_bot "${WITH_BOT}"
 ensure_config
 resolve_server_port
 
+STOP_SIGNAL=""
+
 forward_signal() {
+    STOP_SIGNAL="${1:-TERM}"
     if [ -n "${SERVER_PID}" ] && kill -0 "${SERVER_PID}" 2>/dev/null; then
-        kill "${SERVER_PID}" 2>/dev/null || true
+        kill "-${STOP_SIGNAL}" "${SERVER_PID}" 2>/dev/null || true
     fi
 }
 
-trap 'forward_signal' INT TERM
+wait_for_server() {
+    SERVER_STATUS=0
+    while :; do
+        if wait "${SERVER_PID}"; then
+            SERVER_STATUS=0
+            break
+        else
+            rc=$?
+            # POSIX `wait` returns >128 immediately when interrupted by a trapped
+            # signal while the child has not yet been reaped. Keep waiting until
+            # openviking-server actually finishes draining and exits.
+            if [ -n "${STOP_SIGNAL}" ] && [ "${rc}" -gt 128 ] && kill -0 "${SERVER_PID}" 2>/dev/null; then
+                continue
+            fi
+            SERVER_STATUS="${rc}"
+            break
+        fi
+    done
+}
+
+trap 'forward_signal INT' INT
+trap 'forward_signal TERM' TERM
 
 SERVER_HOST="${OPENVIKING_SERVER_HOST:-0.0.0.0}"
 
@@ -136,22 +160,27 @@ fi
 SERVER_PID=$!
 
 attempt=0
-until curl -fsS "${SERVER_HEALTH_URL}" >/dev/null 2>&1; do
+until [ -n "${STOP_SIGNAL}" ] || curl -fsS "${SERVER_HEALTH_URL}" >/dev/null 2>&1; do
+    if [ -n "${STOP_SIGNAL}" ]; then
+        break
+    fi
     attempt=$((attempt + 1))
     if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
         echo "[openviking-entrypoint] openviking-server exited before becoming healthy" >&2
-        wait "${SERVER_PID}" || true
+        wait_for_server
         exit 1
     fi
     if [ "${attempt}" -ge "${HEALTH_MAX_ATTEMPTS}" ]; then
         echo "[openviking-entrypoint] timed out waiting for ${SERVER_HEALTH_URL}" >&2
-        forward_signal
-        wait "${SERVER_PID}" || true
+        forward_signal TERM
+        wait_for_server
         exit 1
     fi
     sleep 1
 done
-echo "[openviking-entrypoint] openviking-server is healthy"
+if [ -z "${STOP_SIGNAL}" ]; then
+    echo "[openviking-entrypoint] openviking-server is healthy"
+fi
 
-wait "${SERVER_PID}" || SERVER_STATUS=$?
-exit "${SERVER_STATUS:-0}"
+wait_for_server
+exit "${SERVER_STATUS}"

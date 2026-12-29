@@ -1,4 +1,8 @@
+import os
 import re
+import signal
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -164,3 +168,60 @@ def test_docker_relative_workspace_is_inside_persistent_mount(tmp_path, monkeypa
     assert Path(config.workspace).is_relative_to(tmp_path / mount_target.lstrip("/"))
     assert config.agfs.path == config.workspace
     assert config.vectordb.path == config.workspace
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX /bin/sh entrypoint")
+@pytest.mark.parametrize("child_exit_code", [0, 143])
+def test_docker_entrypoint_waits_for_server_drain_on_sigterm(tmp_path, child_exit_code):
+    entrypoint = REPO_ROOT / "deploy/docker/openviking-entrypoint.sh"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    config_file = tmp_path / "ov.conf"
+    config_file.write_text('{"server": {"port": 1933}}\n', encoding="utf-8")
+    ready_file = tmp_path / "ready"
+    drained_file = tmp_path / "drained"
+
+    (fake_bin / "python").symlink_to(sys.executable)
+    for name, body in (
+        ("curl", f"#!/bin/sh\n[ -f '{ready_file}' ]\n"),
+        (
+            "openviking-server",
+            "#!/bin/sh\n"
+            "on_term() {\n"
+            "    sleep 0.3\n"
+            f"    printf 'drained' > '{drained_file}'\n"
+            f"    exit {child_exit_code}\n"
+            "}\n"
+            "trap on_term TERM\n"
+            f": > '{ready_file}'\n"
+            "while :; do sleep 1 & wait $! || true; done\n",
+        ),
+    ):
+        stub = fake_bin / name
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+        "OPENVIKING_CONFIG_FILE": str(config_file),
+        "OPENVIKING_WITH_BOT": "0",
+    }
+    proc = subprocess.Popen(
+        ["/bin/sh", str(entrypoint)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        assert "openviking-server is healthy" in proc.stdout.readline()
+        proc.send_signal(signal.SIGTERM)
+        rc = proc.wait(timeout=5.0)
+        assert drained_file.read_text(encoding="utf-8") == "drained"
+        assert rc == child_exit_code
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5.0)
