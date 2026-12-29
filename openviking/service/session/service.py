@@ -7,6 +7,7 @@ Provides session management operations: session, sessions, add_message, commit, 
 """
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
@@ -35,6 +36,7 @@ from openviking.session.archive_store import is_storage_not_found
 from openviking.session.auto_commit_policy import AutoCommitPolicy
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory_policy import MemoryPolicy
+from openviking.session.title import normalize_session_title
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.utils.tags import normalize_search_tags
@@ -273,6 +275,7 @@ class SessionService:
         self,
         ctx: RequestContext,
         session_id: Optional[str] = None,
+        title: Optional[str] = None,
         memory_policy: Optional[Dict[str, Any]] = None,
         auto_commit_policy: Optional[Dict[str, Any]] = None,
         update_auto_commit_policy: bool = False,
@@ -297,6 +300,9 @@ class SessionService:
         self._record_lifecycle_metric("create", "attempt")
         try:
             session = self.session(ctx, session_id)
+            normalized_title = normalize_session_title(title)
+            if normalized_title:
+                session.meta.title = normalized_title
             if memory_policy is not None:
                 policy = MemoryPolicy.from_dict(memory_policy)
                 policy.validate_memory_types(
@@ -395,7 +401,32 @@ class SessionService:
         except Exception:
             logger.debug("Failed to list sessions", exc_info=True)
 
-        return list(sessions_by_id.values())
+        items = list(sessions_by_id.values())
+        if items:
+            semaphore = asyncio.Semaphore(16)
+
+            async def _populate_title(item: Dict[str, Any]) -> None:
+                if not item.get("is_dir"):
+                    return
+                async with semaphore:
+                    try:
+                        raw = await self._viking_fs.read_file(
+                            f"{item['uri']}/.meta.json",
+                            ctx=ctx,
+                        )
+                        if not raw:
+                            return
+                        meta_data = json.loads(raw)
+                        if isinstance(meta_data, dict):
+                            title = normalize_session_title(meta_data.get("title"))
+                            if title:
+                                item["title"] = title
+                    except Exception:
+                        return
+
+            await asyncio.gather(*(_populate_title(item) for item in items))
+
+        return items
 
     async def delete(self, session_id: str, ctx: RequestContext) -> bool:
         """Delete a session.
