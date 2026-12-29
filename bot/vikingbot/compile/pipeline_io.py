@@ -149,6 +149,7 @@ class PipelineResume:
             if not isinstance(previous, dict):
                 continue
             previous.pop("instruction", None)
+            previous.setdefault("exclude", [])
             changes = previous.get("changes")
             if isinstance(changes, dict):
                 changes.pop("head", None)

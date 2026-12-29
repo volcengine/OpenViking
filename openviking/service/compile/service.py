@@ -156,11 +156,12 @@ class CompileInputs(BaseModel):
             self.instruction.strip() if self.instruction and self.instruction.strip() else None
         )
         patterns: dict[str, None] = {}
-        for pattern in self.exclude:
+        for pattern in self.exclude or []:
             cleaned = pattern.strip().replace("\\", "/")
             if cleaned:
                 patterns[cleaned] = None
-        self.exclude = list(patterns)
+        if self.exclude is not None:
+            self.exclude = list(patterns)
         self.args = dict(self.args) if self.args else None
         if "is_full_mode" in (self.args or {}):
             raise ValueError(
@@ -299,6 +300,10 @@ class CompileConfigUpdate(CompileCreateRequest):
             "Output directory; omission or null preserves the saved directory. "
             "A different directory switches the configuration and resets its incremental baseline."
         ),
+    )
+    exclude: list[str] | None = Field(
+        default=None,
+        description="Omission or null preserves the saved patterns; [] clears them.",
     )
     auto_update: bool
     update_schedule: UpdateSchedule | None = None
@@ -1190,7 +1195,9 @@ class CompileService:
                     "to": target,
                     "skill": body.skill,
                     "instruction": body.instruction,
-                    "exclude": body.exclude,
+                    "exclude": (
+                        list(record.get("exclude") or []) if body.exclude is None else body.exclude
+                    ),
                     "args": args,
                 }
             )
@@ -1528,6 +1535,9 @@ class CompileService:
         payload = request.model_dump(
             mode="json", by_alias=True, exclude_none=True, exclude={"compile_name"}
         )
+        if not payload.get("exclude"):
+            # Runtimes that predate exclude reject unknown fields.
+            payload.pop("exclude", None)
         args = payload.get("args")
         if not isinstance(args, dict):
             return payload, {}

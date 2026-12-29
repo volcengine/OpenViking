@@ -227,7 +227,9 @@ def execution_signature(record: Mapping[str, Any]) -> str:
     """Identify execution inputs, including encrypted private args, excluding scheduling."""
     inputs = {key: record.get(key) for key in _INPUT_FIELDS}
     inputs["args"] = inputs["args"] or {}
-    inputs["exclude"] = list(inputs.get("exclude") or [])
+    if not inputs["exclude"]:
+        # Keep signatures and revisions of configurations saved before exclude existed.
+        del inputs["exclude"]
     inputs["private_args"] = (record.get("execution_context") or {}).get("private_args")
     return hashlib.sha256(
         json.dumps(inputs, sort_keys=True, ensure_ascii=False).encode()
@@ -899,6 +901,7 @@ def _params(request: Mapping[str, Any]) -> dict:
     control = request.get("compile") or {}
     return {
         **{key: deepcopy(request.get(key)) for key in _INPUT_FIELDS},
+        "exclude": deepcopy(request.get("exclude") or []),
         "args": deepcopy(request.get("args") or {}),
         "auto_update": control.get("auto_update", False),
         "update_schedule": deepcopy(control.get("update_schedule")),
