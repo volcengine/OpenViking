@@ -158,8 +158,9 @@ minutes ago.
 ### A task is one result, pushed forward in rounds
 
 Both creation and routing check the connector account, tenant and chat.
-Only the owner may contribute lines from another chat. A follow-up can
-change one live task. Use the context role for shared background.
+Only the owner may contribute lines from another chat. When a follow-up changes
+several tasks, route it as `owner` to each affected task separately.
+Each worker receives its own copy. Use `context` for background only.
 When the owner reopens a task in another chat, the first new input
 sets the chat for that round, including other lines in the same batch.
 Only the current round holds inputs. Repeating a route returns the task
@@ -167,10 +168,9 @@ without reopening old rounds or reclaiming returned inputs. Routing uses
 the current round's stored conversation even after its original event expires.
 
 An explicit `owner` route can promote a background line only while the
-round that received it is still active and no other task holds it as owner.
+round that received it is still active. Assignments to other tasks are independent.
 A pending copy changes role once. A worker that already took the background
-receives a new owner input. A conflicting claim fails the entire batch
-with `task_exists`. Once the receiving task has finished or moved to another
+receives a new owner input. Once the receiving task has finished or moved to another
 round, routing that same line as owner returns `duplicate: true` and leaves
 the task unchanged. Use a new request to reopen finished work.
 
@@ -261,7 +261,7 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **One request, one live task.** `task_create` refuses a line a live task
+- **Guard against duplicate creation.** `task_create` refuses a line a live task
   already holds as part of its request; `task_route` refuses lines from another
   chat than the task's unless the owner wrote them.
 - **Live input for workers.** New task inputs reach a working worker within a
@@ -283,9 +283,10 @@ pull request, a document), and it takes only what is about that result:
   turn, if there is one).
 - **Workers hand back what is not theirs.** `task_handback` (worker) returns
   routed lines that ask for something else; a task that fails or is stopped
-  hands back the follow-ups no turn ever took. Both reach the router as one
-  `[task handback]` inbox item with the original lines; it decides on them as
-  new inputs and never routes them back to that task.
+  hands back the follow-ups no turn ever took. Each handback reaches the
+  router as one `[task handback]` item. It identifies other assignments so
+  the router can address only the unfinished part for the returning task.
+  A return leaves other workers’ copies intact.
 
 ### Router tools
 

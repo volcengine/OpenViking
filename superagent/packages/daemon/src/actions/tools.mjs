@@ -217,7 +217,7 @@ const TIMER_NOTES = {
 
 const TASK_ROLE = {
   type: 'string', enum: ['owner', 'context'],
-  description: 'Use owner to change, answer or reopen work, context for background. Promote context to owner only in the same active round after any other holder releases it. Replaying old context does not reopen a task.',
+  description: 'Route as owner once per task the input changes, answers or reopens. Use context for background. Only an explicit owner route in the same active round promotes context.',
 };
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {

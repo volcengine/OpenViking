@@ -538,7 +538,7 @@ export class TaskManager {
       .map((row) => row.scope).filter(Boolean));
   }
 
-  // The live task that holds this input line as part of its request, if any.
+  // One live holder suffices to guard creation. Explicit routes are per task.
   liveHolder(seq) {
     return this.db.prepare(`SELECT t.id FROM task_inputs i JOIN tasks t ON t.id = i.task_id
       AND i.round = t.round
@@ -905,8 +905,8 @@ export class TaskManager {
         const last = prior.get(taskId, row.seq ?? null);
         if (!last) return true;
         // Replays never reopen an earlier round or take a hand-back.
-        // A background copy is not an owner claim. The router can
-        // explicitly assign it after the previous owner releases it.
+        // Only this task's history matters. The router can assign
+        // the same follow-up to several tasks, one explicit route each.
         if (ended || last.round !== task.round || last.handed_back_at_ms != null) return false;
         if (role !== 'owner' || last.role !== 'context') return false;
         if (last.delivered_at_ms == null) promote.set(row.seq, last.id);
@@ -914,15 +914,6 @@ export class TaskManager {
       });
       if (!rows.length) return null;
       if (prepareInputs) requester = prepareInputs(rows, this.roundOf(task), ended);
-      if (role === 'owner') {
-        for (const row of rows) {
-          const holder = this.liveHolder(row.seq);
-          if (holder && holder !== taskId) {
-            throw Object.assign(new Error(`Input ${row.event_id} is already part of ${holder}. Use context for shared background`),
-              { code: 'task_exists' });
-          }
-        }
-      }
       const round = ended ? this.openRound(task, rows[0], requester) : null;
       for (const row of rows) {
         // Reading background in an interrupted turn did not acknowledge
@@ -1187,7 +1178,7 @@ export class TaskManager {
   // the task was created with is the task itself.
   unseen(taskId) {
     return this.db.prepare(`SELECT i.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id WHERE i.task_id = ? AND i.role = 'owner'
-      AND i.seq IS NOT NULL AND i.seq != t.origin_seq AND i.seen_at_ms IS NULL AND i.handed_back_at_ms IS NULL ORDER BY i.id`).all(taskId);
+      AND i.round = t.round AND i.seq IS NOT NULL AND i.seq != t.origin_seq AND i.seen_at_ms IS NULL AND i.handed_back_at_ms IS NULL ORDER BY i.id`).all(taskId);
   }
 
   handBackUnseen(taskId, reason) {
@@ -1201,17 +1192,24 @@ export class TaskManager {
   handBack(taskId, inputIds, reason) {
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
-    const rows = inputIds.map((id) => this.db.prepare(`SELECT * FROM task_inputs WHERE id = ? AND task_id = ?
-      AND handed_back_at_ms IS NULL`).get(id, taskId)).filter(Boolean);
+    const lookup = this.db.prepare(`SELECT * FROM task_inputs WHERE id = ? AND task_id = ?
+      AND round = ? AND role = 'owner' AND handed_back_at_ms IS NULL`);
+    const rows = [...new Set(inputIds)].map(id => lookup.get(id, taskId, task.round)).filter(Boolean);
     if (rows.length === 0) return 0;
     const event = rows[0].seq == null ? null
       : this.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(rows[0].seq) ?? null;
     const scopeKey = event?.scope_key ?? task.origin_scope;
+    const others = this.db.prepare(`SELECT DISTINCT task_id FROM task_inputs
+      WHERE seq = ? AND task_id != ? AND role = 'owner' AND handed_back_at_ms IS NULL`);
+    const lines = rows.map(row => {
+      const assigned = others.all(row.seq, taskId).map(other => other.task_id);
+      return assigned.length ? `[also assigned to ${assigned.join(', ')}] ${row.text}` : row.text;
+    });
     const item = {
       text: [
         `[task handback] task=${task.id} title="${oneLine(clip(task.title, 80))}" reason="${oneLine(clip(reason, 200))}"`,
-        'These inputs reached that task, but it will not handle them and nothing has answered them: decide on each as a new input (a new task, an answer, or nothing). Never route them back to that task.',
-        ...rows.map((row) => row.text),
+        'Handle only the part this task returned. Do not repeat work assigned to other tasks. Never route them back to that task.',
+        ...lines,
       ].join('\n'),
       seq: null,
       scopeKey,
@@ -1270,8 +1268,9 @@ export class TaskManager {
   // nothing of the worker and is already decided: it is ignored, not handed back.
   inputsBySeq(taskId, seqs) {
     const task = this.get(taskId);
-    return seqs.map((seq) => (seq === task?.origin_seq ? null : this.db.prepare(`SELECT * FROM task_inputs WHERE task_id = ? AND seq = ?
-      AND role = 'owner' AND handed_back_at_ms IS NULL ORDER BY id DESC LIMIT 1`).get(taskId, seq))).filter(Boolean);
+    if (!task) return [];
+    return seqs.map((seq) => (seq === task.origin_seq ? null : this.db.prepare(`SELECT * FROM task_inputs WHERE task_id = ? AND seq = ?
+      AND round = ? AND role = 'owner' AND handed_back_at_ms IS NULL ORDER BY id DESC LIMIT 1`).get(taskId, seq, task.round))).filter(Boolean);
   }
 
   claimInputs(task, rows) {

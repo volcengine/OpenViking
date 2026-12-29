@@ -3507,22 +3507,40 @@ describe('workers scheduler', () => {
     }
   });
 
-  it('keeps a live follow-up with its owner while allowing shared background', async t => {
+  it('delivers a shared follow-up once per explicitly assigned task and keeps returns independent', async t => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace);
+    const { tasks, turns } = attachTasks(service, store, workspace);
     const add = suffix => store.ingest(chatEvent({ messageId: 'om_claim_' + suffix })).inbound;
-    const create = async title => (await call('task', { action: 'create', title,
-      trigger_ids: [add(title).eventId] })).data.task_id;
+    const create = async (title, line = add(title)) => (await call('task', { action: 'create', title,
+      trigger_ids: [line.eventId] })).data.task_id;
     const a = await create('plan');
     const b = await create('files');
-    const next = add('followup');
-    const route = (task_id, role) => call('task', { action: 'route', task_id, role, trigger_ids: [next.eventId] });
-    await route(a, 'owner');
-    await route(a, 'owner');
-    await assert.rejects(route(b, 'owner'), { code: 'task_exists' });
-    await route(b, 'context');
-    const roles = store.db.prepare('SELECT role FROM task_inputs WHERE seq=? ORDER BY id').all(next.seq);
-    assert.deepEqual(roles.map(row => row.role), ['owner', 'context']);
+    const shared = add('both');
+    const single = add('plan_only');
+    const route = (task_id, ...lines) => call('task', { action: 'route', task_id, role: 'owner',
+      trigger_ids: lines.map(line => line.eventId) });
+    await route(a, shared, single);
+    assert.deepEqual(tasks.check(a).map(row => row.seq), [shared.seq, single.seq]);
+    assert.deepEqual(tasks.check(b), []);
+    await route(b, shared, shared);
+    for (const id of [a, b]) assert.equal((await route(id, shared)).data.duplicate, true);
+    assert.deepEqual(tasks.check(a), []);
+    const release = (index, ...lines) => call('task_handback', { trigger_ids: lines.map(line => line.eventId),
+      reason: 'Different request' }, turns[index].authority);
+    const returns = () => tasks.inbox.entries.filter(entry => entry.meta.kind === 'task.handback').map(entry => entry.item.text);
+    assert.equal((await release(0, shared, single)).data.count, 2);
+    assert.deepEqual(returns().map(text => text.split('\n').slice(2)),
+      [[`[also assigned to ${b}] line ${shared.seq}`, `line ${single.seq}`]]);
+    assert.equal((await route(a, shared)).data.duplicate, true);
+    await assert.rejects(create('copy', shared), { code: 'task_exists' });
+    assert.deepEqual(tasks.check(b).map(row => [row.seq, row.role]), [[shared.seq, 'owner']]);
+    assert.deepEqual(tasks.check(b), []);
+    await release(1, shared);
+    assert.deepEqual(returns()[1].split('\n').slice(2), [`line ${shared.seq}`]);
+    await assert.rejects(release(1, shared), { code: 'invalid_input' });
+    assert.equal(returns().length, 2);
+    assert.equal((await route(b, shared)).data.duplicate, true);
+    assert.equal(tasks.liveHolder(shared.seq), null);
   });
 
   it('only the current round owns inputs when an older task becomes active again', async t => {
@@ -3550,7 +3568,7 @@ describe('workers scheduler', () => {
   });
 
   for (const state of ['pending', 'seen', 'ended', 'new round']) {
-    it('only promotes released context in the same active round: ' + state, async t => {
+    it('only promotes context in the same active round: ' + state, async t => {
       const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
       const { tasks, turns } = attachTasks(service, store, workspace);
       const accept = suffix => store.ingest(chatEvent({ messageId: 'om_transfer_' + suffix })).inbound;
@@ -3565,7 +3583,7 @@ describe('workers scheduler', () => {
       await route(a, 'owner', line);
       await route(b, 'context', line);
       if (state !== 'pending') assert.deepEqual(tasks.check(b).map(row => row.role), ['context']);
-      await assert.rejects(route(b, 'owner', line, more), { code: 'task_exists' });
+      assert.equal((await route(b, 'context', line)).data.duplicate, true);
       assert.equal(tasks.liveHolder(more.seq), null);
       assert.equal(tasks.liveHolder(line.seq), a);
       const ended = state === 'ended' || state === 'new round';
@@ -3576,11 +3594,11 @@ describe('workers scheduler', () => {
         assert.equal(tasks.get(b).status, 'done');
         if (state === 'new round') await route(b, 'owner', more);
       }
+      const result = await route(b, 'owner', line);
+      assert.deepEqual(tasks.check(a).map(row => [row.seq, row.role]), [[line.seq, 'owner']]);
       tasks.handBack(a, tasks.inputsBySeq(a, [line.seq]).map(row => row.id), 'Wrong task');
       const replay = await route(a, 'owner', line);
       assert.equal(replay.data.duplicate, true);
-      assert.equal(tasks.liveHolder(line.seq), null);
-      const result = await route(b, 'owner', line);
       if (ended) {
         assert.equal(result.data.duplicate, true);
         assert.equal(tasks.liveHolder(line.seq), null);
