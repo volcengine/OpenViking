@@ -108,15 +108,13 @@ Key notes for Docker and Windows:
 
 ### Minimal `ov.conf` Shape
 
-On a **new single-host server**, default to `storage.meta_store.provider: sqlite`, as `openviking-server init` does. Honor an explicitly chosen backend. If the server already has an `ov.conf`, keep its storage settings and key, even if `meta_store` is absent. If the file cannot be read or parsed, stop rather than replacing it.
-
-For a fresh install, fill in this template **in memory** with the confirmed model provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), models, credentials, endpoint and workspace. Complete the SQLite key in the write step below:
+Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), model names, endpoint, and `storage.workspace` before writing `~/.openviking/ov.conf`:
 
 ```json
 {
   "storage": {
-    "workspace": "/path/to/openviking-workspace",
-    "meta_store": { "provider": "sqlite", "params": {} }
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
+    "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
     "dense": {
@@ -135,31 +133,7 @@ For a fresh install, fill in this template **in memory** with the confirmed mode
 }
 ```
 
-With the completed template in `config`, run this on the target host to create the file. Generate a key only if none was supplied; do not print the key or the completed configuration.
-
-```python
-import base64
-import json
-import os
-import secrets
-from pathlib import Path
-
-override = os.getenv("OPENVIKING_CONFIG_FILE")
-path = Path(override or "~/.openviking/ov.conf").expanduser()
-if not override and Path("/etc/openviking/ov.conf").exists():
-    raise FileExistsError("/etc/openviking/ov.conf")
-path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as out:
-    meta = config["storage"].get("meta_store", {})
-    if meta.get("provider") == "sqlite":
-        params = meta.setdefault("params", {})
-        if "encryption_key" not in params:
-            params["encryption_key"] = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-    json.dump(config, out, indent=2, ensure_ascii=False)
-```
-
-If you used the SQLite default, verify that the saved `storage.meta_store.provider` is `sqlite` and its `params.encryption_key` decodes to 32 bytes without displaying it, then run `openviking-server doctor`.
+Use SQLite for a new single-host installation unless another metadata backend was chosen. Replace `<BASE64_KEY>` with the supplied key or the Base64 encoding of 32 secure random bytes generated on the target host. Leave existing storage settings and keys unchanged.
 
 Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.
 

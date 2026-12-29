@@ -108,15 +108,13 @@ Docker 与 Windows 关键细节：
 
 ### 最小 `ov.conf` 结构
 
-**首次部署单机服务**时，和 `openviking-server init` 一样，默认使用 `storage.meta_store.provider: sqlite`；用户明确指定其他后端时，按用户选择配置。服务已有 `ov.conf` 时，保留原有存储配置和密钥，即使原来没有 `meta_store` 也不补写。文件不可读或 JSON 无效时，停止并说明原因。
-
-全新安装时，先与用户确认模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、凭据、Endpoint 和工作目录，再**在内存中**填好下方模板。SQLite 密钥在后面的写入步骤中补齐：
+与用户确认模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、Endpoint 和 `storage.workspace` 后，再写入 `~/.openviking/ov.conf`：
 
 ```json
 {
   "storage": {
-    "workspace": "/path/to/openviking-workspace",
-    "meta_store": { "provider": "sqlite", "params": {} }
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
+    "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
     "dense": {
@@ -135,31 +133,7 @@ Docker 与 Windows 关键细节：
 }
 ```
 
-将填好的模板放在 `config` 中，在部署目标机上执行下面的代码创建文件。仅在未提供 SQLite 密钥时生成密钥，不要打印密钥或完整配置。
-
-```python
-import base64
-import json
-import os
-import secrets
-from pathlib import Path
-
-override = os.getenv("OPENVIKING_CONFIG_FILE")
-path = Path(override or "~/.openviking/ov.conf").expanduser()
-if not override and Path("/etc/openviking/ov.conf").exists():
-    raise FileExistsError("/etc/openviking/ov.conf")
-path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as out:
-    meta = config["storage"].get("meta_store", {})
-    if meta.get("provider") == "sqlite":
-        params = meta.setdefault("params", {})
-        if "encryption_key" not in params:
-            params["encryption_key"] = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-    json.dump(config, out, indent=2, ensure_ascii=False)
-```
-
-采用默认 SQLite 时，读回配置，确认 `storage.meta_store.provider` 为 `sqlite`，且 `params.encryption_key` 解码后为 32 字节（不显示密钥），再运行 `openviking-server doctor`。
+首次单机部署未指定元存储后端时使用 SQLite。将 `<BASE64_KEY>` 替换为已提供的密钥；未提供时，在目标机生成 32 字节安全随机数并用 Base64 编码。已有存储配置和密钥保持不变。
 
 仅在提供方要求（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确指定时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
 
