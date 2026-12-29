@@ -242,7 +242,8 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **Assignments.** One live task owns an input by default. An exact create
+- **Assignments.** By default, creation rejects an input held by a live task.
+  A follow-up may be routed to each task it affects. An exact create
   replay returns its task ID even after completion. An explicitly independent
   item can use a stable `work_key` on a single trigger. The pair of original
   sequence and key is unique. A different request with that key is rejected.
@@ -844,7 +845,16 @@ that arrived later. Review what the worker adds before sending a correction.
 A private owner notification cannot settle a public group
 answer. An email draft awaiting approval records a notification to the
 owner. Sending the email still requires approval.
-With no IDs only an unambiguous original request can settle a result.
+Without IDs, only an unambiguous original request can settle a result.
+When multiple tasks share an input, name the tasks covered by the reply
+in `task_ids` even if only one worker has reported so far. The other tasks
+keep their pending work. A background copy alone does not require a task ID.
+
+For a scheduled run, use the final delivery in `timer(action="finish")`.
+Its decision and selected reports must belong to the same occurrence and
+match the scheduled destination. If delivery succeeded but recording
+completion failed, retry the same result to finish without sending it again.
+
 A reply to another input alone can be an acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:
 
