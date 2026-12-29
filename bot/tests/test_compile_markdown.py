@@ -302,6 +302,7 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
         assert all(f"Loaded {uri}" in results["remote"] for uri in uris)
         assert "outside the compile request" in results["denied"]
         assert "item 2" in results["denied"]
+        assert "No files were read" in results["denied"]
         assert "target" in results["denied"] and "Skill" in results["denied"]
         assert "inputs/shard.md" in results["denied"]
         assert "read_evidence" in results["denied"]
@@ -344,8 +345,12 @@ async def test_file_worker_is_told_at_once_which_page_cannot_be_stored(pipeline)
 
 async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    target = pipeline.target + "/topic.md"
     invalid_reads = [
-        ToolCallRequest("uri", "read_file", {"path": pipeline.target + "/topic.md"}, 0),
+        ToolCallRequest("uri", "read_file", {"path": target}, 0),
+        ToolCallRequest(
+            "relative", "openviking_multi_read", {"uris": [target, "inputs/shard.md"]}, 0
+        ),
         ToolCallRequest(
             "lines",
             "read_evidence",
@@ -379,6 +384,8 @@ async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
     assert json.loads(results["assignment"])["bundle"] == "inputs/shard.md"
     assert "workspace-relative" in results["uri"]
     assert "openviking_multi_read" in results["uri"]
+    assert "item 2" in results["relative"] and "viking://" in results["relative"]
+    assert "read_file" in results["relative"]
     assert "shard-local" in results["lines"]
     assert "1..1" in results["lines"]
     assert "## Source 1 of 1: viking://resources/source/0.md" in results["bundle"]

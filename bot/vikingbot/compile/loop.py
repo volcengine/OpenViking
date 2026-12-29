@@ -68,11 +68,14 @@ class CompileReadTool(Tool):
         canonical = []
         for index, uri in enumerate(uris, start=1):
             if not uri.startswith("viking://"):
-                raise ValueError("Supply an absolute task URI")
+                raise ValueError(
+                    f"Expected an absolute viking:// URI at item {index}. No files were read. "
+                    "Use read_file for workspace-relative paths."
+                )
             uri = validate_safe_viking_uri_path(uri)
             if not any(uri == root or uri.startswith(root + "/") for root in self.roots):
                 raise ValueError(
-                    f"URI outside the compile request (item {index}). "
+                    f"URI outside the compile request (item {index}). No files were read. "
                     "Use only URIs under the target or Skill root. For source evidence, "
                     "read inputs/shard.md if assigned or use read_evidence when available."
                 )
