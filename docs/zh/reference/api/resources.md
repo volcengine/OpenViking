@@ -663,12 +663,14 @@ curl -X POST "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d842
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "c07d2818-e3a7-4c49-b9c0-61ab3b0412d7",
+    "reused": false
   }
 }
 ```
 
-**返回字段**：`task_id`、`to_uri`、`scheduled`（`true` 仅表示已提交或复用后台执行，不代表导入完成）。请重新查询 `GET /api/v1/watches/{task_id}` 直至 `last_execution_time` 更新，再查看 `last_status`、`last_task_id` 与 `last_error`。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`。
+返回包含 Watch ID（`task_id`）、目标 URI（`to_uri`）和 `scheduled`。`scheduled=true` 时，`execution_task_id` 是后台执行 ID，`reused` 表示是否复用了一次已在执行的刷新。通过 `GET /api/v1/tasks/{execution_task_id}` 查询这次执行的状态。常见错误为 `400 INVALID_ARGUMENT` 和 `404 NOT_FOUND`。
 
 **SDK**：Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch(ctx, WatchRef{TaskID: ...})`
 
@@ -701,12 +703,14 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "c07d2818-e3a7-4c49-b9c0-61ab3b0412d7",
+    "reused": false
   }
 }
 ```
 
-**返回字段**：`task_id`、`to_uri`、`scheduled`（`true` 仅表示已提交或复用后台执行，不代表导入完成）。请重新查询 `GET /api/v1/watches/{task_id}` 直至 `last_execution_time` 更新，再查看 `last_status`、`last_task_id` 与 `last_error`。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`409 CONFLICT`。
+返回字段与按 ID 触发 Watch 一致。常见错误为 `400 INVALID_ARGUMENT`、`404 NOT_FOUND` 和 `409 CONFLICT`。
 
 **SDK**：Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch(ctx, WatchRef{ToURI: ...})`
 

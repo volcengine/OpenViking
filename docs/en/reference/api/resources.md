@@ -664,12 +664,14 @@ curl -X POST "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d842
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "c07d2818-e3a7-4c49-b9c0-61ab3b0412d7",
+    "reused": false
   }
 }
 ```
 
-**Response fields**: `task_id`, `to_uri`, `scheduled` (`true` confirms submission/reuse, not completion). Poll `GET /api/v1/watches/{task_id}` until `last_execution_time` updates, then inspect `last_status`, `last_task_id`, and `last_error`. Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`.
+The response includes the Watch ID (`task_id`), target URI (`to_uri`), and `scheduled`. When `scheduled` is `true`, `execution_task_id` identifies the background execution and `reused` indicates whether it was already in progress. Poll `GET /api/v1/tasks/{execution_task_id}` for its status. Common errors are `400 INVALID_ARGUMENT` and `404 NOT_FOUND`.
 
 **SDK**: Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch(ctx, WatchRef{TaskID: ...})`
 
@@ -702,12 +704,14 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
   "result": {
     "task_id": "7f02e980-8df9-4f27-a570-4d8428cbed8a",
     "to_uri": "viking://resources/guide.md",
-    "scheduled": true
+    "scheduled": true,
+    "execution_task_id": "c07d2818-e3a7-4c49-b9c0-61ab3b0412d7",
+    "reused": false
   }
 }
 ```
 
-**Response fields**: `task_id`, `to_uri`, `scheduled` (`true` confirms submission/reuse, not completion). Poll `GET /api/v1/watches/{task_id}` until `last_execution_time` updates, then inspect `last_status`, `last_task_id`, and `last_error`. Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`.
+The response uses the same fields as [Trigger Watch by ID](#trigger-watch-by-id). Common errors are `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, and `409 CONFLICT`.
 
 **SDK**: Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch(ctx, WatchRef{ToURI: ...})`
 
