@@ -337,6 +337,9 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "mode": 0o644,
                 "modTime": "2026-08-30T00:00:00Z",
                 "updated_at": "2026-08-31T00:00:00Z",
+                "search_tags": ["team=search"],
+                "metadata": {"doc_id": "r1"},
+                "description": '{"file_info":{"size":10}}',
             }
         ],
         count=1000,
@@ -364,7 +367,7 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
         uri="viking://resources",
         node_limit=2,
         ctx=_default_ctx(),
-        extra_fields=["updated_at"],
+        extra_fields=["updated_at", "tags", "metadata"],
     )
 
     assert result == {
@@ -377,6 +380,8 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "mode": 0o644,
                 "modTime": "2026-08-30T00:00:00Z",
                 "updated_at": "2026-08-31T00:00:00Z",
+                "tags": ["team=search"],
+                "metadata": {"doc_id": "r1", "__file_info": {"size": 10}},
             }
         ],
         "count": 1,
@@ -389,6 +394,9 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
         "size",
         "mode",
         "modTime",
+        "search_tags",
+        "metadata",
+        "description",
         "updated_at",
     ]
 

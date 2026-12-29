@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, field_validator
@@ -363,3 +363,19 @@ def file_size_from_metadata(
     if size is not None:
         return size
     return _legacy_file_size(fallback_description)
+
+
+def extract_entry_metadata(records: Sequence[Mapping[str, Any]], *, is_dir: bool) -> dict[str, Any]:
+    """Extract structured index metadata for a node (L0 preferred over L1 for directories)."""
+    levels = (0, 1) if is_dir else (2,)
+    by_level: dict[int, dict[str, Any]] = {}
+    for record in records:
+        level = record.get("level")
+        if level in levels and level not in by_level:
+            meta = read_record_metadata(record)
+            if meta:
+                by_level[level] = meta
+    for level in levels:
+        if level in by_level:
+            return by_level[level]
+    return {}

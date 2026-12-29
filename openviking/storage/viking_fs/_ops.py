@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import extract_entry_metadata, read_record_metadata
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
@@ -132,6 +133,8 @@ _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS = {
     "count",
     "isLocked",
     "locked",
+    "tags",
+    "metadata",
 }
 _GLOB_SPECIAL_CHARS = set("*?[{")
 
@@ -1578,6 +1581,7 @@ class _OpsMixin:
         *,
         ctx: RequestContext,
         include_tags: bool = True,
+        include_metadata: bool = False,
         recursive: bool = False,
         directories_only: bool = False,
         show_all_hidden: bool = False,
@@ -1628,9 +1632,11 @@ class _OpsMixin:
             if root_is_dir
             else Eq("uri", normalized_root)
         )
-        output_fields = ["uri", "level", "search_tags"] + (
-            ["abstract"] if collect_file_abstracts is not None else []
-        )
+        output_fields = ["uri", "level", "search_tags"]
+        if include_metadata:
+            output_fields.extend(["metadata", "description"])
+        if collect_file_abstracts is not None:
+            output_fields.append("abstract")
         records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         abstract_projected = collect_file_abstracts is not None
         cursor: Optional[str] = None
@@ -1660,7 +1666,9 @@ class _OpsMixin:
 
         required_tags = set(normalized_tags)
         pat_parts = _normalize_glob_path(pattern).split("/") if pattern is not None else None
-        candidates: List[tuple[str, str, List[str], List[str], Optional[str]]] = []
+        candidates: List[
+            tuple[str, str, List[str], List[str], Optional[str], Dict[str, Any], Dict[str, Any]]
+        ] = []
         for candidate_uri, uri_records in records_by_uri.items():
             if root_is_dir:
                 if candidate_uri == normalized_root or not candidate_uri.startswith(root_prefix):
@@ -1699,7 +1707,15 @@ class _OpsMixin:
                 not dir_match and not show_all_hidden and name.startswith(".")
             ):
                 continue
-            candidates.append((candidate_uri, rel_path, dir_tags, file_tags, file_abs))
+            dir_meta = extract_entry_metadata(uri_records, is_dir=True) if include_metadata else {}
+            file_meta = (
+                extract_entry_metadata(uri_records, is_dir=False)
+                if include_metadata and not directories_only
+                else {}
+            )
+            candidates.append(
+                (candidate_uri, rel_path, dir_tags, file_tags, file_abs, dir_meta, file_meta)
+            )
 
         if not candidates:
             return [], False
@@ -1709,9 +1725,11 @@ class _OpsMixin:
             return [], False
 
         async def _hydrate(
-            item: tuple[str, str, List[str], List[str], Optional[str]],
+            item: tuple[
+                str, str, List[str], List[str], Optional[str], Dict[str, Any], Dict[str, Any]
+            ],
         ) -> Optional[Dict[str, Any]]:
-            candidate_uri, rel_path, dir_tags, file_tags, file_abs = item
+            candidate_uri, rel_path, dir_tags, file_tags, file_abs, dir_meta, file_meta = item
             if not root_is_dir and candidate_uri == normalized_root:
                 raw_stat = root_stat
             else:
@@ -1744,6 +1762,8 @@ class _OpsMixin:
                 entry["rel_path"] = rel_path
             if include_tags:
                 entry["tags"] = entry_tags
+            if include_metadata:
+                entry["metadata"] = dir_meta if is_dir else file_meta
             if abstract_projected and not is_dir and collect_file_abstracts is not None:
                 collect_file_abstracts[candidate_uri] = file_abs or ""
             return entry
@@ -1804,6 +1824,7 @@ class _OpsMixin:
         *,
         validated_path: Optional[str] = None,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> Dict:
         """File pattern matching, supports **/*.md recursive.
 
@@ -1820,7 +1841,8 @@ class _OpsMixin:
             ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
-        project_tags = include_tags or bool(tag_filter)
+        project_tags = include_tags or bool(tag_filter) or "tags" in aug_fields
+        project_metadata = include_metadata or "metadata" in aug_fields
 
         if not force_fs:
             remote_result = await self._try_glob_vikingdb(
@@ -1831,6 +1853,7 @@ class _OpsMixin:
                 extra_fields=aug_fields,
                 tag_filter=tag_filter,
                 include_tags=project_tags,
+                include_metadata=project_metadata,
                 ctx=ctx,
             )
             if remote_result is not None:
@@ -1850,6 +1873,7 @@ class _OpsMixin:
                         required_tags,
                         ctx=ctx,
                         include_tags=project_tags,
+                        include_metadata=project_metadata,
                         recursive=True,
                         node_limit=node_limit,
                         pattern=pattern,
@@ -1966,6 +1990,7 @@ class _OpsMixin:
         extra_fields: List[str],
         tag_filter: Optional[Dict[str, Any]],
         include_tags: bool = False,
+        include_metadata: bool = False,
         ctx: RequestContext,
     ) -> Optional[Dict[str, Any]]:
         if not await self._should_use_vikingdb_glob(
@@ -2008,6 +2033,7 @@ class _OpsMixin:
                     extra_fields,
                     return_entries=return_entries,
                     include_tags=include_tags,
+                    include_metadata=include_metadata,
                 ),
                 advance=advance,
                 ctx=ctx,
@@ -2021,6 +2047,7 @@ class _OpsMixin:
             root_uri=uri,
             ctx=ctx,
             include_tags=include_tags,
+            include_metadata=include_metadata,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
         # search_by_random already enforced _tenant_filter (including acl_filter);
@@ -2139,6 +2166,7 @@ class _OpsMixin:
         *,
         return_entries: bool,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> List[str]:
         fields = list(_REMOTE_GLOB_OUTPUT_FIELDS)
         if return_entries:
@@ -2147,6 +2175,10 @@ class _OpsMixin:
                     fields.append(field)
         if include_tags and "search_tags" not in fields:
             fields.append("search_tags")
+        if include_metadata:
+            for field in ("metadata", "description"):
+                if field not in fields:
+                    fields.append(field)
         local_only = _REMOTE_GLOB_LOCAL_STAT_FIELDS | _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS
         for field in extra_fields:
             if field in local_only or field in fields:
@@ -2170,6 +2202,7 @@ class _OpsMixin:
         root_uri: str,
         ctx: RequestContext,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> List[Dict[str, Any]]:
         seen: set[str] = set()
         entries: List[Dict[str, Any]] = []
@@ -2206,6 +2239,10 @@ class _OpsMixin:
                 entry["tags"] = normalize_search_tags(
                     record.get("search_tags"), discard_invalid=True
                 )
+                entry.pop("search_tags", None)
+            if include_metadata and ("metadata" in record or "description" in record):
+                entry["metadata"] = read_record_metadata(record)
+                entry.pop("description", None)
             entries.append(entry)
         return entries
 
@@ -2478,6 +2515,8 @@ class _OpsMixin:
             item["access"] = entry["access"]
             if "tags" in entry and entry.get("access") != "container":
                 item["tags"] = entry["tags"]
+            if "metadata" in entry and entry.get("access") != "container":
+                item["metadata"] = entry["metadata"]
             result.append(item)
 
         visible_entries = [entry for entry in result if entry.get("access") != "denied"]

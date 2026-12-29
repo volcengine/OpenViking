@@ -155,6 +155,7 @@ pub async fn find(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -175,6 +176,7 @@ pub async fn find(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
@@ -207,6 +209,7 @@ pub async fn search(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -230,6 +233,7 @@ pub async fn search(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
@@ -600,6 +604,18 @@ fn render_search_result_card(
         }
     }
 
+    if let Some(meta) = object
+        .and_then(|object| object.get("metadata"))
+        .and_then(Value::as_object)
+        .filter(|meta| !meta.is_empty())
+    {
+        let rendered_meta = Value::Object(meta.clone()).to_string();
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("metadata: {rendered_meta}"))
+        ));
+    }
+
     if let Some(content) = object
         .and_then(|object| object.get("content"))
         .and_then(Value::as_str)
@@ -867,13 +883,14 @@ pub async fn grep(
     files_with_matches: bool,
     before_context: i32,
     after_context: i32,
-    show_tags: bool,
+    fields: Option<Vec<String>>,
     node_limit: i32,
     level_limit: i32,
     strict: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .grep(
             uri,
@@ -884,7 +901,8 @@ pub async fn grep(
             files_with_matches,
             before_context,
             after_context,
-            show_tags || !tags.is_empty(),
+            false,
+            fields.as_deref(),
             node_limit,
             level_limit,
             strict,
@@ -1067,6 +1085,17 @@ fn render_grep_match_card(
             theme::muted(format!("tags: {tags}"))
         ));
     }
+    if let Some(meta) = object
+        .and_then(|object| object.get("metadata"))
+        .and_then(Value::as_object)
+        .filter(|meta| !meta.is_empty())
+    {
+        let rendered_meta = Value::Object(meta.clone()).to_string();
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("metadata: {rendered_meta}"))
+        ));
+    }
 }
 
 fn render_grep_context_lines(
@@ -1132,10 +1161,8 @@ pub async fn glob(
     } else {
         None
     };
-    let include_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"))
-        || !tags.is_empty();
     let result = client
-        .glob(pattern, uri, node_limit, extra, tags, include_tags)
+        .glob(pattern, uri, node_limit, extra, tags, false)
         .await?;
     if simple && !has_fields && tags.is_empty() {
         super::filesystem::print_uri_blob_per_line(&result);

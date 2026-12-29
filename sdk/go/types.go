@@ -247,8 +247,10 @@ type ListOptions struct {
 	Simple          bool
 	Recursive       bool
 	Output          string
-	AbsLimit        int
+	AbsLimit int
+	// Deprecated: prefer ExtraFields with "abstract".
 	IncludeAbstract *bool
+	// Deprecated: prefer ExtraFields with "overview".
 	IncludeOverview *bool
 	OverviewLimit   int
 	ShowAllHidden   bool
@@ -259,7 +261,8 @@ type ListOptions struct {
 	SortOrder       string
 	ExtraFields     []string
 	Tags            []string
-	IncludeTags     bool
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
 }
 
 // ListPage contains a page of directory entries and pagination metadata.
@@ -270,9 +273,11 @@ type ListPage struct {
 
 // TreeOptions controls Tree.
 type TreeOptions struct {
-	Output          string
-	AbsLimit        int
+	Output   string
+	AbsLimit int
+	// Deprecated: prefer ExtraFields with "abstract".
 	IncludeAbstract *bool
+	// Deprecated: prefer ExtraFields with "overview".
 	IncludeOverview *bool
 	OverviewLimit   int
 	ShowAllHidden   bool
@@ -283,7 +288,8 @@ type TreeOptions struct {
 	Limit           int
 	ExtraFields     []string
 	Tags            []string
-	IncludeTags     bool
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
 }
 
 // TreePage contains a page of tree nodes and pagination metadata.
@@ -385,6 +391,7 @@ type FindOptions struct {
 	TimeField                 string
 	Level                     []int
 	Tags                      []string
+	ExtraFields               []string
 	Extra                     map[string]any
 }
 
@@ -408,6 +415,7 @@ type SearchOptions struct {
 	TimeField                 string
 	Level                     []int
 	Tags                      []string
+	ExtraFields               []string
 	Extra                     map[string]any
 }
 
@@ -449,13 +457,17 @@ type GrepOptions struct {
 	LevelLimit      *int
 	ExcludeURI      string
 	Tags            []string
-	IncludeTags     bool
+	ExtraFields     []string
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
 }
 
 // GlobOptions controls Glob.
 type GlobOptions struct {
 	NodeLimit   *int
+	ExtraFields []string
 	Tags        []string
+	// Deprecated: prefer ExtraFields with "tags".
 	IncludeTags bool
 }
 
@@ -626,8 +638,9 @@ type MatchedContext struct {
 	TimeScore   *float64 `json:"time_score,omitempty"`
 	Score       float64  `json:"score,omitempty"`
 	MatchReason string   `json:"match_reason,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	Size        *int64   `json:"size"`
+	Tags        []string       `json:"tags,omitempty"`
+	Size        *int64         `json:"size"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.
