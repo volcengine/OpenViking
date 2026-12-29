@@ -103,6 +103,33 @@ fn ok(result: &Value) -> (u16, Value) {
 }
 
 #[test]
+fn command_echo_preserves_table_output_and_keeps_json_parseable() {
+    let results = json!({"resources": [], "memories": [], "skills": []});
+    let (table, _) = run(&["find", "example", "-o", "table"], vec![ok(&results)]);
+    assert!(table.status.success(), "{table:?}");
+    assert!(table.stdout.starts_with(b"cmd: ov find "));
+
+    let entries = json!([]);
+    let matches = json!({"matches": [], "count": 0});
+    for (command, result) in [
+        ("find example", &results),
+        ("search example", &results),
+        ("ls viking://resources", &entries),
+        ("tree viking://resources", &entries),
+        ("grep example --uri viking://resources", &matches),
+        ("glob *.md", &matches),
+    ] {
+        let mut args: Vec<_> = command.split_whitespace().collect();
+        args.extend(["-o", "json"]);
+        let (output, _) = run(&args, vec![ok(result)]);
+        assert!(output.status.success(), "{command}: {output:?}");
+        let data: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|err| panic!("{command}: {err}: {output:?}"));
+        assert_eq!(data, json!({"ok": true, "result": result}), "{command}");
+    }
+}
+
+#[test]
 fn reads_config_and_history_with_encoded_names_and_cursors() {
     let cursor = "viking://resources/报告/a+b & #1.md";
     let cases = [

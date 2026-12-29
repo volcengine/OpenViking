@@ -153,7 +153,7 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
   <tbody>
     <tr><td class="ov-key"><code>timeout</code></td><td class="ov-def"><code>60</code> (s)</td><td>HTTP request timeout (<code>&gt; 0</code>)</td></tr>
     <tr><td class="ov-key"><code>output</code></td><td class="ov-def"><code>"table"</code></td><td>Default CLI format (<code>"table"</code> / <code>"json"</code>), overridden by <code>-o</code></td></tr>
-    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>Print effective request parameters for <code>find</code>, <code>search</code>, <code>ls</code>, etc.</td></tr>
+    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>Show effective request parameters for <code>find</code>, <code>search</code>, <code>ls</code>, and similar commands in table mode only.</td></tr>
     <tr><td class="ov-key"><code>show_progress</code></td><td class="ov-def"><code>false</code></td><td>Display upload progress by default</td></tr>
     <tr><td class="ov-key"><code>verbose</code></td><td class="ov-def"><code>false</code></td><td>Print upload diagnostics by default</td></tr>
     <tr><td class="ov-key"><code>profile</code></td><td class="ov-def"><code>false</code></td><td>Append <code>profile=1</code> to requests (requires <code>server.profile_enabled: true</code>)</td></tr>
