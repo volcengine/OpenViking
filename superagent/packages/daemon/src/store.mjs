@@ -995,11 +995,15 @@ export class Store {
     return this.meetings.finishMeeting(meetingId, atMs);
   }
 
-  getCognitionState() {
+  getCognitionEpoch() {
     const epoch = Number.parseInt(this.getMetaStatement.get('global_cognition_epoch')?.value ?? '1', 10);
+    return Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 1;
+  }
+
+  getCognitionState() {
     return {
       runtime: this.getMetaStatement.get('active_runtime')?.value ?? 'codex',
-      epoch: Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 1,
+      epoch: this.getCognitionEpoch(),
       authorityToken: this.getMetaStatement.get('active_runtime_token')?.value ?? null,
     };
   }
@@ -1124,7 +1128,7 @@ export class Store {
     runtimeToken = null,
     dedupeKey = null,
     metadata = {},
-    epoch = this.getCognitionState().epoch,
+    epoch = this.getCognitionEpoch(),
   }) {
     const result = this.insertJournalStatement.run(
       epoch,
@@ -1144,7 +1148,7 @@ export class Store {
     if (number(result.changes) === 0 && dedupeKey) {
       return number(this.db.prepare('SELECT seq FROM cognition_journal WHERE dedupe_key = ?').get(dedupeKey)?.seq);
     }
-    return number(this.db.prepare('SELECT last_insert_rowid() AS seq').get().seq);
+    return number(result.lastInsertRowid);
   }
 
   cognitionJournal(
@@ -1187,12 +1191,12 @@ export class Store {
     `).all(epoch, throughSeq, limit).map(rowToCognitionJournal);
   }
 
-  cognitionJournalHead(epoch = this.getCognitionState().epoch) {
-    const row = this.db.prepare(`
+  cognitionJournalHead(epoch = this.getCognitionEpoch()) {
+    this.getJournalHead ??= this.db.prepare(`
       SELECT MAX(seq) AS seq FROM cognition_journal
       WHERE epoch = ? AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
-    `).get(epoch);
-    return number(row?.seq) || 0;
+    `);
+    return number(this.getJournalHead.get(epoch)?.seq) || 0;
   }
 
   cognitionJournalBeforeInbound(inboundSeq, epoch = this.getCognitionState().epoch) {
