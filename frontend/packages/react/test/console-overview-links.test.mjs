@@ -93,6 +93,7 @@ test('L1 absolute Markdown links stop before punctuation and work without a base
     '- [guide](viking://resources/docs/guide(1).md): English summary.',
     '- [中文](viking://resources/docs/中文%20文档.md?view=full#intro "title")',
     '- [encoded](viking://resources/a%20b/x%23%25%2F.md)',
+    '- [copied](viking://resources/docs/x%231.md?ov_path_encoding=percent)',
     '- [root](viking://)',
     'viking://resources/plain.md',
   ].join('\n');
@@ -101,6 +102,7 @@ test('L1 absolute Markdown links stop before punctuation and work without a base
     root + '/guide(1).md',
     root + '/中文 文档.md',
     'viking://resources/a b/x%23%25%2F.md',
+    root + '/x#1.md',
     'viking://',
     'viking://resources/plain.md',
   ];
@@ -142,12 +144,19 @@ test('L1 absolute Markdown links stop before punctuation and work without a base
       assert.equal(
         body.textContent,
         prefix +
-          old.replace('中文%20文档', '中文 文档').replace('a%20b', 'a b'),
+          old
+            .replace('中文%20文档', '中文 文档')
+            .replace('a%20b', 'a b')
+            .replace('x%231.md', 'x#1.md'),
       );
       assert.deepEqual(
         links.map((link) => link.textContent),
         expected.map((uri) =>
-          uri.endsWith('文档.md') ? uri + '?view=full#intro' : uri,
+          uri.endsWith('文档.md')
+            ? uri + '?view=full#intro'
+            : uri.endsWith('x#1.md')
+              ? uri + '?ov_path_encoding=percent'
+              : uri,
         ),
       );
       for (const link of links) await click(link);

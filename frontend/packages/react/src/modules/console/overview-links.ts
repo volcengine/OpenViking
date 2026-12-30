@@ -1,9 +1,6 @@
 import { OV_PATHS } from '../../client/paths.js';
 import { overviewLinks } from '../../shared/markdown/overview-links.js';
-import {
-  resolveAbsoluteResource,
-  resolveRelativeResource,
-} from '../../shared/markdown/resource-path.js';
+import { resolveRelativeResource } from '../../shared/markdown/resource-path.js';
 import type { CommandExecution } from './command-files.js';
 
 /** overview 接受目录和文件；文件的 L1 实际属于父目录。结果不能依赖当前树选中项。 */
@@ -36,8 +33,7 @@ export async function commandOverviewLinks(
     execution.signal?.throwIfAborted();
   }
   return links.flatMap(({ start, end, path, suffix, absolute }) => {
-    if (absolute)
-      return [{ start, end, uri: resolveAbsoluteResource(path), suffix }];
+    if (absolute) return [{ start, end, uri: path, suffix }];
     if (isFile === undefined) return [];
     return [
       { start, end, uri: resolveRelativeResource(uri, path, isFile), suffix },

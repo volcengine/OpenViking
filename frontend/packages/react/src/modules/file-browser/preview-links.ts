@@ -30,7 +30,7 @@ export async function openPreviewLink(
   ) => Promise<boolean>,
 ): Promise<void> {
   if (!target.trim()) return;
-  const { path: targetPath, anchor } = splitTarget(target);
+  const { path: targetPath, anchor, encodedPath } = splitTarget(target);
   const options = anchor ? { anchor } : undefined;
   const current = tab.kind === 'file' ? tab.source.path : undefined;
 
@@ -47,7 +47,10 @@ export async function openPreviewLink(
   }
 
   if (/^viking:\/\//i.test(targetPath)) {
-    await openResource(resolveAbsoluteResource(targetPath), options);
+    await openResource(
+      resolveAbsoluteResource(targetPath, encodedPath),
+      options,
+    );
     return;
   }
 

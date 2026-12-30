@@ -232,7 +232,7 @@ export function Workspace({
 | canDelete      | 当前用户能否删除当前资源                                              | `boolean`                | -      |
 | deleteFile     | 打开内置的删除确认框，不会关闭预览页签；`canDelete` 为 `false` 时无效 | `() => void`             | -      |
 
-在 L1 概览中选择「复制内容」会将 Markdown 相对链接转换为绝对 Viking URI。已有的绝对链接、代码示例和原始文件保持不变。
+在 L1 概览中选择「复制内容」会将 Markdown 相对链接转换为绝对 Viking URI。已有的绝对链接、代码示例和原始文件保持不变。遇到 `x#1.md` 这类文件名时，复制的 Markdown 链接会带上 `?ov_path_encoding=percent`，让预览区分文件名中的 `#` 和字面量 `%23`。该参数只用于 Markdown 跳转，不会传给存储服务。
 
 `defaultActions` 分三组：复制内容、下载、历史版本和编译配置；导入 .ovpack；删除。各操作的 `key` 依次是 `copyContent`、`download`、`history`、`configure`、`importPack`、`delete`。
 

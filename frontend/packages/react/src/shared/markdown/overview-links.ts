@@ -3,7 +3,12 @@ import {
   readMarkdownSource,
   walkMarkdown,
 } from './markdown-source.js';
-import { resolveRelativeResource, splitTarget } from './resource-path.js';
+import {
+  ENCODED_PATH_QUERY,
+  resolveAbsoluteResource,
+  resolveRelativeResource,
+  splitTarget,
+} from './resource-path.js';
 
 interface OverviewLink {
   start: number;
@@ -34,7 +39,7 @@ export function overviewLinks(text: string) {
     const raw = destination[1] ?? destination[2];
     const end =
       bodyStart + labelEnd + destination[0].length - Number(!!destination[1]);
-    const { path } = splitTarget(node.url);
+    const { path, encodedPath } = splitTarget(node.url);
     // 保留原文中的查询串和锚点，跳过数字实体（如 &#40;）内部的 #。
     const suffix =
       path === node.url
@@ -44,20 +49,25 @@ export function overviewLinks(text: string) {
       start: end - raw.length,
       end,
       absolute,
-      path,
+      path: absolute ? resolveAbsoluteResource(path, encodedPath) : path,
       suffix: suffix < 0 ? node.url.slice(path.length) : raw.slice(suffix),
     });
   });
   return links;
 }
 
-// 保留已有转义和可直接用于路径的标点，只编码会改变 Markdown 或 URI 含义的字符。
-function markdownPath(path: string) {
-  return path.replace(/%[\da-f]{2}|[\p{Cc} %#?()<>[\]\\`"]/giu, (char) =>
-    char.length > 1
-      ? char
-      : '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'),
+// 与预览使用同一个解析结果。若旧绝对 URI 规则会把 %23 等保留为字面量，
+// 则显式声明路径按文件名编码。未标记的历史链接沿用原来的资源身份。
+function markdownTarget(uri: string, suffix: string) {
+  const path = uri.replace(
+    /[\p{Cc} %#?()<>[\]\\`"&]/gu,
+    (char) =>
+      '%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'),
   );
+  if (resolveAbsoluteResource(path) === uri) return path + suffix;
+  // 避免查询以 copy; 等文本开头时，拼出的 &copy; 被 Markdown 当作实体。
+  const tail = suffix.startsWith('?') ? '&amp;' + suffix.slice(1) : suffix;
+  return path + '?' + ENCODED_PATH_QUERY + tail;
 }
 
 export function copyOverviewText(text: string, directory: string) {
@@ -66,13 +76,8 @@ export function copyOverviewText(text: string, directory: string) {
   for (const link of overviewLinks(text)) {
     if (link.absolute) continue;
     const { start, end, path, suffix } = link;
-    const absolute = resolveRelativeResource(
-      directory,
-      path,
-      false,
-      (segment) => segment.replace(/%2e/gi, '.'),
-    );
-    result += text.slice(offset, start) + markdownPath(absolute) + suffix;
+    const uri = resolveRelativeResource(directory, path, false);
+    result += text.slice(offset, start) + markdownTarget(uri, suffix);
     offset = end;
   }
   return result + text.slice(offset);

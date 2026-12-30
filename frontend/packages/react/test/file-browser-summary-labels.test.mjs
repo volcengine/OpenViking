@@ -167,13 +167,17 @@ test('copying L1 only rewrites relative Markdown destinations in the clipboard',
         .replace('(./api)', '(viking://resources/团队%20notes@corp/api)')
         .replace('(./图', '(viking://resources/团队%20notes@corp/图')
         .replace(
+          '%252F.md "title"',
+          '%252F.md?ov_path_encoding=percent "title"',
+        )
+        .replace(
           '<./a\\>b.md>',
           '<viking://resources/团队%20notes@corp/a%3Eb.md>',
         )
         .replace('(./a?', '(viking://resources/团队%20notes@corp/a?')
         .replace(
           '(./x&#40;1&#41;',
-          '(viking://resources/团队%20notes@corp/x%281%29',
+          '(viking://resources/团队%20notes@corp/x%281%29?ov_path_encoding=percent',
         )
         .replace('(../other', '(viking://resources/other'),
     ]);

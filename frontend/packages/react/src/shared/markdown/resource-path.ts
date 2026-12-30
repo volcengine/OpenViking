@@ -1,5 +1,8 @@
 import { decodePathLabel, decodeUriSegment } from '../path-label.js';
 
+// 只在复制后的绝对链接必须按文件名解码时使用，查询参数不参与资源请求。
+export const ENCODED_PATH_QUERY = 'ov_path_encoding=percent';
+
 /** Split a Markdown target into its path, query and fragment parts. */
 export function splitTarget(target: string) {
   const hashStart = target.indexOf('#');
@@ -14,6 +17,12 @@ export function splitTarget(target: string) {
     queryStart >= 0 && queryStart < hashEnd ? queryStart : hashEnd;
   return {
     path: target.slice(0, pathEnd),
+    encodedPath:
+      pathEnd < hashEnd &&
+      target
+        .slice(pathEnd + 1, hashEnd)
+        .split('&')
+        .includes(ENCODED_PATH_QUERY),
     anchor:
       hashStart < 0
         ? undefined
@@ -74,14 +83,14 @@ function collapseDotSegments(
 }
 
 /** 绝对 URI 保留标识资源身份的转义（如 %2F、%23 和 %25），根 URI 保持原样。 */
-export function resolveAbsoluteResource(path: string) {
+export function resolveAbsoluteResource(path: string, encodedPath = false) {
   const start = path.indexOf('/', 'viking://'.length);
   if (start < 0) return path;
   const origin = path.slice(0, start);
   const segments = collapseDotSegments(
     [],
     path.slice(start).split('/'),
-    decodeUriSegment,
+    encodedPath ? decodeRelativeSegment : decodeUriSegment,
   );
   return segments.length ? `${origin}/${segments.join('/')}` : origin;
 }
@@ -91,7 +100,6 @@ export function resolveRelativeResource(
   uri: string,
   targetPath: string,
   isFile: boolean,
-  decode: (segment: string) => string = decodeRelativeSegment,
 ) {
   const start = uri.indexOf('/', 'viking://'.length);
   const origin = start < 0 ? uri : uri.slice(0, start);
@@ -100,7 +108,11 @@ export function resolveRelativeResource(
       ? []
       : uri.slice(start).split('/').filter(Boolean);
   if (isFile) base.pop();
-  const segments = collapseDotSegments(base, targetPath.split('/'), decode);
+  const segments = collapseDotSegments(
+    base,
+    targetPath.split('/'),
+    decodeRelativeSegment,
+  );
   return segments.length
     ? `${origin}${origin.endsWith('/') ? '' : '/'}${segments.join('/')}`
     : origin;
