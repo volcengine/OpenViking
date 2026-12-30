@@ -14,6 +14,30 @@ export function fields(reader,table) {
   return schema.get(table);
 }
 
+// Outbound metadata belongs to the reservation, not the provider payload.
+function hasJournalDetail(columns) {
+  const journal = columns('cognition_journal');
+  return journal.has('dedupe_key') && journal.has('detail_json');
+}
+
+// Quality measures replies to the requester. Task history also shows private deliveries.
+export function reportStatusSql(columns,{timeline=false}={}) {
+  const delivery = columns('task_report_deliveries');
+  const invalid = ["coalesce(o.action,'') NOT IN ('message.reply','message.send')"];
+  if (delivery.has('settled_by')) {
+    const owner = timeline ? " OR (coalesce(d.settled_by,'')='notify_owner' AND o.action='message.send')" : '';
+    invalid.push(`NOT (coalesce(d.settled_by,'') IN ('reply_message','send_message')${owner})`);
+  }
+  if (!timeline && hasJournalDetail(columns)) {
+    invalid.push(`EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||o.id
+      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.notify')='owner' END)`);
+  }
+  if (delivery.has('ready')) invalid.push('d.ready IS NOT 1');
+  return `CASE WHEN ${invalid.join(' OR ')} THEN NULL
+    WHEN o.status='SENT' AND (o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms)
+      THEN NULL ELSE o.status END`;
+}
+
 export function taskFacts(reader) {
   const has = (table,...keys) => keys.every(k=>fields(reader,table).has(k));
   const assigned = has('task_inputs','id','seq','role','task_id','created_at_ms');
@@ -67,7 +91,7 @@ export function sourceFacts(reader,start,end) {
   const activities = db.prepare(`SELECT id,kind,inbound_seq AS seq,status,occurred_at_ms AS at,detail_json,
       ${columns('activities').has('summary') ? "CASE WHEN status='failed' THEN substr(summary,1,1024) END" : 'NULL'} AS summary
       FROM activities WHERE occurred_at_ms>=? AND occurred_at_ms<? AND +kind IN
-      ('agent.decision_missing','delivery.blocked','delivery.silent','agent.turn_completed','task.turn_completed',
+      ('agent.decision_missing','delivery.blocked','delivery.silent','agent.turn_completed','task.turn_completed','task.turn_started',
        'task.runtime_switched','task.asked_refused','agent.loop_stopped','agent.fallback','agent.context_compacted',
        'agent.tool_called','agent.tool_completed','message.received','agent.turn_started','agent.steered')
       ORDER BY occurred_at_ms,id`).iterate(start,end);
@@ -81,13 +105,25 @@ export function sourceFacts(reader,start,end) {
 
 export function* deliveriesFor(db,columns,start,end) {
   const fields = columns('outbox');
+  if (!['id','action','status','sent_at_ms'].every(key => fields.has(key))) return;
   const optional = ['caller','chat_id','payload_json','remote_message_id','connector','conv_key'].map((key) =>
     fields.has(key) ? key : 'NULL AS '+key);
   if (fields.has('last_error')) optional.push("CASE WHEN action='message.reply' AND status IN ('FAILED','UNCERTAIN') THEN last_error END AS last_error");
   const timestamp = fields.has('created_at_ms') ? 'coalesce(sent_at_ms,created_at_ms)' : 'sent_at_ms';
-  for (const o of db.prepare('SELECT id,inbound_seq AS seq,action,status,sent_at_ms AS at,'+optional.join(',')
+  optional.push((fields.has('inbound_seq') ? 'inbound_seq' : 'NULL')+' AS seq');
+  if (hasJournalDetail(columns)) {
+    optional.push("(SELECT detail_json FROM cognition_journal WHERE dedupe_key='outbox:'||outbox.id) AS journal");
+  }
+  // The delivery ledger also identifies private sends when the journal is absent.
+  const delivery = columns('task_report_deliveries');
+  if (delivery.has('outbox_id') && delivery.has('settled_by')) {
+    optional.push("EXISTS (SELECT 1 FROM task_report_deliveries d WHERE d.outbox_id=outbox.id AND d.settled_by='notify_owner') AS toOwner");
+  }
+  for (const o of db.prepare('SELECT id,action,status,sent_at_ms AS at,'+optional.join(',')
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
-    yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json)};
+    const metadata = o.journal && parseJson(o.journal);
+    yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json),
+      ownerNotice:!!o.toOwner || metadata?.notify === 'owner'};
   }
 }
 
