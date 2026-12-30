@@ -232,6 +232,8 @@ The context received by the function form of `previewActions.items`; you only re
 | canDelete      | Whether the current user can delete the current resource                                                          | `boolean`                | -       |
 | deleteFile     | Opens the built-in delete confirmation without closing the preview tab; has no effect when `canDelete` is `false` | `() => void`             | -       |
 
+In an L1 overview, **Copy content** converts relative Markdown links to absolute Viking URIs. It leaves absolute links, code samples and the original file unchanged.
+
 `defaultActions` has three groups: copy content, download, version history and compile configuration; import .ovpack; delete. The action keys are `copyContent`, `download`, `history`, `configure`, `importPack` and `delete`.
 
 :::

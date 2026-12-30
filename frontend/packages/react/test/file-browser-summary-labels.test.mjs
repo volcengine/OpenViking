@@ -117,3 +117,69 @@ for (const [status, error, expected] of [
     }
   });
 }
+
+test('copying L1 only rewrites relative Markdown destinations in the clipboard', async () => {
+  const dir = 'viking://resources/团队 notes@corp';
+  const raw = [
+    '- [./api](./api)',
+    '- [guide](./图%20%231%28x%29%252F.md "title")',
+    '[angle](<./a\\>b.md>) [query](./a?q=x\\)y)',
+    '[entity](./x&#40;1&#41;#part)',
+    '[sibling](../other.md?view=full#part)',
+    '[old](viking://resources/old.md) [external](https://example.org)',
+    '[anchor](#here) [host](//other/path) ![image](./image.png)',
+    '`[inline](./code)`',
+    '~~~md\n[example](./code)\n~~~',
+  ].join('\r\n');
+  const fetch = fixture(dir, true, ({ path }) => {
+    if (
+      path.endsWith('/content/abstract') ||
+      path.endsWith('/content/overview')
+    )
+      return ok(raw);
+  });
+  const writes = [];
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async (value) => {
+        writes.push(value);
+      },
+    },
+  });
+  const view = await mount(tree(fetch, dir, { rootUri: 'viking://resources' }));
+  try {
+    await openAction('Copy content');
+    await click(
+      view.container.querySelectorAll(
+        '.ov-file-preview__levels [role="tab"]',
+      )[1],
+    );
+    const current = document.querySelector(
+      '.ov-file-browser__preview-action--copy-content',
+    );
+    if (current) await click(current);
+    else await openAction('Copy content');
+    assert.deepEqual(writes, [
+      raw,
+      raw
+        .replace('(./api)', '(viking://resources/团队%20notes@corp/api)')
+        .replace('(./图', '(viking://resources/团队%20notes@corp/图')
+        .replace(
+          '<./a\\>b.md>',
+          '<viking://resources/团队%20notes@corp/a%3Eb.md>',
+        )
+        .replace('(./a?', '(viking://resources/团队%20notes@corp/a?')
+        .replace(
+          '(./x&#40;1&#41;',
+          '(viking://resources/团队%20notes@corp/x%281%29',
+        )
+        .replace('(../other', '(viking://resources/other'),
+    ]);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else delete navigator.clipboard;
+    await view.unmount();
+  }
+});

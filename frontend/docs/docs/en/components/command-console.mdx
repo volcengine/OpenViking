@@ -131,15 +131,16 @@ The union of execution results, distinguished by `variant`.
 
 ### CommandConsoleResourcePreviewContent
 
-| Property      | Description                                                                               | Type                 | Default  |
-| ------------- | ----------------------------------------------------------------------------------------- | -------------------- | -------- |
-| variant       | Result type, always `'resource-preview'`                                                  | `'resource-preview'` | Required |
-| title         | Resource title; hidden when it equals the command name                                    | `string`             | Required |
-| content       | Resource body, usually file content; shown as a copyable code block when it is valid JSON | `string`             | Required |
-| meta          | Metadata above the title, such as type and size, joined with `·`                          | `readonly string[]`  | -        |
-| description   | One-line description shown when there is no `meta`                                        | `string`             | -        |
-| uri           | The resource's own URI, shown above the body as a link                                    | `string`             | -        |
-| navigationUri | Address passed to `onOpenUri` when `uri` is clicked; defaults to `uri`                    | `string`             | -        |
+| Property      | Description                                                                                                                       | Type                                                                      | Default  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------- |
+| variant       | Result type, always `'resource-preview'`                                                                                          | `'resource-preview'`                                                      | Required |
+| title         | Resource title; hidden when it equals the command name                                                                            | `string`                                                                  | Required |
+| content       | Resource body, usually file content; shown as a copyable code block when it is valid JSON                                         | `string`                                                                  | Required |
+| meta          | Metadata above the title, such as type and size, joined with `·`                                                                  | `readonly string[]`                                                       | -        |
+| description   | One-line description shown when there is no `meta`                                                                                | `string`                                                                  | -        |
+| uri           | The resource's own URI, shown above the body as a link                                                                            | `string`                                                                  | -        |
+| navigationUri | Address passed to `onOpenUri` when `uri` is clicked; defaults to `uri`                                                            | `string`                                                                  | -        |
+| resourceLinks | Non-overlapping links in source order. Ranges use UTF-16 offsets `[start, end)`. The suffix only displays the query and fragment. | `readonly { start: number; end: number; uri: string; suffix?: string }[]` | -        |
 
 ### CommandConsoleResourceTreeContent
 
