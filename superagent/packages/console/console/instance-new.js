@@ -1,4 +1,4 @@
-import { localized, t } from './i18n.js';
+import { language, localized, t } from './i18n.js';
 import { channelErrorText, createChannelForm, renderAuthRequiredCard } from './channel-form.js';
 
 // Standalone 3-step "New instance" form page (#/instances/new):
@@ -12,6 +12,11 @@ const ROLE_INFO = localized(() => ({
   colleague: [t("AI 同事"), t("你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他机器人协作。")],
   qa: [t("答疑助手"), t("在答疑群里查证后回答问题，注意隐私，无关话题不接。")],
   keep: [t("保持当前 soul"), t("不写入预设，OpenViking 里已有的 soul 内容保持不变。")],
+}));
+
+const HOSTED_OV = localized(() => ({
+  volcengine: { name: t("火山引擎"), console: t("OpenViking 火山引擎控制台 ↗") },
+  byteplus: { name: 'BytePlus', console: t("OpenViking BytePlus 控制台 ↗") },
 }));
 
 const INSTANCE_ERRORS = localized(() => ({
@@ -66,6 +71,7 @@ export function createInstanceNewPage({
     // Step 1: OpenViking
     ovMode: 'hosted', // 'candidate' | 'hosted' | 'manual' | 'file'
     ovCandidateId: '',
+    ovHostedProvider: 'volcengine', // 'volcengine' | 'byteplus'
     ovHostedKey: '',
     ovManualUrl: 'http://127.0.0.1:1933',
     ovManualKey: '',
@@ -120,6 +126,7 @@ export function createInstanceNewPage({
     const readyCandidate = (data.ovCandidates ?? []).find((item) => item.usable);
     draft.ovMode = readyCandidate ? 'candidate' : 'hosted';
     draft.ovCandidateId = readyCandidate?.id ?? '';
+    draft.ovHostedProvider = language === 'zh' ? 'volcengine' : 'byteplus';
     draft.ovHostedKey = '';
     draft.ovManualUrl = data.localOvUrl || 'http://127.0.0.1:1933';
     draft.ovManualKey = '';
@@ -238,7 +245,7 @@ export function createInstanceNewPage({
       if (draft.ovMode === 'candidate') {
         body = { mode: 'candidate', candidateId: draft.ovCandidateId, instanceId: draft.id };
       } else if (draft.ovMode === 'hosted') {
-        body = { mode: 'hosted', apiKey: draft.ovHostedKey, instanceId: draft.id };
+        body = { mode: 'hosted', provider: draft.ovHostedProvider, apiKey: draft.ovHostedKey, instanceId: draft.id };
       } else if (draft.ovMode === 'manual') {
         body = {
           mode: 'manual',
@@ -263,6 +270,7 @@ export function createInstanceNewPage({
       }
       draft.ovVerified = res;
       draft.identityMode = res.defaultIdentityMode || 'key';
+      if (res.hostedUserHint) draft.ovHostedProvider = res.hostedUserHint;
       if (advance && (res.identityChoices?.length ?? 0) <= 1 && !res.hostedUserHint) {
         step = 2;
       }
@@ -275,6 +283,11 @@ export function createInstanceNewPage({
       draft.ovError = instErr(error?.code, error?.detailMessage);
       draw();
     }
+  }
+
+  function hostedConsoleLink(provider) {
+    const { consoleUrl } = preflight.hostedOvServices.find(({ id }) => id === provider);
+    return h('a', { class: 'link', href: consoleUrl, target: '_blank', rel: 'noopener noreferrer' }, HOSTED_OV[provider].console);
   }
 
   function renderStep1() {
@@ -304,7 +317,7 @@ export function createInstanceNewPage({
           h('small', {}, extra)));
       }),
       ...[
-        ['hosted', t("火山引擎 OpenViking 托管服务"), t("推荐 · 接入简单，只需填入控制台生成的 API Key")],
+        ['hosted', t("OpenViking 托管服务"), t("推荐 · 接入简单，只需填入控制台生成的 API Key")],
         ['manual', t("手动填写开源版 / 自建地址与凭据"), t("支持本机或远端 OpenViking 服务地址、自定义端口及可选身份字段")],
         ['file', t("指定已有 OV 配置文件路径"), t("从本机已有的 JSON 配置文件读取连接参数")],
       ].map(([modeVal, title, desc]) => h('button', {
@@ -327,12 +340,25 @@ export function createInstanceNewPage({
     let modeInputs = null;
     if (draft.ovMode === 'hosted') {
       modeInputs = h('div', { class: 'form-subcard' },
+        field(draft.ovFieldErrors, 'provider', t("云服务商"), h('div', { class: 'seg-pill form-seg', role: 'radiogroup', 'aria-label': t("云服务商") },
+          preflight.hostedOvServices.map(({ id }) => h('button', {
+            type: 'button', class: draft.ovHostedProvider === id ? 'active' : '', role: 'radio', 'aria-checked': String(draft.ovHostedProvider === id),
+            onclick: () => {
+              if (draft.ovHostedProvider === id) return;
+              draft.ovHostedProvider = id;
+              draft.ovHostedKey = '';
+              draft.ovVerified = null;
+              draft.ovError = '';
+              draft.ovFieldErrors = {};
+              draw();
+            },
+          }, HOSTED_OV[id].name)))),
         field(draft.ovFieldErrors, 'apiKey', t("OpenViking API Key"), secretInput({
           value: draft.ovHostedKey, placeholder: t("粘贴 OpenViking 控制台 → 用户管理 → API Key"),
           onInput: (val) => { draft.ovHostedKey = val; draft.ovVerified = null; },
         }), {
           hint: h('span', {}, t("还没有密钥？前往 "),
-            h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("OpenViking 火山引擎控制台 ↗")),
+            hostedConsoleLink(draft.ovHostedProvider),
             t("。想让助手的记忆和你自己的分开，先在控制台 → 用户管理 给助手新建一个用户，这里填它的 API Key。")),
         }));
     } else if (draft.ovMode === 'manual') {
@@ -391,12 +417,12 @@ export function createInstanceNewPage({
               onclick: () => { draft.identityMode = choice.mode; draw(); },
             }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, label), h('small', {}, hint)));
           })),
-        // The hosted service makes users only in its console: how to give the
+        // A hosted service makes users only in its console: how to give the
         // assistant one there, in place of creating it here.
         verified.hostedUserHint
-          ? h('p', { class: 'muted' }, t("想让助手的记忆和你自己的分开：火山版不能在这里新建用户，请先在 "),
-            h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("OpenViking 火山引擎控制台 ↗")),
-            t(" → 用户管理 给助手新建一个用户，再选「火山引擎 OpenViking 托管服务」，填入它的 API Key 并测试连接。"))
+          ? h('p', { class: 'muted' }, t("想让助手的记忆和你自己的分开：{0} OpenViking 托管服务不能在这里新建用户，请先在 ", HOSTED_OV[verified.hostedUserHint].name),
+            hostedConsoleLink(verified.hostedUserHint),
+            t(" → 用户管理 给助手新建一个用户，再选「OpenViking 托管服务」，填入它的 API Key 并测试连接。"))
           : null)
       : null;
 

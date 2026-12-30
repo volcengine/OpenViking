@@ -31,16 +31,15 @@ import {
   withInstance,
 } from '../../../cli/src/manifest.mjs';
 import {
-  HOSTED_OV_CONSOLE_URL,
-  HOSTED_OV_URL,
+  HOSTED_OV_SERVICES,
   LOCAL_OV_URL,
   OVRegistrationError,
   OVRegistrations,
   canRegisterUser,
   detectOpenViking,
+  hostedOV,
   instanceOvConfig,
   instanceUserName,
-  isHostedOV,
   requestNamesUser,
   writeInstanceOvConfig,
 } from '../../../cli/src/ov.mjs';
@@ -228,8 +227,7 @@ export function createInstanceCreator({
       isFirst,
       suggestedId,
       workspaceBase: shortenHome(path.join(homeDir, 'superagent-workspace'), homeDir),
-      hostedOvUrl: HOSTED_OV_URL,
-      hostedOvConsoleUrl: HOSTED_OV_CONSOLE_URL,
+      hostedOvServices: HOSTED_OV_SERVICES.map(({ id, url, consoleUrl }) => ({ id, url, consoleUrl })),
       localOvUrl: LOCAL_OV_URL,
       ovCandidates,
       runtimes: runtimes.map((rt) => ({
@@ -285,10 +283,12 @@ export function createInstanceCreator({
       configPath = entry.candidate.configPath ?? null;
       via = entry.candidate.label;
     } else if (mode === 'hosted') {
+      const service = HOSTED_OV_SERVICES.find(({ id }) => id === trimString(body.provider));
+      if (!service) throw new FlowError(400, 'invalid_body');
       const apiKey = trimString(body.apiKey);
       if (!apiKey) fieldErrors.apiKey = 'required';
       if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-      config = { url: HOSTED_OV_URL, api_key: apiKey };
+      config = { url: service.url, api_key: apiKey };
     } else if (mode === 'manual') {
       const url = trimString(body.url);
       try { new OVConnection({ url }); } catch { fieldErrors.url = 'invalid_ov_url'; }
@@ -332,11 +332,12 @@ export function createInstanceCreator({
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
     const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
-    // The hosted service makes users only in its console; there an
+    // A hosted service makes users only in its console; there an
     // administrator's key is the owner's own, so the page says how to give
-    // the assistant a user of its own instead of offering to create one.
-    const hostedUserHint = !namesUser && isHostedOV(result.url || normalizedConfig.url)
-      && (result.role === 'admin' || Boolean(holder));
+    // the assistant a user of its own instead of offering to create one. The
+    // hint is the id of the service whose console that is, or null.
+    const hostedUserHint = !namesUser && (result.role === 'admin' || holder)
+      ? hostedOV(result.url || normalizedConfig.url)?.id ?? null : null;
     const identityChoices = [];
     if (namesUser) {
       identityChoices.push({ mode: 'instance', derivedUser: instanceUserName(result.user ?? normalizedConfig.user, trimString(body.instanceId) || '<id>') });

@@ -9,9 +9,11 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { configureOpenViking, discoverOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from '../src/ov-setup.mjs';
-import { detectOpenViking, HOSTED_OV_URL, LOCAL_OV_URL, savedOVConfigPath } from '../src/ov.mjs';
+import { detectOpenViking, HOSTED_OV_SERVICES, LOCAL_OV_URL, savedOVConfigPath } from '../src/ov.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { setLanguage } from '../src/i18n.mjs';
+
+const [VOLCENGINE, BYTEPLUS] = HOSTED_OV_SERVICES;
 
 function fixture(t, answers) {
   setLanguage('en');
@@ -73,50 +75,66 @@ test('setup warns only when the selected OV version is known to update soul thro
   }
 });
 
-// The hosted service checks the key even on /health and reports the key's user.
-function fetchHosted({ key = 'hosted-key', user = 'test-user', calls = [] } = {}) {
+// A hosted service checks the key even on /health and reports the key's user.
+function fetchHosted({ service = VOLCENGINE, key = 'hosted-key', user = 'test-user', calls = [] } = {}) {
   return async (url, init) => {
     calls.push({ url, headers: init.headers });
     if (url.startsWith(LOCAL_OV_URL)) throw new Error('offline');
-    assert.ok(url.startsWith(HOSTED_OV_URL));
+    assert.ok(url.startsWith(service.url));
     if (init.headers['X-API-Key'] !== key) return Response.json({ status: 'error', message: 'sensitive' }, { status: 401 });
     if (url.endsWith('/health')) return Response.json({ status: 'ok', auth_mode: 'api_key', user_id: user });
     return Response.json({ status: 'ok', result: { initialized: true, user } });
   };
 }
 
-test('the hosted service needs only an API key, and the instance keeps the user that key logs in as', async (t) => {
-  const h = fixture(t, ['3', 'hosted-key']);
-  const calls = [];
-  const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted({ calls }) });
-  assert.deepEqual(result.config, { url: HOSTED_OV_URL, api_key: 'hosted-key', user: 'test-user' });
-  assert.equal(result.user, 'test-user');
-  assert.ok(calls.some(({ url }) => url === `${HOSTED_OV_URL}/api/v1/system/status`));
-  assert.match(h.text(), /OpenViking Service on Volcengine\s+Recommended · easy setup · from ¥0\.01\/hour/);
-  assert.doesNotMatch(h.text(), /Account \(optional|hosted-key/);
+test('a hosted service needs only a provider and an API key, and the instance keeps the user that key logs in as', async (t) => {
+  for (const [answer, service] of [['1', VOLCENGINE], ['2', BYTEPLUS]]) {
+    const h = fixture(t, ['3', answer, 'hosted-key']);
+    const calls = [];
+    const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted({ service, calls }) });
+    assert.deepEqual(result.config, { url: service.url, api_key: 'hosted-key', user: 'test-user' });
+    assert.equal(result.user, 'test-user');
+    assert.equal(result.via, 'hosted');
+    assert.ok(calls.some(({ url }) => url === `${service.url}/api/v1/system/status`));
+    assert.match(h.text(), /1\) Volcengine\s+from ¥0\.01\/hour\n\s+2\) BytePlus\n/);
+    assert.ok(h.text().includes(`OpenViking console on ${service.name}: ${service.consoleUrl}\n`));
+    assert.doesNotMatch(h.text(), /Account \(optional|hosted-key/);
+  }
 });
 
 test('manual entry comes before the hosted service and says what it is for; the menu links where to get the hosted one', async (t) => {
-  const h = fixture(t, ['', 'hosted-key']);
-  const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted() });
+  const h = fixture(t, ['', '', 'hosted-key']);
+  const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted({ service: BYTEPLUS }) });
   // Nothing usable was found: the default is the recommended hosted service, not the row above it.
-  assert.equal(result.config.url, HOSTED_OV_URL);
-  assert.match(h.text(), /  2\) Enter or edit the address and credentials\s+Installed the open-source OpenViking\? Enter its address and port\n  3\) OpenViking Service on Volcengine\s+Recommended · easy setup · from ¥0\.01\/hour\n  4\) Choose an OV configuration file\n/);
-  assert.match(h.text(), /\d\) Exit\n  Get OpenViking on Volcengine: https:\/\/console\.volcengine\.com\/vikingdb\/openviking\/\n/);
+  assert.equal(result.config.url, BYTEPLUS.url);
+  assert.match(h.text(), /  2\) Enter or edit the address and credentials\s+Installed the open-source OpenViking\? Enter its address and port\n  3\) OpenViking Managed Service\s+Recommended · easy setup · Volcengine or BytePlus\n  4\) Choose an OV configuration file\n/);
+  assert.ok(h.text().includes(`) Exit\n  Get OpenViking on BytePlus: ${BYTEPLUS.consoleUrl}\n`));
 });
 
-test('a machine already on the hosted service is not told where to get it', async (t) => {
-  const h = fixture(t, ['1']);
-  fs.mkdirSync(path.join(h.home, '.openviking'));
-  fs.writeFileSync(path.join(h.home, '.openviking', 'ovcli.conf'), JSON.stringify({ url: HOSTED_OV_URL, api_key: 'hosted-key' }));
+test('in Chinese the hosted service defaults to Volcengine', async (t) => {
+  const h = fixture(t, ['', '', 'hosted-key']);
+  setLanguage('zh');
   const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted() });
-  assert.equal(result.config.url, HOSTED_OV_URL);
-  assert.match(h.text(), /OpenViking Service on Volcengine/);
-  assert.doesNotMatch(h.text(), /console\.volcengine\.com/);
+  assert.equal(result.config.url, VOLCENGINE.url);
+  assert.match(h.text(), /3\) OpenViking 托管服务\s+推荐 · 接入简单 · 火山引擎或 BytePlus\n/);
+  assert.ok(h.text().includes(`在火山引擎开通 OpenViking：${VOLCENGINE.consoleUrl}\n`));
+});
+
+test('a machine already on a hosted service is not told where to get it', async (t) => {
+  for (const service of HOSTED_OV_SERVICES) {
+    const h = fixture(t, ['1']);
+    fs.mkdirSync(path.join(h.home, '.openviking'));
+    fs.writeFileSync(path.join(h.home, '.openviking', 'ovcli.conf'), JSON.stringify({ url: service.url, api_key: 'hosted-key' }));
+    const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted({ service }) });
+    assert.equal(result.config.url, service.url);
+    assert.match(h.text(), /OpenViking Managed Service/);
+    assert.doesNotMatch(h.text(), /console\.(volcengine|byteplus)\.com/);
+  }
 });
 
 test('a rejected hosted key says so and can be replaced', async (t) => {
-  const h = fixture(t, ['3', 'wrong-key', '3', '2', 'hosted-key']);
+  // The provider chosen before is where the cursor starts the second time.
+  const h = fixture(t, ['3', '1', 'wrong-key', '3', '', '2', 'hosted-key']);
   const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted() });
   assert.equal(result.config.api_key, 'hosted-key');
   assert.match(h.text(), /OpenViking rejected the API key \(HTTP 401\)/);
@@ -327,13 +345,13 @@ test('an administrator key can create the instance a user of its own, and is the
   assert.doesNotMatch(h.text(), /admin-key/);
 });
 
-// The hosted service, whose admin API refuses even an administrator's key:
+// A hosted service, whose admin API refuses even an administrator's key:
 // its users are made in its console.
-function fetchHostedKeys(keys, calls = []) {
+function fetchHostedKeys(keys, calls = [], service = VOLCENGINE) {
   return async (url, init) => {
     calls.push({ method: init.method ?? 'GET', url, key: init.headers['X-API-Key'] });
     if (url.startsWith(LOCAL_OV_URL)) throw new Error('offline');
-    assert.ok(url.startsWith(HOSTED_OV_URL));
+    assert.ok(url.startsWith(service.url));
     if (url.includes('/admin/')) return Response.json({ status: 'error', message: 'permission denied' }, { status: 403 });
     const who = keys[init.headers['X-API-Key']];
     if (!who) return Response.json({ status: 'error' }, { status: 401 });
@@ -345,29 +363,33 @@ function fetchHostedKeys(keys, calls = []) {
 const HOSTED_KEYS = { 'owner-key': { user: 'alice', role: 'admin' }, 'assistant-key': { user: 'alice-assistant', role: 'user' } };
 
 test('on the hosted service an administrator key is not offered to create a user; the owner is told to make one in the console and its key is checked next', async (t) => {
-  //                   hosted  key          separate  its key
-  const h = fixture(t, ['3',   'owner-key', '2',      'assistant-key']);
-  const calls = [];
-  const result = await configureOpenViking({ ...h.options, taken: [], instanceId: 'fresh', fetchImpl: fetchHostedKeys(HOSTED_KEYS, calls) });
-  assert.match(h.text(), /To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management/);
-  assert.doesNotMatch(h.text(), /Create a user for this instance/);
-  assert.match(h.text(), /Run as alice\s+an administrator; memory is shared with everything else using this key/);
-  assert.match(h.text(), /Give the assistant a user of its own\s+On Volcengine, create it in the console first, then enter its API key/);
-  assert.match(h.text(), /1\. Open https:\/\/console\.volcengine\.com\/vikingdb\/openviking\/\n\s+2\. User management → create a user for the assistant\n\s+3\. Copy that user’s API key and paste it below/);
-  // The new key is checked without the menu, and as nobody else uses it, it is the instance without a question.
-  assert.equal(h.text().split('Choose an OpenViking connection').length, 2);
-  assert.equal(h.text().split('This instance’s identity in OpenViking').length, 2);
-  assert.deepEqual(result.identity, { mode: 'key' });
-  assert.deepEqual(result.config, { url: HOSTED_OV_URL, api_key: 'assistant-key', user: 'alice-assistant' });
-  assert.equal(result.via, 'hosted');
-  assert.equal(calls.filter(({ url }) => url.includes('/admin/')).length, 0, 'no user is created through the admin API');
-  assert.doesNotMatch(h.text(), /owner-key|assistant-key/);
+  for (const [answer, service] of [['1', VOLCENGINE], ['2', BYTEPLUS]]) {
+    //                   hosted  provider  key          separate  its key
+    const h = fixture(t, ['3',   answer,   'owner-key', '2',      'assistant-key']);
+    const calls = [];
+    const result = await configureOpenViking({ ...h.options, taken: [], instanceId: 'fresh', fetchImpl: fetchHostedKeys(HOSTED_KEYS, calls, service) });
+    assert.match(h.text(), /To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management/);
+    assert.doesNotMatch(h.text(), /Create a user for this instance/);
+    assert.match(h.text(), /Run as alice\s+an administrator; memory is shared with everything else using this key/);
+    assert.match(h.text(), new RegExp(`Give the assistant a user of its own\\s+On ${service.name}, create it in the console first, then enter its API key`));
+    assert.ok(h.text().includes(`${service.name}’s service cannot create users from setup`));
+    assert.ok(h.text().includes(`1. Open ${service.consoleUrl}\n`));
+    assert.match(h.text(), /2\. User management → create a user for the assistant\n\s+3\. Copy that user’s API key and paste it below/);
+    // The new key is checked without the menu, and as nobody else uses it, it is the instance without a question.
+    assert.equal(h.text().split('Choose an OpenViking connection').length, 2);
+    assert.equal(h.text().split('This instance’s identity in OpenViking').length, 2);
+    assert.deepEqual(result.identity, { mode: 'key' });
+    assert.deepEqual(result.config, { url: service.url, api_key: 'assistant-key', user: 'alice-assistant' });
+    assert.equal(result.via, 'hosted');
+    assert.equal(calls.filter(({ url }) => url.includes('/admin/')).length, 0, 'no user is created through the admin API');
+    assert.doesNotMatch(h.text(), /owner-key|assistant-key/);
+  }
 });
 
 test('a hosted connection found in a file is recognized by its address, and its administrator key can still run the instance', async (t) => {
   const h = fixture(t, ['1', '1']);
   fs.mkdirSync(path.join(h.home, '.openviking'));
-  fs.writeFileSync(path.join(h.home, '.openviking', 'ovcli.conf'), JSON.stringify({ url: HOSTED_OV_URL, api_key: 'owner-key' }));
+  fs.writeFileSync(path.join(h.home, '.openviking', 'ovcli.conf'), JSON.stringify({ url: VOLCENGINE.url, api_key: 'owner-key' }));
   const result = await configureOpenViking({ ...h.options, taken: [], instanceId: 'fresh', fetchImpl: fetchHostedKeys(HOSTED_KEYS) });
   assert.doesNotMatch(h.text(), /Create a user for this instance/);
   assert.match(h.text(), /Give the assistant a user of its own/);
@@ -376,22 +398,22 @@ test('a hosted connection found in a file is recognized by its address, and its 
 });
 
 test('a hosted key another instance uses can be shared, or replaced by the key of a user made in the console', async (t) => {
-  const taken = [{ label: 'instance asd', url: HOSTED_OV_URL, user: null, apiKey: 'shared-key' }];
+  const taken = [{ label: 'instance asd', url: VOLCENGINE.url, user: null, apiKey: 'shared-key' }];
   const keys = { ...HOSTED_KEYS, 'shared-key': { user: 'bob', role: 'user' } };
-  const h = fixture(t, ['3', 'shared-key', '1']);
+  const h = fixture(t, ['3', '1', 'shared-key', '1']);
   const shared = await configureOpenViking({ ...h.options, taken, instanceId: 'fresh', fetchImpl: fetchHostedKeys(keys) });
   assert.match(h.text(), /Share bob with instance asd\s+their memories are not kept apart\n\s+\d\) Give the assistant a user of its own/);
   assert.deepEqual(shared.identity, { mode: 'shared' });
 
-  const apart = fixture(t, ['3', 'shared-key', '2', 'assistant-key']);
+  const apart = fixture(t, ['3', '1', 'shared-key', '2', 'assistant-key']);
   const result = await configureOpenViking({ ...apart.options, taken, instanceId: 'fresh', fetchImpl: fetchHostedKeys(keys) });
   assert.deepEqual(result.identity, { mode: 'key' });
   assert.equal(result.config.user, 'alice-assistant');
 });
 
 test('a key rejected after leaving for the console goes back to the connection menu', async (t) => {
-  //                   hosted  key          separate  wrong key    exit
-  const h = fixture(t, ['3',   'owner-key', '2',      'wrong-key', '6']);
+  //                   hosted  provider  key          separate  wrong key    exit
+  const h = fixture(t, ['3',   '1',      'owner-key', '2',      'wrong-key', '6']);
   await assert.rejects(configureOpenViking({ ...h.options, taken: [], fetchImpl: fetchHostedKeys(HOSTED_KEYS) }), { name: 'PromptAborted' });
   assert.match(h.text(), /OpenViking rejected the API key \(HTTP 401\)/);
   assert.equal(h.text().split('Choose an OpenViking connection').length, 3);
