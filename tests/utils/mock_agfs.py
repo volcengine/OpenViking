@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -22,6 +23,7 @@ class MockLocalAGFS:
         self._pathlocks_guard = threading.Lock()
         self._pathlocks = {}
         self._pathlock_leases = {}
+        self._leader_leases = {}
 
     def _resolve(self, path):
         if str(path).startswith("viking://"):
@@ -216,3 +218,35 @@ class MockLocalAGFS:
             locks = self._pathlock_leases.pop(lease_ref)
         for lock in reversed(locks):
             lock.release()
+
+    async def leader_validate_async(self):
+        return None
+
+    async def leader_try_acquire_async(self, key, holder_id, ttl_secs):
+        del holder_id
+        now = time.monotonic()
+        with self._pathlocks_guard:
+            existing = self._leader_leases.get(key)
+            if existing is not None and existing[1] > now:
+                return None
+            lease_ref = str(uuid.uuid4())
+            self._leader_leases[key] = (lease_ref, now + ttl_secs)
+            return lease_ref
+
+    async def leader_renew_async(self, lease_ref, ttl_secs):
+        now = time.monotonic()
+        with self._pathlocks_guard:
+            for key, (current_ref, deadline) in self._leader_leases.items():
+                if current_ref == lease_ref:
+                    if deadline <= now:
+                        return False
+                    self._leader_leases[key] = (lease_ref, now + ttl_secs)
+                    return True
+            return False
+
+    async def leader_release_async(self, lease_ref):
+        with self._pathlocks_guard:
+            for key, (current_ref, _) in list(self._leader_leases.items()):
+                if current_ref == lease_ref:
+                    del self._leader_leases[key]
+                    return

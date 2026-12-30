@@ -257,7 +257,7 @@ class _CleanupFS:
         return {"created": [], "updated": list(self.documents), "unchanged": []}
 
     async def rm(self, uri, ctx, wait):
-        assert wait is True
+        assert wait is False
         self.removed.append(uri)
         self.documents.pop(uri, None)
 

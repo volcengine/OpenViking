@@ -1817,21 +1817,6 @@ class FSService:
         )
         return await write()
 
-    async def _directory_has_compile_tag(self, uri: str, ctx: RequestContext) -> bool:
-        """Test visible directory nodes for the output tag without requiring a unique index record."""
-        store = self._ensure_initialized()._get_vector_store()
-        if store is None:
-            raise NotInitializedError("Vector store")
-        records, _ = await store.scroll(
-            filter=And(
-                [Eq("uri", uri), In("level", [0, 1]), Eq("search_tags", "compile_target=true")]
-            ),
-            limit=1,
-            output_fields=["uri"],
-            ctx=ctx,
-        )
-        return bool(records)
-
     async def _snapshot_write(
         self,
         uris: List[str],
@@ -1960,17 +1945,15 @@ class FSService:
         namespace = classify_uri(uri)
         boundary = (namespace.content_index or 0) + 1
         parts = list(namespace.parts[:-1])
+        ancestors: list[str] = []
         while len(parts) >= boundary:
-            parent = "viking://" + "/".join(parts)
-            if await self._directory_has_compile_tag(parent, ctx):
-                raise InvalidArgumentError(
-                    "Parent directory is already a Compile target. Choose another directory."
-                )
+            ancestors.append("viking://" + "/".join(parts))
             parts.pop()
         store = self._ensure_initialized()._get_vector_store()
         if store is None:
             raise NotInitializedError("Vector store")
-        records, _ = await store.scroll(
+
+        descendant_query = store.scroll(
             filter=And(
                 [
                     PathScope("uri", uri, depth=-1),
@@ -1983,7 +1966,31 @@ class FSService:
             output_fields=["uri"],
             ctx=ctx,
         )
-        if records:
+        if ancestors:
+            uri_filter = (
+                Eq("uri", ancestors[0])
+                if len(ancestors) == 1
+                else Or([Eq("uri", parent) for parent in ancestors])
+            )
+            ancestor_query = store.scroll(
+                filter=And(
+                    [uri_filter, In("level", [0, 1]), Eq("search_tags", "compile_target=true")]
+                ),
+                limit=1,
+                output_fields=["uri"],
+                ctx=ctx,
+            )
+            (ancestor_records, _), (descendant_records, _) = await asyncio.gather(
+                ancestor_query, descendant_query
+            )
+        else:
+            ancestor_records = []
+            descendant_records, _ = await descendant_query
+        if ancestor_records:
+            raise InvalidArgumentError(
+                "Parent directory is already a Compile target. Choose another directory."
+            )
+        if descendant_records:
             raise InvalidArgumentError(
                 "Child directory is already a Compile target. Choose another directory."
             )
@@ -2040,6 +2047,7 @@ class FSService:
                     conflict_type="compile_target_busy",
                 ) from exc
             await self._validate_compile_target_nesting(uri, ctx)
+            created = False
             try:
                 stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
@@ -2055,8 +2063,15 @@ class FSService:
                             raise
                         await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                         stat = {"isDir": True}
+                        created = True
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile target must be a directory: {uri}")
+            if not created:
+                records = await self._directory_index_records(uri, ctx)
+                if any(record["level"] == 0 for record in records) and all(
+                    "compile_target=true" in (record.get("search_tags") or []) for record in records
+                ):
+                    return {"directory_count": 1}
             return await self._enqueue_compile_target_tag(uri, ctx, guard)
         finally:
             await guard.close()
