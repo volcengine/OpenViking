@@ -519,20 +519,45 @@ html.dark .ov-viking-bot__home-illustration > span {
 .ov-viking-bot__managed-session-history
   li
   > .ov-viking-bot__history-action:not(.arco-btn) {
+  display: inline-flex;
   width: 24px;
+  height: 24px;
   min-height: 24px;
   flex: 0 0 24px;
   align-items: center;
   justify-content: center;
+  border: 0;
   border-radius: 4px;
   padding: 0;
+  background: transparent;
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  cursor: pointer;
+}
+.ov-viking-bot__managed-session-history
+  li
+  > .ov-viking-bot__history-action:not(.arco-btn):hover:not(:disabled),
+.ov-viking-bot__managed-session-history
+  li
+  > .ov-viking-bot__history-action:not(.arco-btn):focus-visible,
+.ov-viking-bot__managed-session-history
+  li
+  > .ov-viking-bot__history-action:not(.arco-btn)[aria-expanded='true'] {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-viking-bot__managed-session-history
+  li
+  > .ov-viking-bot__history-action:not(.arco-btn):focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--ov-ui-color-focus, var(--ov-ui-focus-default)),
+    0 0 0 2px var(--ov-ui-color-focus-ring, var(--ov-ui-focus-ring-default));
 }
 .ov-viking-bot__history-action-menu {
   width: max-content;
   min-width: min(140px, calc(100vw - 16px));
 }
-.ov-viking-bot__history-action-menu .arco-dropdown-menu {
+.ov-viking-bot__history-action-menu .ov-viking-bot__history-action-list {
   border-radius: 8px;
   padding: 4px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
@@ -543,14 +568,29 @@ html.dark .ov-viking-bot__home-illustration > span {
       transparent
     );
 }
-.ov-viking-bot__history-action-menu .arco-dropdown-menu-item {
+.ov-viking-bot__history-action-menu .ov-viking-bot__history-action-row {
+  padding: 0;
+  line-height: normal;
+  background: transparent;
+}
+.ov-viking-bot__history-action-item {
   display: flex;
   align-items: center;
+  width: 100%;
+  box-sizing: border-box;
   min-height: 36px;
   gap: 8px;
+  border: 0;
   border-radius: 6px;
   padding: 6px 12px;
+  background: transparent;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font: inherit;
   font-size: 14px;
+  line-height: 22px;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .ov-viking-bot__history-copy-icon {
   display: inline-flex;
@@ -558,15 +598,23 @@ html.dark .ov-viking-bot__home-illustration > span {
   width: 14px;
   height: 14px;
 }
-.ov-viking-bot__history-action-menu
-  .arco-dropdown-menu-item:hover:not(:disabled) {
+.ov-viking-bot__history-action-item:hover:not(:disabled),
+.ov-viking-bot__history-action-item:focus-visible {
   background: var(--ov-ui-color-bg-2, var(--ov-ui-bg-2-default));
+}
+.ov-viking-bot__history-action-item:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--ov-ui-color-focus, var(--ov-ui-focus-default)),
+    0 0 0 2px var(--ov-ui-color-focus-ring, var(--ov-ui-focus-ring-default));
 }
 .ov-viking-bot__history-action-menu .ov-viking-bot__history-delete {
   color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
 }
 .ov-viking-bot__history-action-menu
-  .ov-viking-bot__history-delete:hover:not(:disabled) {
+  .ov-viking-bot__history-delete:hover:not(:disabled),
+.ov-viking-bot__history-action-menu
+  .ov-viking-bot__history-delete:focus-visible {
   background: color-mix(
     in srgb,
     var(--ov-ui-color-danger, var(--ov-ui-danger-default)) 8%,

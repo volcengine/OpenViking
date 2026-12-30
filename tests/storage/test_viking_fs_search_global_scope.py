@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-"""Regression tests for delegated GLOBAL scope in ``VikingFS.search``.
+"""Regression tests for delegated GLOBAL scope in ``SearchService.search``.
 
 ``find`` authorizes its targets, rewrites them to the owner's policy scope and
 filters hits through the access check. ``search`` must do the same: otherwise a
@@ -22,10 +22,10 @@ from openviking.core.global_policy import PolicyPathScope, PolicyScopePlan
 from openviking.core.retrieval_targets import ResolvedRetrievalTargets
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
 from openviking.server.identity import DataAccessScope, RequestContext, Role
+from openviking.service.search import service as search_service_mod
+from openviking.service.search.service import SearchService
 from openviking.storage.acl import AclAction
-from openviking.storage.viking_fs import _semantic
 from openviking.storage.viking_fs._access import _AccessMixin
-from openviking.storage.viking_fs._semantic import _SemanticMixin
 from openviking_cli.retrieve import ContextType
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -35,7 +35,7 @@ PUBLIC_FILE = f"{PUBLIC_ROOT}/handbook.md"
 DENIED_FILE = f"{OWNER_ROOT}/private/secret.md"
 
 
-class _FakeFS(_SemanticMixin, _AccessMixin):
+class _FakeFS(_AccessMixin):
     """Bare retrieval harness with a fake owner policy and no ACL manager."""
 
     def __init__(self) -> None:
@@ -109,7 +109,7 @@ def _install_retriever(monkeypatch, hits):
 
 def _pin_targets(monkeypatch):
     monkeypatch.setattr(
-        _semantic,
+        search_service_mod,
         "resolve_retrieval_targets",
         lambda target_uri, ctx: ResolvedRetrievalTargets(
             target_directories=[OWNER_ROOT], first_explicit_directory=OWNER_ROOT
@@ -128,7 +128,7 @@ async def test_search_applies_delegated_owner_scope(monkeypatch):
     fs = _FakeFS()
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.GLOBAL)
 
-    result = await fs.search("handbook", target_uri=OWNER_ROOT, ctx=ctx)
+    result = await SearchService(fs).search("handbook", target_uri=OWNER_ROOT, ctx=ctx)
 
     assert captured["data_access"] is not None
     assert captured["target_directories"] == [PUBLIC_ROOT]
@@ -147,7 +147,7 @@ async def test_search_keeps_scope_for_non_global_callers(monkeypatch):
     fs = _FakeFS()
     ctx = RequestContext(user=UserIdentifier("acme", "bob"), role=Role.USER)
 
-    result = await fs.search("handbook", target_uri=OWNER_ROOT, ctx=ctx)
+    result = await SearchService(fs).search("handbook", target_uri=OWNER_ROOT, ctx=ctx)
 
     assert captured["data_access"] is None
     assert captured["target_directories"] == [OWNER_ROOT]

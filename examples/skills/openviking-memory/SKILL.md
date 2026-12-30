@@ -53,6 +53,15 @@ such as `mcp__openviking__find` or `openviking_find`; they are the same tools.
   semantic search would fuzz it.
 - `read` / `list` — expand file URIs (batch supported) / list a directory.
 
+Choose one `search` mode before adding options.
+
+- For ranked hits, use `{"query":"image memory tests","mode":"list"}`.
+  Omit `detail` and `detail_by_category` even when `mode` is omitted (it defaults to
+  `list`). Add `read_content: true` only if you need the stored text.
+- For assembled context, use `{"query":"image memory tests","mode":"context"}`.
+  Omit `read_content` and `target_uri`. Leave `detail` unset by default so the
+  server can choose how much to read for each result.
+
 `viking://` URIs are virtual database paths, not files. Never pass them to
 filesystem tools.
 

@@ -1,5 +1,5 @@
 ---
-description: 在浏览器中使用 OpenViking Studio 浏览资料与记忆、测试语义检索、跟踪后台任务以及管理网关与技能。
+description: 在浏览器中使用 OpenViking Studio 浏览资料与记忆、测试语义检索、跟踪后台任务以及管理上下文 API 与技能。
 ---
 
 # Web Studio
@@ -58,7 +58,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../features/context-compilation.md) |
 | **定时同步** | 管理周期性资源同步任务 | [资源与 Watch API](../reference/api/resources.md) |
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
-| **网关** | 管理上游模型、上下文策略与网关密钥 | [在 Studio 中管理网关](../agents/gateway/studio-management.md) |
+| **上下文 API** | 管理上游模型、上下文策略与网关密钥 | [在 Studio 中管理网关](../agents/gateway/studio-management.md) |
 
 页面可见功能与数据范围受服务端配置和身份权限控制，详见[访问控制](../features/access-control.md)。
 
@@ -68,7 +68,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | --- | --- |
 | 连接或鉴权失败 | 核对服务地址，并确认所用 API Key 与服务端认证模式匹配，见[身份认证](../operate/security/authentication.md)。 |
 | 目录概览不存在 | 在**任务中心**检查处理状态；概览生成取决于处理模式与配置，见[上下文模型](../concepts/context-model.md)。 |
-| 看不到网关或 VikingBot 页面 | 网关需在 `ov.conf` 开启 `gateway.enabled: true`，VikingBot 需以 `openviking-server --with-bot` 启动。 |
+| 看不到上下文 API 或 VikingBot 页面 | 上下文 API 需在 `ov.conf` 开启 `gateway.enabled: true`，VikingBot 需以 `openviking-server --with-bot` 启动。 |
 
 ## 下一步
 

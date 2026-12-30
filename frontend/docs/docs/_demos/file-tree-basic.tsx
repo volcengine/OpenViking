@@ -1,12 +1,20 @@
-import { Checkbox, Select } from '@arco-design/web-react';
+import { Indicator } from '#file-tree-basic-icons';
 
-import { useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
-import { FileTree } from '@openviking/react/components/file-tree';
+import { createContext, useContext, useMemo, useState } from 'react';
+import { getI18n } from '@openviking/react/i18n';
+import {
+  FileTree,
+  type FileTreeDirectoryIconSlotProps,
+  type FileTreeRowSlotProps,
+} from '@openviking/react/components/file-tree';
+import { WikiBookIcon } from '@openviking/react/icons';
 import '@openviking/react/components/file-tree/style.css';
 import {
   USER,
   MEMORIES,
+  RESOURCES,
+  WIKI,
+  PEERS,
   PAGE,
   TREE,
   COPY,
@@ -15,28 +23,57 @@ import {
   flatten,
   type Node,
 } from '#file-tree-basic-data';
-import { FileTypeIcon, Indicator } from '#file-tree-basic-icons';
+
+const TrailingContext = createContext<{
+  text: (typeof COPY)['zh-CN'];
+  onOpen: (label: string) => void;
+}>({ text: COPY['zh-CN'], onOpen: () => {} });
+
+// 保持组件插槽引用稳定，避免父组件重渲染时整行尾插槽卸载重建。
+function FileTreeBasicRowTrailing({ row }: FileTreeRowSlotProps) {
+  const { text, onOpen } = useContext(TrailingContext);
+  const indicator = INDICATORS[row.uri];
+  return indicator ? (
+    <Indicator
+      indicator={indicator}
+      text={text}
+      onOpen={(label) => onOpen(`${label} · ${row.name}`)}
+    />
+  ) : null;
+}
+
+function FileTreeBasicDirectoryIcon({
+  row,
+  children,
+}: FileTreeDirectoryIconSlotProps) {
+  const indicator = INDICATORS[row.uri];
+  return indicator?.kind === 'wiki' ? (
+    <WikiBookIcon width={14} height={14} />
+  ) : (
+    children
+  );
+}
+
+const FILE_TREE_SLOTS = {
+  directoryIcon: FileTreeBasicDirectoryIcon,
+  rowTrailing: FileTreeBasicRowTrailing,
+};
 
 export default function FileTreeBasic() {
-  const lang = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const lang = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const t = COPY[lang];
-  const [failRefresh, setFailRefresh] = useState(false);
-  const [externalLoading, setExternalLoading] = useState(false);
-  const [notice, setNotice] =
-    useState<
-      keyof Pick<
-        typeof t,
-        'idle' | 'searched' | 'refreshing' | 'refreshed' | 'failed'
-      >
-    >('idle');
+  const [opened, setOpened] = useState('');
   // Directories expanded on first paint already carry their first page, so the
   // initial view shows content instead of an empty or loading row.
   const [open, setOpen] = useState<ReadonlySet<string>>(
-    new Set([USER, MEMORIES]),
+    new Set([USER, MEMORIES, PEERS, RESOURCES, WIKI]),
   );
   const [loaded, setLoaded] = useState<Record<string, Node[]>>(() => ({
     [USER]: childrenOf(USER).slice(0, PAGE),
     [MEMORIES]: childrenOf(MEMORIES).slice(0, PAGE),
+    [PEERS]: childrenOf(PEERS).slice(0, PAGE),
+    [RESOURCES]: childrenOf(RESOURCES).slice(0, PAGE),
+    [WIKI]: childrenOf(WIKI).slice(0, PAGE),
   }));
   const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
   // 默认选中一行，进页面就能看到选中态，不必先点一下。
@@ -71,81 +108,49 @@ export default function FileTreeBasic() {
 
   const rows = flatten(TREE, 0, { open, loaded, loading });
 
+  const trailingValue = useMemo(() => ({ text: t, onOpen: setOpened }), [t]);
+
   return (
-    <div>
-      <div
-        style={{
-          display: 'flex',
-          gap: 16,
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          marginBottom: 12,
-        }}
-      >
-        <label>
-          {t.caseLabel}{' '}
-          <Select
-            value={failRefresh ? 'failure' : 'success'}
-            onChange={(value) => {
-              if (value !== undefined) setFailRefresh(value === 'failure');
-            }}
-          >
-            <Select.Option value="success">{t.successCase}</Select.Option>
-            <Select.Option value="failure">{t.failureCase}</Select.Option>
-          </Select>
-        </label>
-        <Checkbox
-          checked={externalLoading}
-          onChange={(next) => setExternalLoading(next)}
+    <TrailingContext.Provider value={trailingValue}>
+      <div>
+        <div
+          style={{
+            height: 800,
+            maxWidth: 380,
+            border: '1px solid var(--color-border-2)',
+            borderRadius: 8,
+            overflow: 'hidden',
+          }}
         >
-          {' '}
-          {t.externalLoading}
-        </Checkbox>
+          <FileTree
+            rows={rows}
+            selectedKey={selected}
+            aria-label={t.treeLabel}
+            operations={{
+              select: (row) => {
+                setSelected(row.uri);
+                // 与宿主一致：点击行只展开，收起靠箭头。
+                if (row.type === 'directory' && !open.has(row.uri)) toggle(row);
+                return Promise.resolve();
+              },
+              toggleExpand: (row) => {
+                toggle(row);
+                return Promise.resolve();
+              },
+              loadMore: (row) => {
+                if (row.parentId) loadPage(row.parentId);
+                return Promise.resolve();
+              },
+            }}
+            slots={FILE_TREE_SLOTS}
+          />
+        </div>
+        {opened && (
+          <div role="status" className="ov-demo-feedback">
+            {opened}
+          </div>
+        )}
       </div>
-      <div style={{ height: 420 }}>
-        <FileTree
-          locale={lang}
-          rows={rows}
-          selectedId={selected}
-          loading={externalLoading}
-          onSearch={() => setNotice('searched')}
-          onRefresh={() => setNotice('refreshed')}
-          aria-label={t.treeLabel}
-          operations={{
-            search: async () => {},
-            refresh: async () => {
-              setNotice('refreshing');
-              await new Promise((resolve) => window.setTimeout(resolve, 800));
-              if (failRefresh) {
-                setNotice('failed');
-                throw new Error('Demo refresh failure');
-              }
-            },
-            select: (row) => {
-              setSelected(row.uri);
-              // 与宿主一致：点击行只展开，收起靠箭头。
-              if (row.type === 'directory' && !open.has(row.uri)) toggle(row);
-              return Promise.resolve();
-            },
-            toggleExpand: (row) => {
-              toggle(row);
-              return Promise.resolve();
-            },
-            loadMore: (row) => {
-              if (row.parentId) loadPage(row.parentId);
-              return Promise.resolve();
-            },
-          }}
-          renderRowIcon={(row) => <FileTypeIcon name={row.name} />}
-          renderRowTrailing={(row) => {
-            const indicator = INDICATORS[row.uri];
-            return indicator ? (
-              <Indicator indicator={indicator} text={t} />
-            ) : null;
-          }}
-        />
-      </div>
-      <p role={notice === 'failed' ? 'alert' : 'status'}>{t[notice]}</p>
-    </div>
+    </TrailingContext.Provider>
   );
 }

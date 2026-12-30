@@ -78,7 +78,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 :::
 
-卸载 TRAE 时把 `trae-cn` 换成 `trae`。卸载会移除 OpenViking 管理的 Hook、MCP 配置和 skill；你修改过的 skill 和同名的非托管目录会保留。TraeCode CLI 2.0 使用 `trae-cli plugin uninstall openviking-memory@openviking`；旧版 1.0 插件留下的副本用 `--harness trae-cli --uninstall` 删除。
+卸载 TRAE 时把 `trae-cn` 换成 `trae`。卸载会移除 OpenViking 管理的 Hook、MCP 配置和 skill；你修改过的 skill 和同名的非托管目录会保留。TraeCode CLI 2.0 使用 `--harness trae-cli`，它会移除插件及其 marketplace，以及旧版 1.0 插件留下的副本。
 
 ## 故障排查
 

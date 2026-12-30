@@ -132,7 +132,7 @@ class UploadTokenStore:
         """Mint a fresh token bound to the caller identity and ingestion parameters.
 
         ``actor_peer_id`` is captured from the minting request's context so server-side
-        auto-ingest keeps the caller's peer scope (reason-memory routing) — it is NOT taken
+        auto-ingest keeps the caller's peer scope — it is NOT taken
         from the later upload request's headers, which could be spoofed. Returns
         (token, expires_at).
         """

@@ -50,7 +50,7 @@ describe('experience listing server pagination', () => {
     const signal = new AbortController().signal
     const result = await fetchExperiences({
       experiencesUri,
-      page: 502,
+      page: 501,
       pageSize: 2,
       signal,
     })
@@ -74,10 +74,10 @@ describe('experience listing server pagination', () => {
   it('keeps full final pages and advances by raw page size', async () => {
     get.mockResolvedValueOnce(response([file('a.md'), file('b.md')], true))
     get.mockResolvedValueOnce(response([file('c.md'), file('d.md')], false))
-    await fetchExperiences({ experiencesUri, page: 1, pageSize: 2 })
+    await fetchExperiences({ experiencesUri, page: 0, pageSize: 2 })
     const last = await fetchExperiences({
       experiencesUri,
-      page: 2,
+      page: 1,
       pageSize: 2,
     })
     expect(get.mock.calls[1][0].query.offset).toBe(2)
@@ -90,11 +90,11 @@ describe('experience listing server pagination', () => {
       response([{ ...file('folder'), isDir: true }, file('notes.json')], true),
     )
     expect(
-      await fetchExperiences({ experiencesUri, page: 1, pageSize: 2 }),
+      await fetchExperiences({ experiencesUri, page: 0, pageSize: 2 }),
     ).toEqual({
       items: [],
       hasMore: true,
-      page: 1,
+      page: 0,
       pageSize: 2,
     })
   })
@@ -117,7 +117,7 @@ describe('experience listing server pagination', () => {
     )
     const result = await fetchExperiences({
       experiencesUri,
-      page: 1,
+      page: 0,
       pageSize: 20,
     })
     expect(result.items.map((item) => item.name)).toEqual(['a.md', 'B.MD'])
@@ -126,11 +126,11 @@ describe('experience listing server pagination', () => {
   it('allows an empty later page without inventing a total', async () => {
     get.mockResolvedValue(response([], false))
     expect(
-      await fetchExperiences({ experiencesUri, page: 3, pageSize: 50 }),
+      await fetchExperiences({ experiencesUri, page: 2, pageSize: 50 }),
     ).toEqual({
       items: [],
       hasMore: false,
-      page: 3,
+      page: 2,
       pageSize: 50,
     })
   })
@@ -140,7 +140,7 @@ describe('experience listing server pagination', () => {
     async (payload) => {
       get.mockResolvedValue(payload)
       await expect(
-        fetchExperiences({ experiencesUri, page: 1, pageSize: 20 }),
+        fetchExperiences({ experiencesUri, page: 0, pageSize: 20 }),
       ).rejects.toThrow()
     },
   )
@@ -155,7 +155,7 @@ describe('experience listing server pagination', () => {
       },
     })
     expect(
-      (await fetchExperiences({ experiencesUri, page: 1, pageSize: 20 })).items,
+      (await fetchExperiences({ experiencesUri, page: 0, pageSize: 20 })).items,
     ).toEqual([])
   })
 
@@ -169,7 +169,7 @@ describe('experience listing server pagination', () => {
       },
     })
     await expect(
-      fetchExperiences({ experiencesUri, page: 1, pageSize: 20 }),
+      fetchExperiences({ experiencesUri, page: 0, pageSize: 20 }),
     ).rejects.toMatchObject({ statusCode: 403 })
   })
 })
@@ -281,7 +281,7 @@ describe('experience search', () => {
     expect(result).toEqual({
       items: [file('matching.md')],
       hasMore: false,
-      page: 1,
+      page: 0,
       pageSize: 1,
     })
   })

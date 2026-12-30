@@ -14,7 +14,7 @@ description: Complete command, subcommand, flag, role, and environment variable 
 | `openviking-server init` | Interactive wizard to create or update `ov.conf` | `ov.conf` |
 | `openviking-server doctor` | Offline and pre-flight health checks (no running server needed) | `ov.conf` |
 | `openviking-server ingest <cmd>` | Replay local agent-harness conversation logs into OpenViking | `ov.conf` `ingest` section (or env vars) |
-| `openviking-gateway [init]` | Initialize or run standalone OpenViking Gateway | `gateway.conf` (`--config`, `OPENVIKING_GATEWAY_CONFIG_FILE`, `~/.openviking/gateway.conf`, `/etc/openviking/gateway.conf`) |
+| `openviking-gateway [init]` | Initialize or run standalone OpenViking Context API | `gateway.conf` (`--config`, `OPENVIKING_GATEWAY_CONFIG_FILE`, `~/.openviking/gateway.conf`, `/etc/openviking/gateway.conf`) |
 
 `--config <path>` (or `--config=<path>`) is pre-parsed before importing `openviking` and sets `OPENVIKING_CONFIG_FILE` for `init`, `doctor`, `ingest`, and server startup alike.
 
@@ -77,7 +77,7 @@ Interactively guides first-time setup and writes `ov.conf`:
 - Embedding and VLM providers (including OpenAI Codex OAuth login/import)
 - Optional local Ollama `query_planner` model pull and configuration
 - Local storage workspace and server listen address / authentication
-- Optional embedded Gateway enablement
+- Optional embedded Gateway enablement (API-key servers get an `ovgm_*` management key)
 
 Pressing `Ctrl+C` exits with status `130` without writing a partial file.
 
@@ -122,7 +122,7 @@ openviking-server ingest <subcommand> [options]
 
 ## Standalone Gateway (`openviking-gateway`)
 
-Runs OpenViking Gateway as an independent process decoupled from `openviking-server` (never reads `ov.conf` or `OPENVIKING_CONFIG_FILE`).
+Runs OpenViking Context API as an independent process decoupled from `openviking-server` (never reads `ov.conf` or `OPENVIKING_CONFIG_FILE`).
 
 ```bash
 openviking-gateway init [--config /path/to/gateway.conf]
@@ -131,7 +131,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 | Option / Subcommand | Purpose |
 |---|---|
-| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, optionally generates an `ovgm_*` management key) |
+| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, generates an `ovgm_*` management key by default) |
 | `--config <path>` | Override config path (exported to `OPENVIKING_GATEWAY_CONFIG_FILE`; default lookup: `~/.openviking/gateway.conf`, then `/etc/openviking/gateway.conf`) |
 
 `openviking-gateway` accepts no other CLI flags (`--host`, `--port`, etc. are rejected with an error). Configure runtime settings in `gateway.conf` or via `OPENVIKING_GATEWAY_<FIELD>` environment variables; see [Gateway Configuration](../config/gateway.md).

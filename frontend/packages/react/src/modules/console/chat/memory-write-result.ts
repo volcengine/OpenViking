@@ -152,7 +152,3 @@ export function readVikingBotMemoryWriteResult({
     ...(completed && taskId && { completedTaskId: taskId }),
   };
 }
-
-export function isVikingBotMemoryWriteResult(input: MemoryWriteInput) {
-  return readVikingBotMemoryWriteResult(input).written;
-}

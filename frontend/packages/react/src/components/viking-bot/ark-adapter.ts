@@ -64,10 +64,14 @@ const toReasoningItem = (
       : new Date(part.completedAt).getTime(),
 });
 
+// Use a view key without changing service IDs in the message model.
+export const toolViewKey = (id: string, index: number) =>
+  JSON.stringify([index, id]);
 const toToolItem = (
   part: Extract<VikingBotMessagePart, { type: 'tool' }>,
+  index: number,
 ): ActivityTimelineItem => ({
-  id: part.id,
+  id: toolViewKey(part.id, index),
   type: 'mcpToolCall',
   status: toStatus(part.status),
   server: part.server ?? '',
@@ -93,28 +97,73 @@ const isActivityPart = (part: VikingBotMessagePart) =>
 export function mergeToolResults(
   parts: readonly VikingBotMessagePart[],
 ): VikingBotMessagePart[] {
-  const results = new Map(
-    parts.flatMap((part) =>
-      part.type === 'tool_result' ? [[part.id, part] as const] : [],
-    ),
-  );
-  const calls = new Set(
-    parts.flatMap((part) => (part.type === 'tool' ? [part.id] : [])),
-  );
-  return parts
-    .filter((part) => part.type !== 'tool_result' || !calls.has(part.id))
-    .map((part) => {
-      if (part.type !== 'tool') return part;
-      const result = results.get(part.id);
-      return result
-        ? {
-            ...part,
-            output: result.output,
-            results: result.results ?? part.results,
-            status: result.isError ? 'error' : 'completed',
-          }
-        : part;
-    });
+  type Result = Extract<VikingBotMessagePart, { type: 'tool_result' }>;
+  // IDs are reusable. A missing group is safe only when exactly one call
+  // matches in this iteration. Preserve ambiguous results as standalone rows.
+  const calls = new Map<string, number[]>();
+  const pending = new Map<number, Result>();
+  const merged = new Map<number, Result>();
+  const consumed = new Set<number>();
+  const flush = () => {
+    for (const [at, result] of pending) {
+      const candidates = calls.get(result.id) ?? [];
+      const exact = result.groupId
+        ? candidates.filter((i) => {
+            const call = parts[i];
+            return call.type === 'tool' && call.groupId === result.groupId;
+          })
+        : [];
+      const matches = exact.length
+        ? exact
+        : candidates.filter((i) => {
+            const call = parts[i];
+            return call.type === 'tool' && (!result.groupId || !call.groupId);
+          });
+      if (matches.length !== 1) continue;
+      const i = matches[0];
+      const previous = merged.get(i);
+      if (
+        previous &&
+        (previous.output !== result.output ||
+          previous.isError !== result.isError)
+      )
+        continue;
+      merged.set(i, {
+        ...result,
+        results: result.results ?? previous?.results,
+        tasks: result.tasks ?? previous?.tasks,
+      });
+      consumed.add(at);
+    }
+    pending.clear();
+    calls.clear();
+  };
+  let iteration: number | undefined;
+  parts.forEach((part, index) => {
+    if (part.type === 'iteration') {
+      if (iteration !== part.iteration) flush();
+      iteration = part.iteration;
+    } else if (part.type === 'tool' && part.id) {
+      const indices = calls.get(part.id) ?? [];
+      indices.push(index);
+      calls.set(part.id, indices);
+    } else if (part.type === 'tool_result') pending.set(index, part);
+  });
+  flush();
+  return parts.flatMap((part, index): VikingBotMessagePart[] => {
+    if (consumed.has(index)) return [];
+    const result = merged.get(index);
+    if (!result || part.type !== 'tool') return [part];
+    return [
+      {
+        ...part,
+        output: result.output,
+        results: result.results ?? part.results,
+        tasks: result.tasks ?? part.tasks,
+        status: result.isError ? 'error' : 'completed',
+      },
+    ];
+  });
 }
 
 /**
@@ -139,7 +188,7 @@ export function groupActivityParts(parts: readonly VikingBotMessagePart[]): {
     group.items.push(
       part.type === 'reasoning'
         ? toReasoningItem(part, index)
-        : toToolItem(part),
+        : toToolItem(part, index),
     );
   });
 

@@ -21,26 +21,23 @@ import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
 /** Internal command execution and draft orchestration. */
 export function useConsole(
   {
-    mode: controlledMode,
+    mode: requested,
     modes = ['conversation', 'command'],
     defaultMode = 'conversation',
-    locale: localeProp,
     scopeKey,
-    commandHistoryKey,
     onModeChange,
-    requestOptions = {},
-    taskService,
+    tasks,
     commandOptions,
   }: ConsoleOptions = {},
   conversationIdentity?: object,
   conversationScopeKey?: string,
 ): ConsoleResult {
   const event = useTrack();
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
+  const commandHistoryKey = commandOptions?.historyKey;
   const tracking = useTaskTracking({
-    requestOptions,
     scopeKey,
-    taskService,
+    taskService: tasks?.service,
     origin: 'command',
   });
   const analytics = useCommandAnalytics(tracking.tasks, tracking.source.key);
@@ -48,26 +45,13 @@ export function useConsole(
   const inheritedSignal = useOvSignal();
   const [fallback] = useState(() => createOvClient());
   const client = inherited ?? fallback;
-  const {
-    baseURL,
-    apiKey,
-    accountId,
-    userId,
-    resourceId,
-    signal = inheritedSignal,
-  } = requestOptions;
   const controller = useMemo(() => {
     // scopeKey explicitly invalidates dynamic identity functions without storing credentials.
     void scopeKey;
     return createConsoleController(
       client,
       {
-        baseURL,
-        apiKey,
-        accountId,
-        userId,
-        resourceId,
-        signal,
+        signal: inheritedSignal,
       },
       tracking.track,
       analytics,
@@ -75,12 +59,7 @@ export function useConsole(
     );
   }, [
     client,
-    baseURL,
-    apiKey,
-    accountId,
-    userId,
-    resourceId,
-    signal,
+    inheritedSignal,
     scopeKey,
     commandHistoryKey,
     tracking.track,
@@ -104,13 +83,21 @@ export function useConsole(
     conversationIdentity,
     conversationScopeKey,
   );
-  const [internalMode, setInternalMode] = useState<ConsoleMode>(defaultMode);
+  // A JavaScript caller may pass a mode without a writer. Treat it as an initial choice.
+  const controlledMode = onModeChange ? requested : undefined;
+  const [internalMode, setInternalMode] = useState<ConsoleMode>(
+    requested ?? defaultMode,
+  );
   const requestedMode = controlledMode ?? internalMode;
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0];
-  const records = localizeConsoleRecords(
-    projectConsoleTasks(state.records, tracking.tasks),
-    locale,
-    commandOptions,
+  const records = useMemo(
+    () =>
+      localizeConsoleRecords(
+        projectConsoleTasks(state.records, tracking.tasks),
+        locale,
+        commandOptions,
+      ),
+    [state.records, tracking.tasks, locale, commandOptions],
   );
   // Only replace a generated error when its translated text changes.
   const commandError = state.error;
@@ -159,6 +146,6 @@ export function useConsole(
       controller.execute(command, locale, commandOptions),
     retry: () => controller.retry(locale, commandOptions),
     cancel: controller.cancel,
-    clear: () => controller.clear(commandOptions?.preserveHistoryOnNewSession),
+    clear: () => controller.clear(),
   };
 }

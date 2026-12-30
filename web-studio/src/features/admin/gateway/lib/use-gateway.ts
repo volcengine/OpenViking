@@ -176,6 +176,8 @@ export function useGateway() {
     accessQuery,
     /** Upstreams and profiles can be viewed and tested, not changed. */
     readOnly: !access?.can_write_objects,
+    /** The management key would lift read-only; false when none is configured. */
+    canUnlock: Boolean(access?.managed) && !access?.can_write_objects,
     canIssueForOthers: Boolean(access?.can_issue_for_others),
   }
 }

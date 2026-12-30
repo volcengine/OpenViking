@@ -14,6 +14,7 @@
 .status-dot { display: inline-block; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--vp-c-brand-1); }
 .hero-copy h1 { font-family: var(--vp-font-family-display); margin: 28px 0 23px; font-size: clamp(44px, 5.3vw, 72px); line-height: 1.05; letter-spacing: -.058em; font-weight: 500; }
 .hero-copy h1 em { font-family: var(--vp-font-family-display); font-weight: 400; color: var(--vp-c-brand-1); letter-spacing: -.055em; }
+:lang(zh) .hero-copy h1, :lang(zh) .hero-copy h1 em { font-weight: 600; }
 :lang(zh) .hero-copy h1 { line-height: 1.25; letter-spacing: -.045em; }
 :lang(zh) .hero-copy h1 em { display: inline-block; max-width: 100%; font-style: normal; text-wrap: balance; }
 .hero-description { max-width: 490px; font-size: 17px; line-height: 1.85; color: var(--home-muted); }

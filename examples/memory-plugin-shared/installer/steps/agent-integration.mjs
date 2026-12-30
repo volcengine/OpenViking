@@ -105,8 +105,9 @@ export function uninstallHostSkills(ctx, client, skillsDir) {
   }
 }
 
-function anyIntegrationLeft(ctx) {
-  return INTEGRATION_DIRS.some((name) => isDir(ctx.paths.integration(name)));
+/** `removing`: clients an uninstall is about to remove. */
+export function anyIntegrationLeft(ctx, removing = []) {
+  return INTEGRATION_DIRS.some((name) => !removing.includes(name) && isDir(ctx.paths.integration(name)));
 }
 
 export function removeSharedRuntimeIfUnused(ctx) {

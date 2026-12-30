@@ -48,7 +48,7 @@ async function mountHistory(loadMessages) {
       locale: 'en-US',
       sessions: view.sessions,
       messages: [],
-      messageList: view.messageList ?? loadedMessages,
+      slots: { messageList: view.slots?.messageList ?? loadedMessages },
     });
   }
   const view = await mount(h(HistoryProbe));

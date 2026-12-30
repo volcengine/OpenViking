@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import zipfile
+from contextlib import asynccontextmanager
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.backup_metadata import BackupMetadata
 from openviking.storage.live_context_mount_store import LiveContextMountStore
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
@@ -72,6 +75,7 @@ class PackService:
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
         self._account_manager = None
+        self._mcp_service = None
         self._mount_store = mount_store
         self._full_dump_lock = asyncio.Lock()
 
@@ -88,34 +92,47 @@ class PackService:
         self._ensure_initialized()
         if self._account_manager is None or self._mount_store is None:
             raise FailedPreconditionError("Full dump requires account and mount providers")
+        if self._mcp_service is not mcp:
+            raise FailedPreconditionError("Full dump requires pack to use the same MCP service")
         mcp.require_mount_store(self._mount_store)
 
-    async def snapshot_full_dump_mounts(self, ctx):
-        async with self._mount_store.lock(ctx):
-            return await self._mount_store.snapshot(ctx)
-
-    def prepare_full_dump_bundle(self, bundle, resolve_part, verified_parts):
+    @asynccontextmanager
+    async def prepare_full_dump_bundle(self, bundle, resolve_part, verified_parts, ctx, user_ids):
         """Keep OVPack preparation and provider details inside the pack service."""
-        from openviking.storage.ovpack.operations import _prepared_bundle_parts
+        from openviking.storage.ovpack.operations import (
+            _prepared_bundle_parts,
+            prepare_backup_bundle_metadata,
+        )
 
-        return _prepared_bundle_parts(
+        metadata = BackupMetadata(
+            self._mcp_service,
+            self._mount_store,
+            self._ensure_initialized(),
+            ctx,
+            user_ids,
+            preserve_other_users=True,
+        )
+        async with _prepared_bundle_parts(
             bundle,
             "viking://",
             resolve_part,
             verified_parts=verified_parts,
-        )
+        ) as prepared:
+            prepare_backup_bundle_metadata(bundle, prepared, metadata, required=True)
+            yield prepared, metadata
 
     async def restore_full_dump_bundle(self, bundle, prepared, ctx, *, acl_enabled):
         """Reuse validation held by the full dump's preparation context."""
         from openviking.storage.ovpack.operations import restore_prepared_ovpack_bundle
 
+        archives, metadata = prepared
         return await self._restore_archive(
             restore_prepared_ovpack_bundle,
             self._viking_fs,
             bundle,
-            prepared,
+            archives,
             self._account_maintenance_ctx(ctx),
-            use_mounts=True,
+            backup_metadata=metadata,
             on_conflict="overwrite",
             acl_mode="restore" if acl_enabled else "preserve",
             vector_store=self._vector_store,
@@ -149,13 +166,6 @@ class PackService:
             raise FailedPreconditionError("Full dump requires the configured vector backend")
         await self._vector_store.validate_restore_contract(account_id, candidate)
 
-    async def _mount_operation(self, operation, *args, use_mounts=False, **kwargs):
-        """Pass the mount store only for opt-in backup and restore operations."""
-        store = self._mount_store if use_mounts else None
-        if use_mounts and store is None:
-            raise FailedPreconditionError("Live context handling requires a configured mount store")
-        return await operation(*args, mount_store=store, **kwargs)
-
     def set_account_manager(self, manager) -> None:
         """Bind the configured registry; embedded/dev deployments may have none."""
         self._account_manager = manager
@@ -167,7 +177,7 @@ class PackService:
     async def _restore_archive(self, operation, *args, **kwargs):
         """Map ZIP errors from manifest inspection and payload validation alike."""
         try:
-            return await self._mount_operation(operation, *args, **kwargs)
+            return await operation(*args, **kwargs)
         except zipfile.BadZipFile as exc:
             raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
 
@@ -176,11 +186,13 @@ class PackService:
         viking_fs: VikingFS,
         vector_store=None,
         vector_config_resolver=None,
+        mcp_service: MCPService | None = None,
     ) -> None:
         """Set pack service dependencies."""
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
+        self._mcp_service = mcp_service
 
     def set_pack_config(self, pack_config: Any) -> None:
         """Apply PackConfig sizing thresholds."""
@@ -259,22 +271,20 @@ class PackService:
         ctx: RequestContext,
         include_vectors: bool | None = None,
         include_acl: bool = False,
-        *,
-        include_live_context: bool = False,
     ) -> str:
         """Back up the current account as a single restore-only .ovpack file."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
-        return await self._mount_operation(
-            local_backup_ovpack,
+        backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
+        return await local_backup_ovpack(
             self._ensure_initialized(),
             to,
-            use_mounts=include_live_context,
             ctx=maintenance_ctx,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             include_vectors=bool(include_vectors),
             max_single_file_bytes=self.max_single_file_bytes,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def backup_ovpack_bundle(
@@ -283,17 +293,15 @@ class PackService:
         *,
         max_part_size: Optional[int] = None,
         include_vectors: bool | None = None,
-        include_live_context: bool = False,
         include_acl: bool = False,
         on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
         output_dir: str | None = None,
     ) -> dict[str, Any]:
         """Back up the current account as a multi-part OVPack v3 bundle."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
-        return await self._mount_operation(
-            local_backup_ovpack_bundle,
+        backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
+        return await local_backup_ovpack_bundle(
             self._ensure_initialized(),
-            use_mounts=include_live_context,
             ctx=maintenance_ctx,
             max_part_size=max_part_size or self.default_part_size_bytes,
             vector_store=self._vector_store,
@@ -302,6 +310,7 @@ class PackService:
             on_part_ready=on_part_ready,
             output_dir=output_dir,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def import_ovpack(
@@ -355,6 +364,17 @@ class PackService:
             on_write=on_write,
         )
 
+    async def _backup_metadata(self, ctx: RequestContext) -> BackupMetadata:
+        user_ids = [ctx.user.user_id]
+        if self._account_manager is not None:
+            page = await self._account_manager.list_users_page(
+                ctx.account_id, limit=None, expose_key=False
+            )
+            user_ids = [user["user_id"] for user in page["users"]]
+        return BackupMetadata(
+            self._mcp_service, self._mount_store, self._ensure_initialized(), ctx, user_ids
+        )
+
     async def restore_ovpack(
         self,
         file_path: str,
@@ -363,8 +383,6 @@ class PackService:
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
         acl_mode: Optional[str] = None,
-        *,
-        restore_live_context: bool = False,
     ) -> str:
         """Restore a single backup .ovpack file to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
@@ -372,7 +390,7 @@ class PackService:
             local_restore_ovpack,
             self._ensure_initialized(),
             file_path,
-            use_mounts=restore_live_context,
+            backup_metadata=await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             on_conflict=on_conflict,
             vector_mode=vector_mode,
@@ -393,7 +411,6 @@ class PackService:
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
         acl_mode: Optional[str] = None,
-        restore_live_context: bool = False,
     ) -> str:
         """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
@@ -401,7 +418,7 @@ class PackService:
             local_restore_ovpack_bundle,
             self._ensure_initialized(),
             manifest_path,
-            use_mounts=restore_live_context,
+            backup_metadata=await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             resolve_part=resolve_part,
             expected_part_count=expected_part_count,

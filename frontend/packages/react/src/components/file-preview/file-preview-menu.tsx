@@ -1,17 +1,19 @@
-import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
-import { Button } from '@arco-design/web-react';
-import { Fragment, useState } from 'react';
-import { CheckIcon } from '../../icons/index.js';
+import { Button, Dropdown, Menu } from '@arco-design/web-react';
+import { useEffect, useRef, useState } from 'react';
+import { navigateListKeyboard } from '../../shared/keyboard-list-navigation.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import {
-  Dropdown,
-  DropdownItem,
-  DropdownSeparator,
-} from '../../shared/primitives/dropdown/index.js';
 import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 import type { FilePreviewAction } from './action-types.js';
 import type { FilePreviewLabels } from './types.js';
 import { useFilePreviewCommands } from './file-preview-command-state.js';
+import { PreviewMenuItem } from './file-preview-menu-item.js';
+import {
+  focusBoundaryMenuItem,
+  getMenuBoundaryDirection,
+} from './menu-navigation.js';
+
+const ENABLED_MENUITEM =
+  'button[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
 /** The preview owns commands and pending state; Dropdown owns menu interaction. */
 export function FilePreviewMenu({
@@ -29,53 +31,94 @@ export function FilePreviewMenu({
 }) {
   const visibleGroups = groups.filter((group) => group.length > 0);
   const { scope } = useFilePreviewCommands();
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const keepOpenRef = useRef(false);
+  const focusOnOpenRef = useRef<'first' | 'last' | false>(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [feedbackAction, setFeedbackAction] = useState<{
     group: number;
     key: string;
   }>();
-  // The menu surface unmounts when closed. Keep feedback with its trigger and
-  // key it by scope alone: adding, removing or reordering another copy item
-  // must not discard a pending write. The clicked group and key decide which
-  // item shows the result.
+  if (disabled && open) setOpen(false);
+  const isOpen = !disabled && open;
+  const focusBoundaryItem = (direction: 'first' | 'last') => {
+    if (!focusBoundaryMenuItem(menuRef.current, ENABLED_MENUITEM, direction)) {
+      return false;
+    }
+    focusOnOpenRef.current = false;
+    return true;
+  };
+  useEffect(() => {
+    setReady(isOpen);
+    if (!isOpen) focusOnOpenRef.current = false;
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || !focusOnOpenRef.current) return;
+    if (!focusBoundaryItem(focusOnOpenRef.current) && ready) {
+      focusOnOpenRef.current = false;
+    }
+  }, [isOpen, ready]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleFocusIn = (event: FocusEvent) => {
+      if (
+        event.target instanceof Node &&
+        !menuRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('focusin', handleFocusIn);
+    return () => document.removeEventListener('focusin', handleFocusIn);
+  }, [isOpen]);
   const { copy, status } = useCopyFeedback(scope);
   const select = (action: FilePreviewAction, group: number) => {
     if (pending) return;
     if (!action.copyFeedback) {
+      setOpen(false);
       void onSelect(action);
       return;
     }
+    keepOpenRef.current = true;
     void copy(() => {
       setFeedbackAction({ group, key: action.key });
       return onSelect(action);
     });
   };
   if (visibleGroups.length === 0) return null;
-  return (
-    <Dropdown
-      disabled={disabled}
-      className="ov-file-preview__menu-surface"
-      menuClassName="ov-file-preview__menu"
-      trigger={
-        <Button
-          size="small"
-          type="default"
-          iconOnly
-          className="ov-file-preview__toolbar-button"
-          aria-label={text.moreActions}
-          title={text.moreActions}
-          disabled={disabled}
-          aria-busy={pending}
-        >
-          <MoreIcon width={16} height={16} aria-hidden="true" />
-        </Button>
-      }
-    >
-      {visibleGroups.map((group, index) => (
-        <Fragment key={index}>
-          {index > 0 ? <DropdownSeparator /> : null}
-          {group.map((action) => (
+  const droplist = isOpen ? (
+    <div ref={menuRef} data-ready={ready || undefined}>
+      <Menu
+        role="menu"
+        className="ov-file-preview__menu"
+        onKeyDown={(event) =>
+          navigateListKeyboard(event, menuRef.current, {
+            selector: ENABLED_MENUITEM,
+            closeOnTab: true,
+            onClose: () => {
+              setOpen(false);
+              if (event.key === 'Escape') triggerRef.current?.focus();
+            },
+          })
+        }
+      >
+        {visibleGroups.flatMap((group, index) => [
+          ...(index > 0
+            ? [
+                <div
+                  key={`sep:${index}`}
+                  role="separator"
+                  className="ov-file-preview__menu-separator"
+                />,
+              ]
+            : []),
+          ...group.map((action) => (
             <PreviewMenuItem
-              key={action.key}
+              key={`${index}:${action.key}`}
+              itemKey={`${index}:${action.key}`}
               className={['ov-file-preview__menu-item', action.className]
                 .filter(Boolean)
                 .join(' ')}
@@ -93,57 +136,64 @@ export function FilePreviewMenu({
               failureLabel={text.copyFailed}
               execute={() => select(action, index)}
             />
-          ))}
-        </Fragment>
-      ))}
-    </Dropdown>
+          )),
+        ])}
+      </Menu>
+    </div>
+  ) : (
+    <div />
   );
-}
-
-function PreviewMenuItem({
-  action,
-  failureLabel,
-  status,
-  busy,
-  execute,
-  ...props
-}: {
-  action: FilePreviewAction;
-  failureLabel: string;
-  status: 'idle' | 'copied' | 'failed';
-  busy: boolean;
-  className?: string;
-  disabled?: boolean;
-  execute: () => void;
-}) {
-  const ref = usePreviewActionExposure([action]);
-  const copied = status === 'copied';
-  const feedback = copied
-    ? action.copyFeedback?.successLabel
-    : status === 'failed'
-      ? failureLabel
-      : undefined;
   return (
-    <DropdownItem
-      {...props}
-      ref={ref}
-      closeOnClick={!action.copyFeedback}
-      // Native disabling blurs a focused copy item and closes its menu.
-      aria-disabled={action.copyFeedback && busy ? true : undefined}
-      aria-busy={action.copyFeedback && busy ? true : undefined}
-      onClick={execute}
+    <Dropdown
+      disabled={disabled}
+      trigger="click"
+      position="br"
+      unmountOnExit
+      popupVisible={isOpen}
+      onVisibleChange={(next) => {
+        if (!next && keepOpenRef.current) {
+          keepOpenRef.current = false;
+          return;
+        }
+        setOpen(next);
+      }}
+      droplist={droplist}
+      triggerProps={{
+        escToClose: true,
+        className: 'ov-file-preview__menu-surface',
+      }}
     >
-      <span className="ov-file-preview__action-icon" aria-hidden="true">
-        {copied ? <CheckIcon /> : action.icon}
-      </span>
-      <span className="ov-file-preview__menu-label">
-        {feedback ?? action.label}
-      </span>
-      {action.copyFeedback ? (
-        <span className="ov-path-copy-status" role="status">
-          {feedback}
-        </span>
-      ) : null}
-    </DropdownItem>
+      <Button
+        ref={triggerRef}
+        size="small"
+        type="default"
+        iconOnly
+        className="ov-file-preview__toolbar-button"
+        aria-label={text.moreActions}
+        aria-haspopup="menu"
+        title={text.moreActions}
+        disabled={disabled}
+        aria-busy={pending}
+        aria-expanded={isOpen}
+        onKeyDown={(event) => {
+          const direction = getMenuBoundaryDirection(event.key);
+          if (!direction || disabled) return;
+          event.preventDefault();
+          if (isOpen) {
+            if (ready) {
+              focusBoundaryItem(direction);
+              focusOnOpenRef.current = false;
+            } else if (!focusBoundaryItem(direction)) {
+              focusOnOpenRef.current = direction;
+            }
+            return;
+          }
+          focusOnOpenRef.current = direction;
+          setOpen(true);
+        }}
+      >
+        <MoreIcon width={16} height={16} aria-hidden="true" />
+      </Button>
+    </Dropdown>
   );
 }

@@ -51,25 +51,28 @@ export default function ModulesBasic() {
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<readonly VikingBotReference[]>();
   return (
-    <OpenVikingProvider baseURL="https://demo.invalid" fetch={demoFetch}>
+    <OpenVikingProvider baseUrl="https://demo.invalid" fetch={demoFetch}>
       <div className="ov-demo-modules">
         <FileBrowser
           ref={browser}
-          locale={locale}
           rootUri={ROOT}
           readOnly
-          dashboardKinds={[]}
-          style={{ height: 460 }}
-          onSelect={({ uri, name, type }) => {
+          slots={{ dashboard: null }}
+          style={{ height: 800 }}
+          onNavigate={(intent) => {
+            if (intent.kind === 'resource' || intent.kind === 'missing') return;
+            const {
+              uri,
+              entry: { name, type },
+            } = intent;
             if (mode === 'conversation' && type === 'directory')
               setSelected([{ uri, name, type }]);
           }}
         />
         <Console
-          locale={locale}
           mode={mode}
           onModeChange={setMode}
-          style={{ height: 460 }}
+          style={{ height: 800 }}
           onOpenUri={(uri) => void browser.current?.openResource(uri)}
           conversation={{
             messages: [],
@@ -77,7 +80,7 @@ export default function ModulesBasic() {
             onDraftChange: setDraft,
             references: {
               rows,
-              selected,
+              value: selected,
               onChange: setSelected,
             },
             onSend: ({ references }) => {

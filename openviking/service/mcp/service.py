@@ -21,6 +21,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, Implementation, Tool
 
+from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -37,6 +38,7 @@ from openviking.server.identity import RequestContext
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.tags import normalize_search_tags
@@ -126,7 +128,7 @@ class MCPService:
         self._service = service
         self._async_agfs: AsyncAGFSClient | None = None
         self._locks: dict[str, asyncio.Lock] = {}
-        self._mount_store = mount_store if mount_store is not None else LiveContextMountStore()
+        self._mount_store = mount_store if mount_store is not None else SQLiteLiveContextMountStore()
 
     def _agfs(self) -> AsyncAGFSClient:
         if self._async_agfs is None:
@@ -147,44 +149,119 @@ class MCPService:
                 "Full dump requires MCP and pack to share the mount store"
             )
 
-    async def snapshot_registries(self, account_id: str, user_ids) -> dict:
-        """Capture registry documents under the service-owned account lock."""
-        async with self._lock(account_id):
-            return {
-                "agent" if owner is None else f"user/{owner}": await self._read_document(
-                    self._registry_path(account_id, owner)
-                )
-                for owner in [None, *user_ids]
-            }
-
-    @staticmethod
-    def validate_registry_snapshot(documents: dict, user_ids) -> None:
-        owners = {"agent", *(f"user/{user_id}" for user_id in user_ids)}
-        if (
-            not isinstance(documents, dict)
-            or set(documents) != owners
-            or any(
-                not isinstance(doc, dict)
-                or doc.get("version") != _REGISTRY_VERSION
-                or not isinstance(doc.get("servers"), dict)
-                for doc in documents.values()
-            )
-        ):
-            raise InvalidArgumentError("Invalid full dump MCP documents")
-
-    async def restore_registries(self, account_id: str, documents: dict, user_ids) -> None:
-        """Replay complete documents; a partial write is repaired by the next replay."""
-        self.validate_registry_snapshot(documents, user_ids)
-        async with self._lock(account_id):
-            for owner, document in documents.items():
-                user_id = None if owner == "agent" else owner[len("user/") :]
-                await self._write_document(self._registry_path(account_id, user_id), document)
-
     @staticmethod
     def _registry_path(account_id: str, user_id: str | None = None) -> str:
         if user_id is not None:
             return f"/local/{account_id}/_system/mcps/{user_id}.json"
         return f"/local/{account_id}/_system/mcps.json"
+
+    async def snapshot_registries(
+        self, account_id: str, user_ids: list[str] | None = None
+    ) -> dict[str, dict]:
+        """Capture existing registry documents under the account lock."""
+        documents = {}
+        async with self._lock(account_id):
+            if user_ids is None:
+                user_ids = await self._list_registry_owners(account_id)
+            for owner in [None, *user_ids]:
+                name = "agent" if owner is None else f"user/{owner}"
+                try:
+                    raw = _decode_read_result(
+                        await self._agfs().read(self._registry_path(account_id, owner))
+                    )
+                except (AGFSNotFoundError, FileNotFoundError):
+                    continue
+                try:
+                    documents[name] = json.loads(raw)
+                except ValueError as exc:
+                    raise InvalidArgumentError(f"Invalid MCP registry {name}: {exc}") from exc
+        self.validate_registry_snapshot(documents, user_ids)
+        return documents
+
+    async def _list_registry_owners(self, account_id: str) -> list[str]:
+        try:
+            entries = await self._agfs().ls(f"/local/{account_id}/_system/mcps")
+        except (AGFSNotFoundError, FileNotFoundError):
+            return []
+        return [
+            entry["name"][:-5]
+            for entry in entries
+            if not entry.get("isDir")
+            and entry["name"].endswith(".json")
+            and not validate_user_id(entry["name"][:-5])
+        ]
+
+    @classmethod
+    def validate_registry_snapshot(cls, documents: dict, user_ids: list[str] | None) -> None:
+        """Validate owners and registry documents before any restore writes."""
+        if not isinstance(documents, dict):
+            raise InvalidArgumentError("Invalid MCP registry snapshot: expected an owner mapping")
+        for owner, document in documents.items():
+            if owner != "agent" and (
+                not isinstance(owner, str)
+                or not owner.startswith("user/")
+                or validate_user_id(owner[5:])
+                or (user_ids is not None and owner[5:] not in user_ids)
+            ):
+                raise InvalidArgumentError(f"Unknown MCP registry owner: {owner}")
+            cls._validate_registry_document(owner, document)
+
+    @classmethod
+    def _validate_registry_document(cls, owner: str, document: dict) -> None:
+        """Check the stored fields used by MCP calls and catalog sync before replay."""
+        try:
+            if (
+                not isinstance(document, dict)
+                or document.get("version") != _REGISTRY_VERSION
+                or not isinstance(document.get("servers"), dict)
+            ):
+                raise ValueError("expected a versioned registry with a servers object")
+            for name, server in document["servers"].items():
+                if not isinstance(server, dict) or server.get("name") != name:
+                    raise ValueError(f"{name}.name must match the registry key")
+                if not isinstance(server.get("url"), str):
+                    raise ValueError(f"{name}.url must be a string")
+                headers = server.get("headers", {})
+                if not isinstance(headers, dict):
+                    raise ValueError(f"{name}.headers must be an object")
+                try:
+                    cls._validate_server_name(name)
+                    cls._validate_url(server["url"])
+                    cls._validate_headers(headers)
+                except (ValueError, InvalidArgumentError) as exc:
+                    raise ValueError(f"{name}: {exc}") from exc
+                params = server.get("query_params", {})
+                if not isinstance(params, dict) or not all(
+                    isinstance(v, str) for v in params.values()
+                ):
+                    raise ValueError(f"{name}.query_params must map names to strings")
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid MCP registry {owner}: {exc}") from exc
+
+    async def restore_registries(
+        self, account_id: str, documents: dict, user_ids: list[str] | None = None
+    ) -> None:
+        """Replace all registries, or only shared and explicitly scoped user registries."""
+        self.validate_registry_snapshot(documents, user_ids)
+        async with self._lock(account_id):
+            for owner in await self._list_registry_owners(account_id):
+                if (user_ids is None or owner in user_ids) and f"user/{owner}" not in documents:
+                    await self._agfs().rm(self._registry_path(account_id, owner))
+            if "agent" not in documents:
+                path = self._registry_path(account_id)
+                try:
+                    await self._agfs().stat(path)
+                except (AGFSNotFoundError, FileNotFoundError):
+                    pass
+                else:
+                    await self._agfs().rm(path)
+            for name, document in documents.items():
+                owner = None if name == "agent" else name[5:]
+                path = self._registry_path(account_id, owner)
+                try:
+                    await self._write_document(path, document)
+                except Exception as exc:
+                    raise RuntimeError(f"Failed restoring MCP registry {path}: {exc}") from exc
 
     @staticmethod
     def _empty_document() -> dict[str, Any]:
@@ -494,7 +571,7 @@ class MCPService:
         } | {
             "url": urlsplit(server["url"])._replace(query="").geturl(),
             "root_uri": tools_root,
-            "header_names": sorted(server["headers"]),
+            "header_names": sorted(server.get("headers", {})),
             "tool_count": tool_count,
         }
 
@@ -502,7 +579,7 @@ class MCPService:
         self, server: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
         """Resolve current Privacy values only after checking the caller's resource access."""
-        headers = self._validate_headers(server["headers"])
+        headers = self._validate_headers(server.get("headers", {}))
         for header, template in headers.items():
             headers[header] = await self._resolve_credential_value(template, ctx)
         return self._validate_headers(headers)
@@ -680,12 +757,17 @@ class MCPService:
                 wait=wait,
             )
 
-        for name in sorted(removed_names):
-            await self._service.fs.rm(
-                f"{server_root}/{name}.json",
-                ctx=ctx,
-                recursive=False,
-                wait=wait,
+        if removed_names:
+            await asyncio.gather(
+                *(
+                    self._service.fs.rm(
+                        f"{server_root}/{name}.json",
+                        ctx=ctx,
+                        recursive=False,
+                        wait=wait,
+                    )
+                    for name in sorted(removed_names)
+                )
             )
         return result
 
@@ -1038,10 +1120,22 @@ class MCPService:
         ctx: RequestContext,
         *,
         target_uri: str | None = None,
+        unmount: bool = False,
     ) -> dict[str, Any]:
         async with self._lock(ctx.account_id):
             tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
-            await self._ensure_server_write(registry["servers"][name], ctx, tools_root)
+            await self._service.fs.ensure_remove_access(f"{tools_root}/{name}", ctx)
+            async with self._mount_store.lock(ctx):
+                rows = await self._mount_store.list(
+                    ctx, tools_roots=(f"{tools_root}/{name}",), mcp_name=name
+                )
+            if rows and not unmount:
+                raise ConflictError(
+                    f"MCP server {name!r} has {len(rows)} live context mounts; "
+                    "use --unmount (API: unmount=true) to remove them first",
+                    details={"name": name, "root_uri": tools_root, "mount_count": len(rows)},
+                )
+            unmounted = await self._unmount_server_nodes(name, rows, ctx) if rows else 0
             await self._service.fs.rm(
                 f"{tools_root}/{name}",
                 ctx=ctx,
@@ -1053,7 +1147,45 @@ class MCPService:
                 self._registry_path_for_root(ctx, tools_root),
                 registry,
             )
-        return {"name": name, "root_uri": tools_root, "removed": True}
+        result = {"name": name, "root_uri": tools_root, "removed": True}
+        if unmount:
+            result["unmounted"] = unmounted
+        return result
+
+    async def _unmount_server_nodes(
+        self, name: str, rows: list[LiveContextMountRecord], ctx: RequestContext
+    ) -> int:
+        """Check all deletion permissions before reusing the batch unmount flow."""
+        for row in rows:
+            try:
+                await self._service.fs.ensure_remove_access(row.node_uri, ctx)
+            except PermissionDeniedError:
+                if await self._readable_mount_rows([row], ctx):
+                    raise
+                raise PermissionDeniedError(
+                    f"Cannot remove MCP server {name!r}: a live context node "
+                    "cannot be deleted by the caller"
+                ) from None
+        try:
+            result = await self.batch_unmount([row.node_uri for row in rows], ctx, wait=True)
+        except OpenVikingError as exc:
+            exc.details.update({"name": name, "removed": False})
+            raise
+        if result["failed"]:
+            raise OpenVikingError(
+                f"Cannot remove MCP server {name!r}: failed to unmount "
+                f"{len(result['failed'])} live context nodes",
+                code="PROCESSING_ERROR",
+                details={
+                    "name": name,
+                    "removed": False,
+                    "unmounted": result["total"],
+                    "succeeded": result["succeeded"],
+                    "failed": result["failed"],
+                    "not_attempted": result["not_attempted"],
+                },
+            )
+        return result["total"]
 
     async def list(
         self,
@@ -1119,50 +1251,74 @@ class MCPService:
             if target_uri is not None
             else self._tools_roots(ctx)
         )
-        search_results = await asyncio.gather(
-            *(
-                self._service.search.find(
-                    query=query,
-                    ctx=ctx,
-                    target_uri=root,
-                    limit=limit,
-                    level=[2],
+        search_target: str | list[str] = list(roots) if len(roots) > 1 else roots[0]
+        search_result, *registries = await asyncio.gather(
+            self._service.search.find(
+                query=query,
+                ctx=ctx,
+                target_uri=search_target,
+                limit=limit,
+                level=[2],
+            ),
+            *(self._load(ctx, root) for root in roots),
+        )
+        registered_servers = {
+            root: set(registry["servers"]) for root, registry in zip(roots, registries, strict=True)
+        }
+        result_dict = (
+            search_result.to_dict()
+            if hasattr(search_result, "to_dict")
+            else dict(search_result or {})
+        )
+        candidates: list[tuple[str, str, str, float]] = []
+        seen: set[str] = set()
+        for hit in result_dict.get("resources", []):
+            uri = hit.get("uri")
+            match = _TOOL_URI_RE.fullmatch(uri) if isinstance(uri, str) else None
+            if match is None or uri in seen:
+                continue
+            root = next((r for r in roots if uri.startswith(f"{r}/")), None)
+            server_name = match.group("server")
+            if root is None or server_name not in registered_servers[root]:
+                continue
+            seen.add(uri)
+            candidates.append((uri, server_name, match.group("tool"), hit.get("score", 0.0)))
+
+        async def _load_candidate(
+            uri: str, server_name: str, tool_name: str
+        ) -> dict[str, Any] | None:
+            try:
+                return await self._read_tool_document(uri, server_name, tool_name, ctx)
+            except NotFoundError:
+                return None
+
+        documents = (
+            await asyncio.gather(
+                *(
+                    _load_candidate(uri, server_name, tool_name)
+                    for uri, server_name, tool_name, _ in candidates
                 )
-                for root in roots
             )
+            if candidates
+            else []
         )
         results: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for root, search_result in zip(roots, search_results, strict=True):
-            result_dict = (
-                search_result.to_dict()
-                if hasattr(search_result, "to_dict")
-                else dict(search_result or {})
-            )
-            for hit in result_dict.get("resources", []):
-                uri = hit.get("uri")
-                match = _TOOL_URI_RE.fullmatch(uri) if isinstance(uri, str) else None
-                if match is None or not uri.startswith(f"{root}/") or uri in seen:
-                    continue
-                try:
-                    document = await self._tool(uri, ctx)
-                except NotFoundError:
-                    continue
-                seen.add(uri)
-                tool = document["tool"]
-                results.append(
-                    {
-                        "uri": uri,
-                        "server": match.group("server"),
-                        "name": tool["name"],
-                        "description": tool.get("description", ""),
-                        "revision": document["revision"],
-                        "input_revision": document["input_revision"],
-                        "score": hit.get("score", 0.0),
-                    }
-                )
-                if include_definition:
-                    results[-1]["tool"] = tool
+        for (uri, server_name, _, score), document in zip(candidates, documents, strict=True):
+            if document is None:
+                continue
+            tool = document["tool"]
+            item: dict[str, Any] = {
+                "uri": uri,
+                "server": server_name,
+                "name": tool["name"],
+                "description": tool.get("description", ""),
+                "revision": document["revision"],
+                "input_revision": document["input_revision"],
+                "score": score,
+            }
+            if include_definition:
+                item["tool"] = tool
+            results.append(item)
         results.sort(key=lambda item: item["score"], reverse=True)
         results = results[:limit]
         result = {"tools": results, "total": len(results)}
@@ -1210,29 +1366,40 @@ class MCPService:
         target_uri: str | None = None,
         wait: bool = False,
     ) -> dict[str, Any]:
+        tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        server = registry["servers"][name]
+        await self._ensure_server_write(server, ctx, tools_root)
+        await self._ensure_server_read(name, ctx, tools_root)
+        headers = await self._connection_headers(server, ctx)
+        connection = await self._connection_server(server, ctx)
+        protocol_version, _, discovered = await self._discover(connection, headers)
+        tools = [self._tool_document(server, tool, tools_root) for tool in discovered]
+        invalid_names = [
+            tool["tool"]["name"]
+            for tool in tools
+            if not self._valid_tool_name(tool["tool"]["name"])
+        ]
+        if invalid_names:
+            raise InvalidArgumentError(
+                f"MCP tool names are not valid OpenViking filenames: {', '.join(invalid_names)}"
+            )
+        current_tools = {document["tool"]["name"]: document for document in tools}
+
         async with self._lock(ctx.account_id):
-            tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
-            server = registry["servers"][name]
-            await self._ensure_server_write(server, ctx, tools_root)
-            await self._ensure_server_read(name, ctx, tools_root)
-            headers = await self._connection_headers(server, ctx)
-            connection = await self._connection_server(server, ctx)
-            protocol_version, _, discovered = await self._discover(connection, headers)
-            tools = [self._tool_document(server, tool, tools_root) for tool in discovered]
-            invalid_names = [
-                tool["tool"]["name"]
-                for tool in tools
-                if not self._valid_tool_name(tool["tool"]["name"])
-            ]
-            if invalid_names:
-                raise InvalidArgumentError(
-                    f"MCP tool names are not valid OpenViking filenames: {', '.join(invalid_names)}"
+            registry = await self._load(ctx, tools_root)
+            current = registry["servers"].get(name)
+            if current is None:
+                raise NotFoundError(name, "MCP server")
+            if current != server:
+                raise ConflictError(
+                    f"MCP server '{name}' changed while syncing; retry sync",
+                    resource=name,
                 )
+            await self._ensure_server_write(current, ctx, tools_root)
             existing_tools = {
                 document["tool"]["name"]: document
                 for document in await self._catalog(name, ctx, tools_root)
             }
-            current_tools = {document["tool"]["name"]: document for document in tools}
             existing_names = set(existing_tools)
             current_names = set(current_tools)
             added = sorted(current_names - existing_names)
@@ -1259,20 +1426,19 @@ class MCPService:
                 tools_root=tools_root,
                 wait=wait,
             )
-            affected_mounts = await self._affected_mounts(
-                name,
-                current_tools,
-                ctx,
-                tools_root,
-            )
-            registry = await self._load(ctx, tools_root)
-            current = registry["servers"][name]
             current.pop("tools", None)
             current["updated_at"] = _now()
             await self._write_document(
                 self._registry_path_for_root(ctx, tools_root),
                 registry,
             )
+
+        affected_mounts = await self._affected_mounts(
+            name,
+            current_tools,
+            ctx,
+            tools_root,
+        )
         return {
             "name": name,
             "root_uri": tools_root,
@@ -1338,6 +1504,8 @@ class MCPService:
         try:
             await self._mount_store.upsert(record, ctx)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not save live context mount record; file writing was not attempted",
                 code=exc.code,
@@ -1451,64 +1619,96 @@ class MCPService:
             raise InvalidArgumentError("Batch mount must contain at least one mount")
         node_uris = self._batch_node_uris([mount.node_uri for mount in mounts], ctx)
 
-        async with self._lock(ctx.account_id):
-            prepared: list[dict[str, Any]] = []
-            failed: list[dict[str, Any]] = []
-            tool_documents: dict[str, dict[str, Any]] = {}
-            for mount, node_uri in zip(mounts, node_uris, strict=True):
+        roots = self._tools_roots(ctx)
+        registries = await asyncio.gather(*(self._load(ctx, root) for root in roots))
+        registered_servers = {
+            root: set(registry["servers"]) for root, registry in zip(roots, registries, strict=True)
+        }
+        prepared: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+        unique_tool_uris = list(dict.fromkeys(mount.tool_uri for mount in mounts))
+
+        async def _prefetch_tool(raw_uri: str) -> tuple[str, dict[str, Any] | Exception]:
+            try:
+                uri, tools_root, server_name, tool_name = self._parse_tool_uri(raw_uri, ctx)
+                if server_name not in registered_servers.get(tools_root, ()):
+                    raise NotFoundError(server_name, "MCP server")
+                return raw_uri, await self._read_tool_document(uri, server_name, tool_name, ctx)
+            except Exception as exc:
+                return raw_uri, exc
+
+        prefetched = dict(
+            await asyncio.gather(*(_prefetch_tool(raw_uri) for raw_uri in unique_tool_uris))
+        )
+        candidates: list[dict[str, Any]] = []
+        for mount, node_uri in zip(mounts, node_uris, strict=True):
+            try:
+                item = await self._prepare_batch_mount(mount, ctx, prefetched)
+            except Exception as exc:
+                failed.append(self._batch_item_failure(node_uri, exc))
+                continue
+            candidates.append(item)
+
+        if candidates:
+            access_results = await asyncio.gather(
+                *(
+                    self._service.fs.ensure_write_access(item["node_uri"], ctx)
+                    for item in candidates
+                ),
+                return_exceptions=True,
+            )
+            for item, outcome in zip(candidates, access_results, strict=True):
+                if isinstance(outcome, Exception):
+                    failed.append(self._batch_item_failure(item["node_uri"], outcome))
+                else:
+                    prepared.append(item)
+
+        async with self._mount_store.lock(ctx):
+            existing_by_uri = {row.node_uri: row for row in await self._mount_store.snapshot(ctx)}
+            completed: list[dict[str, Any]] = []
+            for index, item in enumerate(prepared):
+                existing = existing_by_uri.get(item["node_uri"])
+                item["created_at"] = existing.created_at if existing is not None else _now()
+                item["data"] = {
+                    "title": item["title"],
+                    "description": item["description"],
+                    "timeout_seconds": item["timeout_seconds"],
+                }
+
                 try:
-                    item = await self._prepare_batch_mount(mount, ctx, tool_documents)
-                    await self._service.fs.ensure_write_access(node_uri, ctx)
+                    await self._write_mount(
+                        LiveContextMountRecord(
+                            node_uri=item["node_uri"],
+                            mcp_name=item["server_name"],
+                            tool_name=item["tool_name"],
+                            tool_uri=item["tool_uri"],
+                            input_revision=item["tool_document"]["input_revision"],
+                            args_json=item["arguments_json"],
+                            data=json.dumps(item["data"], ensure_ascii=False, sort_keys=True),
+                            created_at=item["created_at"],
+                            user_id=ctx.user.user_id,
+                        ),
+                        existing,
+                        item["content"],
+                        ctx,
+                        wait=wait,
+                        tags=item.get("tags"),
+                    )
                 except Exception as exc:
-                    failed.append(self._batch_item_failure(node_uri, exc))
-                    continue
-                prepared.append(item)
-
-            async with self._mount_store.lock(ctx):
-                completed: list[dict[str, Any]] = []
-                for index, item in enumerate(prepared):
-                    existing = await self._mount_store.get(item["node_uri"], ctx)
-                    item["created_at"] = existing.created_at if existing is not None else _now()
-                    item["data"] = {
-                        "title": item["title"],
-                        "description": item["description"],
-                        "timeout_seconds": item["timeout_seconds"],
-                    }
-
-                    try:
-                        await self._write_mount(
-                            LiveContextMountRecord(
-                                node_uri=item["node_uri"],
-                                mcp_name=item["server_name"],
-                                tool_name=item["tool_name"],
-                                tool_uri=item["tool_uri"],
-                                input_revision=item["tool_document"]["input_revision"],
-                                args_json=item["arguments_json"],
-                                data=json.dumps(item["data"], ensure_ascii=False, sort_keys=True),
-                                created_at=item["created_at"],
-                                user_id=ctx.user.user_id,
-                            ),
-                            existing,
-                            item["content"],
-                            ctx,
-                            wait=wait,
-                            tags=item.get("tags"),
+                    if isinstance(exc, OpenVikingError) and exc.details.get(
+                        "reconciliation_required"
+                    ):
+                        self._annotate_batch_failure(
+                            exc,
+                            completed,
+                            failed,
+                            node_uris,
+                            [remaining["node_uri"] for remaining in prepared[index + 1 :]],
                         )
-                    except Exception as exc:
-                        if isinstance(exc, OpenVikingError) and exc.details.get(
-                            "reconciliation_required"
-                        ):
-                            self._annotate_batch_failure(
-                                exc,
-                                completed,
-                                failed,
-                                node_uris,
-                                [remaining["node_uri"] for remaining in prepared[index + 1 :]],
-                            )
-                            raise
-                        failed.append(self._batch_item_failure(item["node_uri"], exc))
-                        continue
-                    completed.append(item)
+                        raise
+                    failed.append(self._batch_item_failure(item["node_uri"], exc))
+                    continue
+                completed.append(item)
 
         results = [
             {
@@ -1553,7 +1753,7 @@ class MCPService:
         self,
         mount: MCPToolMount,
         ctx: RequestContext,
-        tool_documents: dict[str, dict[str, Any]],
+        tool_documents: dict[str, dict[str, Any] | Exception],
     ) -> dict[str, Any]:
         node_uri = self._validate_node_uri(mount.node_uri, ctx)
         if not mount.title.strip():
@@ -1561,6 +1761,8 @@ class MCPService:
         if mount.timeout_seconds <= 0:
             raise InvalidArgumentError("Live context node timeout_seconds must be positive")
         tool_document = tool_documents.get(mount.tool_uri)
+        if isinstance(tool_document, Exception):
+            raise tool_document
         if tool_document is None:
             tool_document = await self._tool(mount.tool_uri, ctx)
             tool_documents[mount.tool_uri] = tool_document
@@ -1638,6 +1840,8 @@ class MCPService:
         try:
             await self._mount_store.remove(node_uri, ctx, recursive=False)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not remove live context mount record; file deletion was not attempted",
                 code=exc.code,
@@ -1655,6 +1859,20 @@ class MCPService:
                     details={"node_uri": node_uri, "reconciliation_required": True},
                 ) from exc
             raise
+
+    async def delete_mount_records(
+        self, ctx: RequestContext, *, user_id: str | None = None
+    ) -> None:
+        """Clean up mount metadata when an account or user is deleted."""
+        async with self._mount_store.lock(ctx):
+            if user_id is None:
+                await self._mount_store.remove("viking://", ctx, recursive=True)
+                return
+            user_root = f"viking://user/{user_id}"
+            await self._mount_store.remove(user_root, ctx, recursive=True)
+            records = await self._mount_store.list(ctx, tools_roots=(f"{user_root}/tools",))
+            for record in records:
+                await self._mount_store.remove(record.node_uri, ctx, recursive=False)
 
     async def unmount(
         self,
@@ -1691,11 +1909,12 @@ class MCPService:
 
         completed: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
-        for index, node_uri in enumerate(normalized_node_uris):
-            try:
-                self._validate_node_uri(node_uri, ctx)
-                async with self._mount_store.lock(ctx):
-                    row = await self._mount_store.get(node_uri, ctx)
+        async with self._mount_store.lock(ctx):
+            existing_by_uri = {row.node_uri: row for row in await self._mount_store.snapshot(ctx)}
+            for index, node_uri in enumerate(normalized_node_uris):
+                try:
+                    self._validate_node_uri(node_uri, ctx)
+                    row = existing_by_uri.get(node_uri)
                     if row is None:
                         raise NotFoundError(node_uri, "live context mount")
                     await self._remove_mount(row, ctx, wait=wait)
@@ -1708,17 +1927,19 @@ class MCPService:
                             "unmounted": True,
                         }
                     )
-            except Exception as exc:
-                if isinstance(exc, OpenVikingError) and exc.details.get("reconciliation_required"):
-                    self._annotate_batch_failure(
-                        exc,
-                        completed,
-                        failed,
-                        normalized_node_uris,
-                        normalized_node_uris[index + 1 :],
-                    )
-                    raise
-                failed.append(self._batch_item_failure(node_uri, exc))
+                except Exception as exc:
+                    if isinstance(exc, OpenVikingError) and exc.details.get(
+                        "reconciliation_required"
+                    ):
+                        self._annotate_batch_failure(
+                            exc,
+                            completed,
+                            failed,
+                            normalized_node_uris,
+                            normalized_node_uris[index + 1 :],
+                        )
+                        raise
+                    failed.append(self._batch_item_failure(node_uri, exc))
         return {
             "unmounts": completed,
             "total": len(completed),
@@ -1735,6 +1956,8 @@ class MCPService:
         *,
         target_uri: str | None = None,
         status: str | None = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> dict[str, Any]:
         statuses = (
             None if status is None else {value.strip().upper() for value in status.split(",")}
@@ -1745,22 +1968,27 @@ class MCPService:
                 + ", ".join(_MOUNT_STATUSES),
                 details={"field": "status", "allowed": list(_MOUNT_STATUSES)},
             )
-        if mcp_name is not None:
-            tools_root, _ = await self._resolve_server_registry(mcp_name, ctx, target_uri)
-            roots = (tools_root,)
-        else:
-            roots = (
-                (self._resolve_tools_root(ctx, target_uri),)
-                if target_uri is not None
-                else self._tools_roots(ctx)
+        roots = self._tools_roots(ctx)
+        node_uri = None
+        if target_uri is not None:
+            node_uri = validate_request_viking_uri(
+                resolve_path_variables(target_uri), ctx, field_name="target_uri"
             )
+        if mcp_name is not None:
+            self._validate_server_name(mcp_name)
         if tool_name is not None and not self._valid_tool_name(tool_name):
             raise InvalidArgumentError("Invalid MCP tool name")
 
         rows = await self._mount_store.list(
-            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name
+            ctx,
+            tools_roots=roots,
+            mcp_name=mcp_name,
+            tool_name=tool_name,
+            node_uri=node_uri,
+            offset=offset,
+            limit=limit,
         )
-
+        next_offset = offset + limit if len(rows) == limit else None
         rows = await self._readable_mount_rows(rows, ctx)
         tools: dict[str, dict[str, Any] | None] = {}
         errors: dict[str, str] = {}
@@ -1815,12 +2043,10 @@ class MCPService:
             "mounts": items,
             "total": len(items),
             "matched_total": len(rows),
+            "next_offset": next_offset,
             "counts": counts,
+            "root_uris": list(roots),
         }
-        if len(roots) == 1:
-            result["root_uri"] = roots[0]
-        else:
-            result["root_uris"] = list(roots)
         return result
 
     @staticmethod

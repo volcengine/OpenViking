@@ -45,7 +45,7 @@ async def test_directory_acl_after_synchronous_file_write(service):
     await service.fs.mkdir(parent, ctx=ctx)
     await service.resources.wait_processed()
 
-    await service.fs.write(f"{parent}/note.md", "Team note", ctx, mode="create", wait=True)
+    await service.fs.write(f"{parent}/sub/note.md", "Team note", ctx, mode="create", wait=True)
     saved = await service.fs.set_acl(parent, [], ctx=ctx, acl_mode=AclMode.RESTRICTED)
     assert saved["acl_mode"] == "restricted"
     assert (await service.fs.get_acl(parent, ctx=ctx))["acl_mode"] == "restricted"
@@ -55,9 +55,14 @@ async def test_directory_acl_after_synchronous_file_write(service):
     report = await service.fs.get_acl(parent, ctx=ctx)
     assert report["acl_mode"] == "restricted"
     assert report["direct_entries"] == []
-    ids = [vector_record_id(ctx.account_id, parent, level) for level in (0, 1)]
+    ids = [
+        *(vector_record_id(ctx.account_id, parent, level) for level in (0, 1)),
+        vector_record_id(ctx.account_id, f"{parent}/sub", level=0),
+    ]
     rows = await service.vikingdb_manager.get_strict(ids, ctx=ctx)
-    assert {row["id"]: row["acl_mode"] for row in rows} == dict.fromkeys(ids, "restricted")
+    assert {row["id"]: row["acl_mode"] for row in rows} == dict(
+        zip(ids, ("restricted", "restricted", "inherit"), strict=True)
+    )
 
 
 @pytest.mark.asyncio

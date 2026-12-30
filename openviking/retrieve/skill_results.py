@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Resolve package-level Skill results without changing other context types."""
 
+import asyncio
 from typing import Any, Dict, List, Sequence
 
 from openviking.core.namespace import classify_uri
@@ -115,12 +116,20 @@ class SkillResultResolver:
         return self._root_access[root]
 
     async def resolve(self, matches: Sequence[MatchedContext]) -> List[MatchedContext]:
-        resolved = []
-        for matched in merge_skill_results(matches):
-            if matched.context_type != ContextType.SKILL:
-                resolved.append(matched)
-                continue
-            root = skill_root_uri(matched.uri)
-            if await self._root_readable(root):
-                resolved.append(matched)
-        return resolved
+        merged = merge_skill_results(matches)
+        pending_roots = list(
+            dict.fromkeys(
+                root
+                for matched in merged
+                if matched.context_type == ContextType.SKILL
+                and (root := skill_root_uri(matched.uri)) not in self._root_access
+            )
+        )
+        if pending_roots:
+            await asyncio.gather(*(self._root_readable(root) for root in pending_roots))
+        return [
+            matched
+            for matched in merged
+            if matched.context_type != ContextType.SKILL
+            or self._root_access.get(skill_root_uri(matched.uri), False)
+        ]

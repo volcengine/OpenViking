@@ -145,7 +145,7 @@ overview_template: |-
 - `get_first_message_time_from_ranges(ranges)`、`get_first_message_time_with_weekday_from_ranges(ranges)`：首条源消息日期（可选星期，无源时间时可能为空）。
 - `get_year(ranges)`、`get_month(ranges)`、`get_day(ranges)`、`get_timestamp_from_ranges(ranges)`：年/月/日字段或紧凑时间戳（缺失时回退当前时间）。
 - `get_session_timestamp()`、`get_source_archive_suffix()`：会话时间戳及归档/范围稳定后缀。
-- `get_event_content(ranges, summary[, ratio_threshold])`、`get_resource_event_content(ranges, summary)`：组装事件正文或资源添加事件文本。
+- `get_event_content(ranges, summary[, ratio_threshold])` 用于组装事件正文。
 
 错误行为：`description` / `fields[].description` 引用未声明变量会报 `unknown_variable` 并中止该批抽取；写入 URI 中缺少必要占位符变量会被拒绝；embedding 或正文渲染异常回退为纯摘要/正文；概览渲染失败保留原 `.overview.md`。账号级模板覆盖与白名单规则见[管理与 ACL API](../reference/api/admin.md)。
 

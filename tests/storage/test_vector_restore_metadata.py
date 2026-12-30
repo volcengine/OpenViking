@@ -13,7 +13,6 @@ from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.http_collection import HttpCollection
 from openviking.storage.vectordb.collection.local_collection import LocalCollection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb.collection.volcengine_collection import VolcengineCollection
 from openviking.storage.vectordb_adapters.opengauss.collection import OpenGaussCollection
 from openviking.storage.vectordb_adapters.pgvector_adapter import PgvectorCollection
 from openviking.storage.viking_vector_index_backend import (
@@ -31,7 +30,7 @@ from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
         ("local", LocalCollection),
         ("cuvs", LocalCollection),
         ("http", HttpCollection),
-        ("volcengine", VolcengineCollection),
+        ("volcengine", VikingDBCollection),
         ("vikingdb", VikingDBCollection),
         ("opengauss", OpenGaussCollection),
         ("pgvector", PgvectorCollection),
@@ -74,8 +73,8 @@ async def test_restore_reads_real_collection_and_named_index(monkeypatch, mode, 
                 status_code=200, text=json.dumps({"data": value}), json=lambda: {"Result": value}
             )
 
-        client = SimpleNamespace(do_req=lambda method, **kwargs: response(kwargs["req_body"]))
-        collection.client = collection.console_client = client
+        client = SimpleNamespace(console_request=lambda action, body: response(body))
+        collection.console_client = client
         monkeypatch.setattr(
             "openviking.storage.vectordb.collection.http_collection.requests.get",
             lambda url, **kwargs: response(kwargs["params"]),

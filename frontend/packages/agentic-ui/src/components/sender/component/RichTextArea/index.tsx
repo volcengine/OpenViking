@@ -2,79 +2,55 @@
  * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
  * SPDX-License-Identifier: MIT
  */
-"use client";
+'use client';
 
-import { useConfig } from "../../../config-provider";
+import type { Ref } from 'react';
+import { useT } from '../../../../i18n';
+import { useConfig } from '../../../config-provider';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import {
-  forwardRef,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useCallback,
-  useEffect,
-  useState,
-  type ForwardedRef,
-} from "react";
+import { useImperativeHandle, useMemo, useRef, useCallback, useEffect, useState } from 'react';
 
-import {
-  EditorContent,
-  useEditor,
-  type Editor,
-  type Extensions,
-} from "@tiptap/react";
-import type { EditorProps, EditorView } from "@tiptap/pm/view";
-import Document from "@tiptap/extension-document";
-import Text from "@tiptap/extension-text";
-import { UndoRedo, Placeholder } from "@tiptap/extensions";
-import Paragraph from "@tiptap/extension-paragraph";
-import HardBreak from "@tiptap/extension-hard-break";
-import Dropcursor from "@tiptap/extension-dropcursor";
-import { EditorState } from "@tiptap/pm/state";
-import cn from "clsx";
+import { EditorContent, useEditor, type Editor, type Extensions } from '@tiptap/react';
+import type { EditorProps, EditorView } from '@tiptap/pm/view';
+import Document from '@tiptap/extension-document';
+import Text from '@tiptap/extension-text';
+import { UndoRedo, Placeholder } from '@tiptap/extensions';
+import Paragraph from '@tiptap/extension-paragraph';
+import HardBreak from '@tiptap/extension-hard-break';
+import Dropcursor from '@tiptap/extension-dropcursor';
+import { EditorState } from '@tiptap/pm/state';
+import cn from 'clsx';
 
-import MediaTagSlot from "./extension/MediaTagSlot";
-import { genLinkTagSlot } from "./extension/LinkTagSlot";
-import { genMentionSlot } from "./extension/MentionSlot";
-import { genLongTextTagSlot } from "./extension/LongTextTagSlot";
-import RichTextEditor from "./editor";
-import type { RichTextAreaInstance, RichTextAreaProps } from "./interface";
-import {
-  ERichTextType,
-  type RichTextValue,
-  type ModeTagValue,
-} from "../../../rich-text-block/rich-text";
-import { getDraggableElement, pluginKey } from "./const";
-import {
-  findTypeRichTextValue,
-  handleCompositionEndLogic,
-  handleTextInputLogic,
-  strings,
-} from "./utils";
-import { getMaxLengthExtension } from "./extension/MaxLengthExtension";
+import MediaTagSlot from './extension/MediaTagSlot';
+import { genLinkTagSlot } from './extension/LinkTagSlot';
+import { genMentionSlot } from './extension/MentionSlot';
+import { genLongTextTagSlot } from './extension/LongTextTagSlot';
+import RichTextEditor from './editor';
+import type { RichTextAreaInstance, RichTextAreaProps } from './interface';
+import { ERichTextType, type RichTextValue, type ModeTagValue } from '../../../rich-text-block/rich-text';
+import { getDraggableElement, pluginKey } from './const';
+import { findTypeRichTextValue, handleCompositionEndLogic, handleTextInputLogic, strings } from './utils';
+import { getMaxLengthExtension } from './extension/MaxLengthExtension';
 
-import ModeTagSlot from "./extension/ModeTagSlot";
-import SkillSlot from "./extension/SkillSlot";
-import SelectSlot from "./extension/SelectSlot";
-import InputSlot from "./extension/InputSlot";
-import ModePlaceholder from "./extension/ModePlaceholder";
-import { getNodeClassDecorations } from "./extension/node-class-names";
-import { CommonExtension } from "./extension/CommonExtension";
-import { genCommandPanelSlot } from "./extension/CommandPanelSlot";
+import ModeTagSlot from './extension/ModeTagSlot';
+import SkillSlot from './extension/SkillSlot';
+import SelectSlot from './extension/SelectSlot';
+import InputSlot from './extension/InputSlot';
+import ModePlaceholder from './extension/ModePlaceholder';
+import { getNodeClassDecorations } from './extension/node-class-names';
+import { CommonExtension } from './extension/CommonExtension';
+import { genCommandPanelSlot } from './extension/CommandPanelSlot';
 import {
   createListFormatExtensions,
   handleListBackspace,
   handleListShiftEnter,
-} from "./extension/ListFormat";
-import useStyle from "./hook/useStyle";
-import type { Slice } from "@tiptap/pm/model";
+} from './extension/ListFormat';
+import useStyle from './hook/useStyle';
+import type { Slice } from '@tiptap/pm/model';
 
-const RichTextArea = (
-  props: RichTextAreaProps,
-  ref: ForwardedRef<RichTextAreaInstance>,
-) => {
+const RichTextArea = ({ ref, ...props }: RichTextAreaProps & { ref?: Ref<RichTextAreaInstance> }) => {
   const agenticConfig = useConfig();
-  const prefixCls = agenticConfig.getPrefixCls("sender");
+  const prefixCls = agenticConfig.getPrefixCls('sender');
   const configRef = useRef(agenticConfig);
   configRef.current = agenticConfig;
   const [isDragging, setIsDragging] = useState(false);
@@ -122,18 +98,10 @@ const RichTextArea = (
     if (event.isComposing) {
       return false;
     }
-    const mentionState = pluginKey.mentionSuggestionPluginKey.getState(
-      view.state,
-    );
-    const slashCommandState =
-      pluginKey.slashCommandSuggestionPluginKey.getState(view.state);
-    const commandPanelState =
-      pluginKey.commandPanelSuggestionPluginKey.getState(view.state);
-    if (
-      slashCommandState?.active ||
-      mentionState?.active ||
-      commandPanelState?.active
-    ) {
+    const mentionState = pluginKey.mentionSuggestionPluginKey.getState(view.state);
+    const slashCommandState = pluginKey.slashCommandSuggestionPluginKey.getState(view.state);
+    const commandPanelState = pluginKey.commandPanelSuggestionPluginKey.getState(view.state);
+    if (slashCommandState?.active || mentionState?.active || commandPanelState?.active) {
       return false;
     }
 
@@ -141,11 +109,7 @@ const RichTextArea = (
 
     // 列表项首按 Backspace：让当前项脱离列表变回普通段落，覆盖官方默认的
     // joinItemBackward（合并到上一项）；非项首时放行，走正常删字符逻辑。
-    if (
-      event.key === "Backspace" &&
-      editor &&
-      handleListBackspace(view, editor)
-    ) {
+    if (event.key === 'Backspace' && editor && handleListBackspace(view, editor)) {
       return true;
     }
 
@@ -166,27 +130,27 @@ const RichTextArea = (
     return false;
   }
 
-  const handleTextInput = useCallback(
-    (view: EditorView, from: number, to: number, text: string) => {
-      if (richTextEditorRef.current?.isComposition) {
-        return false;
-      }
-      return handleTextInputLogic(view, from, to, text);
-    },
-    [],
-  );
+  const handleTextInput = useCallback((view: EditorView, from: number, to: number, text: string) => {
+    if (richTextEditorRef.current?.isComposition) {
+      return false;
+    }
+    return handleTextInputLogic(view, from, to, text);
+  }, []);
+  const t = useT('senderMobile');
   const editorProps: EditorProps<any> = {
     attributes: {
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': props.placeholder?.trim() || t('placeholder'),
+      'aria-disabled': disabled ? 'true' : 'false',
       class: cn(isDragging && `${prefixCls}-richTextArea-dragging`),
     },
-    decorations: ({ doc }) =>
-      getNodeClassDecorations(doc, `${prefixCls}-richTextArea`),
+    decorations: ({ doc }) => getNodeClassDecorations(doc, `${prefixCls}-richTextArea`),
     handleKeyDown,
     // 复制统一走 getValue 拍平逻辑：列表输出 Markdown marker，段落/软换行
     // 折叠为单个换行，保证「复制文本 === 发送值」。HTML 剪贴板仍由
     // ProseMirror 原生输出 ul / ol / li 等语义化结构。
-    clipboardTextSerializer: (slice: Slice) =>
-      richTextEditorRef.current?.serializeClipboardText(slice) ?? "",
+    clipboardTextSerializer: (slice: Slice) => richTextEditorRef.current?.serializeClipboardText(slice) ?? '',
     // handleDrop(view, event, slice, moved) {
     //   console.log('jj-drap', event, view);
     //   }
@@ -226,14 +190,8 @@ const RichTextArea = (
   function onUpdate({ editor }: { editor: Editor }) {
     const value = richTextEditorRef.current?.getValue() ?? [];
     onChange?.(value);
-    const lastHasModeTag = findTypeRichTextValue(
-      valueRef.current,
-      ERichTextType.ModeTag,
-    );
-    if (
-      lastHasModeTag &&
-      !findTypeRichTextValue(value, ERichTextType.ModeTag)
-    ) {
+    const lastHasModeTag = findTypeRichTextValue(valueRef.current, ERichTextType.ModeTag);
+    if (lastHasModeTag && !findTypeRichTextValue(value, ERichTextType.ModeTag)) {
       onRemoveModeTag?.(lastHasModeTag as ModeTagValue, editor);
     }
     if (value !== valueRef.current) {
@@ -255,12 +213,8 @@ const RichTextArea = (
       SkillSlot,
       SelectSlot,
       InputSlot,
-      genMentionSlot(richTextEditorRef, () =>
-        configRef.current.getPopupContainer(),
-      ),
-      genCommandPanelSlot(richTextEditorRef, () =>
-        configRef.current.getPopupContainer(),
-      ),
+      genMentionSlot(richTextEditorRef, () => configRef.current.getPopupContainer()),
+      genCommandPanelSlot(richTextEditorRef, () => configRef.current.getPopupContainer()),
       genLinkTagSlot(richTextEditorRef),
       genLongTextTagSlot(richTextEditorRef),
       getMaxLengthExtension(richTextEditorRef),
@@ -268,15 +222,14 @@ const RichTextArea = (
         showOnlyWhenEditable: false,
         placeholder: () => {
           const { placeholder } = richTextEditorRef.current?.getProps() ?? {};
-          return placeholder ?? "";
+          return placeholder ?? '';
         },
       }),
       ModePlaceholder.configure({
-        getClassName: () =>
-          configRef.current.getPrefixCls("sender-richTextArea-placeholder"),
+        getClassName: () => configRef.current.getPrefixCls('sender-richTextArea-placeholder'),
         placeholder: () => {
           const { placeholder } = richTextEditorRef.current?.getProps() ?? {};
-          return placeholder ?? "";
+          return placeholder ?? '';
         },
       }),
       CommonExtension(),
@@ -287,7 +240,7 @@ const RichTextArea = (
 
   function handlePaste(e: ClipboardEvent, slice: Slice) {
     const files = Array.from(e.clipboardData?.files ?? []);
-    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const text = e.clipboardData?.getData('text/plain') ?? '';
     if (!text && files.length && onPasteFile) {
       onPasteFile(files, slice);
       e.preventDefault();
@@ -303,9 +256,7 @@ const RichTextArea = (
     onCreate: ({ editor }) => {
       richTextEditorRef.current = new RichTextEditor(editor);
       richTextEditorRef.current?.setProps(props);
-      editor.commands.setContent(
-        richTextEditorRef.current?.parseValue2Content(defaultValue),
-      );
+      editor.commands.setContent(richTextEditorRef.current?.parseValue2Content(defaultValue));
     },
     onUpdate,
     onPaste: handlePaste,
@@ -340,10 +291,8 @@ const RichTextArea = (
   useImperativeHandle(ref, () => ({
     getValue: () => richTextEditorRef.current?.getValue() ?? [],
     setValue: (value: React.SetStateAction<RichTextValue[]>) => {
-      if (typeof value === "function") {
-        richTextEditorRef.current?.setValue(
-          value(richTextEditorRef.current?.getValue() ?? []),
-        );
+      if (typeof value === 'function') {
+        richTextEditorRef.current?.setValue(value(richTextEditorRef.current?.getValue() ?? []));
       } else {
         richTextEditorRef.current?.setValue(value);
       }
@@ -365,6 +314,6 @@ const RichTextArea = (
   );
 };
 
-const forwardedRefTextArea = forwardRef(RichTextArea);
+const RichTextAreaControl = RichTextArea;
 
-export default forwardedRefTextArea;
+export default RichTextAreaControl;

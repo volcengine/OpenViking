@@ -11,11 +11,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
-    is_accessible as namespace_is_accessible,
+    BUCKET_ROOT_URIS,
+    is_hidden_by_actor_peer_view,
+    is_protected_container_root,
+    may_include_hidden_actor_peers,
 )
 from openviking.core.namespace import (
-    is_hidden_by_actor_peer_view,
-    may_include_hidden_actor_peers,
+    is_accessible as namespace_is_accessible,
 )
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
@@ -76,6 +78,7 @@ class _AccessMixin:
             "temp",
             "queue",
             "upload",
+            "buckets",
             ".path.ovlock",
         }
     )
@@ -102,11 +105,18 @@ class _AccessMixin:
     async def _ensure_file_changes_allowed(
         self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
     ) -> None:
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role != Role.ROOT:
+            for uri in uris:
+                canonical_uri = "viking://" + "/".join(self._safe_uri_parts(uri))
+                if canonical_uri in BUCKET_ROOT_URIS:
+                    raise PermissionDeniedError(
+                        "Writing a bucket container root requires root access",
+                        resource=uri,
+                    )
         service = getattr(self, "_data_policy_service", None)
         if service is not None:
-            await service.ensure_file_changes_allowed(
-                uris, self._ctx_or_default(ctx), recursive=recursive
-            )
+            await service.ensure_file_changes_allowed(uris, real_ctx, recursive=recursive)
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -454,29 +464,40 @@ class _AccessMixin:
         await self._ensure_file_changes_allowed(uris, real_ctx)
         for uri in uris:
             self._safe_uri_parts(uri)
-            if uri == "viking://" and real_ctx.role == Role.USER:
-                raise PermissionDeniedError(
-                    "Writing the account root requires an administrator",
-                    resource=uri,
-                )
+            # Structural guards apply to every role — ROOT cannot delete
+            # viking:// itself or write the bare viking://user container
+            # any more than a USER can; those are shape errors, not
+            # privilege boundaries.
             if is_hidden_by_actor_peer_view(uri, real_ctx) or may_include_hidden_actor_peers(
                 uri, real_ctx
             ):
                 raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
             if action is AclAction.MANAGE:
                 self._ensure_supported_delete_namespace(uri)
-                canonical_parts = self._safe_uri_parts(uri)
-                if real_ctx.role != Role.ROOT and (
-                    canonical_parts in (["resources"], ["agent"])
-                    or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
-                ):
-                    raise PermissionDeniedError(
-                        "Deleting a namespace root requires root access; use a concrete content "
-                        "path instead.",
-                        resource=uri,
-                    )
             self._ensure_supported_write_namespace(uri)
-            if real_ctx.role != Role.ROOT and uri.rstrip("/") == "viking://temp":
+
+            # Role-privilege guards below — ROOT skips all of them.  ROOT
+            # is expected to perform destructive container-level ops for
+            # initialisation, recovery, and user-drain workflows; only
+            # structural nonsense is denied.
+            if real_ctx.role == Role.ROOT:
+                continue
+            if uri == "viking://" and real_ctx.role == Role.USER:
+                raise PermissionDeniedError(
+                    "Writing the account root requires an administrator",
+                    resource=uri,
+                )
+            if action is AclAction.MANAGE and is_protected_container_root(
+                self._safe_uri_parts(uri)
+            ):
+                raise PermissionDeniedError(
+                    "Deleting a namespace root requires root access; use a concrete content "
+                    "path instead.",
+                    resource=uri,
+                )
+            # viking://temp is a shared container — non-ROOT callers cannot, to be deprecated
+            # mutate or erase it (WRITE for upload/overwrite, MANAGE for rm).
+            if uri.rstrip("/") == "viking://temp":
                 raise PermissionDeniedError(
                     "Temp root is read-only for non-root users",
                     resource=uri,
@@ -941,6 +962,10 @@ class _AccessMixin:
             prefix = prefix[:-1]
         return f"{prefix}_{hash_suffix}"
 
+    def _storage_relative_path(self, parts: Sequence[str]) -> str:
+        # Snapshot trees use the same component names as the mounted filesystem.
+        return "/".join(self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts)
+
     def _uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
         """Map virtual URI to account-isolated AGFS path.
 
@@ -955,8 +980,7 @@ class _AccessMixin:
         if not parts:
             return f"/local/{account_id}"
 
-        safe_parts = [self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts]
-        return f"/local/{account_id}/{'/'.join(safe_parts)}"
+        return f"/local/{account_id}/{self._storage_relative_path(parts)}"
 
     def _alias_uri_for_path(
         self,
@@ -981,6 +1005,54 @@ class _AccessMixin:
             except Exception:
                 pass
         return self._path_to_uri(entry_path, ctx=ctx)
+
+    @property
+    def async_agfs(self) -> Any:
+        """Public accessor for the underlying async AGFS client.
+
+        Used by callers that need to own a :class:`PathLockGuard` directly
+        (for example, durable handoff paths that span multiple storage
+        operations).  Prefer :meth:`pathlock_tree` or
+        :meth:`pathlock_exact` when the caller does not need raw AGFS.
+        """
+
+        return self._async_agfs
+
+    async def pathlock_tree(
+        self,
+        uri: str,
+        ctx: Optional["RequestContext"] = None,
+        *,
+        timeout_secs: Optional[float] = None,
+    ) -> Any:
+        """Acquire a whole-tree pathlock on the directory behind ``uri``.
+
+        Returns an opaque lease suitable for ``PathLockGuard.acquire``
+        callbacks and for ``lease_ref`` arguments to ``rm``/``mv`` calls.
+        The URI is translated to the current account's isolation path
+        inside VikingFS, so callers never touch ``/local/...`` themselves.
+        """
+
+        path = self._uri_to_path(uri, ctx=ctx)
+        kwargs = {"timeout_secs": timeout_secs} if timeout_secs is not None else {}
+        return await self._async_agfs.pathlock_acquire_tree(path, **kwargs)
+
+    async def pathlock_exact(
+        self,
+        uri: str,
+        ctx: Optional["RequestContext"] = None,
+        *,
+        timeout_secs: Optional[float] = None,
+    ) -> Any:
+        """Acquire a single-node pathlock on the file or directory behind ``uri``.
+
+        Same semantics as :meth:`pathlock_tree` but covers exactly the
+        node itself, not its descendants.
+        """
+
+        path = self._uri_to_path(uri, ctx=ctx)
+        kwargs = {"timeout_secs": timeout_secs} if timeout_secs is not None else {}
+        return await self._async_agfs.pathlock_acquire_exact(path, **kwargs)
 
     async def _agfs_path_exists(self, path: str, *, bypass_cache: bool = False) -> bool:
         try:
@@ -1053,7 +1125,7 @@ class _AccessMixin:
         raise ValueError(f"AGFS path must start with '/local/': {path!r}")
 
     def _looks_like_legacy_temp_leaf(self, value: str) -> bool:
-        return bool(re.match(r"^\d{8}_[0-9a-f]{6}$", value or ""))
+        return bool(re.match(r"^\d{8}_(?:[0-9a-f]{6}|[0-9a-f]{16})$", value or ""))
 
     def _is_legacy_temp_uri_parts(self, parts: List[str]) -> bool:
         if len(parts) < 2 or parts[0] != "temp" or not self._looks_like_legacy_temp_leaf(parts[1]):
@@ -1140,8 +1212,8 @@ class _AccessMixin:
 
         ``viking://resources/proj_a/docs/a.md`` -> ``resources/proj_a/docs/a.md``.
 
-        Pure prefix stripping: removes the ``viking://`` scheme and any
-        ``/local/{account}/`` segment. Internal scopes that the Rust git layer
+        Match the on-disk names, including shortened UTF-8 components.
+        Internal scopes that the Rust git layer
         would prune (`_system`, `tasks`, `temp`, `queue`, `upload`) and the
         runtime lock name (`.path.ovlock`) are rejected with ``ValueError``
         — passing them through silently would result in a no-op commit and
@@ -1155,7 +1227,7 @@ class _AccessMixin:
             raise ValueError(f"Legacy session URI is not accepted internally: {uri}")
         if first in self._GIT_INTERNAL_FIRST_SEGMENTS:
             raise ValueError(f"git tree path rejects internal scope/segment {first!r}: {uri!r}")
-        return "/".join(parts)
+        return self._storage_relative_path(parts)
 
     def _tree_path_to_uri(self, tree_path: str) -> str:
         """Convert an account-relative git tree path to a viking:// URI.

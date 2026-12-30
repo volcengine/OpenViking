@@ -90,7 +90,6 @@ export const searchCopy = () => ({
     i18next.t('file_browser_search_result_count', '检索到 {count} 条结果', {
       count,
     }),
-  searchVia: i18next.t('file_browser_search_via', '检索方式'),
   searchVectorMode: i18next.t(
     'file_browser_search_vector_mode',
     '向量检索方式',

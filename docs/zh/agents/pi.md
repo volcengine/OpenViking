@@ -76,6 +76,24 @@ npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts
 
 召回、捕获、提交、离线重试等与其他集成共用：见 [集成能力参考](plugin-development.md)。
 
+## 升级与卸载
+
+重新运行安装命令即可升级。卸载：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness pi
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness pi
+```
+
+:::
+
+卸载会移除 `~/.pi/agent/extensions/openviking`，以及 pi 设置中指向它的 `packages` 条目（如有）。`~/.openviking/ovcli.conf` 和其他配置保持不变。
+
 ## 参见
 
 - [集成能力参考](plugin-development.md)

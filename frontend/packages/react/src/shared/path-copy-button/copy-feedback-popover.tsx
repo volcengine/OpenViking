@@ -1,3 +1,4 @@
+import { Popover } from '@arco-design/web-react';
 import {
   cloneElement,
   useEffect,
@@ -9,10 +10,9 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react';
-import { Popover } from '../primitives/popover/popover.js';
 import { useCopyFeedbackLayout } from './use-copy-feedback-layout.js';
 
-const layerSelector = '.arco-modal, .ov-drawer, [data-ov-popover-layer]';
+const layerSelector = '.arco-modal, .arco-drawer, [data-ov-popover-layer]';
 
 export function CopyFeedbackPopover({
   children,
@@ -75,28 +75,40 @@ export function CopyFeedbackPopover({
   }, [popupVisible]);
   return (
     <>
-      <span ref={statusRef} className="ov-path-copy-status" role="status">
+      <span
+        ref={statusRef}
+        className="ov-path-copy-status"
+        role={hasFeedback || !disabled ? 'status' : undefined}
+      >
         {feedback}
       </span>
       <Popover
-        placement="top"
-        role={hasFeedback ? undefined : 'tooltip'}
-        ariaHidden={hasFeedback}
-        portalWithinModal
-        open={
-          dismissed
-            ? false
-            : hasFeedback || retrying || keyboardFocus
-              ? true
-              : undefined
+        position="top"
+        trigger="hover"
+        unmountOnExit
+        popupVisible={popupVisible}
+        onVisibleChange={(next) => {
+          if (!disabled) setHoverOpen(next);
+        }}
+        getPopupContainer={(node) =>
+          node.closest<HTMLElement>(layerSelector) ?? document.body
         }
-        disabled={disabled}
-        onOpenChange={setHoverOpen}
-        className={`ov-path-copy-popover ${hasFeedback ? 'ov-path-copy-feedback' : 'ov-path-copy-hint'}`}
+        className="ov-path-copy-popover-surface"
+        triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 0 }}
         content={
-          <span ref={contentRef} className="ov-path-copy-popover__text">
-            <span>{feedback ?? label}</span>
-          </span>
+          popupVisible ? (
+            <div
+              className={`ov-path-copy-popover ${hasFeedback ? 'ov-path-copy-feedback' : 'ov-path-copy-hint'}`}
+              role={hasFeedback ? undefined : 'tooltip'}
+              aria-hidden={hasFeedback || undefined}
+            >
+              <span ref={contentRef} className="ov-path-copy-popover__text">
+                <span>{feedback ?? label}</span>
+              </span>
+            </div>
+          ) : (
+            <span />
+          )
         }
       >
         {cloneElement(children, {

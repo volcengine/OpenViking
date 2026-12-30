@@ -106,13 +106,3 @@ export function appendCommandHistory(
     return undefined;
   }
 }
-
-export function clearCommandHistory(key: string): ConsoleHistoryEntry[] {
-  removePreviousHistory(key);
-  try {
-    window.localStorage.removeItem(prefix + key);
-    return [];
-  } catch {
-    return readCommandHistory(key);
-  }
-}

@@ -52,14 +52,7 @@ test('status and severity filters combine without changing conflict records or a
     h(WikiDashboard, {
       kind: 'file',
       data: { conflicts },
-      defineActions: (item) => [
-        {
-          key: 'inspect',
-          icon: h('svg'),
-          tooltip: `Inspect ${item.id}`,
-          onClick: () => calls.push(item),
-        },
-      ],
+      onEditConflict: (item) => calls.push(item),
     }),
   );
   const descriptions = () =>
@@ -89,10 +82,6 @@ test('status and severity filters combine without changing conflict records or a
     );
     await select('.ov-wiki-dashboard__status-filter', 'Fixed');
     assert.deepEqual(descriptions(), ['Manual fact', 'Automatic fact']);
-    await act(async () =>
-      view.container.querySelector('[aria-label="Inspect human"]').click(),
-    );
-    assert.equal(calls[0] === conflicts[1], true);
     await select(
       '.ov-wiki-dashboard__severity-filter:not(.ov-wiki-dashboard__status-filter)',
       'High',
@@ -100,6 +89,12 @@ test('status and severity filters combine without changing conflict records or a
     assert.deepEqual(descriptions(), ['Automatic fact']);
     await select('.ov-wiki-dashboard__status-filter', 'Pending');
     assert.deepEqual(descriptions(), ['Pending opinion']);
+    await act(async () =>
+      view.container
+        .querySelector('.ov-wiki-dashboard__actions button')
+        .click(),
+    );
+    assert.equal(calls[0], conflicts[0]);
     await select('.ov-wiki-dashboard__status-filter', 'All');
     assert.deepEqual(descriptions(), ['Pending opinion', 'Automatic fact']);
     await select(

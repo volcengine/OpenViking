@@ -15,7 +15,7 @@ import {
 } from "../agent-hook-runtime.mjs";
 import { buildCaptureMessage, hasCaptureTrigger, isCaptureEnabled } from "../capture-utils.mjs";
 import { isAuthFailure } from "../retryable.mjs";
-import { commitWhenDue } from "./commit.mjs";
+import { commitWhenDue, ensureCommitPolicy } from "./commit.mjs";
 import { appendNote, clearNotes, readNotes } from "./notes.mjs";
 import { deferContext } from "./pointer.mjs";
 
@@ -113,6 +113,8 @@ async function captureTurns(ctx, state, stateFile) {
   let captured = 0;
   let settled = messages.length;
   if (sends.length > 0) {
+    // A boundary commits by itself; a session that goes on gets the policy at its next turn end.
+    if (!boundary) state = { ...state, ...await ensureCommitPolicy(ctx, state) };
     // A host that calls the event again until it succeeds keeps the turns itself;
     // the offline queue is for events nobody would repeat.
     const queue = !host.redeliverEvents?.includes(ctx.event);
@@ -138,7 +140,7 @@ async function captureTurns(ctx, state, stateFile) {
   if (notes.length > 0 && settled > 0 && settled === decoded.turns.length) await clearNotes(stateFile);
   // A queued message counts: it reaches the session before the commit does.
   if (boundary || captured > 0) {
-    const commit = await commitWhenDue(ctx, next, { boundary, sent, captured });
+    const commit = await commitWhenDue(ctx, next, { boundary, captured });
     if (Object.keys(commit).some((key) => commit[key] !== next[key])) next = { ...next, ...commit };
   }
   return next;

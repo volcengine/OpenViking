@@ -8,7 +8,7 @@ import base64
 import hashlib
 import json
 import math
-from typing import Any
+from typing import Any, Collection
 
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -62,10 +62,13 @@ def matches(
     resource_id: str | None,
     include_internal: bool,
     q: str | None,
+    statuses: Collection[str] | None = None,
 ) -> bool:
     if task_type and task.get("task_type") != task_type:
         return False
     if status and task.get("status") != status:
+        return False
+    if statuses is not None and task.get("status") not in statuses:
         return False
     if resource_id and task.get("resource_id") != resource_id:
         return False

@@ -36,7 +36,7 @@ async function mountPicker(mode, initial) {
         }),
   );
   const scope = {
-    client: createOvClient({ fetch, baseURL: 'https://ov.test' }),
+    client: createOvClient({ fetch, baseUrl: 'https://ov.test' }),
   };
   const triggerRef = { current: null };
   const confirmations = [];

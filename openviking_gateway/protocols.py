@@ -20,7 +20,9 @@ import orjson
 from .config import ClientRules
 
 NORMALIZATION_VERSION = "v1"
-PACKAGED_RULES = json.loads(files("openviking_gateway").joinpath("client-rules.json").read_text())
+PACKAGED_RULES = json.loads(
+    files("openviking_gateway").joinpath("client-rules.json").read_text(encoding="utf-8")
+)
 # re.I tries a pattern at every offset; plain ASCII patterns (no escapes, sets or flags),
 # lowercased, get re's literal search instead, the same match unless the text has one of
 # the only letters where lower() and re.I differ against ASCII (checked in the tests).
@@ -87,6 +89,23 @@ def unwrap_client(text: str) -> str:
     return match[1] if match and "<context>" in text else text
 
 
+def strict_json_loads(raw, **number_parsers):
+    """Read an unambiguous JSON value, rejecting duplicate fields and non-JSON constants."""
+
+    def unique_fields(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate key")
+        return result
+
+    def invalid_constant(_):
+        raise ValueError("nonfinite")
+
+    return json.loads(
+        raw, object_pairs_hook=unique_fields, parse_constant=invalid_constant, **number_parsers
+    )
+
+
 def parse_body(raw: bytes) -> dict | None:
     """Parse once, rejecting numbers or duplicate keys unsafe to reserialize."""
 
@@ -104,22 +123,8 @@ def parse_body(raw: bytes) -> dict | None:
             raise ValueError("decimal precision")
         return number
 
-    def pairs(items):
-        value = {}
-        for key, item in items:
-            if key in value:
-                raise ValueError("duplicate key")
-            value[key] = item
-        return value
-
     try:
-        body = json.loads(
-            raw,
-            parse_int=integer,
-            parse_float=floating,
-            object_pairs_hook=pairs,
-            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")),
-        )
+        body = strict_json_loads(raw, parse_int=integer, parse_float=floating)
         return body if isinstance(body, dict) else None
     except (ValueError, TypeError, OverflowError, RecursionError):
         return None

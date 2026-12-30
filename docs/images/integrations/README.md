@@ -22,3 +22,8 @@ The READMEs also reuse Claude Code, Cursor, TRAE, and OpenCode logos from `docs/
 - `deerflow.svg`: [DeerFlow official vector mark](https://raw.githubusercontent.com/bytedance/deer-flow/main/frontend/public/images/deer.svg). `deerflow-dark.svg` uses the same paths with a white foreground.
 
 HTML display sizes account for artwork padding: padded PNGs use 32px boxes, full-bleed marks use 24px, and pi uses 41px because its mark occupies about 59% of its viewBox. Visible marks target a 24px longest side, preserve aspect ratio, and align the names along the bottom of each row. DeerFlow's portrait mark uses 19×24px. No raster logos were resampled.
+
+Docs sidebar additions (2026-12-18):
+
+- `copilot.svg`, `codebuddy.svg`, `kimi-code.svg`, `qoder.svg`, `qoder-dark.svg`, `zcode.svg`, and `antigravity.svg`: the marks rendered for the same products by [OpenViking integrations](https://openviking.ai/integrations). Copilot, CodeBuddy, Kimi, and ZCode are monochrome and invert in dark mode. Qoder keeps its green accent and switches to the website's `qoder-dark.svg` (white foreground) in dark mode. Antigravity keeps its colors.
+- `minimax.svg` (MiniMax Code): `minimax-color.svg` from [`@lobehub/icons-static-svg`](https://www.npmjs.com/package/@lobehub/icons-static-svg) 1.107.0 (MIT), with the fixed `1em` size removed. The website has no MiniMax mark yet.

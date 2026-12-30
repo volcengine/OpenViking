@@ -8,13 +8,11 @@ import { ChoiceInput } from './choice-input.js';
 import { ScheduleInput } from './schedule-input.js';
 import type { FormError, FormRequest } from './form-value.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { VikingBotInteractionAnswer } from './types.js';
 
 export function InteractionFields({
   request,
   labels,
-  locale,
   id,
   answer,
   disabled,
@@ -26,7 +24,6 @@ export function InteractionFields({
 }: {
   request: FormRequest;
   labels: InteractionLabels;
-  locale: Locale;
   id: string;
   answer?: VikingBotInteractionAnswer;
   disabled: boolean;
@@ -51,7 +48,7 @@ export function InteractionFields({
             controlProps={field}
             request={request}
             labels={labels}
-            locale={locale}
+
             value={answer?.kind === request.kind ? answer.value : undefined}
             disabled={disabled}
             invalid={Boolean(field['aria-invalid'])}
@@ -66,10 +63,10 @@ export function InteractionFields({
       <ScheduleInput
         request={request}
         value={
-          answer?.kind === 'schedule' ? answer.value : request.initialValue
+          answer?.kind === 'schedule' ? answer.value : request.defaultValue
         }
         labels={labels}
-        locale={locale}
+
         disabled={disabled}
         invalid={validation}
         fields={fields}

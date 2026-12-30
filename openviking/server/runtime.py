@@ -151,6 +151,8 @@ class ServerRuntime:
             stack.push_async_callback(self._mcp_stack.aclose)
         gateway = app.state.gateway_app
         if gateway is not None:
+            if app.state.event_reporter is not None:
+                gateway.state.report_observation = app.state.event_reporter.report
             await stack.enter_async_context(gateway.router.lifespan_context(gateway))
         await self.wire()
         await service.recover()

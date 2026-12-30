@@ -20,6 +20,9 @@ curl -fsSL https://openviking.ai/install | bash
 
 # Without prompts:
 curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,codex --url <server-url> --api-key <api-key>
+
+# Uninstall (without --yes and --harness it asks which ones):
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness claude,codex
 ```
 
 On Windows, in PowerShell:
@@ -29,6 +32,9 @@ irm https://openviking.ai/install.ps1 | iex
 
 # Without prompts:
 & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+
+# Uninstall (without --yes and --harness it asks which ones):
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness claude,codex
 
 # From cmd, keeping the installer's exit code:
 powershell -NoProfile -Command "irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE"

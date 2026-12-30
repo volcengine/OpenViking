@@ -309,7 +309,7 @@ it('keeps gateway management out of the workbench even when a Root credential is
       <span />
     </IdentityScopedAppShell>,
   )
-  expect(screen.queryByRole('link', { name: 'Gateway' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Context API' })).toBeNull()
   expect(
     screen.queryByRole('link', { name: 'OpenViking configuration' }),
   ).toBeNull()

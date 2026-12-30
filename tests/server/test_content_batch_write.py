@@ -101,8 +101,9 @@ class _VFS:
         if refresh:
             return await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx), refresh=True)
         del ctx
-        if uri == self.root:
-            return {"uri": uri, "isDir": True}
+        base = uri.removesuffix("/.abstract.md")
+        if base == self.root or any(p.startswith(f"{base}/") for p in self.files):
+            return {"uri": uri, "isDir": base == uri}
         if uri in self.files:
             return {"uri": uri, "isDir": False}
         raise NotFoundError(uri, "file")
@@ -1522,50 +1523,32 @@ async def test_batch_refreshes_directory_after_editing_its_abstract(service, nam
 
 
 @pytest.mark.asyncio
-async def test_batch_write_api_upserts_files(client_with_resource):
+async def test_batch_write_api_upserts_files(client_with_resource, service):
+    from openviking.storage.vector_ids import vector_record_id
+
     client, root = client_with_resource
     listing = await client.get(
-        "/api/v1/fs/ls",
-        params={"uri": root, "simple": True, "recursive": True},
+        "/api/v1/fs/ls", params={"uri": root, "simple": True, "recursive": True}
     )
     existing = listing.json()["result"][0]
-    created = f"{root}/compile-batch-created.md"
+    created = f"{root}/nested/deep/compile-batch-created.md"
     operations = [
-        {
-            "uri": existing,
-            "content": "# Batch updated",
-            "mode": "upsert",
-        },
-        {
-            "uri": created,
-            "content": "# Batch created",
-            "mode": "upsert",
-        },
+        {"uri": existing, "content": "# Batch updated", "mode": "upsert"},
+        {"uri": created, "content": "# Batch created", "mode": "upsert"},
     ]
-    first = await client.post(
-        "/api/v1/content/batch-write",
-        json={"root_uri": root, "operations": operations, "wait": False},
-    )
+    payload = {"root_uri": root, "operations": operations, "wait": False}
+    first = await client.post("/api/v1/content/batch-write", json=payload)
     assert first.status_code == 200
     assert first.json()["result"]["updated"] == [existing]
     assert first.json()["result"]["created"] == [created]
-
-    retry = await client.post(
-        "/api/v1/content/batch-write",
-        json={"root_uri": root, "operations": operations, "wait": False},
-    )
-    assert retry.status_code == 409
-
-    waited = await client.post(
-        "/api/v1/system/wait",
-        json={},
-    )
-    assert waited.status_code == 200
-
-    retry = await client.post(
-        "/api/v1/content/batch-write",
-        json={"root_uri": root, "operations": operations, "wait": False},
-    )
+    assert (await client.post("/api/v1/content/batch-write", json=payload)).status_code == 409
+    assert (await client.post("/api/v1/system/wait", json={})).status_code == 200
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    ids = [
+        vector_record_id(ctx.account_id, f"{root}/{p}", level=0) for p in ("nested", "nested/deep")
+    ]
+    assert len(await service.vikingdb_manager.get_strict(ids, ctx=ctx)) == 2
+    retry = await client.post("/api/v1/content/batch-write", json=payload)
     assert retry.status_code == 200
     assert retry.json()["result"]["updated"] == sorted([existing, created])
 

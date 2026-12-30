@@ -416,6 +416,34 @@ class AGFSCoordinationConfig(BaseModel):
         return self
 
 
+class AGFSContentCacheConfig(BaseModel):
+    """Process-local cache for complete text bodies read through VikingFS."""
+
+    enabled: bool = Field(
+        default=False,
+        description=(
+            "Cache complete text-body reads in memory. Disabled by default because "
+            "the cache is process-local and must not span independently writable replicas."
+        ),
+    )
+    ttl_seconds: float = Field(
+        default=600.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Lifetime of a cached text body in seconds.",
+    )
+    max_entries: int = Field(
+        default=4096,
+        gt=0,
+        description="Maximum number of cached text bodies.",
+    )
+    max_entry_bytes: int = Field(
+        default=256 * 1024,
+        gt=0,
+        description="Maximum UTF-8 body size eligible for caching.",
+    )
+
+
 class AGFSConfig(BaseModel):
     """Configuration for RAGFS (Rust-based AGFS)."""
 
@@ -470,6 +498,15 @@ class AGFSConfig(BaseModel):
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
 
+    grep_respect_ignore_files: Optional[bool] = Field(
+        default=True,
+        description=(
+            "Read .ignore and Git ignore rules during ordinary LocalFS grep. "
+            "Both local and local_to_nas treat null as true. "
+            "Hidden-file filtering is independent."
+        ),
+    )
+
     queue_db_path: Optional[str] = Field(
         default=None,
         description="Override path of the queuefs sqlite database file. "
@@ -485,6 +522,11 @@ class AGFSConfig(BaseModel):
     cachefs: AGFSCacheFSConfig = Field(
         default_factory=AGFSCacheFSConfig,
         description="CacheFS configuration.",
+    )
+
+    content_cache: AGFSContentCacheConfig = Field(
+        default_factory=AGFSContentCacheConfig,
+        description="Process-local file-content cache configuration.",
     )
 
     pathlock: AGFSPathLockConfig = Field(

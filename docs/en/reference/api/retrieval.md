@@ -159,7 +159,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 `POST /api/v1/search/search` · Auth: `USER / ADMIN`
 
-Assembles an injection-ready XML context block (`rendered`) inside a token budget with optional bounded query expansion, cross-turn deduplication, and server-side digest rewrite (`mode="context"`). Replaces the deprecated `POST /api/v1/search/recall` (see [Memory API](memory.md)).
+Assembles an injection-ready XML context block (`rendered`) inside a token budget with optional bounded query expansion, cross-turn deduplication, and server-side digest rewrite (`mode="context"`).
 
 **Parameters**
 

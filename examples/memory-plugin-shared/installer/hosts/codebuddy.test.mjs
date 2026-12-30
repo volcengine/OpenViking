@@ -16,7 +16,7 @@ function winCodebuddy({ home = JANE, files, dirs, env } = {}) {
 
 test("win32 uninstall: through the npm shim, cache under CODEBUDDY_CONFIG_DIR; without a CLI, PowerShell lines for what is kept", async () => {
   const custom = "D:\\配置 cb";
-  const run = winCodebuddy({ files: [NPM_SHIM], env: { CODEBUDDY_CONFIG_DIR: custom } });
+  const run = winCodebuddy({ files: [NPM_SHIM], dirs: [INTEGRATION], env: { CODEBUDDY_CONFIG_DIR: custom } });
   run.ctx.confirm();
   assert.deepEqual(await codebuddy.uninstall(run.ctx, run.sel), { status: "done" });
   assert.deepEqual(run.ctx.records.calls.map((call) => call.argv), [
@@ -27,10 +27,11 @@ test("win32 uninstall: through the npm shim, cache under CODEBUDDY_CONFIG_DIR; w
 
   const none = winCodebuddy({ dirs: [INTEGRATION] });
   none.ctx.confirm();
-  await codebuddy.uninstall(none.ctx, none.sel);
+  const { status, manual } = await codebuddy.uninstall(none.ctx, none.sel);
+  assert.equal(status, "failed");
   assert.deepEqual(none.calls, []);
   assert.deepEqual(none.removed, []);
-  assert.ok(none.out.join("").includes(`Remove-Item -Recurse -Force "${JANE}\\.codebuddy\\plugins\\cache\\openviking", "${INTEGRATION}"`), none.out.join(""));
+  assert.ok(manual.includes(`Remove-Item -Recurse -Force "${JANE}\\.codebuddy\\plugins\\cache\\openviking", "${INTEGRATION}"`), manual);
 });
 
 // CodeBuddy runs its hooks through PowerShell or Git Bash inside double quotes, where these expand.

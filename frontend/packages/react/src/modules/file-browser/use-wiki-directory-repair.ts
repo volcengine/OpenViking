@@ -68,11 +68,12 @@ export function useWikiDirectoryRepair({
     checking.current = controller;
     const next = { scope, origin: selection, target: browser.identifyUri(uri) };
     try {
-      if (!(await browser.confirmNavigation(uri)) || signal.aborted) {
+      const { allowed, current } = browser.confirmNavigation(uri);
+      if (!(await allowed) || !current() || signal.aborted) {
         return;
       }
       const writable = await checkWrite(uri, signal);
-      if (signal.aborted) {
+      if (!current() || signal.aborted) {
         return;
       }
       if (!writable) {

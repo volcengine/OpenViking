@@ -3,8 +3,6 @@ import { i18next } from '../../i18n/instance.js';
 import { localizedCopy } from '../../shared/localized-copy.js';
 
 export const getBuiltInLabels = localizedCopy(() => ({
-  search: i18next.t('file_tree_search', '搜索文件 ⌘+K...'),
-  refresh: i18next.t('file_tree_refresh', '刷新文件树'),
   empty: i18next.t('file_tree_empty', '暂无文件'),
   emptyDirectory: i18next.t('file_tree_empty_directory', '该文件夹为空'),
   shared: i18next.t('file_tree_shared', '共享'),

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { PropsWithChildren, Ref } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
@@ -11,7 +12,6 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { configure } from '@testing-library/dom'
-import type { PropsWithChildren } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -59,14 +59,17 @@ vi.mock('#/features/workbench/resources/lib/api', async (original) => ({
 vi.mock('#/shared/components/code-editor', async () => {
   const React = await import('react')
   return {
-    CodeEditor: React.forwardRef(
-      ({ initialContent }: { initialContent: string }, ref) => {
-        React.useImperativeHandle(ref, () => ({
-          getContent: () => initialContent,
-        }))
-        return <div data-testid="editor-content">{initialContent}</div>
-      },
-    ),
+    CodeEditor: ({
+      ref,
+      initialContent,
+    }: { initialContent: string } & {
+      ref?: Ref<{ getContent: () => string }>
+    }) => {
+      React.useImperativeHandle(ref, () => ({
+        getContent: () => initialContent,
+      }))
+      return <div data-testid="editor-content">{initialContent}</div>
+    },
   }
 })
 

@@ -96,15 +96,19 @@ class CollectionAdapter(ABC):
     """
 
     # Maximum number of records per single data-plane request (upsert / fetch / delete).
-    # ``None`` means no batching (suitable for backends without a hard limit).
-    # VikingDB-backed adapters override this to 100 to avoid 400 errors.
-    _DATA_BATCH_SIZE: int | None = None
+    # Default 100 across all backends so bulk data-plane ops stay bounded (matching VikingDB limits
+    # and avoiding SQL bind-parameter limits); subclasses may override if needed.
+    _DATA_BATCH_SIZE: int = 100
 
     mode: str
     # Remote glob can use this adapter's random-search post-processing path.
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
     supports_item_search: bool = False
+    # Whether upsert replaces omitted fields on existing primary keys.
+    # Adapters whose upsert preserves omitted columns must delete overwritten
+    # target rows before transfer writes so stale fields do not survive.
+    upsert_replaces_record: bool = True
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False
@@ -446,59 +450,23 @@ class CollectionAdapter(ABC):
 
     # Backward-compatible aliases: keep old non-underscore names callable.
     def upsert(self, data: Dict[str, Any] | list[Dict[str, Any]]) -> list[str]:
-        coll = self.get_collection()
-        records = [data] if isinstance(data, dict) else data
-        normalized: list[Dict[str, Any]] = []
-        ids: list[str] = []
-        for item in records:
-            record = self._normalize_record_for_write(item)
-            record_id = record.get("id") or str(uuid.uuid4())
-            record["id"] = record_id
-            ids.append(record_id)
-            normalized.append(record)
-        batch_size = self._DATA_BATCH_SIZE
-        if not normalized:
-            pass
-        elif batch_size and len(normalized) > batch_size:
-            for i in range(0, len(normalized), batch_size):
-                coll.upsert_data(normalized[i : i + batch_size])
-        else:
-            coll.upsert_data(normalized)
+        collection = self.get_collection()
+        ids = []
+        for batch in self._normalized_upsert_batches(data):
+            collection.upsert_data(batch)
+            ids.extend(row["id"] for row in batch)
         return ids
 
-    def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
-        """Extract updated primary keys from a backend update_data response."""
-        if not isinstance(result, dict) and hasattr(result, "ids"):
-            values = result.ids
-            if isinstance(values, list):
-                return [str(item) for item in values if item is not None]
-            return []
-        if isinstance(result, dict):
-            for key in ("primary_keys", "ids"):
-                values = result.get(key)
-                if isinstance(values, list):
-                    return [str(item) for item in values if item is not None]
-            updated = result.get("updated")
-            if isinstance(updated, int) and not isinstance(updated, bool) and updated == len(batch):
-                return [str(item["id"]) for item in batch if item.get("id") is not None]
-            return []
-        if isinstance(result, list):
-            return [str(item) for item in result if item is not None]
-        return []
-
-    def update_data(self, data_list: list[Dict[str, Any]]) -> list[str]:
-        if not data_list:
-            return []
-        normalized = [self._normalize_record_for_write(item) for item in data_list]
-        coll = self.get_collection()
-        batch_size = self._DATA_BATCH_SIZE
-        if not batch_size or len(normalized) <= batch_size:
-            return self._extract_update_ids(coll.update_data(normalized), normalized)
-        updated_ids: list[str] = []
-        for start in range(0, len(normalized), batch_size):
-            batch = normalized[start : start + batch_size]
-            updated_ids.extend(self._extract_update_ids(coll.update_data(batch), batch))
-        return updated_ids
+    def _normalized_upsert_batches(self, data):
+        records = [data] if isinstance(data, dict) else data
+        normalized = []
+        for item in records:
+            record = self._normalize_record_for_write(item)
+            record["id"] = record.get("id") or str(uuid.uuid4())
+            normalized.append(record)
+        size = self._DATA_BATCH_SIZE or len(normalized) or 1
+        for start in range(0, len(normalized), size):
+            yield normalized[start : start + size]
 
     def get(
         self, ids: list[str], *, output_fields: Optional[list[str]] = None
@@ -662,6 +630,9 @@ class CollectionAdapter(ABC):
                 output_fields=output_fields,
             )
 
+        return self._query_records(result)
+
+    def _query_records(self, result) -> list[Dict[str, Any]]:
         records: list[Dict[str, Any]] = []
         for item in result.data:
             record = dict(item.fields) if item.fields else {}
@@ -711,7 +682,7 @@ class CollectionAdapter(ABC):
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
-        batch_size = self._DATA_BATCH_SIZE or 100
+        batch_size = self._DATA_BATCH_SIZE
         if ids is not None:
             for start in range(0, len(ids), batch_size):
                 coll.delete_data(ids[start : start + batch_size])

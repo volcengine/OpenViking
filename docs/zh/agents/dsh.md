@@ -97,6 +97,24 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 
 召回、捕获、提交、离线重试等与其他集成共用：见 [集成能力参考](plugin-development.md)。
 
+## 升级与卸载
+
+重新运行安装命令即可升级。卸载：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness dsh
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness dsh
+```
+
+:::
+
+插件装在 `web` 以外的 profile 时，加上 `--dsh-profile <name>`。卸载 Desktop 中的插件时，先退出 Desktop，再把 `dsh` 换成 `dsh-desktop`。卸载只从 profile 中移除 `@openviking/dsh-memory-plugin`；profile 的其他内容和 `~/.openviking/ovcli.conf` 保持不变。
+
 ## 延伸阅读
 
 - [集成能力参考](plugin-development.md)
