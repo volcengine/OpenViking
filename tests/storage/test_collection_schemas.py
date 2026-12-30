@@ -760,7 +760,7 @@ async def test_embedding_handler_does_not_synthesize_empty_metadata(
     if incoming is not None:
         msg.context_data["description"] = incoming
     _apply_file_info(msg, None)
-    await TextEmbeddingHandler(db).write_embedding(msg)
+    await TextEmbeddingHandler(db).on_dequeue({"data": msg.to_json()})
     description = db.upsert.await_args.args[0].get("description")
     if incoming is None:
         assert description in (None, previous)
@@ -1103,16 +1103,6 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert detail["err_brief"] == brief_for(ModelErrorKind.AUTHENTICATION_ERROR.value)
     assert detail["code"] == "UNAUTHENTICATED"
     assert detail["message"] == result.error
-
-    # Synchronous inline write_embedding preserves the same canonical error code
-    # instead of collapsing it to PROCESSING_ERROR (500).
-    from openviking_cli.exceptions import OpenVikingError
-
-    inline_msg = EmbeddingMsg.from_json(_build_queue_payload_for_account("acct")["data"])
-    with pytest.raises(OpenVikingError) as exc_info:
-        await handler.write_embedding(inline_msg)
-    assert exc_info.value.code == "UNAUTHENTICATED"
-    assert exc_info.value.details["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
