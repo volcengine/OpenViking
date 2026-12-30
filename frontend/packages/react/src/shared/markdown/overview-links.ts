@@ -40,17 +40,23 @@ export function overviewLinks(text: string) {
     const end =
       bodyStart + labelEnd + destination[0].length - Number(!!destination[1]);
     const { path, encodedPath } = splitTarget(node.url);
-    // 保留原文中的查询串和锚点，跳过数字实体（如 &#40;）内部的 #。
+    // Markdown may decode a delimiter before the first literal ? or #.
+    // Use the decoded delimiter but keep escapes and entities in the tail.
+    const delimiter =
+      /&(?:quest|num|#0*(?:35|63)|#[xX]0*(?:23|3[fF]));|\?|(?<!&)#|#(?!(?:[xX][\da-fA-F]+|\d+);)/.exec(
+        raw,
+      );
     const suffix =
-      path === node.url
-        ? -1
-        : raw.search(/\?|(?<!&)#|#(?!(?:x[\da-f]+|\d+);)/i);
+      path === node.url || !delimiter
+        ? node.url.slice(path.length)
+        : node.url[path.length] +
+          raw.slice(delimiter.index + delimiter[0].length);
     links.push({
       start: end - raw.length,
       end,
       absolute,
       path: absolute ? resolveAbsoluteResource(path, encodedPath) : path,
-      suffix: suffix < 0 ? node.url.slice(path.length) : raw.slice(suffix),
+      suffix,
     });
   });
   return links;
