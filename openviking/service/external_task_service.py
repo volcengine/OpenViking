@@ -226,6 +226,7 @@ class ExternalTaskService:
         on_task_created: Callable[[TaskRecord], Awaitable[None]] | None = None,
         retry_enqueue: bool = False,
         watch_task_id: str | None = None,
+        watch_trigger_source: str | None = None,
     ) -> TaskRecord:
         """Match retries against submitted inputs, independently of resolved execution inputs.
 
@@ -250,6 +251,7 @@ class ExternalTaskService:
                 on_task_created=on_task_created,
                 retry_enqueue=retry_enqueue,
                 watch_task_id=watch_task_id,
+                watch_trigger_source=watch_trigger_source,
             )
 
         if not idempotency_key and task_id is None:
@@ -278,6 +280,7 @@ class ExternalTaskService:
         on_task_created: Callable[[TaskRecord], Awaitable[None]] | None = None,
         retry_enqueue: bool = False,
         watch_task_id: str | None = None,
+        watch_trigger_source: str | None = None,
     ) -> TaskRecord:
         # QueueFS imports parsers/VikingFS; providers must be importable without them.
         from openviking.storage.queuefs import QueueManager, get_queue_manager
@@ -294,21 +297,20 @@ class ExternalTaskService:
             if idempotency_key
             else f"{provider.task_id_prefix}{token}"
         )
+        meta: dict[str, Any] = {"request": dict(payload)}
+        if watch_task_id is not None:
+            meta["watch_task_id"] = watch_task_id
+            if watch_trigger_source is not None:
+                meta["trigger_source"] = watch_trigger_source
+        if idempotency_key:
+            meta.update(submission_hash=request_hash, submission_token=token)
         task = await tracker.create(
             task_type,
             resource_id=resource_id,
             account_id=ctx.account_id,
             user_id=ctx.user.user_id,
             task_id=task_id,
-            meta={
-                "request": dict(payload),
-                **({"watch_task_id": watch_task_id} if watch_task_id is not None else {}),
-                **(
-                    {"submission_hash": request_hash, "submission_token": token}
-                    if idempotency_key
-                    else {}
-                ),
-            },
+            meta=meta,
             auth=await self._encrypt_auth(
                 ctx.account_id,
                 {

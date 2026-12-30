@@ -945,6 +945,8 @@ async def test_first_native_submission_registers_actual_task_before_enqueue(
         assert record is not None and not record.is_terminal()
         assert state.current_run_id == record.task_id
         assert message["watch_task_id"] == watch.task_id
+        assert record.meta["watch_task_id"] == watch.task_id
+        assert record.meta["trigger_source"] == "initial"
         return "message"
 
     native_watch_submission.queue.enqueue.side_effect = enqueue

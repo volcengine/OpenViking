@@ -193,6 +193,7 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "prepared_resource",
         "on_task_created",
         "watch_task_id",
+        "watch_trigger_source",
         "task_id",
     }
 )
@@ -779,6 +780,7 @@ class ResourceService:
         on_failed_with_lock: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
         watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
     ) -> Any:
         """Persist a job and fully own the passed lock until handoff or release completes."""
         from openviking.service.task_tracker import get_task_tracker
@@ -798,6 +800,8 @@ class ResourceService:
             meta = {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
             if watch_task_id is not None:
                 meta["watch_task_id"] = watch_task_id
+                if watch_trigger_source is not None:
+                    meta["trigger_source"] = watch_trigger_source
             task = await tracker.create(
                 "add_resource",
                 resource_id=None if msg.defer_target_resolution else msg.root_uri,
@@ -1498,6 +1502,7 @@ class ResourceService:
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
         watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
     ) -> Dict[str, Any]:
         from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 
@@ -1673,6 +1678,7 @@ class ResourceService:
                 on_failed_with_lock=cleanup_enqueue_failure,
                 on_task_created=register_task,
                 watch_task_id=watch_task_id,
+                watch_trigger_source=watch_trigger_source,
             )
         except BaseException:
             if first_watch is not None:
@@ -1954,6 +1960,7 @@ class ResourceService:
         wait_for_completion: Optional[bool] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
         watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Submit a scheduled refresh without changing its watch task."""
@@ -1981,6 +1988,7 @@ class ResourceService:
             wait_for_completion=wait_for_completion,
             on_task_created=on_task_created,
             watch_task_id=watch_task_id,
+            watch_trigger_source=watch_trigger_source,
             **kwargs,
         )
 
@@ -2016,6 +2024,7 @@ class ResourceService:
         wait_for_completion: Optional[bool] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
         watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Validate and route one resource ingestion request.
@@ -2114,9 +2123,9 @@ class ResourceService:
                 "field and in args."
             )
         kwargs.update(normalized_args.processor_kwargs)
-        # A Connector can own this key inside args, but Task attribution comes
-        # only from the explicit internal argument. Keep the nested value intact.
+        # Connector args may use these keys. Only internal arguments tag the Task.
         kwargs.pop("watch_task_id", None)
+        kwargs.pop("watch_trigger_source", None)
         skip_parsing = mode is ParseMode.NONE
         if skip_parsing:
             from openviking.parse.accessors.feishu_accessor import FeishuAccessor
@@ -2327,6 +2336,7 @@ class ResourceService:
                     task_id=task_id,
                     on_task_created=register_connector_task,
                     watch_task_id=watch_task_id,
+                    watch_trigger_source=watch_trigger_source,
                     **kwargs,
                 )
             except BaseException:
@@ -2431,6 +2441,7 @@ class ResourceService:
                 task_id=task_id,
                 on_task_created=on_task_created,
                 watch_task_id=watch_task_id,
+                watch_trigger_source=watch_trigger_source,
             )
         else:
             result = await self._execute_resource_ingestion(
@@ -2459,6 +2470,7 @@ class ResourceService:
                 task_id=task_id,
                 on_task_created=on_task_created,
                 watch_task_id=watch_task_id,
+                watch_trigger_source=watch_trigger_source,
                 **kwargs,
             )
         get_current_telemetry().set("resource.flags.wait", wait)
@@ -2542,6 +2554,7 @@ class ResourceService:
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
         watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Execute an already-routed resource ingestion."""
@@ -2727,6 +2740,7 @@ class ResourceService:
                     resource_lock=enqueue_lock,
                     on_task_created=register_native_task,
                     watch_task_id=watch_task_id,
+                    watch_trigger_source=watch_trigger_source,
                 )
                 result["task_id"] = task.task_id
                 if first_watch is not None:
