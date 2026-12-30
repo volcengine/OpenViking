@@ -2280,6 +2280,51 @@ class MemoryUpdater:
             logger.debug("memory operation failed stage=%s", "_apply_delete")
             # Idempotent - deleting non-existent file succeeds
 
+    @staticmethod
+    def memory_embedding_parts(
+        mf: MemoryFile,
+        memory_type: Optional[str],
+        registry: Optional[MemoryTypeRegistry],
+        extract_context: Any = None,
+    ) -> tuple[str, str]:
+        """Build the stored abstract and embedding input from the same parsed memory."""
+        from openviking.session.memory.utils.link_renderer import LinkRenderer
+
+        abstract = MemoryUpdater._truncate_memory_abstract(
+            LinkRenderer.strip_all_links(mf.content or "")
+        )
+        schema = registry.get(memory_type) if registry and memory_type else None
+        if not schema or not schema.embedding_template:
+            return abstract, abstract
+        fields = {**mf.extra_fields, "content": abstract}
+        try:
+            missing = TemplateUtils.find_missing_variables(schema.embedding_template, fields)
+            if missing:
+                logger.info(
+                    "embedding template variables missing; using plain content uri=%s missing=%d",
+                    safe_uri_for_log(mf.uri),
+                    len(missing),
+                )
+                return abstract, abstract
+            text = render_template(
+                schema.embedding_template, fields, extract_context=extract_context
+            )
+        except Exception as exc:
+            logger.info(
+                "embedding template render failed; using plain content uri=%s error_type=%s",
+                safe_uri_for_log(mf.uri),
+                type(exc).__name__,
+                extra={"degraded": True, "error_type": type(exc).__name__},
+            )
+            return abstract, abstract
+        return abstract, text
+
+    @staticmethod
+    def reindex_embedding_text(mf: MemoryFile) -> str:
+        memory_type = mf.memory_type or MemoryUpdater.memory_type_from_uri(mf.uri)
+        _, text = MemoryUpdater.memory_embedding_parts(mf, memory_type, get_default_registry())
+        return text
+
     async def _vectorize_memories(
         self,
         result: MemoryUpdateResult,
@@ -2331,42 +2376,10 @@ class MemoryUpdater:
                 content = await viking_fs.read_file(uri, ctx=ctx) or ""
 
                 mf = MemoryFileUtils.read(content, uri=uri)
-                from openviking.session.memory.utils.link_renderer import LinkRenderer
-
-                abstract = LinkRenderer.strip_all_links(mf.content or "")
-                abstract = self._truncate_memory_abstract(abstract)
-                embedding_text = abstract
-
                 memory_type = uri_memory_type_map.get(uri)
-                if memory_type and self._registry:
-                    schema = self._registry.get(memory_type)
-                    if schema and schema.embedding_template:
-                        template_vars = dict(mf.extra_fields)
-                        template_vars["content"] = abstract
-                        missing_vars = TemplateUtils.find_missing_variables(
-                            schema.embedding_template,
-                            template_vars,
-                        )
-                        if missing_vars:
-                            logger.info(
-                                "embedding template variables missing; using plain content uri=%s missing=%d",
-                                safe_uri_for_log(uri),
-                                len(missing_vars),
-                            )
-                        else:
-                            try:
-                                embedding_text = render_template(
-                                    schema.embedding_template,
-                                    template_vars,
-                                    extract_context=extract_context,
-                                )
-                            except Exception as e:
-                                logger.info(
-                                    "embedding template render failed; using plain content uri=%s error_type=%s",
-                                    safe_uri_for_log(uri),
-                                    type(e).__name__,
-                                    extra={"degraded": True, "error_type": type(e).__name__},
-                                )
+                abstract, embedding_text = self.memory_embedding_parts(
+                    mf, memory_type, self._registry, extract_context
+                )
 
                 # Get parent URI
                 from openviking_cli.utils.uri import VikingURI

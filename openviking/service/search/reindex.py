@@ -1887,6 +1887,8 @@ class ReindexExecutor:
             if record_uri and level in {0, 1, 2}:
                 existing_by_uri_level.setdefault((record_uri, level), dict(record, id=record_id))
 
+        from openviking.session.memory.memory_updater import MemoryUpdater
+
         async def process_file(file_uri: str) -> _ReindexCounters:
             file_counters = _ReindexCounters(scanned_records=1)
             failure_message = f"Skipped {file_uri}: failed to read memory body"
@@ -1911,6 +1913,7 @@ class ReindexExecutor:
                     ctx=self._content_owner_ctx(file_uri, ctx),
                     ingest_options=ingest_options,
                     file_content=body.encode("utf-8"),
+                    memory_text_builder=MemoryUpdater.reindex_embedding_text,
                     write_embedding=self._enqueue_reindex_embedding,
                     viking_fs=viking_fs,
                 )

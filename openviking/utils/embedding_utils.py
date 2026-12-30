@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from charset_normalizer import from_bytes
 
@@ -54,6 +54,9 @@ from openviking_cli.utils.config.embedding_config import (
     SUMMARY_TEXT_SOURCES,
     TEXT_SOURCE_SUMMARY_FIRST,
 )
+
+if TYPE_CHECKING:
+    from openviking.session.memory.dataclass import MemoryFile
 
 logger = get_logger(__name__)
 
@@ -637,6 +640,7 @@ async def vectorize_file(
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
     use_content: bool = False,
+    memory_text_builder: Callable[["MemoryFile"], str] | None = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -696,8 +700,11 @@ async def vectorize_file(
                 body = _coerce_text_file_content(raw_body)
             except Exception:
                 body = ""
-            memory_content = MemoryFileUtils.read(body).content if body else ""
-            vector_text = body or summary
+            memory = MemoryFileUtils.read(body, uri=file_path) if body else None
+            memory_content = memory.content if memory else ""
+            vector_text = (
+                memory_text_builder(memory) if memory and memory_text_builder else body or summary
+            )
             if not vector_text:
                 return False
             context.abstract = _truncate_abstract_bytes(summary or memory_content or body)

@@ -17,6 +17,77 @@ from openviking.system_assets import builtin_memory_templates_dir
 from openviking.utils.ingest_options import IngestOptions
 
 
+@pytest.mark.asyncio
+async def test_reindex_preserves_trajectory_embedding_text(monkeypatch):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
+    from openviking_cli.session.user_id import UserIdentifier
+
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "trajectories.yaml"))
+    monkeypatch.setattr(
+        "openviking.session.memory.memory_updater.get_default_registry", lambda: registry
+    )
+    uri = "viking://user/alice/memories/trajectories/import.md"
+    ctx = RequestContext(user=UserIdentifier(account_id="test", user_id="alice"), role=Role.ROOT)
+    raw = MemoryFileUtils.write(
+        MemoryFile(
+            uri=uri,
+            memory_type="trajectories",
+            content="Task details",
+            extra_fields={"trajectory_name": "Import", "retrieval_anchor": "Resume upload"},
+        )
+    )
+    fs = SimpleNamespace(
+        exists=AsyncMock(return_value=True),
+        read_file=AsyncMock(return_value=raw),
+        stat=AsyncMock(return_value={"isDir": False}),
+        stat_raw=AsyncMock(return_value={"isDir": False}),
+    )
+    db = SimpleNamespace(enqueue_embedding_msg=AsyncMock(return_value=True))
+    updater = MemoryUpdater(registry=registry, vikingdb=db)
+    updater._viking_fs = fs
+    result = MemoryUpdateResult()
+    result.add_written(uri)
+    await updater._vectorize_memories(
+        result, ctx, extract_context=None, uri_memory_type_map={uri: "trajectories"}
+    )
+    db.enqueue_embedding_msg.assert_awaited_once()
+    original = db.enqueue_embedding_msg.await_args.args[0].message
+    assert original == "Import\n\nResume upload"
+
+    # Rebuild from the same persisted bytes, without reusing the original message.
+    db.enqueue_embedding_msg.reset_mock()
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
+    executor = ReindexExecutor()
+    monkeypatch.setattr(executor, "_enqueue_reindex_embedding", db.enqueue_embedding_msg)
+    counters = _ReindexCounters()
+    await executor._reindex_memory_vectors(uri=uri, counters=counters, ctx=ctx, vector_inventory={})
+    assert counters.failed_records == 0, counters.warnings
+    db.enqueue_embedding_msg.assert_awaited_once()
+    rebuilt = db.enqueue_embedding_msg.await_args.args[0]
+    assert rebuilt.context_data["uri"] == uri
+    assert rebuilt.message == original
+
+
+@pytest.mark.parametrize(
+    "template",
+    [None, "{{ missing_field }}", "{{ extract_context.get_year([]) }}"],
+    ids=["unknown-type", "missing-field", "render-failure"],
+)
+def test_reindex_falls_back_to_plain_memory_body(monkeypatch, template):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    if template:
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / "trajectories.yaml"))
+        registry.get("trajectories").embedding_template = template
+    monkeypatch.setattr(
+        "openviking.session.memory.memory_updater.get_default_registry", lambda: registry
+    )
+    uri = "viking://user/alice/memories/trajectories/import.md"
+    raw = 'Plain body\n\n<!-- MEMORY_FIELDS\n{"version": 1}\n-->'
+    assert MemoryUpdater.reindex_embedding_text(MemoryFileUtils.read(raw, uri=uri)) == "Plain body"
+
+
 class TestEmbeddingTemplateYamlParsing:
     @pytest.fixture(autouse=True)
     def setup(self):
