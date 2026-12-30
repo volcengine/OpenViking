@@ -189,12 +189,13 @@ async def test_single_write_bypasses_tasks_and_queues(
     from openviking.server.identity import RequestContext, Role
     from openviking.service.task.tracker import TaskTracker
     from openviking.storage.queuefs.queue_manager import QueueManager
+    from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 
     create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))
     get_queue = Mock(side_effect=AssertionError("unexpected queue access"))
     monkeypatch.setattr(TaskTracker, "create", create_task)
     monkeypatch.setattr(QueueManager, "get_queue", get_queue)
-    parent_refresh = AsyncMock()
+    parent_refresh = AsyncMock(return_value=(FreshnessAction.NOOP, None))
     monkeypatch.setattr(
         "openviking.storage.content_write.enqueue_directory_refresh", parent_refresh
     )
@@ -232,6 +233,7 @@ async def test_single_write_bypasses_tasks_and_queues(
     else:
         assert record["abstract"]
         parent = uri.rsplit("/", 1)[0]
+        assert result["overview_status"] == "skipped"
         parent_refresh.assert_awaited_once()
         assert parent_refresh.await_args.args == (parent, 1)
         ensure_parents.assert_awaited_once()
