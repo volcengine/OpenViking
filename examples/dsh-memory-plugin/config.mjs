@@ -43,5 +43,9 @@ export function resolveConfig(input = {}, env = process.env, cwd = process.cwd()
     deriveEffectivePeer: true,
   });
 
-  return { ...config, peerId: config.effectivePeer.peerId };
+  return {
+    ...config,
+    peerId: config.effectivePeer.peerId,
+    mcpActorHeader: env.OPENVIKING_MCP_ACTOR_HEADER === "1",
+  };
 }

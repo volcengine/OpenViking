@@ -22,10 +22,10 @@ export function readProxyConfig(env = process.env, cwd = process.cwd()) {
   const cfg = resolveConfig({}, env, cwd);
   return toMcpProxyConfig(cfg, {
     env,
-    // The child env carries the runtime's resolved peer, but the shared mapper
-    // still decides whether the proxy may send it. In broad recall mode the
-    // actor header must stay unset; otherwise a process launched in workspace A
-    // narrows MCP searches for a session whose runtime is serving workspace B.
+    // Only pin the peer forwarded at boot. The proxy's own cwd can be a different workspace.
+    peerId: cfg.mcpActorHeader && env.OPENVIKING_RECALL_PEER_SCOPE === "all"
+      ? (env.OPENVIKING_PEER_ID || "").trim()
+      : undefined,
     debug: env.OV_DEBUG_LOG ? true : cfg.debug,
     debugLogPath: env.OV_DEBUG_LOG || cfg.debugLogPath,
   });
