@@ -158,7 +158,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
       <td>Additions/removals to housekeeping, noise, and plugin detection rules (see Client Rules below)</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="9">Logs &amp; Metrics</td>
+      <td class="ov-group" rowspan="10">Logs &amp; Metrics</td>
       <td class="ov-key"><code>log_path</code></td>
       <td class="ov-def">empty</td>
       <td>(Standalone only) Rotating UTC text app log file (256 MiB × 4 instead of stderr; requires <code>workers: 1</code>)</td>
@@ -202,6 +202,11 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
       <td class="ov-key"><code>host_routing</code></td>
       <td class="ov-def"><code>false</code></td>
       <td>Take each request's upstreams and profile fields from a trusted fronting service; see <a href="../../agents/gateway/operations#host-routing">host routing</a></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>response_diagnostics</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Let callers get diagnostics, including upstream IDs, models, and tool arguments and results, in a reply by sending <code>X-OpenViking-Diagnostics: 1</code>; see <a href="../../agents/gateway/connect-clients#response-diagnostics">diagnostics in the reply</a></td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="11">Timeouts &amp; Limits</td>

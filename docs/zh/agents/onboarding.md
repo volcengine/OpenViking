@@ -24,10 +24,10 @@ description: 用一条提示词将主流编程 Agent 一键接入 OpenViking，�
 ```text
 帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
-1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. 运行官方安装器。它需要联网、写入我的主目录，缺少 Node.js 时还会安装它，如果被你的沙箱拦住，请向我申请批准：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    Windows 上改为在 PowerShell 中运行：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -37,10 +37,10 @@ API key 是我在 OpenViking 控制台给自己生成的，安装器会把它存
 ```text
 帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
-1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. 运行官方安装器。它需要联网、写入我的主目录，缺少 Node.js 时还会安装它，如果被你的沙箱拦住，请向我申请批准：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    Windows 上改为在 PowerShell 中运行：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding-team.md
 
@@ -49,7 +49,7 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 </AgentPrompt>
 
-在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令，其中 `--install-node` 允许安装器在缺少 Node.js 或版本低于 22 时自动安装 Node.js 22+。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](overview.md#install-the-plugins)）。
+在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令。各平台的命令都带有 `--with-dependencies`，缺少 Node.js 或版本过低时，安装器会直接安装，不再询问；macOS 可能弹出系统对话框，要求输入管理员密码（见[缺少依赖时](overview.md#missing-dependencies)）。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](overview.md#install-the-plugins)）。
 
 > **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。个人版和团队版都会在重启后回到安装对话继续，插件随后会把这段对话连同密钥保存到你自己的 OpenViking 空间。插件默认不过滤密钥，密钥可能原样留在会话归档和提取出的记忆里；介意的话可以在控制台换一个新密钥。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`（Windows 上在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`），再使用下方[插件已安装](#插件已安装)的提示词。
 

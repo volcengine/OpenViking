@@ -82,4 +82,14 @@ irm https://openviking.ai/install.ps1 | iex
 
 To uninstall, run the same installer with `--uninstall` (`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`): it preselects the agents that have OpenViking installed, lists what it will remove, and asks before removing it. Each agent's page has the command that runs without prompts.
 
-On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).
+On Windows (Beta), it runs in the PowerShell that ships with Windows, without WSL or Git for Windows. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).
+
+### Missing Dependencies {#missing-dependencies}
+
+The installer needs Node.js 18+ (22+ on Windows). If it is missing or too old, the installer shows the commands that install it and asks before running them. Add `--with-dependencies` to install without asking; runs with `--yes` or without a terminal install dependencies only with this option.
+
+| Platform | How dependencies are installed |
+|---|---|
+| macOS | Homebrew; otherwise the official Node.js package, which needs an administrator password (asked for in a system dialog when there is no terminal) |
+| Linux | The system package manager (`apt-get`, `dnf`, `pacman`, or `apk`), for Node.js and `unzip`; without a terminal it needs root or passwordless `sudo` |
+| Windows | Node.js LTS for the current user, without administrator rights |

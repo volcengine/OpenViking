@@ -41,6 +41,9 @@ class _FakeAGFS:
         assert self.held
         self.held = False
 
+    async def pathlock_release_async(self, ctx, lease):
+        self.pathlock_release(ctx, lease)
+
     def ensure_parent_dirs(self, path, ctx=None):
         self.directories.update(str(parent) for parent in PurePosixPath(path).parents)
 

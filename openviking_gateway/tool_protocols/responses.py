@@ -76,11 +76,13 @@ class ResponsesProtocol(ToolProtocol):
         return [{"role": "user", "content": content}] if isinstance(content, str) else content
 
     @staticmethod
-    def enhanced_supported(body):
+    def context_block_reason(body):
         # Stored or server-side history is not in the body.
-        return body.get("store") is False and not any(
-            body.get(k) for k in ("previous_response_id", "conversation", "background")
-        )
+        if body.get("store") is not False:
+            return "responses_store_enabled"
+        if any(body.get(k) for k in ("previous_response_id", "conversation", "background")):
+            return "responses_server_state"
+        return ""
 
     @staticmethod
     def is_reply(message):

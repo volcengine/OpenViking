@@ -118,6 +118,9 @@ class _FakeAGFS:
     def pathlock_release(self, ctx, lease):
         return None
 
+    async def pathlock_release_async(self, ctx, lease):
+        return self.pathlock_release(ctx, lease)
+
 
 class _FakeVikingFS:
     def __init__(self):

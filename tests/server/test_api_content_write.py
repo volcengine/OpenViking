@@ -180,7 +180,7 @@ async def test_write_replaces_resource_and_preserves_manual_conflict_resolution(
     }
 
 
-@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize(("wait", "defer_processing"), [(False, True), (True, True)])
 async def test_single_write_bypasses_tasks_and_queues(
     client, service, monkeypatch, wait, defer_processing
 ):
@@ -217,81 +217,18 @@ async def test_single_write_bypasses_tasks_and_queues(
     result = response.json()["result"]
     assert "task_id" not in result
     assert result.get("queue_status") is None
-    assert (
-        result["semantic_status"]
-        == result["vector_status"]
-        == ("deferred" if defer_processing else "complete")
-    )
+    assert result["semantic_status"] == result["vector_status"] == "deferred"
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     assert await service.viking_fs.read_file(uri, ctx=ctx) == content
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
-    if defer_processing:
-        assert not record
-        parent_refresh.assert_not_awaited()
-        ensure_parents.assert_not_awaited()
-    else:
-        assert record["abstract"]
-        parent = uri.rsplit("/", 1)[0]
-        parent_refresh.assert_awaited_once()
-        assert parent_refresh.await_args.args == (parent, 1)
-        ensure_parents.assert_awaited_once()
+    assert not record
+    parent_refresh.assert_not_awaited()
+    ensure_parents.assert_not_awaited()
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
 
 
-async def test_inline_write_observes_worker_breaker(client, service, monkeypatch):
-    from openviking.models.model_error import ModelError, ModelErrorKind
-    from openviking.utils.circuit_breaker import CircuitBreakerOpen
-
-    manager = service._queue_manager
-    worker = manager.get_queue(manager.SEMANTIC)._dequeue_handler
-    embedding = manager.get_queue(manager.EMBEDDING)._dequeue_handler
-    assert worker.inline_embedding_writer == embedding.write_embedding
-
-    checked = []
-
-    def unavailable():
-        checked.append(True)
-        raise CircuitBreakerOpen("provider unavailable")
-
-    breaker = worker._account_breaker(service.user.account_id)
-    monkeypatch.setattr(breaker, "check", unavailable)
-    response = await client.post(
-        "/api/v1/content/write",
-        json={
-            "uri": "viking://resources/inline/shared.md",
-            "content": "shared state",
-            "wait": True,
-        },
-    )
-    assert response.status_code == 503, response.text
-    assert response.json()["error"]["code"] == "UNAVAILABLE"
-    assert checked == [True]
-
-    def quota_exhausted():
-        checked.append("quota")
-        raise CircuitBreakerOpen("quota open") from ModelError(
-            ModelErrorKind.QUOTA_EXHAUSTED,
-            "AccountQuotaExceeded",
-            provider="volcengine",
-            status_code=429,
-        )
-
-    monkeypatch.setattr(breaker, "check", quota_exhausted)
-    quota_response = await client.post(
-        "/api/v1/content/write",
-        json={
-            "uri": "viking://resources/inline/shared.md",
-            "content": "shared state",
-            "wait": True,
-        },
-    )
-    assert quota_response.status_code == 429, quota_response.text
-    assert quota_response.json()["error"]["code"] == "RESOURCE_EXHAUSTED"
-    assert checked == [True, "quota"]
-
-
-async def test_inline_index_failure_preserves_content_and_allows_retry(
+async def test_wait_write_runs_through_queue_and_propagates_index_errors(
     client, service, monkeypatch
 ):
     from openviking.models.model_error import ModelError, ModelErrorKind
@@ -329,6 +266,10 @@ async def test_inline_index_failure_preserves_content_and_allows_retry(
     assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
     response = await client.post("/api/v1/content/write", json=request)
     assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert "task_id" not in result
+    assert result["semantic_status"] == result["vector_status"] == "complete"
+    assert result["queue_status"] is not None
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
     assert record and record["abstract"]
 
