@@ -339,7 +339,27 @@ async def test_ovpack_http_round_trip(
     bundle_archive_uri = f"viking://temp/{user.user_space_name()}/ovpack/{bundle_export['task_id']}"
     assert await service.viking_fs.exists(f"{archive_uri}/0", ctx=ctx)
     assert await service.viking_fs.exists(f"{bundle_archive_uri}/manifest.json", ctx=ctx)
-    monkeypatch.setattr(tracker, "TTL_COMPLETED", 0)
+    day = 24 * 60 * 60
+    latest_update = max(task["updated_at"] for task in (exported, bundle_export, conflict))
+    clock = SimpleNamespace(time=lambda: latest_update + 29 * day)
+    monkeypatch.setattr("openviking.service.task_tracker.time", clock)
+    monkeypatch.setattr("openviking.service.pack_tasks.time", clock)
+
+    await tracker.delete_expired()
+    for task in (exported, bundle_export, conflict):
+        task_response = await client.get(f"/api/v1/tasks/{task['task_id']}")
+        assert task_response.status_code == 200, task_response.text
+
+    download_paths = [
+        exported["result"]["download_path"],
+        bundle_result["manifest"]["download_path"],
+        *(part["download_path"] for part in bundle_result["parts"]),
+    ]
+    for download_path in download_paths:
+        retained = await client.get(download_path)
+        assert retained.status_code == 200, retained.text
+
+    clock.time = lambda: latest_update + 30 * day + 1
     await tracker.delete_expired()
     expired = await client.get(exported["result"]["download_path"])
     assert expired.status_code == 404, expired.text
@@ -347,6 +367,7 @@ async def test_ovpack_http_round_trip(
     assert expired_bundle.status_code == 404, expired_bundle.text
     assert not await service.viking_fs.exists(archive_uri, ctx=ctx)
     assert not await service.viking_fs.exists(bundle_archive_uri, ctx=ctx)
+    assert (await client.get(f"/api/v1/tasks/{conflict['task_id']}")).status_code == 404
 
 
 async def test_import_ovpack_conflict_returns_structured_conflict(
