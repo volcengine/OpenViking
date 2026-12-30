@@ -16,7 +16,7 @@ from openviking.storage.expr import FilterExpr, PathScope, RawDSL
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.viking_fs._base import logger
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
-from openviking_cli.utils.config.grep_config import GrepEngine
+from openviking_cli.utils.config.grep_config import GrepConfig, GrepEngine
 from openviking_cli.utils.uri import VikingURI
 
 _GREP_LS_PAGE_SIZE = 1000
@@ -66,6 +66,8 @@ def _build_grep_scope_filter(
 
 class _GrepMixin:
     """Grep and search-backend methods."""
+
+    grep_config: Optional[GrepConfig]
 
     async def _validate_grep_scope(
         self, target: str | Sequence[str], ctx: Optional[RequestContext]
@@ -540,6 +542,15 @@ class _GrepMixin:
             )
         except Exception as e:
             logger.info("grep vikingdb step failed, falling back to fs: %s", type(e).__name__)
+            result = None
+
+        # Check the raw response before scope filtering or regex matching can remove candidates.
+        if result is None or (
+            not result
+            and self.grep_config is not None
+            and self.grep_config.engine == "auto"
+            and self.grep_config.fallback_on_empty
+        ):
             if tag_filter is not None and allowed_uris is None:
                 try:
                     records = await self._grep_tag_records(

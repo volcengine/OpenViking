@@ -29,3 +29,8 @@ class GrepConfig(BaseModel):
             "0 skips the count check. Ignored in 'fs' and 'fulltext' modes."
         ),
     )
+
+    fallback_on_empty: bool = Field(
+        default=False,
+        description="In 'auto' mode, scan files when full-text recall returns no candidates.",
+    )

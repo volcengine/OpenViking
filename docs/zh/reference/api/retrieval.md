@@ -298,7 +298,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 }
 ```
 
-**返回字段说明**：默认返回 `matches[]`（`uri`、`line`、`size`——完整文件字节数，加密文件为解密后字节数，不可用时为 `null`、`content`，可选 `before_context`/`after_context`、`tags`）与 `count`；设置 `files_with_matches=true`（CLI `-l` / `--files-with-matches`）时仅返回去重的 `files[]`、`count`、`files_scanned`（不返回 `matches` 与行内容，仍保留 `limit_reached`/`candidate_limit_reached`/`notice`）。可选 `limit_reached`（原生文件系统 grep 在 ACL 过滤前应用 `node_limit`，截断时为 `true`）、可选 `candidate_limit_reached`（BM25 候选达上限时为 `true`）及可选 `notice`。只要使用了索引候选召回，无论是否命中或达到上限，响应均携带 `result.notice`（文件系统直扫及 `strict=true` 省略）：
+**返回字段说明**：默认返回 `matches[]`（`uri`、`line`、`size`——完整文件字节数，加密文件为解密后字节数，不可用时为 `null`、`content`，可选 `before_context`/`after_context`、`tags`）与 `count`；设置 `files_with_matches=true`（CLI `-l` / `--files-with-matches`）时仅返回去重的 `files[]`、`count`、`files_scanned`（不返回 `matches` 与行内容，仍保留 `limit_reached`/`candidate_limit_reached`/`notice`）。可选 `limit_reached`（原生文件系统 grep 在 ACL 过滤前应用 `node_limit`，截断时为 `true`）、可选 `candidate_limit_reached`（BM25 候选达上限时为 `true`）及可选 `notice`。文件系统扫描省略 `result.notice`，包括 `strict=true`、索引出错后回退，以及启用 `grep.fallback_on_empty` 后因索引未返回候选而回退的情况。使用索引候选返回的结果即使没有匹配也会携带以下提示：
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 常见错误：`400 INVALID_ARGUMENT`（非法正则、超过 10 条 URI、非法 URI/标签）、`404 NOT_FOUND`。
