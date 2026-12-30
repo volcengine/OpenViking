@@ -95,10 +95,10 @@ export function editRules(rules, index, text, { displayName, role, styleTags }) 
   }
   if (!batch.length) return { error: t("请填写规则内容。") };
   const next = rules.slice(0, index).concat(batch, rules.slice(index + 1));
-  const document = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
+  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
     '', '## 常驻行为约束 (Standing Rules)', ...next.map(rule => '- ' + rule), '',
   ].join('\n');
-  if (new TextEncoder().encode(document).length > 48 * 1024) {
+  if (new TextEncoder().encode(soul).length > 48 * 1024) {
     return { error: t("人设全文超过 48 KiB，请缩短内容后重试。") };
   }
   return { rules: next };
@@ -712,10 +712,6 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
         message.textContent = timeout;
       }
       if (current.sections.persona === 'unavailable') message.textContent = t("未能核实原人设文件的读写结果。请检查原位置并重新读取。");
-      if (current.status === 'invalid') {
-        conflict = true;
-        message.textContent = t("配置无效，请检查人设、群聊行为和 Router 工具上限。");
-      }
       if (current.sections.persona === 'external' && !conflict) message.textContent = t("原位置的内容已更改。加载后将在当前轮结束时生效。");
       const judge = current.sections.judge;
       badges.judge.className = 'chip ' + (judge === 'applied' ? 'ok' : judge === 'error' ? 'warn' : '');
@@ -766,6 +762,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     async function refreshOnFocus() {
       if (closed || stopped || conflict || fields.disabled || dialog?.open) return;
       const request = ++focusRead;
+      // A status poll can finish while this full read is in flight.
       const sections = data.sections;
       try {
         const fresh = await client.governance();
@@ -778,7 +775,9 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
           policy.syncJudge(fresh);
           status(fresh);
         }
-      } catch { if (!closed && !stopped && request === focusRead && !conflict && !dirty) status(null); }
+      } catch {
+        if (!closed && !stopped && request === focusRead && sections === data.sections && !conflict && !dirty) status(null);
+      }
     }
     window.addEventListener('focus', refreshOnFocus);
     disposeEditor = () => {
