@@ -70,6 +70,9 @@ test('check the complete form in UTF-8 including headings and existing rules at 
   const last = 'a'.repeat(48 * 1024 - Buffer.byteLength(doc));
   assert.deepEqual(editRules(rules, 4, last, form).rules, [...rules, last]);
   assert.ok(editRules(rules, 4, last + 'x', form).error);
+  const managed = { ...form, replyBytes: Buffer.byteLength('回复') };
+  assert.ok(editRules(rules, 4, last, managed).error);
+  assert.deepEqual(editRules(rules, 4, last.slice(6), managed).rules, [...rules, last.slice(6)]);
 });
 
 const initial = { revision: 'r1', sections: { persona: 'pending' }, applied: false, status: 'pending' };
@@ -183,4 +186,28 @@ test('incomplete status is unconfirmed and a source change alone is not an edit'
   }
   const otherSource = { ...applied, source: 'openviking' };
   assert.deepEqual(await observe(() => otherSource), [[otherSource, '']]);
+});
+
+test('an external Soul needs an explicit load, even when a reply still says pending', async () => {
+  const state = { revision: 'r1', sections: { persona: 'external', replyPreferences: 'pending' } };
+  let reads = 0;
+  const stop = watchApplication({ governance: async () => { reads++; return state; } }, state, () => {}, 0);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  stop();
+  assert.equal(reads, 0);
+});
+
+test('reply-only activation polls until an external edit and then stops', async () => {
+  const saved = { revision: 'r1', sections: { persona: 'applied', replyPreferences: 'pending' } };
+  const changed = { ...saved, sections: { persona: 'external', replyPreferences: 'pending' } };
+  const states = [saved, changed];
+  const updates = [];
+  await new Promise(resolve => {
+    watchApplication({ governance: async () => states.shift() }, saved, (state, reason) => {
+      updates.push([state, reason]);
+      if (state === changed || !state || reason) resolve();
+    }, 0);
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(updates, [[saved, ''], [changed, '']]);
 });

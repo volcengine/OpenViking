@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { runtimeCatalog } from './judge-runtimes.mjs';
+import { readReplySoul, syncReplySoul, withoutReplySection, replyLanguage } from './soul-replies.mjs';
 import { replaceFile, serializeFileEdit } from './file-replace.mjs';
 import { JudgeSettings } from './judge-settings.mjs';
 import { InstanceLock } from './lock.mjs';
@@ -46,6 +47,13 @@ export function formSoul(v) {
 
 function personaFields(displayName, soulMarkdown) {
   const raw = { displayName, soulMarkdown, role: '', standingRules: [], styleTags: [], mode: 'markdown' };
+  const { replyPolicy, replyPreferences } = readReplySoul(soulMarkdown);
+  if (replyPolicy.mode === 'custom') return raw;
+  if (replyPolicy.mode === 'managed') {
+    const plain = withoutReplySection(soulMarkdown);
+    if (syncReplySoul(plain, replyPreferences, undefined, replyLanguage(soulMarkdown)) !== soulMarkdown) return raw;
+    return { ...personaFields(displayName, plain), soulMarkdown };
+  }
   const parts = soulMarkdown.split('\n\n## 表达风格\n');
   const prefix = '# ' + displayName + '\n\n## 角色定位\n';
   if (parts.length !== 2 || !parts[0].startsWith(prefix)) return raw;
@@ -185,6 +193,11 @@ export class Governance {
     const text = this.preview?.text ?? this.config.soulText ?? '';
     const name = this.savedName ?? this.config.agentName;
     const persona = personaFields(name, text);
+    const { replyPreferences, replyPolicy } = readReplySoul(text);
+    if (this.sourceError) {
+      replyPolicy.mode = 'conflict';
+      replyPolicy.writable = false;
+    }
     const judgeSettings = this.judgeSettings?.view();
     const sections = {
       persona: this.sourceError ? 'unavailable' : this.live(persona) ? 'applied'
@@ -193,6 +206,9 @@ export class Governance {
       limits: routerToolLimit === undefined || limit === routerToolLimit ? 'applied' : 'error',
       judge: !this.judge ? 'unconfigured' : this.host.harness?.listen?.judge ? 'applied' : 'error',
     };
+    sections.replyPreferences = this.sourceError || sections.persona === 'error' ? 'error'
+      : sections.persona === 'external' ? 'external'
+      : replyPolicy.mode === 'custom' ? 'custom' : sections.persona;
     const status = Object.values(sections).some(s => ['error', 'external', 'unavailable'].includes(s)) ? 'error'
       : sections.persona === 'pending' ? 'pending' : 'applied';
     // A revision identifies the document being edited. The running Router
@@ -201,6 +217,7 @@ export class Governance {
     return { ...persona, revision, sections, status, applied: status === 'applied',
       source: isLocalSoul(this.uri) ? 'file' : 'openviking',
       proactivity: Object.keys(levels).find(k => levels[k] === level),
+      replyPolicy, replyPreferences,
       hideIntermediateToolNoise: behavior?.hideIntermediateToolNoise ?? false,
       routerToolLimit: limit, judgeConfigured: this.judge, judgeSettings,
       effective: { soulMatches: this.live(persona), routerToolLimit: limit, listen: level } };
@@ -275,13 +292,18 @@ export class Governance {
   }
 
   async savePersona(body) {
-    const text = checkPersona(body);
+    let text = checkPersona(body);
     this.sourceGeneration++;
     this.previewGeneration++;
     const { displayName, expected } = body;
     this.assertFresh(expected);
     const current = this.view();
     if (this.sourceError) fail('soul_unavailable');
+    if (body.mode === 'form' && current.replyPolicy.mode !== 'missing') {
+      if (current.mode !== 'form' || current.replyPolicy.mode !== 'managed') fail('reply_policy_custom');
+      text = syncReplySoul(text, current.replyPreferences, undefined, replyLanguage(current.soulMarkdown));
+      valid(bytes(text) <= textLimit);
+    }
     const active = this.uri;
     const source = this.preview?.uri ?? active;
     const { uri, text: prior } = await this.readSource({ verifyFallback: true });
@@ -341,6 +363,14 @@ export class Governance {
         await this.judgeSettings.save(body, this);
         return { status: 200, body: this.view() };
       }
+      if (body?.action === 'replyPreferences') {
+        this.assertFresh(body.expected);
+        const current = this.view();
+        if (this.sourceError) fail('router_settings_changed');
+        const soulMarkdown = syncReplySoul(current.soulMarkdown, body.replyPreferences, current.replyPreferences, body.language);
+        const persona = { mode: 'markdown', displayName: current.displayName, expected: body.expected, soulMarkdown };
+        return { status: 200, body: await this.savePersona(persona) };
+      }
       if (body?.action === 'persona') return { status: 200, body: await this.savePersona(body) };
       return { status: 200, body: await this.save(body) };
     } catch (error) {
@@ -350,8 +380,8 @@ export class Governance {
         const known = ['judge_unavailable', 'judge_key', 'judge_url', 'judge_secret', 'invalid_judge', 'judge_router_unavailable', 'judge_model_unavailable'].includes(code);
         return { status: conflict ? 409 : 400, body: { error: conflict || known ? code : 'judge_unavailable' } };
       }
-      if (code === 'router_settings_changed') return { status: 409, body: { error: code } };
-      if (body?.action === 'persona' && code !== 'invalid_governance') return { status: 400, body: { error: 'soul_unavailable' } };
+      if (code === 'router_settings_changed' || code === 'reply_policy_custom') return { status: 409, body: { error: code } };
+      if (['persona', 'replyPreferences'].includes(body?.action) && code !== 'invalid_governance') return { status: 400, body: { error: 'soul_unavailable' } };
       if (error.code) return { status: 503, body: { error: 'governance_unavailable' } };
       return { status: 400, body: { error: code === 'listen_judge_required' ? code : 'invalid_governance' } };
     } finally { this.writing = false; }

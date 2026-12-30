@@ -1834,6 +1834,24 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 .gov-policy .gov-switch input:checked { background: var(--gov-primary); }
 .gov-switch input::before { content: ''; display: block; border-radius: 50%; background: white; width: 16px; height: 16px; box-shadow: 0 1px 2px #0002; transition: transform .14s; }
 .gov-switch input:checked::before { transform: translateX(16px); }
+.gov-replies table { table-layout: fixed; }
+.gov-replies th, .gov-replies td { padding: 0; text-align: center; }
+.gov-replies th:first-child { text-align: start; overflow-wrap: anywhere; }
+.gov-replies thead th { background: transparent; padding-bottom: 4px; font-size: var(--type-label); }
+.gov-replies thead th:not(:first-child) { width: clamp(80px, 6vw, 132px); }
+.gov-replies:lang(zh) thead th:not(:first-child) { width: clamp(54px, 6vw, 132px); }
+.gov-replies tbody th {
+  border-top: 1px solid var(--line); color: var(--text); background: transparent;
+  font-size: var(--type-body); line-height: 20px; padding-block: 5px;
+}
+.gov-policy .gov-replies .gov-switch { justify-content: center; min-height: 34px; }
+.gov-replies .gov-switch input[type="checkbox"]:indeterminate { background: var(--surface-inset); }
+.gov-replies .gov-switch input:indeterminate::before {
+  width: 14px; height: 2px; margin: 7px auto; background: var(--muted); transform: none; box-shadow: none;
+}
+.gov-replies .gov-switch input:disabled:not(:indeterminate) { opacity: .6; }
+.gov-replies .gov-switch input:focus-visible { outline: 2px solid var(--conv-accent-text); }
+.gov-replies .gov-switch:has(:disabled), .gov-editor .gov-replies input[type="checkbox"]:disabled { cursor: default; }
 .gov-fields .gov-limits input[type="number"] { width: 6em; font-variant-numeric: tabular-nums; font-weight: 550; }
 
 .gov-dialog {
@@ -1859,6 +1877,9 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .gov-layout { --gov-gap: clamp(16px, 2.1vh, 28px); }
   /* Keep the model summary compact and align the Router limit with the persona footer. */
   .gov-policy > section:has(.gov-options) { flex-grow: 2; grid-template-rows: max-content minmax(max-content, 5fr) minmax(max-content, 1fr); }
+  .gov-policy:has(.gov-replies) > section:has(.gov-options) {
+    grid-template-rows: max-content auto max-content;
+  }
 
   .gov-options { gap: clamp(10px, 1.2vh, 24px); }
   .gov-policy > section + section {
@@ -1868,6 +1889,18 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .gov-description { font-size: var(--type-label); line-height: 20px; }
   .gov-fields .gov-add { height: 34px; font-size: 13px; }
   .gov-switch { padding-block: 3px; }
+}
+@media (min-width: 1341px) and (min-height: 870px) {
+  .gov-policy:has(.gov-replies) {
+    padding-block: clamp(8px, 12vh - 102px, var(--gov-gap));
+    gap: clamp(6px, 3vh - 21px, 20px);
+  }
+  .gov-policy:has(.gov-replies) > section + section {
+    padding-top: clamp(6px, 3vh - 21px, 20px);
+    row-gap: clamp(4px, 2vh - 14px, 16px);
+  }
+  .gov-policy:has(.gov-replies) .gov-options { gap: clamp(6px, 2vh - 14px, 16px); }
+  .gov-policy:has(.gov-replies) .gov-options > .gov-option { padding-block: clamp(6px, 2vh - 14px, 13px); }
 }
 @media (min-width: 2100px) and (min-height: 1260px) {
   .gov-layout { zoom: clamp(1, min(100vw / 1980px, 100vh / 1230px), 1.5); }
@@ -1900,9 +1933,10 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 @media (max-width: 760px) {
   .page-head:has(.gov-actions) { position: sticky; top: 0; z-index: 3; background: var(--conv-shell); padding: 8px 0; }
   .page-head .gov-actions .btn, .gov-dialog .btn, .gov-add, .gov-switch, .gov-modes .btn { min-height: 44px; }
+  .gov-replies thead th:not(:first-child) { width: 65px; overflow-wrap: anywhere; }
   .gov-dialog { padding: 14px; gap: 10px; }
   .gov-actions .btn { flex: auto; justify-content: center; }
-  .gov-policy .gov-option { min-height: 44px; }
+  .gov-policy .gov-option, .gov-policy .gov-replies .gov-switch { min-height: 44px; }
   .gov-fields :is(input,textarea,button) { scroll-margin-top: 116px; }
 }
 @media (max-width: 600px) {

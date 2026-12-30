@@ -11,11 +11,15 @@ const input = (value, attrs = {}) => h('input', { value, ...attrs });
 const area = (value, rows, attrs = {}) => h('textarea', { rows, ...attrs }, value);
 const split = (value, delimiter) => value.split(delimiter).map((s) => s.trim()).filter(Boolean);
 
+const awaitingApplication = ({ sections }) => sections.persona === 'pending'
+  || (sections.persona !== 'external' && sections.replyPreferences === 'pending');
+
 // Status reads must never patch form controls. Ignore late replies after a save, reload or close.
 export function watchApplication(client, initial, update, delay = 1500) {
   let timer;
   let stopped = false;
   let remaining = 6;
+  if (!awaitingApplication(initial)) return () => {};
   async function check() {
     let data;
     try {
@@ -33,7 +37,7 @@ export function watchApplication(client, initial, update, delay = 1500) {
       update(data, 'conflict');
       return;
     }
-    const pending = data.sections.persona === 'pending';
+    const pending = awaitingApplication(data);
     remaining -= 1;
     update(data, pending && !remaining ? 'timeout' : '');
     if (pending && remaining && !stopped) timer = setTimeout(check, delay);
@@ -47,6 +51,7 @@ const symbols = {
   person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
   rules: 'M3 6l1.5 1.5L7 4.5M11 6h10M3 12l1.5 1.5L7 10.5M11 12h10M3 18l1.5 1.5L7 16.5M11 18h10',
   chat: 'M6 19l-3 2V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3zM7 9h10M7 13h6',
+  reply: 'M10 5l-7 6 7 6v-4c5 0 8 1 11 6-1-8-4-10-11-10z',
   quiet: 'M4 5l16 15M6 7a6 6 0 0 0 0 2c0 5-2 6-2 7h12M9 4a6 6 0 0 1 9 5c0 2 .3 3 1 5M10 20a3 3 0 0 0 4 0',
   quota: 'M3 6h5M12 6h9M3 18h9M16 18h5M8 4h4v4H8zM12 16h4v4h-4z',
   add: 'M5 12h14M12 5v14', close: 'M6 6l12 12M18 6L6 18',
@@ -84,7 +89,14 @@ function editorDialog(title, content, footer, apply, canClose) {
 const ruleLimit = 4096;
 
 // Match the daemon's formSoul serialization when checking the UTF-8 document limit.
-export function editRules(rules, index, text, { displayName, role, styleTags }) {
+function formBytes({ displayName, role, styleTags }, rules) {
+  const text = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
+    '', '## 常驻行为约束 (Standing Rules)', ...rules.map(rule => '- ' + rule), '',
+  ].join('\n');
+  return new TextEncoder().encode(text).length;
+}
+
+export function editRules(rules, index, text, form) {
   const lines = text.split(/\r\n?|\n/);
   const batch = [];
   for (const [i, line] of lines.entries()) {
@@ -95,10 +107,7 @@ export function editRules(rules, index, text, { displayName, role, styleTags }) 
   }
   if (!batch.length) return { error: t("请填写规则内容。") };
   const next = rules.slice(0, index).concat(batch, rules.slice(index + 1));
-  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
-    '', '## 常驻行为约束 (Standing Rules)', ...next.map(rule => '- ' + rule), '',
-  ].join('\n');
-  if (new TextEncoder().encode(soul).length > 48 * 1024) {
+  if (formBytes(form, next) + (form.replyBytes ?? 0) > 48 * 1024) {
     return { error: t("人设全文超过 48 KiB，请缩短内容后重试。") };
   }
   return { rules: next };
@@ -179,8 +188,11 @@ function personaFields(data, changed, modal) {
     role: role.value.trim(),
     styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
   });
+  // A managed form is round-trippable. Keep its existing reply section in the byte budget.
+  const replyBytes = data.mode === 'form' && data.replyPolicy?.mode === 'managed'
+    ? Math.max(0, new TextEncoder().encode(data.soulMarkdown).length - formBytes(data, data.standingRules)) : 0;
   const rules = ruleEditor(data.standingRules, changed, modal, () => ({
-    displayName: name.value.trim(), ...form(),
+    displayName: name.value.trim(), ...form(), replyBytes,
   }));
   const tagField = field(t("表达风格"), tags);
   const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), rules.nodes);
@@ -188,6 +200,11 @@ function personaFields(data, changed, modal) {
   let view = data.mode;
   const formButton = button(t("结构化表单"), () => setMode('form'));
   const sourceButton = button('SOUL.md', () => setMode('markdown'));
+  // A source-only policy cannot be reproduced by the structured editor.
+  if (data.mode === 'markdown' && ['managed', 'custom'].includes(data.replyPolicy?.mode)) {
+    formButton.disabled = true;
+    formButton.title = t("请在 SOUL.md 原文中编辑，以保留自定义内容。");
+  }
   const note = hint('');
   const formValues = () => ({ ...form(), standingRules: rules.values() });
   const initial = JSON.stringify(formValues());
@@ -219,6 +236,13 @@ function personaFields(data, changed, modal) {
         h('div', { class: 'gov-modes' }, formButton, sourceButton)),
       h('div', { class: 'gov-identity' }, field(t("显示名称"), name), tagField), structured, raw, note),
     updateNote,
+    view: () => view,
+    setMode,
+    setReplyLock(locked) {
+      if (markdown.readOnly === locked) return;
+      for (const control of [name, role, tags, markdown]) control.readOnly = locked;
+      for (const button of structured.querySelectorAll('button')) button.disabled = locked;
+    },
     confirmMode() {
       const { discardForm, replaceSource } = plan();
       if (discardForm) {
@@ -488,6 +512,59 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
 }
 
 
+function replyFields(saved) {
+  const scopes = [['direct', t("私聊")], ['group', t("群聊")]];
+  const options = [
+    ['preferReactionAck', t("轻量确认优先使用表情")],
+    ['preferOnIt', t("长任务按需使用临时 OnIt 表情")],
+    ['avoidRoutineAck', t("避免例行文字确认（如“收到”“好的”）")],
+  ];
+  const title = t("回复与确认");
+  const controls = { direct: {}, group: {} };
+  const note = hint(t("这些偏好写入提示词，由模型根据对话决定如何回复。你的明确要求优先。"));
+  note.setAttribute('aria-live', 'polite');
+  const table = h('table', { 'aria-label': title },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t("回复偏好")),
+      scopes.map(([, label]) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, options.map(([key, text]) => h('tr', {}, h('th', { scope: 'row' }, text),
+      scopes.map(([scope, label]) => {
+        const control = input('', { name: scope + '.' + key, type: 'checkbox', role: 'switch',
+          checked: saved[scope][key], 'aria-label': label + ' · ' + text });
+        controls[scope][key] = control;
+        return h('td', {}, h('label', { class: 'gov-switch' }, control));
+      })))));
+  return {
+    panel: h('section', { class: 'gov-replies' }, h('div', { class: 'gov-line' }, heading('reply', title)),
+      table, note),
+    complete(values) {
+      return scopes.every(([scope]) => options.every(([key]) => typeof values?.[scope]?.[key] === 'boolean'));
+    },
+    restore(values) {
+      for (const [scope] of scopes) {
+        for (const [key] of options) controls[scope][key].checked = values[scope][key];
+      }
+    },
+    update(policy, locked, text) {
+      note.dataset.replyMode = policy.mode;
+      if (note.textContent !== text) note.textContent = text;
+      let editable = false;
+      for (const [scope, label] of scopes) {
+        for (const [key, name] of options) {
+          const el = controls[scope][key];
+          const custom = policy.mode === 'custom' && (!policy.customFields?.length || policy.customFields.includes(el.name));
+          el.indeterminate = custom || policy.mode === 'conflict';
+          el.disabled = locked || !policy.writable || el.indeterminate;
+          el.setAttribute('aria-label', label + ' · ' + name + (el.indeterminate ? ' · ' + t("请查看 SOUL.md 原文") : ''));
+          if (!el.disabled) editable = true;
+        }
+      }
+      return editable;
+    },
+    values: () => ({ replyPreferences: Object.fromEntries(scopes.map(([scope]) => [scope,
+      Object.fromEntries(options.map(([key]) => [key, controls[scope][key].checked]))])) }),
+  };
+}
+
 function policyFields(data, client, modal, notify, runtimeUI) {
   function radio(name, value, title, description = '', unavailable = false) {
     const control = input(value, { type: 'radio', name, checked: data[name] === value, disabled: unavailable,
@@ -540,6 +617,7 @@ function policyFields(data, client, modal, notify, runtimeUI) {
       : [source, runtime && runtimeUI.runtimeLabel(runtime), model].filter(Boolean).join(' · ');
   }
   syncJudge(data);
+  const replies = data.replyPreferences && replyFields(data.replyPreferences);
   const quiet = toggle(data.hideIntermediateToolNoise, t("飞书群隐藏中间工具噪音"), t("中间检索与命令输出仅在桌面动态与控制台可见。群内只发最终结果，已核验的最终内容可分段发送。"));
   const limit = input(data.routerToolLimit, { type: 'number', min: 1, max: 20, required: true });
   const judge = h('section', { class: 'gov-line gov-model-row' },
@@ -551,13 +629,30 @@ function policyFields(data, client, modal, notify, runtimeUI) {
   limit.setAttribute('aria-label', t("Router 工具上限"));
   return {
     syncJudge, judge, behavior, limits,
-    panel: h('section', { class: 'gov-policy' }, judge, behavior, limits),
+    replies, replyPreferences: replies?.panel,
+    panel: h('section', { class: 'gov-policy' }, judge, behavior, replies?.panel, limits),
     values: {
       behavior: () => ({ proactivity: proactive.querySelector(':checked').value,
         hideIntermediateToolNoise: quiet.control.checked }),
+      ...(replies && { replyPreferences: replies.values }),
       limits: () => ({ routerToolLimit: limit.valueAsNumber }),
     },
   };
+}
+
+function replyHint(data, personaDraft, replyDraft) {
+  const { mode, writable } = data.replyPolicy;
+  if (data.sections.persona === 'unavailable') return t("无法核实 SOUL.md，请检查来源后重新读取。");
+  if (mode === 'conflict') return t("请核对 SOUL.md 来源与副本，解决冲突后重新读取。");
+  if (data.sections.persona === 'external') return t("SOUL.md 已在外部修改。请先加载原文。");
+  if (personaDraft) return t("人设有未保存的修改。保存或撤销后再调整回复偏好。");
+  if (mode === 'custom') return t("横线表示自定义规则，请在 SOUL.md 原文中编辑。保存偏好会保留这些规则。");
+  if (!writable || data.writable === false) return t("回复偏好只读，请查看 SOUL.md 原文。");
+  if (mode === 'missing') return t("保存后将写入私聊与群聊偏好，并替换未修改的默认确认规则。");
+  if (replyDraft) return t("保存后将更新 SOUL.md 中的回复策略，其他人设内容保持不变。");
+  if (data.sections.replyPreferences === 'pending') return t("回复策略已保存，等待当前轮结束后生效。");
+  if (data.sections.replyPreferences !== 'applied') return t("暂时无法核实回复偏好，请重新读取。");
+  return t("已与 SOUL.md 双向同步。模型根据对话决定如何回复，你的临时要求优先。");
 }
 
 export function createGovernancePage({ client, errorText, runtimeUI }) {
@@ -595,7 +690,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     }
   }
 
-  function show(data) {
+  function show(data, previousView) {
     stop();
     disposeEditor();
     dirty = false;
@@ -614,7 +709,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       busy(true);
       try {
         const latest = await client.governance();
-        if (!closed) show(latest);
+        if (!closed) show(latest, persona.view());
       } catch (error) {
         message.textContent = describe(error);
         busy(false);
@@ -635,6 +730,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       node.showModal();
     }
     const labels = { persona: t("保存人设"), behavior: t("保存群聊行为"),
+      ...(data.replyPreferences && { replyPreferences: t("保存回复偏好") }),
       limits: t("保存上限") };
     const badges = Object.fromEntries([...Object.keys(labels), 'judge'].map(id =>
       [id, h('span', { class: 'chip', 'data-status': id, 'aria-live': 'polite' })]));
@@ -653,14 +749,18 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       row.firstElementChild.after(badges[id]);
       row.append(buttons[id]);
     }
+    const sourceNote = h('span', { class: 'muted', 'aria-live': 'polite' });
+    const sourceLabel = () => data.source === 'file' ? t("Soul 存于本地文件") : t("Soul 存于 OpenViking");
     function buildPersona() {
+      sourceNote.textContent = sourceLabel();
       const editor = personaFields(data, changed, modal);
       editor.panel.append(h('div', { class: 'gov-line gov-persona-foot' },
-        h('span', { class: 'muted' }, data.source === 'file' ? t("Soul 存于本地文件") : t("Soul 存于 OpenViking")),
+        sourceNote,
         badges.persona, buttons.persona));
       return editor;
     }
     let persona = buildPersona();
+    if (data.replyPolicy && (previousView === 'markdown' || data.writable === false)) persona.setMode('markdown');
     const fields = h('fieldset', { class: 'profile-fields gov-fields', oninput: changed, onchange: changed },
       h('div', { class: 'gov-layout' }, persona.panel, policy.panel));
     fields.disabled = data.writable === false;
@@ -673,17 +773,37 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       if (dirty) window.addEventListener('beforeunload', warnBeforeUnload);
       else if (!dialog) window.removeEventListener('beforeunload', warnBeforeUnload);
       draft.hidden = !dirty;
+      const linked = data.replyPolicy && policy.replies;
+      const sourceConflict = data.replyPolicy?.mode === 'conflict';
+      const personaDraft = edited('persona');
+      const replyDraft = linked && edited('replyPreferences');
+      let canReply = true;
+      if (linked) {
+        const locked = personaDraft || conflict || ['unavailable', 'external'].includes(data.sections.persona);
+        const note = conflict ? t("保存已暂停，请先核对更改并重新读取。") : replyHint(data, personaDraft, replyDraft);
+        canReply = policy.replies.update(data.replyPolicy, locked, note);
+        persona.setReplyLock(replyDraft || sourceConflict);
+        const text = replyDraft && !conflict ? t("请先保存或撤销回复偏好，再编辑人设。") : sourceLabel();
+        if (sourceNote.textContent !== text) sourceNote.textContent = text;
+      }
       for (const id of Object.keys(labels)) {
         const local = edited(id);
-        const state = local ? 'draft' : data.sections[id];
+        const reply = id === 'replyPreferences' && linked;
+        let state = local ? 'draft' : data.sections[id];
+        if (reply && state === 'pending' && data.sections.persona === 'external') state = 'external';
+        if (reply && state === 'applied' && data.replyPolicy.mode === 'missing') state = 'missing';
+        if (reply && (conflict || sourceConflict)) state = 'conflict';
         const label = { draft: t("未保存"), applied: t("已生效"), pending: t("待生效"),
           unchanged: t("未更改"), external: t("原文已更新"), unavailable: t("来源不可用"),
+          custom: t("自定义"), missing: t("未写入"), conflict: t("有冲突"),
           error: t("生效核验失败") }[state];
         badges[id].className = 'chip ' + (state === 'applied' ? 'ok' : state === 'unchanged' ? '' : 'warn');
         badges[id].textContent = label ?? t("未能核验");
-        const retry = id === 'persona' && ['error', 'external'].includes(state);
+        const retry = (id === 'persona' && ['error', 'external'].includes(state))
+          || (reply && data.replyPolicy.mode === 'missing');
         if (id === 'persona') buttons[id].textContent = state === 'external' ? t("加载原文") : labels[id];
-        buttons[id].disabled = fields.disabled || conflict || (id === 'persona' && data.sections.persona === 'unavailable') || (!local && !retry);
+        buttons[id].disabled = fields.disabled || conflict || sourceConflict || (reply && !canReply)
+          || (id === 'persona' && (replyDraft || data.sections.persona === 'unavailable')) || (!local && !retry);
       }
     }
     function busy(value) {
@@ -705,7 +825,8 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
         return;
       }
       data.sections = current.sections;
-      if (current.sections.persona !== 'pending') {
+      if (data.replyPolicy && current.replyPolicy) data.replyPolicy = current.replyPolicy;
+      if (!awaitingApplication(current)) {
         unsubscribe();
         if (message.textContent === timeout) message.textContent = '';
       } else if (reason === 'timeout' && !conflict) {
@@ -713,6 +834,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
       if (current.sections.persona === 'unavailable') message.textContent = t("未能核实原人设文件的读写结果。请检查原位置并重新读取。");
       if (current.sections.persona === 'external' && !conflict) message.textContent = t("原位置的内容已更改。加载后将在当前轮结束时生效。");
+      if (data.replyPolicy?.mode === 'conflict') policy.judge.querySelector('.gov-judge').disabled = true;
       const judge = current.sections.judge;
       badges.judge.className = 'chip ' + (judge === 'applied' ? 'ok' : judge === 'error' ? 'warn' : '');
       badges.judge.textContent = judge === 'applied' ? t("已生效") : judge === 'error' ? t("生效核验失败") : t("尚未配置");
@@ -720,7 +842,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     }
     function watch() {
       unsubscribe();
-      if (!conflict && data.sections.persona === 'pending') unsubscribe = watchApplication(client, data, status);
+      if (!conflict && awaitingApplication(data)) unsubscribe = watchApplication(client, data, status);
     }
     async function submit(id) {
       if (buttons[id].disabled) return;
@@ -730,26 +852,52 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
       if (id === 'persona' && !persona.confirmMode()) return;
       const change = id === 'persona' ? persona.values() : policy.values[id]();
+      const linkedSave = data.replyPolicy && policy.replies && (id === 'persona' || id === 'replyPreferences');
       unsubscribe();
       focusRead++;
       busy(true);
-      message.textContent = t("正在保存…");
+      if (linkedSave) badges[id].textContent = t("正在保存…");
+      else message.textContent = t("正在保存…");
       try {
         const next = await client.saveGovernance({ action: id, expected: data.revision, ...change });
         if (closed || stopped) return;
+        if (linkedSave && (!next.replyPolicy || typeof next.soulMarkdown !== 'string'
+          || !policy.replies.complete(next.replyPreferences) || !next.revision || !next.sections)) {
+          message.textContent = t("尚未确认生效，可稍后重新读取。");
+          return;
+        }
+        if (id === 'replyPreferences' && Object.entries(change.replyPreferences).some(([scope, values]) =>
+          Object.entries(values).some(([key, value]) => next.replyPreferences?.[scope]?.[key] !== value))) {
+          message.textContent = t("尚未确认生效，可稍后重新读取。");
+          return;
+        }
         Object.assign(data, next);
         policy.syncJudge(data);
-        if (id === 'persona') {
+        if (id === 'persona' || linkedSave) {
           const old = persona;
+          const scroll = old.panel.scrollTop;
+          const offset = old.panel.querySelector('.gov-source textarea').scrollTop;
+          const listOffset = old.panel.querySelector('.gov-rules').scrollTop;
           persona = buildPersona();
+          if (linkedSave && old.view() === 'markdown') persona.setMode('markdown');
           old.panel.replaceWith(persona.panel);
-        }
-        original[id] = snapshot(id);
+          persona.panel.scrollTop = scroll;
+          persona.panel.querySelector('.gov-source textarea').scrollTop = offset;
+          persona.panel.querySelector('.gov-rules').scrollTop = listOffset;
+          original.persona = snapshot('persona');
+          if (linkedSave) {
+            policy.replies.restore(next.replyPreferences);
+            original.replyPreferences = snapshot('replyPreferences');
+          }
+        } else original[id] = snapshot(id);
         message.textContent = '';
         status(next);
         watch();
       } catch (error) {
-        if (error.code === 'router_settings_changed') showConflict();
+        if (error.code === 'reply_policy_custom') {
+          showConflict();
+          message.textContent = t("自定义回复规则已更改。请重新读取并核对 SOUL.md 原文。");
+        } else if (error.code === 'router_settings_changed' || error.status === 409) showConflict();
         else message.textContent = describe(error);
       } finally {
         if (!closed && !stopped) busy(false);
@@ -770,7 +918,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
         if (fresh?.revision == null || !fresh.sections?.persona) return status(null);
         if (fresh.revision !== data.revision) {
           if (dirty) showConflict();
-          else show(fresh);
+          else show(fresh, persona.view());
         } else if (sections === data.sections) {
           policy.syncJudge(fresh);
           status(fresh);

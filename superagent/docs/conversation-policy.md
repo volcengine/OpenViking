@@ -98,6 +98,45 @@ OnIt. An unavailable or failed reaction does not prompt a text fallback.
 Explicit requests for text and custom Soul preferences still follow channel
 rules. Unsolicited progress follows the active Soul.
 
+### Direct and group reply settings
+
+The governance editor reads and saves three preferences for each chat type.
+`preferReactionAck` applies to simple acknowledgement alone. `preferOnIt`
+guides the temporary working indicator at handoff, including independent
+requests arriving via Steer. Prefer one indicator for the clearest long wait
+in a burst. `avoidRoutineAck` skips routine acceptance and queue notices.
+These are defaults for the agent. There is no automatic reaction or fallback
+message. Preserve explicit requests, actionable progress, questions and final
+delivery within the existing channel and privacy rules.
+
+The selected local or OpenViking Soul carries the settings in ordinary
+Markdown under `## 回复与沟通策略`, with `### 私聊`, `### 群聊` and
+`### 通用原则`. A governance GET never creates this section. Save
+`action: "replyPreferences"` with the current revision as `expected` and
+the full `replyPreferences.direct` and `replyPreferences.group` objects.
+The same document can be edited through the persona Markdown editor.
+Recognized sentences update the controls. A custom field in
+`replyPolicy.customFields` is read-only in the controls. Edit its prose at
+the source. A stale revision requires reloading and
+checking the source before saving. A busy router applies changes when idle.
+
+English documents use `## Reply and communication preferences`, with
+`### Direct chats`, `### Group chats` and `### General principles`.
+An optional `language` of `en-US` or `zh-CN` selects the language when adding
+a section. Existing sections retain their language. The active Soul is the
+only source for the six controls. The editor does not maintain a second file.
+
+On an explicit save, the editor replaces the unmodified `Acknowledging new work`
+subsection of the bundled defaults with the chat-specific preferences. Chinese
+examples elsewhere in that English preset do not change the section language.
+An edited acknowledgement subsection, an older desktop policy, or ambiguous
+headings require editing the Markdown directly. The switches read only complete
+supported sentences. They do not interpret free-form instructions.
+
+`external` means the document changed outside the editor. Review and load the
+source before using the controls. Only a save awaiting activation needs status
+checks. An external edit alone starts no polling.
+
 The memory lookup workflow is built into `agent/openviking.md`; Workers retain
 their fixed lookup rules. SOUL can customize lookup frequency and how prior context is expressed. Enabled meeting lookup is likewise a system workflow.
 Document-comment length and document-link presentation defaults belong to SOUL;

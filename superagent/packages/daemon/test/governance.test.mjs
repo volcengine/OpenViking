@@ -438,3 +438,26 @@ test('a superseded idle callback cannot clear a newer save', async t => {
   assert.equal(host.config.soulText, 'latest pending');
   assert.equal(ctl.view().sections.persona, 'applied');
 });
+
+test('reply settings use the selected OpenViking document and refuse stale edits', async t => {
+  const { ctl, host } = fixture(t);
+  const initial = (await ctl.handle()).body;
+  assert.equal(initial.replyPolicy.mode, 'missing');
+  assert.deepEqual(host.writes, []);
+  const replyPreferences = structuredClone(initial.replyPreferences);
+  replyPreferences.direct.preferOnIt = false;
+  replyPreferences.group.preferReactionAck = false;
+  const body = { expected: initial.revision, action: 'replyPreferences', replyPreferences };
+  host.document = 'New external document\n';
+  assert.equal((await ctl.handle(body)).status, 409);
+  assert.deepEqual(host.writes, []);
+  const current = (await ctl.handle()).body;
+  assert.equal((await ctl.handle({ ...body, expected: current.revision })).status, 200);
+  await ctl.pending;
+  assert.deepEqual(host.writes, [host.config.soulUri]);
+  assert.equal(host.config.soulText, host.document);
+  assert.match(host.document, /^New external document\n\n## Reply and communication preferences/);
+  assert.deepEqual(ctl.view().replyPreferences, replyPreferences);
+  assert(!Object.hasOwn(ctl.view(), 'preferReactionAck'));
+  assert(!fs.existsSync(ctl.file));
+});
