@@ -98,3 +98,6 @@ class InMemoryAGFS:
         with self._guard:
             lock = self._leases.pop(lease_ref)
         lock.release()
+
+    async def pathlock_release_async(self, ctx, owned_lease_ref: dict) -> None:
+        self.pathlock_release(ctx, owned_lease_ref)

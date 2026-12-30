@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -256,3 +257,61 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
         assert files[target] == payload
         assert operations == expected_io
         assert not metadata_reads
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_prefers_native_async_binding() -> None:
+    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    class Client:
+        async def pathlock_release_async(self, ctx, lease):
+            calls.append(("async_release", ctx, lease))
+
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not run when async binding exists")
+
+    agfs = AsyncAGFSClient(Client())
+    lease = {"lease_ref": "lease-1"}
+    await agfs.pathlock_release(lease, fs_ctx={"account_id": "acct"})
+
+    assert calls == [("async_release", {"account_id": "acct"}, lease)]
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_requires_native_async_binding() -> None:
+    class Client:
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not be used")
+
+    agfs = AsyncAGFSClient(Client())
+    with pytest.raises(AttributeError, match="pathlock_release_async"):
+        await agfs.pathlock_release({"lease_ref": "lease-1"})
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_defers_cancellation_until_binding_completes() -> None:
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    completed = False
+
+    class Client:
+        async def pathlock_release_async(self, ctx, lease):
+            nonlocal completed
+            started.set()
+            await finish.wait()
+            completed = True
+
+    agfs = AsyncAGFSClient(Client())
+    task = asyncio.create_task(agfs.pathlock_release({"lease_ref": "lease-1"}))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    assert not completed
+
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert completed
+

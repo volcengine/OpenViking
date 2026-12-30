@@ -60,6 +60,9 @@ class _FakeAGFS:
         del ctx
         del lease
 
+    async def pathlock_release_async(self, ctx, lease):
+        self.pathlock_release(ctx, lease)
+
 
 class _FakeRuntimeConfig:
     def __init__(self):
