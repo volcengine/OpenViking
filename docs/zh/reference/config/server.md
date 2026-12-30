@@ -449,10 +449,15 @@ openviking-server --config /path/to/ov.conf
       <td>asyncio 线程池上限；空闲 keep-alive（应高于上游 LB 超时）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4">鉴权与公网</td>
+      <td class="ov-group" rowspan="5">鉴权与公网</td>
       <td class="ov-key"><code>auth_mode</code> / <code>root_api_key</code></td>
       <td class="ov-def">自动 / <code>null</code></td>
       <td><code>"dev"</code>、<code>"api_key"</code>、<code>"trusted"</code>、<code>"oidc"</code>、<code>"ldap"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>oidc.allowed_client_ids</code> / <code>oidc.groups_claim</code></td>
+      <td class="ov-def"><code>null</code> / <code>null</code></td>
+      <td>非空的授权客户端 ID 列表（需单独指定与客户端 ID 不同的 <code>oidc.audience</code>）/ 保存 ACL 用户组 ID 的顶层声明名称。两项均可选。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>public_base_url</code> / <code>upload_signed_ttl_seconds</code></td>

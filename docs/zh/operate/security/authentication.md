@@ -59,8 +59,7 @@ ov admin register-user acme alice --role user
       "audience": "openviking",
       "identity": {
         "account_id": { "mode": "organization", "source": "claim", "claim": "tenant_id", "prefix": "org-", "fallback": "default-org" },
-        "user_id": { "source": "claim", "claim": "sub", "prefix": "user-" },
-        "role": { "source": "claim", "claim": "openviking_role", "mapping": { "admin": "admin", "developer": "user" }, "default": "user" }
+        "user_id": { "source": "claim", "claim": "sub", "prefix": "user-" }
       }
     }
   }
@@ -68,6 +67,24 @@ ov admin register-user acme alice --role user
 ```
 
 - **严格 ID 校验**：映射结果原样校验（仅 `a-zA-Z0-9_.@-`、不得为 `.`/`..`、最多一个 `@`、`account_id` 不得以 `_` 开头），非法返 `401`。若 `sub` 含 `|`（如 Auth0），由 IdP 签发专用 claim 映射；进阶 `source` 支持 `composite`、`regex` 与多字段 `claims`。客户端带 `Authorization: Bearer <token>` 请求。
+
+### 跨客户端令牌与用户组 ACL
+
+为 REST 和 MCP 配置专用的 API 受众，并列出允许为该受众申请令牌的客户端。可在上例的 `server.oidc` 中设置以下字段。
+
+```json
+{
+  "audience": "openviking-api",
+  "allowed_client_ids": ["example-cli", "example-mcp"],
+  "groups_claim": "groups"
+}
+```
+
+使用 [Dex 跨客户端信任](https://dexidp.io/docs/configuration/custom-scopes-claims-clients/#cross-client-trust-and-authorized-party) 时，将这些客户端加入 API 客户端的 `trustedPeers`。申请 `openid groups audience:server:client_id:openviking-api` 作用域，通过 HTTPS 将获得的 ID 令牌作为 Bearer 令牌发送。
+
+- OpenViking 校验签名、签发者和 API 受众。启用白名单后，每个令牌都必须含有 `sub`、`iat`、`exp`，且 `azp` 必须在白名单内。`aud` 只能包含 API 和该客户端。客户端不在白名单内或包含额外受众时返回 `401`。
+- 默认情况下，OpenViking 拒绝含 `at_hash` 的令牌。启用白名单后，OpenViking 接受此类令牌，无需同时提交访问令牌。收到两个令牌的客户端可[校验访问令牌](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowTokenValidation)。
+- 启用[账户 ACL](../../features/access-control.md) 并向 `group:authors` 授权，即可使用签名令牌中的 `"groups": ["authors"]`。缺少该字段时用户不属于任何组，组 ID 非法或字段不是数组时返回 `401`。组成员身份在令牌有效期内生效。OIDC 用户的角色始终为 `USER`。
 
 ## LDAP 认证
 
