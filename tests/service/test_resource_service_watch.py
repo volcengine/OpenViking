@@ -91,6 +91,9 @@ class NoopTaskTracker:
     async def complete(self, *_args, **_kwargs):
         pass
 
+    async def patch_task(self, *_args, **_kwargs):
+        pass
+
     async def get(self, *_args, **_kwargs):
         return None
 
@@ -169,9 +172,10 @@ def isolate_service_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest_asyncio.fixture
 async def resource_service(
-    watch_manager: WatchManager, watch_vfs, runtime_config_manager
+    watch_manager: WatchManager, watch_vfs, runtime_config_manager, monkeypatch
 ) -> AsyncGenerator[ResourceService, None]:
     """Create ResourceService instance with watch support."""
+    monkeypatch.setattr("openviking.resource.watch_manager.get_task_tracker", NoopTaskTracker)
     service = ResourceService(
         vikingdb=MockVikingDB(),
         viking_fs=watch_vfs,
@@ -941,6 +945,8 @@ async def test_first_native_submission_registers_actual_task_before_enqueue(
         assert record is not None and not record.is_terminal()
         assert state.current_run_id == record.task_id
         assert message["watch_task_id"] == watch.task_id
+        assert record.meta["watch_task_id"] == watch.task_id
+        assert record.meta["trigger_source"] == "initial"
         return "message"
 
     native_watch_submission.queue.enqueue.side_effect = enqueue

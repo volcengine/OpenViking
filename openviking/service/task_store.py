@@ -221,6 +221,7 @@ class TaskWorkStore(Protocol):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]: ...
 
     async def list_durable(
@@ -340,6 +341,7 @@ class TaskWorkStore(Protocol):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult: ...
 
     async def requeue_work(
@@ -917,6 +919,7 @@ class PersistentTaskStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
@@ -942,6 +945,8 @@ class PersistentTaskStore(TaskWorkStore):
                 work.errors = details or ([work.error] if work.error else [])
             if context_count_delta > 0:
                 work.context_count += context_count_delta
+            if token_usage is not None:
+                work.token_usage = deepcopy(token_usage)
             return _WorkMutationResult(True, work)
 
         return await self._mutate_work(
@@ -1143,6 +1148,7 @@ class PersistentTaskStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         """List matching Tasks.
 
@@ -1164,6 +1170,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             )
         if account_id:
             users = [user_id] if user_id else await self._owner_users(account_id)
@@ -1196,6 +1203,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             )
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
@@ -1242,6 +1250,7 @@ class PersistentTaskStore(TaskWorkStore):
         resource_id: Optional[str],
         include_internal: bool,
         q: Optional[str],
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task_pagination import matches
 
@@ -1277,6 +1286,7 @@ class PersistentTaskStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             ):
                 continue
             candidate = (*key, record)

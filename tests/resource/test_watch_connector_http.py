@@ -88,7 +88,7 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(
 
     monkeypatch.setattr(queues, "enqueue", publish)
 
-    async def execute_round(submit):
+    async def execute_round(submit, trigger_source):
         submission = asyncio.create_task(submit)
         try:
             # The receipt must be available before a monitoring worker dequeues.
@@ -109,6 +109,7 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(
             await asyncio.wait_for(queue.dequeue(), 5)
             terminal = await tracker.get(task_id, **OWNER)
             assert terminal is not None and terminal.is_terminal(), terminal
+            assert terminal.meta["trigger_source"] == trigger_source
             expected_status = first_status if len(submitted) == 1 else second_status
             assert terminal.status.value == (
                 "completed" if expected_status == "succeeded" else "failed"
@@ -199,14 +200,15 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(
     await runtime.start()
     try:
         first = await execute_round(
-            resources.add_resource(path="tos://bucket/docs/", ctx=ctx, to=TARGET, watch_interval=1)
+            resources.add_resource(path="tos://bucket/docs/", ctx=ctx, to=TARGET, watch_interval=1),
+            "initial",
         )
         assert first["watch_id"] and first["task_id"] == submitted[0]
         await runtime.sweep()
         state = await service.store.get_state(first["watch_id"])
         assert state.task.connector_states == {"cursor": 1}
         assert state.task.last_status == ("completed" if first_status == "succeeded" else "failed")
-        receipt = await execute_round(service.trigger(first["watch_id"]))
+        receipt = await execute_round(service.trigger(first["watch_id"]), "manual")
         await runtime.sweep()
         state = await service.store.get_state(first["watch_id"])
         assert not errors

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, field_serializer, model_serializer
 
 from openviking.resource.watch_store import WatchListPage, WatchMoveResult
 from openviking.resource.watch_types import (
@@ -106,6 +106,14 @@ class TasksListRequest(WireModel):
     before: tuple[float, str] | None = None
     include_internal: bool = True
     q: Optional[str] = None
+    watch_task_id: Optional[str] = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload = handler(self)
+        if self.watch_task_id is None:
+            payload.pop("watch_task_id", None)
+        return payload
 
 
 class TasksListDurableRequest(WireModel):
@@ -171,6 +179,13 @@ class ScopedWorkRecordRequest(WireModel):
     account_id: str
     user_id: str
 
+    @field_serializer("work", mode="wrap")
+    def _serialize_work(self, work: WorkRecord, handler: SerializerFunctionWrapHandler) -> Any:
+        payload = handler(work)
+        # Work admission and delivery recovery use the existing v1 schema.
+        payload.pop("token_usage", None)
+        return payload
+
 
 class ScopedWorkRequest(WireModel):
     task_id: str
@@ -203,6 +218,14 @@ class TasksFinishWorkRequest(WireModel):
     context_count_delta: int
     account_id: str
     user_id: str
+    token_usage: Optional[list[dict[str, Any]]] = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload = handler(self)
+        if self.token_usage is None:
+            payload.pop("token_usage", None)
+        return payload
 
 
 class TasksRequeueWorkRequest(WireModel):

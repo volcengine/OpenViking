@@ -1052,6 +1052,7 @@ class TaskTracker:
         *,
         before: tuple[float, str] | None = None,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task_pagination import matches
 
@@ -1065,6 +1066,7 @@ class TaskTracker:
             before=before,
             include_internal=include_internal,
             q=q,
+            **({"watch_task_id": watch_task_id} if watch_task_id is not None else {}),
         )
         visible = {
             task.task_id: task
@@ -1077,6 +1079,7 @@ class TaskTracker:
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                watch_task_id=watch_task_id,
             )
         }
         ordered = sorted(
@@ -1099,6 +1102,7 @@ class TaskTracker:
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         """Build the ROOT compatibility view over the FileStore limitations.
 
@@ -1108,6 +1112,7 @@ class TaskTracker:
         """
 
         source_limit = limit + 1
+        watch_filter = {"watch_task_id": watch_task_id} if watch_task_id is not None else {}
         records = await asyncio.gather(
             self.list_tasks(
                 task_type=task_type,
@@ -1119,6 +1124,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
             self.list_tasks(
                 task_type=task_type,
@@ -1130,6 +1136,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
             self.list_tasks(
                 task_type=task_type,
@@ -1139,6 +1146,7 @@ class TaskTracker:
                 before=before,
                 include_internal=include_internal,
                 q=q,
+                **watch_filter,
             ),
         )
         visible = {task.task_id: task for source in records for task in source}
@@ -1250,6 +1258,7 @@ class TaskTracker:
         vector_written: bool = False,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         await self._finish_work(
             task_id,
@@ -1260,6 +1269,7 @@ class TaskTracker:
             context_count_delta=max(context_count_delta, int(vector_written)),
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
 
     async def mark_work_failed(
@@ -1271,6 +1281,7 @@ class TaskTracker:
         errors: Optional[Collection[Any]] = None,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         await self._finish_work(
             task_id,
@@ -1281,6 +1292,7 @@ class TaskTracker:
             context_count_delta=0,
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
 
     async def mark_work_requeued(
@@ -1312,6 +1324,7 @@ class TaskTracker:
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> None:
         mutation = await run_to_completion(
             lambda: self._store.finish_work(
@@ -1323,6 +1336,7 @@ class TaskTracker:
                 context_count_delta=context_count_delta,
                 account_id=account_id,
                 user_id=user_id,
+                **({"token_usage": token_usage} if token_usage is not None else {}),
             )
         )
         await self._emit_terminal(task_id, account_id, user_id, mutation)

@@ -32,6 +32,20 @@ from tests.utils.watch_fixtures import (  # noqa: F401
 PROJECT_ROOT = Path(__file__).parent.parent
 
 
+@pytest.fixture
+def telemetry_model_usage_subscriber():
+    from openviking.telemetry.model_usage import (
+        register_telemetry_model_usage_subscriber,
+        unregister_telemetry_model_usage_subscriber,
+    )
+
+    register_telemetry_model_usage_subscriber()
+    try:
+        yield
+    finally:
+        unregister_telemetry_model_usage_subscriber()
+
+
 @pytest.fixture(scope="session")
 def event_loop():
     """Create session-level event loop"""

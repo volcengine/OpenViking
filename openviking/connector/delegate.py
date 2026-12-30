@@ -533,6 +533,8 @@ class ConnectorDelegate:
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[TaskRecord], Awaitable[None]]] = None,
         acl_update: Optional[AclUpdate] = None,
+        watch_task_id: Optional[str] = None,
+        watch_trigger_source: Optional[str] = None,
         **kwargs: Any,
     ) -> TaskRecord:
         """Persist the request and submit before publishing its monitoring Work."""
@@ -772,6 +774,8 @@ class ConnectorDelegate:
             ctx=ctx,
             task_id=task_id,
             on_task_created=submit_before_enqueue,
+            watch_task_id=watch_task_id,
+            watch_trigger_source=watch_trigger_source,
         )
 
     @property

@@ -155,7 +155,12 @@ def _relational_backend(provider, tmp_path=None):
         from openviking.service.task_store_mysql import MySQLTaskWorkStore
 
         store_class = MySQLTaskWorkStore
-        schema_names = ["task_store_init.sql", "changes/0001_task_store_service_name.sql"]
+        schema_names = [
+            "task_store_init.sql",
+            "changes/0001_task_store_service_name.sql",
+            "changes/0010_task_work_usage.sql",
+            "changes/0012_task_watch_id.sql",
+        ]
     raw = os.environ.get(f"OV_TEST_{provider.upper()}")
     if not raw:
         pytest.skip(f"Set OV_TEST_{provider.upper()} to exercise the shared Task/Work contract")

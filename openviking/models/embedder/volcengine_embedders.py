@@ -24,7 +24,6 @@ from openviking.models.network import (
 )
 from openviking.observability.context import get_root_observability_context
 from openviking.observability.provider_usage import failure_facts, missing_usage
-from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.model_retry import extract_metric_error_code
 from openviking_cli.utils import get_logger
@@ -34,6 +33,32 @@ logger = get_logger(__name__)
 VOLCENGINE_CLIENT_REQUEST_ID_HEADER = "X-Client-Request-Id"
 VOLCENGINE_CLIENT_REQUEST_ID = "ToB-direct,OpenViking_Service,openviking-service_cn-beijing"
 T = TypeVar("T")
+
+
+def _update_embedding_token_usage(embedder, response, *, duration_seconds: float) -> None:
+    """Report Ark usage consistently for dense, sparse and hybrid embedders."""
+    usage = getattr(response, "usage", None)
+    if not usage:
+        missing_usage(embedder, response, duration_seconds=duration_seconds, embedding=True)
+        return
+
+    def _usage_value(key: str, default: int = 0) -> int:
+        if isinstance(usage, dict):
+            return int(usage.get(key, default) or default)
+        return int(getattr(usage, key, default) or default)
+
+    prompt_tokens = _usage_value("prompt_tokens", 0)
+    total_tokens = _usage_value("total_tokens", prompt_tokens)
+    completion_tokens = max(total_tokens - prompt_tokens, 0)
+
+    embedder.update_token_usage(
+        response=response,
+        model_name=embedder.model_name,
+        provider="volcengine",
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        duration_seconds=duration_seconds,
+    )
 
 
 def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: Exception) -> None:
@@ -227,38 +252,6 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
         """Multimodal inputs are supported when using the multimodal endpoint."""
         return self.input_type == "multimodal"
 
-    def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            missing_usage(self, response, duration_seconds=duration_seconds, embedding=True)
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            response=response,
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
-
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
         """Perform dense embedding on text or multimodal content
@@ -286,7 +279,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
                         extra_headers=self.extra_headers,
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 vector = response.data.embedding
             else:
                 # Use text embeddings API (text-only)
@@ -299,7 +292,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
                         extra_headers=self.extra_headers,
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 vector = response.data[0].embedding
 
             vector = truncate_and_normalize(vector, self.dimension)
@@ -331,7 +324,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
                         extra_headers=self.extra_headers,
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 vector = response.data.embedding
             else:
                 text = extract_text_from_content(content)
@@ -343,7 +336,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
                         extra_headers=self.extra_headers,
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 vector = response.data[0].embedding
 
             return EmbedResult(dense_vector=truncate_and_normalize(vector, self.dimension))
@@ -407,38 +400,6 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
         self._ark_kwargs = ark_kwargs
         self._async_client_cache = LoopScopedAsyncClientCache()
 
-    def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            missing_usage(self, response, duration_seconds=duration_seconds, embedding=True)
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            response=response,
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
-
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
         """Perform sparse embedding on text or multimodal content
@@ -466,7 +427,7 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
                     extra_headers=self.extra_headers,
                 ),
             )
-            self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+            _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
             item = response.data
             sparse_vector = getattr(item, "sparse_embedding", None)
             return EmbedResult(sparse_vector=process_sparse_embedding(sparse_vector))
@@ -497,7 +458,7 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
                     extra_headers=self.extra_headers,
                 ),
             )
-            self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+            _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
             item = response.data
             sparse_vector = getattr(item, "sparse_embedding", None)
             return EmbedResult(sparse_vector=process_sparse_embedding(sparse_vector))
@@ -576,38 +537,6 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
         self._async_client_cache = LoopScopedAsyncClientCache()
         self._dimension = dimension or 2048
 
-    def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            missing_usage(self, response, duration_seconds=duration_seconds, embedding=True)
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            response=response,
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
-
     @property
     def supports_multimodal(self) -> bool:
         """The dense channel accepts images independently of sparse support."""
@@ -653,7 +582,7 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
                         model=self.model_name, extra_headers=self.extra_headers, **request
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 if dense_vector is None:
                     dense_vector = truncate_and_normalize(response.data.embedding, self.dimension)
                 if "sparse_embedding" in request:
@@ -688,7 +617,7 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
                         model=self.model_name, extra_headers=self.extra_headers, **request
                     ),
                 )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
                 if dense_vector is None:
                     dense_vector = truncate_and_normalize(response.data.embedding, self.dimension)
                 if "sparse_embedding" in request:

@@ -305,6 +305,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             error=row.error,
             errors=list(row.errors or ()),
             context_count=int(row.context_count),
+            token_usage=list(row.token_usage) if row.token_usage is not None else None,
             enqueued_at=float(row.enqueued_at),
             started_at=float(row.started_at) if row.started_at is not None else None,
             finished_at=float(row.finished_at) if row.finished_at is not None else None,
@@ -497,6 +498,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             "account_id": account_id,
             "user_id": user_id,
             "meta": _json_copy(stored.meta),
+            "watch_task_id": stored.meta.get("watch_task_id"),
             "stage": stored.stage,
             "result": _json_copy(stored.result),
             "error": stored.error,
@@ -683,6 +685,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> list[TaskRecord]:
         if limit is not None and limit <= 0:
             return []
@@ -702,6 +705,8 @@ class SQLTaskWorkStore(TaskWorkStore):
             if resource_id is not None:
                 predicates.append(Task.resource_id_hash == _resource_id_hash(resource_id))
                 predicates.append(Task.resource_id == resource_id)
+            if watch_task_id is not None:
+                predicates.append(Task.watch_task_id == watch_task_id)
             if not include_internal:
                 predicates.append(Task.is_internal.is_(False))
             if cursor is not None:
@@ -750,6 +755,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                         resource_id=resource_id,
                         include_internal=include_internal,
                         q=q,
+                        watch_task_id=watch_task_id,
                     ):
                         result.append(task)
                         if limit is not None and len(result) >= limit:
@@ -1134,6 +1140,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                     _deep_merge(meta, _json_copy(patch.meta))
                 values["meta"] = meta
                 values["is_internal"] = bool(meta.get("internal"))
+                if "meta" in patch.clear_fields or "watch_task_id" in (patch.meta or {}):
+                    values["watch_task_id"] = meta.get("watch_task_id")
             if (
                 "auth" in patch.clear_fields
                 or patch.auth is not None
@@ -1763,6 +1771,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
@@ -1811,6 +1820,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                 )
             if context_count_delta > 0:
                 values["context_count"] = work.context_count + context_count_delta
+            if token_usage is not None:
+                values["token_usage"] = token_usage
             await session.execute(
                 update(Work)
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))

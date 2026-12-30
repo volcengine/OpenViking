@@ -114,6 +114,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        watch_task_id: Optional[str] = None,
     ) -> List[TaskRecord]:
         request = wire.TasksListRequest(
             account_id=account_id,
@@ -125,6 +126,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             before=before,
             include_internal=include_internal,
             q=q,
+            watch_task_id=watch_task_id,
         )
         result = await self._service.request(wire.OPERATIONS["tasks", "list"], request)
         return [task.to_record() for task in result]
@@ -302,6 +304,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         request = wire.TasksFinishWorkRequest(
             task_id=task_id,
@@ -312,6 +315,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             context_count_delta=context_count_delta,
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
         return await self._service.request(wire.OPERATIONS["tasks", "finish_work"], request)
 
