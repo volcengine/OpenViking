@@ -802,6 +802,20 @@ erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
 
+For a scheduled result, name the worker reports from this occurrence and
+use the timer's configured destination. A chat reply also needs the original
+creation event to prove its account, tenant and conversation. If that proof
+is unavailable, use the configured send action instead of guessing a target.
+For an ordinary timer, send numbered prefixes with the same timer decision
+and report IDs. Submit the last part through the timer's finish action.
+Timers that require a verified single delivery do not accept numbered parts.
+
+The daemon records the final outbox ID and the evidence for each occurrence
+in `timer_results`. On first use, it imports existing final receipts from the
+activity log. After a confirmed send, retrying completion only settles the
+original occurrence. Missing or conflicting evidence requires verification
+before another attempt. Do not alternate old and new writers during upgrade.
+
 For a sequence of requested text or file deliveries, set `report_part`
 (`index` from 1 to `total`, 2–100 parts) with the same named reports and
 destination throughout. Do not also set `interim`. Each reservation records
