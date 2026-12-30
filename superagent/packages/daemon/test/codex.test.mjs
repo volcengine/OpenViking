@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { WINDOWS_CODEX_APP, refreshCodexApp, isCodexAppPath } from '../src/platform/codex-app.mjs';
+import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { runtimeAvailability } from '../src/runtime-availability.mjs';
 import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
@@ -207,20 +208,24 @@ describe('formatting helpers', () => {
   });
 });
 
+function windowsApps(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex 用户 '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const versions = [1, 2, 3].map(version => {
+    const PackageFullName = 'OpenAI.Codex_26.1.' + version + '.0_x64__2p2nqsd0c76g0';
+    const InstallLocation = path.join(root, 'WindowsApps', PackageFullName);
+    const file = path.join(InstallLocation, 'app', 'resources', 'codex.exe');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    return { file, pkg: { PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation } };
+  });
+  return { root, versions };
+}
+
 describe('Codex runtime: start', () => {
   it('follows the registered Windows app across router restarts without changing pins or replaying a turn',
     { skip: process.platform !== 'win32' }, async t => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex 用户 '));
-      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-      const versions = [1, 2, 3].map(version => {
-        const PackageFullName = 'OpenAI.Codex_26.1.' + version + '.0_x64__2p2nqsd0c76g0';
-        const InstallLocation = path.join(root, 'WindowsApps', PackageFullName);
-        const file = path.join(InstallLocation, 'app', 'resources', 'codex.exe');
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, '');
-        return { file, pkg: { PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation } };
-      });
-      const [a, b, c] = versions;
+      const { versions: [a, b, c] } = windowsApps(t);
       let current = a.pkg;
       let reads = 0;
       const native = childProcess.execFile;
@@ -263,6 +268,41 @@ describe('Codex runtime: start', () => {
       assert.equal(runtimeAvailability(config).codex.available, false);
       assert.equal(runtimeAvailability({ codexBin: a.file }).codex.available, true);
     });
+
+  for (const role of ['router', 'worker']) {
+    it('relocates a removed Windows app once before the Codex ' + role + ' starts',
+      { skip: process.platform !== 'win32' }, async t => {
+        const { root, versions: [a, b] } = windowsApps(t);
+        const native = childProcess.execFile;
+        t.after(() => { childProcess.execFile = native; });
+        let current = a.pkg;
+        childProcess.execFile = (file, args, options, callback) => callback(null, JSON.stringify(current));
+        await refreshCodexApp({ force: true });
+        const config = { codexBin: WINDOWS_CODEX_APP, workspace: root, dataDir: root, sendTimeoutMs: 5000 };
+        const calls = [];
+        const spawn = (bin, args, options) => {
+          calls.push({ bin, args, options });
+          if (bin === a.file) {
+            fs.unlinkSync(bin);
+            current = b.pkg;
+            return childProcess.spawn(bin, args, options); // genuine spawn ENOENT
+          }
+          return role === 'router' ? new FakeAppServer() : childProcess.spawn(process.execPath, ['-e', ''], options);
+        };
+        if (role === 'router') {
+          const { agent } = newAgent(makeStore(), { spawn, terminateProcessTree: child => child.finish?.() }, config);
+          t.after(() => agent.stop());
+          await agent.start();
+        } else {
+          const task = { id: 't1', runtime: 'codex', workdir: root };
+          const result = await new WorkerExecutor({ config, spawn }).start({ task, prompt: 'once', authority: 'test' }).done;
+          assert.equal(result.error, null);
+        }
+        assert.deepEqual(calls.map(c => c.bin), [a.file, b.file]);
+        assert.deepEqual(calls[1].args, calls[0].args);
+        assert.deepEqual(calls[1].options, calls[0].options);
+      });
+  }
 
   it('reports the native session used for a real turn to the usage collector hook', async () => {
     const sessions = [];

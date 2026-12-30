@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { WINDOWS_CODEX_APP, codexAppCommand } from './platform/codex-app.mjs';
+import { WINDOWS_CODEX_APP, codexAppCommand, codexAppReplacement } from './platform/codex-app.mjs';
 import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -590,11 +590,19 @@ export class WorkerExecutor {
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }
+      const options = { cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'] };
+      child = this.spawn(command, args, options);
+      const pending = task.runtime === 'codex' && this.config.codexBin === WINDOWS_CODEX_APP
+        && codexAppReplacement(child, command, task.workdir);
+      if (pending) {
+        let next;
+        try { next = await pending; }
+        catch (error) { return { ...reader.state, error: safeError(error), transient: false }; }
+        if (stopped) return { text: '', error: 'stopped' };
+        if (next) child = this.spawn(next, args, options);
+      }
       let stderr = '';
       return await new Promise((resolve) => {
-        child = this.spawn(command, args, {
-          cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
-        });
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);

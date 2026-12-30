@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { WINDOWS_CODEX_APP, codexAppCommand } from '../../platform/codex-app.mjs';
+import { WINDOWS_CODEX_APP, codexAppCommand, codexAppReplacement } from '../../platform/codex-app.mjs';
 import { sanitizeCodexEnv } from '../../codex-runtime.mjs';
 import { codexConfigFile } from '../../ov-isolation.mjs';
 import { createAppServerDriver } from './app-server.mjs';
@@ -30,6 +30,7 @@ export const codexDialect = Object.freeze({
 export function createCodexDriver(options) {
   const driver = createAppServerDriver(codexDialect, options);
   if (options.config.codexBin === WINDOWS_CODEX_APP) {
+    driver.replacement = codexAppReplacement;
     driver.resolveCommand = () => codexAppCommand({ force: true });
   }
   return driver;

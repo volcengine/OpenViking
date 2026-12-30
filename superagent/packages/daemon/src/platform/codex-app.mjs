@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import childProcess from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -92,4 +93,25 @@ export async function codexAppCommand({ force = false } = {}) {
     if (updated) return updated;
   }
   throw new Error('Codex Windows app CLI unavailable. Check the current user’s Codex installation or configure CODEX_BIN.');
+}
+
+function removedExecutable(file, cwd) {
+  try {
+    return fs.statSync(cwd).isDirectory() && !fs.lstatSync(file, { throwIfNoEntry: false });
+  } catch { return false; }
+}
+
+// Node reports a failed CreateProcess asynchronously, with no pid. Only in
+// that case wait for its error before wiring up a protocol or sending input.
+export function codexAppReplacement(child, file, cwd) {
+  if (!(child instanceof childProcess.ChildProcess) || child.pid != null || child.spawnfile !== file) return null;
+  return once(child, 'spawn').then(() => null, async error => {
+    if (child.pid != null || !(error.errno < 0) || child.exitCode !== error.errno
+      || error.code !== 'ENOENT' || error.path !== file || error.syscall !== 'spawn ' + file
+      || child.stdout?.bytesRead || child.stderr?.bytesRead
+      || !isCodexAppPath(file) || !removedExecutable(file, cwd)) throw error;
+    const next = await refreshCodexApp({ force: true });
+    if (!next || next === file || !removedExecutable(file, cwd)) throw error;
+    return next;
+  });
 }

@@ -70,6 +70,8 @@ function outcomeOf(items, error = null) {
  *   by itself can tell (`probe`): its version, its flags, the sign-in. Rejects with why it
  *   cannot be used
  * @property {() => Promise<string>} [resolveCommand]  resolve a versioned binary before each process start
+ * @property {(child: import('node:child_process').ChildProcess, file: string, cwd: string) =>
+ *   Promise<string|null>|null} [replacement]  only for a binary removed before the child started
  * @property {(launch: SessionParams & {dir: string, resume: string|null}) =>
  *   {command: string, args: string[], env: object}} launch  synchronous; may write the files the
  *   command line points at under `dir`, which is this process's alone and removed with it.
@@ -374,6 +376,7 @@ export class SessionRuntime {
       await runtimeProcess.start(
         (dir) => this.driver.launch({ dir, resume, command, ...params }),
         async () => { opened = await this._handshake(runtimeProcess, resume, params); },
+        this.driver.replacement,
       );
     } catch (error) {
       // Unless stop() has let this process go already.
