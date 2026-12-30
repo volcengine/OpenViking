@@ -71,7 +71,8 @@ description: ovcli.conf 文件查找顺序、ov config 多环境管理、凭据�
 |---|---|---|
 | `--name <name>` | `add ov-service`、`add custom` | 命名配置名称（Agent 重试建议显式指定以保证幂等；省略时自动生成） |
 | `--new-name <name>` | `edit` | 重命名已有配置 |
-| `--url <url>` | `add custom`、`edit` | 服务端地址（`ov-service` 配置使用固定地址） |
+| `--provider <volcengine\|byteplus>` | `add ov-service` | 托管服务提供方，决定服务地址（默认 `volcengine`；使用 BytePlus 的 API Key 时填 `byteplus`） |
+| `--url <url>` | `add custom`、`edit` | 服务端地址 |
 | `--api-key-env <ENV>` | `add`、`edit` | 从环境变量 `<ENV>` 读取 `api_key` 并写入配置 |
 | `--api-key-stdin` | `add`、`edit` | 从标准输入读取 `api_key`（与 `--api-key-env`、`--root-api-key-stdin` 互斥） |
 | `--clear-api-key` | `edit` | 清除配置中的 `api_key` |
@@ -113,6 +114,16 @@ printf '%s' "$MY_SECRET_KEY" | ov config add custom \
   --name staging \
   --url https://staging.openviking.example.com \
   --api-key-stdin \
+  --activate
+```
+
+新增托管服务配置时用 `--provider` 指定提供方，例如 BytePlus：
+
+```bash
+ov config add ov-service \
+  --provider byteplus \
+  --name byteplus \
+  --api-key-env OPENVIKING_API_KEY \
   --activate
 ```
 

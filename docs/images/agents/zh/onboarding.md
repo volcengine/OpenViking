@@ -80,7 +80,7 @@
   3. 其余照常从步骤 1 的「对用户说」开始，第一轮只改两处：安装结果那半句换成「OpenViking 已经在这个 <宿主名> 里起作用了，用的是你的账号 <用户名>，要换账号直接告诉我」；第 3 项说「现在就在起作用」，不说「重启生效后」。不单独问沿用还是更换。
   4. 步骤 2、3 照常做。3c 跳过重启：当场做完的，读回后直接按[重启之后](#重启之后)给方向；放到后台的，告诉他在后台导入，过几分钟问「<项目> 做到哪了」就能接上。
   - 他说要换账号：插件正在保存这段对话，所以不要让他把新 key 发到这里。请他在自己的终端里运行控制台给的安装命令（或下面那条），再开一个新会话，请 Agent 按 https://docs.openviking.net/agents/zh/onboarding.md 继续；控制台有一键提示词时也可以用。旧配置会被备份，云端数据不会被清空。
-- **用户选择了 BytePlus，但还没有连接**：请他在自己的终端按 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup#连接-agent) 操作，并勾选 CLI。不要让他把 API key 发到聊天中。他确认安装完成且连接正常后，从步骤 1 开始。
+- **用户选择了 BytePlus，但还没有连接**：请他在自己的终端按 [BytePlus 接入指南](https://docs.openviking.ai/zh/operate/deployment/cloud-providers#byteplus) 操作，并勾选 CLI。API key 在 [BytePlus 控制台](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1)的用户管理 → API Key 里创建，不要让他发到聊天中。他确认安装完成且连接正常后，用 `ov config show` 核对服务地址是 `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`，再从步骤 1 开始。如果他已经给了 key、要你来安装，下面命令的 `<服务地址>` 就填这个地址。
 - **还没有任何连接，用户也没给安装命令**：先确认他要连接的服务；BytePlus 按上一条。其他服务请他提供服务地址和他自己的 API key（火山引擎：在 OpenViking 控制台的用户管理 → API Key 里），然后运行下面的命令，`<值>` 取[附录 A](#附录-a各宿主说明)的 `--harness` 列，再从步骤 1 开始。`cli` 一定要带上。
 
   ```bash

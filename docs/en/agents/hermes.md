@@ -32,7 +32,7 @@ Then choose a connection in **Hermes's own setup menu**:
   Volcengine uses a fixed service URL and an API key from its
   [managed service](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=agent-integrations_05-hermes).
   For BytePlus, enter your OpenViking API key.
-  See [BytePlus setup](../operate/deployment/cloud-providers.md).
+  See [BytePlus setup](../operate/deployment/cloud-providers.md#byteplus).
 - **Custom** connects using a service URL and credentials. It can also reuse
   a saved `ovcli.conf`.
 - **Quick Local** installs a local server and embedding model. It reuses your

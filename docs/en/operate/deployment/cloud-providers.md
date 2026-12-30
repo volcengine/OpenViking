@@ -22,12 +22,19 @@ curl -fsSL https://openviking.ai/install | bash
 
 The installer updates the shared `~/.openviking/ovcli.conf`; run `ov config show` before restarting your agent.
 
-### BytePlus Managed OpenViking (Global / Asia Pacific Johor)
+### BytePlus Managed OpenViking (Global / Asia Pacific Johor) {#byteplus}
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) hosts OpenViking in Asia Pacific (Johor). Prepare a BytePlus OpenViking instance API key (do not mix with a Volcengine key):
+[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) hosts OpenViking in Asia Pacific (Johor):
 
-- **Default endpoint**: `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` (auto-filled when selecting **OpenViking Managed Service** → **BytePlus** in `ov config` or the installer; on older clients choose **Custom** and enter it manually).
-- CLI and coding agent setup steps are identical to above — simply choose **BytePlus** and enter your instance API key.
+1. Provision an instance in the [BytePlus OpenViking Console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) and create an **OpenViking API Key** under **User Management → API Key** (not interchangeable with a Volcengine key).
+2. **Connect `ov` CLI**: install `ov` per [CLI Setup](../../getting-started/cli.md), run `ov config`, add a connection via **OpenViking Managed Service** → **BytePlus**, keep the wizard endpoint, enter your API key, set it active, and verify with `ov health`.
+3. **Connect a coding agent**: for Hermes see [Agent Frameworks](../../agents/overview.md); for other supported agents, run the universal installer, pick **OpenViking Managed Service** → **BytePlus**, and enter your API key (on Windows, run `irm https://openviking.ai/install.ps1 | iex` in PowerShell instead):
+
+```bash
+curl -fsSL https://openviking.ai/install | bash
+```
+
+The default endpoint is `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`, filled in automatically when you select **BytePlus**. Older clients do not have that option; choose **Custom** (**Custom URL** in the installer) and enter the endpoint manually.
 
 ## Volcengine Ark Models (Self-Hosted)
 

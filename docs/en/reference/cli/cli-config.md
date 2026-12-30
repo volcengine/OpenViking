@@ -71,7 +71,8 @@ Run `ov config` with no arguments to open the interactive manager, or use subcom
 |---|---|---|
 | `--name <name>` | `add ov-service`, `add custom` | Saved profile name (pass explicitly for idempotent agent retries; auto-generated when omitted) |
 | `--new-name <name>` | `edit` | Rename an existing saved profile |
-| `--url <url>` | `add custom`, `edit` | Server endpoint URL (fixed for `ov-service` profiles) |
+| `--provider <volcengine\|byteplus>` | `add ov-service` | Managed service provider, which sets the endpoint URL (default `volcengine`; use `byteplus` with a BytePlus API key) |
+| `--url <url>` | `add custom`, `edit` | Server endpoint URL |
 | `--api-key-env <ENV>` | `add`, `edit` | Read `api_key` from environment variable `<ENV>` and write it into the profile |
 | `--api-key-stdin` | `add`, `edit` | Read `api_key` from standard input (conflicts with `--api-key-env` and `--root-api-key-stdin`) |
 | `--clear-api-key` | `edit` | Remove `api_key` from the profile |
@@ -113,6 +114,16 @@ printf '%s' "$MY_SECRET_KEY" | ov config add custom \
   --name staging \
   --url https://staging.openviking.example.com \
   --api-key-stdin \
+  --activate
+```
+
+For a managed service profile, choose the provider with `--provider`, for example BytePlus:
+
+```bash
+ov config add ov-service \
+  --provider byteplus \
+  --name byteplus \
+  --api-key-env OPENVIKING_API_KEY \
   --activate
 ```
 

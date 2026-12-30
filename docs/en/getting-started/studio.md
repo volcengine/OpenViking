@@ -10,7 +10,7 @@ OpenViking Studio is a browser-based workspace served directly by `openviking-se
 
 1. Ensure your OpenViking server is running (`openviking-server` locally, or your remote service URL).
 2. Open `<server-url>/studio/` in a browser.
-3. Select **Open source**, enter the server address (for example `http://127.0.0.1:1933`), and choose your language.
+3. Choose the service type and your language: for your own server, select **Self-hosted** and enter its address (for example `http://127.0.0.1:1933`); for a managed service, select **Volcengine** or **BytePlus**, which sets the address automatically.
 4. On the identity step, enter a User or Admin API key (leave empty if local authentication is disabled) and click **Verify connection**. Confirm the displayed Account and User, then enter Studio.
 
 Root/Admin keys are optional management credentials; everyday browsing and retrieval run under your user identity scope. You can switch or edit connections anytime from the top-left connection menu or **Connection Settings**.

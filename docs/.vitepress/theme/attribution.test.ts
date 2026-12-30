@@ -5,6 +5,7 @@ import { attributionUrl, docsCampaign, readUtm } from './attribution.ts'
 const docs = 'https://docs.openviking.ai/zh/getting-started/02-quickstart'
 const product = 'https://www.volcengine.com/product/openviking-service'
 const consoleUrl = 'https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing'
+const bytePlusConsoleUrl = 'https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1'
 const incoming = { utm_source: 'wechat_bytetech', utm_medium: 'social', utm_campaign: '验收_20261010', utm_content: '图文 & 位置=首屏' }
 const tagged = docs + '?' + new URLSearchParams(incoming)
 
@@ -23,6 +24,12 @@ test('控制台区域路径的加号保持不变，站内链接继承来源', ()
   assert.deepEqual(readUtm(next), incoming)
   assert.equal(new URL(next).searchParams.get('lang'), 'zh')
   assert.equal(new URL(next).hash, '#cloud')
+})
+
+test('BytePlus 控制台与火山引擎控制台使用相同的归因规则', () => {
+  const result = new URL(attributionUrl(bytePlusConsoleUrl, tagged)!)
+  assert.equal(result.pathname, '/vikingdb/openviking/region:openviking+ap-southeast-1')
+  assert.deepEqual(readUtm(result.href), incoming)
 })
 
 test('显式的新入口不和当前触点混组', () => {
@@ -74,7 +81,10 @@ test('GitHub、非 OV 路径、第三方、下载资源及 API 不透传', () =>
     'https://blog.openviking.ai/', 'https://www.volcengine.com/product/other',
     'https://www.volcengine.com.evil.example/product/openviking-service',
     'https://console.volcengine.com/vikingdb/openviking-other',
+    'https://console.byteplus.com/vikingdb/openviking-other',
+    'https://console.byteplus.com.evil.example/vikingdb/openviking',
     'https://api.vikingdb.cn-beijing.volces.com/openviking',
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking',
     '/zh/llms.txt', '/agents/zh/hermes.md', '/brand.svg',
     'mailto:contact@example.com', 'javascript:void(0)'
   ]) assert.equal(attributionUrl(target, tagged), undefined, target)

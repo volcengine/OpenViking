@@ -19,7 +19,7 @@ Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+ (22+ on Wind
 For a managed connection, select **OpenViking Managed Service**, then:
 
 - **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md#byteplus).
 
 ::: code-group
 

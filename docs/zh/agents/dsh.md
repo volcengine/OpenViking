@@ -17,7 +17,7 @@ description: "为 DeepSeek Harness（dsh）及 DeepSeek Harness Desktop 应用�
 连接托管服务时选择 **OpenViking Managed Service**，然后：
 
 - **火山引擎：** 输入服务 API key，URL 由安装器填写。
-- **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+- **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md#byteplus)。
 
 ::: code-group
 

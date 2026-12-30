@@ -15,7 +15,7 @@ description: "为 MiniMax Code（`mcode` / `@minimax-ai/code`）接入跨项目�
 托管连接请选择 **OpenViking Managed Service**，然后：
 
 - **火山引擎：** 填入服务 API Key。安装脚本会提供 URL。
-- **BytePlus：** 填入 API Key。参见 [BytePlus 设置](../operate/deployment/cloud-providers.md)。
+- **BytePlus：** 填入 API Key。参见 [BytePlus 设置](../operate/deployment/cloud-providers.md#byteplus)。
 
 旧版安装器对 BytePlus 使用 **Custom URL**。
 

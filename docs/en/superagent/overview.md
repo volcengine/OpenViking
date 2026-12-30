@@ -60,7 +60,7 @@ If you already use Claude Code with the OpenViking plugin in your terminal and w
 
 Prepare three prerequisites before running the installer:
 
-- **A reachable OpenViking service**: Local or remote. `ovsa setup` detects existing configs such as `~/.openviking/ovcli.conf`. If you do not have one yet, follow the [Quickstart](../getting-started/quickstart.md) or use Volcengine's managed OpenViking.
+- **A reachable OpenViking service**: Local or remote. `ovsa setup` detects existing configs such as `~/.openviking/ovcli.conf`. If you do not have one yet, follow the [Quickstart](../getting-started/quickstart.md) or use [managed OpenViking on Volcengine or BytePlus](../operate/deployment/cloud-providers.md).
 - **At least one signed-in runtime**: Such as Claude Code or Codex. If none is installed yet, configure a model for the bundled Pi.
 - **A chat account or bot credentials**: Feishu requires a phone-registered or enterprise account; prepare bot credentials for other channels as prompted by setup.
 

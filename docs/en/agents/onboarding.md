@@ -15,9 +15,9 @@ Both URLs are also mirrored on `docs.openviking.net` (typically faster from main
 
 ## One-Prompt Agent Setup
 
-For **BytePlus**, follow the [Cloud Providers Guide](../operate/deployment/cloud-providers.md) or select **OpenViking Managed Service → BytePlus** in the interactive installer. The prompts below target Volcengine's endpoint; for a self-hosted server, replace the `--url` value with your server URL and pass a User key (a Root key cannot read or write memories; pass `--api-key ''` for a local unauthenticated server).
+The prompts below target Volcengine's endpoint. For **BytePlus**, replace the `--url` value with `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` (for manual setup, see the [Cloud Providers Guide](../operate/deployment/cloud-providers.md#byteplus)); for a self-hosted server, replace the `--url` value with your server URL and pass a User key (a Root key cannot read or write memories; pass `--api-key ''` for a local unauthenticated server).
 
-Select **Personal** (individual account) or **Team** (shared team folders under one account), then replace `<API_KEY>` before sending the prompt. Find your key in the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding) under **User Management → API Key** (or your team's OpenViking workbench).
+Select **Personal** (individual account) or **Team** (shared team folders under one account), then replace `<API_KEY>` before sending the prompt. Find your key in the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding) under **User Management → API Key** (or your team's OpenViking workbench). BytePlus users find it under the same path in the [BytePlus OpenViking console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding).
 
 <AgentPrompt editions="Personal|Team" ids="personal|team">
 

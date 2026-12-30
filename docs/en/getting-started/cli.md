@@ -110,6 +110,8 @@ If Node.js/npm is missing, explain how to install it. Set the CLI language to en
 
 Use my target details and ov config list -o json to reuse a matching named connection.
 Before adding one, read ov config add ov-service --help or ov config add custom --help.
+For a managed service, use ov config add ov-service with --provider volcengine or --provider byteplus;
+a BytePlus API key requires --provider byteplus.
 Save it with an explicit --name and activate the confirmed target.
 Ask for any missing service type, URL, or credential source.
 If the name already exists with different settings, explain the difference and ask before replacing it.

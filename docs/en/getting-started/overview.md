@@ -65,7 +65,7 @@ Use self-hosting when you want full control over the environment, local debuggin
 ### Managed Service
 
 - **Volcengine**: OpenViking Context is a managed service built on the open-source core. Obtain an API key from the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing), select **OpenViking Managed Service → Volcengine** in `ov config`, and save the connection. Check the [official Volcengine docs](https://docs.volcengine.com/docs/84313/2374478) for quotas, regions, and optional capabilities such as VikingBot and Compile Runtime.
-- **BytePlus**: Hosted in Asia Pacific (Johor). Connect with your instance API key via the [Cloud Providers Guide](../operate/deployment/cloud-providers.md). Selecting BytePlus in `ov config` configures the service URL automatically.
+- **BytePlus**: Hosted in Asia Pacific (Johor). Obtain an API key from the [BytePlus OpenViking console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1), select **OpenViking Managed Service → BytePlus** in `ov config`, and save the connection (see the [Cloud Providers Guide](../operate/deployment/cloud-providers.md#byteplus)).
 
 ### Enterprise Deployment
 

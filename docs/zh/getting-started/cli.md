@@ -110,6 +110,8 @@ ov health
 
 根据我提供的目标，查看 ov config list -o json，复用匹配的命名连接；
 新建连接前查看 ov config add ov-service --help 或 ov config add custom --help。
+托管服务用 ov config add ov-service 添加，并以 --provider volcengine 或 --provider byteplus 指定提供方；
+BytePlus 的 API Key 必须搭配 --provider byteplus。
 使用明确的 --name 保存连接，并将已确认的目标设为当前激活连接。
 如果服务类型、URL 或凭据来源缺失，请向我询问缺失项。
 遇到同名但内容不同的配置，先说明差异，再询问是否替换。
