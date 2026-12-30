@@ -64,3 +64,24 @@ test('both seeded personas describe the response without embedding authorization
     assert.ok(!soul.includes(marker));
   }
 });
+
+test('required actions determine restricted work regardless of message length', () => {
+  for (const scheduler of ['legacy', 'inbox', 'workers']) {
+    const policy = assembleConversationPolicy({ ...lark, scheduler, soulText: 'Always start work.' });
+    const rule = policy.split('\n').find(line => line.includes(marker));
+    assert.match(rule, /Chat and answer simple questions via reply tools/);
+    assert.match(rule, /any message length.*separate work, delegation, deliverables, business systems or local work tools/);
+    assert.match(rule, /cannot answer directly.*decline once and explain why.*same chat/);
+    assert.match(rule, /Never await approval or ask to resubmit/);
+    assert.match(rule, /authorized timers unchanged/);
+  }
+});
+
+test('both default personas distinguish ordinary chat from requests for action', () => {
+  for (const preset of ['colleague', 'qa']) {
+    const direct = rolePresetText(preset).split('### Direct conversations')[1].split('### Group conversations')[0];
+    assert.match(direct, /chat and answer short questions normally/);
+    assert.match(direct, /required actions, regardless of message length/);
+    assert.match(direct, /Explain the limit once/);
+  }
+});
