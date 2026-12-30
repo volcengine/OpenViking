@@ -113,6 +113,7 @@ Docker 与 Windows 关键细节：
 ```json
 {
   "storage": {
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
     "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
@@ -131,6 +132,8 @@ Docker 与 Windows 关键细节：
   }
 }
 ```
+
+首次单机部署未指定元存储后端时使用 SQLite。将 `<BASE64_KEY>` 替换为已提供的密钥；未提供时，在目标机生成 32 字节安全随机数并用 Base64 编码。已有存储配置和密钥保持不变。
 
 仅在提供方要求（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确指定时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
 
