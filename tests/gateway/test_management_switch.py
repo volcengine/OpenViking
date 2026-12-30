@@ -5,7 +5,6 @@ import pytest
 
 from openviking_gateway.app import create_app
 from openviking_gateway.config import (
-    PUBLIC_OPENVIKING_URLS,
     EmbeddedGatewayConfig,
     GatewayConfig,
     StandaloneGatewayConfig,
@@ -111,19 +110,6 @@ async def test_embedded_management_can_be_disabled(tmp_path, gateway_backend, ga
     ):
         assert (await client.get("/admin/access", headers=HEADERS)).status_code == 404
         assert (await client.get("/v1/models", headers=HEADERS)).status_code == 200
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_public_management_warning_follows_switch(tmp_path, caplog, enabled):
-    config = StandaloneGatewayConfig(
-        storage_path=str(tmp_path),
-        openviking_url=next(iter(PUBLIC_OPENVIKING_URLS)),
-        management_api=enabled,
-    )
-    app = create_standalone_app(config)
-    warnings = app.routes[-1].app.state.warnings
-    assert warnings == (["public_openviking_without_management_key"] if enabled else [])
-    assert ("public_openviking_without_management_key" in caplog.text) == enabled
 
 
 @pytest.mark.parametrize(

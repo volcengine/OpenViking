@@ -223,14 +223,23 @@ def ensure_directory(target):
             raise Failure(f"File blocks target directory: {current}")
 
 
+def existing_mounts(mcp, target):
+    existing = {}
+    offset = 0
+    while offset is not None:
+        page = ov("mcps", "mounts", "--mcp", mcp, "--uri", target, "--offset", str(offset))
+        if not isinstance(page, dict) or not isinstance(page.get("mounts"), list):
+            raise Failure("Mount listing must contain a mounts list")
+        existing.update((item["node_uri"], item) for item in page["mounts"])
+        offset = page.get("next_offset")
+    return existing
+
+
 def publish(manifest, dry_run, replace_existing):
     target = directory(manifest["target"])
     catalog = discover(manifest["mcp"], manifest["tools_root"])
     tools = {tool["uri"]: tool for tool in catalog["tools"]}
-    data = ov("mcps", "mounts", "--mcp", manifest["mcp"], "--uri", manifest["tools_root"])
-    if not isinstance(data, dict) or not isinstance(data.get("mounts"), list):
-        raise Failure("Mount listing must contain a mounts list")
-    existing = {item["node_uri"]: item for item in data["mounts"]}
+    existing = existing_mounts(manifest["mcp"], target)
     ready, unchanged, paths = [], [], set()
     for node in manifest["nodes"]:
         validate(node, tools)

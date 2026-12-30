@@ -319,6 +319,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET | `/api/v1/tasks/{task_id}` | Get a background task |
 | POST | `/api/v1/tasks/{task_id}/cancel` | Cancel a background task |
 | GET | `/api/v1/tasks` | List background tasks |
+| GET | `/api/v1/tasks/summary` | Summarize the last 24 hours of task attempts |
 | GET | `/api/v1/observer/queue` | Queue status |
 | GET | `/api/v1/observer/vikingdb` | VikingDB status |
 | GET | `/api/v1/observer/models` | Model status |
@@ -330,7 +331,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 
 ### [Gateway Management](gateway.md)
 
-Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles also requires the gateway management key when configured.
+Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles requires the gateway management key, except in keyless local dev mode.
 
 | Method | Path | Description |
 |---|---|---|

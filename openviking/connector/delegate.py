@@ -299,8 +299,6 @@ class ConnectorDelegate:
         parse_mode: ParseMode = ParseMode.DEFAULT,
         watch_interval: float = 0,
         connector_args: Optional[Dict[str, Any]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         kwargs: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Decide whether a top-level resource path belongs to Connector.
@@ -379,8 +377,6 @@ class ConnectorDelegate:
             parse_mode=parse_mode,
             watch_interval=watch_interval,
             connector_args=connector_args,
-            metadata=metadata,
-            metadata_mode=metadata_mode,
             kwargs=kwargs or {},
             to=to,
             parent=parent,
@@ -414,8 +410,6 @@ class ConnectorDelegate:
         watch_interval: float,
         connector_args: Dict[str, Any],
         kwargs: Dict[str, Any],
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         to: Optional[str] = None,
         parent: Optional[str] = None,
     ) -> List[str]:
@@ -460,10 +454,6 @@ class ConnectorDelegate:
             unsupported.append("directly_upload_media=false")
         if kwargs.get("source_name"):
             unsupported.append("source_name")
-        if metadata is not None:
-            unsupported.append("metadata")
-        if metadata_mode == "clear":
-            unsupported.append("metadata_mode=clear")
         if add_type in CONNECTOR_SUPPORTED_ARGS:
             supported_args = CONNECTOR_SUPPORTED_ARGS.get(
                 add_type, frozenset()

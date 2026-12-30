@@ -127,7 +127,7 @@ export function zonedDateTime(ms, timezone) {
 
 function nextDaily(schedule, afterMs) {
   const timezone = validateTimezone(schedule.timezone);
-  const time = parseTime(schedule.time);
+  const time = { ...parseTime(schedule.time), second: 0 };
   let date = zonedParts(afterMs, timezone);
   let candidate = zonedTimeToUtcMs({ ...date, ...time }, timezone);
   if (candidate <= afterMs) {

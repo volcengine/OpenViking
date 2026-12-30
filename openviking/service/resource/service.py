@@ -158,8 +158,6 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "prepared_resource",
         "tags",
         "tag_mode",
-        "metadata",
-        "metadata_mode",
         "acl",
         "as_item",
         "item_attrs",
@@ -335,18 +333,12 @@ class ResourceService:
         processor_kwargs: Dict[str, Any],
         tags: Optional[List[str]],
         tag_mode: str,
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
     ) -> Dict[str, Any]:
         watch_kwargs = self._sanitize_watch_processor_kwargs(processor_kwargs)
         if tags is not None or tag_mode == "clear":
             if tags is not None:
                 watch_kwargs["tags"] = tags
             watch_kwargs["tag_mode"] = tag_mode
-        if metadata is not None or metadata_mode == "clear":
-            if metadata is not None:
-                watch_kwargs["metadata"] = metadata
-            watch_kwargs["metadata_mode"] = metadata_mode
         return watch_kwargs
 
     @staticmethod
@@ -368,20 +360,9 @@ class ResourceService:
         *,
         tags: Optional[List[str]],
         tag_mode: str,
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
     ) -> None:
         if (tags is not None or tag_mode == "clear") and tag_mode not in _ADD_RESOURCE_TAG_MODES:
             raise InvalidArgumentError(f"unsupported tag mode: {tag_mode}")
-        if metadata is not None or metadata_mode == "clear":
-            from openviking.core.index_metadata import (
-                validate_external_metadata,
-                validate_metadata_mode,
-            )
-
-            validate_metadata_mode(metadata_mode)
-            if metadata is not None:
-                validate_external_metadata(metadata)
 
     @staticmethod
     def _ensure_single_resource_target(
@@ -1054,8 +1035,6 @@ class ResourceService:
                         acl=msg.acl,
                         tags=msg.tags,
                         tag_mode=msg.tag_mode,
-                        metadata=msg.metadata,
-                        metadata_mode=msg.metadata_mode,
                         allow_local_path_resolution=msg.allow_local_path_resolution,
                         enforce_public_remote_targets=msg.enforce_public_remote_targets,
                         resource_lock=resource_lock,
@@ -1102,12 +1081,7 @@ class ResourceService:
             summarize=msg.summarize,
             build_index=msg.build_index,
             processing_mode=msg.processing_mode,
-            ingest_options=IngestOptions.from_search_tags(
-                msg.tags,
-                mode=msg.tag_mode,
-                metadata=msg.metadata,
-                metadata_mode=msg.metadata_mode,
-            ),
+            ingest_options=IngestOptions.from_search_tags(msg.tags, mode=msg.tag_mode),
         )
 
     def _restore_source_task_auth(
@@ -1497,8 +1471,6 @@ class ResourceService:
                                 )
                             )
                     else:
-                        if processor_kwargs.get("temp_file_id"):
-                            prepared.meta["source_kind"] = "upload"
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,
@@ -1580,8 +1552,6 @@ class ResourceService:
         manage_watch: bool,
         tags: Optional[List[str]],
         tag_mode: str,
-        metadata: Optional[Dict[str, Any]],
-        metadata_mode: str,
         acl: AclSpec | None,
         to_is_directory: Optional[bool],
         allow_local_path_resolution: bool,
@@ -1664,8 +1634,6 @@ class ResourceService:
                 skip_watch_management=not manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
-                metadata=metadata,
-                metadata_mode=metadata_mode,
                 as_item=processor_kwargs.get("as_item", False),
                 item_attrs=processor_kwargs.get("item_attrs"),
                 allow_local_path_resolution=(
@@ -1747,8 +1715,6 @@ class ResourceService:
                             },
                             tags,
                             tag_mode,
-                            metadata,
-                            metadata_mode,
                         ),
                         watch_auth_state=plan.task_auth or None,
                         ctx=ctx,
@@ -1977,8 +1943,6 @@ class ResourceService:
         is_active: Optional[bool] = None,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
         add_type: Optional[str] = None,
@@ -2022,8 +1986,6 @@ class ResourceService:
             manage_watch=True,
             tags=tags,
             tag_mode=tag_mode,
-            metadata=metadata,
-            metadata_mode=metadata_mode,
             allow_local_path_resolution=allow_local_path_resolution,
             enforce_public_remote_targets=enforce_public_remote_targets,
             internal_task=internal_task,
@@ -2103,8 +2065,6 @@ class ResourceService:
         manage_watch: bool = True,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         parse_mode: ParseMode | str | None = None,
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
@@ -2184,12 +2144,7 @@ class ResourceService:
                 "is_active=false requires watch_interval > 0 and either 'to' or 'parent'."
             )
         processing_mode = normalize_processing_mode(processing_mode)
-        self._validate_add_resource_tag_policy(
-            tags=tags,
-            tag_mode=tag_mode,
-            metadata=metadata,
-            metadata_mode=metadata_mode,
-        )
+        self._validate_add_resource_tag_policy(tags=tags, tag_mode=tag_mode)
         from openviking.connector.delegate import (
             CONNECTOR_DISPLAY_RESOURCE_CONFIG_ARG,
             ConnectorDelegate,
@@ -2314,8 +2269,6 @@ class ResourceService:
             parse_mode=mode,
             watch_interval=watch_interval,
             connector_args=normalized_args.processor_kwargs,
-            metadata=metadata,
-            metadata_mode=metadata_mode,
             kwargs=kwargs,
         )
         view_target = None
@@ -2536,8 +2489,6 @@ class ResourceService:
                 manage_watch=manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
-                metadata=metadata,
-                metadata_mode=metadata_mode,
                 acl=acl,
                 to_is_directory=to_is_directory,
                 allow_local_path_resolution=allow_local_path_resolution,
@@ -2567,8 +2518,6 @@ class ResourceService:
                 manage_watch=manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
-                metadata=metadata,
-                metadata_mode=metadata_mode,
                 allow_local_path_resolution=allow_local_path_resolution,
                 enforce_public_remote_targets=enforce_public_remote_targets,
                 watch_auth_state=normalized_args.watch_auth_state,
@@ -2638,8 +2587,6 @@ class ResourceService:
         manage_watch: bool = True,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
         watch_auth_state: Optional[Dict[str, Any]] = None,
@@ -2702,8 +2649,6 @@ class ResourceService:
                 defer_post_processing=True,
                 tags=tags,
                 tag_mode=tag_mode,
-                metadata=metadata,
-                metadata_mode=metadata_mode,
                 acl=acl,
                 **kwargs,
             )
@@ -2741,9 +2686,7 @@ class ResourceService:
                     build_index=build_index,
                     summarize=summarize,
                     processing_mode=processing_mode,
-                    processor_kwargs=self._watch_processor_kwargs(
-                        kwargs, tags, tag_mode, metadata, metadata_mode
-                    ),
+                    processor_kwargs=self._watch_processor_kwargs(kwargs, tags, tag_mode),
                     watch_auth_state=watch_auth_state,
                     ctx=ctx,
                     on_watch_ready=on_watch_ready,
@@ -2774,9 +2717,7 @@ class ResourceService:
                     build_index=build_index,
                     summarize=summarize,
                     processing_mode=processing_mode,
-                    processor_kwargs=self._watch_processor_kwargs(
-                        kwargs, tags, tag_mode, metadata, metadata_mode
-                    ),
+                    processor_kwargs=self._watch_processor_kwargs(kwargs, tags, tag_mode),
                     watch_auth_state=watch_auth_state,
                     ctx=ctx,
                     on_watch_ready=on_watch_ready,
@@ -2824,8 +2765,6 @@ class ResourceService:
                     skip_watch_management=True,
                     tags=tags,
                     tag_mode=tag_mode,
-                    metadata=metadata,
-                    metadata_mode=metadata_mode,
                     internal_task=internal_task,
                     watch_task_id=first_watch.task_id if first_watch else None,
                 )
@@ -2851,12 +2790,7 @@ class ResourceService:
                     summarize=summarize,
                     build_index=build_index,
                     processing_mode=processing_mode,
-                    ingest_options=IngestOptions.from_search_tags(
-                        tags,
-                        mode=tag_mode,
-                        metadata=metadata,
-                        metadata_mode=metadata_mode,
-                    ),
+                    ingest_options=IngestOptions.from_search_tags(tags, mode=tag_mode),
                 )
                 if post_result.get("warnings"):
                     result.setdefault("warnings", []).extend(post_result["warnings"])

@@ -1094,7 +1094,8 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert failed_run["status"] == expected_status
     assert failed_run["finished_at"] is not None and failed_run["meta"]["finish_snapshot"]
     if code and method != "cancel":
-        assert failed.meta["error_code"] == failed_run["meta"]["error_code"] == code
+        assert "error_code" not in failed.meta and "error_code" not in failed_run["meta"]
+        assert failed.result["code"] == failed_run["result"]["code"] == code
     if method == "get" and status == 200:
         runtime.cancel.assert_not_awaited()
         assert "Runtime request failed" in failed.error

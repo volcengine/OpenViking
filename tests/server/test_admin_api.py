@@ -54,6 +54,7 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
+from openviking.storage.live_context_mount_store import LiveContextMountRecord
 from openviking_cli.exceptions import FailedPreconditionError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
@@ -3577,6 +3578,90 @@ async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
         await other_compile_store.close()
         await compile_store.close()
         await store.close()
+
+
+@pytest.mark.parametrize("scope", ["account", "user"])
+@pytest.mark.parametrize("fail_cleanup", [False, True])
+async def test_identity_deletion_cleans_live_context_mounts(
+    admin_client, admin_service, admin_app, monkeypatch, scope, fail_cleanup
+):
+    acct = _uid()
+    response = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert response.status_code == 200, response.text
+    response = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert response.status_code == 200, response.text
+    ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
+    other_ctx = RequestContext(user=UserIdentifier(_uid(), "alice"), role=Role.ROOT)
+    store = admin_service.mcps._mount_store
+    shared_tool = "viking://agent/tools/weather/current.json"
+    private_tool = "viking://user/bob/tools/weather/current.json"
+    nodes = {
+        "viking://user/bob/memories/private.md": private_tool,
+        "viking://user/bob/memories/shared-tool.md": shared_tool,
+        "viking://resources/private-tool.md": private_tool,
+        "viking://resources/shared-tool.md": shared_tool,
+        "viking://user/alice/memories/keep.md": shared_tool,
+        "viking://user/bobby/memories/keep.md": "viking://user/bobby/tools/weather/current.json",
+    }
+    for node_uri, tool_uri in nodes.items():
+        record = LiveContextMountRecord(
+            node_uri, "weather", "current", tool_uri, "v1", "{}", "{}", "original", "bob"
+        )
+        await store.upsert(record, ctx)
+        await store.upsert(record, other_ctx)
+
+    manager = admin_app.state.api_key_manager
+    finish = AsyncMock(wraps=manager.finish_deletion)
+    monkeypatch.setattr(manager, "finish_deletion", finish)
+    target_user = None if scope == "account" else "bob"
+    endpoint = f"/api/v1/admin/accounts/{acct}"
+    if target_user is not None:
+        endpoint += f"/users/{target_user}"
+    if fail_cleanup:
+        remove = store.remove
+        failure_uri = "viking://" if scope == "account" else "viking://resources/private-tool.md"
+
+        async def fail_remove(uri, ctx, *, recursive):
+            if uri == failure_uri:
+                raise OSError("mount store unavailable")
+            await remove(uri, ctx, recursive=recursive)
+
+        monkeypatch.setattr(store, "remove", fail_remove)
+        response = await admin_client.delete(endpoint, headers=root_headers())
+        assert response.status_code == 202, response.text
+        task = await _wait_for_task(admin_client, response.json()["result"]["task_id"])
+        assert task["status"] == "failed", task
+        assert "mount store unavailable" in task["error"]
+        finish.assert_not_awaited()
+        assert await manager.get_deletion(acct, target_user) is not None
+        monkeypatch.setattr(store, "remove", remove)
+
+    response = await admin_client.delete(endpoint, headers=root_headers())
+    assert response.status_code == 202, response.text
+    task_id = response.json()["result"]["task_id"]
+    task = await _wait_for_task(admin_client, task_id)
+    assert task["status"] == "completed", task
+    finish.assert_awaited_once_with(acct, target_user, task_id)
+    assert await manager.get_deletion(acct, target_user) is None
+    remaining = {row.node_uri for row in await store.snapshot(ctx)}
+    assert remaining == (
+        set()
+        if scope == "account"
+        else {
+            "viking://resources/shared-tool.md",
+            "viking://user/alice/memories/keep.md",
+            "viking://user/bobby/memories/keep.md",
+        }
+    )
+    assert {row.node_uri for row in await store.snapshot(other_ctx)} == set(nodes)
 
 
 async def test_remove_user(

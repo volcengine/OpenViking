@@ -333,7 +333,7 @@ def test_crud_filter_reload(adapter, monkeypatch):
     assert result[0]["_score"] == pytest.approx(1)
     assert adapter.query(query_vector=[1, 0, 0], filter=Or([])) == []
     assert adapter.count(Eq("search_tags", "abc")) == 1
-    adapter.update_data([{"id": "a", "account_id": "changed"}])
+    adapter.upsert([{"id": "a", "account_id": "changed"}])
     assert adapter.get(["a"])[0]["vector"] == [1, 0, 0]
     adapter._collection = None
     assert adapter.collection_exists()
@@ -399,7 +399,7 @@ def test_sparse_hybrid_and_atomic_batch(adapter):
     assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
     assert [r["id"] for r in adapter.query(sparse_query_vector={"new": 1})] == ["a"]
     assert adapter.query(sparse_query_vector={"other": 1}) == []
-    adapter.update_data(
+    adapter.upsert(
         [
             {"id": "a", "sparse_vector": {"new": 1}},
             {"id": "b", "sparse_vector": {"hello": 1, "new": 1.5}},
@@ -1217,7 +1217,7 @@ def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, m
         assert other.collection_exists()
         assert other.get(["a"])[0]["content"] == "complete content"
         assert other.count() == 3
-        other.update_data([{"id": "a", "content": "DML update"}])
+        other.upsert([{"id": "a", "content": "DML update"}])
         assert other.get(["a"])[0]["content"] == "DML update"
         if missing_path_index:
             _, rows = raw._query_rows("SELECT to_regclass(%s)", (path_index,))

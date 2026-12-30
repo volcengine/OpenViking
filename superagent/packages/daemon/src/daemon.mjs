@@ -18,6 +18,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
+import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -254,25 +255,20 @@ export class PersonalAgentDaemon {
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId, {
-          store: this.store, logger: this.logger.child({ component: 'timers' }),
+          store: this.store, logger: this.logger.child({ component: 'timers' }), cas: this.config.ovTimerCas,
         });
       if (this.config.timerStorage !== 'sqlite') {
         try {
           await this.timers.load();
-          if (await this.timers.supportsConditions() === false) {
-            this.logger.warn('timer_storage_unsupported');
-            this.recordSystemActivity('system.timers_unavailable', {
-              summary: 'OpenViking 版本过低：定时器需要 0.5.4 或更高版本，升级前不能新建，也不会触发',
-              status: 'DEGRADED',
-            });
-          }
         } catch (error) {
           const status = error.httpStatus;
           if (!(error instanceof OVUnavailableError)
             || (status >= 400 && status < 500 && status !== 408 && status !== 429)) throw error;
           this.logger.warn('timer_storage_unavailable_at_startup', { error: safeError(error) });
           this.recordSystemActivity('system.timers_unavailable', {
-            summary: '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
+            summary: error.unsupported
+              ? '定时器的条件写需要 OpenViking 0.5.9 或更高版本，旧版本请关闭 OV_SUPERAGENT_OV_TIMER_CAS'
+              : '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
             status: 'DEGRADED',
           });
         }
@@ -994,8 +990,9 @@ export class PersonalAgentDaemon {
   // show up on the next command rather than never.
   runtimesAvailableHere() {
     const now = Date.now();
-    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    const pathRevision = runtimePathRevision();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

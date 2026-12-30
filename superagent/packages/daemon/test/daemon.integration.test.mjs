@@ -164,6 +164,30 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
+  for (const status of [401, 403]) {
+    it(`keeps messaging when the CAS capability probe gets HTTP ${status}`, async (context) => {
+      const server = await fakeOV(context);
+      const client = new OVConnection({ url: server.url, user: 'alice' });
+      server.state.errors.set('POST /api/v1/content/write', status);
+      const env = await startMockEnv({
+        config: { timerStorage: 'ov', ovTimerCas: true },
+        ovClient: { user: 'alice', json: client.json.bind(client) },
+      });
+      try {
+        assert.equal(env.daemon.ready, true);
+        assert.equal(env.daemon.timers.needsRefresh, true);
+        assert.notEqual(env.daemon.timerConnector.timer, null);
+        env.receive(textMessage({ messageId: 'om-cas-probe-denied', text: 'hello' }));
+        await env.waitForCodexInput(/om-cas-probe-denied/);
+        await env.daemon.timerConnector.tick();
+        assert.equal(env.daemon.timers.needsRefresh, false);
+        const probes = server.state.requests.filter(({ route }) => route === 'POST /api/v1/content/write');
+        assert.deepEqual(probes.map(({ body }) => body.uri), ['', '']);
+        assert.equal(server.state.files.size, 0);
+      } finally { await env.stop(); }
+    });
+  }
+
   it('restarts during a timer-state 404, blocks completion, and retries a failed private warning', async (context) => {
     const server = await fakeOV(context);
     const client = new OVConnection({ url: server.url, user: 'alice' });

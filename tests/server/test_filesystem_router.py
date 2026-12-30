@@ -233,7 +233,6 @@ async def test_attrs_returns_memory_fields_and_tags(monkeypatch):
                     "uri": "viking://user/alice/memories/preferences/theme.md",
                     "level": 2,
                     "search_tags": ["team=search"],
-                    "description": '{"file_info":{"size":12,"created_by":"alice","updated_by":"alice"},"doc_id":"m1"}',
                 }
             ]
 
@@ -260,10 +259,6 @@ async def test_attrs_returns_memory_fields_and_tags(monkeypatch):
         "memory_type": "preferences",
     }
     assert attrs["tags"] == ["team=search"]
-    assert attrs["metadata"] == {
-        "file_info": {"size": 12, "created_by": "alice", "updated_by": "alice"},
-        "doc_id": "m1",
-    }
 
 
 @pytest.mark.asyncio
@@ -285,7 +280,7 @@ async def test_system_attrs_returns_empty_tags_without_querying_vector_store(mon
     assert response.result == {
         "uri": uri,
         "context_type": "resource",
-        "attrs": {"tags": [], "metadata": {}},
+        "attrs": {"tags": []},
     }
     stat.assert_awaited_once_with(uri, ctx=ctx)
     vector_filter.assert_not_awaited()

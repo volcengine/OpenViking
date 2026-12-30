@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   enableGatewayContent,
   generateManagementKey,
+  hasManagementKey,
   isRevisionConflict,
 } from '#/features/admin/gateway/lib/enable-gateway'
 
@@ -82,6 +83,16 @@ describe('enableGatewayContent', () => {
   it('refuses content that is not a JSON object', () => {
     expect(() => enableGatewayContent('[]')).toThrow()
   })
+})
+
+it.each([
+  ['{"gateway": {"management_key": "ovgm_example"}}', true],
+  ['{"gateway": {"management_key": $GATEWAY_KEY}}', true],
+  ['{"gateway": {"management_key": ""}}', false],
+  ['{"gateway": {"enabled": false}}', false],
+  ['{"management_key": "elsewhere"}', false],
+])('finds the management key in %s: %s', (content, expected) => {
+  expect(hasManagementKey(content)).toBe(expected)
 })
 
 it('generates a management key in the init format', () => {

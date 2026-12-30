@@ -308,7 +308,6 @@ class ParseResult:
     parse_timestamp: Optional[datetime] = None  # Parse timestamp
 
     meta: Dict[str, Any] = field(default_factory=dict)
-    source_meta: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
 
     @property

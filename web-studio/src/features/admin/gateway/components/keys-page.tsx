@@ -90,7 +90,8 @@ type Missing = 'upstream' | 'profile' | 'both'
 /** Issue and revoke gateway keys. */
 export function KeysPage() {
   const { t } = useTranslation('gateway')
-  const { connection, invalidate, readOnly, canIssueForOthers } = useGateway()
+  const { connection, invalidate, readOnly, canUnlock, canIssueForOthers } =
+    useGateway()
   const keysQuery = useKeys()
   const profilesQuery = useProfiles()
   const upstreamsQuery = useUpstreams()
@@ -211,7 +212,7 @@ export function KeysPage() {
           {t('keys.prerequisites.createProfile')}
         </Button>
       ) : null}
-      {missing && readOnly ? (
+      {missing && canUnlock ? (
         <Button variant="outline" size="sm" onClick={requestManagementUnlock}>
           {t('keys.prerequisites.unlock')}
         </Button>

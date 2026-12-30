@@ -11,9 +11,8 @@ import asyncio
 import inspect
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY
@@ -432,7 +431,7 @@ class ResourceProcessor:
         processing_mode: ProcessingMode,
         is_code_repo: bool,
         ingest_options: IngestOptions,
-        source_metadata: Optional[Dict[str, Any]],
+        source_metadata: Optional[Dict[str, str]],
         source_complete: bool = True,
         target_was_reserved: bool = False,
         as_item: bool = False,
@@ -914,8 +913,6 @@ class ResourceProcessor:
         prepared_resource: Optional["LocalResource"] = None,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
-        metadata: Optional[Dict[str, Any]] = None,
-        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         target_was_reserved: bool = False,
         as_item: bool = False,
@@ -942,9 +939,7 @@ class ResourceProcessor:
         }
         defer_post_processing = bool(kwargs.pop("defer_post_processing", False))
         preacquired_lock = kwargs.pop("resource_lock", None)
-        ingest_options = IngestOptions.from_search_tags(
-            tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
-        )
+        ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
         to_is_directory = bool(kwargs.pop("to_is_directory", False))
         telemetry = get_current_telemetry()
         metrics_account_id = getattr(ctx, "account_id", None)
@@ -1182,15 +1177,11 @@ class ResourceProcessor:
                 path=path,
                 prepared_resource=prepared_resource,
                 source_format=parse_result.source_format,
-                source_meta=getattr(parse_result, "source_meta", None),
-                parse_meta=parse_meta,
-                source_name=kwargs.get("source_name"),
-                is_upload=bool(kwargs.get("temp_file_id") or kwargs.get("understanding_file_id")),
             )
             # A nested Feishu import can contain documents with different origins.
             if (
-                semantic_source.get("kind") in {"http", "feishu"}
-                and str(semantic_source.get("uri") or "").startswith(("http://", "https://"))
+                semantic_source["kind"] in {"http", "feishu"}
+                and semantic_source["uri"].startswith(("http://", "https://"))
                 and not kwargs.get("enable_nested_import", False)
                 and parse_result.source_format
                 not in {
@@ -1472,10 +1463,7 @@ class ResourceProcessor:
                 if direct_index_actions:
                     with bind_ingestion_source_type(source_type):
                         await self._enqueue_index_actions(
-                            direct_index_actions,
-                            ctx=ctx,
-                            ingest_options=ingest_options,
-                            **({"source_metadata": semantic_source} if semantic_source else {}),
+                            direct_index_actions, ctx=ctx, ingest_options=ingest_options
                         )
 
                 if should_summarize:
@@ -1592,7 +1580,6 @@ class ResourceProcessor:
                         file_md5=file_refresh.md5,
                         file_abstract="",
                         generation_trigger="resource_ingest",
-                        **({"source": semantic_source} if semantic_source else {}),
                     )
                 elif build_index and context_update_plan is None:
                     if root_is_file:
@@ -1602,15 +1589,11 @@ class ResourceProcessor:
                                 ctx=ctx,
                                 ingest_options=ingest_options,
                                 file_md5=(prepared.get("file_md5s") or {}).get(root_uri),
-                                source=semantic_source,
                             )
                     elif vectors_only:
                         with bind_ingestion_source_type(source_type):
                             await self._vectorize_resource_files(
-                                root_uri,
-                                ctx=ctx,
-                                ingest_options=ingest_options,
-                                source=semantic_source,
+                                root_uri, ctx=ctx, ingest_options=ingest_options
                             )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1628,7 +1611,6 @@ class ResourceProcessor:
                     file_md5=file_refresh.md5,
                     file_abstract="",
                     generation_trigger="resource_ingest",
-                    **({"source": semantic_source} if semantic_source else {}),
                 )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1641,7 +1623,6 @@ class ResourceProcessor:
                         ctx=ctx,
                         ingest_options=ingest_options,
                         file_md5=(prepared.get("file_md5s") or {}).get(root_uri),
-                        source=semantic_source,
                     )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1660,7 +1641,6 @@ class ResourceProcessor:
                         artifact_ref=artifact_ref,
                         artifact_files=prepared.get("artifact_files"),
                         file_md5s=prepared.get("file_md5s"),
-                        source=semantic_source,
                     )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1676,69 +1656,23 @@ class ResourceProcessor:
         path: str,
         prepared_resource: Optional["LocalResource"],
         source_format: Optional[str],
-        source_meta: Optional[Mapping[str, Any]] = None,
-        parse_meta: Optional[Mapping[str, Any]] = None,
-        source_name: Optional[str] = None,
-        is_upload: bool = False,
-    ) -> Dict[str, Any]:
-        """Return sanitized source provenance (including nested git fields) for the import."""
-        from openviking.core.index_metadata import SourceInfo
-        from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-
-        raw_meta: Dict[str, Any] = {}
-        for mapping in (
-            parse_meta,
-            source_meta,
-            prepared_resource.meta if prepared_resource is not None else None,
-        ):
-            if isinstance(mapping, Mapping):
-                raw_meta.update(mapping)
+    ) -> Dict[str, str]:
+        """Return the original source kind and URI for the import."""
 
         if prepared_resource is not None:
-            kind = str(prepared_resource.source_type)
-            raw_uri = str(prepared_resource.original_source)
-        elif isinstance(source_meta, Mapping) and source_meta.get("source_type"):
-            kind = str(source_meta["source_type"])
-            raw_uri = str(source_meta.get("original_source") or path)
-        elif source_format == "repository" or path.startswith(("git@", "ssh://", "git://")):
+            return {
+                "kind": str(prepared_resource.source_type),
+                "uri": str(prepared_resource.original_source),
+            }
+        if source_format == "repository":
             kind = "git"
-            raw_uri = str(path)
         elif path.startswith(("http://", "https://")):
-            kind = "feishu" if FeishuAccessor._is_feishu_url(path) else "http"
-            raw_uri = str(path)
+            kind = "http"
+        elif path.startswith(("git@", "ssh://", "git://")):
+            kind = "git"
         else:
             kind = "local"
-            raw_uri = str(path)
-
-        if (is_upload or raw_meta.get("source_kind") == "upload") and kind == "local":
-            kind = "upload"
-
-        if kind == "git":
-            repo_name = raw_meta.get("repo_name")
-            original_name = source_name or (
-                str(repo_name).rsplit("/", 1)[-1]
-                if isinstance(repo_name, str) and repo_name
-                else None
-            )
-        else:
-            original_name = source_name or raw_meta.get("original_filename")
-            if not original_name and kind == "local" and path:
-                original_name = Path(path).name
-
-        return SourceInfo(
-            kind=kind,
-            uri=None if kind == "upload" else raw_uri,
-            original_name=original_name,
-            format=source_format,
-            git=(
-                {
-                    "branch": raw_meta.get("repo_ref"),
-                    "commit": raw_meta.get("resolved_head_sha") or raw_meta.get("repo_commit"),
-                }
-                if kind == "git"
-                else None
-            ),
-        ).model_dump(exclude_none=True)
+        return {"kind": kind, "uri": str(path)}
 
     async def _enqueue_index_actions(
         self,
@@ -1748,7 +1682,6 @@ class ResourceProcessor:
         ingest_options: IngestOptions | None = None,
         source_contents: Optional[Dict[tuple[str, int], str | bytes]] = None,
         source_metadata: Optional[Dict[str, Any]] = None,
-        record_actor: bool = True,
     ) -> int:
         from collections import Counter
 
@@ -1816,8 +1749,6 @@ class ResourceProcessor:
                     "action": action.action.value,
                     "field_patch": action.field_patch,
                     "summary": action.summary,
-                    **({"source": source_metadata} if source_metadata is not None else {}),
-                    **({"record_actor": record_actor} if not record_actor else {}),
                 }
                 source = (source_contents or {}).get((action.uri, action.level))
                 if source is not None:
@@ -1911,8 +1842,6 @@ class ResourceProcessor:
                 md5s={
                     level: action.md5 for level, action in levels.items() if action.md5 is not None
                 },
-                **({"source": source_metadata} if source_metadata is not None else {}),
-                **({"record_actor": record_actor} if not record_actor else {}),
                 **({"meta": meta} if meta is not None else {}),
             )
             completed_actions += len(enqueued_levels)
@@ -1969,7 +1898,6 @@ class ResourceProcessor:
         artifact_ref: Any = None,
         artifact_files: Optional[List[str]] = None,
         file_md5s: Optional[Dict[str, str]] = None,
-        source: Optional[Dict[str, Any]] = None,
     ) -> None:
         ingest_options = IngestOptions.from_value(ingest_options)
         viking_fs = get_viking_fs()
@@ -2020,7 +1948,6 @@ class ResourceProcessor:
                 ingest_options=ingest_options,
                 file_md5=(file_md5s or {}).get(entry_uri),
                 file_content=file_content,
-                source=source,
             )
 
         for start in range(0, len(files), concurrency):
@@ -2049,8 +1976,6 @@ class ResourceProcessor:
         file_content: bytes | None = None,
         materialize_content: bool = False,
         summary: str = "",
-        source: Optional[Dict[str, Any]] = None,
-        record_actor: bool = True,
     ) -> bool:
         parent = VikingURI(file_uri).parent
         if parent is None:
@@ -2069,8 +1994,6 @@ class ResourceProcessor:
             action=action,
             file_content=file_content,
             materialize_content=materialize_content,
-            source=source,
-            record_actor=record_actor,
         )
 
     async def reserve_unique_candidate(
