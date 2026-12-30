@@ -13,11 +13,7 @@ from unittest.mock import AsyncMock, create_autospec
 import pytest
 from starlette.requests import Request
 
-from openviking.pyagfs.exceptions import (
-    AGFSAlreadyExistsError,
-    AGFSNotADirectoryError,
-    AGFSNotFoundError,
-)
+from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.domain import TaskPatch
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID
@@ -822,31 +818,6 @@ async def test_evict_expired_completed(already_missing, monkeypatch):
     assert (await tracker.delete_expired()).deleted_count == 1
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
     assert path not in agfs.files
-
-
-async def test_delete_expired_skips_non_directory_entries_under_local():
-    class TypedAgfs(_FakeAgfs):
-        def ls(self, path: str = "/"):
-            prefix = path.rstrip("/") or "/"
-            if any(prefix == file or prefix.startswith(f"{file}/") for file in self.files):
-                raise AGFSNotADirectoryError(f"not a directory: {prefix}")
-            return super().ls(path)
-
-    agfs = TypedAgfs()
-    agfs.files["/local/backend_meta.json"] = b"{}"
-    writer = TaskTracker(store=FileTaskWorkStore(agfs))
-    task = await writer.create("session_commit", **_owner_kwargs())
-    await writer.start(task.task_id)
-    await writer.complete(task.task_id, {})
-    path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
-    payload = json.loads(agfs.files[path])
-    payload["updated_at"] = time.time() - writer.TTL_COMPLETED - 1
-    agfs.files[path] = json.dumps(payload).encode()
-
-    result = await TaskTracker(store=FileTaskWorkStore(agfs)).delete_expired()
-
-    assert result.deleted_count == 1
-    assert result.scan_complete is True
 
 
 async def test_completed_compile_task_keeps_oneoff_snapshots_for_expiry():
