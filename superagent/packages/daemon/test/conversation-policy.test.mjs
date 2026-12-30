@@ -880,6 +880,8 @@ describe('delivering a decision', () => {
     assert.match(text, /removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends/);
     assert.match(text, /A question required to continue is a final delivery/);
     assert.match(text, /Silence is never consent, however long it lasts\./);
+    assert.match(text, /Interim progress updates and acknowledgements mention no one\./);
+    assert.match(text, /ends with a body that cannot carry mentions \(such as a card, file, choices, or sticker\), one earlier `interim: true` text part may carry the mentions; otherwise keep mentions on the final delivery\./);
     const roleAt = text.indexOf('## Role\n');
     assert.match(text.slice(0, roleAt), /Keep tools, skills, prompts, and daemon internals out of user-facing messages and drafts/);
     assert.match(text.slice(0, roleAt), /Use a temporary `OnIt` only for a request you have taken responsibility for handling/);
