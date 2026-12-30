@@ -216,6 +216,8 @@ const TIMER_NOTES = {
 };
 
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
+const WORK_KEY = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$',
+  description: 'Create only. For independent results explicitly requested in one input, give each a stable key and a distinct, scoped title. Reuse the key on retries. Never split writes to the same resource.' };
 const TASK_IDS = {
   report_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'integer', minimum: 1 },
     description: 'Exact report_id values from the named task_ids. Include them when a task has multiple results.' },
@@ -335,6 +337,7 @@ export const TOOLS = [
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, request constraints, applicable sharing restrictions). Never a plan.' },
       report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner: relay its [task report] with notify_owner. Such a task shares no interim results.' },
@@ -388,6 +391,7 @@ export const TOOLS = [
       task_id: { ...TASK_ID, description: 'route/stop: target task id from task_list or [daemon tasks].' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'create/route: event= values of the input lines (create: oldest first, origin first).' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'create: short title in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'create: optional, at most 30 words of routing facts and sharing restrictions (never a plan).' },
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
@@ -409,7 +413,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['trigger_ids', 'title'],
-        allowed: ['action', 'trigger_ids', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
+        allowed: ['action', 'trigger_ids', 'title', 'work_key', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
         ignored: ['decision_id'],
       },
       route: {

@@ -64,7 +64,9 @@ export function sourceFacts(reader,start,end) {
   const tasks = new Map();
   const {assigned,handback,reports} = taskFacts(reader);
   if (assigned) {
+    const keyed = ['id','origin_seq','work_key'].every(k => columns('tasks').has(k));
     for (const row of db.prepare(`SELECT seq,task_id AS task,created_at_ms AS assigned,
+        ${keyed ? '(SELECT work_key FROM tasks t WHERE t.id=task_inputs.task_id AND t.origin_seq=task_inputs.seq)' : 'NULL'} AS workKey,
         ${handback ? 'handed_back_at_ms' : 'NULL'} AS returned FROM task_inputs
         WHERE role='owner' AND created_at_ms>=? AND created_at_ms<? ORDER BY created_at_ms,id`).iterate(start,end)) {
       if (!messages.has(row.seq)) continue;

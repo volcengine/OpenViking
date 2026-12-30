@@ -809,6 +809,20 @@ test('unfinished reports are detected on the daemon schema without the optional 
   assert.deepEqual(data.rows.filter(r => r.flags.unrelayed).map(r => r.seq), [4,3,1]);
 });
 
+test('only explicitly independent assignments are exempt from duplicate routing signals', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_inputs(id,seq,task_id,role,created_at_ms,handed_back_at_ms);
+    CREATE TABLE tasks(id,origin_seq,work_key);
+    INSERT INTO tasks VALUES ('a',1,'schedule'),('b',1,'cost'),('c',1,'risks'),
+      ('x',2,'first'),('y',2,NULL),('z',2,'third');
+    INSERT INTO task_inputs SELECT rowid,origin_seq,id,'owner',100+rowid,NULL FROM tasks;`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  for (const rule of ['multi','handoffs']) {
+    assert.deepEqual(data.rows.filter(r => r.flags[rule]).map(r => r.seq), [2]);
+  }
+});
+
 test('separates first reply, confirmed report and completion of every item without inferring missing stages', async t => {
   const { db, agent } = fixture(t);
   db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);

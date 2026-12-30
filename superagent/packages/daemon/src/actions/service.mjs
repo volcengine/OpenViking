@@ -537,7 +537,7 @@ export class ActionService {
     return this.tasks;
   }
 
-  async taskCreate(input) {
+  async taskCreate(input, caller) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // The runtime, model and effort asked for this task's worker, over the
@@ -563,23 +563,44 @@ export class ActionService {
     if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
+    const workKey = input.work_key ?? null;
+    if (workKey && rows.length !== 1) throw blocked('invalid_input', 'work_key needs exactly one trigger.');
+    const requestKey = actionKey('assignment', rows.map(row => row.seq), input.title, input.note ?? '',
+      input.report_to_owner === true, input.follows, input.worker_profile, input.runtime, input.model, input.effort);
+    const replay = () => {
+      const prior = tasks.assignment(rows[0].seq, workKey, requestKey)
+        ?? (rows.length === 1 && !workKey && !asking && !input.worker_profile && !input.follows
+          ? tasks.legacyAssignment(rows[0].seq, input) : null);
+      if (!prior) return null;
+      if ((prior.request_key != null && prior.request_key !== requestKey) || (workKey && workKey !== prior.work_key)) {
+        throw blocked('task_exists', `The assignment conflicts with ${prior.id}. Keep its work_key and route changes to that task.`);
+      }
+      return { text: `Already assigned to ${prior.id} (${prior.status}). No new work started.`,
+        data: { task_id: prior.id, status: prior.status, duplicate: true } };
+    };
+    // A replay needs no live worker. Recheck after asynchronous selection
+    // in case a concurrent request created the assignment in the meantime.
+    const existing = replay();
+    if (existing) return existing;
     let worker = await this.resolveWorker(selection);
+    this.assertAuthority(caller.authority);
     if (profile) {
       notRun = worker.problem ? profileProblem(profile, worker) : null;
       this.profileOutage(profile.id, notRun);
       if (notRun) {
         profile = null;
         worker = await this.resolveWorker();
+        this.assertAuthority(caller.authority);
       }
     } else if (notRun) {
       this.profileOutage(input.worker_profile, notRun);
     }
+    const concurrent = replay();
+    if (concurrent) return concurrent;
     if (worker.problem) throw workerRefusal(worker);
     const { askedRuntime, runtime, model, effort } = worker;
-    // One request, one task: a line a live task already holds as its request
-    // or a follow-up is not started a second time.
     for (const row of rows) {
-      const holder = tasks.liveHolder(row.seq);
+      const holder = tasks.liveHolder(row.seq, workKey);
       if (holder) {
         const routeHint = isCompactTools(this.config) ? 'task(action="route")' : 'task_route';
         throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or ${routeHint} other lines to it. ${NO_ACTION}`);
@@ -588,8 +609,11 @@ export class ActionService {
     if (input.follows && !tasks.get(input.follows)) {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
+    if (workKey && input.follows && tasks.get(input.follows).status !== 'done') {
+      throw blocked('task_exists', `Wait for ${input.follows} to finish before assigning work that depends on it.`);
+    }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+    const task = tasks.create({ rows, workKey, requestKey, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);

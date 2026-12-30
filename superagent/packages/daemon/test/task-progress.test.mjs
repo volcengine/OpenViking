@@ -403,6 +403,20 @@ test('a shared request still needs a named report when only one worker has finis
   assert.equal(s.replies().length, 1);
 });
 
+test('keyed assignments require a named report when only one worker has finished', async t => {
+  const s = setup(t, { slots: 2 });
+  const running = await s.start({ title: 'Second', work_key: 'second' });
+  const ready = await finishReport(s, 'First', { work_key: 'first' });
+  const status = id => s.tasks.delivery(s.tasks.get(id)).state;
+  assert.notEqual(ready, running);
+  await assert.rejects(replyToReport(s, null, { markdown: 'First' }), { code: 'ambiguous_report' });
+  assert.equal(s.replies().length, 0);
+  assert.equal(status(ready), 'offered');
+  await replyToReport(s, [ready], { markdown: 'First' });
+  assert.equal(status(ready), 'sent');
+  assert.equal(s.replies().length, 1);
+});
+
 test('named delivery, silence and identical content keep independent reports separate', async t => {
   const s = setup(t);
   const a = await finishReport(s, 'First');
@@ -580,6 +594,19 @@ test('concurrent reports of one task can be selected exactly, including the earl
   assert.equal(s.replies().length, 2);
 });
 
+test('an expired router cannot create a task after asynchronous worker selection', async t => {
+  const s = setup(t);
+  const resolve = s.service.resolveWorker.bind(s.service);
+  s.service.resolveWorker = async selection => {
+    const worker = await resolve(selection);
+    s.store.initializeCognition('claude', 'new-test-turn');
+    return worker;
+  };
+  await assert.rejects(s.start({ work_key: 'schedule' }), { code: 'authority_revoked' });
+  assert.equal(s.turns.length, 0);
+  assert.equal(s.store.db.prepare('SELECT count(*) AS n FROM tasks').get().n, 0);
+});
+
 test('a task-only retry cannot bind a later report in the same round', async t => {
   const s = setup(t);
   const id = await finishReport(s, 'Versions');
@@ -714,6 +741,38 @@ test('returning the first line of a reopened round prevents it from silencing a 
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
   await s.call('stay_silent', { decision_id: retained, task_ids: [id] });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'silent');
+});
+
+test('assignment retries are stable before and after worker selection', async t => {
+  const s = setup(t, { slots: 2 });
+  const request = { title: 'Plan', work_key: 'schedule' };
+  const [a, retry] = await Promise.all([s.start(request), s.start(request)]);
+  assert.equal(retry, a);
+  await assert.rejects(s.start({ ...request, title: 'Other' }), { code: 'task_exists' });
+  await assert.rejects(s.start({ ...request, work_key: 'other' }), { code: 'task_exists' });
+  await assert.rejects(s.start({ title: 'Other' }), { code: 'task_exists' });
+  const b = await s.start({ title: 'Second', work_key: 'translation' });
+  assert.notEqual(a, b);
+  for (const turn of s.turns.slice().reverse()) {
+    await s.call('task_report', { state: 'done', draft: 'Ready' }, turn.authority);
+    turn.finish({ text: '' });
+    await settle();
+  }
+  await replyToReport(s, [a], { markdown: 'Plan' });
+  assert.equal(s.tasks.delivery(s.tasks.get(b)).state, 'offered');
+  s.service.resolveWorker = async () => { throw new Error('unavailable'); };
+  assert.equal(await s.start(request), a);
+  assert.equal(s.turns.length, 2);
+});
+
+test('an unambiguous pre-upgrade assignment is reused without inventing a key for older tasks', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'Original');
+  s.store.db.exec('UPDATE tasks SET request_key = NULL');
+  assert.equal(await s.start({ title: 'Original' }), id);
+  assert.equal(s.tasks.get(id).request_key, null);
+  assert.notEqual(await s.start({ title: 'Distinct' }), id);
+  assert.equal(s.turns.length, 2);
 });
 
 test('a fallback answer retains the input taken by the worker even when timestamps tie', async t => {

@@ -244,9 +244,16 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **One request, one live task.** `task_create` refuses a line a live task
-  already holds as part of its request; `task_route` refuses lines from another
-  chat than the task's unless the owner wrote them.
+- **Assignments.** By default, creation rejects an input held by a live task. An exact create
+  replay returns its task ID even after completion. An explicitly independent
+  item can use a stable `work_key` on a single trigger. The pair of original
+  sequence and key is unique. A different request with that key is rejected.
+  Use distinct, narrow titles so each worker knows its part of the original
+  request. Keep writes to one resource in one task. Use `follows` for a
+  separate dependent result once the parent has supplied it. Keys do not
+  increase capacity, grant permission or change the owner-only cross-chat rule.
+  A replay of one unkeyed pre-upgrade request can reuse a completed task
+  only when its original input and plain assignment match uniquely.
 - **Live input for workers.** New task inputs reach a working worker within a
   step instead of after its turn. Nothing is pushed: the worker's own runtime
   pulls them (`task_check` under the worker's authority) at two points, after a

@@ -259,6 +259,8 @@ const ORIGIN = ['origin_seq', 'origin_event', 'origin_instance', 'origin_scope',
 // Columns added after the first release of this schema.
 const COLUMNS = [
   ['tasks', 'parent_id', 'TEXT'],
+  ['tasks', 'work_key', 'TEXT'],
+  ['tasks', 'request_key', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
   // NULL means the task predates explicit report routing.
@@ -319,6 +321,8 @@ const COLUMNS = [
 // tasks as with ten: the working set by end time, a message's task, the tasks
 // asked in a thread. Created after COLUMNS (outbox_id is a later column).
 const INDEXES = `
+  CREATE UNIQUE INDEX IF NOT EXISTS tasks_work_key ON tasks(origin_seq, work_key) WHERE work_key IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS tasks_request_key ON tasks(origin_seq, request_key);
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
   CREATE INDEX IF NOT EXISTS tasks_origin ON tasks(origin_seq);
   CREATE INDEX IF NOT EXISTS task_reports_round ON task_reports(task_id, round);
@@ -569,10 +573,39 @@ export class TaskManager {
   }
 
   // The live task that holds this input line as part of its request, if any.
-  liveHolder(seq) {
+  liveHolder(seq, workKey = null) {
     return this.db.prepare(`SELECT t.id FROM task_inputs i JOIN tasks t ON t.id = i.task_id
       WHERE i.seq = ? AND i.role = 'owner' AND i.handed_back_at_ms IS NULL
-        AND t.status NOT IN ${ENDED_SQL} LIMIT 1`).get(seq)?.id ?? null;
+        AND t.status NOT IN ${ENDED_SQL}
+        AND (? IS NULL OR t.work_key IS NULL OR t.work_key = ? OR t.origin_seq != i.seq)
+      LIMIT 1`).get(seq, workKey, workKey)?.id ?? null;
+  }
+
+  assignment(seq, workKey, requestKey) {
+    // An explicit key survives reopening, hand-back and restart. Legacy
+    // dispatches are replayable only for the exact original assignment.
+    if (workKey) {
+      const keyed = this.db.prepare('SELECT * FROM tasks WHERE origin_seq = ? AND work_key = ?').get(seq, workKey);
+      if (keyed) return keyed;
+    }
+    return this.db.prepare(`SELECT t.* FROM tasks t WHERE origin_seq = ? AND request_key = ?
+          AND NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1 AND i.handed_back_at_ms IS NOT NULL)
+          ORDER BY created_at_ms DESC LIMIT 1`).get(seq, requestKey);
+  }
+
+  // A pre-upgrade task has no request digest. Only reuse one unique,
+  // fully matching plain assignment. Never guess or backfill a key.
+  legacyAssignment(seq, input) {
+    const rows = this.db.prepare(`SELECT t.id, t.status FROM tasks t
+      WHERE t.origin_seq = ? AND t.request_key IS NULL AND t.work_key IS NULL
+        AND t.title = ? AND t.note = ? AND t.report_to_owner = ? AND t.leads = ?
+        AND t.parent_id IS NULL AND t.worker_profile IS NULL AND t.asked_runtime IS NULL
+        AND t.asked_model IS NULL AND t.asked_effort IS NULL AND t.status = 'done'
+        AND 1 = (SELECT COUNT(*) FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1)
+        AND EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id = t.id AND i.round = 1
+          AND i.seq = t.origin_seq AND i.role = 'owner' AND i.handed_back_at_ms IS NULL)
+      LIMIT 2`).all(seq, input.title, input.note ?? '', input.report_to_owner ? 1 : 0, (input.leads ?? '').trim());
+    return rows.length === 1 ? rows[0] : null;
   }
 
   workerFor(token) {
@@ -603,7 +636,7 @@ export class TaskManager {
     const question = waitingQuestion ? final?.question ?? task.question : task.question;
     return [head,
       `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
-      ...(delivery ? [`report_id=${delivery.reportId}`] : []),
+      ...(delivery ? [`report_id=${delivery.reportId}${task.work_key ? ` work_key=${task.work_key}` : ''}`] : []),
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
         + ` message_id=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
       ...(task.summary ? [`summary: ${oneLine(clip(task.summary, SUMMARY_CHARS))}`] : []),
@@ -912,7 +945,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, title, workKey = null, requestKey = null, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -928,12 +961,14 @@ export class TaskManager {
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, report_to_owner, leads, runtime, model, effort,
-        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms,
+        work_key, request_key)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), reportToOwner ? 1 : 0, clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
         workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
+        workKey, requestKey,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
@@ -944,7 +979,7 @@ export class TaskManager {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
       }
     });
-    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
+    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workKey ? { workKey } : {}), ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
     this.request(id);
     return this.get(id);
   }
@@ -1513,6 +1548,7 @@ export class TaskManager {
       return [
         ...prefix,
         `[task ${task.id}] ${task.title}`,
+        ...(task.work_key ? [`Independent item ${task.work_key}: do only the part named in the title. The full request below supplies context and constraints. Other items have their own workers. Avoid shared writes.`] : []),
         ...(round
           ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work, answered in turn; the last is the one to do now. The requests, as the agent received them:`,
             ...this.roundLines(task, owner)]
