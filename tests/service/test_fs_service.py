@@ -847,7 +847,10 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
         get_l2_abstracts_by_uris=lookup,
         scroll=AsyncMock(side_effect=scroll_tags),
     )
-    viking_fs = VikingFS(agfs=SimpleNamespace(stat=fake_stat), vector_store=store)
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(stat=fake_stat, stat_async=AsyncMock(side_effect=fake_stat)),
+        vector_store=store,
+    )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", fetch)
     monkeypatch.setattr(viking_fs, "_tree_original", fetch)
@@ -1065,13 +1068,15 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 @pytest.mark.asyncio
 async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
     ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
+
+    def stat_result(path, **_kw):
+        return {
+            "name": path.rsplit("/", 1)[-1],
+            "isDir": not path.endswith(".md"),
+        }
+
     viking_fs = VikingFS(
-        agfs=SimpleNamespace(
-            stat=lambda path, **_kw: {
-                "name": path.rsplit("/", 1)[-1],
-                "isDir": not path.endswith(".md"),
-            }
-        )
+        agfs=SimpleNamespace(stat=stat_result, stat_async=AsyncMock(side_effect=stat_result))
     )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", ls_original)
@@ -1142,10 +1147,12 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
     request_context, monkeypatch
 ):
     directory = {"uri": "viking://resources/docs", "isDir": True}
+
+    def stat_result(path, **_kw):
+        return {"name": path.rsplit("/", 1)[-1], "isDir": True}
+
     viking_fs = VikingFS(
-        agfs=SimpleNamespace(
-            stat=lambda path, **_kw: {"name": path.rsplit("/", 1)[-1], "isDir": True}
-        )
+        agfs=SimpleNamespace(stat=stat_result, stat_async=AsyncMock(side_effect=stat_result))
     )
     tree_mock = AsyncMock(side_effect=AssertionError("tagged tree should query vector index first"))
     monkeypatch.setattr(viking_fs, "tree", tree_mock)

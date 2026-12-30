@@ -20,6 +20,10 @@ class _DummyAgfs:
         """Return a minimal stat payload for paths assumed to exist in tree tests."""
         return {}
 
+    async def stat_async(self, _path, *, ctx=None):
+        """Return a minimal stat payload for paths assumed to exist in tree tests."""
+        return self.stat(_path, ctx=ctx)
+
 
 class _FixedDatetime(datetime):
     @classmethod

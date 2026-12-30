@@ -263,14 +263,12 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str] | None = None,
     ) -> Any:
-        kwargs: Dict[str, Any] = {}
-        if offset != 0:
-            kwargs["offset"] = offset
-        if size != -1:
-            kwargs["size"] = size
-        if stream:
-            kwargs["stream"] = stream
-        return await self.run("read", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.read_async(
+                path, offset=offset, size=size, stream=stream, ctx=resolved_ctx
+            )
+        )
 
     async def cat(
         self,
@@ -281,14 +279,12 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str] | None = None,
     ) -> Any:
-        kwargs: Dict[str, Any] = {}
-        if offset != 0:
-            kwargs["offset"] = offset
-        if size != -1:
-            kwargs["size"] = size
-        if stream:
-            kwargs["stream"] = stream
-        return await self.run("cat", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.cat_async(
+                path, offset=offset, size=size, stream=stream, ctx=resolved_ctx
+            )
+        )
 
     async def write(
         self,
@@ -306,26 +302,26 @@ class AsyncAGFSClient:
         """
         ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
         try:
-            if max_retries == 3:
-                return await self.run("write", path, data, ctx=ctx)
-            return await self.run("write", path, data, max_retries=max_retries, ctx=ctx)
+            return await run_to_completion(
+                lambda: self._client.write_async(path, data, max_retries, ctx=ctx)
+            )
         finally:
             self._notify_mutation(self._client, "write", path)
 
     async def mkdir(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
     ) -> Dict[str, Any]:
-        if mode == "755":
-            return await self.run("mkdir", path, ctx=_fs_ctx_or_default(path, fs_ctx))
-        return await self.run("mkdir", path, mode=mode, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.mkdir_async(path, mode, ctx=resolved_ctx)
+        )
 
     async def ensure_parent_dirs(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
     ) -> Dict[str, Any]:
-        if mode == "755":
-            return await self.run("ensure_parent_dirs", path, ctx=_fs_ctx_or_default(path, fs_ctx))
-        return await self.run(
-            "ensure_parent_dirs", path, mode=mode, ctx=_fs_ctx_or_default(path, fs_ctx)
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.ensure_parent_dirs_async(path, mode, ctx=resolved_ctx)
         )
 
     async def rm(
@@ -380,7 +376,7 @@ class AsyncAGFSClient:
             ctx["bypass_cache"] = "true"
         if refresh:
             ctx["refresh"] = "true"
-        return await self.run("stat", path, ctx=ctx)
+        return await run_to_completion(lambda: self._client.stat_async(path, ctx=ctx))
 
     async def mv(
         self,

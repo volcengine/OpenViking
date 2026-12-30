@@ -107,6 +107,10 @@ class SyncMutationAGFS:
         self.operations.append(("write", path, None))
         return path
 
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None) -> str:
+        del max_retries, ctx
+        return self.write(path, data)
+
     def rm(self, path: str, **kwargs) -> dict[str, Any]:
         self.operations.append(("rm", path, None))
         return {}
@@ -117,6 +121,11 @@ class SyncMutationAGFS:
 
     def ensure_parent_dirs(self, path: str, **kwargs) -> None:
         return None
+
+    async def ensure_parent_dirs_async(self, path: str, mode: str = "755", *, ctx=None) -> dict:
+        del mode, ctx
+        self.ensure_parent_dirs(path)
+        return {"message": "parent directories ensured"}
 
 
 def _ctx(user_id: str = "default", account_id: str = "default") -> RequestContext:
