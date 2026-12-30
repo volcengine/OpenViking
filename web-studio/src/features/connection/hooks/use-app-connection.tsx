@@ -69,7 +69,10 @@ import type {
 } from '#/features/connection/lib/types'
 import i18n from '#/i18n'
 import { normalizeOvClientError, ovClient } from '#/shared/api/ov-client/index'
-import { identifyServiceProvider } from '#/shared/lib/studio-service'
+import {
+  identifyServiceProvider,
+  isHostedProvider,
+} from '#/shared/lib/studio-service'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
@@ -294,7 +297,7 @@ export function AppConnectionProvider({
             : '/settings'
           : targetMode === 'management'
             ? '/admin'
-            : identifyServiceProvider(connection.baseUrl) === 'volcengine'
+            : isHostedProvider(identifyServiceProvider(connection.baseUrl))
               ? '/filesystem'
               : '/home',
       })
@@ -461,7 +464,7 @@ export function AppConnectionProvider({
             : healthUsesDataKey &&
                 mode !== 'trusted' &&
                 identifyServiceProvider(connection.baseUrl) === 'opensource' &&
-                connection.serviceSelection !== 'volcengine'
+                !isHostedProvider(connection.serviceSelection)
               ? health.role === 'root' && connection.apiKey
                 ? { ...connection, adminApiKey: connection.apiKey, apiKey: '' }
                 : health.role === 'admin' &&

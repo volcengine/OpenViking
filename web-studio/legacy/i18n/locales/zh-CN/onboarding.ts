@@ -69,7 +69,7 @@ export default {
   keyLabel: 'API Key',
   keyHelp:
     '可填写 User、Account Admin 或 Root Key，验证后自动识别权限和身份。开发模式无需填写。',
-  hostedKeyHelp: '填写火山服务的用户 API Key，以访问当前用户的记忆。',
+  hostedKeyHelp: '填写该服务的用户 API Key，以访问当前用户的记忆。',
   advanced: '开源高级连接配置（选填）',
   loadUsers: '读取此账号的用户',
   loadingUsers: '正在读取用户…',

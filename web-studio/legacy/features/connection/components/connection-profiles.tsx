@@ -4,7 +4,7 @@ import { useAppConnection } from '#legacy/features/connection/hooks/use-app-conn
 import { flushCredentialStorage } from '#legacy/features/connection/lib/credential-storage'
 import { formatHostedIdentity } from '#legacy/features/connection/lib/identity-label'
 import {
-  CLOUD_SETUP_URL,
+  HOSTED_SETUP_URLS,
   StudioSetupError,
   StudioSetupRequestError,
   verifyStudioSetup,
@@ -18,6 +18,7 @@ import {
 import { newConnectionPath } from '#legacy/features/connection/lib/studio-mode'
 import { createRandomUuid } from '#legacy/shared/lib/browser-crypto'
 import { PLAIN_INPUT_PROPS } from '#legacy/shared/lib/form-input'
+import { isHostedProvider } from '#legacy/shared/lib/studio-service'
 import { Badge } from '#legacy/shared/ui/badge'
 import { Button, buttonVariants } from '#legacy/shared/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#legacy/shared/ui/card'
@@ -91,10 +92,11 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
           id: createRandomUuid(),
           name: '',
           connection: {
-            serviceSelection:
-              currentConnection.serviceSelection === 'volcengine'
-                ? 'volcengine'
-                : 'opensource',
+            serviceSelection: isHostedProvider(
+              currentConnection.serviceSelection,
+            )
+              ? currentConnection.serviceSelection
+              : 'opensource',
             baseUrl: currentConnection.baseUrl,
             adminApiKey: '',
             apiKey: '',
@@ -134,7 +136,7 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
     Boolean(draft.connection.adminApiKey.trim())
   const [deleting, setDeleting] = React.useState<ConnectionProfile | null>(null)
   const openSourceUrlRef = React.useRef(
-    draft?.connection.serviceSelection === 'volcengine'
+    isHostedProvider(draft?.connection.serviceSelection)
       ? ''
       : draft?.connection.baseUrl || '',
   )
@@ -197,10 +199,9 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
       ...draft,
       connection: {
         ...connection,
-        adminApiKey:
-          connection.serviceSelection === 'volcengine'
-            ? ''
-            : connection.adminApiKey,
+        adminApiKey: isHostedProvider(connection.serviceSelection)
+          ? ''
+          : connection.adminApiKey,
       },
     })
     if (isNew) activateProfile(draft.id)
@@ -214,7 +215,7 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
   const identityLabel = (profile: ConnectionProfile) =>
     studioMode === 'management'
       ? profile.connection.accountId
-      : profile.connection.serviceSelection === 'volcengine'
+      : isHostedProvider(profile.connection.serviceSelection)
         ? formatHostedIdentity(
             profile.connection.accountId,
             profile.connection.userId,
@@ -409,13 +410,17 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                           value: 'volcengine',
                           label: t('providers.volcengine'),
                         },
+                        {
+                          value: 'byteplus',
+                          label: t('providers.byteplus'),
+                        },
                       ]}
                       onValueChange={(value) => {
-                        if (value !== 'opensource' && value !== 'volcengine')
+                        if (value !== 'opensource' && !isHostedProvider(value))
                           return
                         setDirectoryIdentitySelected(false)
                         if (
-                          draft.connection.serviceSelection !== 'volcengine'
+                          !isHostedProvider(draft.connection.serviceSelection)
                         ) {
                           openSourceUrlRef.current = draft.connection.baseUrl
                         }
@@ -424,9 +429,9 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                           connection: {
                             ...draft.connection,
                             baseUrl:
-                              value === 'volcengine'
-                                ? CLOUD_SETUP_URL
-                                : openSourceUrlRef.current,
+                              value === 'opensource'
+                                ? openSourceUrlRef.current
+                                : HOSTED_SETUP_URLS[value],
                             serviceSelection: value,
                             apiKey: '',
                           },
@@ -445,6 +450,9 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                         </SelectItem>
                         <SelectItem value="volcengine">
                           {t('providers.volcengine')}
+                        </SelectItem>
+                        <SelectItem value="byteplus">
+                          {t('providers.byteplus')}
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -470,7 +478,7 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                           required={key === 'baseUrl'}
                           readOnly={
                             key === 'baseUrl' &&
-                            draft.connection.serviceSelection === 'volcengine'
+                            isHostedProvider(draft.connection.serviceSelection)
                           }
                           type={
                             key === 'apiKey' || key === 'adminApiKey'

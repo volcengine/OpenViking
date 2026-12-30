@@ -782,7 +782,8 @@ const workspace = {
     },
     serverAccountsTitle: '服务端账号',
     provider: {
-      hosted: '火山托管',
+      volcengine: '火山托管',
+      byteplus: 'BytePlus',
       opensource: '开源服务',
     },
     hosted: {

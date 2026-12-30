@@ -9,6 +9,7 @@ import {
 import { newConnectionPath } from '#legacy/features/connection/lib/studio-mode'
 import { resolveStudioManagementCapabilities } from '#legacy/features/connection/lib/studio-permissions'
 import { fetchAdminAccounts, fetchAdminUsers } from '#legacy/shared/api/admin'
+import { isHostedProvider } from '#legacy/shared/lib/studio-service'
 import { cn } from '#legacy/shared/lib/utils'
 import { Button } from '#legacy/shared/ui/button'
 import { Input } from '#legacy/shared/ui/input'
@@ -312,7 +313,7 @@ export function StudioScopeSwitcher({
           onOpenChange={changeOpen('connection')}
           label={t('connections.switch')}
           value={activeService?.name || host(connection.baseUrl)}
-          icon={provider === 'volcengine' ? CloudIcon : ServerIcon}
+          icon={isHostedProvider(provider) ? CloudIcon : ServerIcon}
         >
           <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
             {t('connections.title')}

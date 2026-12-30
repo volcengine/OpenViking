@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { forgetUser } from '#/features/connection/lib/forget-user'
+import type { ConnectionProfile } from '#/features/connection/lib/profiles'
 import {
+  PROFILES_STORAGE_KEY,
   activateIdentityProfile,
   changedProfileIds,
   groupProfilesByService,
@@ -75,6 +77,43 @@ it('aligns saved and restored provider labels with official hosted authenticatio
     normalizeProfileConnection({ ...fallback, serviceSelection: 'volcengine' })
       .serviceSelection,
   ).toBe('volcengine')
+})
+it('keeps BytePlus profiles and re-detects ones saved as open source', () => {
+  const baseUrl =
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking'
+  const profile = (
+    id: string,
+    connection: Partial<ConnectionDraft>,
+  ): ConnectionProfile => ({
+    id,
+    name: id,
+    connection: { ...fallback, ...connection },
+  })
+  // Written directly: persisting normalizes, which would hide the read path.
+  localStorage.setItem(
+    PROFILES_STORAGE_KEY,
+    JSON.stringify({
+      activeId: 'proxy',
+      profiles: [
+        profile('proxy', {
+          baseUrl: 'https://proxy.example/ov',
+          serviceSelection: 'byteplus',
+        }),
+        profile('mislabelled', { baseUrl, serviceSelection: 'opensource' }),
+      ],
+    }),
+  )
+  const state = readConnectionProfiles(fallback)
+  persistConnectionProfiles(state)
+  expect(
+    readConnectionProfiles(fallback).profiles.map((p) => [
+      p.id,
+      p.connection.serviceSelection,
+    ]),
+  ).toEqual([
+    ['proxy', 'byteplus'],
+    ['mislabelled', 'byteplus'],
+  ])
 })
 it.each(['', 'not-url', 'file:///tmp/ov', 'https://name:secret@example.com'])(
   'rejects invalid or credential-bearing address %s',

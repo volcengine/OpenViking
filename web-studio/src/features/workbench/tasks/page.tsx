@@ -47,6 +47,7 @@ import {
 } from '#/features/workbench/tasks/lib/task-time'
 import { postResources } from '#/gen/ov-client'
 import { getOvResult, ovClient } from '#/shared/api/ov-client/index'
+import { isHostedProvider } from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
 import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
@@ -101,7 +102,7 @@ export function TasksRoute({
   const { t } = useTranslation(['tasksPage', 'appShell'])
   const { identityScopeKey } = useAppConnection()
   const { provider } = useStudioService()
-  const showTaskInternals = provider !== 'volcengine'
+  const showTaskInternals = !isHostedProvider(provider)
   const {
     headers: taskHeaders,
     scopeKey,

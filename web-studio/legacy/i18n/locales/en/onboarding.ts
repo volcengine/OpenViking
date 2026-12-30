@@ -75,7 +75,8 @@ export default {
   keyHelp:
     'Enter a User, Account Admin or Root key. Verification identifies its permissions and identity automatically. Development mode needs no key.',
   keyLabel: 'API Key',
-  hostedKeyHelp: 'Enter your Volcengine User API Key to access your memories.',
+  hostedKeyHelp:
+    'Enter your User API Key for this service to access your memories.',
   advanced: 'Advanced open-source connection (optional)',
   loadUsers: 'Load users in this account',
   loadingUsers: 'Loading users…',

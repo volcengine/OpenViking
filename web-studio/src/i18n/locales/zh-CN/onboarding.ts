@@ -5,7 +5,7 @@ export default {
   productName: 'OpenViking',
   connectTitle: '连接 OpenViking',
   connectDescription:
-    '用 API Key 连接 OpenViking，可使用火山服务或你自己部署的服务',
+    '用 API Key 连接 OpenViking，可使用托管服务或你自己部署的服务',
   connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
   connectDescriptionTrusted:
     '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
@@ -20,7 +20,7 @@ export default {
   unsupportedOidcMode:
     '该服务启用了 OIDC 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 OIDC 登录。',
   privateDeployment: '私有化部署',
-  hostedService: '火山服务',
+  hostedService: { volcengine: '火山服务', byteplus: 'BytePlus' },
   addressPlaceholder: '如：http://your-server:1933',
   keyPlaceholder: '请输入你的 OpenViking 个人 API Key',
   connectAndEnter: '连接并进入',

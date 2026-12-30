@@ -20,7 +20,10 @@ import i18n from '#/i18n'
 import { fetchAdminAccounts } from '#/shared/api/admin'
 import { resolveApiKeyAuth } from '#/shared/api/auth'
 import { isOvClientError, ovClient } from '#/shared/api/ov-client/index'
-import { identifyServiceProvider } from '#/shared/lib/studio-service'
+import {
+  identifyServiceProvider,
+  isHostedProvider,
+} from '#/shared/lib/studio-service'
 
 export type {
   ConnectionDraft,
@@ -186,7 +189,7 @@ export function normalizeConnectionDraft(
     authMode: connection.authMode,
     serviceSelection:
       connection.serviceSelection === 'opensource' ||
-      connection.serviceSelection === 'volcengine'
+      isHostedProvider(connection.serviceSelection)
         ? connection.serviceSelection
         : 'auto',
     accountId: connection.accountId.trim(),
@@ -358,8 +361,8 @@ export async function canListAccounts(
 ): Promise<boolean> {
   if (
     !connection.adminApiKey ||
-    identifyServiceProvider(connection.baseUrl) === 'volcengine' ||
-    connection.serviceSelection === 'volcengine'
+    isHostedProvider(identifyServiceProvider(connection.baseUrl)) ||
+    isHostedProvider(connection.serviceSelection)
   ) {
     return false
   }

@@ -5,7 +5,10 @@ import {
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { probeStudioConnection } from '#/shared/api/admin'
 import { resolveApiKeyAuth } from '#/shared/api/auth'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 import type { ServerMode } from '#/shared/types/auth'
 
 export function resolveConnectionDataRoot(
@@ -13,10 +16,12 @@ export function resolveConnectionDataRoot(
   scope: 'root' | 'user' = 'user',
 ): string {
   if (
-    resolveConfiguredServiceProvider(
-      connection.baseUrl,
-      connection.serviceSelection,
-    ) === 'volcengine'
+    isHostedProvider(
+      resolveConfiguredServiceProvider(
+        connection.baseUrl,
+        connection.serviceSelection,
+      ),
+    )
   )
     return 'viking://~/'
   return scope === 'user' && connection.userId

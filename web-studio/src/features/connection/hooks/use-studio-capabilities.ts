@@ -1,7 +1,7 @@
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { fetchStudioCapability } from '#/features/connection/lib/capabilities'
-import { STUDIO_FEATURES } from '#/shared/lib/studio-service'
+import { STUDIO_FEATURES, isHostedProvider } from '#/shared/lib/studio-service'
 import { useQueries } from '@tanstack/react-query'
 
 // Only inexpensive, object-free GETs. Do not probe writes, imports, or search.
@@ -12,7 +12,7 @@ export function useStudioCapabilities() {
   const results = useQueries({
     queries: features.map((feature) => ({
       queryKey: ['studio-feature', identityScopeKey, feature.id],
-      enabled: service.ready && service.provider === 'volcengine',
+      enabled: service.ready && isHostedProvider(service.provider),
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         return fetchStudioCapability(connection, feature, signal)
       },

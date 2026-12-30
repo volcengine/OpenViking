@@ -193,8 +193,9 @@ const studio = {
     management: 'Management',
   },
   providers: {
-    opensource: 'Open Source',
-    volcengine: 'VolcEngine Hosted',
+    opensource: 'Self-hosted',
+    volcengine: 'Volcengine',
+    byteplus: 'BytePlus',
     unknown: 'Service type unconfirmed',
     checking: 'Checking connection…',
   },

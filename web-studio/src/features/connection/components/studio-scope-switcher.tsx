@@ -17,7 +17,10 @@ import { resolveStudioManagementCapabilities } from '#/features/connection/lib/s
 import { fetchAdminAccounts, fetchAdminUsers } from '#/shared/api/admin'
 import { normalizeOvClientError } from '#/shared/api/ov-client/index'
 import { getErrorMessage, getLocalizedErrorMessage } from '#/shared/lib/error'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
@@ -351,12 +354,11 @@ export function StudioScopeSwitcher({
     'aria-label': t('connections.switch'),
     trigger: {
       label: activeService?.name || host(connection.baseUrl),
-      icon:
-        provider === 'volcengine' ? (
-          <CloudIcon className="size-3.5" />
-        ) : (
-          <ServerIcon className="size-3.5" />
-        ),
+      icon: isHostedProvider(provider) ? (
+        <CloudIcon className="size-3.5" />
+      ) : (
+        <ServerIcon className="size-3.5" />
+      ),
     },
     options: serviceOptions,
     selectedKey: services.find((service) => service.selected)?.profile.id ?? '',

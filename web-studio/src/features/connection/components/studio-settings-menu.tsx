@@ -5,7 +5,10 @@ import { StudioUiVersionSwitch } from '#/features/connection/components/studio-u
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { setUserLanguage } from '#/i18n/core'
 import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
 import type { ServerMode } from '#/shared/types/auth'
 import { Link } from '@tanstack/react-router'
@@ -49,11 +52,12 @@ function profileUsesApiKey(
     activeMode && activeMode !== 'checking' && activeMode !== 'offline'
       ? activeMode
       : connection.authMode
-  const isHosted =
+  const isHosted = isHostedProvider(
     resolveConfiguredServiceProvider(
       connection.baseUrl,
       connection.serviceSelection,
-    ) === 'volcengine'
+    ),
+  )
   if (!isHosted && mode && mode !== 'api_key') {
     return false
   }
@@ -128,7 +132,7 @@ export function StudioSettingsMenu({
         )
       : t('studioSettings.settings')
   const usesApiKey =
-    (provider === 'volcengine' || serverMode === 'api_key') &&
+    (isHostedProvider(provider) || serverMode === 'api_key') &&
     Boolean(showUser ? connection.apiKey : connection.adminApiKey)
   const [open, setOpen] = React.useState(false)
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')

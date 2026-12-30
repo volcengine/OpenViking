@@ -11,7 +11,7 @@ import {
   canManageStudioGateway,
   resolveStudioManagementCapabilities,
 } from '#/features/connection/lib/studio-permissions'
-import { featureForPath } from '#/shared/lib/studio-service'
+import { featureForPath, isHostedProvider } from '#/shared/lib/studio-service'
 import { Skeleton } from '#/shared/ui/skeleton'
 import { Button } from '#/shared/ui/button'
 import { Link, useRouterState } from '@tanstack/react-router'
@@ -46,7 +46,7 @@ export function StudioFeatureBoundary({ children }: { children: ReactNode }) {
       )
   const probe = feature && 'probe' in feature ? feature.probe : undefined
   const cloudProbe =
-    service.ready && service.provider === 'volcengine' && Boolean(probe)
+    service.ready && isHostedProvider(service.provider) && Boolean(probe)
   const capabilities = useStudioCapabilities()
   const capability = feature ? capabilities[feature.id] : undefined
   if (

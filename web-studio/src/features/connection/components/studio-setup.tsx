@@ -3,6 +3,7 @@ import serverIcon from '#/assets/onboarding/server.svg'
 import eyeIcon from '#/assets/onboarding/eye.svg'
 import arrowRightIcon from '#/assets/onboarding/arrow-right.svg'
 import teamIllustration from '#/assets/onboarding-team.png'
+import byteplusMark from '#/assets/byteplus-mark.svg'
 import volcengineMark from '#/assets/volcengine-mark.png'
 import './studio-setup.css'
 import { ErrorMessage } from '#/shared/components/error-message'
@@ -16,7 +17,7 @@ import {
   resolveServerAuthMode,
 } from '#/features/connection/lib/health'
 import {
-  CLOUD_SETUP_URL,
+  HOSTED_SETUP_URLS,
   StudioSetupError,
   StudioSetupRequestError,
   completeStudioSetup,
@@ -30,6 +31,7 @@ import {
 } from '#/features/connection/lib/profiles'
 import { setUserLanguage } from '#/i18n/core'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
+import { isHostedProvider } from '#/shared/lib/studio-service'
 import type { ServerAuthMode } from '#/shared/types/auth'
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
@@ -40,12 +42,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '#/shared/ui/select'
-import {
-  ChevronDownIcon,
-  EyeOffIcon,
-  Loader2Icon,
-  ServerIcon,
-} from 'lucide-react'
+import { ChevronDownIcon, EyeOffIcon, Loader2Icon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -54,8 +51,9 @@ const LANGUAGES = [
   ['en', 'English'],
 ] as const
 const PROVIDERS = [
-  ['opensource', ServerIcon],
-  ['volcengine', ServerIcon],
+  ['opensource', 'privateDeployment', serverIcon],
+  ['volcengine', 'hostedService.volcengine', volcengineMark],
+  ['byteplus', 'hostedService.byteplus', byteplusMark],
 ] as const
 const ADVANCED_FIELDS = ['accountId', 'userId'] as const
 const NEW_CONNECTION = 'new'
@@ -84,12 +82,11 @@ function newConnectionDraft(
 ): ConnectionDraft {
   return {
     serviceSelection: provider,
-    baseUrl:
-      provider === 'volcengine'
-        ? CLOUD_SETUP_URL
-        : window.location.pathname.startsWith('/studio')
-          ? window.location.origin
-          : '',
+    baseUrl: isHostedProvider(provider)
+      ? HOSTED_SETUP_URLS[provider]
+      : window.location.pathname.startsWith('/studio')
+        ? window.location.origin
+        : '',
     apiKey: '',
     adminApiKey: '',
     accountId: 'default',
@@ -204,7 +201,7 @@ export function StudioSetup({
   }, [])
   useEffect(() => {
     if (
-      draft.serviceSelection === 'volcengine' &&
+      isHostedProvider(draft.serviceSelection) &&
       focusKeyOnProviderSwitchRef.current
     ) {
       keyInputRef.current?.focus()
@@ -293,8 +290,9 @@ export function StudioSetup({
     if (busy || id === selectedConnectionId) return
     connectionRevisionRef.current += 1
     verifiedSelectionRef.current = null
-    const provider =
-      draft.serviceSelection === 'volcengine' ? 'volcengine' : 'opensource'
+    const provider = isHostedProvider(draft.serviceSelection)
+      ? draft.serviceSelection
+      : 'opensource'
     if (selectedConnectionId === NEW_CONNECTION)
       newDraftsRef.current[provider] = draft
     setControlVerified(false)
@@ -316,34 +314,34 @@ export function StudioSetup({
   }
   function switchProvider(provider: (typeof PROVIDERS)[number][0]) {
     if (busy) return
-    const current =
-      draft.serviceSelection === 'volcengine' ? 'volcengine' : 'opensource'
+    const current = isHostedProvider(draft.serviceSelection)
+      ? draft.serviceSelection
+      : 'opensource'
     if (provider === current) return
-    focusKeyOnProviderSwitchRef.current = provider === 'volcengine'
+    focusKeyOnProviderSwitchRef.current = isHostedProvider(provider)
     connectionRevisionRef.current += 1
     verifiedSelectionRef.current = null
     providerSelectionsRef.current[current] = selectedConnectionId
     if (selectedConnectionId === NEW_CONNECTION)
       newDraftsRef.current[current] = draft
-    const nextId =
-      provider === 'volcengine'
-        ? NEW_CONNECTION
-        : (providerSelectionsRef.current[provider] ??
-          savedConnections.find(
-            (profile) => profile.connection.serviceSelection === provider,
-          )?.id ??
-          NEW_CONNECTION)
+    const nextId = isHostedProvider(provider)
+      ? NEW_CONNECTION
+      : (providerSelectionsRef.current[provider] ??
+        savedConnections.find(
+          (profile) => profile.connection.serviceSelection === provider,
+        )?.id ??
+        NEW_CONNECTION)
     setControlVerified(false)
     setDirectoryOpen(false)
     setSelectedDirectoryIdentity(false)
     setSelectedConnectionId(nextId)
     const savedHostedConnection = savedConnections.find(
-      (profile) => profile.connection.serviceSelection === 'volcengine',
+      (profile) => profile.connection.serviceSelection === provider,
     )?.connection
     const nextDraft =
       nextId === NEW_CONNECTION
         ? (newDraftsRef.current[provider] ??
-          (provider === 'volcengine' && savedHostedConnection
+          (isHostedProvider(provider) && savedHostedConnection
             ? withoutCredentials(savedHostedConnection)
             : newConnectionDraft(provider)))
         : withoutCredentials(
@@ -392,7 +390,7 @@ export function StudioSetup({
       setError(t('studio:profiles.invalidUrl'))
       return
     }
-    if (draft.serviceSelection === 'volcengine' && !draft.apiKey.trim()) {
+    if (isHostedProvider(draft.serviceSelection) && !draft.apiKey.trim()) {
       setError(t('keyRequired'))
       keyInputRef.current?.focus()
       return
@@ -546,7 +544,7 @@ export function StudioSetup({
               <fieldset className="setup-provider">
                 <legend>{t('studio:serviceType')}</legend>
                 <div className="setup-provider-options">
-                  {PROVIDERS.map(([provider]) => (
+                  {PROVIDERS.map(([provider, labelKey, mark]) => (
                     <label key={provider}>
                       <input
                         className="sr-only"
@@ -556,24 +554,20 @@ export function StudioSetup({
                         checked={draft.serviceSelection === provider}
                         onChange={() => switchProvider(provider)}
                       />
-                      {provider === 'volcengine' ? (
-                        <img src={volcengineMark} alt="" />
-                      ) : (
-                        <img
-                          src={serverIcon}
-                          alt=""
-                          className="setup-server-icon"
-                        />
-                      )}
-                      {t(
-                        provider === 'opensource'
-                          ? 'privateDeployment'
-                          : 'hostedService',
-                      )}
+                      <img
+                        src={mark}
+                        alt=""
+                        className={
+                          provider === 'opensource'
+                            ? 'setup-server-icon'
+                            : undefined
+                        }
+                      />
+                      {t(labelKey)}
                     </label>
                   ))}
                 </div>
-                {draft.serviceSelection === 'volcengine' ? (
+                {isHostedProvider(draft.serviceSelection) ? (
                   <p
                     className="setup-hosted-endpoint"
                     aria-label={t('hostedEndpoint')}
