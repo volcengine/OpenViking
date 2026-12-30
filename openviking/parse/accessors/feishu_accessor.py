@@ -962,6 +962,7 @@ class FeishuAccessor(DataAccessor):
         feishu_access_token: Optional[str] = None,
         resolved_wiki: Optional[Tuple[str, str, str]] = None,
         expand_mentions: bool = False,
+        check_empty_body: bool = False,
     ) -> FeishuDocument:
         """
         Fetch a Feishu document and convert to Markdown.
@@ -1007,6 +1008,8 @@ class FeishuAccessor(DataAccessor):
             handler_kwargs = {"media_download_extras": media_download_extras}
         elif doc_type == "docx":
             handler_kwargs = {"expand_mentions": expand_mentions}
+        if check_empty_body and doc_type in {"doc", "docx"}:
+            handler_kwargs["body_meta"] = meta
 
         # Feishu's SDK is synchronous; keep it off the event loop.
         markdown, doc_title = await asyncio.to_thread(
@@ -1183,7 +1186,8 @@ class FeishuAccessor(DataAccessor):
         plan: FeishuImportPlan,
         *,
         feishu_access_token: Optional[str] = None,
-    ) -> Path:
+        wiki_parent: bool = False,
+    ) -> Optional[Path]:
         doc_type = "doc" if doc_type == "docs" else self._WIKI_TYPE_MAP.get(doc_type, doc_type)
         url = url or self._import_doc_url(plan, doc_type, token)
         if doc_type == "wiki":
@@ -1232,7 +1236,10 @@ class FeishuAccessor(DataAccessor):
             content_url,
             feishu_access_token=feishu_access_token,
             expand_mentions=plan.expand_mentions,
+            check_empty_body=wiki_parent,
         )
+        if wiki_parent and doc.meta.get("empty_body"):
+            return None
         markdown, images = await asyncio.to_thread(
             self._resolve_image_refs,
             doc.markdown_content,
@@ -1342,6 +1349,7 @@ class FeishuAccessor(DataAccessor):
                     content_dir,
                     plan=plan,
                     feishu_access_token=feishu_access_token,
+                    wiki_parent=children_known and needs_directory,
                 )
             except Exception as exc:
                 self._record_skipped_wiki_node(
@@ -1381,6 +1389,7 @@ class FeishuAccessor(DataAccessor):
         *,
         feishu_access_token: Optional[str] = None,
         plan: Optional[FeishuImportPlan] = None,
+        wiki_parent: bool = False,
     ) -> Optional[Path]:
         if not node.obj_type or not node.obj_token:
             return None
@@ -1393,6 +1402,7 @@ class FeishuAccessor(DataAccessor):
             target_dir,
             plan,
             feishu_access_token=feishu_access_token,
+            wiki_parent=wiki_parent,
         )
 
     @staticmethod
@@ -2658,17 +2668,32 @@ class FeishuAccessor(DataAccessor):
         self,
         doc_token: str,
         feishu_access_token: Optional[str] = None,
+        *,
+        body_meta: Optional[Dict[str, bool]] = None,
     ) -> Tuple[str, str]:
-        metadata = self._fetch_legacy_doc_metadata(
-            doc_token,
-            feishu_access_token=feishu_access_token,
-        )
-        title = str(metadata.get("title") or "Untitled")
-        content = self._fetch_legacy_doc_raw_content(
-            doc_token,
-            feishu_access_token=feishu_access_token,
-        ).strip()
-
+        content = self._fetch_legacy_doc_content(doc_token, feishu_access_token).strip()
+        if body_meta is not None and not content:
+            # 这里用富文本代替元数据请求：既拿到标题，也能看见纯文本中没有的图片。
+            rich = self._fetch_legacy_doc_content(doc_token, feishu_access_token, rich_text=True)
+            document = json.loads(rich)
+            blocks = document["body"]["blocks"]
+            body_meta["empty_body"] = isinstance(blocks, list) and all(
+                b["type"] == "paragraph"
+                and all(
+                    e["type"] == "textRun"
+                    and not e["textRun"]["text"].strip()
+                    and not (e["textRun"].get("style") or {}).get("link")
+                    for e in b["paragraph"]["elements"]
+                )
+                for b in blocks
+            )
+            elements = document["title"]["elements"]
+            title = "".join(e["textRun"]["text"] for e in elements) or "Untitled"
+        else:
+            metadata = self._fetch_legacy_doc_metadata(
+                doc_token, feishu_access_token=feishu_access_token
+            )
+            title = str(metadata.get("title") or "Untitled")
         if title and title != "Untitled":
             markdown = f"# {title}\n\n{content}" if content else f"# {title}"
         else:
@@ -2704,11 +2729,12 @@ class FeishuAccessor(DataAccessor):
         data = self._raw_response_data(response)
         return data if isinstance(data, dict) else {}
 
-    def _fetch_legacy_doc_raw_content(
+    def _fetch_legacy_doc_content(
         self,
         doc_token: str,
-        *,
         feishu_access_token: Optional[str] = None,
+        *,
+        rich_text: bool = False,
     ) -> str:
         import lark_oapi as lark
 
@@ -2719,7 +2745,7 @@ class FeishuAccessor(DataAccessor):
         request = (
             lark.BaseRequest.builder()
             .http_method(lark.HttpMethod.GET)
-            .uri(f"/open-apis/doc/v2/{doc_token}/raw_content")
+            .uri(f"/open-apis/doc/v2/{doc_token}/{'content' if rich_text else 'raw_content'}")
             .token_types({token_type})
             .build()
         )
@@ -2731,8 +2757,10 @@ class FeishuAccessor(DataAccessor):
                 resource=doc_token,
             )
         data = self._raw_response_data(response)
-        content = _getattr_safe(data, "content", "")
-        return str(content or "")
+        content = _getattr_safe(data, "content")
+        if not isinstance(content, str):
+            raise ValueError("Invalid Feishu legacy document content")
+        return content
 
     # ========== Docx Parsing ==========
 
@@ -2741,6 +2769,8 @@ class FeishuAccessor(DataAccessor):
         document_id: str,
         feishu_access_token: Optional[str] = None,
         expand_mentions: bool = False,
+        *,
+        body_meta: Optional[Dict[str, bool]] = None,
     ) -> Tuple[str, str]:
         """
         Fetch all blocks and convert to Markdown.
@@ -2752,6 +2782,23 @@ class FeishuAccessor(DataAccessor):
             document_id,
             feishu_access_token=feishu_access_token,
         )
+        if body_meta is not None:
+            from lark_oapi.api.docx.v1 import Text
+
+            # 空段落和空标题块都不算正文；图片、表格和未识别的块一律保留。
+            body_meta["empty_body"] = all(
+                b.page is not None
+                or (
+                    isinstance(text := getattr(b, self._detect_block_attr(b) or "", None), Text)
+                    and all(
+                        e.text_run
+                        and not (e.text_run.content or "").strip()
+                        and not getattr(e.text_run.text_element_style, "link", None)
+                        for e in text.elements or ()
+                    )
+                )
+                for b in blocks
+            )
         if not blocks:
             return "", "Untitled"
 

@@ -1156,6 +1156,16 @@ class SemanticProcessor(DequeueHandlerBase):
         def result(summary: str) -> Dict[str, Any]:
             return {"name": file_name, "summary": summary}
 
+        if file_name.lower().endswith((".md", ".markdown", ".mdown", ".mkd")):
+            source = content.removeprefix("\ufeff")
+            # 用完整原文识别标题，保留缩进以排除代码块。
+            if re.fullmatch(r"#{1,6}[ \t][^\r\n]*|[^\r\n]+\r?\n {0,3}(?:=+|-+)", source.strip()):
+                from markdown_it import MarkdownIt
+
+                tokens = MarkdownIt("commonmark").parse(source)
+                if len(tokens) == 3 and tokens[0].type == "heading_open" and tokens[1].content:
+                    return result(tokens[1].content)
+
         config = get_openviking_config()
         live_context = self._parse_live_context_metadata(content)
 

@@ -79,6 +79,37 @@ async def _generate(extraction=None, vlm_available=True):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name,content,title",
+    [
+        ("0.md", "\ufeff\r\n# AI提效专栏\r\n\r\n", "AI提效专栏"),
+        ("readme.MARKDOWN", "  ## C# 规范 ##\n", "C# 规范"),
+        ("notes.md", "独立文档\n===\n", "独立文档"),
+        ("0.md", "# 标题\n" + "\n" * 10000 + "![图](chart.png)", None),
+        ("0.md", "# 标题\n\n[文档](https://example.com)", None),
+        ("0.md", "# 标题\n\n| 项 | 值 |\n|---|---|\n| A | 1 |", None),
+        ("0.md", "超时：30 秒", None),
+        ("0.md", "    # 缩进代码", None),
+        ("0.md", "# 甲\n## 乙", None),
+        ("sample.conf", "# 配置注释", None),
+    ],
+)
+async def test_only_markdown_title_becomes_file_summary(name, content, title, monkeypatch):
+    from openviking.storage.queuefs import semantic_processor
+
+    config = _config(True)
+    processor = SemanticProcessor()
+    monkeypatch.setattr(semantic_processor, "get_viking_fs", MagicMock())
+    monkeypatch.setattr(semantic_processor, "get_openviking_config", lambda: config)
+    monkeypatch.setattr(processor, "_get_vlm_config", AsyncMock(return_value=config.vlm))
+    result = await processor._generate_text_summary(
+        f"viking://resources/{name}", name, asyncio.Semaphore(1), file_content=content.encode()
+    )
+    assert result == {"name": name, "summary": title or "LLM summary"}
+    assert config.vlm.get_completion_async.await_count == (0 if title else 1)
+
+
+@pytest.mark.asyncio
 async def test_useful_skeleton_skips_llm_even_when_vlm_unavailable():
     extraction = SkeletonExtractionResult(
         text="# sample.py [Python]\n\ndef run()",
