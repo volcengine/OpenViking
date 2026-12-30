@@ -162,7 +162,7 @@ async def test_write_updates_memory_file_and_parent_overview(
     abstract_uri = f"{memory_dir}/.abstract.md"
     raw_abstract = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
     l0 = parse_abstract_overview(raw_abstract)
-    assert "Long-term preferences for alice" in l0.body
+    assert "Long-term preferences organized by topic" in l0.body
     assert l0.is_manual_abstract
     abstract_id = vector_record_id(ctx.account_id, memory_dir, level=0)
     assert await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
