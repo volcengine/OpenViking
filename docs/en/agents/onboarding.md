@@ -113,6 +113,7 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
 ```json
 {
   "storage": {
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
     "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
@@ -131,6 +132,8 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
   }
 }
 ```
+
+Use SQLite for a new single-host installation unless another metadata backend was chosen. Replace `<BASE64_KEY>` with the supplied key or the Base64 encoding of 32 secure random bytes generated on the target host. Leave existing storage settings and keys unchanged.
 
 Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.
 
