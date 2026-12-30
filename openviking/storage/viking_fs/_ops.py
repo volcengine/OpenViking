@@ -40,6 +40,7 @@ from openviking.pyagfs.exceptions import (
     AGFSDirectoryNotEmptyError,
     AGFSHTTPError,
     AGFSIsADirectoryError,
+    AGFSNotFoundError,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -2501,17 +2502,15 @@ class _OpsMixin:
             "ctx": ctx,
         }
         visible = None
-        if (
-            use_indexed_tree
-            and node_limit != 0
-            and not show_all_hidden
-            and sort_by is None
-            and sort_order == "asc"
-        ):
+        if use_indexed_tree:
             indexed = await read_indexed_tree(
                 self,
                 uri,
                 level_limit=level_limit,
+                node_limit=node_limit,
+                show_all_hidden=show_all_hidden,
+                sort_by=sort_by,
+                sort_order=sort_order,
                 directories_only=directories_only,
                 ctx=self._ctx_or_default(ctx),
             )
@@ -2522,10 +2521,8 @@ class _OpsMixin:
                         uri, indexed_entries=indexed, **walk_kwargs
                     )
                 ]
-                try:
-                    await self._hydrate_indexed_tree(visible)
-                except Exception as exc:
-                    logger.info("Indexed tree metadata changed, using AGFS: %s", type(exc).__name__)
+                if not await self._hydrate_indexed_tree(visible):
+                    logger.info("Indexed tree node missing or type changed, using AGFS")
                     visible = None
         if visible is None:
             visible = [item async for item in self._iter_visible_tree_entries(uri, **walk_kwargs)]
@@ -2560,11 +2557,20 @@ class _OpsMixin:
             result.append(new_entry)
         return result
 
-    async def _hydrate_indexed_tree(self, entries: List[tuple[Dict[str, Any], str]]) -> None:
-        async def hydrate(entry: Dict[str, Any]) -> None:
-            info = await self._async_agfs.stat(entry["path"])
-            if info.get("isDir") is not entry["info"]["isDir"]:
-                raise ValueError("indexed tree node type changed")
+    async def _hydrate_indexed_tree(self, entries: List[tuple[Dict[str, Any], str]]) -> bool:
+        """Return False for stale indexed nodes; propagate storage and permission failures."""
+
+        async def hydrate(entry: Dict[str, Any]) -> bool:
+            try:
+                info = await self._async_agfs.stat(entry["path"])
+            except (FileNotFoundError, AGFSNotFoundError):
+                return False
+            except AGFSHTTPError as exc:
+                if exc.status_code == 404:
+                    return False
+                raise
+            if info["isDir"] is not entry["info"]["isDir"]:
+                return False
             entry["info"] = {
                 "name": entry["info"]["name"],
                 "isDir": info["isDir"],
@@ -2572,12 +2578,14 @@ class _OpsMixin:
                 "mode": info["mode"],
                 "modTime": info["modTime"],
             }
+            return True
 
-        await bounded_map(
+        hydrated = await bounded_map(
             [entry for entry, _ in entries if entry.get("access") != "denied"],
             hydrate,
             concurrency=FILE_TASK_CONCURRENCY,
         )
+        return all(hydrated)
 
     # ========== Parent Directory Creation ==========
 

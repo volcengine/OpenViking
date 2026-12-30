@@ -15,12 +15,19 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# Safety bound for one depth-limited indexed subtree scan.
+_MAX_INDEXED_TREE_RECORDS = 10_000
+
 
 async def read_indexed_tree(
     fs: "VikingFS",
     uri: str,
     *,
     level_limit: Optional[int],
+    node_limit: Optional[int],
+    show_all_hidden: bool,
+    sort_by: Optional[str],
+    sort_order: str,
     directories_only: bool,
     ctx: RequestContext,
 ) -> Optional[list[dict[str, Any]]]:
@@ -33,6 +40,10 @@ async def read_indexed_tree(
         or ctx.data_access is not None
         or level_limit is None
         or level_limit <= 0
+        or node_limit == 0
+        or show_all_hidden
+        or sort_by is not None
+        or sort_order != "asc"
         or not root.startswith("viking://resources/")
     ):
         return None
@@ -47,7 +58,7 @@ async def read_indexed_tree(
         scope = And([Eq("account_id", ctx.account_id), PathScope("uri", root, depth=level_limit)])
         async with backend.operation():
             expected = await backend.strict_count(filter=scope)
-            if not 0 < expected <= config.max_records:
+            if not 0 < expected <= _MAX_INDEXED_TREE_RECORDS:
                 return None
             # Read the bounded subtree in a single scalar query. Its time order
             # has no bearing on the presentation order of the resulting tree.
@@ -57,6 +68,7 @@ async def read_indexed_tree(
                 order_by="updated_at",
                 output_fields=["id", "uri", "level", "account_id"],
             )
+            # A full page cannot distinguish an exact fit from growth after the first count.
             if len(records) != expected or await backend.strict_count(filter=scope) != expected:
                 return None
         return _to_tree_candidates(fs, root, level_limit, directories_only, records, ctx) or None

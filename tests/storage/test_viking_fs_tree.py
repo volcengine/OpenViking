@@ -7,11 +7,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSHTTPError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.storage import viking_fs as viking_fs_module
 from openviking.storage.acl import AclAction, AclLevel
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs._tree import read_indexed_tree
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -754,6 +756,7 @@ async def test_indexed_tree_uses_tree_order_and_paginates_nodes(indexed_tree):
     assert not second.has_more
     case.disk_page.assert_not_awaited()
     assert case.store.get_account_backend.await_args.args == (case.ctx.account_id,)
+    assert case.backend.strict_count.await_count == 4
     assert case.backend.strict_query.await_args.kwargs["filter"] == And(
         [Eq("account_id", case.ctx.account_id), PathScope("uri", case.root, depth=1)]
     )
@@ -772,20 +775,88 @@ async def test_auto_tree_uses_agfs_without_indexed_tree_support(indexed_tree):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("problem", ["truncated", "count_changed", "foreign", "stale"])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"show_all_hidden": True},
+        {"sort_by": "name"},
+        {"sort_order": "desc"},
+        {"node_limit": 0},
+        {"level_limit": 0},
+        {"uri": "viking://agent/docs"},
+    ],
+)
+async def test_indexed_tree_skips_unsupported_requests(fs, monkeypatch, overrides):
+    from openviking_cli.utils.config.tree_config import TreeConfig
+
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
+    store = SimpleNamespace(get_account_backend=AsyncMock())
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+
+    kwargs = {
+        "uri": "viking://resources/docs",
+        "level_limit": 1,
+        "node_limit": 10,
+        "show_all_hidden": False,
+        "sort_by": None,
+        "sort_order": "asc",
+        "directories_only": False,
+        "ctx": _default_ctx(),
+    }
+    kwargs.update(overrides)
+
+    assert await read_indexed_tree(fs, **kwargs) is None
+    store.get_account_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_skips_delegated_access(fs, monkeypatch):
+    from openviking_cli.utils.config.tree_config import TreeConfig
+
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
+    store = SimpleNamespace(get_account_backend=AsyncMock())
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user(),
+        role=Role.GLOBAL,
+        data_access=SimpleNamespace(operation=AclAction.READ),
+    )
+
+    assert await read_indexed_tree(
+        fs,
+        "viking://resources/docs",
+        level_limit=1,
+        node_limit=10,
+        show_all_hidden=False,
+        sort_by=None,
+        sort_order="asc",
+        directories_only=False,
+        ctx=ctx,
+    ) is None
+    store.get_account_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "problem", ["truncated", "foreign", "stale", "agfs_not_found", "http_404", "type_changed"]
+)
 async def test_indexed_tree_falls_back_before_returning_any_entries(indexed_tree, problem):
     case = indexed_tree
     if problem == "truncated":
         case.backend.strict_query.return_value = case.records[:-1]
-    elif problem == "count_changed":
-        case.backend.strict_count.side_effect = [len(case.records), len(case.records) + 1]
     elif problem == "foreign":
         case.records[1]["account_id"] = "other"
-    elif problem == "stale":
+    else:
         stat = case.stat.side_effect
 
         def stale_stat(path, **kwargs):
             if path.endswith("/README.md"):
+                if problem == "type_changed":
+                    return dict(stat(path, **kwargs), isDir=True)
+                if problem == "agfs_not_found":
+                    raise AGFSNotFoundError(path)
+                if problem == "http_404":
+                    raise AGFSHTTPError(path, status_code=404)
                 raise FileNotFoundError(path)
             return stat(path, **kwargs)
 
@@ -794,3 +865,67 @@ async def test_indexed_tree_falls_back_before_returning_any_entries(indexed_tree
     page = await case.service.tree(case.root, case.ctx)
     assert [entry["rel_path"] for entry in page.entries] == ["empty"]
     case.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_growth_preserves_has_more(indexed_tree, fs):
+    case = indexed_tree
+    # The bounded query still returns exactly its limit, missing the newly indexed file.
+    case.backend.strict_count.side_effect = [2, 3]
+    case.backend.strict_query.return_value = [case.records[0], case.records[2]]
+    readme = make_entry(fs._uri_to_path(case.root + "/README.md", ctx=case.ctx), is_dir=False)
+    case.disk_page.return_value = [
+        *case.disk_page.return_value,
+        dict(readme, rel_path="README.md"),
+    ]
+
+    page = await case.service.tree(case.root, case.ctx, node_limit=1)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    assert page.has_more
+    case.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_acl_error_is_not_retried(indexed_tree, fs, monkeypatch):
+    case = indexed_tree
+    permissions = AsyncMock(side_effect=TimeoutError("ACL unavailable"))
+    monkeypatch.setattr(fs, "_permissions_many", permissions)
+
+    with pytest.raises(TimeoutError, match="ACL unavailable"):
+        await case.service.tree(case.root, case.ctx)
+
+    permissions.assert_awaited_once()
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [PermissionError("stat denied"), AGFSHTTPError("unavailable", 503)])
+async def test_indexed_tree_stat_error_is_not_retried(indexed_tree, error):
+    case = indexed_tree
+    stat = case.stat.side_effect
+
+    def failed_stat(path, **kwargs):
+        if path.endswith("/README.md"):
+            raise error
+        return stat(path, **kwargs)
+
+    case.stat.side_effect = failed_stat
+    with pytest.raises(type(error)) as caught:
+        await case.service.tree(case.root, case.ctx)
+
+    assert caught.value is error
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_uses_internal_record_bound(indexed_tree, monkeypatch):
+    import openviking.storage.viking_fs._tree as tree_module
+
+    monkeypatch.setattr(tree_module, "_MAX_INDEXED_TREE_RECORDS", 4)
+
+    page = await indexed_tree.service.tree(indexed_tree.root, indexed_tree.ctx)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    indexed_tree.backend.strict_query.assert_not_awaited()
+    indexed_tree.disk_page.assert_awaited_once()

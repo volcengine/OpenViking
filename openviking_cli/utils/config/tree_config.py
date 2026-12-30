@@ -9,8 +9,3 @@ from pydantic import BaseModel, Field
 
 class TreeConfig(BaseModel):
     engine: Literal["fs", "auto"] = Field(default="fs", description="Directory tree engine")
-    max_records: int = Field(
-        default=10000,
-        ge=1,
-        description="Maximum number of records to retrieve for one indexed tree",
-    )
