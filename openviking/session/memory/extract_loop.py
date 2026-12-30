@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from openviking.models.vlm.base import ToolCall, VLMBase
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.log_trace_bridge import log_debug
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
 from openviking.session.memory.agent_file import is_static_agent_memory
@@ -427,7 +428,6 @@ class ExtractLoop:
                 if tools != self._output_context.available_tools:
                     self._set_tool_schemas(tools)
                     self._output_context.available_tools = tools
-            tracer.info(f"ReAct iteration {iteration}/{max_iterations}")
 
             # Check if this is the last iteration - force final result
             is_last_iteration = iteration >= max_iterations
@@ -442,9 +442,19 @@ class ExtractLoop:
                 )
 
             # Call LLM with tools - model decides: tool calls OR final operations.
-            # The VLM backend traces the (human-readable) input and output, so we do
-            # not re-dump them here (avoids duplicate, oversized span events).
             tool_calls, operations = await self._call_llm(messages)
+            stage = "parsed" if operations is not None else "invalid"
+            log_debug(
+                logger,
+                "memory extraction round",
+                operation="memory.extract.round",
+                attempt=iteration,
+                task_stage="tools" if tool_calls else stage,
+                error_code=self._last_llm_failure_kind,
+                # First round: prefetch only. Later rounds also include tool reads.
+                memory_read_count=len(self._output_context.read_file_contents),
+                total=len(tool_calls or ()),
+            )
 
             if tool_calls and (directory_inspection_base is None or not is_last_iteration):
                 has_unknown_tool = await self._execute_tool_calls(messages, tool_calls, tools_used)

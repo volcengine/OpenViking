@@ -14,13 +14,15 @@ import json
 import re
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
+from itertools import islice
 from typing import TYPE_CHECKING, Any, List, Optional
 from uuid import uuid4
 
 from openviking.config.generation import get_output_language_override
 from openviking.core.context import Context
-from openviking.message import Message
-from openviking.observability.log_safety import safe_uri_for_log
+from openviking.message import Message, TextPart
+from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.log_trace_bridge import log_debug, log_info
 from openviking.observability.reporting.facts import event_context
 from openviking.server.identity import RequestContext
 from openviking.session.extraction_batch import (
@@ -52,6 +54,7 @@ from openviking.session.memory.memory_updater import (
     MemoryUpdateError,
     MemoryUpdateResult,
 )
+from openviking.session.memory.merge_op.base import StrPatch
 from openviking.session.memory.session_extract_context_provider import (
     SessionExtractContextProvider,
 )
@@ -146,6 +149,61 @@ def _initialize_extraction_telemetry() -> None:
         "memory.extract.failed",
     ):
         telemetry.set(name, 0)
+
+
+_MAX_MEMORY_REFS = 8
+
+
+def _read_ref(uri: str, file: MemoryFile) -> str:
+    # A missing or malformed version must not prevent extraction or hide other reads.
+    version = file.extra_fields.get("version")
+    if type(version) is not int or not 0 < version < 10**10:
+        version = 0
+    return f"{short_hash(uri)}:v{version}"
+
+
+def _record_operation_refs(
+    evidence: dict[str, Any],
+    operations: ResolvedOperations,
+    result: MemoryUpdateResult | None = None,
+) -> None:
+    """Compare proposals with successful targets, not model responses or final file bodies."""
+    targets: list[tuple[str, str, ResolvedOperation | None]] = []
+    if result is None:
+        for op in operations.upsert_operations:
+            targets.extend((uri, "edit" if op.is_edit() else "write", op) for uri in op.uris)
+        targets.extend((f.uri, "delete", None) for f in operations.delete_file_contents if f.uri)
+    else:
+        # Don't attribute a particular patch when several operations share a target.
+        by_uri: dict[str, ResolvedOperation | None] = {}
+        for op in operations.upsert_operations:
+            for uri in op.uris:
+                by_uri[uri] = op if uri not in by_uri else None
+        targets.extend((uri, "write", by_uri.get(uri)) for uri in result.written_uris)
+        targets.extend((uri, "edit", by_uri.get(uri)) for uri in result.edited_uris)
+        targets.extend((uri, "delete", None) for uri in result.deleted_uris)
+
+    refs = []
+    for uri, action, operation in targets[:_MAX_MEMORY_REFS]:
+        ref = f"{short_hash(uri)}:{action}"
+        if operation is not None:
+            patch = operation.memory_fields.get("content", operation.memory_fields.get("summary"))
+            if isinstance(patch, StrPatch):
+                patch = patch.model_dump()
+            try:
+                if isinstance(patch, dict) and "blocks" in patch:
+                    patch = json.dumps(patch, sort_keys=True)
+                if isinstance(patch, str):
+                    ref += f":{short_hash(patch)}"
+            except (TypeError, ValueError, RecursionError):
+                # A custom field that cannot be fingerprinted still has a target.
+                pass
+        refs.append(ref)
+    evidence["memory_plan" if result is None else "memory_applied"] = ",".join(refs)
+    if len(targets) > _MAX_MEMORY_REFS:
+        evidence.update(
+            truncated=True, original_length=max(len(targets), evidence.get("original_length", 0))
+        )
 
 
 def _memory_type_by_uri(operations: ResolvedOperations) -> dict[str, str]:
@@ -806,18 +864,51 @@ class SessionCompressorV3:
             context_provider=context_provider,
             vlm_config=vlm_config,
         )
+        extraction_id = uuid4().hex
+        source_task_id = event_context("file_mutation").get("task_id")
+        tracer.set("source_extraction_id", extraction_id)
+        # Count numbered extraction messages, not user-role tool results as user text.
+        batch = extract_context.messages
+        text_roles = [
+            msg.role
+            for msg in batch
+            if any(isinstance(part, TextPart) and part.text.strip() for part in msg.parts)
+        ]
+        evidence: dict[str, Any] = {
+            "source_extraction_id": extraction_id,
+            "task_id": source_task_id,
+            "target_id": short_hash(archive_uri) if archive_uri else None,
+            "first_message_hash": short_hash(messages[0].id),
+            "last_message_hash": short_hash(messages[-1].id),
+            "total": len(batch),
+            "user_text_count": text_roles.count("user"),
+            "assistant_text_count": text_roles.count("assistant"),
+        }
+        log_debug(logger, "memory extraction input", operation="memory.extract.input", **evidence)
         operations, _tools_used = await orchestrator.run()
+        # Successful reads (including follow-up reads), not just search candidates.
+        reads = context_provider.read_file_contents
+        evidence["memory_reads"] = ",".join(
+            _read_ref(uri, file) for uri, file in islice(reads.items(), _MAX_MEMORY_REFS)
+        )
+        if len(reads) > _MAX_MEMORY_REFS:
+            evidence.update(truncated=True, original_length=len(reads))
         if operations is None:
-            tracer.info("[v3_patch_merge] No memory operations generated")
+            log_info(
+                logger,
+                "memory extraction returned no plan",
+                operation="memory.extract.no_plan",
+                **evidence,
+            )
             return _V3ExtractionResult()
 
         # Attach caller-provided custom scalar tags to event memories so they
         # ride the same first write into the vector index (人填标量).
         _apply_event_search_tags(operations, event_search_tags)
 
-        extraction_id = uuid4().hex
+        _record_operation_refs(evidence, operations)
+        log_debug(logger, "memory extraction plan", operation="memory.extract.plan", **evidence)
         extracted_at = datetime.now(timezone.utc).isoformat()
-        source_task_id = event_context("file_mutation").get("task_id")
 
         updater = await get_streaming_memory_updater(
             key=make_streaming_memory_updater_key(request_context=ctx),
@@ -858,6 +949,15 @@ class SessionCompressorV3:
 
         result = update_result.apply_result
         patch_operations = update_result.operations
+        _record_operation_refs(evidence, patch_operations, result)
+        log_info(
+            logger,
+            "memory extraction batch",
+            operation="memory.extract.apply",
+            skipped=len(result.skipped_operations),
+            failed=len(result.errors),
+            **evidence,
+        )
         _report_extraction_telemetry(result, patch_operations)
         if strict_extract_errors and result.errors:
             raise MemoryUpdateError(result)
