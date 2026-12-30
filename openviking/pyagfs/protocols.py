@@ -300,6 +300,58 @@ class AGFSSyncClientProtocol(Protocol):
     ) -> Dict[str, Any]:
         """Return one page of flat glob matches for the given AGFS directory."""
 
+    def read_async(
+        self,
+        path: str,
+        offset: int = 0,
+        size: int = -1,
+        stream: bool = False,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[bytes]:
+        """Read file content without blocking a Python worker thread."""
+
+    def cat_async(
+        self,
+        path: str,
+        offset: int = 0,
+        size: int = -1,
+        stream: bool = False,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[bytes]:
+        """Read file content without blocking a Python worker thread (read alias)."""
+
+    def write_async(
+        self,
+        path: str,
+        data: bytes | bytearray | memoryview,
+        max_retries: int = 3,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[str]:
+        """Write file content without blocking a Python worker thread."""
+
+    def mkdir_async(
+        self,
+        path: str,
+        mode: str = "755",
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Create a directory without blocking a Python worker thread."""
+
+    def ensure_parent_dirs_async(
+        self,
+        path: str,
+        mode: str = "755",
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Ensure parent directories exist without blocking a Python worker thread."""
+
+    def stat_async(
+        self,
+        path: str,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Return AGFS metadata without blocking a Python worker thread."""
+
     def pathlock_handle_mode(self) -> Literal["lock_path", "logical_path"]:
         """Return the actual runtime provider's lease handle representation."""
 

@@ -40,6 +40,22 @@ async def viking_fs_binding_instance(tmp_path, monkeypatch):
 class TestVikingFSBindingLocal:
     """Test VikingFS operations with binding mode (local backend)."""
 
+    async def test_data_plane_async_bindings_round_trip(self, viking_fs_binding_instance):
+        client = viking_fs_binding_instance._async_agfs
+        base = f"/local/default/temp/async_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/nested/file.txt"
+
+        assert await client.mkdir(base) == {"message": "created"}
+        assert await client.ensure_parent_dirs(path) == {"message": "parent directories ensured"}
+        assert await client.write(path, b"hello") == "Written 5 bytes"
+        assert await client.read(path) == b"hello"
+        assert await client.cat(path, offset=1, size=3) == b"ell"
+        info = await client.stat(path)
+        assert info["size"] == 5
+        assert info["isDir"] is False
+        with pytest.raises(RuntimeError, match="Streaming not supported"):
+            await client.read(path, stream=True)
+
     async def test_native_metrics_and_legacy_stats(self, viking_fs_binding_instance):
         """Use the binding fixture to check flat metrics and legacy stats; return None."""
         client = viking_fs_binding_instance._async_agfs

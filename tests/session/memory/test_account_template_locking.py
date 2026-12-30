@@ -67,11 +67,20 @@ class LockingAGFS:
             raise AGFSNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream, ctx
+        return await asyncio.to_thread(self.read, path)
+
     def write(self, path, data, *, ctx):
         if not path.endswith(".backup"):
             assert path.endswith(".tmp"), "the active file must never be overwritten in place"
             assert path in self.leases[ctx["lease_ref"]]["paths"]
         self.files[path] = data
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        await asyncio.to_thread(self.write, path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
 
     def mv(self, old_path, new_path, *, ctx):
         held = self.leases[ctx["lease_ref"]]["paths"]
@@ -80,6 +89,10 @@ class LockingAGFS:
 
     def ensure_parent_dirs(self, path, **kwargs):
         pass
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode, ctx
+        return {"message": "parent directories ensured"}
 
     def rm(self, path, *, ctx):
         assert path in self.leases[ctx["lease_ref"]]["paths"]

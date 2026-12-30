@@ -86,6 +86,19 @@ class _FakeAGFS:
         content = self.read(path)
         return {"size": len(content), "modTime": hash(content)}
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream, ctx
+        return self.read(path)
+
+    async def stat_async(self, path, *, ctx=None):
+        del ctx
+        return self.stat(path)
+
+    async def write_async(self, path, content, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, content, ctx=ctx)
+        return f"Written {len(content)} bytes"
+
     def write(self, path, content, **_kwargs):
         self.ensure_parent_dirs(path)
         self._files[path] = content
@@ -99,6 +112,16 @@ class _FakeAGFS:
 
     def mkdir(self, path, **_kwargs):
         self._dirs.add(path)
+
+    async def mkdir_async(self, path, mode="755", *, ctx=None):
+        del mode, ctx
+        self.mkdir(path)
+        return {"message": "created"}
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode, ctx
+        self.ensure_parent_dirs(path)
+        return {"message": "parent directories ensured"}
 
     def ensure_parent_dirs(self, path, **_kwargs):
         parent = path.rsplit("/", 1)[0]

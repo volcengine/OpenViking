@@ -36,8 +36,18 @@ class MockLocalAGFS:
     def mkdir(self, path, ctx=None, parents=True, exist_ok=True):
         self._resolve(path).mkdir(parents=parents, exist_ok=exist_ok)
 
+    async def mkdir_async(self, path, mode="755", ctx=None):
+        del mode
+        self.mkdir(path, ctx=ctx)
+        return {"message": "created"}
+
     def ensure_parent_dirs(self, path, ctx=None):
         self._resolve(path).parent.mkdir(parents=True, exist_ok=True)
+
+    async def ensure_parent_dirs_async(self, path, mode="755", ctx=None):
+        del mode
+        self.ensure_parent_dirs(path, ctx=ctx)
+        return {"message": "parent directories ensured"}
 
     def ls(self, path, ctx=None, **kwargs):
         """List test entries with the same sorting and pagination contract as RagFS."""
@@ -126,6 +136,10 @@ class MockLocalAGFS:
     def write(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
+    async def write_async(self, path, data, max_retries=3, ctx=None):
+        del max_retries
+        return self.write(path, data, ctx=ctx)
+
     def write_file(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
@@ -138,8 +152,16 @@ class MockLocalAGFS:
     def read(self, path, ctx=None, **kwargs):
         return self.read_file(path, ctx, **kwargs)
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def cat(self, path, ctx=None, **kwargs):
         return self.read_file(path, ctx, **kwargs)
+
+    async def cat_async(self, path, offset=0, size=-1, stream=False, ctx=None):
+        del offset, size, stream
+        return self.cat(path, ctx=ctx)
 
     def rm(self, path, recursive=False, ctx=None):
         p = self._resolve(path)
@@ -173,6 +195,9 @@ class MockLocalAGFS:
             "isDir": p.is_dir(),
             "is_dir": p.is_dir(),
         }
+
+    async def stat_async(self, path, ctx=None):
+        return self.stat(path, ctx=ctx)
 
     def bind_request_context(self, ctx):
         return MagicMock(__enter__=lambda x: None, __exit__=lambda x, y, z: None)

@@ -24,6 +24,10 @@ async def test_async_agfs_client_hides_threadpool(backend, monkeypatch):
                 raise TimeoutError("Test did not release the write")
             writes.append((path, data))
 
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
+            del max_retries, ctx
+            return await asyncio.to_thread(self.write, path, data)
+
     writer = Writer()
     monkeypatch.setattr(
         "openviking.pyagfs.helpers.cp", lambda client, src, dst, **_: client.write(dst, b"data")
