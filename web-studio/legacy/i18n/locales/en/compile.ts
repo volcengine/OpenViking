@@ -1,7 +1,7 @@
 export default {
   schedule: {
     listDescription:
-      'Turn automatic updates on or off, or adjust the schedule here. Schedules use Beijing time (Asia/Shanghai).',
+      'Turn automatic updates on or off, or adjust the schedule here. All schedules use UTC.',
     autoUpdate: 'Automatic updates',
     adjust: 'Adjust time',
     setUp: 'Set schedule',
@@ -42,7 +42,7 @@ export default {
     time: 'Run at',
     hour: 'Hour',
     minute: 'Minute',
-    timezone: 'Beijing time (Asia/Shanghai)',
+    timezone: 'Coordinated Universal Time (UTC)',
     weekdays: {
       1: 'Monday',
       2: 'Tuesday',

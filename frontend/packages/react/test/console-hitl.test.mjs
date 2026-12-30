@@ -140,7 +140,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
           frequency: 'weekly',
           time: '12:27',
           weekday: 'wednesday',
-          timezone: 'Asia/Shanghai',
+          timezone: 'UTC',
         },
       ],
     );
@@ -152,7 +152,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     });
     assert.deepEqual(answer.answerSummary.at(-1), {
       label: '定时',
-      value: '每周三 12:27',
+      value: '每周三 12:27 (UTC)',
     });
     assert.equal(
       view.saved.filter((message) => message.role === 'user').at(-1).parts[0]
