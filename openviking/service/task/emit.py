@@ -63,7 +63,8 @@ class TaskEmitter:
         days = parse_older_than_days(older_than)
         # Workers run without the request view. Check their scan roots before enqueueing.
         if ctx.view is not None:
-            ctx.native_for(*directory_task_roots(ctx, selected_target, selected_scope))
+            roots = directory_task_roots(ctx, selected_target, selected_scope)
+            ctx.view.require(*roots, write=True)
         cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
         tracker = get_task_tracker()
         resource_id = (

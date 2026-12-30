@@ -341,18 +341,19 @@ class RequestContext:
             )
 
     def native_for(
-        self, *uris: str, write: bool = True, record: str = "", whole: bool = False
+        self, *uris: str, write: bool = True, record: str = "", whole: bool = True
     ) -> RequestContext:
         """Delegate a validated operation, including its derived storage and index work.
 
         It runs on the owner's own files. Subscriptions inside a directory are not included.
-        Set whole to delete, move or replace a directory, which must not hold other mounts.
+        A directory must not hold other mounts, unless whole is false because the operation
+        uses only the directory itself or checks its final paths separately.
         """
         if self.view is None:
             return self
         self.view.require(*uris, write=write, record=record)
         if whole:
-            self.view.require_no_mounts(*uris)
+            self.view.require_no_mounts(*uris, record=record)
         return replace(self, view=None)
 
     def visible_entries(self, uri: str) -> list[str]:

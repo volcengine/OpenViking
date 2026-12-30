@@ -457,10 +457,12 @@ class RequestView:
         error.details["missing"] = list(missing)
         raise error
 
-    def require_no_mounts(self, *uris: str):
-        """Like in Linux, a directory is busy while something is mounted inside it."""
+    def require_no_mounts(self, *uris: str, record: str = ""):
+        """A native operation on a directory would use the files that mounts inside it hide."""
         for uri in uris:
             inner = next((m for m in self.table.descendants(uri) if not m.in_place), None)
+            if inner and record:
+                raise ConflictError("Not available in the selected view", resource=record)
             if inner:
                 raise ConflictError(
                     f"{inner.target} is mounted inside {uri}. Remove that mount from the view, "

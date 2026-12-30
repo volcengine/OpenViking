@@ -97,7 +97,7 @@ def check_options(
     if getattr(ctx, "view", None) is None:
         return
     if session_id:
-        ctx.native_for(canonical_user_root(ctx))
+        ctx.view.require(canonical_user_root(ctx), write=True)
     if tags or include_tags or "tags" in (extra_fields or ()) or _tag_filter(filter):
         raise InvalidArgumentError(
             "Tags are unavailable in a view. Choose a narrower URI, then retry without tags, "

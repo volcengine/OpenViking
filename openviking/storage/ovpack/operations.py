@@ -1694,7 +1694,7 @@ async def import_ovpack(
         root_uri = resolve_import_root_uri(parent, base_name, manifest)
         validate_import_scope_compatibility(manifest, root_uri)
         validate_import_target_uri(root_uri)
-        ctx = ctx.native_for(root_uri, whole=True)
+        ctx = ctx.native_for(root_uri)
 
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
@@ -2077,7 +2077,7 @@ async def import_ovpack_bundle(
     root_uri = resolve_import_root_uri(parent, base_name, bundle_manifest)
     validate_import_scope_compatibility(bundle_manifest, root_uri)
     validate_import_target_uri(root_uri)
-    ctx = ctx.native_for(root_uri, whole=True)
+    ctx = ctx.native_for(root_uri)
 
     part_resolver = resolve_part or _local_dir_part_resolver(
         os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest

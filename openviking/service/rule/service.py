@@ -585,11 +585,11 @@ class RuleService:
             for source in request.sources:
                 if isinstance(source, RuleResourceReference):
                     uri = validate_request_viking_uri(source.resource_uri, ctx)
-                    ctx.native_for(uri, whole=True)
+                    ctx.native_for(uri)
                 else:
                     connector = bool(source.add_type)
                     await check_ingest(ctx, to=source.to, parent=source.parent, connector=connector)
-            ctx = ctx.native_for(root, whole=True)
+            ctx = ctx.native_for(root)
         tracker = get_task_tracker()
         task = await tracker.create(
             self.task_type,

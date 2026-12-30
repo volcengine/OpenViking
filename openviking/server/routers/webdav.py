@@ -182,7 +182,7 @@ async def _write_text_resource(service, uri: str, content: str, ctx: RequestCont
 
 async def _safe_stat(service, uri: str, ctx: RequestContext) -> Optional[dict[str, Any]]:
     try:
-        return await service.fs.stat(uri, ctx=ctx.native_for(uri, write=False))
+        return await service.fs.stat(uri, ctx=ctx.native_for(uri, write=False, whole=False))
     except (FileNotFoundError, NotFoundError):
         return None
 
@@ -239,7 +239,7 @@ async def propfind(
     if _depth_header(request) > 0 and stat.get("isDir", False):
         page = await service.fs.ls(
             uri,
-            ctx=_ctx.native_for(uri, write=False),
+            ctx=_ctx.native_for(uri, write=False, whole=False),
             output="original",
             show_all_hidden=True,
             node_limit=10000,
@@ -393,7 +393,7 @@ async def mkcol(
 
     service = get_service()
     uri = _resource_uri(normalized_path)
-    _ctx.native_for(uri)
+    _ctx.native_for(uri, whole=False)
     stat = await _safe_stat(service, uri, _ctx)
     if stat is not None:
         return _error(405, "Collection already exists")
@@ -433,7 +433,7 @@ async def move(
     service = get_service()
     src_uri = _resource_uri(normalized_path)
     dst_uri = _resource_uri(destination_path)
-    _ctx.native_for(src_uri, dst_uri, whole=True)
+    _ctx.native_for(src_uri, dst_uri)
     src_stat = await _safe_stat(service, src_uri, _ctx)
     if src_stat is None:
         return _error(404, "Not found")

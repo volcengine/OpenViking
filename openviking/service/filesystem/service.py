@@ -548,7 +548,7 @@ class FSService:
         item_attrs: Any = ITEM_ATTRS_OMITTED,
     ) -> dict[str, Any] | None:
         """Create directory."""
-        ctx = ctx.native_for(uri)
+        ctx = ctx.native_for(uri, whole=False)
         validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
@@ -618,7 +618,7 @@ class FSService:
         recursive: bool = False,
         wait: bool = False,
     ) -> Optional[Dict[str, Any]]:
-        ctx = ctx.native_for(uri, whole=True)
+        ctx = ctx.native_for(uri)
 
         async def execute() -> Optional[Dict[str, Any]]:
             return await self._rm(
@@ -785,7 +785,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Copy a resource without exposing a cancellable partial transaction."""
-        ctx.native_for(to_uri, whole=True)
+        ctx.native_for(to_uri)
         ctx = ctx.native_for(from_uri, write=False)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
@@ -891,7 +891,7 @@ class FSService:
 
     async def mv(self, from_uri: str, to_uri: str, ctx: RequestContext) -> None:
         """Move a resource without exposing a cancellable partial transaction."""
-        ctx = ctx.native_for(from_uri, to_uri, whole=True)
+        ctx = ctx.native_for(from_uri, to_uri)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
@@ -1800,7 +1800,8 @@ class FSService:
         use_snapshot: bool = False,
     ) -> Dict[str, Any]:
         """Write files, refresh indexes, and optionally snapshot successful writes once."""
-        ctx = ctx.native_for(root_uri, *(op["uri"] for op in operations))
+        ctx.native_for(root_uri, whole=False)
+        ctx = ctx.native_for(*(op["uri"] for op in operations))
         viking_fs = self._ensure_initialized()
         snapshot_paths: set[str] = set()
 
@@ -1878,7 +1879,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Set explicit retrieval tags for a file or directory semantic nodes."""
-        ctx = ctx.native_for(uri)
+        ctx = ctx.native_for(uri, whole=recursive)
         viking_fs = self._ensure_initialized()
         coordinator = ContentWriteCoordinator(
             viking_fs=viking_fs,
@@ -1906,7 +1907,8 @@ class FSService:
             from openviking.core.uri_validation import validate_request_viking_uri
 
             ctx = ctx.native_for(
-                *(validate_request_viking_uri(resolve_path_variables(u), ctx) for u in uris)
+                *(validate_request_viking_uri(resolve_path_variables(u), ctx) for u in uris),
+                whole=recursive,
             )
         viking_fs = self._ensure_initialized()
         coordinator = ContentWriteCoordinator(
@@ -2044,7 +2046,7 @@ class FSService:
         """
         viking_fs = self._ensure_initialized()
         uri = validate_safe_viking_uri_path(uri)
-        ctx = ctx.native_for(uri, whole=True)
+        ctx = ctx.native_for(uri)
         self._reject_storage_internal_target(uri)
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
         requests, owner = self._compile_target_lock_scope(uri, ctx)
@@ -2232,7 +2234,8 @@ class FSService:
         return not missing and expected <= tagged
 
     async def get_acl(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        return await self._ensure_initialized().get_acl(uri, ctx=ctx.native_for(uri, write=False))
+        ctx = ctx.native_for(uri, write=False, whole=False)
+        return await self._ensure_initialized().get_acl(uri, ctx=ctx)
 
     async def set_acl(
         self,
@@ -2268,7 +2271,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.commit. See viking_fs.commit for semantics."""
-        ctx = ctx.native_for(*(paths or ["viking://"]))
+        ctx = ctx.native_for(*(paths or ["viking://"]), whole=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.commit(
             message=message,
@@ -2299,7 +2302,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.restore. See viking_fs.restore for semantics."""
-        ctx = ctx.native_for(project_dir or "viking://", whole=not dry_run)
+        ctx = ctx.native_for(project_dir or "viking://")
         viking_fs = self._ensure_initialized()
         return await viking_fs.restore(
             project_dir=project_dir,
@@ -2423,7 +2426,7 @@ class FSService:
         path: Optional[str] = None,
     ) -> Any:
         """Forward to VikingFS.show. Returns dict (metadata) or bytes (blob)."""
-        ctx = ctx.native_for(path or "viking://", write=False)
+        ctx = ctx.native_for(path or "viking://", write=False, whole=bool(path))
         viking_fs = self._ensure_initialized()
         return await viking_fs.show(target_ref, path=path, ctx=ctx)
 
@@ -2509,7 +2512,7 @@ class FSService:
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Forward to VikingFS.log. Walks parents[0] up to limit commits, skipping offset."""
-        ctx = ctx.native_for(*(paths or ["viking://"]), write=False)
+        ctx = ctx.native_for(*(paths or ["viking://"]), write=False, whole=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.log(branch=branch, limit=limit, offset=offset, paths=paths, ctx=ctx)
 

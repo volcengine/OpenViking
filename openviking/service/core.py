@@ -1286,7 +1286,9 @@ class OpenVikingService:
         if not self._initialized:
             await self.initialize()
 
-        effective_ctx = (ctx or RequestContext(user=self.user, role=Role.ROOT)).native_for(uri)
+        effective_ctx = (ctx or RequestContext(user=self.user, role=Role.ROOT)).native_for(
+            uri, whole=recursive
+        )
         from openviking.service.search.reindex import ReindexExecutor
 
         executor = ReindexExecutor()

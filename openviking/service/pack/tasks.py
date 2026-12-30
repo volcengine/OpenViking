@@ -137,7 +137,9 @@ class PackTasks(DequeueHandlerBase):
         view = ctx.view if operation == "import" else None
         # Export only reads. Its archive is kept outside the exported directory.
         ctx = ctx.native_for(
-            args.get("uri") or args.get("parent") or "viking://", write=operation != "export"
+            args.get("uri") or args.get("parent") or "viking://",
+            write=operation != "export",
+            whole=operation != "import",
         )
         transfer = None
         if operation in _FULL_OPERATIONS:

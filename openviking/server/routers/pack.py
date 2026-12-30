@@ -288,7 +288,7 @@ async def import_ovpack(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
     # The package names the directory that it writes, so the import checks that one itself.
-    view_ctx, ctx = ctx, ctx.native_for(parent)
+    view_ctx, ctx = ctx, ctx.native_for(parent, whole=False)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent

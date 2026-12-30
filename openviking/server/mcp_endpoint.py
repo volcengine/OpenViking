@@ -2171,7 +2171,7 @@ async def add_resource(
         # The upload runs without the view. Fix the directory an import picks now.
         media = get_media_type(PurePosixPath(path).name, None)
         parent = resolved or (get_media_base_uri(media) if media else "viking://resources")
-        ctx.native_for(parent)
+        ctx.view.require(parent, write=True)
     if as_item:
         try:
             await service.resources.require_item_support(ctx)

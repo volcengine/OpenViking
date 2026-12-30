@@ -1403,7 +1403,7 @@ class CompileService:
             )
         target = _resolved_compile_target(request.to, ctx)
         self._validate_target(target)
-        ctx.native_for(*sources, target, whole=True)
+        ctx.native_for(*sources, target)
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
     async def _normalize_request(

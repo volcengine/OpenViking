@@ -123,7 +123,7 @@ async def _resolve_task(
         raise InvalidArgumentError("Either {task_id} or ?to_uri= is required")
     if to_uri:
         to_uri = validate_request_viking_uri(to_uri, ctx, field_name="to_uri")
-        ctx.native_for(to_uri, write=write)
+        ctx.native_for(to_uri, write=write, whole=False)
 
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
@@ -182,7 +182,7 @@ async def list_or_get_watch(
         if limit is not None or cursor is not None:
             raise InvalidArgumentError("Pagination cannot be combined with to_uri lookup")
         to_uri = validate_request_viking_uri(to_uri, _ctx, field_name="to_uri")
-        _ctx.native_for(to_uri, write=False)
+        _ctx.native_for(to_uri, write=False, whole=False)
         task = await wm.get_task_by_uri(to_uri, account_id, user_id, role)
         if task is None or (active_only and not task.is_active):
             raise NotFoundError(to_uri, "watch_task")
@@ -294,7 +294,7 @@ async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestC
     """
     state = body.credential_state
     if body.is_active or (state and state.authorized and target.credential_paused):
-        ctx.native_for(target.to_uri, whole=True)
+        ctx.native_for(target.to_uri)
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
     try:
@@ -397,7 +397,7 @@ async def delete_watch_by_uri(
 
 async def _trigger_impl(target: WatchTask, ctx: RequestContext):
     """Report whether an ingestion Task was submitted or reused."""
-    ctx.native_for(target.to_uri, whole=True)
+    ctx.native_for(target.to_uri)
     receipt = await _wm().trigger(target.task_id)
     return Response(
         status="ok",

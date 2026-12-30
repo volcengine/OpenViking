@@ -182,6 +182,43 @@ async def test_a_mount_covers_a_directory_but_not_a_file(mixed, service):
     assert await read(api, HOME + "/c/b/own.md") == "own"
 
 
+async def test_directory_operations_never_reach_what_a_mount_covers(mixed, service):
+    api, create = mixed
+    clean, covered = "viking://resources/clean", DOCS + "/b/own.md"
+    for uri in (covered, clean + FILE):
+        await write(api, uri, "own")
+    export = await api("POST", "/pack/export", view=False, json={"uri": DOCS, "wait": False})
+    await get_task_tracker().wait(export["task_id"], "team", "assistant", timeout=20)
+    vendor = "viking://resources/vendor"
+    mounts = [dict(SUBSCRIBED, To=uri + "/b") for uri in (DOCS, vendor)]
+    await create([*ROOTS, *mounts], ["work"])
+    # This directory was only in the view, as the parent of a mount.
+    await api("POST", "/fs/mkdir", json={"uri": vendor})
+    await service.resources.wait_processed()
+    await api("POST", "/snapshot/commit", json={"message": "m", "paths": ["viking://resources"]})
+    preview = {"source_commit": "main", "dry_run": True}
+    # The same requests work on a directory without a mount.
+    for uri, status in ((DOCS, 409), (clean, 200)):
+        for method, path, args in (
+            ("GET", f"/snapshot/diff-paths?paths={uri}&to=main", None),
+            ("POST", "/snapshot/restore", {"project_dir": uri, **preview}),
+            ("POST", "/privacy-configs/scan", {"uri": uri}),
+            ("POST", "/content/set_tags", {"uri": uri, "tags": ["a=b"], "recursive": True}),
+            ("POST", "/content/batch_set_tags", {"uris": [uri], "tags": [], "recursive": True}),
+            ("POST", "/pack/export", {"uri": uri, "wait": False}),
+            ("POST", "/fs/cp", {"from_uri": uri, "to_uri": uri + "2", "recursive": True}),
+        ):
+            result = await api(method, path, status=status, json=args)
+            assert "own.md" not in json.dumps(result), path
+    await api("POST", "/pack/export", json={"uri": DOCS}, status=409)
+    await api("DELETE", "/acl", params={"uri": DOCS}, status=409)
+    error = await api("GET", "/pack/download/" + export["task_id"], status=409)
+    assert "viking://" not in json.dumps(error)
+    assert await read(api, covered, view=False) == "own"
+    operation = {"uri": DOCS + "/new.md", "content": "new"}
+    await api("POST", "/content/batch-write", json={"root_uri": DOCS, "operations": [operation]})
+
+
 async def test_a_recreated_user_is_a_different_one(mixed):
     api, create = mixed
     file = SHARED + "/work" + FILE
@@ -379,7 +416,9 @@ async def test_accounts_searched_together_match_one_by_one(users, service, monke
 
 async def test_session_search_matches_the_same_files_without_a_view(mixed, service, monkeypatch):
     api, create = mixed
-    copy, work = "viking://user/assistant/resources/copy", SHARED + "/work"
+    copy, work = "viking://user/assistant/resources/copy", HOME + "/work"
+    # A mount in the personal resources does not affect sessions.
+    await create([OWN, dict(SUBSCRIBED, To=work)], ["work"])
     await write(api, copy + FILE, "ViewToken work")
     await service.resources.wait_processed()
     session = (await api("POST", "/sessions", view=False, json={}))["session_id"]

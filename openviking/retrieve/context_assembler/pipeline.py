@@ -55,7 +55,7 @@ async def _load_session(
         return None
     try:
         # A view without the whole personal space recalls without the session.
-        ctx = ctx.native_for(canonical_user_root(ctx))
+        ctx = ctx.native_for(canonical_user_root(ctx), whole=False)
         session = await service.sessions.get(session_id, ctx, auto_create=auto_create)
         if not await session.is_materialized():
             return None
