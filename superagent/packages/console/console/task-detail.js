@@ -85,7 +85,7 @@ export function resolveTimelineStepMeta(step, { isLatest = false, isRunning = fa
   let tone = 'neutral';
   if (kind === 'task.turn_started') {
     tone = 'info';
-  } else if (kind === 'task.turn_completed' || kind === 'task.report_sent' || kind === 'task.report_settled' || kind === 'task.delivered') {
+  } else if (kind === 'task.turn_completed' || kind === 'task.report_sent' || kind === 'task.delivered') {
     tone = 'ok';
   } else if (kind === 'task.reported') {
     if (detailState === 'done') tone = 'ok';
@@ -94,7 +94,7 @@ export function resolveTimelineStepMeta(step, { isLatest = false, isRunning = fa
     else if (detailState === 'progress') tone = 'info';
   } else if (kind === 'task.report_failed') {
     tone = 'bad';
-  } else if (kind === 'task.report_uncertain' || kind === 'task.unrelayed' || kind === 'task.report_handed_back') {
+  } else if (kind === 'task.report_partial' || kind === 'task.report_settled' || kind === 'task.report_uncertain' || kind === 'task.unrelayed' || kind === 'task.report_handed_back') {
     tone = 'warn';
   } else if (kind === 'task.reopened' || kind === 'task.report_queued' || kind === 'task.runtime_switched') {
     tone = 'info';

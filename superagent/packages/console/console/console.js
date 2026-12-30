@@ -1997,7 +1997,9 @@ const TIMELINE_TEXT = localized(() => ({
   'task.runtime_switched': t("切换 Worker Runtime"),
   // Older Console servers called every settled report "delivered".
   'task.delivered': t("Router 已处理报告"),
-  'task.report_settled': t("Router 已处理报告"),
+  'task.report_partial': t("报告已部分发送"),
+  'task.report_superseded': t("新报告已取代待确认的问题"),
+  'task.report_settled': t("Router 已处理报告，送达待核"),
   'task.report_silent': t("Router 决定不转发报告"),
   'task.report_handed_back': t("本轮输入已全部退回"),
   'task.report_sent': t("报告已发送"),
@@ -2050,7 +2052,7 @@ function taskOverview(task) {
               h('span', { class: 'task-timeline-label' }, TIMELINE_TEXT[step.kind] ?? step.kind),
               mappedDetail
                 ? h('span', { class: `task-step-badge ${mappedDetail[1]}`.trim() }, mappedDetail[0])
-                : (step.detail ? h('span', { class: 'task-timeline-detail muted' }, `· ${step.detail}`) : null)),
+                : (step.detail ? h('span', { class: 'task-timeline-detail muted' }, `· ${step.detail === 'owner' ? t("发送给主人") : step.detail}`) : null)),
             h('span', { class: 'task-timeline-when num' }, time(step.at)));
         }))
         : h('div', { class: 'muted small-line' }, t("暂无记录的事件"))),

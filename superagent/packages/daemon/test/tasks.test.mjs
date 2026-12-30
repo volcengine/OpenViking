@@ -49,7 +49,7 @@ function setup(t, options = {}) {
   db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, tenant_key TEXT, kind TEXT);
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY, inbound_seq INTEGER, chat_id TEXT, thread_id TEXT,
       kind TEXT, status TEXT, text TEXT, detail_json TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, status TEXT, connector TEXT, conv_key TEXT);`);
   const executor = fakeExecutor();
   const relayed = [];
   const activities = [];
@@ -476,7 +476,8 @@ describe('TaskManager', () => {
     tasks.report('t1', { state: 'done', summary: 'S1', draft: 'D1' });
     executor.turns[0].finish({ text: '' });
     await settle();
-    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message' });
+    tasks.db.exec("INSERT INTO outbox(id, status) VALUES (1, 'SENT')");
+    tasks.settleReports({ taskIds: ['t1'], by: 'reply_message', outboxId: 1 });
     const other = row({ content: '基于这个函数写份新人培训文档' });
     tasks.route('t1', [other], 'owner');
     tasks.handBack('t1', tasks.inputsBySeq('t1', [other.seq]).map((input) => input.id), 'another result');
@@ -923,7 +924,7 @@ describe('TaskManager', () => {
     executor.turns[0].finish({ text: '' });
     await settle();
     assert.match(tasks.list({ taskId: 't1' })[0], /^t1 \[done\] .* · result not sent yet\n[\s\S]*\ndraft never sent:\n\| X 慢是因为缺索引\n/);
-    db.prepare('INSERT INTO outbox(id, remote_message_id, chat_id, payload_json, sent_at_ms) VALUES (7, ?, ?, ?, ?)')
+    db.prepare("INSERT INTO outbox(id, status, remote_message_id, chat_id, payload_json, sent_at_ms) VALUES (7, 'SENT', ?, ?, ?, ?)")
       .run('om_reply1', 'oc_a', JSON.stringify({ message_id: 'om_1', content: { type: 'markdown', text: 'X 慢是因为缺索引' } }), Date.now());
     assert.equal(tasks.settleReports({ taskIds: ['t1'], by: 'reply_message', outboxId: 7 }), 1);
     const detail = tasks.list({ taskId: 't1' })[0];
@@ -1186,7 +1187,7 @@ describe('TaskManager', () => {
     // one that does not name it leaves it, and nothing is offered again.
     const offeredBefore = relayed.length;
     assert.equal(tasks.settleReports({ seqs: [origin.seq], by: 'reply_message' }), 0);
-    db.prepare('INSERT INTO outbox(id, inbound_seq, remote_message_id) VALUES (9, ?, ?)').run(origin.seq, 'om_bot_late');
+    db.prepare("INSERT INTO outbox(id, status, inbound_seq, remote_message_id) VALUES (9, 'SENT', ?, ?)").run(origin.seq, 'om_bot_late');
     assert.equal(tasks.settleReports({ taskIds: ['t1'], seqs: [origin.seq], by: 'reply_message', outboxId: 9 }), 1);
     assert.equal(tasks.delivery(tasks.get('t1')).state, 'sent');
     assert.doesNotMatch(tasks.card(tasks.get('t1'), { detail: true }), /never sent/);
