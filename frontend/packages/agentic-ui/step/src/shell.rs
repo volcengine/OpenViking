@@ -1,0 +1,619 @@
+//! Direct EDGE_CURVE boundaries used by explicit solid and surface models.
+use crate::{geometry::*, part21::*, patch, spline, trim::Budget, Error::*, Mesh, Result};
+use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{PI, TAU};
+type Color = [f32; 3];
+struct Edge {
+    a: Id,
+    b: Id,
+    points: Vec<V>,
+    uses: i8,
+    count: u8,
+    owner: Id,
+}
+fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
+    let args = f.args(key, "EDGE_CURVE", 5)?;
+    let (a, b, k, same) = (
+        id(args[1])?,
+        id(args[2])?,
+        f.curve(id(args[3])?)?.0,
+        flag(args[4])?,
+    );
+    let (p, q) = (f.vertex(a)?, f.vertex(b)?);
+    let tol = 0.025 / scale;
+    let points = match f.kind(k)? {
+        "B_SPLINE_CURVE_WITH_KNOTS" | "" => spline::sample(f, k, p, q, same, tol)?,
+        "CIRCLE" | "ELLIPSE" => {
+            let circle = f.kind(k)? == "CIRCLE";
+            let c = f.args(k, f.kind(k)?, if circle { 3 } else { 4 })?;
+            let frame = f.frame(id(c[1])?)?;
+            let r = number(c[2])?;
+            let s = if circle { r } else { number(c[3])? };
+            if r <= 0. || s <= 0. {
+                return Err(Invalid);
+            }
+            let angle = |v: V| {
+                let l = frame.local(v);
+                (l.1 / s).atan2(l.0 / r)
+            };
+            let at = |t: f64| frame.o + frame.x * (r * t.cos()) + frame.y * (s * t.sin());
+            let sign = if same { 1. } else { -1. };
+            let start = angle(p);
+            let end = angle(q);
+            if (p - at(start)).norm() > tol || (q - at(end)).norm() > tol {
+                return Err(Invalid);
+            }
+            let span = if a == b {
+                TAU
+            } else {
+                ((end - start) * sign).rem_euclid(TAU)
+            };
+            let delta = (2. * (1. - 0.48 * tol / r.max(s)).clamp(-1., 1.).acos()).min(PI / 16.);
+            let n = (span / delta).ceil() as usize;
+            if !(1..=2048).contains(&n) {
+                return Err(Limit);
+            }
+            let mut v = vec![p];
+            for j in 1..n {
+                v.push(at(start + sign * span * (j as f64 / n as f64)))
+            }
+            v.push(q);
+            v
+        }
+        _ => f.sample(k, p, q, same, scale)?,
+    };
+    Ok(Edge {
+        a,
+        b,
+        points,
+        uses: 0,
+        count: 0,
+        owner: 0,
+    })
+}
+struct Body<'a> {
+    adjacent: BTreeMap<Id, Vec<Id>>,
+    samples: Budget,
+    f: &'a File,
+    scale: f64,
+    angle: f64,
+    mesh: &'a mut Mesh,
+    budget: Budget,
+    colors: BTreeMap<Id, Color>,
+    faces: BTreeSet<Id>,
+    shells: BTreeSet<Id>,
+}
+impl Body<'_> {
+    fn face(
+        &mut self,
+        k: Id,
+        edges: &mut BTreeMap<Id, Edge>,
+        color: Color,
+        rev: bool,
+    ) -> Result<()> {
+        if !self.faces.insert(k) {
+            return Err(Incomplete);
+        }
+        let a = self.f.args(k, "ADVANCED_FACE", 4)?;
+        let surface = id(a[2])?;
+        let sense = if flag(a[3])? != rev { 1. } else { -1. };
+        let mut rings = vec![];
+        let mut outer = false;
+        let bounds = refs(a[1])?;
+        if bounds.len() > 64 {
+            return Err(Limit);
+        }
+        let mut samples = Budget(16384);
+        for key in bounds {
+            let kind = self.f.kind(key)?;
+            let b = self.f.args(key, kind, 3)?;
+            let links = refs(self.f.args(id(b[1])?, "EDGE_LOOP", 2)?[1])?;
+            let positive = flag(b[2])?;
+            let mut ring = Vec::<(V, [Id; 2])>::new();
+            let mut previous = 0;
+            let (mut first, mut prev) = (None, None);
+            for link in links {
+                let l = self.f.args(link, "ORIENTED_EDGE", 5)?;
+                let index = id(l[3])?;
+                let forward = flag(l[4])?;
+                let e = match edges.entry(index) {
+                    std::collections::btree_map::Entry::Occupied(i) => i.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(i) => {
+                        i.insert(edge(self.f, index, self.scale)?)
+                    }
+                };
+                if e.count >= 2 {
+                    return Err(Invalid);
+                }
+                if e.count == 0 {
+                    self.samples.spend(e.points.len())?;
+                    e.owner = k;
+                } else {
+                    self.adjacent.entry(k).or_default().push(e.owner);
+                    self.adjacent.entry(e.owner).or_default().push(k);
+                }
+                e.count += 1;
+                e.uses += if forward == positive { 1 } else { -1 };
+                let (p, q) = if forward { (e.a, e.b) } else { (e.b, e.a) };
+                if prev.is_some_and(|k| k != p) {
+                    return Err(Incomplete);
+                }
+                first.get_or_insert(p);
+                prev = Some(q);
+                samples.spend(e.points.len())?;
+                self.budget.spend(e.points.len())?;
+                if ring.len() + e.points.len() > 8192 {
+                    return Err(Limit);
+                }
+                // Retain both incident curve IDs at a trim corner. Reversing a
+                // ring preserves membership, even across the closing edge.
+                for i in 0..e.points.len() - 1 {
+                    let j = if forward { i } else { e.points.len() - 1 - i };
+                    ring.push((e.points[j], [previous, index]));
+                    previous = index;
+                }
+            }
+            if first != prev {
+                return Err(Incomplete);
+            }
+            ring.first_mut().ok_or(Incomplete)?.1[0] = previous;
+            if !positive {
+                ring.reverse()
+            }
+            match kind {
+                "FACE_OUTER_BOUND" if !outer => {
+                    outer = true;
+                    rings.insert(0, ring)
+                }
+                "FACE_BOUND" => rings.push(ring),
+                _ => return Err(Unsupported),
+            }
+        }
+        if !outer || rings.len() > 64 {
+            return Err(Unsupported);
+        }
+        let mut boundary = std::collections::HashMap::new();
+        let mut mark = |p: [f32; 3], q: [f32; 3], sign: i32| {
+            let (a, b) = (crate::key(p), crate::key(q));
+            if a != b {
+                *boundary.entry((a.min(b), a.max(b))).or_insert(0) +=
+                    if a < b { sign } else { -sign };
+            }
+        };
+        for ring in &rings {
+            for (&(a, _), &(b, _)) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                mark(
+                    (a * self.scale).position()?,
+                    (b * self.scale).position()?,
+                    -1,
+                );
+            }
+        }
+        let mut m = patch::mesh(
+            self.f,
+            surface,
+            rings,
+            self.scale,
+            &mut self.budget,
+            self.angle,
+        )?;
+        let out = &mut self.mesh;
+        let base = out.positions.len();
+        if base + m.vertices.len() > 1_000_000
+            || out.indices.len() + m.triangles.len() * 3 > 3_000_000
+        {
+            return Err(Limit);
+        }
+        let c = self.colors.get(&k).copied().unwrap_or(color);
+        for v in &m.vertices {
+            out.positions.push((v.p * self.scale).position()?);
+            out.normals.push((v.normal * sense).array());
+            out.colours.push(c);
+        }
+        repair_collinear(out, base, &mut m.triangles)?;
+        let mut signed = 0.;
+        let mut emitted = 0;
+        for [x, y, z] in m.triangles {
+            let (a, b, c) = (m.vertices[x], m.vertices[y], m.vertices[z]);
+            let cross = (b.p - a.p).cross(c.p - a.p);
+            signed += cross.dot(a.normal + b.normal + c.normal);
+            let t = if rev { [x, z, y] } else { [x, y, z] };
+            let t = t.map(|j| (j + base) as u32);
+            let [i, j, k] = t.map(|q| out.point(q));
+            if (j - i).cross(k - i).norm() < 1e-15 {
+                continue;
+            }
+            for (a, b) in [(x, y), (y, z), (z, x)] {
+                mark(out.positions[base + a], out.positions[base + b], 1)
+            }
+            out.indices.extend(t);
+            emitted += 1;
+        }
+        if emitted == 0 || signed * sense * (if rev { -1. } else { 1. }) <= 0. {
+            return Err(Incomplete);
+        }
+        if boundary.values().any(|&n| n != 0) {
+            return Err(Incomplete);
+        }
+        out.faces += 1;
+        Ok(())
+    }
+    fn shell(&mut self, key: Id, open: bool, rev: bool, color: Color) -> Result<()> {
+        if !self.shells.insert(key) {
+            return Err(Incomplete);
+        }
+        let name = if open { "OPEN_SHELL" } else { "CLOSED_SHELL" };
+        let faces = refs(self.f.args(key, name, 2)?[1])?;
+        if faces.is_empty() {
+            return Err(Incomplete);
+        }
+        let mut edges = BTreeMap::new();
+        let start = self.mesh.indices.len();
+        let first = self.mesh.positions.len();
+        let first_face = self.mesh.face_ranges.len();
+        self.adjacent.clear();
+        for &face in &faces {
+            let vertex = self.mesh.positions.len();
+            let index = self.mesh.indices.len();
+            self.face(face, &mut edges, color, rev)?;
+            self.mesh.record_face(face, vertex, index);
+        }
+        let mut reached = BTreeSet::new();
+        let mut stack = vec![faces[0]];
+        while let Some(face) = stack.pop() {
+            if reached.insert(face) {
+                if let Some(next) = self.adjacent.get(&face) {
+                    stack.extend(next.iter().copied())
+                }
+            }
+        }
+        if reached.len() != faces.len() {
+            return Err(Incomplete);
+        }
+        // Resolve coincident ears after the entire shell is known. This
+        // keeps the choice independent of the order of faces in the file.
+        let mut ranges = BTreeMap::new();
+        for &row in &self.mesh.face_ranges[first_face..] {
+            ranges.insert(row[0], row);
+        }
+        for (&face, &[_, _, index, count]) in &ranges {
+            if count != 6 {
+                continue;
+            }
+            let Some(adjacent) = self.adjacent.get(&face) else {
+                continue;
+            };
+            if adjacent.len() != 4 {
+                continue;
+            }
+            let repeated = adjacent
+                .iter()
+                .copied()
+                .filter(|id| adjacent.iter().filter(|v| *v == id).count() == 2)
+                .collect::<BTreeSet<_>>();
+            if repeated.is_empty() {
+                continue;
+            }
+            let surface = id(self.f.args(face, "ADVANCED_FACE", 4)?[2])?;
+            if self.f.kind(surface)? != "PLANE" {
+                continue;
+            }
+            let neighbours = repeated
+                .iter()
+                .filter_map(|key| ranges.get(key).copied())
+                .collect::<Vec<_>>();
+            separate_quad(self.mesh, index as usize, &neighbours, &mut self.budget)?;
+        }
+        if !open {
+            let origin = self.mesh.point(self.mesh.indices[start]);
+            let mut volume = 0.;
+            for &[a, b, c] in self.mesh.indices[start..].as_chunks::<3>().0 {
+                let p = |i| self.mesh.point(i) - origin;
+                volume += p(a).dot(p(b).cross(p(c))) / 6.;
+            }
+            if !volume.is_finite() || volume == 0. || (!rev && volume < 0.) {
+                return Err(Incomplete);
+            }
+            // Some exporters already orient the underlying shell towards
+            // the void. Use the signed volume to avoid reversing it twice.
+            if rev && volume > 0. {
+                for t in self.mesh.indices[start..].as_chunks_mut::<3>().0 {
+                    t.swap(1, 2)
+                }
+                for n in &mut self.mesh.normals[first..] {
+                    *n = n.map(|x| -x)
+                }
+                volume = -volume;
+            }
+            self.mesh.volume += volume;
+        }
+        if edges
+            .values()
+            .any(|e| !(open && e.count == 1) && e.uses != 0)
+        {
+            return Err(Incomplete);
+        }
+        Ok(())
+    }
+    fn part(&mut self, k: Id) -> Result<()> {
+        let color = self
+            .colors
+            .get(&k)
+            .copied()
+            .unwrap_or([0.078, 0.275, 0.491]);
+        match self.f.kind(k)? {
+            "MANIFOLD_SOLID_BREP" => self.shell(
+                id(self.f.args(k, "MANIFOLD_SOLID_BREP", 2)?[1])?,
+                false,
+                false,
+                color,
+            ),
+            "BREP_WITH_VOIDS" => {
+                let a = self.f.args(k, "BREP_WITH_VOIDS", 3)?;
+                self.shell(id(a[1])?, false, false, color)?;
+                for inner in refs(a[2])? {
+                    let b = self.f.args(inner, "ORIENTED_CLOSED_SHELL", 4)?;
+                    if flag(b[3])? {
+                        return Err(Unsupported);
+                    }
+                    self.shell(id(b[2])?, false, true, color)?;
+                }
+                Ok(())
+            }
+            "SHELL_BASED_SURFACE_MODEL" => {
+                for shell in refs(self.f.args(k, "SHELL_BASED_SURFACE_MODEL", 2)?[1])? {
+                    self.shell(shell, true, false, color)?
+                }
+                Ok(())
+            }
+            _ => Err(Unsupported),
+        }
+    }
+}
+pub fn build(
+    f: &File,
+    parts: BTreeSet<Id>,
+    scale: f64,
+    angle: f64,
+    mesh: &mut Mesh,
+) -> Result<BTreeMap<Id, [usize; 4]>> {
+    let mut body = Body {
+        adjacent: BTreeMap::new(),
+        samples: Budget(1000000),
+        f,
+        scale,
+        angle,
+        mesh,
+        colors: f.colours()?,
+        budget: Budget(160_000_000),
+        faces: BTreeSet::new(),
+        shells: BTreeSet::new(),
+    };
+    let mut ranges = BTreeMap::new();
+    for k in parts {
+        let v = body.mesh.positions.len();
+        let i = body.mesh.indices.len();
+        body.part(k)?;
+        let (n, m) = (body.mesh.positions.len() - v, body.mesh.indices.len() - i);
+        if n == 0 || m == 0 {
+            return Err(Incomplete);
+        }
+        ranges.insert(k, [v, n, i, m]);
+    }
+    if body.faces.len() != f.ids("ADVANCED_FACE").count()
+        || body.shells.len() != f.ids("CLOSED_SHELL").count() + f.ids("OPEN_SHELL").count()
+        || ranges.len()
+            != [
+                "MANIFOLD_SOLID_BREP",
+                "BREP_WITH_VOIDS",
+                "SHELL_BASED_SURFACE_MODEL",
+            ]
+            .iter()
+            .map(|k| f.ids(k).count())
+            .sum::<usize>()
+    {
+        return Err(Incomplete);
+    }
+    Ok(ranges)
+}
+
+// If f32 rounding puts a middle vertex on a neighbouring diagonal,
+// split the adjacent triangle there. Never drop a nonzero boundary.
+fn repair_collinear(mesh: &Mesh, base: usize, tris: &mut [[usize; 3]]) -> Result<()> {
+    let point = |i: usize| mesh.point((base + i) as u32);
+    let mut attempts = 0;
+    for i in 0..tris.len() {
+        let t = tris[i];
+        let [x, y, z] = t.map(point);
+        if (y - x).cross(z - x).norm() >= 1e-15 {
+            continue;
+        }
+        if (y - x).norm() == 0. || (z - x).norm() == 0. || (y - z).norm() == 0. {
+            continue;
+        }
+        attempts += 1;
+        if attempts > 32 {
+            return Err(Limit);
+        }
+        let mut fixed = false;
+        for j in 0..3 {
+            let (a, b, c) = (t[j], t[(j + 1) % 3], t[(j + 2) % 3]);
+            if (point(c) - point(a)).dot(point(c) - point(b)) >= 0. {
+                continue;
+            }
+            if let Some((k, d)) = tris.iter().enumerate().find_map(|(k, q)| {
+                (0..3)
+                    .find(|&l| q[l] == b && q[(l + 1) % 3] == a)
+                    .map(|l| (k, q[(l + 2) % 3]))
+            }) {
+                tris[i] = [b, c, d];
+                tris[k] = [c, a, d];
+                fixed = true;
+                break;
+            }
+        }
+        if !fixed {
+            return Err(Incomplete);
+        }
+    }
+    Ok(())
+}
+
+// A separating face plane is sufficient. Reject an inconclusive pair
+// rather than replacing a contact by a crossing. Only matching endpoints
+// (and hence a common boundary segment) may lie on the separating plane.
+fn separated(mesh: &Mesh, face: [u32; 3], other: [u32; 3]) -> bool {
+    let key = |i: u32| crate::key(mesh.positions[i as usize]);
+    let keys = face.map(key);
+    let [a, b, c] = face.map(|i| mesh.point(i));
+    let normal = (b - a).cross(c - a);
+    let mut side = 0.;
+    for index in other {
+        if keys.contains(&key(index)) {
+            continue;
+        }
+        let delta = mesh.point(index) - a;
+        let distance = normal.dot(delta);
+        let roundoff = 32. * f64::EPSILON * (b - a).norm() * (c - a).norm() * delta.norm();
+        if distance.abs() <= roundoff || side * distance < 0. {
+            return false;
+        }
+        side = distance;
+    }
+    side != 0.
+}
+
+// At the tip of a narrow slot two faces can share two consecutive
+// boundary segments. Cutting the same ear on each face seals the slot
+// with two coincident triangles. Keep all four edges of the planar face.
+fn separate_quad(
+    mesh: &mut Mesh,
+    start: usize,
+    neighbours: &[[u32; 4]],
+    budget: &mut Budget,
+) -> Result<()> {
+    let tris = &mesh.indices[start..start + 6];
+    let (left, right) = tris.split_at(3);
+    let Some(i) = (0..3).find(|&i| right.contains(&left[i]) && right.contains(&left[(i + 1) % 3]))
+    else {
+        return Ok(());
+    };
+    let (a, b, c) = (left[i], left[(i + 1) % 3], left[(i + 2) % 3]);
+    let d = *right.iter().find(|v| !left.contains(v)).ok_or(Incomplete)?;
+    let normal = |x, y, z| (mesh.point(y) - mesh.point(x)).cross(mesh.point(z) - mesh.point(x));
+    let [nx, ny, nz] = mesh.normals[a as usize];
+    let outward = V(nx.into(), ny.into(), nz.into());
+    let n = normal(a, b, c);
+    if n.dot(outward) <= 0.
+        || [normal(b, a, d), normal(c, d, b), normal(d, c, a)]
+            .iter()
+            .any(|&m| n.dot(m) <= 0.0 || outward.dot(m) <= 0. || m.norm() < 1e-15)
+    {
+        return Ok(());
+    }
+    let key = |i: u32| crate::key(mesh.positions[i as usize]);
+    let [x, y, z, w] = [a, b, c, d].map(key);
+    let mut conflict = false;
+    for &[_, _, first, count] in neighbours {
+        budget.spend(count as usize)?;
+        for tri in mesh.indices[first as usize..(first + count) as usize]
+            .as_chunks::<3>()
+            .0
+        {
+            let keys = tri.map(key);
+            if [[c, d, b], [d, c, a]]
+                .iter()
+                .any(|&new| !separated(mesh, new, *tri) && !separated(mesh, *tri, new))
+            {
+                return Ok(());
+            }
+            if keys.contains(&z) && keys.contains(&w) {
+                return Ok(());
+            }
+            // Only resolve exact opposite winding across a shared corner.
+            for j in 0..3 {
+                let [u, v, r] = [keys[j], keys[(j + 1) % 3], keys[(j + 2) % 3]];
+                if [u, v, r] == [y, x, z] || [u, v, r] == [x, y, w] {
+                    conflict = true;
+                }
+            }
+        }
+    }
+    if conflict {
+        mesh.indices[start..start + 6].copy_from_slice(&[c, d, b, d, c, a]);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opposite_ear_on_a_slot_is_resolved_in_either_face_order() {
+        // The tip of a slot touches along two successive edges. The
+        // opposite diagonal must remain on the exterior side of the slit.
+        let quad = [0, 1, 2, 1, 0, 3];
+        let adjacent = [1, 0, 2, 0, 1, 4];
+        for first in [false, true] {
+            let mut mesh = Mesh {
+                positions: vec![
+                    [0., 0., 0.],
+                    [1., 1., 0.00001],
+                    [0., 1., 0.],
+                    [1., 0., 0.],
+                    [1., 0., 0.001],
+                ],
+                normals: vec![[0., 0., 1.]; 5],
+                indices: if first {
+                    [quad, adjacent].concat()
+                } else {
+                    [adjacent, quad].concat()
+                },
+                ..Mesh::default()
+            };
+            let start = if first { 0 } else { 6 };
+            let neighbour = 6 - start;
+            separate_quad(
+                &mut mesh,
+                start,
+                &[[1, 0, neighbour as u32, 6]],
+                &mut Budget(100),
+            )
+            .unwrap();
+            assert_eq!(mesh.indices[start..start + 6], [2, 3, 1, 3, 2, 0]);
+            assert_eq!(mesh.indices[neighbour..neighbour + 6], adjacent);
+            assert!(mesh.point(1).2 > mesh.point(3).2);
+
+            // The same connectivity with a reversed gap would pierce the
+            // neighbouring face. Leave the original fault visible to audit.
+            mesh.indices[start..start + 6].copy_from_slice(&quad);
+            mesh.positions[1][2] *= -1.;
+            separate_quad(
+                &mut mesh,
+                start,
+                &[[1, 0, neighbour as u32, 6]],
+                &mut Budget(100),
+            )
+            .unwrap();
+            assert_eq!(mesh.indices[start..start + 6], quad);
+        }
+    }
+    #[test]
+    fn matching_direction_or_concave_quads_do_not_trigger_a_swap() {
+        let mut mesh = Mesh {
+            positions: vec![[0., 0., 0.], [1., 1., 0.], [0., 1., 0.], [1., 0., 0.]],
+            normals: vec![[0., 0., 1.]; 4],
+            indices: vec![0, 1, 2, 1, 0, 3, 0, 1, 2],
+            ..Mesh::default()
+        };
+        let adjacent = [[1, 0, 6, 3]];
+        separate_quad(&mut mesh, 0, &adjacent, &mut Budget(32)).unwrap();
+        assert_eq!(mesh.indices[..6], [0, 1, 2, 1, 0, 3]);
+        mesh.indices.swap(6, 7);
+        mesh.positions[3] = [0.25, 0., 0.];
+        mesh.positions[0] = [0.2, 0.2, 0.];
+        separate_quad(&mut mesh, 0, &adjacent, &mut Budget(32)).unwrap();
+        assert_eq!(mesh.indices[..6], [0, 1, 2, 1, 0, 3]);
+    }
+}

@@ -1,4 +1,5 @@
 import type { FilePreviewDirectoryTab, FilePreviewFileTab } from './types.js';
+import { isStep } from '@openviking/agentic-ui/file-viewer/adapters/step';
 import type { FileSource } from '@openviking/agentic-ui/file-viewer';
 
 import type { FilePreviewSource } from './types.js';
@@ -19,7 +20,10 @@ function encodeText(content: string): Uint8Array {
 export function toFileSource(
   source: FilePreviewSource,
 ): FileSource | undefined {
-  const { content, file, url, fileName, fileType } = source;
+  const { content, file, url, fileName } = source;
+  const step = isStep(fileName, file?.type);
+  if (step && typeof content === 'string') return undefined;
+  const fileType = step ? 'step' : source.fileType;
 
   if (typeof content === 'string') {
     return {

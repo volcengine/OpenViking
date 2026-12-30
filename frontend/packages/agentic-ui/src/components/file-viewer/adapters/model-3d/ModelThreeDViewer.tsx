@@ -95,7 +95,6 @@ export const ModelThreeDViewer: FC<Props> = ({
         ariaLabel={fileName}
         environment={{ url: null }}
         format={format}
-        renderer={format === "step" ? { toneMapping: "none" } : undefined}
         maxFileBytes={prepared.maxFileBytes}
         onError={handleError}
         onProgress={setProgress}

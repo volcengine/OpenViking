@@ -424,7 +424,9 @@ export const ThreeDFileViewer = ({
   // biome-ignore lint/correctness/useExhaustiveDependencies: resource and material signatures avoid reloads caused only by new array/object identities; runtimeVersion starts the first load.
   useEffect(() => {
     const runtime = runtimeRef.current;
-    if (!runtime) return;
+    // mountScene sets the ref before publishing its first version. Starting
+    // here on version zero can spawn a worker just to abort it on that update.
+    if (!runtime || runtimeVersion === 0) return;
     let cancelled = false;
     const abortController = new AbortController();
     const loadProgress = createModelLoadProgress((value, phase) => {
@@ -499,7 +501,8 @@ export const ThreeDFileViewer = ({
             ...geometry,
             smoothNormals: geometry.smoothNormals ?? loaded.format !== "step",
           });
-        upgradeModelMaterials(loaded.object, material.upgradePhongToPhysical ?? false);
+        const step = loaded.format === "step";
+        upgradeModelMaterials(loaded.object, material.upgradePhongToPhysical ?? false, step);
         runtime.materials = createMaterialController(loaded.object);
         runtime.materials.apply(effectiveShader, material);
         runtime.scene.add(loaded.object);
@@ -511,6 +514,7 @@ export const ThreeDFileViewer = ({
             runtime.scene,
             runtime.camera,
             abortController.signal,
+            step,
           );
           if (cancelled) return;
         }

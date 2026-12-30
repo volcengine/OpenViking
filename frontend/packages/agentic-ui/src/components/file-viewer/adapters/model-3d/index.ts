@@ -10,6 +10,7 @@ import {
   MIB,
   type AdapterFileSizeOptions,
 } from "../../core/gate";
+import { getStepWorker, isStep, STEP_BYTES } from "../step";
 import { defineAdapter } from "../../core/defineAdapter";
 
 const GLB_MAGIC = 0x46546c67;
@@ -107,7 +108,22 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
       },
     );
     return () => ({
-      assess: fileSizePolicy.assess,
+      assess: async (content, ctx) => {
+        const step = isStep(ctx.fileName, ctx.mimeType) || /^ste?p$/.test(ctx.fileType);
+        if (!step) return fileSizePolicy.assess(content, ctx);
+        if (!getStepWorker()) return { mode: "download", reason: "unsupported" };
+        const { hardBytes, softBytes } = fileSizePolicy.resolve(ctx);
+        const hard = typeof hardBytes === "number" ? Math.min(hardBytes, STEP_BYTES) : STEP_BYTES;
+        if (ctx.size !== undefined && ctx.size > hard)
+          return { mode: "download", reason: "3d-security-limit" };
+        // Enforce the cap before reading even the first chunk of an unknown-size URL.
+        content.setReadLimit(hard);
+        if (typeof softBytes === "number" && softBytes < hard) {
+          const length = ctx.size ?? (await content.getHeadBytes(softBytes + 1)).byteLength;
+          if (length > softBytes) return { mode: "confirm", reason: "oversized" };
+        }
+        return { mode: "full" };
+      },
       load: async () => {
         const { ModelThreeDViewer } = await import("./ModelThreeDViewer");
         return {
@@ -120,7 +136,7 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
       },
       match: {
         extensions: ["gltf", "glb", "obj", "fbx", "step", "stp"],
-        fileTypes: ["3d"],
+        fileTypes: ["3d", "step", "stp"],
         mimeTypes: [
           "model/gltf-binary",
           "model/gltf+json",
@@ -129,7 +145,10 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
           "application/step",
           "application/x-step",
         ],
-        sniff: (head, ctx) => sniff3D(head, ctx) !== null,
+        sniff: (head, ctx) => {
+          const format = sniff3D(head, ctx);
+          return format !== null && format !== "step";
+        },
       },
       mode: "content-based",
       name: "model3d",
@@ -144,13 +163,20 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
         if (ctx.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
         const format = detectFormat(head, meta.fileName);
+        if ((format === "step" || isStep(meta.fileName, meta.mimeType)) &&
+          (format !== "step" || !getStepWorker() || blob.size > STEP_BYTES ||
+           !/^\s*ISO-10303-21\s*;/i.test(textDecoder.decode(head)))) {
+          throw Object.assign(new Error("Invalid STEP source"), {
+            downloadReason: "corrupt-or-unsupported-3d",
+          });
+        }
         const fileName = meta.fileName ?? `model.${format}`;
         const mainFile = new File([blob], fileName, {
           type: blob.type || "application/octet-stream",
         });
 
         const resourceFiles: File[] = [];
-        for (const [key, resolved] of ctx.resources) {
+        for (const [key, resolved] of format === "step" ? [] : ctx.resources) {
           const resourceBlob = await resolved.getBlob();
           const resourceName = key.split("/").pop() ?? key;
           resourceFiles.push(

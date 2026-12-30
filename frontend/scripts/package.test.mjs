@@ -150,7 +150,7 @@ test('Modal remains internal and has no root or subpath API', async () => {
   }
 });
 
-test('npm package includes all PDF runtime and font license notices', async () => {
+test('npm package keeps PDF notices and excludes both STEP engines', async () => {
   const [pack] = JSON.parse(
     execFileSync('npm', ['pack', '--dry-run', '--json'], {
       cwd: packageRoot,
@@ -158,6 +158,16 @@ test('npm package includes all PDF runtime and font license notices', async () =
     }),
   );
   const packed = new Set(pack.files.map(({ path }) => path));
+  for (const file of packed) {
+    assert.doesNotMatch(file, /ov-cad|step-worker|occt-import-js/i);
+    if (!/\.(?:[cm]?js|map|wasm)$/.test(file)) continue;
+    const contents = await readFile(new URL(file, packageRoot));
+    assert.doesNotMatch(
+      contents.toString('latin1'),
+      /ReadStepFile|occtimportjs|step_(?:input|parse)_v\d+|ov-cad\./,
+      file,
+    );
+  }
   for (const [, target] of pdfAssets) {
     if (!target.startsWith('licenses/')) continue;
     const shipped = 'dist/licenses/pdf/' + target.slice('licenses/'.length);

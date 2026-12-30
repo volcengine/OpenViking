@@ -66,6 +66,8 @@
   ],
   "scripts": {
     "build": "node scripts/ensureAssets.mjs --all",
+    "test:step": "npm run build:step && node --test --test-concurrency=2 step/tests/worker.test.mjs step/tests/upload.test.mjs",
+    "build:step": "node scripts/buildStep.mjs",
     "prepare:assets": "node scripts/ensureAssets.mjs --all --force",
     "test": "rs test",
     "typecheck": "node scripts/typecheck.mjs"
@@ -95,7 +97,6 @@
     "@embedpdf/plugin-selection": "2.15.0",
     "@embedpdf/plugin-viewport": "2.15.0",
     "@embedpdf/plugin-zoom": "2.15.0",
-    "@file-viewer/geometry-engine": "3.2.2",
     "@noble/hashes": "2.2.0",
     "@node-projects/acad-ts": "3.6.0",
     "@radix-ui/react-tooltip": "^1.2.8",
@@ -138,7 +139,6 @@
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "micromark-extension-gfm-table": "^2.1.1",
     "micromark-extension-gfm-task-list-item": "^2.1.0",
-    "occt-import-js": "0.0.23",
     "prismjs": "^1.30.0",
     "rc-resize-observer": "^1.4.3",
     "react-virtuoso": "^4.18.3",

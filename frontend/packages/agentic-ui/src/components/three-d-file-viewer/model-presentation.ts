@@ -132,30 +132,33 @@ const cloneAsPhysical = (material: Material) => {
 export const upgradeModelMaterials = (
   object: Object3D,
   upgradePhongToPhysical: boolean,
+  shareMaterials = false,
 ) => {
-  const replaced = new Set<Material>();
+  const replaced = new Map<Material, Material>();
   object.traverse((child) => {
     if (!(child instanceof Mesh)) return;
     const source = Array.isArray(child.material)
       ? child.material
       : [child.material];
     const upgraded = source.map((material) => {
-      if (
-        material instanceof MeshStandardMaterial &&
-        !(material instanceof MeshPhysicalMaterial)
-      ) {
-        replaced.add(material);
-        return cloneAsPhysical(material);
+      if (shareMaterials) {
+        const existing = replaced.get(material);
+        if (existing) return existing;
       }
-      if (upgradePhongToPhysical && material instanceof MeshPhongMaterial) {
-        replaced.add(material);
-        return cloneAsPhysical(material);
+      if (
+        (material instanceof MeshStandardMaterial &&
+          !(material instanceof MeshPhysicalMaterial)) ||
+        (upgradePhongToPhysical && material instanceof MeshPhongMaterial)
+      ) {
+        const physical = cloneAsPhysical(material);
+        replaced.set(material, physical);
+        return physical;
       }
       return material;
     });
     child.material = Array.isArray(child.material) ? upgraded : upgraded[0];
   });
-  replaced.forEach((material) => material.dispose());
+  for (const material of replaced.keys()) material.dispose();
 };
 
 export interface ThreeDMaterialController {

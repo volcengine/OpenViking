@@ -27,6 +27,8 @@ const BINARY_EXTENSIONS = new Set([
   'ico',
   'svg',
   // 文档 Documents
+  'step',
+  'stp',
   'pdf',
   'doc',
   'docx',
@@ -81,6 +83,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   bmp: 'image/bmp',
   ico: 'image/x-icon',
   svg: 'image/svg+xml',
+  step: 'model/step',
+  stp: 'model/step',
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
