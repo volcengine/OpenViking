@@ -1,5 +1,10 @@
-import { i18next } from '../../../i18n/instance.js';
+import { getI18nLanguage, i18next } from '../../../i18n/instance.js';
 import { localizedCopy } from '../../../shared/localized-copy.js';
+
+const compileGuideHref = () =>
+  getI18nLanguage() === 'en'
+    ? 'https://docs.openviking.ai/en/features/context-compilation'
+    : 'https://docs.openviking.net/zh/features/context-compilation';
 
 export const getCommandGuidesCopy = localizedCopy(
   () =>
@@ -64,7 +69,7 @@ export const getCommandGuidesCopy = localizedCopy(
                 'console_command_guides_compile_create_quick_start_documentation_label',
                 '操作指南',
               ),
-              href: 'https://docs.volcengine.com/docs/vector-database-vikingdb/compile-resource?lang=zh',
+              href: compileGuideHref(),
             },
             steps: [
               {
@@ -102,7 +107,7 @@ export const getCommandGuidesCopy = localizedCopy(
                 'console_command_guides_compile_quick_start_documentation_label',
                 '操作指南',
               ),
-              href: 'https://docs.volcengine.com/docs/vector-database-vikingdb/compile-resource?lang=zh',
+              href: compileGuideHref(),
             },
             steps: [
               {

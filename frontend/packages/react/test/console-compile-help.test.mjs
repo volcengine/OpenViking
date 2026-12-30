@@ -58,6 +58,12 @@ test('Console shows the Compile guide and extended parameters in the selected lo
           'update_schedule.minute',
         ],
       );
+      assert.equal(
+        hint.querySelector('a').href,
+        language === 'zh'
+          ? 'https://docs.openviking.net/zh/features/context-compilation'
+          : 'https://docs.openviking.ai/en/features/context-compilation',
+      );
       assert.match(hint.textContent, modelHelp);
       assert.match(hint.textContent, runtimeHelp);
       assert.doesNotMatch(hint.textContent, /doubao-2-1-lite/);

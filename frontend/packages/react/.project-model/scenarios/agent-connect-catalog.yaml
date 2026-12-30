@@ -12,6 +12,8 @@ business_rules:
     description: 目录和界面文案使用组件库独立 i18next 实例的当前语言；组件不接收 locale，宿主未指定语言时默认中文。
   - id: agent_connect.rule.local_ui_copy
     description: 界面文案和 Hermes 自定义服务提示从 i18next 默认的 openviking-ui 命名空间读取，未命中时使用调用处的中文原文。宿主给当前语言合并新词条后，已挂载的界面立即显示新文案。列表条目、指南及安装模板按当前语言从文档站加载。
+  - id: agent_connect.rule.hermes_connection
+    description: 服务地址为 Volcengine 或 BytePlus 托管服务时，Hermes 按目录原文展示选择 OpenViking Managed Service 的步骤；其他地址改为选择 Custom 并填写服务地址。
   - id: agent_connect.rule.catalog_request_failure
     description: 首次请求在收到响应前遇到网络错误或超时时，展示同语言的随包官方目录快照。HTTP 错误或响应解析、校验失败时，显示错误与重试。后台刷新失败时保留正在展示的目录。
   - id: agent_connect.rule.catalog_selection
@@ -72,4 +74,5 @@ implementation:
     - test/agent-connect-catalog-errors.test.mjs
     - test/agent-connect-selection.test.mjs
     - test/agent-connect-installer.test.mjs
+    - test/agent-connect-hermes-instructions.test.mjs
     - test/agent-connect-prelaunch.test.mjs

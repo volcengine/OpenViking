@@ -8,6 +8,8 @@ import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 
 const initialEndpoint = 'https://first.example/openviking';
 const custom = 'https://custom.example/openviking';
+const byteplus =
+  'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking';
 const click = (button) => act(async () => button.click());
 
 test('host endpoint reaches displayed and copied instructions across catalogs and locales', async (t) => {
@@ -58,12 +60,12 @@ test('host endpoint reaches displayed and copied instructions across catalogs an
         }
       }
     }
-    await host.render(
-      createElement(AgentConnect, { ...props, baseUrl: custom }),
-    );
-    await click(host.container.querySelector('.ov-agent-connect__copy'));
-    assert.ok(copied.at(-1).includes(custom));
-    assert.ok(!copied.at(-1).includes(initialEndpoint));
+    for (const baseUrl of [custom, byteplus]) {
+      await host.render(createElement(AgentConnect, { ...props, baseUrl }));
+      await click(host.container.querySelector('.ov-agent-connect__copy'));
+      assert.ok(copied.at(-1).includes(baseUrl));
+      assert.ok(!copied.at(-1).includes(initialEndpoint));
+    }
   } finally {
     await host.unmount();
   }
