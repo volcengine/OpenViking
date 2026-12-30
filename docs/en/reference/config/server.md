@@ -529,6 +529,23 @@ Both `redis_postgres` and `redis_mysql` expire account cache entries 60 seconds 
 
 The database remains the source of truth. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
 
+## Expiry scheduling (`expiry`) {#shared-expiry-store}
+
+Session idle auto-commit (`memory.session_auto_commit.enabled`) and scheduled Compile (`compile_api.scheduler_enabled`) are off by default. Snapshot GC runs when both `git.enabled` and `git.snapshot.gc.enabled` are on (both default to `true`). These features share one expiry store. When all three are off, the server does not open an expiry database or start an expiry publisher.
+
+On a single host, omit `expiry`: SQLite uses `<storage.workspace>/_system/expiry/expiry.db` on a writable persistent volume. To override its settings, use `expiry.sqlite.path` (absolute path) or `expiry.sqlite.busy_timeout_ms` (default `5000`). For multiple hosts, point the services, publishers, and workers to the same Redis instance and namespace:
+
+```json
+{
+  "cache": {"instances": {"default": {"provider": "redis", "params": {
+    "endpoints": ["redis://redis.example.com:6379"], "default_ttl_seconds": 0
+  }}}},
+  "expiry": {"provider": "redis", "cache": {"instance": "default"}}
+}
+```
+
+An explicit `expiry.provider` wins. If omitted, `expiry.cache.instance` selects Redis, then a non-null `expiry.sqlite` selects SQLite (`{}` uses defaults); otherwise the default is SQLite. An invalid selected provider or Redis instance raises an error instead of switching stores. See the [upgrade notes](../../operate/deployment/upgrade.md#shared-expiry) for existing local timers.
+
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
 ```json
@@ -543,7 +560,7 @@ The database remains the source of truth. All account writers should use the sam
     "extraction_enabled": true,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
-    "session_auto_commit": { "enabled": false, "idle_backend": "local" }
+    "session_auto_commit": { "enabled": false }
   },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
@@ -603,8 +620,8 @@ The database remains the source of truth. All account writers should use the sam
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>
-      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
-      <td><code>idle_backend: "redis"</code> requires top-level <code>expiry</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Use the shared expiry scheduler for sessions with an idle timeout</td>
     </tr>
     <tr>
       <td class="ov-key"><code>expiry.*</code></td>

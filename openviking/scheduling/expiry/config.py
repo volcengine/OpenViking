@@ -5,8 +5,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -48,6 +49,10 @@ class ExpirySQLiteConfig(BaseModel):
 class ExpiryConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
+    provider: Literal["sqlite", "redis"] = Field(
+        default="sqlite",
+        description="Expiry store. When omitted, a named cache selects Redis; otherwise use SQLite.",
+    )
     service_name: str = ""
     publisher_separate_process: bool = True
     shard_count: int = Field(default=128, ge=1, le=512)
@@ -66,18 +71,27 @@ class ExpiryConfig(BaseModel):
     request_budget_seconds: float = Field(default=5.0, gt=0)
     max_inflight_requests: int = Field(default=128, ge=1)
 
-    @model_validator(mode="after")
-    def validate_store_selection(self) -> "ExpiryConfig":
-        if self.cache is not None and self.sqlite is not None:
-            raise ValueError("expiry.cache and expiry.sqlite are mutually exclusive")
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_provider(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            return value
+        data = dict(value)
+        cache = data.get("cache")
+        # 先看原始输入，避免模型的 SQLite 默认值覆盖旧 Redis 实例引用。
+        if "provider" not in data and cache not in (None, {}, {"instance": None}):
+            data["provider"] = "redis"
+        provider = data.get("provider", "sqlite")
+        if provider == "redis":
+            if cache is None:
+                raise ValueError("expiry.provider='redis' requires expiry.cache.instance")
+            data.pop("sqlite", None)
+        elif provider == "sqlite":
+            data.pop("cache", None)
+        return data
 
-    def storage_backend(self) -> Literal["redis", "sqlite"] | None:
-        if self.cache is not None:
-            return "redis"
-        if self.sqlite is not None:
-            return "sqlite"
-        return None
+    def storage_backend(self) -> Literal["redis", "sqlite"]:
+        return self.provider
 
     def validate_for_runtime(self) -> None:
         """Validate fields required when one process starts expiry scheduling."""
@@ -85,11 +99,7 @@ class ExpiryConfig(BaseModel):
             raise ValueError(
                 "expiry.service_name is required when expiry scheduling is enabled"
             )
-        if self.storage_backend() is None:
-            raise ValueError(
-                "expiry.cache or expiry.sqlite is required when expiry scheduling is enabled"
-            )
-        if self.sqlite is not None and self.sqlite.path is None:
+        if self.provider == "sqlite" and (self.sqlite is None or self.sqlite.path is None):
             raise ValueError("expiry.sqlite.path has not been resolved")
         if self.request_budget_seconds >= self.owner_renew_interval_seconds:
             raise ValueError("expiry request budget must be shorter than owner renew interval")

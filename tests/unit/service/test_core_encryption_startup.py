@@ -26,7 +26,6 @@ def _service_for_close(monkeypatch) -> OpenVikingService:
     service._compile_scheduler = None
     service._expiry_runtime = None
     service._runtime_config_manager = None
-    service._session_auto_commit_scheduler = None
     monkeypatch.setattr(
         "openviking.service.core.get_task_tracker", lambda: SimpleNamespace(close=AsyncMock())
     )

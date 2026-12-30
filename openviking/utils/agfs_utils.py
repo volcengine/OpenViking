@@ -384,6 +384,9 @@ def build_runtime_ragfs_binding_config(
         raise ValueError("OpenViking config storage.agfs is required")
     cache_config = _get_config_value(config, "cache")
     expiry_config = _get_config_value(config, "expiry")
+    uses_expiry = getattr(config, "uses_expiry", None)
+    if callable(uses_expiry) and not uses_expiry():
+        expiry_config = None
     shared_redis_backend = _cache_shares_redis_backend(cache_config, agfs_config, expiry_config)
     required = dict(required_cache_instances or {})
     expiry_cache = _get_config_value(expiry_config, "cache")

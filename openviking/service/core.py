@@ -38,7 +38,6 @@ from openviking.service.resource.service import ResourceService
 from openviking.service.rule.cleanup import RuleCleanupScheduler
 from openviking.service.rule.service import RuleService
 from openviking.service.search.service import SearchService
-from openviking.service.session.auto_commit import SessionAutoCommitScheduler
 from openviking.service.session.service import SessionService
 from openviking.service.task.emit import TaskEmitter
 from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
@@ -76,7 +75,6 @@ from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionCon
 from openviking_cli.utils.config.config_loader import load_json_config
 from openviking_cli.utils.config.config_utils import DEFAULT_SERVICE_NAME
 from openviking_cli.utils.config.git_config import GitConfig
-from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfigSingleton,
     initialize_openviking_config,
@@ -136,7 +134,6 @@ class OpenVikingService:
         self._system_asset_synchronizer: Optional[SystemAssetSynchronizer] = None
         self._watch_manager: Optional[WatchManager] = None
         self._watch_runtime: Optional[WatchRuntime] = None
-        self._session_auto_commit_scheduler: Optional[SessionAutoCommitScheduler] = None
         self._rule_cleanup_scheduler: Optional[RuleCleanupScheduler] = None
         self._expiry_runtime: Optional["ExpiryRuntime"] = None
         self._usage_reporter: Optional[Any] = None
@@ -832,22 +829,7 @@ class OpenVikingService:
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
         )
-        try:
-            session_auto_commit_config = get_openviking_config().memory.session_auto_commit
-        except Exception:
-            session_auto_commit_config = SessionAutoCommitConfig()
-        self._session_service.set_session_auto_commit_config(session_auto_commit_config)
-        if (
-            session_auto_commit_config.enabled
-            and getattr(session_auto_commit_config, "idle_backend", "local") == "local"
-        ):
-            self._session_auto_commit_scheduler = SessionAutoCommitScheduler(
-                self._session_service,
-                session_auto_commit_config,
-                check_interval=session_auto_commit_config.check_interval_seconds,
-            )
-        else:
-            self._session_auto_commit_scheduler = None
+        self._session_service.set_session_auto_commit_config(self._config.memory.session_auto_commit)
         self._debug_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             config=self._config,
@@ -980,10 +962,9 @@ class OpenVikingService:
             raise RuntimeError("Background execution has already been prepared")
         if not self._shared_initialized:
             raise RuntimeError("Shared services must be initialized before roles")
-        config = get_openviking_config()
+        config = self._config
         expiry_config = config.expiry
-        idle = config.memory.session_auto_commit
-        session_expiry_enabled = idle.enabled and idle.idle_backend != "local"
+        session_expiry_enabled = config.memory.session_auto_commit.enabled
         snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         if session_expiry_enabled or compile_expiry_enabled or snapshot_expiry_enabled:
@@ -991,7 +972,7 @@ class OpenVikingService:
 
             expiry_config.validate_for_runtime()
             cache_runtime = None
-            if expiry_config.cache is not None:
+            if expiry_config.provider == "redis":
                 if self._agfs_client is None:
                     raise RuntimeError("Expiry requires an initialized RAGFS CacheRuntime")
                 cache_runtime = self._agfs_client.cache_runtime(expiry_config.cache.instance)
@@ -1065,8 +1046,6 @@ class OpenVikingService:
         """Start periodic producers using already prepared shared services."""
         if self._watch_runtime is not None:
             await self._watch_runtime.start()
-        if self._session_auto_commit_scheduler is not None:
-            await self._session_auto_commit_scheduler.start()
         if self._rule_cleanup_scheduler is not None:
             await self._rule_cleanup_scheduler.start()
         if self._compile_scheduler is not None:
@@ -1131,9 +1110,6 @@ class OpenVikingService:
         if getattr(self, "_watch_runtime", None) is not None:
             await self._watch_runtime.stop()
             logger.info("WatchRuntime stopped")
-        if getattr(self, "_session_auto_commit_scheduler", None):
-            await self._session_auto_commit_scheduler.stop()
-            logger.info("SessionAutoCommitScheduler stopped")
         rule_cleanup_scheduler = getattr(self, "_rule_cleanup_scheduler", None)
         if rule_cleanup_scheduler:
             await rule_cleanup_scheduler.stop()
@@ -1189,7 +1165,6 @@ class OpenVikingService:
         vlm_resolver = getattr(self, "_vlm_resolver", None)
         self._compile_scheduler = None
         self._watch_runtime = None
-        self._session_auto_commit_scheduler = None
         self._rule_cleanup_scheduler = None
         if self._queue_manager:
             await asyncio.to_thread(self._queue_manager.stop)

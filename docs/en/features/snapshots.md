@@ -132,7 +132,7 @@ Ready-to-use templates: [ov.conf.git-local.example](https://github.com/volcengin
 
 - `git.snapshot.gc.enabled` defaults to `true` with `grace_seconds: 3600` (minimum `600`).
 - On S3, physical GC requires an **unversioned bucket** verified via `GetBucketVersioning` at startup. Writers refresh reused objects older than 300 seconds (which would create new versions on a versioned bucket even if local GC is off).
-- For multi-instance deployments sharing an object store, use `git.snapshot.gc.scheduler: "expiry"` with synchronized clocks, matching grace periods, and shared expiry namespace/cache — upgrade all expiry publishers and queue workers before switching from `local`.
+- The server schedules physical reclamation through the shared [expiry store](../reference/config/server.md#shared-expiry-store). When several hosts share object storage, use the same Redis instance, namespace, shard count, and grace period, and synchronize their clocks. A read-only replica can keep Git enabled for reads while setting `git.snapshot.gc.enabled: false`; a writer must still schedule reclamation.
 
 ### Path-filtered log index (`git.snapshot.log`)
 

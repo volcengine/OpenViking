@@ -8,7 +8,7 @@ Provides session management operations: session, sessions, add_message, commit, 
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from openviking.core.namespace import canonical_session_uri
@@ -49,13 +49,6 @@ from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionCon
 from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 
 logger = get_logger(__name__)
-
-
-def _parse_utc_timestamp(value: str) -> datetime:
-    parsed = parse_iso_datetime(value)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 if TYPE_CHECKING:
@@ -503,56 +496,25 @@ class SessionService:
         return result
 
     async def commit_on_timeout(self, session_id: str, ctx: RequestContext) -> Dict[str, Any]:
-        """Treat an idle-timeout callback as a signal to commit current messages.
-
-        The callback does not recheck ``last_message_at``. Messages appended
-        after the timeout was scheduled are included in the commit snapshot;
-        later appends schedule their own timeout callback.
-        """
+        """在归档锁内核对当前空闲期限，避免处理已过时的回调。"""
         try:
-            session = await self.get(session_id, ctx, auto_create=False)
+            session = await self.open(session_id, ctx, auto_create=False)
         except Exception as exc:
             if not is_storage_not_found(exc):
                 raise
             return {"status": "skipped", "reason": "not_found"}
-        decision = self._check_timeout_commit(session, datetime.now(timezone.utc))
-        if decision is not None:
-            return decision
         result = await session.commit_async(
             keep_recent_count=0,
             persist_keep_recent_count=False,
             record_auto_commit_success=True,
             record_idle_commit_success=True,
+            require_idle=True,
         )
+        if result.get("status") in {"deferred", "skipped"}:
+            return result
         self._record_lifecycle_metric("commit", "ok" if result.get("status") else "error")
         self._record_archive_metric("ok" if result.get("archived") else "skip")
         return result
-
-    @staticmethod
-    def _check_timeout_commit(session: Session, now: datetime) -> Optional[Dict[str, Any]]:
-        """Check terminal skips and cooldown without rechecking idle activity."""
-        policy_data = session.meta.auto_commit_policy
-        if policy_data is None:
-            return {"status": "skipped", "reason": "idle_disabled"}
-        timeout_seconds = AutoCommitPolicy.from_dict(policy_data).idle_timeout_seconds
-        if timeout_seconds <= 0:
-            return {"status": "skipped", "reason": "idle_disabled"}
-        if not session.messages:
-            return {"status": "skipped", "reason": "no_messages"}
-        if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
-        now_ms = int(now.timestamp() * 1000)
-        accepted_at = session.meta.last_idle_commit_accepted_at
-        if accepted_at:
-            accepted = _parse_utc_timestamp(accepted_at)
-            if (now - accepted).total_seconds() < timeout_seconds:
-                return {
-                    "status": "deferred",
-                    "reason": "idle_cooldown",
-                    "timeout_seconds": timeout_seconds,
-                    "due_at_ms": now_ms + timeout_seconds * 1000,
-                }
-        return None
 
     @staticmethod
     def effective_auto_commit_policy(session: Session) -> Optional[Dict[str, Any]]:
@@ -617,10 +579,8 @@ class SessionService:
     ) -> bool:
         """Best-effort automatic commit scheduler entrypoint.
 
-        Returns True when a commit task was spawned. Misses are acceptable: the
-        next message write or the next idle scan re-triggers naturally, so there
-        is no recheck/polling machinery here. Scheduling never propagates errors
-        to the caller's message write or the idle scan batch.
+        Returns True when a commit task was spawned. Further message writes
+        recheck the thresholds. Idle expiry is registered separately.
         """
         claim = (ctx.account_id, ctx.user.user_id, session_id)
         try:

@@ -372,8 +372,7 @@ class SessionMeta:
     # Automatic-commit policy. None keeps auto-commit disabled; a dict enables
     # it with the stored bounds. Session config PATCH may update it.
     auto_commit_policy: Optional[Dict[str, Any]] = None
-    # Timestamp of the most recent add_message, used by the idle scan to decide
-    # whether an idle-timeout commit is due.
+    # 最近一次追加消息的时间，用于计算空闲提交的到期时间。
     last_message_at: str = ""
     # Timestamp of the most recent successful auto-commit, surfaced via session
     # GET and used to throttle auto-commit frequency.
@@ -478,10 +477,17 @@ class SessionExpirySnapshot:
     session_id: str
     last_message_at: str
     auto_commit_policy: Optional[Dict[str, Any]]
+    last_auto_commit_at: str = ""
+    last_idle_commit_accepted_at: str = ""
+    has_pending_content: bool = True
 
 
 class SessionExpiryReporter(Protocol):
     async def report_after_append(self, snapshot: SessionExpirySnapshot) -> None: ...
+
+    async def report_policy_change(self, snapshot: SessionExpirySnapshot) -> None: ...
+
+    async def check_before_commit(self, snapshot: SessionExpirySnapshot) -> Optional[dict]: ...
 
     def record_report_failure(self, reason: str, exc: Optional[Exception] = None) -> None: ...
 
@@ -905,6 +911,14 @@ class Session:
                     existing.update(auto_commit_policy)
                     self._meta.auto_commit_policy = AutoCommitPolicy.from_dict(existing).to_dict()
             await self._save_meta(lease_ref=lease)
+            if (
+                update_auto_commit_policy
+                and self._expiry_reporter is not None
+                and self._meta.last_message_at
+            ):
+                await self._expiry_reporter.report_policy_change(
+                    self._build_expiry_snapshot_locked()
+                )
 
     @property
     def messages(self) -> List[Message]:
@@ -938,8 +952,6 @@ class Session:
             await self._apply_appended_messages_to_state(messages)
             return
 
-        snapshot: Optional[SessionExpirySnapshot] = None
-        snapshot_error: Optional[Exception] = None
         async with self._state_lock("messages.jsonl", ".meta.json") as lease:
             content = await self._reload()
             await self._apply_appended_messages_to_state(messages)
@@ -960,15 +972,12 @@ class Session:
             self._loaded = True
             if self._expiry_reporter is not None:
                 try:
-                    # Report only the state persisted under the Session lock.
                     snapshot = self._build_expiry_snapshot_locked()
                 except Exception as exc:
-                    snapshot_error = exc
-        if self._expiry_reporter is not None:
-            if snapshot is not None:
-                await self._expiry_reporter.report_after_append(snapshot)
-            else:
-                self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
+                    self._expiry_reporter.record_report_failure("snapshot_build_failed", exc)
+                else:
+                    # 与策略修改使用同一把锁，避免旧消息的登记覆盖新期限或撤销操作。
+                    await self._expiry_reporter.report_after_append(snapshot)
 
     def _build_expiry_snapshot_locked(self) -> SessionExpirySnapshot:
         if not self._meta.last_message_at:
@@ -983,6 +992,9 @@ class Session:
             session_id=self.session_id,
             last_message_at=self._meta.last_message_at,
             auto_commit_policy=copy.deepcopy(self._meta.auto_commit_policy),
+            last_auto_commit_at=self._meta.last_auto_commit_at,
+            last_idle_commit_accepted_at=self._meta.last_idle_commit_accepted_at,
+            has_pending_content=self._meta.message_count > 0 or self._meta.pending_tokens > 0,
         )
 
     async def _apply_appended_messages_to_state(self, messages: List[Message]) -> None:
@@ -999,9 +1011,7 @@ class Session:
         if self._meta.total_message_count is not None:
             self._meta.total_message_count += len(messages)
         if messages:
-            # Track the newest activity so the idle scan can decide when an
-            # idle-timeout auto-commit is due. Written under the same append
-            # path lock as the counters above.
+            # 与消息计数在同一锁内记录活动时间，以此更新空闲期限。
             self._meta.last_message_at = get_current_timestamp()
 
     def _build_message_groups(
@@ -1441,6 +1451,7 @@ class Session:
         persist_keep_recent_count: bool = True,
         record_auto_commit_success: bool = False,
         record_idle_commit_success: bool = False,
+        require_idle: bool = False,
         event_tags: Optional[List[str]] = None,
         reset_context: bool = False,
     ) -> Dict[str, Any]:
@@ -1473,6 +1484,7 @@ class Session:
             record_idle_commit_success: When ``True``, best-effort stamp
                 ``last_idle_commit_accepted_at`` after the Phase 1 ready marker
                 is durable and before releasing the Session lock.
+            require_idle: 在会话锁内复查空闲期限，过早到达的回调重新登记后返回。
             event_tags: Per-commit override for the custom scalar tags applied
                 to event memories. ``None`` uses the session default
                 (``meta.event_search_tags``); an empty list disables default-tag
@@ -1571,6 +1583,17 @@ class Session:
         async with self._state_lock():
             self._messages = await self._read_live_messages_strict()
             await self._load_meta()
+            if require_idle:
+                if not self._messages:
+                    return {"status": "skipped", "reason": "no_messages"}
+                if self._expiry_reporter is None or self._meta.auto_commit_policy is None:
+                    return {"status": "skipped", "reason": "idle_disabled"}
+                # 已发布的回调可能晚于新消息或策略变更；复查与归档必须用同一份锁内快照。
+                decision = await self._expiry_reporter.check_before_commit(
+                    self._build_expiry_snapshot_locked()
+                )
+                if decision is not None:
+                    return decision
             if (
                 memory_policy is None
                 and self._meta.memory_policy is None
@@ -1799,9 +1822,7 @@ class Session:
                 )
                 self._meta.last_commit_at = get_current_timestamp()
                 if record_auto_commit_success:
-                    # Stamp success in the same lock-protected meta write as the
-                    # commit boundary, so an idle scan and a concurrent worker
-                    # never see a stale state.
+                    # 原子记录归档边界与自动提交时间，让后续回调看到一致状态。
                     self._meta.last_auto_commit_at = get_current_timestamp()
                 await self._save_meta()
                 # Keep a separate archive lease while Task/Work publication runs

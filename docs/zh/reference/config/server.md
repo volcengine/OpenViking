@@ -529,6 +529,23 @@ openviking-server --config /path/to/ov.conf
 
 数据库仍是权威数据源。所有账号写入方应使用相同的 provider、服务名和 Redis 实例，确保写入后各副本的旧缓存失效。如果 Redis 失效操作失败，已有缓存可能在过期前继续返回旧数据。
 
+## 到期调度（`expiry`） {#shared-expiry-store}
+
+Session 空闲提交（`memory.session_auto_commit.enabled`）和 Compile 定时执行（`compile_api.scheduler_enabled`）默认关闭；Git 与快照 GC 均开启时会调度回收（`git.enabled`、`git.snapshot.gc.enabled` 默认均为 `true`）。三个功能共用一份调度存储，全部关闭时不打开到期调度库、不启动 publisher。
+
+单机配置可以省略 `expiry`。SQLite 默认库位于可写持久盘上的 `<storage.workspace>/_system/expiry/expiry.db`，可用 `expiry.sqlite.path` 指定绝对路径，或用 `expiry.sqlite.busy_timeout_ms` 调整锁等待时间（默认 5000 毫秒）。跨机器调度请让服务、publisher 和 worker 使用同一 Redis 实例和命名空间：
+
+```json
+{
+  "cache": {"instances": {"default": {"provider": "redis", "params": {
+    "endpoints": ["redis://redis.example.com:6379"], "default_ttl_seconds": 0
+  }}}},
+  "expiry": {"provider": "redis", "cache": {"instance": "default"}}
+}
+```
+
+首先使用显式 `expiry.provider`。未写时，依次选择 `expiry.cache.instance` 指定的 Redis、非 `null` 的 `expiry.sqlite`（`{}` 使用 SQLite 默认参数）、默认 SQLite。选中的后端或 Redis 实例无效时报错，不换库。存量本地任务如何接续见[升级说明](../../operate/deployment/upgrade.md#shared-expiry)。
+
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 
 ```json
@@ -543,7 +560,7 @@ openviking-server --config /path/to/ov.conf
     "extraction_enabled": true,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
-    "session_auto_commit": { "enabled": false, "idle_backend": "local" }
+    "session_auto_commit": { "enabled": false }
   },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
@@ -603,8 +620,8 @@ openviking-server --config /path/to/ov.conf
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>
-      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
-      <td><code>idle_backend: "redis"</code> 时必填顶层 <code>expiry</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>有空闲超时策略的会话通过共享 Expiry 调度自动提交</td>
     </tr>
     <tr>
       <td class="ov-key"><code>expiry.*</code></td>

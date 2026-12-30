@@ -463,9 +463,20 @@ class TestConfigWriting:
             meta = first["storage"]["meta_store"]
             assert first["storage"]["workspace"] == workspace and meta["provider"] == "sqlite"
             assert len(base64.b64decode(meta["params"]["encryption_key"], validate=True)) == 32
+            assert "expiry" not in first
+            first["expiry"] = {"cache": {"instance": "shared"}}
+            first["cache"] = {
+                "instances": {
+                    name: {"provider": "redis", "params": {"default_ttl_seconds": 0}}
+                    for name in ("default", "shared")
+                }
+            }
+            config_path.write_text(json.dumps(first))
 
             assert run_init() == 0
-        assert json.loads(config_path.read_text())["storage"] == first["storage"]
+        updated = json.loads(config_path.read_text())
+        assert updated["storage"] == first["storage"]
+        assert updated["expiry"] == first["expiry"] and updated["cache"] == first["cache"]
         assert json.loads(config_path.with_suffix(".conf.bak").read_text()) == first
 
 

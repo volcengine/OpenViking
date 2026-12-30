@@ -5,7 +5,7 @@
 Sessions without a stored policy keep automatic commits disabled. When a policy
 object is present, missing fields fall back to the recommended defaults below.
 The policy can be set at session creation or updated through the session config
-API; message writes and idle scans read the persisted effective policy.
+API; message writes and expiry callbacks read the persisted effective policy.
 """
 
 from __future__ import annotations

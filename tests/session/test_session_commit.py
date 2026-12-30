@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -167,61 +168,101 @@ class TestCommit:
             if part["type"] == "text"
         }
 
-    async def test_idle_callback_commits_current_backlog_without_activity_recheck(
+    async def test_idle_callback_rechecks_policy_and_activity_under_commit_lock(
         self,
         wm_session_with_messages: Session,
         service: OpenVikingService,
         monkeypatch,
     ):
-        """An expiry callback archives the latest lock-protected snapshot."""
-        session = wm_session_with_messages
-        await session.update_config(
-            auto_commit_policy={"idle_timeout_seconds": 300, "keep_recent_count": 2},
-            update_auto_commit_policy=True,
-        )
-        session.meta.keep_recent_count = 2
-        await session._save_meta()
         scheduler = MagicMock(spec=ExpiryScheduler)
         service.sessions.configure_expiry(scheduler)
         handler = scheduler.register_handler.call_args.args[1]
-        session = await service.sessions.get(session.session_id, session.ctx)
-        await session.add_message_async("user", [TextPart("latest activity")])
+        session = await service.sessions.get(
+            wm_session_with_messages.session_id, wm_session_with_messages.ctx
+        )
+        await session.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
         report = scheduler.report.await_args.args[0]
         last_message_at = parse_iso_datetime(session.meta.last_message_at)
         assert report.identity == ItemIdentity(
             "session", session.ctx.account_id, session.ctx.user.user_id, session.session_id
         )
         assert report.due_at_ms == int(last_message_at.timestamp() * 1000) + 300_000
+        await session.update_config(auto_commit_policy={"idle_timeout_seconds": 600})
+        assert scheduler.report.await_args.args[0].due_at_ms == report.due_at_ms + 300_000
+        await session.update_config(auto_commit_policy=None, update_auto_commit_policy=True)
+        scheduler.unregister.assert_awaited_once_with(report.identity)
+        assert (await handler.handle(CallbackRequest(report.identity))).reason == "idle_disabled"
 
+        await session.update_config(
+            auto_commit_policy={"idle_timeout_seconds": 300, "keep_recent_count": 2}
+        )
+        session.meta.keep_recent_count = 2
+        session.meta.last_message_at = "2020-01-01T00:00:00Z"
+        await session._save_meta()
         original_commit = Session.commit_async
-        commit_results = []
 
         async def append_before_commit(loaded_session, **kwargs):
-            scheduler.report.side_effect = RuntimeError("expiry unavailable")
-            await loaded_session.add_message_async("user", [TextPart("append after idle check")])
-            result = await original_commit(loaded_session, **kwargs)
-            commit_results.append(result)
-            return result
+            await loaded_session.add_message_async("user", [TextPart("concurrent append")])
+            return await original_commit(loaded_session, **kwargs)
 
-        monkeypatch.setattr(Session, "commit_async", append_before_commit)
+        with monkeypatch.context() as patch:
+            patch.setattr(Session, "commit_async", append_before_commit)
+            stale = await handler.handle(CallbackRequest(report.identity))
+        assert stale.status is CallbackStatus.COMPLETED and stale.reason == "idle_rescheduled"
+        assert len((await service.sessions.get(session.session_id, session.ctx)).messages) == 5
+        due = scheduler.report.await_args.args[0].due_at_ms
+
+        class AtDeadline(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.fromtimestamp((due + 1) / 1000, tz=timezone.utc)
+
+        monkeypatch.setattr("openviking.service.session.expiry.datetime", AtDeadline)
         callback = await handler.handle(CallbackRequest(report.identity))
         assert callback.status is CallbackStatus.COMPLETED
         assert callback.reason == "accepted"
-        assert scheduler.report.await_count == 2
-        result = commit_results[0]
-        assert result["status"] == "accepted"
-        archive_content = await session._viking_fs.read_file(
-            f"{result['archive_uri']}/messages.jsonl", ctx=session.ctx
-        )
-        archived_messages = [json.loads(line) for line in archive_content.split("\n") if line]
-        assert len(archived_messages) == 6
-        assert archived_messages[-1]["parts"][0]["text"] == "append after idle check"
+        assert (await handler.handle(CallbackRequest(report.identity))).reason == "no_messages"
         persisted = await service.sessions.get(session.session_id, session.ctx)
         assert persisted.messages == []
+        assert persisted.meta.commit_count == 1
         assert persisted.meta.keep_recent_count == 2
         assert persisted.meta.last_idle_commit_accepted_at
-        phase1 = await persisted._read_phase1_meta(result["archive_uri"])
-        assert phase1["status"] == "ready"
+        archive_uri = f"{session.uri}/history/archive_001"
+        archived = await session._archives.read_messages(archive_uri)
+        assert len(archived) == 5 and archived[-1].content == "concurrent append"
+
+    async def test_disable_policy_cannot_be_overtaken_by_a_pending_append_report(
+        self, session_with_messages, service
+    ):
+        scheduler = MagicMock(spec=ExpiryScheduler)
+        service.sessions.configure_expiry(scheduler)
+        sid, ctx = session_with_messages.session_id, session_with_messages.ctx
+        writer = await service.sessions.get(sid, ctx)
+        editor = await service.sessions.get(sid, ctx)
+        await editor.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
+        reporting, release = asyncio.Event(), asyncio.Event()
+        changes = []
+
+        async def delayed_registration(_):
+            reporting.set()
+            await release.wait()
+            changes.append("registered")
+
+        async def cancel(_):
+            changes.append("removed")
+
+        scheduler.report.side_effect = delayed_registration
+        scheduler.unregister.side_effect = cancel
+        append = asyncio.create_task(writer.add_message_async("user", [TextPart("pending")]))
+        await asyncio.wait_for(reporting.wait(), 5)
+        disable = asyncio.create_task(editor.update_config(update_auto_commit_policy=True))
+        try:
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(asyncio.shield(disable), .05)
+        finally:
+            release.set()
+            await asyncio.gather(append, disable)
+        assert changes == ["registered", "removed"]
 
     async def test_phase2_splits_with_the_committed_auto_commit_policy(
         self,

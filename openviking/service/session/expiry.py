@@ -40,7 +40,7 @@ def install_session_expiry(
 ) -> None:
     scheduler.register_handler(
         SESSION_ITEM_TYPE,
-        SessionTimeoutHandler(sessions, scheduler),
+        SessionTimeoutHandler(sessions),
         options=HandlerOptions(
             concurrency=concurrency,
             max_attempts=3,
@@ -48,13 +48,6 @@ def install_session_expiry(
         ),
     )
     sessions.set_session_expiry_adapter(SessionExpiryAdapter(scheduler))
-
-
-def effective_idle_timeout(policy: dict | None) -> int | None:
-    if policy is None:
-        return None
-    timeout = AutoCommitPolicy.from_dict(policy).idle_timeout_seconds
-    return timeout if timeout > 0 else None
 
 
 def timestamp_ms(value: str) -> int:
@@ -69,10 +62,23 @@ class SessionExpiryAdapter:
     def __init__(self, scheduler: ExpiryScheduler) -> None:
         self._scheduler = scheduler
 
-    def build_report(self, snapshot: SessionExpirySnapshot) -> ExpiryRegistration | None:
-        timeout = effective_idle_timeout(snapshot.auto_commit_policy)
-        if timeout is None:
+    @staticmethod
+    def build_report(snapshot: SessionExpirySnapshot) -> ExpiryRegistration | None:
+        if snapshot.auto_commit_policy is None:
             return None
+        policy = AutoCommitPolicy.from_dict(snapshot.auto_commit_policy)
+        timeout = policy.idle_timeout_seconds
+        if timeout <= 0:
+            return None
+        due = timestamp_ms(snapshot.last_message_at) + timeout * 1000
+        if snapshot.last_idle_commit_accepted_at:
+            due = max(due, timestamp_ms(snapshot.last_idle_commit_accepted_at) + timeout * 1000)
+        if policy.min_commit_interval_seconds and snapshot.last_auto_commit_at:
+            due = max(
+                due,
+                timestamp_ms(snapshot.last_auto_commit_at)
+                + policy.min_commit_interval_seconds * 1000,
+            )
         return ExpiryRegistration(
             identity=ItemIdentity(
                 SESSION_ITEM_TYPE,
@@ -80,7 +86,7 @@ class SessionExpiryAdapter:
                 snapshot.user_id,
                 snapshot.session_id,
             ),
-            due_at_ms=timestamp_ms(snapshot.last_message_at) + timeout * 1000,
+            due_at_ms=due,
             timeout_seconds=timeout,
             mode=ExpiryMode.IDLE_ONESHOT,
         )
@@ -103,6 +109,26 @@ class SessionExpiryAdapter:
         except Exception as exc:
             self.record_report_failure("unregister_failed", exc)
 
+    async def report_policy_change(self, snapshot: SessionExpirySnapshot) -> None:
+        report = self.build_report(snapshot) if snapshot.has_pending_content else None
+        if report is not None:
+            await self._scheduler.report(report)
+        else:
+            await self._scheduler.unregister(
+                ItemIdentity(
+                    SESSION_ITEM_TYPE, snapshot.account_id, snapshot.user_id, snapshot.session_id
+                )
+            )
+
+    async def check_before_commit(self, snapshot: SessionExpirySnapshot) -> dict | None:
+        report = self.build_report(snapshot)
+        if report is None:
+            return {"status": "skipped", "reason": "idle_disabled"}
+        if report.due_at_ms > int(datetime.now(timezone.utc).timestamp() * 1000):
+            await self._scheduler.report(report)
+            return {"status": "deferred", "reason": "idle_rescheduled"}
+        return None
+
     def record_report_failure(self, reason: str, exc: Exception | None = None) -> None:
         error_type = type(exc).__name__ if exc is not None else "unknown"
         error_code = (
@@ -123,30 +149,16 @@ class SessionExpiryAdapter:
 
 
 class SessionTimeoutHandler:
-    def __init__(self, sessions: "SessionService", scheduler: ExpiryScheduler) -> None:
+    def __init__(self, sessions: "SessionService") -> None:
         self._sessions = sessions
-        self._scheduler = scheduler
 
     async def handle(self, request: CallbackRequest) -> CallbackResult:
         result = await self._sessions.commit_on_timeout(
             request.identity.local_id, self._make_context(request.identity)
         )
-        if result.get("status") == "deferred":
-            await self._report_deferred(request.identity, result)
+        if result.get("status") == "deferred" and result.get("reason") == "idle_rescheduled":
             return CallbackResult(CallbackStatus.COMPLETED, "idle_rescheduled")
         return self._to_callback_result(result)
-
-    async def _report_deferred(self, identity: ItemIdentity, result: dict[str, Any]) -> None:
-        if result.get("reason") != "idle_cooldown":
-            raise ValueError("Unexpected deferred session result")
-        await self._scheduler.report(
-            ExpiryRegistration(
-                identity=identity,
-                due_at_ms=result["due_at_ms"],
-                timeout_seconds=result["timeout_seconds"],
-                mode=ExpiryMode.IDLE_ONESHOT,
-            )
-        )
 
     def _make_context(self, identity: ItemIdentity) -> RequestContext:
         return RequestContext(

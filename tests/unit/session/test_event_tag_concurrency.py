@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.message import Message, TextPart
+from openviking.service.session.expiry import SessionExpiryAdapter
 from openviking.session.session import Session, SessionMeta
 
 
@@ -20,7 +21,7 @@ class _PathLock:
         self.acquired += 1
         return "lease-1"
 
-    async def pathlock_acquire_exact_batch(self, paths, timeout_secs, owner_lease_ref):
+    async def pathlock_acquire_exact_batch(self, paths, timeout_secs, owner_lease_ref=None):
         self.acquired += 1
         return "file-lease"
 
@@ -53,7 +54,7 @@ class _MetaVikingFS:
             raise FileNotFoundError(uri)
         return self.files[uri]
 
-    async def write_file(self, uri, content, ctx=None, lease_ref=None):
+    async def write_file(self, uri, content, ctx=None, lease_ref=None, auto_pathlock=True):
         del ctx
         self.files[uri] = content
         self.writes.append((uri, content, lease_ref))
@@ -110,6 +111,7 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         session_id="session-1",
         message_count=41,
         pending_tokens=8200,
+        last_message_at="2026-06-20T10:00:00Z",
         auto_commit_policy={
             "pending_token_threshold": 8000,
             "message_count_threshold": 40,
@@ -117,10 +119,12 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         event_search_tags=["channel=web"],
     )
     viking_fs = _MetaVikingFS(session_uri, persisted_meta)
+    scheduler = AsyncMock()
     session = Session(
         viking_fs=viking_fs,
         session_id="session-1",
         session_uri=session_uri,
+        expiry_reporter=SessionExpiryAdapter(scheduler),
     )
 
     await session.update_config(
@@ -141,3 +145,9 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
     assert saved_meta.pending_tokens == 8200
     assert len(viking_fs.writes) == 1
     assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
+    registration = scheduler.report.await_args.args[0]
+    assert registration.timeout_seconds == 86400
+    assert registration.identity.local_id == saved_meta.session_id
+    scheduler.report.reset_mock()
+    await session.update_config(event_search_tags=[])
+    scheduler.report.assert_not_awaited()

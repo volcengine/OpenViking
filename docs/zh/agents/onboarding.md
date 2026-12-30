@@ -108,6 +108,8 @@ Docker 与 Windows 关键细节：
 
 ### 最小 `ov.conf` 结构
 
+新装单机服务可以省略 `expiry`，已开启的调度功能共用 `storage.workspace` 内的 SQLite。更新已有部署时保留原有 Redis 选择，详见[到期调度](../reference/config/server.md#shared-expiry-store)。
+
 与用户确认模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、Endpoint 和 `storage.workspace` 后，再写入 `~/.openviking/ov.conf`：
 
 ```json
