@@ -14,7 +14,7 @@ const upstreams = {
     confirm: 'Review',
     dismiss: 'Dismiss',
     repeat:
-      "Importing again updates addresses and credentials from OpenViking's settings without creating duplicates. Your changes to the enabled state, priority and models are kept.",
+      "Importing again updates addresses and credentials from OpenViking's settings without creating duplicates. Your changes to the enabled state, position and models are kept.",
     reasons: {
       invalid_configuration:
         'The model configuration is invalid. Check the server settings and import again.',
@@ -47,16 +47,15 @@ const upstreams = {
   columns: {
     name: 'Name',
     protocol: 'Protocol',
-    provider: 'Provider',
     models: 'Models',
     credentials: 'Credentials',
-    priority: 'Priority',
     usedBy: 'Used by',
     enabled: 'Enabled',
     actions: 'Actions',
   },
   models: {
     any: 'Any model',
+    shadow: 'May take requests intended for upstreams below',
     more: '+{{count}}',
     aliases_one: '{{count}} alias',
     aliases_other: '{{count}} aliases',
@@ -75,6 +74,31 @@ const upstreams = {
   toggle: {
     enable: 'Turn on {{name}}',
     disable: 'Turn off {{name}}',
+  },
+  order: {
+    description:
+      'The gateway uses the first matching upstream. Order applies within the same protocol and only affects new conversations; ongoing conversations stay on their upstream. Other paths, such as embeddings, use the first enabled upstream in the whole list that appends endpoint paths and serves the model.',
+    handle: 'Reorder {{name}}',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+  },
+  fetchModels: {
+    action: 'Fetch models',
+    unsaved: 'Save this upstream before fetching models.',
+    exactEndpoint:
+      'An exact endpoint has no model list. Enter model names manually.',
+    savedOnly: 'Uses the saved settings. Save first to use your changes.',
+    title: 'Models from “{{name}}”',
+    description:
+      'Select models to add to your list. Existing entries are kept; save the upstream to apply your changes.',
+    loading: 'Fetching models…',
+    add: 'Add selected models',
+    empty: 'The provider returned no models. Your list is unchanged.',
+    unavailable:
+      'This upstream does not offer a model list. Enter model names manually.',
+    invalidResponse: 'The provider did not return a valid model list.',
+    truncated:
+      'This is a partial model list. You can enter other model names manually.',
   },
   test: {
     action: 'Test',
@@ -101,8 +125,7 @@ const upstreams = {
         'The address is reachable, but the provider does not offer a model list, so the key is not verified. You can still test a model.',
       ok: 'The selected model generated a reply.',
       auth: 'The provider rejected the API key or one of the headers.',
-      rateLimited:
-        'The provider rate limited the request, so model generation did not complete.',
+      rateLimited: 'The provider rate limited the request. Try again later.',
       requestRejected:
         'The provider rejected the generation request (HTTP {{status}}). Check the model name, protocol and complete endpoint URL.',
       invalidResponse:
@@ -154,7 +177,7 @@ const upstreams = {
     newDescription:
       'Connect one model provider endpoint. When you issue a gateway key, you choose which upstreams it may use.',
     editDescription:
-      'Changes apply as soon as you save. Priority only affects conversations that start afterwards.',
+      'Changes apply as soon as you save. Position only affects conversations that start afterwards.',
     notFound: {
       title: 'This upstream no longer exists',
       description:
@@ -184,6 +207,26 @@ const upstreams = {
     },
   },
   form: {
+    prices: {
+      label: 'Prices (optional)',
+      description:
+        'Per million tokens. Input and output prices are required; blank cache prices use the input price. Estimates use current prices, including for older requests. Only API-key calls are priced.',
+      model: 'Price model name',
+      input: 'Input price',
+      output: 'Output price',
+      cache_read: 'Cache read price',
+      cache_write: 'Cache write price',
+      inputDefault: 'Input price',
+      add: 'Add model price',
+      remove: 'Remove model price',
+      codingPlan:
+        'Coding Plan and subscription calls are not priced; only token usage is shown.',
+    },
+    currency: {
+      label: 'Currency label',
+      description:
+        'For example USD or CNY, up to 16 characters. Currencies are shown separately and never converted.',
+    },
     name: {
       label: 'Name',
       placeholder: 'e.g. OpenAI production',
@@ -193,29 +236,48 @@ const upstreams = {
       label: 'Protocol',
       description:
         'Clients must call the gateway with this same API; the gateway does not convert between protocols.',
-      unsupported: 'Not offered by {{vendor}}',
       options: {
         anthropic: 'Claude Code and Anthropic SDKs',
         chat: 'Most chat clients and SDKs',
         responses: 'Codex CLI; full history only',
       },
     },
-    vendor: {
+    provider: {
       label: 'Provider',
+      placeholder: 'Choose a provider',
       description:
-        'Limits the protocols below to the ones this provider offers. For a provider not listed here, or a compatible proxy such as LiteLLM, choose Generic.',
+        'Fills in the address for you. Choose Custom for a self-hosted model or a proxy such as LiteLLM.',
+      docs: 'API docs',
+      custom: 'Custom',
+      customHint: 'Proxy, self-hosted, or not listed',
+      regions: { cn: 'Mainland China', intl: 'International' },
+    },
+    plan: {
+      label: 'Plan',
+      description: 'Choose the plan your API key belongs to.',
+      codingPlan:
+        'Subscription plan: the gateway rejects its requests until you allow the plan under Credentials.',
+    },
+    vendor: {
+      label: 'Provider family',
+      description:
+        'Decides how the gateway handles reasoning and prompt caching. Choose Generic unless this endpoint serves one of the listed providers.',
       hints: {
         deepseek:
           'With tools present, DeepSeek needs the reasoning of every earlier reply. The gateway restores what clients drop, so OpenViking tools work; if you turn that off below, they are only offered when a request turns thinking off.',
-        ark: 'For Chat and Responses use https://ark.cn-beijing.volces.com/api/v3; for Anthropic use https://ark.cn-beijing.volces.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+        ark: 'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
         byteplus:
-          'For Chat and Responses use https://ark.ap-southeast.bytepluses.com/api/v3; for Anthropic use https://ark.ap-southeast.bytepluses.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+          'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
       },
     },
     baseUrl: {
       label: 'Base URL',
       description:
         "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses or /v1/messages. Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
+      presetDescription:
+        'Filled in for this provider, plan and protocol. Change it only to go through a proxy.',
+      otherDescription:
+        "Not this provider's default address. Keep it only to go through a proxy.",
       preview: 'Requests go to',
       missingPath:
         'This provider needs a path in base_url. A domain alone sends requests to the wrong address.',
@@ -224,6 +286,12 @@ const upstreams = {
       removeVersion: 'Remove /v1',
       correctPath: 'Use {{url}}',
       useDefault: 'Use default',
+    },
+    modelsUrl: {
+      label: 'Model list URL',
+      description:
+        'Used by Fetch models and the connection test, with the same API key. Leave empty to use the list under the Base URL. Changing the provider or Base URL resets it.',
+      useDefault: 'Use provider list',
     },
     appendEndpointPath: {
       label: 'Append protocol endpoint path',
@@ -252,10 +320,11 @@ const upstreams = {
     apiKey: {
       label: 'API key',
       placeholder: 'Paste the provider API key',
+      get: 'Get an API key',
       stored: 'Key stored',
       description: 'Stored encrypted and never shown again.',
       addressChanged:
-        'The address has changed. Enter the API key again. The stored API key will not be sent to the new address.',
+        'The Base URL or model list URL has changed. Enter the API key again. The stored API key will not be sent to the new address.',
       storedDescription:
         'Stored encrypted. Leave blank to keep it, or paste a new key to replace it.',
     },
@@ -267,7 +336,7 @@ const upstreams = {
       value: 'Value',
       add: 'Add header',
       addressChanged:
-        "The address changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
+        "The Base URL or model list URL changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
     },
     codingPlan: {
       label: 'This key is a Coding Plan or subscription key',
@@ -275,6 +344,8 @@ const upstreams = {
         "Subscription keys are usually licensed for the provider's own tools only.",
       warning:
         'By default the gateway rejects every request to this upstream. Use a model API key instead, or, if your plan permits use outside the provider’s tools, turn on the option below.',
+      planWarning:
+        'The gateway rejects requests to subscription plans by default.',
       allow: 'Allow this plan through the gateway',
       allowDescription:
         'Some Coding Plans only authorize use in the provider’s own tools. Check that your plan permits this before enabling it, or the provider may restrict your account.',
@@ -301,15 +372,15 @@ const upstreams = {
       tokens: 'Tokens',
       add: 'Add window',
     },
-    priority: {
-      label: 'Priority',
-      description:
-        'When several upstreams serve the same model, the highest priority wins for new conversations.',
-    },
     enabled: {
       label: 'Enabled',
       description:
         "A turned-off upstream receives no requests. Conversations on it move to another upstream that serves the model, if the client's key allows one.",
+    },
+    failover: {
+      label: 'Use the next upstream on failure',
+      description:
+        'Before a reply starts, try the next matching upstream on connection failures, HTTP 429, 5xx, 402, or a 403 caused by an overdue account or invalid subscription. Timeouts do not trigger failover. Targets must have a stored key; upstreams using passthrough authentication cannot be targets.',
     },
     gatewayTools: {
       label: 'Allow OpenViking tools',

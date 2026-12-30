@@ -41,6 +41,41 @@ impl PathLockManager {
         Ok(())
     }
 
+    /// Abandon the local parked lease identified by lease_ref and owner_id.
+    /// Return success for absent refs; retain revoked state when cleanup fails.
+    pub async fn abandon(&self, lease_ref: &str, owner_id: &str) -> PathLockResult<()> {
+        if !codec::LockTokenCodec::valid_id(lease_ref) || !codec::LockTokenCodec::valid_id(owner_id) {
+            return Err(PathLockError::InvalidRequest("invalid handoff identity".into()));
+        }
+        let Some(owner) = self.lease_registry.resolve(lease_ref) else {
+            return Ok(());
+        };
+        {
+            let mut registry = owner.registry.lock().await;
+            let Some(entry) = registry.entries.get_mut(lease_ref) else {
+                return Ok(());
+            };
+            if !entry.pending_handoff || entry.lease.owner_id != owner_id {
+                return Err(PathLockError::InvalidRequest(
+                    "handoff does not match parked lease".into(),
+                ));
+            }
+            entry.abandoned = true;
+            entry.invalidate(Instant::now(), InvalidationReason::Abandoned, &[]);
+        }
+        Self::release_lease_paths_with(
+            &self.provider,
+            &self.lease_registry,
+            owner,
+            lease_ref,
+            None,
+            None,
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Transfer an existing live source holder. Recovery and historic coverage
     /// reconstruction belong to the caller, followed by explicit reacquisition.
     pub async fn adopt(&self, handoff: &PathLockHandoffRef) -> PathLockResult<OwnedPathLockLease> {
@@ -69,6 +104,11 @@ impl PathLockManager {
             if let Some(owner) = self.lease_registry.resolve(source) {
                 let registry = owner.registry.lock().await;
                 if let Some(entry) = registry.entries.get(source) {
+                    if entry.abandoned {
+                        return Err(PathLockError::InvalidRequest(
+                            "pathlock handoff was abandoned".into(),
+                        ));
+                    }
                     if !entry.pending_handoff
                         || entry.lease.owner_id != handoff.owner_id
                         || entry.lease.covered_paths != handoff.covered_paths
@@ -101,23 +141,12 @@ impl PathLockManager {
             let owned = self
                 .acquire_batch_for_owner(
                     &handoff.covered_paths,
-                    Duration::ZERO,
+                    Duration::from_secs_f64(self.config.lock_expire_secs),
                     None,
                     Some(&handoff.owner_id),
                     Some(source),
                 )
                 .await?;
-            if let Some(owner) = self.lease_registry.resolve(source) {
-                let mut registry = owner.registry.lock().await;
-                if registry
-                    .entries
-                    .get(source)
-                    .is_some_and(|e| e.pending_handoff)
-                {
-                    self.lease_registry.unpublish(source, &owner)?;
-                    registry.rollback_insert(source);
-                }
-            }
             return Ok(owned);
         }
 

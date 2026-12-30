@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import OpenViking from "../index.mjs";
 import { onRequest, onResponse } from "../hooks.mjs";
 
-test("memory-only mode keeps tools without starting model management", async () => {
+test("memory-only mode keeps hooks available when the MCP catalog is unavailable", async (t) => {
+  const previous = process.env.OPENVIKING_CLI_CONFIG_FILE;
+  process.env.OPENVIKING_CLI_CONFIG_FILE = `/missing-magpie-config-${process.pid}`;
+  t.after(() => { if (previous === undefined) delete process.env.OPENVIKING_CLI_CONFIG_FILE; else process.env.OPENVIKING_CLI_CONFIG_FILE = previous; });
   const hooks = await OpenViking({}, { modelsEnabled: false });
-  assert.ok(hooks.tool.find); assert.ok(hooks.tool.remember);
+  assert.deepEqual(hooks, { tool: {} });
   assert.equal(globalThis[Symbol.for("openviking.magpie-models.adapter.v1")], undefined);
 });
 test("model-only mode starts independently and does not register memory tools", async () => {
@@ -16,10 +19,10 @@ test("model-only mode starts independently and does not register memory tools", 
     assert.equal(typeof globalThis[key], "function");
   } finally { globalThis[key]?.(); delete globalThis[key]; }
 });
-test("both features can be disabled, and invalid flags are rejected", async () => {
+test("both features can be disabled and invalid flags fail open without starting features", async () => {
   assert.deepEqual(await OpenViking({}, { memoryEnabled: false, modelsEnabled: false }), {});
-  await assert.rejects(OpenViking({}, { memoryEnabled: "false" }));
-  await assert.rejects(OpenViking({}, { modelsEnabled: "false" }));
+  assert.deepEqual(await OpenViking({}, { memoryEnabled: "false" }), { tool: {} });
+  assert.deepEqual(await OpenViking({}, { modelsEnabled: "false" }), { tool: {} });
 });
 test("disabled memory hooks skip before reading credentials or processing capture", async () => {
   const reports = [];

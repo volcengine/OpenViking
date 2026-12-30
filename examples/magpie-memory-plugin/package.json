@@ -1,7 +1,7 @@
 {
   "name": "@openviking/magpie-plugin",
-  "version": "0.2.4",
-  "description": "OpenViking integration for Magpie: memory recall/capture and model switching with automatic restart.",
+  "version": "0.3.0",
+  "description": "OpenViking context recall, capture and server MCP tools for Magpie, with model management.",
   "author": "OpenViking",
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin",
   "type": "module",
@@ -19,15 +19,15 @@
       "autoRecall": true,
       "autoCapture": true,
       "captureWithoutSession": false,
-      "mcpEnabled": false,
+      "mcpEnabled": true,
       "recallContextTimeoutMs": 2000,
       "gatewayTimeoutMs": 3000,
       "nativeAgents": []
     },
     "agent": "./models/openviking.agent.js",
     "summary": {
-      "zh": "为 Agent 召回和保存 OpenViking 记忆；切换 OV/VikingBot 模型并自动重启验证。记忆和模型管理可独立开关。",
-      "en": "OpenViking memory recall/capture and OV/VikingBot model switching with automatic restart; independently controlled."
+      "zh": "为 Agent 召回和采集 OpenViking 上下文，提供服务端 MCP 工具；支持 OV/VikingBot 模型切换和自动重启。",
+      "en": "OpenViking context recall, capture and server MCP tools, with OV/VikingBot model switching and automatic restart."
     }
   },
   "files": [
@@ -35,25 +35,28 @@
     "hooks.mjs",
     "runtime.mjs",
     "config.mjs",
-    "http.mjs",
     "conversation.mjs",
     "recall-ledger.mjs",
     "private-state.mjs",
     "scope.mjs",
     "capture.mjs",
     "capture-messages.mjs",
-    "capture-history.mjs",
-    "capture-worker.mjs",
     "shared/",
     "marketplace.json",
+    "LICENSE",
     "README.md",
     "README_CN.md",
-    "models/"
+    "models/",
+    "host.mjs",
+    "decode.mjs",
+    "tools.mjs"
   ],
   "scripts": {
     "prepack": "node ../memory-plugin-shared/sync.mjs",
-    "check": "node --check index.mjs && node --check hooks.mjs && node --check runtime.mjs && node --check config.mjs && node --check http.mjs && node --check conversation.mjs && node --check recall-ledger.mjs && node --check private-state.mjs && node --check scope.mjs && node --check capture.mjs && node --check capture-messages.mjs && node --check capture-history.mjs && node --check capture-worker.mjs && node --check models/index.mjs && node --check models/openviking.agent.js && node --check models/cli.mjs && node --check models/lib/runtime.mjs && node --check models/lib/host-options.mjs",
-    "test": "node --test tests/*.test.mjs models/tests/*.test.mjs"
+    "check": "node --check index.mjs && node --check hooks.mjs && node --check runtime.mjs && node --check config.mjs && node --check conversation.mjs && node --check recall-ledger.mjs && node --check private-state.mjs && node --check scope.mjs && node --check capture.mjs && node --check capture-messages.mjs && node --check host.mjs && node --check decode.mjs && node --check tools.mjs && node --check models/index.mjs && node --check models/openviking.agent.js && node --check models/cli.mjs && node --check models/lib/runtime.mjs && node --check models/lib/host-options.mjs",
+    "test": "node --test tests/*.test.mjs models/tests/*.test.mjs",
+    "test:host": "node tests/host-acceptance.mjs",
+    "test:cli": "node tests/cli-acceptance.mjs"
   },
   "engines": {
     "node": ">=22.19.0"

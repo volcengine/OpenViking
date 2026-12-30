@@ -1,50 +1,16 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRslib } from '@rslib/core';
-import { pluginReact } from '@rsbuild/plugin-react';
-import { createElement } from 'react';
-import { renderMarkup } from './helpers/csr-render.mjs';
-import { CommandConsole } from '@openviking/react/components/command-console';
+import { test } from 'node:test';
+import { initI18n } from './helpers/internal-i18n.mjs';
 
-const output = await mkdtemp(join(tmpdir(), 'ov-command-console-record-time-'));
-const source = new URL('../src/components/command-console/', import.meta.url);
-const builder = await createRslib({
-  config: {
-    performance: { buildCache: false },
-    plugins: [pluginReact()],
-    lib: [
-      {
-        format: 'esm',
-        dts: false,
-        source: {
-          entry: {
-            time: fileURLToPath(
-              new URL('command-console-record-time.tsx', source),
-            ),
-            labels: fileURLToPath(new URL('command-console-labels.ts', source)),
-          },
-        },
-      },
-    ],
-    output: { target: 'node', distPath: { root: output } },
-  },
-});
-await builder.build();
-await writeFile(join(output, 'package.json'), '{"type":"module"}');
 const { formatCommandConsoleRecordTime } = await import(
-  pathToFileURL(join(output, 'time.js'))
+  `${process.env.OV_UI_TEST_HOOKS}/console-record-time.js`
 );
 const { resolveCommandConsoleLabels } = await import(
-  pathToFileURL(join(output, 'labels.js'))
+  `${process.env.OV_UI_TEST_HOOKS}/console-record-labels.js`
 );
-after(() => rm(output, { recursive: true, force: true }));
 const now = new Date(2026, 0, 16, 10, 24).getTime();
 
-test('relative record times respect minute and hour boundaries in both locales', () => {
+test('relative record times respect minute and hour boundaries in both locales', async () => {
   const cases = [
     [0, 'Just now', '刚刚'],
     [59_999, 'Just now', '刚刚'],
@@ -58,22 +24,20 @@ test('relative record times respect minute and hour boundaries in both locales',
   ];
   for (const [elapsed, en, zh] of cases) {
     const record = { createdAtMs: now - elapsed, createdAt: 'legacy' };
-    assert.equal(
-      formatCommandConsoleRecordTime(
-        record,
-        resolveCommandConsoleLabels(),
-        now,
-      ),
-      en,
-    );
-    assert.equal(
-      formatCommandConsoleRecordTime(
-        record,
-        resolveCommandConsoleLabels({}, 'zh-CN'),
-        now,
-      ),
-      zh,
-    );
+    for (const [language, expected] of [
+      ['en', en],
+      ['zh', zh],
+    ]) {
+      await initI18n(language);
+      assert.equal(
+        formatCommandConsoleRecordTime(
+          record,
+          resolveCommandConsoleLabels(),
+          now,
+        ),
+        expected,
+      );
+    }
   }
 });
 
@@ -91,7 +55,8 @@ test('records at or beyond 24 hours display the timestamp in local date format',
   }
 });
 
-test('timestamp zero is valid and future timestamps use the just-now label', () => {
+test('timestamp zero is valid and future timestamps use the just-now label', async () => {
+  await initI18n('en');
   const labels = resolveCommandConsoleLabels();
   assert.equal(
     formatCommandConsoleRecordTime({ createdAtMs: 0 }, labels, 0),
@@ -126,15 +91,13 @@ test('invalid or missing timestamps preserve the host display text without parsi
   );
 });
 
-test('hosts can replace dynamic time copy while keeping other locale defaults', () => {
-  const labels = resolveCommandConsoleLabels(
-    {
-      justNow: 'now',
-      formatMinutesAgo: (count) => `${count} min`,
-      formatHoursAgo: (count) => `${count} hr`,
-    },
-    'zh-CN',
-  );
+test('hosts can replace dynamic time copy while keeping other locale defaults', async () => {
+  await initI18n('zh');
+  const labels = resolveCommandConsoleLabels({
+    justNow: 'now',
+    formatMinutesAgo: (count) => `${count} min`,
+    formatHoursAgo: (count) => `${count} hr`,
+  });
   assert.equal(labels.noResult, '暂无返回结果');
   for (const [elapsed, expected] of [
     [0, 'now'],

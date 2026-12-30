@@ -9,6 +9,7 @@ from openviking_cli.utils.uri import VikingURI
 
 _UNSAFE_REL_PATH_RE = re.compile(r"(^|[\\/])\.\.($|[\\/])")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
 def _reject_encoded_path_escape(path: str) -> None:
@@ -42,13 +43,9 @@ def sanitize_relative_viking_path(rel_path: str) -> str:
     return rel_path.replace("\\", "/")
 
 
-def _normalize_storage_segments(path: str) -> str:
-    return "/".join(
-        VikingURI.sanitize_segment(segment)
-        if any(character.isspace() for character in segment)
-        else segment
-        for segment in path.split("/")
-    )
+def normalize_storage_path_segments(path: str) -> str:
+    """Replace whitespace runs with underscores in each segment of a slash-separated path."""
+    return _WHITESPACE_RE.sub("_", path)
 
 
 def validate_safe_viking_uri_path(uri: str) -> str:
@@ -70,7 +67,7 @@ def normalize_storage_target_uri(uri: str) -> str:
     normalized = validate_safe_viking_uri_path(uri)
     prefix = f"{VikingURI.SCHEME}://"
     path = normalized[len(prefix) :]
-    return f"{prefix}{_normalize_storage_segments(path)}"
+    return f"{prefix}{normalize_storage_path_segments(path)}"
 
 
 def safe_join_viking_uri(base_uri: str, rel_path: str) -> str:

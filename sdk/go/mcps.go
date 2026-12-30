@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
 func normalizeOptionalURI(uri string) string {
@@ -39,11 +40,12 @@ func (c *Client) AddMCP(ctx context.Context, name string, serverURL string, head
 	return result, err
 }
 
-// RemoveMCP removes an MCP server and its tool catalog.
-func (c *Client) RemoveMCP(ctx context.Context, name string, targetURI ...string) (map[string]any, error) {
+// RemoveMCP removes an MCP server and its tool catalog, optionally unmounting its live context nodes.
+func (c *Client) RemoveMCP(ctx context.Context, name string, opts ...*RemoveMCPOptions) (map[string]any, error) {
 	query := url.Values{}
-	if len(targetURI) > 0 {
-		setQueryString(query, "target_uri", normalizeOptionalURI(targetURI[0]))
+	if len(opts) > 0 && opts[0] != nil {
+		setQueryString(query, "target_uri", normalizeOptionalURI(opts[0].TargetURI))
+		queryBool(query, "unmount", opts[0].Unmount)
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/mcps/"+url.PathEscape(name), query, nil, &result)
@@ -128,13 +130,16 @@ func (c *Client) GetMCPStatus(ctx context.Context, name string, targetURI ...str
 }
 
 // InvokeMCPTool invokes a registered MCP tool through OpenViking.
-func (c *Client) InvokeMCPTool(ctx context.Context, toolURI string, arguments map[string]any) (map[string]any, error) {
+func (c *Client) InvokeMCPTool(ctx context.Context, toolURI string, arguments map[string]any, timeoutSeconds ...float64) (map[string]any, error) {
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
 	payload := map[string]any{
 		"uri":       NormalizeURI(toolURI),
 		"arguments": arguments,
+	}
+	if len(timeoutSeconds) > 0 {
+		payload["timeout_seconds"] = timeoutSeconds[0]
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/mcps/invoke", nil, payload, &result)
@@ -248,14 +253,26 @@ func (c *Client) BatchUnmountMCPTools(ctx context.Context, nodeURIs []string, op
 	return result, err
 }
 
-// ListMCPMounts lists live context mounts for one MCP server and optional tool.
-func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, targetURI ...string) (map[string]any, error) {
-	query := url.Values{"mcp": []string{mcp}}
+// ListMCPMounts lists one page of live context mounts; empty mcp and tool strings omit those filters.
+// TargetURI filters by live context node URI or directory; both tool spaces are queried.
+func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, opts ...*ListMCPMountsOptions) (map[string]any, error) {
+	query := url.Values{}
+	if mcp != "" {
+		query.Set("mcp", mcp)
+	}
 	if tool != "" {
 		query.Set("tool", tool)
 	}
-	if len(targetURI) > 0 {
-		setQueryString(query, "target_uri", normalizeOptionalURI(targetURI[0]))
+	if len(opts) > 0 && opts[0] != nil {
+		opt := opts[0]
+		setQueryString(query, "target_uri", normalizeOptionalURI(opt.TargetURI))
+		setQueryString(query, "status", opt.Status)
+		if opt.Offset != 0 {
+			query.Set("offset", strconv.Itoa(opt.Offset))
+		}
+		if opt.Limit != 0 {
+			query.Set("limit", strconv.Itoa(opt.Limit))
+		}
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/mcps/mounts", query, nil, &result)

@@ -97,11 +97,15 @@ async def test_token_upload_auto_ingests_and_returns_result(
         # Exercise the actual kernel authorization, without an embedding/native stack.
         assert ctx.user == UserIdentifier("acct", "user")
         assert ctx.actor_peer_id == "bot-a"
+        assert _kwargs["as_item"] is True
+        assert _kwargs["item_attrs"] == {"asset_id": "business-hello"}
         await fs.prepare_acl_update(to, acl, ctx)
         imported.append(Path(path).read_bytes())
         return {"root_uri": to}
 
-    service = SimpleNamespace(resources=SimpleNamespace(add_resource=ingest))
+    service = SimpleNamespace(
+        resources=SimpleNamespace(add_resource=ingest, require_item_support=AsyncMock())
+    )
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     monkeypatch.setattr(mcp_endpoint, "get_server_config", lambda: config)
     monkeypatch.setattr(resource_ingest, "get_service", lambda: service)
@@ -112,7 +116,13 @@ async def test_token_upload_auto_ingests_and_returns_result(
     async def issue():
         identity_token = mcp_endpoint._mcp_ctx.set(identity)
         try:
-            instruction = await mcp_endpoint.add_resource(path="/tmp/hello.md", to=target, acl=acl)
+            instruction = await mcp_endpoint.add_resource(
+                path="/tmp/hello.md",
+                to=target,
+                acl=acl,
+                as_item=True,
+                item_attrs={"asset_id": "business-hello"},
+            )
         finally:
             mcp_endpoint._mcp_ctx.reset(identity_token)
         upload_url = next(line.strip() for line in instruction.splitlines() if "?token=" in line)
@@ -215,8 +225,10 @@ async def test_apikey_temp_upload_returns_temp_file_id(
     resp = await client.post(
         "/api/v1/resources/temp_upload",
         files={"file": ("legacy.md", b"legacy", "text/plain")},
+        data={"telemetry": "true"},
     )
     assert resp.status_code == 200, resp.text
+    assert resp.json()["telemetry"]["summary"]["operation"] == "resources.temp_upload"
     tfid = resp.json()["result"]["temp_file_id"]
     assert (upload_temp_dir / tfid).is_file()
 

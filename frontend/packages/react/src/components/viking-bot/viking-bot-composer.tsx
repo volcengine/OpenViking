@@ -1,79 +1,80 @@
-import { useLocale } from '../../shared/locale-context.js';
-import { Sender } from '@ark-design/ui/sender';
-import type { SenderInstance } from '@ark-design/ui/sender';
-import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
+import { attachmentLimit } from './capabilities.js';
+import type { Ref } from 'react';
+import { UnavailableReason } from './unavailable-reason.js';
+import { composerEditorProps } from './composer-editor-props.js';
+import { changeComposerContent } from './change-composer-content.js';
+import { useComposerFileLimit } from './use-composer-file-limit.js';
+import { submitComposerDraft } from './submit-composer-draft.js';
+import { useComposerShellHeight } from './use-composer-shell-height.js';
+import { Sender } from '@openviking/agentic-ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
+import { useCallback, useRef } from 'react';
 
 import { resolveVikingBotLabels } from './labels.js';
 import { VikingBotSubmitActions } from './composer-controls.js';
 import { composerEvents } from './composer-events.js';
 import { ComposerHeader } from './composer-header.js';
-import { attachmentsAreReady } from './composer-attachments.js';
 import {
-  ComposerReferenceContext,
-  composerMention,
-} from './composer-references.js';
+  attachmentSendTip,
+  attachmentsAreReady,
+} from './composer-attachments.js';
+import { ComposerReferenceContext } from './composer-references.js';
 import { ComposerFooter } from './composer-footer.js';
 import { QuickInputs } from './quick-inputs.js';
 import { useQuickInput } from './use-quick-input.js';
 import {
-  composerCaret,
-  toPlainText,
   toRichText,
+  useComposerHandle,
   useSyncComposerValue,
   writeComposerText,
 } from './composer-text.js';
-import type { VikingBotComposerProps, VikingBotComposerRef } from './types.js';
+import type { ComposerViewProps, VikingBotComposerRef } from './types.js';
 
 /**
  * 输入区。发送与停止都由宿主决定，组件只上报意图。
  * The composer. The host owns sending and stopping; the component reports intent.
  */
-export const VikingBotComposerView = forwardRef<
-  VikingBotComposerRef,
-  VikingBotComposerProps
->(function VikingBotComposerView(
-  {
-    value,
-    locale: localeProp,
-    className,
-    attachments = [],
-    disabled,
-    disabledReason,
-    isSending,
-    canSendWhileStreaming = false,
-    isSubmitting,
-    variant = 'default',
-    accept,
-    maxAttachments = 10,
-    actions,
-    quickInputs,
-    onQuickInputSelect,
-    references,
-    onValueChange,
-    onFilesAdded,
-    onAttachmentRemove,
-    onOpenUri,
-    onSend,
-    onCancel,
-    labels: overrides,
-  },
-  ref,
-) {
-  const locale = useLocale(localeProp);
-  const labels = resolveVikingBotLabels(locale, overrides);
+export const VikingBotComposerView = function VikingBotComposerView({
+  ref = null,
+  value,
+  className,
+  attachments = [],
+  disabled,
+  disabledReason,
+  sending,
+  canSendWhileStreaming = false,
+  submitting,
+  accept,
+  actions,
+  quickInputs,
+  onQuickInputSelect,
+  references,
+  onChange: onValueChange,
+  onAddFiles,
+  onRemoveAttachment,
+  onOpenUri,
+  onSend,
+  onCancel,
+  labels: overrides,
+}: ComposerViewProps & { value: string } & {
+  ref?: Ref<VikingBotComposerRef>;
+}) {
+  const labels = resolveVikingBotLabels(overrides);
   const senderRef = useRef<SenderInstance>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const writing = useRef(false);
+
+  useComposerShellHeight(shellRef);
   const locked = Boolean(
     disabled ||
     !onValueChange ||
-    isSubmitting ||
-    (isSending && !canSendWhileStreaming),
+    submitting ||
+    (sending && !canSendWhileStreaming),
   );
   const canSubmit =
-    (value.trim() || attachments.length || references?.selected.length) &&
+    Boolean(value.trim() || attachments.length || references?.value.length) &&
     attachmentsAreReady(attachments);
-  const isSubmitMode = !isSending || canSendWhileStreaming;
-  const remaining = Math.max(0, maxAttachments - attachments.length);
+  const remaining = Math.max(0, attachmentLimit - attachments.length);
 
   const setText = useCallback(
     (text: string) => {
@@ -86,57 +87,36 @@ export const VikingBotComposerView = forwardRef<
 
   useSyncComposerValue(senderRef, value, writing);
 
-  /** 按剩余额度截断并上报文件。 */
-  const reportFiles = useCallback(
-    (files: readonly File[]) => {
-      if (!locked && files.length && remaining)
-        onFilesAdded?.(files.slice(0, remaining));
-    },
-    [locked, onFilesAdded, remaining],
-  );
+  const reportFiles = useComposerFileLimit(locked, onAddFiles, remaining);
+  useComposerHandle(ref, senderRef, value, setText);
 
-  useImperativeHandle(ref, () => ({
-    setText,
-    appendText: (text: string) => setText(`${value}${text}`),
-    addFiles: (files: readonly File[]) => reportFiles(files),
-    isAttachmentLimitReached: () => remaining === 0,
-    clear: () => setText(''),
-    focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
-  }));
-
-  const submit = () => {
-    if (!onSend || locked || !canSubmit) return;
-    const text = toPlainText(
-      senderRef.current?.getValue() ?? toRichText(value),
-    ).trim();
-    onSend({
-      text,
+  const submit = () =>
+    submitComposerDraft({
+      onSend,
+      locked,
+      canSubmit,
+      value,
+      senderRef,
       attachments,
-      ...(references ? { references: references.selected } : {}),
+      references,
     });
-  };
 
   return (
     <div
-      className={[
-        'ov-viking-bot__composer',
-        `ov-viking-bot__composer--${variant}`,
-        className,
-      ]
+      className={['ov-viking-bot__composer', className]
         .filter(Boolean)
         .join(' ')}
       {...composerEvents(
-        Boolean(onFilesAdded),
+        Boolean(onAddFiles),
         !locked && remaining > 0,
         reportFiles,
         senderRef,
       )}
     >
-      {disabled && disabledReason ? (
-        <p className="ov-viking-bot__composer-hint" role="status">
-          {disabledReason}
-        </p>
-      ) : null}
+      <UnavailableReason
+        reason={disabled ? disabledReason : undefined}
+        className="ov-viking-bot__composer-hint"
+      />
       <QuickInputs
         items={quickInputs}
         disabled={locked}
@@ -146,68 +126,73 @@ export const VikingBotComposerView = forwardRef<
         }}
       />
       <ComposerReferenceContext.Provider
-        value={{ config: references, disabled: locked, labels, locale }}
+        value={{ config: references, disabled: locked, labels }}
       >
-        <Sender
-          ref={senderRef}
-          className="ov-viking-bot__sender"
-          defaultContent={toRichText(value)}
-          sending={isSending && !canSendWhileStreaming}
-          sendDisabled={isSubmitMode ? locked || !canSubmit || !onSend : false}
-          onContentChange={(content) => {
-            if (!onValueChange || writing.current) return;
-            const next = toPlainText(content);
-            shortcuts.tracker.edit(next, composerCaret(senderRef.current));
-            onValueChange?.(next);
-          }}
-          onSend={submit}
-          onStop={() => onCancel?.()}
-          renderHeader={() => (
-            <ComposerHeader
-              references={references}
-              labels={labels}
-              onOpenUri={onOpenUri}
-              attachments={attachments}
-              onAttachmentRemove={onAttachmentRemove}
-              disabled={locked}
-              referenceRemovalDisabled={disabled}
-            />
-          )}
-          renderSubmit={(props) => (
-            <VikingBotSubmitActions
-              props={props}
-              streaming={isSending}
-              canSteer={canSendWhileStreaming}
-              onCancel={onCancel}
-              labels={labels}
-            />
-          )}
-          richTextAreaProps={{
-            mentionConfig: composerMention(references, locked),
-            placeholder: labels.placeholder,
-            disabled,
-            minRows: 1,
-            maxRows: 6,
-            lineHeight: 22,
-            style: { minHeight: 44 },
-          }}
-          renderFooter={({ components }) => (
-            <ComposerFooter
-              locale={locale}
-              references={references}
-              senderRef={senderRef}
-              labels={labels}
-              disabled={locked}
-              filesDisabled={Boolean(locked || remaining === 0)}
-              attachmentLimit={remaining === 0 ? maxAttachments : undefined}
-              accept={accept}
-              onFiles={onFilesAdded ? reportFiles : undefined}
-              actions={actions}
-              submit={components.sendBtnComponent}
-            />
-          )}
-        />
+        <div ref={shellRef} className="ov-viking-bot__sender-shell">
+          <Sender
+            ref={senderRef}
+            className="ov-viking-bot__sender"
+            defaultContent={toRichText(value)}
+            sending={sending && !canSendWhileStreaming}
+            sendDisabled={
+              (!sending || canSendWhileStreaming) &&
+              (locked || !canSubmit || !onSend)
+            }
+            sendTip={attachmentSendTip(attachments, labels)}
+            onContentChange={(content) =>
+              changeComposerContent(
+                content,
+                writing,
+                senderRef,
+                shortcuts.tracker,
+                onValueChange,
+              )
+            }
+            onSend={submit}
+            onStop={onCancel}
+            renderHeader={() => (
+              <ComposerHeader
+                references={references}
+                labels={labels}
+                onOpenUri={onOpenUri}
+                attachments={attachments}
+                onRemoveAttachment={onRemoveAttachment}
+                disabled={locked}
+                referenceRemovalDisabled={disabled}
+              />
+            )}
+            renderSubmit={(props) => (
+              <VikingBotSubmitActions
+                props={props}
+                streaming={sending}
+                canSteer={canSendWhileStreaming}
+                onCancel={onCancel}
+                labels={labels}
+              />
+            )}
+            richTextAreaProps={composerEditorProps(
+              references,
+              locked,
+              labels.placeholder,
+              disabled || !onValueChange,
+            )}
+            renderFooter={({ components }) => (
+              <ComposerFooter
+                references={references}
+                senderRef={senderRef}
+                labels={labels}
+                disabled={locked}
+                filesDisabled={Boolean(locked || remaining === 0)}
+                attachmentLimit={remaining === 0 ? attachmentLimit : undefined}
+                accept={accept}
+                onFiles={onAddFiles ? reportFiles : undefined}
+                actions={actions}
+                submit={components.sendBtnComponent}
+              />
+            )}
+          />
+        </div>
       </ComposerReferenceContext.Provider>
     </div>
   );
-});
+};

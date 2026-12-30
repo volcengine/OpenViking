@@ -62,16 +62,19 @@ class BenchmarkPipeline:
             
             mode_desc = {
                 'directory': 'Unified directory mode',
+                'batched_directory': 'Bounded directory batches',
                 'per_file': 'Per-file mode'
             }
             self.logger.info(f"Ingestion mode: {ingest_mode} ({mode_desc.get(ingest_mode, 'Unknown mode')})")
             self.logger.info(f"Number of documents: {len(doc_info)}")
             
+            batch_options = self.config['execution'].get('ingest_batch')
             ingest_stats = self.db.ingest(
                 doc_info, 
                 max_workers=ingest_workers, 
                 monitor=self.monitor,
-                ingest_mode=ingest_mode
+                ingest_mode=ingest_mode,
+                batch_options=batch_options,
             )
             self.metrics_summary["insertion"] = ingest_stats
             self.logger.info(f"Insertion finished. Time: {ingest_stats['time']:.2f}s")

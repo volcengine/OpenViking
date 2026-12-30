@@ -12,7 +12,7 @@ import pytest_asyncio
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_store_file import FileWatchStore
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource.service import ResourceService
 from openviking.utils.git_auth import GIT_AUTH_FAILED, raise_git_auth_error
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.parser_config import CodeConfig
@@ -273,7 +273,7 @@ async def test_git_preflight_failure_pauses_only_for_auth_failure(
     )
     monkeypatch.setattr(resources._connector, "should_delegate", lambda *args, **kwargs: False)
     monkeypatch.setattr(
-        "openviking.service.resource_service.require_remote_resource_source", lambda source: source
+        "openviking.service.resource.service.require_remote_resource_source", lambda source: source
     )
 
     async def preflight(*args, **kwargs):

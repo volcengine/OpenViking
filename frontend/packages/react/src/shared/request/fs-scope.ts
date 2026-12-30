@@ -106,7 +106,7 @@ export function scopeKeyOf(
     // The root is part of the scope too: a different root is a different tree, and an
     // expansion in flight for the old root must not land in the new one.
     rootUri === undefined ? 'inherit-root' : `root:${rootUri}`,
-    options?.baseURL === undefined ? 'inherit-base' : `base:${options.baseURL}`,
+    options?.baseUrl === undefined ? 'inherit-base' : `base:${options.baseUrl}`,
     fieldKey(options?.apiKey),
     fieldKey(options?.accountId),
     fieldKey(options?.userId),

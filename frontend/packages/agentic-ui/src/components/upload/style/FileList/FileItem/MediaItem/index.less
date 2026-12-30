@@ -1,0 +1,64 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-upload-file-list-file-item-media-item--progress {
+  width: 50%;
+  height: 50%;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--progress
+  .@{arco-prefix}-progress-circle-wrapper {
+  width: 100% !important;
+  height: 100% !important;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--collapsed {
+  --reference-group-collapsed-scale: 0.7;
+  zoom: var(--reference-group-collapsed-scale);
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--file-item {
+  position: relative;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--file-item
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-item-content {
+  border-radius: @agentic-upload-file-list-file-item-media-item--file-item-border-radius;
+  border: @agentic-border-width solid var(--color-border-1);
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--file-item
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-item-content
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-icon {
+  width: 100%;
+  height: 100%;
+  background: var(--color-bg-5);
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--file-item
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-item-content
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-icon
+  svg {
+  width: 20px;
+  height: 20px;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--file-item
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--close-icon {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+.@{agentic-prefix}-upload-file-list-file-item-media-item--show-label-icon svg {
+  margin-top: @agentic-upload-file-list-file-item-media-item--show-label-icon-margin-top;
+  align-self: flex-start;
+}
+@media screen and (min-width: 768px) {
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-item
+    .@{agentic-prefix}-upload-file-list-file-item-media-item--close-icon {
+    opacity: 0;
+  }
+  .@{agentic-prefix}-upload-file-list-file-item-media-item--file-item:hover
+    .@{agentic-prefix}-upload-file-list-file-item-media-item--close-icon {
+    opacity: 1;
+  }
+}

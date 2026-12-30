@@ -457,12 +457,16 @@ impl RAGFSBindingClient {
     ///     exclude_path: Optional path prefix to exclude from search (default: None)
     ///     level_limit: Optional maximum depth relative to query root (default: None)
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
+    ///     files_with_matches: Return at most one match per file, without context
     ///     before_context: Number of lines to include before each match (default: 0)
     ///     after_context: Number of lines to include after each match (default: 0)
+    ///     max_threads: Optional upper bound on parallel directory walk threads,
+    ///         estimated from the amount of work under the path (default: None)
     ///
     /// Returns:
     ///     A dict with "matches" (list of match dicts) and "count" (total matches)
-    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0))]
+    // New options follow the original positional arguments in the Python signature.
+    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
     #[allow(clippy::too_many_arguments)]
     fn grep(
         &self,
@@ -478,6 +482,8 @@ impl RAGFSBindingClient {
         ctx: Option<HashMap<String, String>>,
         before_context: i32,
         after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
     ) -> PyResult<Py<PyAny>> {
         if stream {
             return Err(PyRuntimeError::new_err(
@@ -491,6 +497,7 @@ impl RAGFSBindingClient {
         let level_limit_usize = level_limit.map(|n| if n < 0 { 0 } else { n as usize });
         let before_context = before_context.max(0) as usize;
         let after_context = after_context.max(0) as usize;
+        let max_threads = max_threads.map(|n| if n < 0 { 0 } else { n as usize });
 
         let result = self
             .run_scoped(py, fs_ctx, move || async move {
@@ -500,11 +507,14 @@ impl RAGFSBindingClient {
                     GrepOptions {
                         recursive,
                         case_insensitive,
-                        node_limit: limit,
                         exclude_path: exclude_path.as_deref(),
-                        level_limit: level_limit_usize,
+                        files_with_matches,
                         before_context,
                         after_context,
+                        node_limit: limit,
+                        level_limit: level_limit_usize,
+                        max_threads,
+                        content_callbacks: &[],
                     },
                 )
                 .await
@@ -513,6 +523,51 @@ impl RAGFSBindingClient {
 
         Python::attach(|py| {
             let dict = grep_result_to_py_dict(py, &result)?;
+            Ok(dict.into())
+        })
+    }
+
+    /// Search a list of files without traversing their parent directories.
+    /// Batches may run in parallel when all their mounts enable parallel grep.
+    /// Returns full input paths and the number of attempted file scans.
+    #[pyo3(signature = (paths, pattern, case_insensitive=false, node_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn grep_files(
+        &self,
+        py: Python<'_>,
+        paths: Vec<String>,
+        pattern: String,
+        case_insensitive: bool,
+        node_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        before_context: i32,
+        after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let mountable = self.mountable.clone();
+        let result = self
+            .run_scoped(py, fs_ctx, move || async move {
+                mountable.grep_files(
+                    &paths,
+                    &pattern,
+                    GrepOptions {
+                        case_insensitive,
+                        node_limit: node_limit.map(|n| n.max(0) as usize),
+                        before_context: before_context.max(0) as usize,
+                        after_context: after_context.max(0) as usize,
+                        max_threads: max_threads.map(|n| n.max(0) as usize),
+                        files_with_matches,
+                        ..GrepOptions::default()
+                    },
+                )
+                .await
+            })
+            .map_err(to_py_err)?;
+        Python::attach(|py| {
+            let dict = grep_result_to_py_dict(py, &result.result)?;
+            dict.bind(py).set_item("files_scanned", result.files_scanned)?;
             Ok(dict.into())
         })
     }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { initI18n } from '@openviking/react/i18n';
 import test from 'node:test';
 import { act, createElement } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
@@ -70,10 +71,10 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: () => ok(uris.map((uri) => ({ uri, isDir: true }))),
       },
-      createElement(FileBrowser, { dashboardKinds: [] }),
+      createElement(FileBrowser, { slots: { dashboard: null } }),
     ),
   );
   try {
@@ -87,14 +88,16 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
   }
 });
 
-test('FileBrowser marks only shared resources and labels an expanded empty folder', async () => {
+test('FileBrowser badges shared and system roots and labels an expanded empty folder', async () => {
+  await initI18n('zh');
   const shared = 'viking://resources';
   const user = 'viking://user/alice';
   const personal = `${user}/resources`;
   const agent = 'viking://agent';
+  const system = 'viking://system';
   const endpoints = `${agent}/endpoints`;
   const listing = new Map([
-    ['viking://', [shared, user, agent]],
+    ['viking://', [shared, user, agent, system]],
     [user, [personal]],
     [agent, [endpoints]],
   ]);
@@ -102,7 +105,7 @@ test('FileBrowser marks only shared resources and labels an expanded empty folde
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: (url) => {
           const uri = new URL(String(url)).searchParams.get('uri');
           return ok(
@@ -112,8 +115,7 @@ test('FileBrowser marks only shared resources and labels an expanded empty folde
       },
       createElement(FileBrowser, {
         locale: 'zh-CN',
-        dashboardKinds: [],
-        labels: { tree: { empty: '暂无文件' } },
+        slots: { dashboard: null },
       }),
     ),
   );
@@ -128,13 +130,22 @@ test('FileBrowser marks only shared resources and labels an expanded empty folde
   try {
     await expand(user);
     await expand(agent);
-    assert.ok(row(`${endpoints}::empty`));
-    assert.match(row(`${endpoints}::empty`).textContent, /该文件夹为空/);
-    assert.doesNotMatch(row(`${endpoints}::empty`).textContent, /暂无文件/);
+    const empty = row(`${endpoints}::empty`)?.textContent ?? '';
+    assert.match(empty, /该文件夹为空/);
+    assert.doesNotMatch(empty, /暂无文件/);
     assert.equal(
       row(shared).querySelector('.ov-file-tree__shared')?.textContent,
       '共享',
     );
+    assert.equal(
+      row(agent).querySelector('.ov-file-tree__shared')?.textContent,
+      '共享',
+    );
+    assert.equal(
+      row(system).querySelector('.ov-file-tree__shared')?.textContent,
+      '系统',
+    );
+    assert.equal(row(endpoints).querySelector('.ov-file-tree__shared'), null);
     assert.ok(row(personal));
     assert.equal(row(personal).querySelector('.ov-file-tree__shared'), null);
   } finally {

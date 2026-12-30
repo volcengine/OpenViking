@@ -1,3 +1,4 @@
+import { attachmentLimit } from '../../../components/viking-bot/capabilities.js';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { VikingBotAttachment } from '../../../components/viking-bot/model.js';
 import type { VikingBotAttachmentUpload } from './types.js';
@@ -41,7 +42,10 @@ function createUploadOwner(
     },
     add: (files: readonly File[]) => {
       if (!config || parentSignal?.aborted) return;
-      for (const file of files.slice(0, Math.max(0, 10 - items.length))) {
+      for (const file of files.slice(
+        0,
+        Math.max(0, attachmentLimit - items.length),
+      )) {
         const request = new AbortController();
         const signal = parentSignal
           ? AbortSignal.any([request.signal, parentSignal])
@@ -73,13 +77,27 @@ function createUploadOwner(
             if (!uploadId) throw new Error();
             finish({ status: 'ready', uploadId });
           })
-          .catch((error: unknown) =>
+          .catch((error: unknown) => {
+            const raw =
+              error instanceof Error
+                ? error.message.trim() || undefined
+                : undefined;
+            const requestId =
+              error &&
+              typeof error === 'object' &&
+              'requestId' in error &&
+              typeof (error as { requestId?: unknown }).requestId === 'string'
+                ? (error as { requestId: string }).requestId.trim()
+                : undefined;
+            const message =
+              raw && requestId && !raw.includes(requestId)
+                ? `${raw} (Request ID: ${requestId})`
+                : raw || (requestId ? `Request ID: ${requestId}` : undefined);
             finish({
               status: 'error',
-              errorMessage:
-                error instanceof Error ? error.message || undefined : undefined,
-            }),
-          );
+              errorMessage: message,
+            });
+          });
       }
     },
   };
@@ -117,8 +135,8 @@ export function useAttachmentUpload(
       ? {
           accept: config.accept,
           attachments,
-          onAttachmentRemove: owner.remove,
-          onFilesAdded: owner.add,
+          onRemoveAttachment: owner.remove,
+          onAddFiles: owner.add,
         }
       : undefined,
   };

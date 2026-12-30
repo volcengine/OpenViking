@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -28,7 +31,7 @@ test('native deletion confirms the selected file, prevents duplicate requests an
   const selected = [];
   const view = await mount(
     tree(fetch, {
-      onUriChange: (next) => selected.push(next),
+      onNavigate: ({ uri: next }) => selected.push(next),
     }),
   );
   try {
@@ -67,6 +70,7 @@ test('deletion failure retains the confirmation, supports retry and preserves it
   try {
     await openDelete();
     const reads = fetch.calls.length;
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(fetch, { ...props, locale: 'zh-CN' }));
     assert.match(dialog().textContent, /删除文档？/);
     assert.equal(fetch.calls.length, reads);
@@ -81,7 +85,7 @@ test('deletion failure retains the confirmation, supports retry and preserves it
     await click(button('删除', dialog()));
     await settle();
     assert.equal(
-      Boolean(document.querySelector('.ov-file-browser-delete [role="alert"]')),
+      Boolean(document.querySelector('.ov-file-browser-delete[role="alert"]')),
       false,
     );
     assert.equal(
@@ -93,34 +97,26 @@ test('deletion failure retains the confirmation, supports retry and preserves it
   }
 });
 
-test('visibility, readOnly and ACL manage permission gate native deletion and custom contexts', async () => {
+test('readOnly and ACL manage permission gate native deletion and preview action context', async () => {
   const fetch = fixture(() => ok({ uri }), 'write');
   let context;
-  const slots = {
-    actions: (value) => {
+  const previewActions = {
+    items: (value) => {
       context = value;
-      return null;
+      return value.defaultActions;
     },
   };
-  const view = await mount(tree(fetch, { previewSlots: slots }));
+  const view = await mount(tree(fetch, { previewActions }));
   try {
     assert.equal(context.canDelete, true);
     await act(async () => context.deleteFile());
     assert.ok(dialog());
-    await view.render(tree(fetch, { readOnly: true, previewSlots: slots }));
+    await view.render(tree(fetch, { readOnly: true, previewActions }));
     assert.equal(context.canDelete, false);
     await act(async () => context.deleteFile());
-    assert.ok(!dialog() || dialog().classList.contains('ov-modal--exit'));
-    await view.render(tree(fetch, { acl: true, previewSlots: slots }));
+    assert.ok(!dialog() || dialog().classList.contains('zoomModal-exit'));
+    await view.render(tree(fetch, { acl: true, previewActions }));
     assert.equal(context.canDelete, false);
-    await view.render(
-      tree(fetch, {
-        previewActions: { delete: false, edit: false },
-        previewSlots: slots,
-      }),
-    );
-    assert.equal(context.canDelete, true); // Flags hide defaults; readOnly and ACL govern capabilities.
-    assert.equal(context.canEdit, true); // Visibility does not revoke the capability of a custom toolbar.
     assert.equal(
       fetch.calls.filter((call) => call.path === '/api/v1/fs').length,
       0,
@@ -129,3 +125,5 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

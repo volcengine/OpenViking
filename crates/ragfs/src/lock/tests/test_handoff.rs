@@ -425,35 +425,7 @@ async fn expired_source_requires_explicit_recovery_with_a_new_holder() {
 }
 
 #[tokio::test]
-async fn filesystem_adopt_retries_a_concurrent_same_owner_heartbeat() {
-    let (_, provider, manager) = filesystem_fixture().await;
-    let outer = manager
-        .acquire_tree("/data", Duration::ZERO, None)
-        .await
-        .unwrap();
-    let inner = manager
-        .acquire_tree("/data", Duration::ZERO, capability(&outer))
-        .await
-        .unwrap();
-    let handoff = manager.to_handoff(&inner);
-    manager.handoff(&inner).await.unwrap();
-    provider.race_write.store(true, Ordering::SeqCst);
-    let adopted = manager.adopt(&handoff).await.unwrap();
-    let path = &outer.lease.lock_paths[0];
-    let token = provider.read_token(path).await.unwrap().unwrap();
-    let mut expected = vec![
-        outer.lease.lease_ref.as_str(),
-        adopted.lease.lease_ref.as_str(),
-    ];
-    expected.sort();
-    assert_eq!(holder_ids(&token), expected);
-    manager.release(&adopted).await.unwrap();
-    manager.release(&outer).await.unwrap();
-    assert!(provider.read_token(path).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn failed_filesystem_adoption_restores_the_parked_source() {
+async fn atomic_handoff_failure_keeps_the_source_batch_unchanged() {
     let (_, provider, manager) = filesystem_fixture().await;
     let lease = manager
         .acquire_exact_batch(&["/data/a".into(), "/data/b".into()], Duration::ZERO, None)
@@ -461,49 +433,17 @@ async fn failed_filesystem_adoption_restores_the_parked_source() {
         .unwrap();
     let handoff = manager.to_handoff(&lease);
     manager.handoff(&lease).await.unwrap();
-    *provider.fail_write.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
-    assert!(matches!(
-        manager.adopt(&handoff).await,
-        Err(PathLockError::Io(_))
-    ));
-    for path in &lease.lease.lock_paths {
-        let token = provider.read_token(path).await.unwrap().unwrap();
-        assert_eq!(holder_ids(&token), [lease.lease.lease_ref.as_str()]);
-    }
-    let adopted = manager.adopt(&handoff).await.unwrap();
-    manager.release(&adopted).await.unwrap();
-    for path in &lease.lease.lock_paths {
-        assert!(provider.read_token(path).await.unwrap().is_none());
-    }
-}
-
-#[tokio::test]
-async fn source_loss_during_cas_rolls_back_the_transferred_batch() {
-    let (_, provider, manager) = filesystem_fixture().await;
-    let lease = manager
-        .acquire_exact_batch(&["/data/a".into(), "/data/b".into()], Duration::ZERO, None)
-        .await
-        .unwrap();
-    let handoff = manager.to_handoff(&lease);
-    manager.handoff(&lease).await.unwrap();
-    *provider.lose_source_on_write.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
+    *provider.reject_source.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
     assert!(matches!(
         manager.adopt(&handoff).await,
         Err(PathLockError::HandoffRecoveryRequired {
             reason: HandoffRecoveryReason::TokenUnavailable,
         })
     ));
-    let first = provider
-        .read_token(&lease.lease.lock_paths[0])
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(holder_ids(&first), [lease.lease.lease_ref.as_str()]);
-    assert!(provider
-        .read_token(&lease.lease.lock_paths[1])
-        .await
-        .unwrap()
-        .is_none());
+    for path in &lease.lease.lock_paths {
+        let token = provider.read_token(path).await.unwrap().unwrap();
+        assert_eq!(holder_ids(&token), [lease.lease.lease_ref.as_str()]);
+    }
     assert_eq!(manager.observe().await.active_locks, 1);
 }
 

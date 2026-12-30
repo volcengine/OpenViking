@@ -19,8 +19,8 @@ from .api import (
 from .keys import encode_item_id, shard_for
 from .metrics import ExpiryMetrics
 from .models import StoreOperationError, validate_identity, validate_report
-from .redis_store import RedisExpiryStore
 from .registry import HandlerRegistry
+from .store import ExpiryStore
 
 
 @dataclass
@@ -32,7 +32,7 @@ class ExpiryRuntimeState:
 class _ExpirySchedulerFacade:
     def __init__(
         self,
-        store: RedisExpiryStore,
+        store: ExpiryStore,
         registry: HandlerRegistry,
         state: ExpiryRuntimeState,
         *,

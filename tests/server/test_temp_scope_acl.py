@@ -3,10 +3,15 @@
 
 """Regression tests for temp-scope access control."""
 
+import re
+
 import pytest
 
+from openviking.core.directories import DirectoryInitializer
+from openviking.core.namespace import BUCKET_ROOT_URIS
 from openviking.pyagfs import get_binding_client
 from openviking.server.identity import RequestContext, Role
+from openviking.service.filesystem.service import FSService
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, mount_agfs_backend
 from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
@@ -40,6 +45,7 @@ async def test_temp_scope_isolated_between_users_in_same_account(viking_fs):
 
     temp_uri = viking_fs.create_temp_uri(ctx=owner_ctx)
     assert temp_uri.startswith(f"viking://temp/{owner_ctx.user.user_space_name()}/")
+    assert re.fullmatch(r"\d{8}_[0-9a-f]{16}", temp_uri.rsplit("/", 1)[-1])
     secret_uri = f"{temp_uri}/secret.txt"
 
     await viking_fs.mkdir(temp_uri, exist_ok=True, ctx=owner_ctx)
@@ -52,6 +58,61 @@ async def test_temp_scope_isolated_between_users_in_same_account(viking_fs):
 
     with pytest.raises(PermissionDeniedError):
         await viking_fs.write(secret_uri, "tampered", ctx=other_ctx)
+
+
+@pytest.mark.asyncio
+async def test_user_bucket_isolated_between_users_in_same_account(viking_fs):
+    alice_ctx = RequestContext(
+        user=UserIdentifier(account_id="acct1", user_id="alice"),
+        role=Role.USER,
+    )
+    bob_ctx = RequestContext(
+        user=UserIdentifier(account_id="acct1", user_id="bob"),
+        role=Role.USER,
+    )
+    image_uri = (
+        "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+    )
+
+    await viking_fs.write_file_bytes(image_uri, b"alice image", ctx=alice_ctx)
+
+    assert await viking_fs.read_file_bytes(image_uri, ctx=alice_ctx) == b"alice image"
+    assert (await viking_fs.stat_raw("viking://buckets/user", ctx=bob_ctx))["isDir"]
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.read_file_bytes(image_uri, ctx=bob_ctx)
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.write_file_bytes(image_uri, b"tampered", ctx=bob_ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
+async def test_bucket_roots_reject_non_root_writes_before_bootstrap(viking_fs, role):
+    user = UserIdentifier(account_id="existing-account", user_id="alice")
+    ctx = RequestContext(user=user, role=role)
+    admin_ctx = RequestContext(user=user, role=Role.ADMIN)
+    viking_root = RequestContext(user=user, role=Role.ROOT)
+    fs = FSService(viking_fs=viking_fs)
+    source = "viking://user/alice/source.txt"
+    await viking_fs.write_file(source, "source", ctx=ctx)
+
+    for uri in BUCKET_ROOT_URIS:
+        with pytest.raises(PermissionDeniedError, match="bucket container root"):
+            await viking_fs.cp(source, uri, ctx=ctx)
+        with pytest.raises(PermissionDeniedError, match="bucket container root"):
+            await fs.mv(source, uri, ctx=ctx)
+        with pytest.raises(PermissionDeniedError, match="bucket container root"):
+            await viking_fs.write_file(uri, "file", ctx=ctx)
+        with pytest.raises(PermissionDeniedError, match="bucket container root"):
+            await viking_fs.mkdir(uri, ctx=ctx)
+        assert not await viking_fs.exists(uri, ctx=ctx)
+        if uri == "viking://buckets":
+            # An older account may already have the parent, but lack the temp directory.
+            await viking_fs.mkdir(uri, ctx=viking_root)
+
+    await DirectoryInitializer(None, viking_fs=viking_fs)._initialize_bucket_roots(admin_ctx)
+    for uri in BUCKET_ROOT_URIS:
+        assert (await viking_fs.stat_raw(uri, ctx=ctx))["isDir"]
+    assert await viking_fs.read_file_bytes(source, ctx=ctx) == b"source"
 
 
 @pytest.mark.asyncio
@@ -166,6 +227,7 @@ async def test_legacy_temp_uri_remains_accessible_to_same_account_users(viking_f
     legacy_temp_uri = viking_fs.create_temp_uri()
     assert legacy_temp_uri.startswith("viking://temp/")
     assert legacy_temp_uri.count("/") == 3
+    assert re.fullmatch(r"\d{8}_[0-9a-f]{16}", legacy_temp_uri.rsplit("/", 1)[-1])
     secret_uri = f"{legacy_temp_uri}/shared.txt"
 
     await viking_fs.mkdir(legacy_temp_uri, exist_ok=True, ctx=alice_ctx)

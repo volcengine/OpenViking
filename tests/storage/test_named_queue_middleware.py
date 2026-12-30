@@ -10,9 +10,9 @@ from uuid import UUID
 import pytest
 
 from openviking.pyagfs import AsyncAGFSClient
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.observers.queue_observer import QueueObserver
 from openviking.storage.queuefs.named_queue import (
     DequeueHandlerBase,
@@ -36,8 +36,8 @@ def queue_client(tmp_path):
 
 @pytest.fixture
 async def account_manager(queue_client, monkeypatch):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     try:
         yield QueueManager(queue_client), tracker
     finally:
@@ -240,11 +240,16 @@ async def test_process_dequeued_old_message_only_publishes_processing_duration(
 
 async def test_process_dequeued_exception_publishes_exception_outcome(transport, monkeypatch):
     events = []
-    perf_times = iter((30.0, 31.0))
+    perf_times = iter((30.0, 31.0, 40.0, 40.5))
 
     class FailingHandler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            raise RuntimeError("failed")
+            if data["id"] == "m":
+                raise RuntimeError("failed")
+            return ProcessResult.failed(
+                "rate limited",
+                errors=({"message": "rate limited", "code": "RESOURCE_EXHAUSTED"},),
+            )
 
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.time.perf_counter",
@@ -258,13 +263,30 @@ async def test_process_dequeued_exception_publishes_exception_outcome(transport,
 
     with pytest.raises(RuntimeError, match="failed"):
         await queue.process_dequeued({"id": "m", "data": "{}"})
+    assert (
+        await queue.process_dequeued({"id": "f", "data": "{}"})
+    ).outcome is ProcessOutcome.FAILED
 
-    assert events[0][0] == "queue.processed"
-    assert events[0][1] == {
-        "queue": "AddResource",
-        "outcome": "exception",
-        "process_duration_seconds": 1.0,
-    }
+    assert events == [
+        (
+            "queue.processed",
+            {
+                "queue": "AddResource",
+                "outcome": "exception",
+                "error_code": "UNKNOWN",
+                "process_duration_seconds": 1.0,
+            },
+        ),
+        (
+            "queue.processed",
+            {
+                "queue": "AddResource",
+                "outcome": "failed",
+                "error_code": "RESOURCE_EXHAUSTED",
+                "process_duration_seconds": 0.5,
+            },
+        ),
+    ]
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("handler failed"), asyncio.CancelledError()])

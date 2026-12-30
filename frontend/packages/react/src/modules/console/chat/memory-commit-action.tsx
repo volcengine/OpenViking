@@ -1,17 +1,15 @@
 import CommitIcon from '../../../../../icons/svg/viking-bot/session-commit.svg?react';
 import CheckIcon from '../../../../../icons/svg/viking-bot/session-commit-success.svg?react';
+import { getVikingBotMemoryCommitLabel } from '../../../components/viking-bot/memory-commit-label.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 
 type Action = NonNullable<VikingBotMessage['action']>;
 export const memoryCommitActionKey = 'commit-session';
 
-export function memoryCommitAction(
-  label: string,
-  status: Action['status'],
-): Action {
+export function memoryCommitAction(status: Action['status']): Action {
   return {
     key: memoryCommitActionKey,
-    label,
+    label: getVikingBotMemoryCommitLabel(status === 'success'),
     status,
     appearance: 'pill',
     icon: status === 'success' ? <CheckIcon /> : <CommitIcon />,

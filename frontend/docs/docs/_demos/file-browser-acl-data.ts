@@ -1,10 +1,17 @@
-import type { FileBrowserAclReport } from '@openviking/react/modules/file-browser';
 export const ACL_URI = 'viking://resources/team-handbook';
+type DemoAclEntry = { principal: string; level: 'read' | 'write' | 'manage' };
+type DemoAclReport = {
+  uri: string;
+  acl_mode: 'none' | 'inherit' | 'restricted';
+  direct_entries: DemoAclEntry[];
+  inherited_entries: DemoAclEntry[];
+  effective_entries: DemoAclEntry[];
+};
 const parent = [
   { principal: 'user:alice', level: 'manage' },
   { principal: 'group:research', level: 'read' },
 ] as const;
-const initial = (): FileBrowserAclReport => ({
+const initial = (): DemoAclReport => ({
   uri: ACL_URI,
   acl_mode: 'inherit',
   inherited_entries: [...parent],
@@ -53,7 +60,7 @@ export function createAclDemo() {
             typeof init.body === 'string' ? init.body : '{}',
           ) as {
             acl_mode: 'inherit' | 'restricted';
-            entries: FileBrowserAclReport['direct_entries'];
+            entries: DemoAclEntry[];
           };
           const inherited = body.acl_mode === 'inherit' ? [...parent] : [];
           report = {

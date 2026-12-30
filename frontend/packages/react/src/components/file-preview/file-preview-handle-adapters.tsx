@@ -3,36 +3,40 @@ import type {
   FileViewerCoreProps,
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import { useCallback, useRef } from 'react';
 
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 
 import { createFilePreviewAdapterList } from './file-preview-adapters.js';
-import type { DirectoryLinkMode } from './file-preview-adapters.js';
+import type {
+  DirectoryLinkMode,
+  MarkdownImageClick,
+} from './file-preview-adapters.js';
 
 export interface FilePreviewAdapterOptions {
   /** 底座交出或收回命令式句柄时调用。 */
-  onHandleChange: (handle: ViewerHandle | null) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
   /** 命中的 Adapter 加载完成时，上报它支持的视图模式。 */
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
   /** Markdown 正文链接的点击回调；目录策略可限定接管范围。 */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
+  onImageClick?: MarkdownImageClick;
   directoryLinks?: DirectoryLinkMode;
   sessionMessages?: boolean;
-  resolveImage?: (src: string) => Promise<string>;
+  resolveImage?: (_src: string) => Promise<string>;
 }
 
 /**
  * 给每个 Adapter 套一层：接住底座交出来的命令式句柄，并上报命中格式支持
  * 的视图模式。
  *
- * 底座没有 forwardRef，句柄是通过渲染组件的 `registerHandle` 属性交出的；
+ * 底座通过渲染组件的 `registerHandle` 属性交出句柄；
  * `load()` 只会对命中的那个 Adapter 调用一次，因此在这里上报视图模式就等价
  * 于「当前文件支持哪些视图」，组件据此决定是否显示预览/源码切换。
  *
  * Wraps every adapter to capture the imperative handle and to report the view
- * modes the matched format supports. The base has no forwardRef: the handle
+ * modes the matched format supports. The handle
  * arrives through the renderer's `registerHandle` prop. `load()` runs once for
  * the matched adapter only, so reporting there is equivalent to "which views
  * this file supports", and the component uses it to decide whether to render the
@@ -42,12 +46,14 @@ export function createFilePreviewAdapters({
   onHandleChange,
   onViewModesChange,
   onLinkClick,
+  onImageClick,
   resolveImage,
   directoryLinks,
   sessionMessages,
 }: FilePreviewAdapterOptions): FileViewerCoreProps['adapters'] {
   return createFilePreviewAdapterList({
     onLinkClick,
+    onImageClick,
     resolveImage,
     directoryLinks,
     sessionMessages,
@@ -60,7 +66,7 @@ export function createFilePreviewAdapters({
           const { Component } = await descriptor.load(loadContext);
           onViewModesChange(descriptor.supportedViewModes ?? []);
           function HandleCapture(props: {
-            registerHandle?: (handle: ViewerHandle | null) => void;
+            registerHandle?: (_handle: ViewerHandle | null) => void;
           }) {
             // `proxy` 必须完全稳定：底座把 `registerHandle` 当依赖，每次渲染
             // 换一个新函数会让它重新 setState，我们的回调再 setState，形成

@@ -11,17 +11,20 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.mcp_service import MCPToolMount
+from openviking.service.mcp.service import MCPToolMount
 
 router = APIRouter(prefix="/api/v1/mcps", tags=["mcps"])
 
 
-class AddMCPRequest(BaseModel):
+class ValidateMCPRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
     url: str
     headers: dict[str, str] = Field(default_factory=dict)
+
+
+class AddMCPRequest(ValidateMCPRequest):
     target_uri: str | None = None
     wait: bool = False
 
@@ -46,6 +49,7 @@ class InvokeMCPToolRequest(BaseModel):
 
     uri: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    timeout_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 class MCPToolMountRequest(BaseModel):
@@ -167,13 +171,20 @@ async def batch_unmount_mcp_tools(
 
 @router.get("/mounts")
 async def list_mcp_mounts(
-    mcp: str = Query(),
+    mcp: str | None = Query(default=None),
     tool: str | None = Query(default=None),
-    target_uri: str | None = Query(default=None),
+    target_uri: str | None = Query(
+        default=None,
+        description="Filter by Live Context node URI or directory; defaults to all nodes in both spaces",
+    ),
+    status: str | None = Query(default=None, description="Comma-separated mount statuses"),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    kwargs = {"target_uri": target_uri} if target_uri is not None else {}
-    result = await get_service().mcps.mounts(mcp, tool, ctx, **kwargs)
+    result = await get_service().mcps.mounts(
+        mcp, tool, ctx, target_uri=target_uri, status=status, offset=offset, limit=limit
+    )
     return Response(status="ok", result=result)
 
 
@@ -181,9 +192,14 @@ async def list_mcp_mounts(
 async def remove_mcp(
     name: str,
     target_uri: str | None = Query(default=None),
+    unmount: bool = Query(
+        default=False, description="Remove all associated live context nodes before the MCP server"
+    ),
     ctx: RequestContext = Depends(get_request_context),
 ):
     kwargs = {"target_uri": target_uri} if target_uri is not None else {}
+    if unmount:
+        kwargs["unmount"] = True
     result = await get_service().mcps.remove(name, ctx, **kwargs)
     return Response(status="ok", result=result)
 
@@ -220,7 +236,9 @@ async def invoke_mcp_tool(
     body: InvokeMCPToolRequest,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    result = await get_service().mcps.invoke(body.uri, body.arguments, ctx)
+    result = await get_service().mcps.invoke(
+        body.uri, body.arguments, ctx, timeout_seconds=body.timeout_seconds
+    )
     return Response(status="ok", result=result)
 
 
@@ -248,7 +266,7 @@ async def show_mcp(
 
 @router.post("/validate")
 async def validate_mcp(
-    body: AddMCPRequest,
+    body: ValidateMCPRequest,
     _ctx: RequestContext = Depends(get_request_context),
 ):
     result = await get_service().mcps.validate(body.name, body.url, body.headers)

@@ -1,12 +1,12 @@
+import { Checkbox } from '@arco-design/web-react';
 import SearchAdvancedCloseIcon from '../../../../icons/svg/file-browser/search-advanced-close.svg?react';
 import type { OvRequestOptions } from '../../client/types.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
+
 import type { ScopeOption, SearchFilters, SearchMode } from './search-types.js';
 import { EMPTY_FILTERS } from './search-types.js';
 import { FILTER_AVAILABILITY } from './search-model.js';
 import { FileBrowserSearchScopes } from './file-browser-search-scopes.js';
 import { FileBrowserSearchTime } from './file-browser-search-time.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 /**
@@ -28,7 +28,6 @@ export interface FileBrowserSearchAdvancedProps {
   filters: SearchFilters;
   scopes: ScopeOption[];
   requestOptions?: OvRequestOptions;
-  locale: Locale;
   text: ResolvedLabels;
   onChange: (filters: SearchFilters) => void;
   onClose: () => void;
@@ -39,7 +38,6 @@ export function FileBrowserSearchAdvanced({
   filters,
   scopes,
   requestOptions,
-  locale,
   text,
   onChange,
   onClose,
@@ -84,7 +82,7 @@ export function FileBrowserSearchAdvanced({
         <FileBrowserSearchTime
           filters={filters}
           availability={availability}
-          locale={locale}
+
           text={text}
           onChange={onChange}
         />

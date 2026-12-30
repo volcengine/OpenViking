@@ -110,6 +110,30 @@ only from authenticated application state. The server applies the actor peer
 only to endpoints that accept an actor-peer view; session APIs remain
 user-scoped.
 
+## Request-Scoped Request ID
+
+Reuse one initialized client and create a lightweight view for each incoming
+business request that needs log correlation:
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = request_client.find(query="deployment preference")
+```
+
+For `AsyncHTTPClient`, await the SDK operation as usual:
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = await request_client.find(query="deployment preference")
+```
+
+The view sends the value as `X-Request-ID` on every OpenViking call. It shares
+the parent client's HTTP connection pool, does not mutate the parent, and does
+not need to be initialized or closed separately. Keep the parent client alive
+for the application lifetime and close only the parent.
+If `request_id` is omitted, empty, or whitespace-only, the view adds no
+request-level override and retains any `X-Request-ID` configured on the parent.
+
 ## Quick Start: Sync Client
 
 ```python
@@ -289,6 +313,8 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
+`client.grep(uri, pattern)` returns `matches` with a `size` field containing the complete file size in bytes after decryption. Unknown sizes are `None`; older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
+
 ### MCP Servers and Live Context
 
 ```python
@@ -341,6 +367,10 @@ The async client exposes the same methods. MCP operations include `add_mcp`,
 `get_mcp_status`, `find_mcp_tools`, `invoke_mcp_tool`, `mount_mcp_tool`,
 `batch_mount_mcp_tools`, `unmount_mcp_tool`, `batch_unmount_mcp_tools`, and
 `list_mcp_mounts`.
+
+`remove_mcp("weather", unmount=True)` removes all associated live context nodes before
+the server. Without `unmount=True`, existing mounts prevent removal. If any unmount
+fails, the server is retained and error details identify the failed nodes.
 
 Registration defaults to `viking://~/tools`. Pass `target_uri="viking://agent/tools"`
 for account-shared servers. `list_mcps` and `find_mcp_tools` merge both spaces

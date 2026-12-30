@@ -28,6 +28,7 @@ import {
   fmtBytes,
   homeShort,
   inspectConfigFiles,
+  installHint,
   reportCredentials,
   reportPeer,
   reportTimeouts,
@@ -42,7 +43,8 @@ const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 const REQUIRED_PLUGIN_FILES = ["index.mjs", "package.json", "servers/mcp-proxy.mjs", "lib/shared/plugin-config.mjs"]
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"]
 const NPM_PACKAGE = "@openviking/opencode-plugin"
-const INSTALL_FIX = "curl -fsSL https://openviking.ai/install | bash -s -- --harness opencode"
+// install.ps1 on Windows, install.sh elsewhere.
+const INSTALL_FIX = installHint("opencode")
 
 // The installer writes these paths under $HOME regardless of XDG_CONFIG_HOME.
 const opencodeDir = () => join(homedir(), ".config", "opencode")
@@ -113,7 +115,7 @@ function checkInstall(report) {
   const cfg = loadOpencodeConfig()
   if (!cfg.mcpEnabled) report.info("hook-only mode (mcpEnabled false): no MCP server and no bundled skills are registered")
   else if (server?.enabled === false || server?.disabled === true) {
-    report.warn(`the 'openviking' MCP server is switched off in ${homeShort(configPath)}`, "the plugin does not re-enable it, so the memory tools and bundled skills are missing", "remove the enabled: false / disabled: true from that entry")
+    report.warn(`the 'openviking' MCP server is switched off in ${homeShort(configPath)}`, "the plugin does not re-enable it, so the OpenViking MCP tools and bundled skills are missing", "remove the enabled: false / disabled: true from that entry")
   } else report.ok("MCP server 'openviking' is registered by the plugin at startup")
 
   const absent = SKILLS.filter((skill) => !existsPath(join(PLUGIN_ROOT, "skills", skill, "SKILL.md")))

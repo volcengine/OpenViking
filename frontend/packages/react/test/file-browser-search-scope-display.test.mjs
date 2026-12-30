@@ -80,7 +80,7 @@ for (const {
         {
           stage: 'candidate',
           title: option.title,
-          label: option.querySelector('.ov-checkbox__text > span').textContent,
+          label: option.textContent.trim(),
         },
       ];
       await click(
@@ -167,10 +167,7 @@ test('the initial encoded root scope label is readable without changing its sele
       '.ov-file-browser-search__scope-menu label[title]',
     );
     assert.equal(root.title, display);
-    assert.equal(
-      root.querySelector('.ov-checkbox__text > span').textContent,
-      display,
-    );
+    assert.equal(root.textContent.trim(), display);
     await act(() =>
       root
         .closest('.ov-file-browser-search__scope-row')

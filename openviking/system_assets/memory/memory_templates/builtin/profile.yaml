@@ -7,8 +7,9 @@ description: |
   H1 heading.
 
   Use the same language as the user's conversation. Extract only facts explicitly stated
-  or confirmed by that participant. Never infer attributes from assistant text, jokes,
-  hypotheticals, or role-play.
+  or confirmed by that participant.
+  Omit uncertain self-descriptions. Uncertainty about a trait is not a milder form of it.
+  Never infer attributes from assistant text, jokes, hypotheticals, or role-play.
 
   # Profile inclusion rule: current durable states only
   A fact belongs in PROFILE only when it describes a current state that is expected to

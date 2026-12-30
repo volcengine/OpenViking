@@ -1,0 +1,247 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Portable account registry snapshots, without authentication credentials."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from openviking.core.identifiers import (
+    validate_account_id,
+    validate_identifier_length,
+    validate_identifier_part,
+)
+from openviking.server.account_stores.models import (
+    ACCOUNT_WRITE_BATCH_SIZE,
+    AccountUserState,
+    FrozenFileChange,
+    GroupCreate,
+    UserCreate,
+    UserRoleChange,
+    validate_frozen_files,
+)
+from openviking.server.identity import ACCOUNT_USER_CREATION_ROLES, RequestContext, Role
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    InvalidArgumentError,
+    PermissionDeniedError,
+)
+
+
+def _identifier(value: object, name: str) -> str:
+    error = validate_identifier_part(value, name)
+    if error:
+        raise InvalidArgumentError(error)
+    if error := validate_identifier_length(value, name):
+        raise InvalidArgumentError(error)
+    return value
+
+
+def validate_account_snapshot(value: object) -> dict[str, Any]:
+    """Validate the complete snapshot before any registry or filesystem write."""
+    if not isinstance(value, dict) or set(value) != {"version", "account_id", "users", "groups"}:
+        raise InvalidArgumentError("Invalid OVPack account snapshot fields")
+    if type(value["version"]) is not int or value["version"] != 1:
+        raise InvalidArgumentError("Unsupported OVPack account snapshot version")
+    account_id = _identifier(value["account_id"], "account_id")
+    if error := validate_account_id(account_id):
+        raise InvalidArgumentError(error)
+    users, groups = value["users"], value["groups"]
+    if not isinstance(users, list) or not isinstance(groups, list):
+        raise InvalidArgumentError("OVPack account users and groups must be lists")
+    user_ids = set()
+    for user in users:
+        if not isinstance(user, dict) or set(user) != {"user_id", "role", "frozen_files"}:
+            raise InvalidArgumentError("Invalid OVPack account user fields")
+        user_id = _identifier(user["user_id"], "user_id")
+        if user_id in user_ids:
+            raise InvalidArgumentError("Duplicate OVPack account user")
+        user_ids.add(user_id)
+        if not isinstance(user["role"], str) or user["role"] not in ACCOUNT_USER_CREATION_ROLES:
+            raise InvalidArgumentError("OVPack account role must be user, admin, or global")
+        validate_frozen_files(user["frozen_files"], user_id)
+    group_ids = set()
+    for group in groups:
+        if not isinstance(group, dict) or set(group) != {"group_id", "members"}:
+            raise InvalidArgumentError("Invalid OVPack account group fields")
+        group_id = _identifier(group["group_id"], "group_id")
+        if group_id in group_ids:
+            raise InvalidArgumentError("Duplicate OVPack account group")
+        group_ids.add(group_id)
+        members = group["members"]
+        if not isinstance(members, list):
+            raise InvalidArgumentError("OVPack group members must be a list")
+        seen = set()
+        for member in members:
+            member = _identifier(member, "user_id")
+            if member not in user_ids or member in seen:
+                raise InvalidArgumentError("Invalid or duplicate OVPack group member")
+            seen.add(member)
+    return value
+
+
+async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, Any]:
+    """Read complete fresh maintenance metadata without credentials or point reads."""
+    state = await manager.export_account_state(ctx.account_id)
+    if state is None or state["status"] != "active":
+        raise FailedPreconditionError("Backup requires an active registered account")
+    users = []
+    for user_id, user in state["users"].items():
+        if user["deleting"]:
+            raise FailedPreconditionError("Cannot back up a user pending deletion")
+        users.append(
+            {
+                "user_id": user_id,
+                "role": user["role"],
+                "frozen_files": list(user["frozen_files"]),
+            }
+        )
+    groups = []
+    for group_id, members in state["groups"].items():
+        members = sorted(members)
+        groups.append({"group_id": group_id, "members": members})
+    return validate_account_snapshot(
+        {
+            "version": 1,
+            "account_id": ctx.account_id,
+            "users": sorted(users, key=lambda user: user["user_id"]),
+            "groups": sorted(groups, key=lambda group: group["group_id"]),
+        }
+    )
+
+
+class AccountRestore:
+    """Replay registry changes as ROOT through the configured account provider.
+
+    Target-only users/groups and existing credentials survive. Groups present in
+    the snapshot regain exactly their saved membership. New users have no API key.
+    Frozen settings are restored after identities and memberships.
+    """
+
+    def __init__(self, manager, ctx: RequestContext, snapshot: dict[str, Any]):
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Account restore requires ROOT")
+        self.manager = manager
+        self.account_id = ctx.account_id
+        self.snapshot = validate_account_snapshot(snapshot)
+        if self.snapshot["account_id"] != self.account_id:
+            raise InvalidArgumentError("Account restore requires the same account_id")
+
+    async def restore(self) -> None:
+        """Replay serially; retries recompute changes from authoritative state."""
+        users = await self.restore_identities()
+        await self.restore_frozen_files(users)
+
+    async def preflight(self):
+        manager = self.manager
+        manager.require_writable()
+        state = await manager.export_account_state(self.account_id)
+        if state is None or state["status"] != "active":
+            raise FailedPreconditionError("Restore requires an active registered target account")
+        current_users = state["users"]
+        for user in self.snapshot["users"]:
+            user_id, role = user["user_id"], user["role"]
+            current = current_users.get(user_id)
+            if current is None and len(user_id) > 64:
+                raise InvalidArgumentError("user_id must not exceed 64 characters.")
+            if current and current["deleting"]:
+                raise FailedPreconditionError("Cannot restore a user pending deletion")
+            current_role = current["role"] if current else None
+            if (
+                current_role is not None
+                and current_role != role
+                and (current_role == Role.GLOBAL or role == Role.GLOBAL)
+            ):
+                raise FailedPreconditionError(
+                    "GLOBAL identities cannot change roles; delete and recreate first"
+                )
+        active_admins = {
+            user_id
+            for user_id, state in current_users.items()
+            if not state["deleting"] and state["role"] == Role.ADMIN
+        }
+        if active_admins:
+            final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
+            if active_admins <= final_roles.keys() and Role.ADMIN not in final_roles.values():
+                raise FailedPreconditionError("Cannot demote the last active account admin")
+        return current_users, state["groups"]
+
+    async def restore_identities(self) -> dict[str, AccountUserState]:
+        # Read authoritative target state once, immediately before registry mutation.
+        current_users, current_groups = await self.preflight()
+
+        creations, promotions, demotions = [], [], []
+        for user in self.snapshot["users"]:
+            current = current_users.get(user["user_id"])
+            if current is None:
+                creations.append(UserCreate(user["user_id"], user["role"]))
+            elif current["role"] != user["role"]:
+                change = UserRoleChange(user["user_id"], user["role"])
+                (promotions if user["role"] == Role.ADMIN else demotions).append(change)
+
+        # Finish every creation and promotion before demoting any administrator.
+        account_id = self.account_id
+        await self._write_batches(
+            lambda batch: self.manager._create_user_identities(account_id, batch), creations
+        )
+        for changes in (promotions, demotions):
+            await self._write_batches(
+                lambda batch: self.manager.set_roles(account_id, batch), changes
+            )
+        await self._write_batches(
+            lambda batch: self.manager.create_groups(account_id, batch),
+            [
+                GroupCreate(group["group_id"])
+                for group in self.snapshot["groups"]
+                if group["group_id"] not in current_groups
+            ],
+        )
+        for group in self.snapshot["groups"]:
+            group_id = group["group_id"]
+            current = set(current_groups.get(group_id, []))
+            wanted = set(group["members"])
+            await self._write_batches(
+                lambda batch, group_id=group_id: self.manager.remove_group_members(
+                    account_id, group_id, batch
+                ),
+                sorted(current - wanted),
+            )
+            await self._write_batches(
+                lambda batch, group_id=group_id: self.manager.add_group_members(
+                    account_id, group_id, batch
+                ),
+                sorted(wanted - current),
+            )
+        return current_users
+
+    async def _write_batches(self, write, records) -> None:
+        """Commit at most 100 records per batch, serially."""
+        for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
+            await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
+
+    async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
+        """Remove obsolete restrictions before restoring missing paths in atomic batches."""
+        from openviking.server.account_stores.models import _FrozenFilePolicy
+
+        removals, additions = [], []
+        for user in self.snapshot["users"]:
+            user_id = user["user_id"]
+            current_user = current_users.get(user_id)
+            current = set(current_user["frozen_files"]) if current_user else set()
+            wanted = set(user["frozen_files"])
+            for frozen, paths in ((False, current - wanted), (True, wanted - current)):
+                for uri in sorted(paths):
+                    (additions if frozen else removals).append(
+                        FrozenFileChange(
+                            user_id,
+                            uri[len(f"viking://user/{user_id}/") :],
+                            frozen,
+                        )
+                    )
+        for changes in (removals, additions):
+            await self._write_batches(
+                lambda batch: self.manager.set_frozen_files(
+                    self.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
+                ),
+                changes,
+            )

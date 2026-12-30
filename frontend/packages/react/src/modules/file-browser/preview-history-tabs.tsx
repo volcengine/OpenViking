@@ -46,7 +46,7 @@ export function PreviewHistoryTabs({
                     : undefined;
             if (next !== undefined) {
               event.preventDefault();
-              onChange(modes[next]!);
+              onChange(modes[next]);
               refs.current[next]?.focus();
             }
           }}

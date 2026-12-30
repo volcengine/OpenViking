@@ -1,0 +1,305 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-sender-component-voice-input-index-1 {
+  width: 200px;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-2 {
+  display: inline-flex;
+  width: calc(0.25rem * 7);
+  height: calc(0.25rem * 7);
+  align-items: center;
+  justify-content: center;
+  border-radius: @agentic-sender-index-2-border-radius-2;
+  border-style: var(--agentic-internal-border-style, solid);
+  border-width: 1px;
+  border-color: var(--color-border-2);
+  background-color: var(--color-bg-1);
+  color: var(--color-text-1);
+  transition-property:
+    color,
+    background-color,
+    border-color,
+    outline-color,
+    text-decoration-color,
+    fill,
+    stroke,
+    --agentic-internal-gradient-from,
+    --agentic-internal-gradient-via,
+    --agentic-internal-gradient-to,
+    opacity,
+    box-shadow,
+    transform,
+    translate,
+    scale,
+    rotate,
+    filter,
+    -webkit-backdrop-filter,
+    backdrop-filter,
+    display,
+    content-visibility,
+    overlay,
+    pointer-events;
+  transition-timing-function: var(
+    --agentic-internal-ease,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+  transition-duration: var(--agentic-internal-duration, @agentic-duration-fast);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-3 {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: @agentic-sender-index-3-border-radius;
+  border-style: var(--agentic-internal-border-style, solid);
+  border-width: 1px;
+  transition-property:
+    color,
+    background-color,
+    border-color,
+    outline-color,
+    text-decoration-color,
+    fill,
+    stroke,
+    --agentic-internal-gradient-from,
+    --agentic-internal-gradient-via,
+    --agentic-internal-gradient-to,
+    opacity,
+    box-shadow,
+    transform,
+    translate,
+    scale,
+    rotate,
+    filter,
+    -webkit-backdrop-filter,
+    backdrop-filter,
+    display,
+    content-visibility,
+    overlay,
+    pointer-events;
+  transition-timing-function: var(
+    --agentic-internal-ease,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+  transition-duration: var(--agentic-internal-duration, @agentic-duration-fast);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-4 {
+  border-color: var(--color-border-3);
+  background-color: var(--color-bg-2);
+  color: rgb(var(--danger-6));
+}
+.@{agentic-prefix}-sender-component-voice-input-index-5 {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-text-2);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-6 {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-7 {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-8 {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-9 {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: @agentic-sender-index-9-gap;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--color-black) 6%,
+    var(--color-black) 94%,
+    transparent
+  );
+}
+.@{agentic-prefix}-sender-component-voice-input-index-10 {
+  width: calc(0.25rem * 0.75);
+  flex-shrink: 0;
+  border-radius: 9999px;
+  transition-property: height, opacity, background-color;
+  transition-timing-function: var(
+    --agentic-internal-ease,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+  transition-duration: var(--agentic-internal-duration, @agentic-duration-fast);
+  --agentic-internal-duration: @agentic-duration-fast;
+  transition-duration: @agentic-duration-fast;
+  --agentic-internal-ease: cubic-bezier(0, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-11 {
+  height: 100%;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-12 {
+  display: inline-flex;
+  height: 100%;
+  min-width: 100%;
+  align-items: center;
+  font-size: @agentic-sender-index-12-font-size;
+  --agentic-internal-leading: 1;
+  line-height: @agentic-sender-index-12-line-height;
+  white-space: nowrap;
+  color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-13 {
+  display: grid;
+  height: calc(0.25rem * 7);
+  grid-template-columns: 14px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  column-gap: @agentic-sender-index-13-column-gap;
+  border-radius: @agentic-sender-index-13-border-radius;
+  border-style: var(--agentic-internal-border-style, solid);
+  border-width: 1px;
+  border-color: var(--color-border-3);
+  background-color: var(--color-bg-2);
+  padding-inline: @agentic-sender-index-13-padding-inline;
+  font-size: @agentic-sender-index-13-font-size;
+  color: rgb(var(--danger-6));
+}
+.@{agentic-prefix}-sender-component-voice-input-index-14 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-15 {
+  min-width: calc(0.25rem * 0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  --agentic-internal-leading: 1;
+  line-height: @agentic-sender-index-15-line-height;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-16 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: @agentic-sender-index-16-font-size;
+  --agentic-internal-leading: 1;
+  line-height: @agentic-sender-index-16-line-height;
+  color: rgb(var(--danger-6));
+  transition-property:
+    color,
+    background-color,
+    border-color,
+    outline-color,
+    text-decoration-color,
+    fill,
+    stroke,
+    --agentic-internal-gradient-from,
+    --agentic-internal-gradient-via,
+    --agentic-internal-gradient-to,
+    opacity,
+    box-shadow,
+    transform,
+    translate,
+    scale,
+    rotate,
+    filter,
+    -webkit-backdrop-filter,
+    backdrop-filter,
+    display,
+    content-visibility,
+    overlay,
+    pointer-events;
+  transition-timing-function: var(
+    --agentic-internal-ease,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+  transition-duration: var(--agentic-internal-duration, @agentic-duration-fast);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-17 {
+  width: calc(0.25rem * 3.5);
+  height: calc(0.25rem * 3.5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-18 {
+  display: grid;
+  height: calc(0.25rem * 7);
+  grid-template-columns: 18px minmax(0, 1fr) 36px 18px;
+  align-items: center;
+  column-gap: @agentic-sender-index-18-column-gap;
+  border-radius: @agentic-sender-index-18-border-radius;
+  border-style: var(--agentic-internal-border-style, solid);
+  border-width: 1px;
+  border-color: var(--color-border-2);
+  background-color: var(--color-bg-1);
+  padding-inline: @agentic-sender-index-18-padding-inline;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-19 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-20 {
+  display: flex;
+  height: 100%;
+  min-width: calc(0.25rem * 0);
+  align-items: center;
+  overflow: hidden;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-21 {
+  display: inline-flex;
+  height: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: @agentic-sender-index-21-font-size;
+  --agentic-internal-leading: 1;
+  line-height: @agentic-sender-index-21-line-height;
+  color: var(--color-text-3);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-22 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-23 {
+  width: calc(0.25rem * 3.5);
+  height: calc(0.25rem * 3.5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-24 {
+  width: calc(0.25rem * 3.5);
+  height: calc(0.25rem * 3.5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-25 {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: calc(0.25rem * 0);
+  align-items: center;
+  overflow: hidden;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-26 {
+  width: calc(0.25rem * 3.5);
+  height: calc(0.25rem * 3.5);
+}
+.@{agentic-prefix}-sender-component-voice-input-index-27 {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: calc(0.25rem * 0);
+  align-items: center;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-28 {
+  width: 100%;
+  min-width: calc(0.25rem * 0);
+  overflow: hidden;
+}
+.@{agentic-prefix}-sender-component-voice-input-index-29 {
+  width: calc(0.25rem * 3);
+  height: calc(0.25rem * 3);
+  fill: currentcolor;
+}

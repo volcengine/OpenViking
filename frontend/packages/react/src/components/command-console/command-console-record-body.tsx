@@ -61,6 +61,7 @@ export function CommandConsoleRecordBody({
           content={content}
           onOpenUri={onOpenUri}
           noResultLabel={labels.noResult}
+          compact={command?.name === 'task list'}
         />
       );
     case 'resource-preview':

@@ -61,11 +61,14 @@ export async function readHistoricalText(
     }
     const reason = 'reason' in error.details ? error.details.reason : undefined;
     if ('deleted_file' in error.details) {
-      if (reason === 'path_not_found' && error.details.deleted_file === true)
+      if (reason === 'path_not_found' && error.details.deleted_file === true) {
         return null;
+      }
       throw error;
     }
-    if (reason !== undefined && reason !== 'path_not_found') throw error;
+    if (reason !== undefined && reason !== 'path_not_found') {
+      throw error;
+    }
 
     // Older gateways can report a missing path without the first parent's type.
     // Confirm that a file was deleted from that parent using the legacy diff.
@@ -78,7 +81,9 @@ export async function readHistoricalText(
       },
     );
     const parent = commit?.parents?.[0];
-    if (commit?.oid !== entry.snapshot || !parent) throw error;
+    if (commit?.oid !== entry.snapshot || !parent) {
+      throw error;
+    }
 
     const diff = await client
       .request<{
@@ -92,7 +97,9 @@ export async function readHistoricalText(
         options,
       })
       .catch((cause: unknown) => {
-        if (isOvClientError(cause) && cause.statusCode === 404) throw error;
+        if (isOvClientError(cause) && cause.statusCode === 404) {
+          throw error;
+        }
         throw cause;
       });
     if (
@@ -109,7 +116,9 @@ export async function readHistoricalText(
 /** The native file restore writes this message on the new commit. */
 function isRestoreCommit(message: string | undefined, uri: string): boolean {
   const prefix = `restore ${uri} to `;
-  if (!message?.startsWith(prefix)) return false;
+  if (!message?.startsWith(prefix)) {
+    return false;
+  }
   const source = message.slice(prefix.length);
   return source.length === 40 && /^[0-9a-f]{40}$/.test(source);
 }
@@ -163,14 +172,19 @@ export async function readPreviewHistory(
           'next_before_snapshot' in page ? 'before_snapshot' : 'before_version';
         before =
           page.next_before_snapshot ?? page.next_before_version ?? undefined;
-        if (before && seen.has(before))
+        if (before && seen.has(before)) {
           throw new TypeError('Snapshot cursor did not advance');
-        if (before) seen.add(before);
+        }
+        if (before) {
+          seen.add(before);
+        }
       } while (before);
       return entries;
     } catch (error) {
       // Hosted kernels without a retained-version index expose their file Git log instead.
-      if (!isOvClientError(error) || error.statusCode !== 404) throw error;
+      if (!isOvClientError(error) || error.statusCode !== 404) {
+        throw error;
+      }
     }
   }
   const result = await client.request<NativeCommit[]>({

@@ -1,0 +1,42 @@
+@import '../../theme.css';
+
+.arco-avatar.ov-user-avatar,
+.arco-avatar.ov-user-avatar--system {
+  box-sizing: border-box;
+  flex: none;
+}
+
+.arco-avatar.ov-user-avatar {
+  border: 1px solid var(--color-bg-white, white);
+  background: rgb(var(--primary-2, 237, 239, 252));
+  color: rgb(var(--primary-7, 56, 51, 210));
+}
+
+.ov-user-avatar__initials {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ov-user-avatar[data-compact] .ov-user-avatar__initials {
+  font-size: 8px;
+}
+
+.arco-avatar.ov-user-avatar--system {
+  background-color: var(--color-neutral-2, var(--ov-ui-bg-5-default));
+}
+
+.ov-user-avatar__icon {
+  display: grid;
+  place-items: center;
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+.ov-user-avatar__icon img {
+  display: block;
+}
+
+.ov-user-avatar--system[data-compact] img {
+  inline-size: 8px;
+  block-size: 8px;
+}

@@ -58,3 +58,10 @@ async def test_prepare_rejects_and_cleans_up_a_temporary_empty_file(
     assert "quarterly-report.pdf" in str(excinfo.value)
     assert "tmp9f3a21" not in str(excinfo.value)
     assert not downloaded.exists()
+
+    downloaded.write_bytes(content)
+    with pytest.raises(InvalidArgumentError, match="quarterly-report.pdf"):
+        await UnifiedResourceProcessor(vlm_processor=object()).process(
+            resource.original_source, prepared_resource=resource
+        )
+    assert not downloaded.exists()

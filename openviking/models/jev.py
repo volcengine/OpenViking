@@ -3,6 +3,9 @@
 """Shared primitives for Jev-compatible System One endpoints."""
 
 from typing import Dict, Tuple
+from urllib.parse import urlsplit
+
+from openviking_cli.utils.jev import resolve_jev_api_url
 
 MODE_NOUL = "noul"
 MODE_CHOICE = "choice"
@@ -19,9 +22,11 @@ def resolve_jev_target(config) -> Tuple[str, str, Dict[str, str]]:
             config.resolved_extra_headers(),
         )
 
-    api_base = config.api_base or DEFAULT_SYSTEM_ONE_API_BASE
-    default_model = "typesafe-ai/jev" if "ai-gateway.vercel.sh" in api_base else "jev-latest"
-    return api_base, config.model or default_model, dict(config.extra_headers or {})
+    api_url = resolve_jev_api_url(config.api_base or DEFAULT_SYSTEM_ONE_API_BASE, config.api_url)
+    default_model = (
+        "typesafe-ai/jev" if urlsplit(api_url).hostname == "ai-gateway.vercel.sh" else "jev-latest"
+    )
+    return api_url, config.model or default_model, dict(config.extra_headers or {})
 
 
 def validate_jev_probability(value: object, *, label: str = "Jev probability") -> float:

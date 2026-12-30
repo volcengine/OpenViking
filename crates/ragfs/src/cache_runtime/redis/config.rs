@@ -42,7 +42,7 @@ pub struct RedisProviderConfig {
     pub pool_size: usize,
     /// Connection timeout in milliseconds.
     pub connect_timeout_ms: u64,
-    /// Command timeout in milliseconds; zero disables command timeouts.
+    /// Positive command timeout in milliseconds.
     pub command_timeout_ms: u64,
     /// Default TTL in seconds; zero disables expiration.
     pub default_ttl_seconds: u64,
@@ -65,7 +65,7 @@ impl Default for RedisProviderConfig {
             db: 0,
             pool_size: 32,
             connect_timeout_ms: 10_000,
-            command_timeout_ms: 0,
+            command_timeout_ms: 5_000,
             default_ttl_seconds: 300,
             tls_insecure_skip_verify: false,
         }
@@ -131,6 +131,11 @@ impl RedisProviderConfig {
         if self.connect_timeout_ms == 0 {
             return Err(CacheError::InvalidArgument(
                 "Redis connect_timeout_ms must be greater than zero".into(),
+            ));
+        }
+        if self.command_timeout_ms == 0 {
+            return Err(CacheError::InvalidArgument(
+                "Redis command_timeout_ms must be greater than zero".into(),
             ));
         }
         if self.default_ttl_seconds.checked_mul(1_000).is_none() {
@@ -235,4 +240,21 @@ pub(super) fn parse_endpoint(endpoint: &str) -> CacheResult<(String, u16, bool)>
         ));
     }
     Ok((host.to_string(), port, url.scheme() == "rediss"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_timeout_has_a_positive_default_and_rejects_zero() {
+        let mut config = RedisProviderConfig::default();
+        assert_eq!(config.command_timeout_ms, 5_000);
+        config.validate().unwrap();
+        config.command_timeout_ms = 0;
+        assert!(matches!(
+            config.validate(),
+            Err(CacheError::InvalidArgument(_))
+        ));
+    }
 }

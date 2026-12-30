@@ -176,6 +176,8 @@ export function useGateway() {
     accessQuery,
     /** Upstreams and profiles can be viewed and tested, not changed. */
     readOnly: !access?.can_write_objects,
+    /** The management key would lift read-only; false when none is configured. */
+    canUnlock: Boolean(access?.managed) && !access?.can_write_objects,
     canIssueForOthers: Boolean(access?.can_issue_for_others),
   }
 }
@@ -185,8 +187,17 @@ export const useConnectionInfo = (
   options?: GatewayQueryOptions<ConnectionInfo>,
 ) => useGatewayQuery('connection', [], getConnectionInfo, options)
 
-export const useOverview = (options?: GatewayQueryOptions<Overview>) =>
-  useGatewayQuery('overview', [], getOverview, options)
+export function useOverview(options?: GatewayQueryOptions<Overview>) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayStart = today.getTime() / 1000
+  return useGatewayQuery(
+    'overview',
+    [todayStart],
+    (connection) => getOverview(connection, todayStart),
+    options,
+  )
+}
 
 /** Newest-first request log, up to `limit` (≤ 1,000) records. */
 export const useLogs = (

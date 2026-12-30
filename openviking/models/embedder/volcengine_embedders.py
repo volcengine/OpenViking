@@ -23,6 +23,7 @@ from openviking.models.network import (
     create_optional_sync_httpx_client,
 )
 from openviking.observability.context import get_root_observability_context
+from openviking.observability.provider_usage import failure_facts, missing_usage
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.model_retry import extract_metric_error_code
@@ -35,12 +36,47 @@ VOLCENGINE_CLIENT_REQUEST_ID = "ToB-direct,OpenViking_Service,openviking-service
 T = TypeVar("T")
 
 
+def _update_embedding_token_usage(embedder, response, *, duration_seconds: float) -> None:
+    """Report Ark usage consistently for dense, sparse and hybrid embedders."""
+    usage = getattr(response, "usage", None)
+    if not usage:
+        missing_usage(embedder, response, duration_seconds=duration_seconds, embedding=True)
+        return
+
+    def _usage_value(key: str, default: int = 0) -> int:
+        if isinstance(usage, dict):
+            return int(usage.get(key, default) or default)
+        return int(getattr(usage, key, default) or default)
+
+    prompt_tokens = _usage_value("prompt_tokens", 0)
+    total_tokens = _usage_value("total_tokens", prompt_tokens)
+    completion_tokens = max(total_tokens - prompt_tokens, 0)
+
+    # Update telemetry
+    get_current_telemetry().add_token_usage_by_source(
+        "embedding",
+        prompt_tokens,
+        completion_tokens,
+    )
+
+    # Update token tracker
+    embedder.update_token_usage(
+        response=response,
+        model_name=embedder.model_name,
+        provider="volcengine",
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        duration_seconds=duration_seconds,
+    )
+
+
 def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: Exception) -> None:
     """Emit a failed Ark request attempt with the same model labels as a success."""
     try:
         root_context = get_root_observability_context()
         EmbeddingEventDataSource.record_call(
             provider="volcengine",
+            provider_usage=failure_facts(embedder),
             model_name=str(embedder.model_name),
             duration_seconds=max(float(duration_seconds), 0.0),
             prompt_tokens=0,
@@ -226,34 +262,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
         return self.input_type == "multimodal"
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
@@ -404,34 +413,7 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
         self._async_client_cache = LoopScopedAsyncClientCache()
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
@@ -571,34 +553,7 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
         self._dimension = dimension or 2048
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        usage = getattr(response, "usage", None)
-        if not usage:
-            return
-
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
-        self.update_token_usage(
-            model_name=self.model_name,
-            provider="volcengine",
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_seconds=duration_seconds,
-        )
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @property
     def supports_multimodal(self) -> bool:

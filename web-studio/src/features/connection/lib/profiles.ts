@@ -1,3 +1,4 @@
+import type * as Credentials from './credential-storage'
 import type { WorkbenchIdentity } from '#/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -13,6 +14,41 @@ export type SavedDataIdentity = Pick<
   ConnectionDraft,
   'baseUrl' | 'serviceSelection' | 'accountId' | 'userId' | 'apiKey'
 >
+
+/** Serialized deletions are kept bounded; profile ids are uuid-sized. */
+export const MAX_DELETED_PROFILE_IDS = 100
+
+function isConnectionProfile(value: unknown): value is ConnectionProfile {
+  if (!value || typeof value !== 'object') return false
+  const { id, name, connection } = value as {
+    id?: unknown
+    name?: unknown
+    connection?: unknown
+  }
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !connection ||
+    typeof connection !== 'object'
+  )
+    return false
+  const fields = connection as Record<string, unknown>
+  return (
+    ['accountId', 'userId', 'apiKey', 'adminApiKey', 'baseUrl'].every(
+      (key) => typeof fields[key] === 'string',
+    ) &&
+    ['opensource', 'volcengine'].includes(fields.serviceSelection as string)
+  )
+}
+
+function cleanDeletedIds(value: unknown): Array<string> {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((id): id is string => typeof id === 'string' && Boolean(id))
+    .slice(-MAX_DELETED_PROFILE_IDS)
+}
 
 function isSavedDataIdentity(value: unknown): value is SavedDataIdentity {
   if (!value || typeof value !== 'object') return false
@@ -92,6 +128,8 @@ export type ConnectionProfile = {
 export type ConnectionProfiles = {
   activeId: string
   profiles: Array<ConnectionProfile>
+  /** Ids deleted in a window, so a window opened earlier cannot save them back. */
+  deletedIds?: Array<string>
 }
 
 /** Service navigation groups credentials without changing the saved profiles. */
@@ -153,60 +191,135 @@ export function connectionProfileFingerprint(
   ])
 }
 
+// A name edit must preserve fields that the in-memory view normalizes away.
+function profileDocument(raw: string | null) {
+  try {
+    const value = raw && JSON.parse(raw)
+    if (Array.isArray(value?.profiles))
+      return value as {
+        activeId?: unknown
+        profiles: unknown[]
+        deletedIds?: unknown
+      }
+  } catch {
+    // A damaged catalogue falls back to the initial connection.
+  }
+}
+
+export function parseProfilesRecord(
+  raw: string | null,
+): ConnectionProfiles | null {
+  const doc = profileDocument(raw)
+  if (!doc) return null
+  try {
+    const { activeId, profiles, deletedIds } = doc
+    const valid = profiles.filter(isConnectionProfile)
+    const unique = valid
+      .filter(
+        (profile, index) =>
+          valid.findIndex((p) => p.id === profile.id) === index,
+      )
+      .map(({ identities, ...saved }) => ({
+        ...saved,
+        connection: normalizeProfileConnection(saved.connection),
+        ...(Array.isArray(identities)
+          ? { identities: uniqueDataIdentities(identities) }
+          : {}),
+      }))
+    const cleaned = cleanDeletedIds(deletedIds)
+    return {
+      activeId: typeof activeId === 'string' ? activeId : '',
+      profiles: unique,
+      ...(cleaned.length ? { deletedIds: cleaned } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+export function editProfile(
+  current: ConnectionProfiles,
+  draft: ConnectionProfile,
+  connection: ConnectionDraft,
+) {
+  const profiles = current.profiles.slice()
+  const index = profiles.findIndex((p) => p.id === draft.id)
+  const previous = index < 0 ? undefined : profiles[index].connection
+  const keep =
+    previous &&
+    connectionProfileFingerprint(previous) ===
+      connectionProfileFingerprint(draft.connection)
+  const entry = { ...draft, name: draft.name.trim(), connection }
+  if (!keep) {
+    delete entry.workbenchIdentity
+    delete entry.managementAccountId
+  }
+  if (index < 0) profiles.push(entry)
+  else profiles[index] = entry
+  const renameOnly =
+    keep &&
+    previous.baseUrl === connection.baseUrl &&
+    previous.authMode === connection.authMode
+  return { next: { ...current, profiles }, index, renameOnly }
+}
+
+// Persist only the name, then adopt just the committed record in this window.
+export async function renameProfile(
+  next: ConnectionProfiles,
+  index: number,
+  storage: Pick<
+    typeof Credentials,
+    | 'readCredentialStorage'
+    | 'writeCredentialStorage'
+    | 'flushCredentialStorage'
+  >,
+) {
+  const { id, name } = next.profiles[index]
+  const slot = PROFILES_STORAGE_KEY
+  try {
+    storage.writeCredentialStorage(
+      slot,
+      JSON.stringify(next),
+      (stored, incoming) => {
+        const latest = profileDocument(stored)
+        if (!latest) return incoming
+        const valid = latest.profiles.filter(isConnectionProfile)
+        if (!valid.length && !cleanDeletedIds(latest.deletedIds).length)
+          return incoming
+        const saved = valid.find((p) => p.id === id)
+        if (!saved) return stored!
+        saved.name = name
+        return JSON.stringify(latest)
+      },
+    )
+    await storage.flushCredentialStorage()
+    const latest = parseProfilesRecord(storage.readCredentialStorage(slot))
+    if (!latest) return
+    const saved = latest.profiles.find((p) => p.id === id)
+    if (!saved)
+      return id === next.activeId
+        ? undefined
+        : removeConnectionProfile(next, id)
+    next.profiles[index] = saved
+    return next
+  } catch {
+    // The editor awaits flush and reports write failures.
+  }
+}
+
 export function readConnectionProfiles(
   fallback: ConnectionDraft,
 ): ConnectionProfiles {
   try {
-    const raw: unknown = JSON.parse(
-      readCredentialStorage(PROFILES_STORAGE_KEY) || 'null',
+    const parsed = parseProfilesRecord(
+      readCredentialStorage(PROFILES_STORAGE_KEY),
     )
-    if (
-      raw &&
-      typeof raw === 'object' &&
-      'profiles' in raw &&
-      'activeId' in raw &&
-      Array.isArray(raw.profiles)
-    ) {
-      const profiles = raw.profiles.filter(
-        (profile): profile is ConnectionProfile => {
-          if (!profile || typeof profile !== 'object') return false
-          const connection = profile.connection
-          return (
-            typeof profile.id === 'string' &&
-            Boolean(profile.id) &&
-            typeof profile.name === 'string' &&
-            Boolean(profile.name.trim()) &&
-            connection &&
-            typeof connection === 'object' &&
-            ['accountId', 'userId', 'apiKey', 'adminApiKey', 'baseUrl'].every(
-              (key) => typeof connection[key] === 'string',
-            ) &&
-            ['opensource', 'volcengine'].includes(connection.serviceSelection)
-          )
-        },
-      )
-      const unique = profiles
-        .filter(
-          (profile, index) =>
-            profiles.findIndex((p) => p.id === profile.id) === index,
-        )
-        .map((profile) => {
-          const { identities, ...saved } = profile
-          return {
-            ...saved,
-            connection: normalizeProfileConnection(profile.connection),
-            ...(Array.isArray(identities)
-              ? { identities: uniqueDataIdentities(identities) }
-              : {}),
-          }
-        })
-      if (unique.length) {
-        return {
-          profiles: unique,
-          activeId: unique.some((p) => p.id === raw.activeId)
-            ? (raw.activeId as string)
-            : unique[0].id,
-        }
+    if (parsed?.profiles.length) {
+      return {
+        ...parsed,
+        activeId: parsed.profiles.some((p) => p.id === parsed.activeId)
+          ? parsed.activeId
+          : parsed.profiles[0].id,
       }
     }
   } catch {
@@ -224,11 +337,126 @@ export function readConnectionProfiles(
   }
 }
 
-export function persistConnectionProfiles(value: ConnectionProfiles): void {
+export function persistConnectionProfiles(
+  value: ConnectionProfiles,
+  changedIds?: Iterable<string>,
+): void {
+  const edited = changedIds ? [...changedIds] : undefined
   try {
-    writeCredentialStorage(PROFILES_STORAGE_KEY, JSON.stringify(value))
+    writeCredentialStorage(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify(value),
+      (stored, incoming) => mergeConnectionProfiles(stored, incoming, edited),
+    )
   } catch {
     // Match the existing connection persistence in restricted browsers.
+  }
+}
+
+function profileContentKey(profile: ConnectionProfile): string {
+  return JSON.stringify([
+    profile.name,
+    connectionProfileFingerprint(profile.connection),
+    profile.identities ?? [],
+  ])
+}
+
+/** Profiles this window edited or added relative to its previous snapshot. */
+export function changedProfileIds(
+  previous: ConnectionProfiles,
+  next: ConnectionProfiles,
+): string[] {
+  const before = new Map(previous.profiles.map((p) => [p.id, p]))
+  return next.profiles.flatMap((profile) => {
+    const saved = before.get(profile.id)
+    return !saved || profileContentKey(saved) !== profileContentKey(profile)
+      ? [profile.id]
+      : []
+  })
+}
+
+/**
+ * Merges a whole-slot profile save with what another window stored meanwhile:
+ * edited profiles and activeId from this window win, untouched profiles keep
+ * stored credentials (preserving this window's surface hints), and deletions
+ * stay deleted unless mutual deletions would empty the catalogue.
+ */
+export function mergeConnectionProfiles(
+  stored: string | null,
+  incoming: string,
+  changedIds?: Iterable<string>,
+): string {
+  const next = parseProfilesRecord(incoming)
+  const current = next ? parseProfilesRecord(stored) : null
+  if (!next || !current) return incoming
+  const edited = changedIds ? new Set(changedIds) : null
+  const deleted = new Set([
+    ...(current.deletedIds ?? []),
+    ...(next.deletedIds ?? []),
+  ])
+  const storedById = new Map(current.profiles.map((p) => [p.id, p]))
+  const profiles: ConnectionProfile[] = []
+  const ids = new Set<string>()
+  const fingerprints = new Set<string>()
+  const add = (profile: ConnectionProfile) => {
+    const fingerprint = connectionProfileFingerprint(profile.connection)
+    // Clearing rotated keys can give two existing profiles the same fingerprint.
+    const keepById = !profile.connection.apiKey && storedById.has(profile.id)
+    if (ids.has(profile.id) || (!keepById && fingerprints.has(fingerprint)))
+      return
+    profiles.push(profile)
+    ids.add(profile.id)
+    fingerprints.add(fingerprint)
+  }
+  for (const profile of next.profiles) {
+    if (deleted.has(profile.id)) continue
+    const storedProfile = storedById.get(profile.id)
+    add(
+      storedProfile && edited && !edited.has(profile.id)
+        ? {
+            ...storedProfile,
+            ...(profile.workbenchIdentity
+              ? { workbenchIdentity: profile.workbenchIdentity }
+              : {}),
+            ...(profile.managementAccountId
+              ? { managementAccountId: profile.managementAccountId }
+              : {}),
+          }
+        : profile,
+    )
+  }
+  for (const profile of current.profiles)
+    if (!deleted.has(profile.id)) add(profile)
+  if (!profiles.length) {
+    for (const profile of [...current.profiles, ...next.profiles]) {
+      deleted.delete(profile.id)
+      add(profile)
+    }
+  }
+  const activeId =
+    [next.activeId, current.activeId].find((id) => ids.has(id)) ??
+    (profiles[0]?.id || next.activeId)
+  return JSON.stringify({
+    activeId,
+    profiles,
+    ...(deleted.size
+      ? { deletedIds: [...deleted].slice(-MAX_DELETED_PROFILE_IDS) }
+      : {}),
+  })
+}
+
+/** Deletes a profile and records it, so an older window cannot resurrect it. */
+export function removeConnectionProfile(
+  value: ConnectionProfiles,
+  id: string,
+): ConnectionProfiles {
+  if (id === value.activeId) return value
+  return {
+    ...value,
+    profiles: value.profiles.filter((profile) => profile.id !== id),
+    deletedIds: [...(value.deletedIds ?? []), id].slice(
+      -MAX_DELETED_PROFILE_IDS,
+    ),
   }
 }
 

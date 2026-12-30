@@ -44,7 +44,6 @@ from openviking.parse.network import (
     create_parser_httpx_client,
 )
 from openviking.parse.temp import get_parser_download_temp_dir
-from openviking.utils.network_guard import build_httpx_request_validation_hooks
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
@@ -232,20 +231,6 @@ def _match_filters(url: str, include: Optional[str], exclude: Optional[str]) -> 
     return True
 
 
-def _build_httpx_client_kwargs(request_validator, timeout: float) -> Dict[str, Any]:
-    """Build httpx.AsyncClient kwargs with the shared SSRF network guard.
-
-    Mirrors HTTPAccessor's client construction so sitemaps, feeds, sub-sitemaps,
-    robots.txt and every mirrored page go through the same request validation.
-    """
-    client_kwargs: Dict[str, Any] = {"timeout": timeout, "follow_redirects": True}
-    event_hooks = build_httpx_request_validation_hooks(request_validator)
-    if event_hooks:
-        client_kwargs["event_hooks"] = event_hooks
-        client_kwargs["trust_env"] = False
-    return client_kwargs
-
-
 def _load_webfeed_config():
     """Return the configured WebFeedConfig, falling back to defaults."""
     from openviking_cli.utils.config.parser_config import WebFeedConfig
@@ -301,12 +286,13 @@ class WebFeedAccessor(DataAccessor):
             dir=get_parser_download_temp_dir(),
         )
         try:
-            client_kwargs = _build_httpx_client_kwargs(request_validator, cfg["request_timeout"])
             httpx = lazy_import("httpx")
             client = create_parser_httpx_client(
                 ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, source_url),
                 client_cls=httpx.AsyncClient,
-                **client_kwargs,
+                request_validator=request_validator,
+                timeout=cfg["request_timeout"],
+                follow_redirects=True,
             )
             async with client as active_client:
                 # The given URL may already be a sitemap/feed, or it may be a plain
@@ -578,6 +564,8 @@ class WebFeedAccessor(DataAccessor):
             contents = item.get("content")
             if isinstance(contents, list) and contents and contents[0].get("value"):
                 inline_html = contents[0]["value"]
+                if contents[0].get("type") == "text/plain":
+                    inline_html = html_lib.escape(inline_html)
 
             entries.append(
                 FeedEntry(
@@ -832,11 +820,12 @@ async def _discover_feed_hint(url: str, request_validator) -> Optional[str]:
         return None  # a downloadable file (pdf/img/...), not a webpage
 
     httpx = lazy_import("httpx")
-    client_kwargs = _build_httpx_client_kwargs(request_validator, 5.0)
     client = create_parser_httpx_client(
         ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
         client_cls=httpx.AsyncClient,
-        **client_kwargs,
+        request_validator=request_validator,
+        timeout=5.0,
+        follow_redirects=True,
     )
     async with client as active_client:
         # Fetch the page once for <link> autodiscovery (best-effort).

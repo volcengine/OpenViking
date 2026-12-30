@@ -12,7 +12,6 @@ from openviking_gateway.app import create_app
 from openviking_gateway.cli import load_config
 from openviking_gateway.client import VikingError
 from openviking_gateway.config import (
-    PUBLIC_OPENVIKING_URLS,
     EmbeddedGatewayConfig,
     GatewayConfig,
     StandaloneGatewayConfig,
@@ -31,6 +30,18 @@ def clean_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "USER_CONFIG", tmp_path / "home" / "gateway.conf")
 
 
+def test_host_routing_requires_a_trusted_host_and_disabled_management_api():
+    assert not GatewayConfig().host_routing
+    assert GatewayConfig(
+        host_routing=True, trusted_host_headers=True, management_api=False
+    ).host_routing
+    for trusted, management in ((False, False), (True, True), (False, True)):
+        with pytest.raises(ValidationError, match="host_routing requires"):
+            GatewayConfig(
+                host_routing=True, trusted_host_headers=trusted, management_api=management
+            )
+
+
 def test_removed_fields_are_ignored_with_one_warning(caplog):
     caplog.set_level("INFO", logger="openviking_gateway.config")
     legacy = {
@@ -46,6 +57,17 @@ def test_removed_fields_are_ignored_with_one_warning(caplog):
     caplog.clear()
     StandaloneGatewayConfig(openviking_url="http://localhost:1933", encryption_key_env="MY_KEY")
     assert len(caplog.records) == 1 and caplog.records[0].skipped == 1
+    caplog.clear()
+    # The file sink now rotates by time; its old size limit is ignored.
+    config = StandaloneGatewayConfig(
+        openviking_url="http://localhost:1933",
+        request_log_sink="file",
+        request_log_path="requests.jsonl",
+        request_log_max_bytes=1024,
+    )
+    assert config.request_log_rotation_interval_hours == 1
+    assert config.request_log_backup_count == 168
+    assert len(caplog.records) == 1 and caplog.records[0].skipped == 1
     with pytest.raises(ValidationError):
         EmbeddedGatewayConfig.model_validate({"enabled": True, "urll": "typo"})
     with pytest.raises(ValidationError):
@@ -57,6 +79,29 @@ def test_session_ttl_ignores_legacy_days_and_rejects_under_an_hour():
     assert GatewayConfig(session_ttl_seconds=7200).session_ttl_seconds == 7200
     with pytest.raises(ValidationError):
         GatewayConfig(session_ttl_seconds=600)
+
+
+def test_request_log_limit_and_default_upstream_prices():
+    assert GatewayConfig().request_log_limit == 10000
+    with pytest.raises(ValidationError):
+        GatewayConfig(request_log_limit=0)
+    config = GatewayConfig(
+        request_log_limit=25,
+        default_upstreams={
+            "model": {
+                "name": "model",
+                "protocol": "chat",
+                "base_url": "https://model.example/v1",
+                "prices": {"model": {"input": 0.5, "output": 2}},
+                "currency": "CNY",
+            }
+        },
+    )
+    assert config.request_log_limit == 25
+    upstream = config.default_upstreams["model"]
+    assert upstream.currency == "CNY"
+    assert upstream.prices["model"].input == 0.5
+    assert upstream.prices["model"].cache_read is None
 
 
 def test_standalone_requires_own_url_and_rejects_server_config():
@@ -245,7 +290,7 @@ def test_init_writes_and_rewrites_gateway_conf(monkeypatch):
     monkeypatch.setattr(cli, "probe", probe)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     # Bad URL, unreachable URL (retry), reachable URL, host, default port, management key.
-    answer(monkeypatch, "ftp://ov", "http://down.test", "y", "https://OV.test/", "0.0.0.0", "", "y")
+    answer(monkeypatch, "ftp://ov", "http://down.test", "y", "https://OV.test/", "0.0.0.0", "", "")
     assert cli.init(path) == 0
     saved = json.loads(path.read_text())
     assert path.stat().st_mode & 0o777 == 0o600
@@ -311,10 +356,8 @@ def test_main_loads_root_key_before_workers_start(monkeypatch):
 
 
 def test_public_url_normalization():
-    config = StandaloneGatewayConfig(
-        openviking_url="https://API.VIKINGDB.CN-BEIJING.VOLCES.COM/openviking/"
-    )
-    assert config.openviking_url in PUBLIC_OPENVIKING_URLS
+    config = StandaloneGatewayConfig(openviking_url="https://OV.EXAMPLE.COM/openviking/")
+    assert config.openviking_url == "https://ov.example.com/openviking"
     ipv6 = StandaloneGatewayConfig(openviking_url="http://[::1]:1933/")
     assert ipv6.openviking_url == "http://[::1]:1933"
     with pytest.raises(ValidationError):

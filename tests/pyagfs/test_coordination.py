@@ -439,7 +439,7 @@ connection.close()
     assert await client.revision_latest_async("work") == 1
 
 
-def cache_config(endpoint, *, deadline=100):
+def cache_config(endpoint, *, deadline=100, command_timeout_ms=5000):
     return {
         "service_name": uuid4().hex,
         "coordination": {"provider": "cache", "operation_timeout_ms": deadline},
@@ -450,7 +450,11 @@ def cache_config(endpoint, *, deadline=100):
             "instances": {
                 "default": {
                     "provider": "redis",
-                    "redis": {"endpoints": [endpoint], "pool_size": 2, "command_timeout_ms": 0},
+                    "redis": {
+                        "endpoints": [endpoint],
+                        "pool_size": 2,
+                        "command_timeout_ms": command_timeout_ms,
+                    },
                 }
             },
         },
@@ -461,11 +465,11 @@ def cache_config(endpoint, *, deadline=100):
 @pytest.mark.parametrize(
     ("operation", "deadline"), [("allocate", 100), ("acquire", None), ("renew", 100)]
 )
-async def test_native_cache_operations_have_deadlines_without_command_timeouts(
+async def test_native_cache_operations_have_deadlines_before_long_command_timeout(
     operation, deadline, redis_server, clients
 ):
     server, endpoint = redis_server
-    config = cache_config(endpoint)
+    config = cache_config(endpoint, command_timeout_ms=60000)
     if deadline is None:
         config["coordination"].pop("operation_timeout_ms")
     client = clients(config)
@@ -515,7 +519,9 @@ async def test_persisted_enqueue_cancels_and_native_close_finishes_while_redis_i
             await asyncio.wait_for(pending, 2)
         # Keep Redis paused: the native barrier and connection shutdown must
         # both finish even though the peer never answers the publish or QUIT.
-        with pytest.raises(RuntimeError, match="QUIT exceeded 5000 ms"):
+        # Fred and the outer guard share the five-second deadline; either
+        # timeout can win while shutdown must still complete within eight.
+        with pytest.raises(RuntimeError, match=r"Redis QUIT.*(?:exceeded 5000 ms|timed out)"):
             await asyncio.wait_for(asyncio.to_thread(client.close), 8)
         with pytest.raises(RuntimeError, match="closed"):
             await client.revision_latest_async("work")
@@ -564,11 +570,10 @@ async def test_canonical_config_loads_explicit_sqlite_path(tmp_path):
     ("provider", "leader_provider", "watch_store", "expected_provider"),
     [
         pytest.param(None, "cache", None, "cache", id="legacy-explicit-cache"),
-        pytest.param(None, "auto", "mysql", "cache", id="legacy-auto-external-watch-store"),
-        pytest.param(None, None, "mysql", "cache", id="legacy-default-auto"),
+        pytest.param("cache", None, "mysql", "cache", id="explicit-shared-watch-store"),
         pytest.param(None, None, None, "memory", id="legacy-default-file-store"),
         pytest.param("memory", "cache", None, "memory", id="explicit-memory-wins"),
-        pytest.param("sqlite", "auto", "mysql", "sqlite", id="explicit-sqlite-wins"),
+        pytest.param("sqlite", "cache", "mysql", "sqlite", id="explicit-sqlite-wins"),
     ],
 )
 async def test_canonical_legacy_watch_cache_and_explicit_provider_priority(

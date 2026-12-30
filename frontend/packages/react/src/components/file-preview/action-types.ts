@@ -10,6 +10,8 @@ export interface FilePreviewAction {
   label: string;
   disabled?: boolean;
   className?: string;
+  /** Use the action itself for clipboard feedback and keep its menu open. */
+  copyFeedback?: { successLabel: string; identity?: string };
   onClick: () => unknown;
 }
 

@@ -1,27 +1,29 @@
+import { previewPresentation } from './preview-presentation.js';
+import { publishFilePreview } from './publish-file-preview.js';
+import { getFileChangedDuringEdit } from './built-in-labels.js';
 import {
   beginWorkflow,
   type Workflow,
 } from '../../shared/monitoring/workflow.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type {
-  FilePreviewDirectoryTab,
-  FilePreviewTab,
-} from '../../components/file-preview/index.js';
+import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { isAbort } from '../../shared/request/fs-errors.js';
-import { toDirectoryTab, type DirectorySummary } from './fs-model.js';
-import { isSystemUri } from '../../shared/resource-uri.js';
-import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
-import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
-import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
-import { readFile } from './fs-read-file.js';
-import { loadVideoDetails } from './fs-video-details.js';
+import {
+  loadPreviewPayload,
+  toPreviewDirectoryState,
+  type PreviewDirectoryState,
+} from './fs-preview-load.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
 import type { UseFsPreviewOptions } from './preview-types.js';
-import { usePreviewLookup } from './use-preview-lookup.js';
+import {
+  usePreviewLookup,
+  publishPreviewMetadata,
+  previewDates,
+} from './use-preview-lookup.js';
 
 /**
  * 当前资源的预览页签。切换资源时旧请求被取消，已产出的页签不会覆盖新资源。
@@ -40,33 +42,37 @@ export function useFsPreview({
   uri,
   resourceType: treeType = 'file',
   listedUpdatedAt,
+  listedExpiresAt,
   readDashboardHint,
+  onStaleDraft,
   activeLevelKey = 'l0',
   onActiveLevelChange,
   labels = resolveSummaryLabels('en-US'),
   formatCharacterCount = resolveLabels(undefined, 'en-US').formatCharacterCount,
   openParent,
   generation = 0,
+  onWikiIndexingTask,
   requestOptions,
 }: UseFsPreviewOptions) {
+  const staleDraftError = useRef(onStaleDraft);
+  staleDraftError.current = onStaleDraft;
   const [monitoring, setMonitoring] =
     useState<Workflow<'file_browser_preview_load'>>();
-  const [directory, setDirectory] = useState<{
-    uri: string;
-    summary: DirectorySummary;
-    resolveImage: FilePreviewDirectoryTab['resolveImage'];
-  } | null>(null);
+  const [directory, setDirectory] = useState<PreviewDirectoryState | null>(
+    null,
+  );
   const [tabs, setTabs] = useState<
     (FilePreviewTab & { compileOutput?: boolean })[] | null
   >(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  const [stat, setStat] = useState<{ uri: string; updatedAt: string }>();
+  const [fileReadFailed, setFileReadFailed] = useState(false);
   const [saveGeneration, setSaveGeneration] = useState(0);
   const [wikiSaveFeedback, wikiSave] = useWikiSaveFeedback(
     client,
     uri,
     requestOptions,
+    onWikiIndexingTask,
   );
   const lookup = usePreviewLookup({
     client,
@@ -77,6 +83,9 @@ export function useFsPreview({
     wikiSave,
     listedUpdatedAt,
   });
+  const [stat, setStat] =
+    useState<import('./use-preview-lookup.js').PreviewMetadata>();
+  const [resultLookup, setResultLookup] = useState(lookup);
   const [statType, setStatType] = useState<{
     lookup: typeof lookup;
     type: 'directory' | 'file';
@@ -93,12 +102,14 @@ export function useFsPreview({
   // 依赖变化与卸载中止请求并忽略过期结果。
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
+    setResultLookup(lookup);
     if (resourceType !== 'unknown') setStatType(undefined);
     setDirectory(null);
     setStat(undefined);
     wikiSave.reset();
     setActiveKey(client ? uri : null);
     setError(null);
+    setFileReadFailed(false);
     if (!client || !uri) {
       setTabs(null);
       return;
@@ -127,10 +138,7 @@ export function useFsPreview({
       options,
       resourceType === 'unknown',
     );
-    void metadata?.then((result) => {
-      if (!signal.aborted && result?.updatedAt)
-        setStat({ uri, updatedAt: result.updatedAt });
-    });
+    publishPreviewMetadata(lookup, metadata, signal, setStat);
 
     // 类型未知时先问一次 `fs/stat`。仅凭「不在已知目录集合里」就按文件处理是错的：
     // 集合只覆盖已加载的层，宿主直接传一个尚未展开过的目录 URI 时它就是空的，
@@ -141,6 +149,7 @@ export function useFsPreview({
     // directory URI the host passes directly, before it was ever expanded, is simply
     // absent — and the directory would be read as content and lose its L0/L1 summary.
     // What is missing is metadata, not evidence that it is a file.
+    let readingFile = false;
     const read = (async () => {
       const stat = resourceType === 'unknown' ? await metadata : undefined;
       const isDir = stat?.isDirectory ?? resourceType === 'directory';
@@ -150,64 +159,47 @@ export function useFsPreview({
         setStatType({ lookup, type });
         setTabs([loadingTab(uri, type)]);
       }
-      if (isDir)
-        return isSystemUri(uri)
-          ? { tab: toSystemDirectoryTab(uri, openParent) }
-          : { summary: await readDirectory(api, uri, options) };
-      return readFile(
+      readingFile =
+        resourceType === 'file' ||
+        stat?.isDirectory === false ||
+        stat?.missing === true;
+      return loadPreviewPayload({
         api,
         uri,
         options,
+        isDir,
         openParent,
-        () => {
-          if (!signal.aborted) setSaveGeneration((value) => value + 1);
-        },
+        onSaved: () =>
+          !signal.aborted && setSaveGeneration((value) => value + 1),
         onStatus,
         readDashboardHint,
-        bodyCache ?? lookup.bodyCacheFor(uri, stat?.updatedAt),
-      );
+        bodyCache: bodyCache ?? lookup.bodyCacheFor(uri, stat?.updatedAt),
+        onStaleDraft: () =>
+          staleDraftError.current?.() ?? new Error(getFileChangedDuringEdit()),
+      });
     })();
 
-    // 成功也要复查是否已被取消：目录的两级摘要里，一级先回来、另一级还在路上
-    // 时切换资源，`readDirectory` 会把被中止的那一级当成「没有生成」而正常返回，
-    // 于是一个已经过期的目录页签会盖住新选中的资源。取消是调用方的意图，任何
-    // 结果都不该在它之后落地。
-    //
-    // Successes are re-checked for cancellation too: with a directory's two summary
-    // levels, one may resolve while the other is still in flight, and switching
-    // resources then makes `readDirectory` treat the aborted level as "not
-    // generated" and resolve successfully — so an obsolete directory tab would
-    // overwrite the newly selected resource. Cancellation is the caller's intent and
-    // no result may land after it.
     void read.then(
       (result) => {
         if (signal.aborted) return;
         if ('summary' in result && result.summary) {
-          setDirectory({
-            uri,
-            summary: result.summary,
-            resolveImage: previewImages(client, uri, true, options),
-          });
+          setDirectory(
+            toPreviewDirectoryState(client, uri, result.summary, options),
+          );
           return;
         }
-        const tab = result.tab;
-        setTabs([tab]);
-        if ('resolveWikiTab' in result)
-          void result.resolveWikiTab?.().then(
-            (updatedTab) => {
-              if (!signal.aborted && updatedTab) setTabs([updatedTab]);
-            },
-            (cause: unknown) => {
-              if (!signal.aborted) setError(toPreviewError(cause));
-            },
-          );
-        void loadVideoDetails(client, tab, options, (updatedTab) =>
-          setTabs([updatedTab]),
-        ).catch(() => undefined);
+        publishFilePreview(
+          result,
+          client,
+          options,
+          (tab) => setTabs([tab]),
+          setError,
+        );
       },
       (cause: unknown) => {
         if (isAbort(cause) || signal.aborted) return;
         operation?.fail(cause, 'protocol', signal);
+        setFileReadFailed(readingFile);
         setTabs([]);
         setError(toPreviewError(cause));
       },
@@ -216,33 +208,29 @@ export function useFsPreview({
     return () => controller.abort();
   }, [lookup, resourceType, readDashboardHint, openParent]);
 
-  const directoryTab =
-    directory?.uri === uri
-      ? toDirectoryTab(directory.uri, directory.summary, labels, openParent, {
-          resolveImage: directory.resolveImage,
-          activeLevelKey,
-          onActiveLevelChange,
-        })
-      : undefined;
-  const current = tabs?.[0];
-  const level = directoryTab?.levels.find(
-    (item) => item.key === activeLevelKey,
-  );
-  const count = directoryTab
-    ? (level?.source.content ?? '').length
-    : current?.key === uri && current.kind === 'file' && !current.loading
-      ? current.source.content?.length
-      : undefined;
+  const switching = resultLookup !== lookup;
+  const { previewTabs, current, level, count } = previewPresentation({
+    switching,
+    uri: client ? uri : null,
+    treeType,
+    directory,
+    labels,
+    openParent,
+    activeLevelKey,
+    onActiveLevelChange,
+    tabs,
+  });
   return {
     monitoring,
-    tabs: directoryTab ? [directoryTab] : tabs,
-    activeKey,
-    error,
+    tabs: previewTabs,
+    activeKey: switching ? (client ? uri : null) : activeKey,
+    error: switching ? null : error,
+    fileReadFailed: !switching && fileReadFailed,
     wikiSaveFeedback,
     hasDirectorySummary: Boolean(level?.hasSummary),
     isCompileOutput: current?.key === uri && Boolean(current.compileOutput),
     footer: count === undefined ? undefined : formatCharacterCount(count),
-    updatedAt: stat?.uri === uri ? stat.updatedAt : listedUpdatedAt,
+    ...previewDates(stat, lookup, listedUpdatedAt, listedExpiresAt),
     setActiveKey,
   };
 }

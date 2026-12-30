@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import { mount } from './helpers/module-dom.mjs';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 
 const trajectory = {
   uri: 'viking://user/a/memories/trajectories/t.md',
@@ -47,13 +47,40 @@ test('a trajectory title is text and the open button owns the action', async () 
   }
 });
 
-test('the open button is disabled without a host callback', async () => {
+test('trajectory URI copies through an in-place text-only Popover', async () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const writes = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (value) => writes.push(value) },
+  });
   const view = await mount(render(undefined));
   try {
-    const open = view.container.querySelector(
-      '.ov-experience-dashboard__icon-button[aria-label="Open"]',
+    const copy = view.container.querySelector(
+      'button[aria-label="Copy trajectory URI"]',
     );
-    assert.equal(open.disabled, true);
+    const idleIcon = copy.querySelector('svg').outerHTML;
+    await act(async () => copy.click());
+    assert.deepEqual(writes, [trajectory.uri]);
+    const popover = document.querySelector('.ov-path-copy-feedback');
+    assert.equal(popover.textContent, 'Trajectory URI copied');
+    assert.equal(popover.querySelector('svg'), null);
+    assert.notEqual(copy.querySelector('svg').outerHTML, idleIcon);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else delete navigator.clipboard;
+    await view.unmount();
+  }
+});
+
+test('without navigation the open action is present but disabled', async () => {
+  const view = await mount(render(undefined));
+  try {
+    const [copy, open] = view.container.querySelectorAll(
+      '.ov-experience-dashboard__path-actions button',
+    );
+    assert.ok(copy && !copy.disabled);
+    assert.ok(open && open.disabled);
   } finally {
     await view.unmount();
   }
@@ -82,8 +109,8 @@ test('a failed section retries through a secondary button', async () => {
       (item) => item.textContent === 'Retry',
     );
     assert.ok(button);
-    assert.match(button.className, /ov-button--secondary/);
-    assert.match(button.className, /ov-button--small/);
+    assert.match(button.className, /arco-btn-secondary/);
+    assert.match(button.className, /arco-btn-size-small/);
     await act(async () => button.click());
     assert.equal(retried, 1);
   } finally {

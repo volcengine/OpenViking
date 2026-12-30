@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 
 from openviking.core.directories import PRESET_DIRECTORIES, DirectoryInitializer
+from openviking.core.global_policy import parse_global_policy
 from openviking.core.namespace import (
     canonical_user_root,
     is_session_uri,
@@ -12,6 +13,7 @@ from openviking.core.namespace import (
 )
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
+from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
@@ -39,15 +41,26 @@ class _FakeVikingDB:
 class _FakeVikingFS:
     def __init__(self):
         self.contexts = {}
+        self.directories = set()
         self.write_leases = []
         self.files = {}
         self._async_agfs = SimpleNamespace(
+            pathlock_acquire_exact=AsyncMock(return_value={"lease_ref": "policy-init"}),
             pathlock_acquire_tree=AsyncMock(return_value={"lease_ref": "agent-init"}),
             pathlock_release=AsyncMock(),
         )
 
     def _uri_to_path(self, uri, ctx=None):
         return "/local/acme/" + uri.removeprefix("viking://")
+
+    async def stat_raw(self, uri, ctx):
+        if uri in self.contexts or uri in self.directories:
+            return {"isDir": True}
+        raise FileNotFoundError(uri)
+
+    async def mkdir(self, uri, *, exist_ok, ctx, lease_ref):
+        self.directories.add(uri)
+        self.write_leases.append(lease_ref)
 
     async def read_file(self, uri, ctx):
         if uri in self.files:
@@ -105,8 +118,9 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     initializer = DirectoryInitializer(vikingdb, viking_fs=viking_fs)
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
     memory_root = f"{canonical_user_root(ctx)}/memories"
-    existing_overview = "Existing preferences overview"
-    viking_fs.contexts[f"{memory_root}/preferences"] = {"overview": existing_overview}
+    existing_overview_uri = f"{memory_root}/preferences"
+    existing_overview = {"overview": "Existing preferences overview"}
+    viking_fs.contexts[existing_overview_uri] = existing_overview.copy()
     legacy_files = {f"{memory_root}/{name}.md": f"Old {name}" for name in ("soul", "identity")}
     viking_fs.files.update(legacy_files)
 
@@ -122,25 +136,28 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     expected_agent_uris = {
         "viking://agent",
         "viking://agent/skills",
-        "viking://agent/endpoints",
         "viking://agent/tools",
-        "viking://agent/payments",
     }
     expected_memory_uris = {f"{memory_root}/{name}" for name in MEMORY_DIRECTORIES}
     indexed_uris = {"viking://resources", *expected_agent_uris, *expected_user_uris}
-    expected_uris = indexed_uris | expected_memory_uris
-    assert account_count == 6
-    assert user_count == len(expected_user_uris | expected_memory_uris)
-    assert set(viking_fs.contexts) == expected_uris
-    for uri in expected_agent_uris | expected_memory_uris:
+    expected_context_uris = indexed_uris | {existing_overview_uri}
+    assert account_count == 4
+    assert user_count == len(expected_user_uris | expected_memory_uris) - 1
+    assert viking_fs.directories == (
+        expected_memory_uris
+        - {existing_overview_uri}
+        | {"viking://buckets", "viking://buckets/temp", "viking://buckets/user"}
+    )
+    assert set(viking_fs.contexts) == expected_context_uris
+    for uri in expected_agent_uris:
         assert viking_fs.contexts[uri]["abstract"]
         assert viking_fs.contexts[uri]["overview"]
-    assert viking_fs.contexts[f"{memory_root}/preferences"]["overview"] == existing_overview
+    assert viking_fs.contexts[existing_overview_uri] == existing_overview
     assert viking_fs.contexts["viking://agent/tools"]["abstract"] == "Existing tool configuration"
     assert len(vikingdb.get_calls) == 1
 
     assert await initializer.initialize_account_directories(ctx) == 0
-    assert set(viking_fs.contexts) == expected_uris
+    assert set(viking_fs.contexts) == expected_context_uris
     vectorized_uris = {uri for uri in indexed_uris if not is_session_uri(uri)}
     assert len(vikingdb.get_calls[0][0]) == 2 * len(vectorized_uris)
     assert len(vikingdb.embedding_messages) == 2 * len(vectorized_uris)
@@ -164,7 +181,7 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
         f"{memory_root}/soul.md": "Custom agent instructions",
     }
     assert viking_fs.contexts["viking://resources"]["abstract"] == malformed_abstract
-    assert set(viking_fs.contexts) == expected_uris
+    assert set(viking_fs.contexts) == expected_context_uris
     assert len(vikingdb.get_calls) == 1
 
     storage_error = PermissionError("storage access denied")
@@ -172,6 +189,26 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     with pytest.raises(PermissionError) as exc_info:
         await initializer.initialize_account_workspace(ctx)
     assert exc_info.value is storage_error
+
+
+@pytest.mark.asyncio
+async def test_global_policy_language_applies_only_to_new_files():
+    fs = _FakeVikingFS()
+    initializer = DirectoryInitializer(_FakeVikingDB(), viking_fs=fs)
+    initializer.user_config_defaults.preset_global_policy = True
+    alice = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
+    bob = RequestContext(user=UserIdentifier("acme", "bob"), role=Role.USER)
+
+    await initializer.initialize_account_workspace(alice)
+    initializer.user_config_defaults.global_policy_language = "zh-CN"
+    await initializer.initialize_user_directories(alice)
+    await initializer.initialize_user_directories(bob)
+
+    english = parse_global_policy(fs.files["viking://user/alice/GLOBAL_POLICY.md"])
+    chinese = parse_global_policy(fs.files["viking://user/bob/GLOBAL_POLICY.md"])
+    assert english.body.lstrip().startswith("# Note to Global Agent")
+    assert chinese.body.lstrip().startswith("# 给 Global Agent 的留言")
+    assert chinese.rules == english.rules
 
 
 @pytest.mark.asyncio
@@ -200,10 +237,10 @@ async def test_initialize_user_directories_ignores_actor_peer_view_for_preset_st
     expected_uris = {
         user_root,
         *(f"{user_root}/{child.path}" for child in PRESET_DIRECTORIES["user"].children),
-        *(f"{user_root}/memories/{name}" for name in MEMORY_DIRECTORIES),
     }
-    assert count == len(expected_uris)
+    assert count == len(expected_uris) + len(MEMORY_DIRECTORIES)
     root_path = agfs._resolve(viking_fs._uri_to_path(user_root, ctx=ctx))
+    assert all((root_path / "memories" / name).is_dir() for name in MEMORY_DIRECTORIES)
     assert {str(path.relative_to(root_path)) for path in root_path.rglob("*.md")} == {
         f"{uri.removeprefix(user_root + '/')}/{filename}" if uri != user_root else filename
         for uri in expected_uris
@@ -213,6 +250,14 @@ async def test_initialize_user_directories_ignores_actor_peer_view_for_preset_st
         SYSTEM_ASSETS_DIR / "memory" / "soul.md"
     ).read_text()
     assert "Sanitized scope." in (root_path / ".abstract.md").read_text()
+    assert (
+        parse_abstract_overview((root_path / ".abstract.md").read_text()).metadata["maintenance"]
+        == "manual"
+    )
+    assert (
+        "maintenance"
+        not in parse_abstract_overview((root_path / ".overview.md").read_text()).metadata
+    )
 
     with pytest.raises(PermissionDeniedError):
         await viking_fs.write_context(user_root, abstract="blocked", ctx=ctx)
@@ -255,12 +300,14 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     agfs.pathlock_release.reset_mock()
 
     viking_fs.contexts.clear()
+    viking_fs.directories.clear()
     viking_fs.write_leases.clear()
+    account_count = 4
     user_count = 1 + len(PRESET_DIRECTORIES["user"].children) + len(MEMORY_DIRECTORIES)
-    assert await service.initialize_account_workspace(ctx) == (6, user_count)
+    assert await service.initialize_account_workspace(ctx) == (account_count, user_count)
     agfs.pathlock_acquire_tree.assert_awaited_once_with("/local/acme", timeout_secs=10.0)
     agfs.pathlock_release.assert_awaited_once_with(lease)
-    assert viking_fs.write_leases == [lease] * (6 + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
     await initializer.initialize_account_directories(ctx)
     await initializer.initialize_user_directories(ctx)
 
@@ -269,11 +316,15 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     agfs.pathlock_acquire_tree.reset_mock()
     agfs.pathlock_release.reset_mock()
     viking_fs.contexts.clear()
+    viking_fs.directories.clear()
     viking_fs.write_leases.clear()
-    assert await service.initialize_account_workspace(ctx, lease_ref=lease) == (6, user_count)
+    assert await service.initialize_account_workspace(ctx, lease_ref=lease) == (
+        account_count,
+        user_count,
+    )
     agfs.pathlock_acquire_tree.assert_not_awaited()
     agfs.pathlock_release.assert_not_awaited()
-    assert viking_fs.write_leases == [lease] * (6 + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
 
     for error in (OSError("asset write failed"), asyncio.CancelledError()):
         synchronizer.sync.side_effect = error
@@ -282,6 +333,7 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     assert agfs.pathlock_release.await_args_list == [call(lease)] * 2
 
     viking_fs.contexts.clear()
+    viking_fs.directories.clear()
     viking_fs.write_leases.clear()
     agfs.pathlock_acquire_tree.reset_mock()
     agfs.pathlock_release.reset_mock()

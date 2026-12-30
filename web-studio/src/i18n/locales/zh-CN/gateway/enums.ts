@@ -160,6 +160,12 @@ const enums = {
         '流式回复无法解析，这条回复没有保存到 OpenViking。客户端不受影响。',
       action: '偶尔出现无需处理；频繁出现时再排查。',
     },
+    compaction_failed: {
+      label: '压缩失败',
+      explanation:
+        '压缩没能把上下文降下来。通常是摘要失败，或因最近一次失败而跳过，于是发送了完整历史。',
+      action: '在请求详情中查看原因。失败 60 秒后网关会再次尝试。',
+    },
     revocation_check_unavailable: {
       label: '密钥未校验',
       explanation:

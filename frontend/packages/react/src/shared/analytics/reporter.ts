@@ -1,4 +1,5 @@
-import type { RefObject } from 'react';
+/* eslint-disable @typescript-eslint/consistent-type-assertions, @typescript-eslint/naming-convention, @typescript-eslint/no-empty-function, curly */
+import type { MutableRefObject } from 'react';
 import type {
   OpenVikingAnalyticsEvent,
   OpenVikingAnalyticsEventMap,
@@ -10,12 +11,11 @@ export type EventKey =
   OpenVikingAnalyticsEventName extends `openviking_${infer K}` ? K : never;
 export type Params<K extends EventKey> =
   OpenVikingAnalyticsEventMap[`openviking_${K}`];
-export type ShowKey =
-  Extract<EventKey, `${string}_show`> | 'directory_tour_start';
+export type ShowKey = Extract<EventKey, `${string}_show`>;
 
 export function createReporter(
   options: OpenVikingAnalyticsOptions,
-  instance: RefObject<string | undefined>,
+  instance: MutableRefObject<string | undefined>,
 ) {
   const names = options.events && new Set(options.events);
   const enabled = (key: EventKey) => !names || names.has(`openviking_${key}`);

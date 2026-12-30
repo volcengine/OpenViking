@@ -16,7 +16,7 @@ export const LEVEL_TRANSITION_GRACE_MS = 150;
 export const LEVEL_TRANSITION_MIN_VISIBLE_MS = 250;
 
 /** 后台那份内容的状态。 The status of the background copy. */
-export type ProbeStatus = 'pending' | 'ready' | 'failed';
+export type ProbeStatus = 'pending' | 'ready' | 'confirm' | 'failed';
 
 /** 过渡阶段。 The phase of the transition. */
 export type TransitionPhase = 'idle' | 'grace' | 'loading';
@@ -35,17 +35,18 @@ export type TransitionPhase = 'idle' | 'grace' | 'loading';
  */
 
 /**
- * 把底座的加载状态折算成过渡层关心的三档。只把 `ready` 当作就绪：`idle` 表示
+ * 只把 `ready` 当作就绪：`confirm` 需要用户操作，必须显示出来；`idle` 表示
  * 还没开始，其余中间态都还在路上；`unsupported` 与 `error` 是终态，同样要换上去
  * 让用户看到兜底提示。
  *
- * Folds the base's load state into the three the transition cares about. Only `ready`
- * counts as ready; `idle` has not started and the other intermediate states are still
+ * Only `ready` counts as ready. `confirm` needs user input and must appear on screen.
+ * `idle` has not started and the other intermediate states are still
  * on their way. `unsupported` and `error` are terminal, so they swap in too, letting
  * the user see the fallback.
  */
 export function probeStatusOf(state: string): ProbeStatus {
   if (state === 'ready') return 'ready';
+  if (state === 'confirm') return 'confirm';
   if (state === 'unsupported' || state === 'error') return 'failed';
   return 'pending';
 }
@@ -72,6 +73,7 @@ export function shouldCommitProbe(
   stillLoading = false,
 ): { commit: boolean; waitMs: number } {
   if (status === 'pending') return { commit: false, waitMs: 0 };
+  if (status === 'confirm') return { commit: true, waitMs: 0 };
   // 渲染器自己还在加载：即使外壳已经 `ready`，换上去也会把它的遮罩露出来。实测
   // 外壳就绪后遮罩还会再停约两帧（Markdown 解析、图片解码）。
   //

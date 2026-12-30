@@ -102,6 +102,7 @@ const profile: Profile = {
 function upstream(overrides: Partial<Upstream>): Upstream {
   return {
     ...UPSTREAM_DEFAULTS,
+    priority: 0,
     id: 'u1',
     revision: 1,
     name: 'Claude',
@@ -345,6 +346,24 @@ describe('KeysPage', () => {
     fireEvent.click(button)
     expect(unlock).toHaveBeenCalledTimes(1)
     window.removeEventListener('gateway-management-unlock', unlock)
+  })
+
+  it('does not offer unlocking when no management key is configured', async () => {
+    api.getAccess.mockResolvedValue({
+      managed: false,
+      can_write_objects: false,
+      can_issue_for_others: true,
+      role: 'admin',
+      user_id: 'admin',
+      warnings: ['management_key_not_configured'],
+    })
+    api.listKeys.mockResolvedValue([])
+    api.listUpstreams.mockResolvedValue([])
+    renderPage()
+    expect(await screen.findByText('keys.prerequisites.managed')).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'keys.prerequisites.unlock' }),
+    ).toBeNull()
   })
 
   it('hides the user column and user-data deletion for ordinary users', async () => {
