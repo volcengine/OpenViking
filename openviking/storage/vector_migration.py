@@ -10,8 +10,13 @@ from openviking.core.index_metadata import (
     FILE_INFO_KEY,
     FileInfo,
     build_internal_metadata,
+    deserialize_index_metadata,
     merge_index_metadata,
     read_record_metadata,
+)
+from openviking.core.item_search import (
+    item_bucket_root,
+    parse_item_bucket_uri,
 )
 from openviking.core.namespace import (
     context_type_for_uri,
@@ -55,6 +60,68 @@ def rewrite_transfer_uri(uri: str, source_uri: str, target_uri: str) -> str:
     if uri.startswith(source_uri + "/") or uri.startswith(source_uri + "#"):
         return target_uri + uri[len(source_uri) :]
     return uri
+
+
+def _rewrite_item_bucket_manifest(
+    payload: dict[str, Any],
+    *,
+    mode: Literal["copy", "move"],
+    rewritten_uri: str,
+    item_uuid: Any,
+) -> dict[str, Any]:
+    """Keep or strip the Item root's bucket manifest across copy/move."""
+    metadata = deserialize_index_metadata(payload.get("description"))
+    info = metadata.get("item_extra_info")
+    if not isinstance(info, dict) or ("bucket_uris" not in info and "original_uri" not in info):
+        return payload
+    if mode == "move":
+        bucket_uris = info.get("bucket_uris")
+        original_uri = info.get("original_uri")
+        if isinstance(bucket_uris, list) and bucket_uris:
+            if not isinstance(item_uuid, str) or not item_uuid:
+                raise ValueError("Item bucket manifest requires an Item UUID")
+            expected_root = item_bucket_root(rewritten_uri, item_uuid)
+            if expected_root is None:
+                raise ValueError("Item with bucket files must move to a resource directory")
+            for uri in bucket_uris:
+                ref = parse_item_bucket_uri(uri) if isinstance(uri, str) else None
+                if ref is None or ref.item_uuid != item_uuid or ref.bucket_root != expected_root:
+                    raise ValueError(
+                        "Cannot move an Item with bucket files across shared/private or owner scopes"
+                    )
+            if original_uri is not None:
+                ref = parse_item_bucket_uri(original_uri) if isinstance(original_uri, str) else None
+                if (
+                    ref is None
+                    or ref.item_uuid != item_uuid
+                    or ref.bucket_root != expected_root
+                    or original_uri not in bucket_uris
+                ):
+                    raise ValueError(
+                        "Cannot move an Item with an invalid original bucket reference"
+                    )
+        elif original_uri is not None:
+            raise ValueError("Item original bucket reference requires bucket_uris")
+        return payload
+
+    updated_metadata = dict(metadata)
+    updated_info = dict(info)
+    updated_info.pop("bucket_uris", None)
+    updated_info.pop("original_uri", None)
+    if updated_info:
+        updated_metadata["item_extra_info"] = updated_info
+    else:
+        updated_metadata.pop("item_extra_info", None)
+    result = dict(payload)
+    if updated_metadata:
+        import json
+
+        result["description"] = json.dumps(
+            updated_metadata, ensure_ascii=False, separators=(",", ":")
+        )
+    else:
+        result.pop("description", None)
+    return result
 
 
 def rewrite_vector_record(
@@ -121,6 +188,15 @@ def rewrite_vector_record(
         level = int(record.get("level", 2))
     except (TypeError, ValueError):
         level = 2
+    if level == 0:
+        item_uuids = payload.get("item_uuids")
+        item_uuid = item_uuids[0] if isinstance(item_uuids, list) and item_uuids else None
+        payload = _rewrite_item_bucket_manifest(
+            payload,
+            mode=mode,
+            rewritten_uri=rewritten_uri,
+            item_uuid=item_uuid,
+        )
     if level in {0, 1}:
         abstract = payload.get("abstract")
         if isinstance(abstract, str):

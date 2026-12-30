@@ -82,6 +82,19 @@ class AddResourceProcessor(DequeueHandlerBase):
         store = store_for_artifact_ref(artifact_ref, viking_fs=self._viking_fs, ctx=ctx)
         await store.cleanup(artifact_ref)
 
+    async def _cleanup_new_item_bucket_files(
+        self, msg: AddResourceMsg, ctx: RequestContext
+    ) -> None:
+        """Remove bucket originals written for a new Item whose post-process did not finish."""
+        if not msg.prepared:
+            return
+        bucket_uris = msg.prepared.get("new_item_bucket_uris")
+        if not isinstance(bucket_uris, list):
+            return
+        for uri in bucket_uris:
+            if isinstance(uri, str):
+                await self._viking_fs.remove_item_bucket_file(uri, ctx=ctx)
+
     async def _release_cancelled_resources(
         self,
         msg: AddResourceMsg,
@@ -108,6 +121,8 @@ class AddResourceProcessor(DequeueHandlerBase):
             await self._cleanup_staged_source(msg, ctx)
         with suppress(Exception):
             await self._cleanup_prepared_artifact(msg, ctx)
+        with suppress(Exception):
+            await self._cleanup_new_item_bucket_files(msg, ctx)
 
     async def _record_watch_execution(
         self,
@@ -196,6 +211,9 @@ class AddResourceProcessor(DequeueHandlerBase):
                     await self._cleanup_staged_source(msg, ctx)
                 with suppress(Exception):
                     await self._cleanup_prepared_artifact(msg, ctx)
+                if task.status is TaskStatus.FAILED:
+                    with suppress(Exception):
+                        await self._cleanup_new_item_bucket_files(msg, ctx)
             status = (
                 "cancelled"
                 if task.status in (TaskStatus.CANCELLING, TaskStatus.CANCELLED)
@@ -233,6 +251,8 @@ class AddResourceProcessor(DequeueHandlerBase):
                     await self._cleanup_staged_source(msg, ctx)
                 with suppress(Exception):
                     await self._cleanup_prepared_artifact(msg, ctx)
+                with suppress(Exception):
+                    await self._cleanup_new_item_bucket_files(msg, ctx)
                 return ProcessResult.failed(f"Invalid lock_handoff: {exc}")
 
         telemetry = resolve_telemetry(telemetry_id) if telemetry_id else None
@@ -408,6 +428,8 @@ class AddResourceProcessor(DequeueHandlerBase):
                         type(_log_error).__name__,
                     )
                     await self._record_watch_execution(msg, "cancelled")
+                    with suppress(Exception):
+                        await self._cleanup_new_item_bucket_files(msg, ctx)
                     terminal = True
                 raise
             except Exception as exc:
@@ -435,6 +457,8 @@ class AddResourceProcessor(DequeueHandlerBase):
                     "failed",
                     str(exc) or type(exc).__name__,
                 )
+                with suppress(Exception):
+                    await self._cleanup_new_item_bucket_files(msg, ctx)
                 terminal = True
                 return ProcessResult.failed(str(exc))
             finally:

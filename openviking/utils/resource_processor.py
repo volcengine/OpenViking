@@ -12,15 +12,20 @@ import inspect
 import os
 import time
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from uuid import uuid4
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY
 from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
     ITEM_ATTRS_OMITTED,
+    bucket_uris_description,
     declare_item,
+    item_bucket_file_uri,
+    original_bucket_uri,
     validate_item_declaration,
     validate_resource_item_update,
 )
@@ -437,6 +442,8 @@ class ResourceProcessor:
         target_was_reserved: bool = False,
         as_item: bool = False,
         item_attrs: Any = ITEM_ATTRS_OMITTED,
+        original: Optional["LocalResource"] = None,
+        committed_new_bucket_uris: Optional[List[str]] = None,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -459,8 +466,10 @@ class ResourceProcessor:
             ctx=ctx,
             lease_ref=lease_ref,
         )
+        new_item = False
+        bucket_write: Optional[Dict[str, Any]] = None
         if as_item:
-            _, item_root = await declare_item(
+            declaration, item_root = await declare_item(
                 fs,
                 root_uri,
                 ctx,
@@ -468,7 +477,26 @@ class ResourceProcessor:
                 is_dir=not root_is_file,
                 existing_only=target_preexisting,
             )
+            item_uuid = declaration["item_uuid"]
+            existing_bucket_uris = declaration.get("bucket_uris") or []
+            existing_original_uri = declaration.get("original_uri")
+            if original is not None and not root_is_file:
+                bucket_write = self._plan_item_bucket_original(
+                    root_uri=root_uri,
+                    item_uuid=item_uuid,
+                    original=original,
+                    existing_bucket_uris=existing_bucket_uris,
+                    existing_original_uri=existing_original_uri,
+                    is_new_item=item_root is not None,
+                )
             if item_root:
+                new_item = True
+                if bucket_write is not None:
+                    item_root = {
+                        **item_root,
+                        "bucket_uris": bucket_write["bucket_uris"],
+                        "original_uri": bucket_write["uri"],
+                    }
                 if not vectorize or processing_mode == VECTORS_ONLY:
                     raise InvalidArgumentError("A new Item requires indexing its directory root")
                 ingest_options = replace(ingest_options, item_root=item_root)
@@ -693,7 +721,152 @@ class ResourceProcessor:
             root_uri=root_uri,
             is_initial=not target_preexisting,
         )
+        if bucket_write is not None and original is not None:
+            await self._commit_item_bucket_original(
+                fs=fs,
+                root_uri=root_uri,
+                ctx=ctx,
+                original=original,
+                bucket_write=bucket_write,
+                is_new_item=new_item,
+            )
+            if new_item and committed_new_bucket_uris is not None:
+                committed_new_bucket_uris.append(str(bucket_write["uri"]))
         return context_plan.after_content_commit()
+
+    @staticmethod
+    def _plan_item_bucket_original(
+        *,
+        root_uri: str,
+        item_uuid: str,
+        original: "LocalResource",
+        existing_bucket_uris: List[str],
+        existing_original_uri: Optional[str] = None,
+        is_new_item: bool,
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve the exact bucket file and manifest update for one retained original."""
+        filename = original.original_file_name
+        if not filename:
+            return None
+        try:
+            if is_new_item:
+                target_bucket_uri = original_bucket_uri(root_uri, item_uuid, filename)
+                new_bucket_uris = [target_bucket_uri]
+                stale_bucket_uris = list(existing_bucket_uris)
+            else:
+                target_bucket_uri = item_bucket_file_uri(
+                    root_uri,
+                    item_uuid,
+                    f"{uuid4().hex}/{filename}",
+                )
+                matching_uri = next(
+                    (
+                        uri
+                        for uri in existing_bucket_uris
+                        if isinstance(uri, str) and uri.rstrip("/").rsplit("/", 1)[-1] == filename
+                    ),
+                    None,
+                )
+                old_original_uri = (
+                    existing_original_uri
+                    if isinstance(existing_original_uri, str)
+                    and existing_original_uri in existing_bucket_uris
+                    else matching_uri
+                )
+                new_bucket_uris = [target_bucket_uri] + [
+                    uri
+                    for uri in existing_bucket_uris
+                    if uri != target_bucket_uri and uri != old_original_uri
+                ]
+                stale_bucket_uris = [old_original_uri] if old_original_uri else []
+        except ValueError as exc:
+            logger.info(
+                "Item original skipped for unsafe bucket path error_type=%s",
+                type(exc).__name__,
+            )
+            return None
+        return {
+            "uri": target_bucket_uri,
+            "bucket_uris": new_bucket_uris,
+            "stale": stale_bucket_uris,
+        }
+
+    async def _commit_item_bucket_original(
+        self,
+        *,
+        fs: Any,
+        root_uri: str,
+        ctx: RequestContext,
+        original: "LocalResource",
+        bucket_write: Dict[str, Any],
+        is_new_item: bool,
+    ) -> None:
+        """Persist one retained original and publish its Item root manifest.
+
+        Bucket files live outside the Item root tree lease, so writes and deletes
+        must let AGFS acquire their own exact pathlock instead of forwarding the
+        root lease_ref (which does not cover ``viking://buckets``).
+        """
+        from openviking.storage.vector_ids import vector_record_id
+
+        target_uri = str(bucket_write["uri"])
+        bucket_uris = list(bucket_write["bucket_uris"])
+        written = False
+        try:
+            await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
+            content = await asyncio.to_thread(original.path.read_bytes)
+            await fs.write_item_bucket_file(
+                target_uri,
+                content,
+                ctx=ctx,
+                lease_ref=None,
+            )
+            written = True
+            if not is_new_item:
+                record_id = vector_record_id(ctx.account_id, root_uri, 0)
+                await self.vikingdb.apply_update_fields(
+                    [
+                        (
+                            record_id,
+                            FieldPatch(
+                                {
+                                    "description": bucket_uris_description(
+                                        bucket_uris, original_uri=target_uri
+                                    )
+                                }
+                            ),
+                        )
+                    ],
+                    ctx=ctx,
+                )
+        except BaseException:
+            if written:
+                try:
+                    await fs.remove_item_bucket_file(
+                        target_uri,
+                        ctx=ctx,
+                        lease_ref=None,
+                    )
+                except Exception as exc:
+                    logger.info(
+                        "Item bucket rollback failed error_type=%s",
+                        type(exc).__name__,
+                    )
+            raise
+        for stale_uri in bucket_write.get("stale") or []:
+            if stale_uri == target_uri:
+                continue
+            try:
+                await fs.remove_item_bucket_file(
+                    stale_uri,
+                    ctx=ctx,
+                    lease_ref=None,
+                )
+            except Exception as exc:
+                logger.info(
+                    "Item bucket stale original cleanup failed error_type=%s",
+                    type(exc).__name__,
+                )
 
     @staticmethod
     def _log_content_tree_commit(
@@ -960,433 +1133,483 @@ class ResourceProcessor:
         4. (Optional) Build vector index
         5. (Optional) Summarize
         """
-        strict = bool(kwargs.get("strict", False))
-        parse_failures = []
-        validate_item_declaration(as_item, item_attrs)
-        result = {
-            "status": "success",
-            "errors": [],
-            "source_path": None,
-        }
-        defer_post_processing = bool(kwargs.pop("defer_post_processing", False))
-        preacquired_lock = kwargs.pop("resource_lock", None)
-        ingest_options = IngestOptions.from_search_tags(
-            tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+        original_stack = ExitStack()
+        held_original: List["LocalResource"] = []
+        committed_new_bucket_uris: List[str] = []
+        completed = False
+
+        def _hold_original(resource: "LocalResource") -> None:
+            held_original.append(resource)
+            original_stack.callback(resource.cleanup)
+
+        retain_original = bool(as_item) and (
+            normalize_parse_mode(kwargs.get("parse_mode", ParseMode.DEFAULT)) is not ParseMode.NONE
         )
-        to_is_directory = bool(kwargs.pop("to_is_directory", False))
-        telemetry = get_current_telemetry()
-        metrics_account_id = getattr(ctx, "account_id", None)
+        try:
+            strict = bool(kwargs.get("strict", False))
+            parse_failures = []
+            validate_item_declaration(as_item, item_attrs)
+            result = {
+                "status": "success",
+                "errors": [],
+                "source_path": None,
+            }
+            defer_post_processing = bool(kwargs.pop("defer_post_processing", False))
+            preacquired_lock = kwargs.pop("resource_lock", None)
+            ingest_options = IngestOptions.from_search_tags(
+                tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+            )
+            to_is_directory = bool(kwargs.pop("to_is_directory", False))
+            telemetry = get_current_telemetry()
+            metrics_account_id = getattr(ctx, "account_id", None)
 
-        async def _set_stage(stage: str) -> None:
-            if stage_callback is None:
-                return
-            result = stage_callback(stage)
-            if inspect.isawaitable(result):
-                await result
+            async def _set_stage(stage: str) -> None:
+                if stage_callback is None:
+                    return
+                result = stage_callback(stage)
+                if inspect.isawaitable(result):
+                    await result
 
-        with telemetry.measure("resource.source_execute"):
-            # ============ Phase 1: Parse source and writes to temp viking fs ============
-            try:
-                from openviking.metrics.datasources.resource import (
-                    ResourceIngestionEventDataSource,
-                )
-
-                media_processor = await self._media_processor_for(ctx)
-                viking_fs = get_viking_fs()
-                # Use reason as instruction fallback so it influences L0/L1
-                # generation and improves search relevance as documented.
-                effective_instruction = instruction or reason
-                # Local artifact mode writes parse output to this worker's disk
-                # instead of AGFS temp. The same synchronous request commits all
-                # required bytes to formal AGFS before any async queue handoff.
-                # The store is task-scoped; default AGFS mode leaves kwargs untouched.
-                output_store = self._build_parse_output_store()
-                if output_store is not None:
-                    kwargs.setdefault("parse_output_store", output_store)
-                if path.startswith(("http://", "https://", "git@", "ssh://", "git://")):
-                    await _set_stage("fetching")
-                else:
-                    await _set_stage("parsing")
-                kwargs = await self._source_config_kwargs(path, ctx, kwargs)
-                kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
-                with (
-                    viking_fs.bind_request_context(ctx),
-                    bind_understanding_context(ctx),
-                ):
-                    parse_result = await media_processor.process(
-                        source=path,
-                        instruction=effective_instruction,
-                        prepared_resource=prepared_resource,
-                        _metrics_account_id=metrics_account_id,
-                        **kwargs,
+            with telemetry.measure("resource.source_execute"):
+                # ============ Phase 1: Parse source and writes to temp viking fs ============
+                try:
+                    from openviking.metrics.datasources.resource import (
+                        ResourceIngestionEventDataSource,
                     )
-                result["source_path"] = parse_result.source_path or path
-                result["meta"] = parse_result.meta
-                parse_meta = parse_result.meta if isinstance(parse_result.meta, dict) else {}
-                total_files = self._source_file_count(parse_result, parse_meta)
-                if total_files is not None:
-                    result["total_files"] = total_files
-                    if on_total_files is not None:
-                        on_total_files(total_files)
 
-                # Non-strict imports may commit readable content without inferring deletions.
-                if not parse_result.temp_dir_path:
-                    result["status"] = "error"
-                    result["errors"].extend(
-                        parse_result.warnings or ["Parse failed: no content generated"],
-                    )
-                    return result
+                    media_processor = await self._media_processor_for(ctx)
+                    viking_fs = get_viking_fs()
+                    # Use reason as instruction fallback so it influences L0/L1
+                    # generation and improves search relevance as documented.
+                    effective_instruction = instruction or reason
+                    # Local artifact mode writes parse output to this worker's disk
+                    # instead of AGFS temp. The same synchronous request commits all
+                    # required bytes to formal AGFS before any async queue handoff.
+                    # The store is task-scoped; default AGFS mode leaves kwargs untouched.
+                    output_store = self._build_parse_output_store()
+                    if output_store is not None:
+                        kwargs.setdefault("parse_output_store", output_store)
+                    if path.startswith(("http://", "https://", "git@", "ssh://", "git://")):
+                        await _set_stage("fetching")
+                    else:
+                        await _set_stage("parsing")
+                    kwargs = await self._source_config_kwargs(path, ctx, kwargs)
+                    kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
+                    with (
+                        viking_fs.bind_request_context(ctx),
+                        bind_understanding_context(ctx),
+                    ):
+                        parse_result = await media_processor.process(
+                            source=path,
+                            instruction=effective_instruction,
+                            prepared_resource=prepared_resource,
+                            release_source=_hold_original if retain_original else None,
+                            _metrics_account_id=metrics_account_id,
+                            **kwargs,
+                        )
+                    result["source_path"] = parse_result.source_path or path
+                    result["meta"] = parse_result.meta
+                    parse_meta = parse_result.meta if isinstance(parse_result.meta, dict) else {}
+                    total_files = self._source_file_count(parse_result, parse_meta)
+                    if total_files is not None:
+                        result["total_files"] = total_files
+                        if on_total_files is not None:
+                            on_total_files(total_files)
 
-                is_directory_aggregate = all(
-                    key in parse_meta
-                    for key in (
-                        "file_count",
-                        "total_processable",
-                        "processed_files",
-                        "failed_files",
-                    )
-                )
-                parse_failures = self._directory_parse_failures(parse_meta)
-                if is_directory_aggregate and parse_meta.get("file_count") == 0:
-                    result["status"] = "error"
-                    result["errors"].append(self._empty_directory_error(parse_meta))
-                    try:
-                        await self._cleanup_parse_result_artifact(
-                            parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
-                        )
-                    except Exception as exc:
-                        logger.info(
-                            "empty directory artifact cleanup failed path=%s error_type=%s",
-                            safe_path_for_log(str(parse_result.temp_dir_path)),
-                            type(exc).__name__,
-                        )
-                    return result
-
-                if is_directory_aggregate and parse_failures and strict:
-                    result["status"] = "error"
-                    result["errors"].append(self._incomplete_directory_error(parse_failures))
-                    try:
-                        await self._cleanup_parse_result_artifact(
-                            parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
-                        )
-                    except Exception as exc:
-                        logger.info(
-                            "incomplete directory artifact cleanup failed path=%s error_type=%s",
-                            safe_path_for_log(str(parse_result.temp_dir_path)),
-                            type(exc).__name__,
-                        )
-                    return result
-
-                if is_directory_aggregate and parse_failures:
-                    result["status"] = "partial"
-                    result["import_complete"] = False
-                    result["failed_files"] = parse_failures
-                    result.setdefault("warnings", []).append(
-                        self._incomplete_directory_error(parse_failures)
-                    )
-                    if any(item.get("error_code") == "UNAUTHENTICATED" for item in parse_failures):
-                        await self._cleanup_parse_result_artifact(
-                            parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
-                        )
+                    # Non-strict imports may commit readable content without inferring deletions.
+                    if not parse_result.temp_dir_path:
                         result["status"] = "error"
-                        result["code"] = "UNAUTHENTICATED"
-                        result["errors"].append(
-                            "Source authentication failed; partial commit refused"
+                        result["errors"].extend(
+                            parse_result.warnings or ["Parse failed: no content generated"],
                         )
                         return result
 
-                if parse_result.warnings and kwargs.get("strict", False):
-                    result.setdefault("warnings", []).extend(parse_result.warnings)
-
-            except OpenVikingError:
-                raise
-            except Exception as e:
-                result["status"] = "error"
-                error_message = f"Parse error: {e}"
-                error_meta = getattr(e, "meta", {})
-                if isinstance(error_meta, dict) and error_meta.get("response_id"):
-                    error_message += f" (response_id={error_meta['response_id']})"
-                result["errors"].append(error_message)
-                mapped = map_upstream_model_error(e)
-                error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
-                if mapped is not None:
-                    result["code"] = mapped.code
-                    if isinstance(mapped.details, dict) and mapped.details:
-                        result["details"] = mapped.details
-                logger.error(
-                    "resource parsing failed error_code=%s error_type=%s",
-                    error_code,
-                    type(e).__name__,
-                )
-                telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
-                return result
-
-            # parse_result contains:
-            # - root: ResourceNode tree (with L0/L1 in meta)
-            # - temp_dir_path: Temporary directory path (Parser wrote all files)
-            # - source_path, source_format
-
-            # ============ Phase 3: TreeBuilder finalizes from temp (scan + move to AGFS) ============
-            try:
-                await _set_stage("target_resolve")
-                stage_start = time.perf_counter()
-                stage_status = "ok"
-                finalize_start = time.perf_counter()
-                artifact_ref = getattr(parse_result, "artifact_ref", None)
-                artifact_output_store = (
-                    self._store_for_parse_artifact(
-                        artifact_ref,
-                        output_store=output_store,
-                        viking_fs=viking_fs,
-                        ctx=ctx,
+                    is_directory_aggregate = all(
+                        key in parse_meta
+                        for key in (
+                            "file_count",
+                            "total_processable",
+                            "processed_files",
+                            "failed_files",
+                        )
                     )
-                    if artifact_ref is not None
-                    else None
-                )
-                with get_viking_fs().bind_request_context(ctx):
-                    context_tree = await self.tree_builder.finalize_from_temp(
-                        temp_dir_path=parse_result.temp_dir_path,
-                        ctx=ctx,
-                        scope=scope,
-                        to_uri=to,
-                        parent_uri=parent,
-                        source_path=parse_result.source_path,
-                        source_format=parse_result.source_format,
-                        create_parent=kwargs.get("create_parent", False),
-                        flatten_single_file=(
-                            normalize_parse_mode(kwargs.get("parse_mode", ParseMode.DEFAULT))
-                            is ParseMode.NO_SPLIT
-                            and parse_result.source_format not in {"directory", "repository"}
-                            and not to_is_directory
-                        ),
-                        artifact_ref=artifact_ref,
-                        output_store=artifact_output_store,
-                    )
-                    if context_tree and context_tree.root:
-                        result["root_uri"] = context_tree.root.uri
-                        result["temp_uri"] = context_tree.root.temp_uri
-                    root_is_file = bool(getattr(context_tree, "_root_is_file", False))
-                telemetry.set(
-                    "resource.target_resolve.duration_ms",
-                    round((time.perf_counter() - finalize_start) * 1000, 3),
-                )
-            except Exception as e:
-                result["status"] = "error"
-                result["errors"].append(f"Finalize from temp error: {e}")
-                telemetry.set_error("resource_processor.target_resolve", "PROCESSING_ERROR", str(e))
-                stage_status = "error"
+                    parse_failures = self._directory_parse_failures(parse_meta)
+                    if is_directory_aggregate and parse_meta.get("file_count") == 0:
+                        result["status"] = "error"
+                        result["errors"].append(self._empty_directory_error(parse_meta))
+                        try:
+                            await self._cleanup_parse_result_artifact(
+                                parse_result,
+                                output_store=output_store,
+                                viking_fs=viking_fs,
+                                ctx=ctx,
+                            )
+                        except Exception as exc:
+                            logger.info(
+                                "empty directory artifact cleanup failed path=%s error_type=%s",
+                                safe_path_for_log(str(parse_result.temp_dir_path)),
+                                type(exc).__name__,
+                            )
+                        return result
 
-                # Cleanup the parser-owned artifact through its own backend.
+                    if is_directory_aggregate and parse_failures and strict:
+                        result["status"] = "error"
+                        result["errors"].append(self._incomplete_directory_error(parse_failures))
+                        try:
+                            await self._cleanup_parse_result_artifact(
+                                parse_result,
+                                output_store=output_store,
+                                viking_fs=viking_fs,
+                                ctx=ctx,
+                            )
+                        except Exception as exc:
+                            logger.info(
+                                "incomplete directory artifact cleanup failed path=%s error_type=%s",
+                                safe_path_for_log(str(parse_result.temp_dir_path)),
+                                type(exc).__name__,
+                            )
+                        return result
+
+                    if is_directory_aggregate and parse_failures:
+                        result["status"] = "partial"
+                        result["import_complete"] = False
+                        result["failed_files"] = parse_failures
+                        result.setdefault("warnings", []).append(
+                            self._incomplete_directory_error(parse_failures)
+                        )
+                        if any(
+                            item.get("error_code") == "UNAUTHENTICATED" for item in parse_failures
+                        ):
+                            await self._cleanup_parse_result_artifact(
+                                parse_result,
+                                output_store=output_store,
+                                viking_fs=viking_fs,
+                                ctx=ctx,
+                            )
+                            result["status"] = "error"
+                            result["code"] = "UNAUTHENTICATED"
+                            result["errors"].append(
+                                "Source authentication failed; partial commit refused"
+                            )
+                            return result
+
+                    if parse_result.warnings and kwargs.get("strict", False):
+                        result.setdefault("warnings", []).extend(parse_result.warnings)
+
+                except OpenVikingError:
+                    raise
+                except Exception as e:
+                    result["status"] = "error"
+                    error_message = f"Parse error: {e}"
+                    error_meta = getattr(e, "meta", {})
+                    if isinstance(error_meta, dict) and error_meta.get("response_id"):
+                        error_message += f" (response_id={error_meta['response_id']})"
+                    result["errors"].append(error_message)
+                    mapped = map_upstream_model_error(e)
+                    error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
+                    if mapped is not None:
+                        result["code"] = mapped.code
+                        if isinstance(mapped.details, dict) and mapped.details:
+                            result["details"] = mapped.details
+                    logger.error(
+                        "resource parsing failed error_code=%s error_type=%s",
+                        error_code,
+                        type(e).__name__,
+                    )
+                    telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
+                    return result
+
+                # parse_result contains:
+                # - root: ResourceNode tree (with L0/L1 in meta)
+                # - temp_dir_path: Temporary directory path (Parser wrote all files)
+                # - source_path, source_format
+
+                # ============ Phase 3: TreeBuilder finalizes from temp (scan + move to AGFS) ============
                 try:
-                    await self._cleanup_parse_result_artifact(
-                        parse_result,
+                    await _set_stage("target_resolve")
+                    stage_start = time.perf_counter()
+                    stage_status = "ok"
+                    finalize_start = time.perf_counter()
+                    artifact_ref = getattr(parse_result, "artifact_ref", None)
+                    artifact_output_store = (
+                        self._store_for_parse_artifact(
+                            artifact_ref,
+                            output_store=output_store,
+                            viking_fs=viking_fs,
+                            ctx=ctx,
+                        )
+                        if artifact_ref is not None
+                        else None
+                    )
+                    with get_viking_fs().bind_request_context(ctx):
+                        context_tree = await self.tree_builder.finalize_from_temp(
+                            temp_dir_path=parse_result.temp_dir_path,
+                            ctx=ctx,
+                            scope=scope,
+                            to_uri=to,
+                            parent_uri=parent,
+                            source_path=parse_result.source_path,
+                            source_format=parse_result.source_format,
+                            create_parent=kwargs.get("create_parent", False),
+                            flatten_single_file=(
+                                normalize_parse_mode(kwargs.get("parse_mode", ParseMode.DEFAULT))
+                                is ParseMode.NO_SPLIT
+                                and parse_result.source_format not in {"directory", "repository"}
+                                and not to_is_directory
+                            ),
+                            artifact_ref=artifact_ref,
+                            output_store=artifact_output_store,
+                        )
+                        if context_tree and context_tree.root:
+                            result["root_uri"] = context_tree.root.uri
+                            result["temp_uri"] = context_tree.root.temp_uri
+                        root_is_file = bool(getattr(context_tree, "_root_is_file", False))
+                    telemetry.set(
+                        "resource.target_resolve.duration_ms",
+                        round((time.perf_counter() - finalize_start) * 1000, 3),
+                    )
+                except Exception as e:
+                    result["status"] = "error"
+                    result["errors"].append(f"Finalize from temp error: {e}")
+                    telemetry.set_error(
+                        "resource_processor.target_resolve", "PROCESSING_ERROR", str(e)
+                    )
+                    stage_status = "error"
+
+                    # Cleanup the parser-owned artifact through its own backend.
+                    try:
+                        await self._cleanup_parse_result_artifact(
+                            parse_result,
+                            output_store=output_store,
+                            viking_fs=get_viking_fs(),
+                            ctx=ctx,
+                        )
+                    except Exception:
+                        pass
+
+                    return result
+                finally:
+                    try:
+                        ResourceIngestionEventDataSource.record_stage(
+                            stage="target_resolve",
+                            status=str(stage_status),
+                            duration_seconds=float(time.perf_counter() - stage_start),
+                            account_id=getattr(ctx, "account_id", None),
+                        )
+                    except Exception:
+                        pass
+
+                # ============ Phase 3.5: Source commit + resource lock ============
+                root_uri = result.get("root_uri")
+                temp_uri = result.get("temp_uri")  # temp_doc_uri
+                original_temp_uri = temp_uri  # 保存原始 temp_uri 用于最终输出
+                candidate_uri = (
+                    getattr(context_tree, "_candidate_uri", None) if context_tree else None
+                )
+                resource_lock: Optional[Dict[str, Any]] = preacquired_lock
+                target_preexisting = False
+                newly_reserved = target_was_reserved
+                source_committed = False
+                local_artifact_doc_rel = ""
+                incremental_noop = False
+                context_update_plan = None
+                semantic_source = self._semantic_source_metadata(
+                    path=path,
+                    prepared_resource=prepared_resource,
+                    source_format=parse_result.source_format,
+                    source_meta=getattr(parse_result, "source_meta", None),
+                    parse_meta=parse_meta,
+                    source_name=kwargs.get("source_name"),
+                    is_upload=bool(
+                        kwargs.get("temp_file_id") or kwargs.get("understanding_file_id")
+                    ),
+                )
+                # A nested Feishu import can contain documents with different origins.
+                if (
+                    semantic_source.get("kind") in {"http", "feishu"}
+                    and str(semantic_source.get("uri") or "").startswith(("http://", "https://"))
+                    and not kwargs.get("enable_nested_import", False)
+                    and parse_result.source_format
+                    not in {
+                        None,
+                        "",
+                        "directory",
+                        "zip",
+                        "repository",
+                        "file",
+                        "unknown",
+                        "image",
+                        "audio",
+                        "video",
+                    }
+                ):
+                    semantic_source["scope"] = "document"
+
+                if root_uri and temp_uri:
+                    viking_fs = get_viking_fs()
+                    try:
+                        if candidate_uri:
+                            if resource_lock is not None:
+                                root_uri = candidate_uri
+                            else:
+                                root_uri, resource_lock = await self.reserve_unique_candidate(
+                                    candidate_uri=candidate_uri,
+                                    ctx=ctx,
+                                    root_is_file=root_is_file,
+                                )
+                                result["root_uri"] = root_uri
+                                if root_uri != candidate_uri:
+                                    result.setdefault("warnings", []).append(
+                                        f"'{candidate_uri}' already exists. Creating '{root_uri}'. "
+                                        f"Tip: Use --to <path> to specify exact target."
+                                    )
+                        dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
+                        if resource_lock is None:
+                            resource_lock = await self.acquire_resource_lock(
+                                dst_path,
+                                uri=root_uri,
+                                root_is_file=root_is_file,
+                            )
+                        if not candidate_uri:
+                            target_preexisting = await viking_fs.exists(root_uri, ctx=ctx)
+                        if preacquired_lock is None:
+                            newly_reserved = not target_preexisting
+                        if acl is not None:
+                            ingest_options = replace(
+                                ingest_options,
+                                acl_update=await viking_fs.prepare_acl_update(root_uri, acl, ctx),
+                            )
+                        artifact_ref = self._ensure_parse_artifact_ref(parse_result)
+                        artifact_store = self._store_for_parse_artifact(
+                            artifact_ref, output_store=output_store, viking_fs=viking_fs, ctx=ctx
+                        )
+                        local_artifact_doc_rel = self._artifact_doc_rel(artifact_ref, temp_uri)
+                        context_update_plan = await self._commit_directory_artifact_with_plan(
+                            output_store=artifact_store,
+                            artifact_ref=artifact_ref,
+                            doc_rel=local_artifact_doc_rel,
+                            root_uri=root_uri,
+                            target_preexisting=target_preexisting,
+                            root_is_file=root_is_file,
+                            ctx=ctx,
+                            lease_ref=resource_lock,
+                            vectorize=bool(kwargs.get("build_index", True)),
+                            summarize=summarize,
+                            processing_mode=normalize_processing_mode(
+                                kwargs.get("processing_mode")
+                            ),
+                            ingest_options=ingest_options,
+                            is_code_repo=parse_result.source_format == "repository",
+                            source_metadata=semantic_source,
+                            source_complete=not bool(parse_failures),
+                            target_was_reserved=newly_reserved,
+                            as_item=as_item,
+                            item_attrs=item_attrs,
+                            original=held_original[0] if held_original else None,
+                            committed_new_bucket_uris=committed_new_bucket_uris,
+                        )
+                        incremental_noop = target_preexisting and context_update_plan.is_noop()
+                        temp_uri = root_uri
+                        source_committed = True
+                    except BaseException:
+                        # Mirror the Phase 3 (finalize) on-error cleanup: a lock or
+                        # persist failure here would otherwise orphan the
+                        # viking://temp tree with no GC (#2478). Skip when the temp
+                        # tree was already persisted + deleted on the success path.
+                        try:
+                            if not source_committed:
+                                await self._cleanup_parse_result_artifact(
+                                    parse_result,
+                                    output_store=output_store,
+                                    viking_fs=get_viking_fs(),
+                                    ctx=ctx,
+                                )
+                        except Exception:
+                            pass
+                        finally:
+                            # The caller still owns a preacquired lease. Release
+                            # leases acquired here if commit fails before handoff.
+                            if resource_lock is not None and preacquired_lock is None:
+                                await viking_fs._async_agfs.pathlock_release(resource_lock)
+                        raise
+
+                if artifact_ref is not None:
+                    artifact_store = self._store_for_parse_artifact(
+                        artifact_ref,
                         output_store=output_store,
                         viking_fs=get_viking_fs(),
                         ctx=ctx,
                     )
-                except Exception:
-                    pass
-
-                return result
-            finally:
-                try:
-                    ResourceIngestionEventDataSource.record_stage(
-                        stage="target_resolve",
-                        status=str(stage_status),
-                        duration_seconds=float(time.perf_counter() - stage_start),
-                        account_id=getattr(ctx, "account_id", None),
-                    )
-                except Exception:
-                    pass
-
-            # ============ Phase 3.5: Source commit + resource lock ============
-            root_uri = result.get("root_uri")
-            temp_uri = result.get("temp_uri")  # temp_doc_uri
-            original_temp_uri = temp_uri  # 保存原始 temp_uri 用于最终输出
-            candidate_uri = getattr(context_tree, "_candidate_uri", None) if context_tree else None
-            resource_lock: Optional[Dict[str, Any]] = preacquired_lock
-            target_preexisting = False
-            newly_reserved = target_was_reserved
-            source_committed = False
-            local_artifact_doc_rel = ""
-            incremental_noop = False
-            context_update_plan = None
-            semantic_source = self._semantic_source_metadata(
-                path=path,
-                prepared_resource=prepared_resource,
-                source_format=parse_result.source_format,
-                source_meta=getattr(parse_result, "source_meta", None),
-                parse_meta=parse_meta,
-                source_name=kwargs.get("source_name"),
-                is_upload=bool(kwargs.get("temp_file_id") or kwargs.get("understanding_file_id")),
-            )
-            # A nested Feishu import can contain documents with different origins.
-            if (
-                semantic_source.get("kind") in {"http", "feishu"}
-                and str(semantic_source.get("uri") or "").startswith(("http://", "https://"))
-                and not kwargs.get("enable_nested_import", False)
-                and parse_result.source_format
-                not in {
-                    None,
-                    "",
-                    "directory",
-                    "zip",
-                    "repository",
-                    "file",
-                    "unknown",
-                    "image",
-                    "audio",
-                    "video",
-                }
-            ):
-                semantic_source["scope"] = "document"
-
-            if root_uri and temp_uri:
-                viking_fs = get_viking_fs()
-                try:
-                    if candidate_uri:
-                        if resource_lock is not None:
-                            root_uri = candidate_uri
-                        else:
-                            root_uri, resource_lock = await self.reserve_unique_candidate(
-                                candidate_uri=candidate_uri,
-                                ctx=ctx,
-                                root_is_file=root_is_file,
-                            )
-                            result["root_uri"] = root_uri
-                            if root_uri != candidate_uri:
-                                result.setdefault("warnings", []).append(
-                                    f"'{candidate_uri}' already exists. Creating '{root_uri}'. "
-                                    f"Tip: Use --to <path> to specify exact target."
-                                )
-                    dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
-                    if resource_lock is None:
-                        resource_lock = await self.acquire_resource_lock(
-                            dst_path,
-                            uri=root_uri,
-                            root_is_file=root_is_file,
-                        )
-                    if not candidate_uri:
-                        target_preexisting = await viking_fs.exists(root_uri, ctx=ctx)
-                    if preacquired_lock is None:
-                        newly_reserved = not target_preexisting
-                    if acl is not None:
-                        ingest_options = replace(
-                            ingest_options,
-                            acl_update=await viking_fs.prepare_acl_update(root_uri, acl, ctx),
-                        )
-                    artifact_ref = self._ensure_parse_artifact_ref(parse_result)
-                    artifact_store = self._store_for_parse_artifact(
-                        artifact_ref, output_store=output_store, viking_fs=viking_fs, ctx=ctx
-                    )
-                    local_artifact_doc_rel = self._artifact_doc_rel(artifact_ref, temp_uri)
-                    context_update_plan = await self._commit_directory_artifact_with_plan(
-                        output_store=artifact_store,
-                        artifact_ref=artifact_ref,
-                        doc_rel=local_artifact_doc_rel,
-                        root_uri=root_uri,
-                        target_preexisting=target_preexisting,
-                        root_is_file=root_is_file,
-                        ctx=ctx,
-                        lease_ref=resource_lock,
-                        vectorize=bool(kwargs.get("build_index", True)),
-                        summarize=summarize,
-                        processing_mode=normalize_processing_mode(kwargs.get("processing_mode")),
-                        ingest_options=ingest_options,
-                        is_code_repo=parse_result.source_format == "repository",
-                        source_metadata=semantic_source,
-                        source_complete=not bool(parse_failures),
-                        target_was_reserved=newly_reserved,
-                        as_item=as_item,
-                        item_attrs=item_attrs,
-                    )
-                    incremental_noop = target_preexisting and context_update_plan.is_noop()
-                    temp_uri = root_uri
-                    source_committed = True
-                except BaseException:
-                    # Mirror the Phase 3 (finalize) on-error cleanup: a lock or
-                    # persist failure here would otherwise orphan the
-                    # viking://temp tree with no GC (#2478). Skip when the temp
-                    # tree was already persisted + deleted on the success path.
                     try:
-                        if not source_committed:
-                            await self._cleanup_parse_result_artifact(
-                                parse_result,
-                                output_store=output_store,
-                                viking_fs=get_viking_fs(),
-                                ctx=ctx,
-                            )
-                    except Exception:
-                        pass
-                    finally:
-                        # The caller still owns a preacquired lease. Release
-                        # leases acquired here if commit fails before handoff.
-                        if resource_lock is not None and preacquired_lock is None:
-                            await viking_fs._async_agfs.pathlock_release(resource_lock)
-                    raise
+                        await artifact_store.cleanup(artifact_ref)
+                    except Exception as exc:
+                        logger.info(
+                            "committed artifact cleanup failed path=%s error_type=%s",
+                            safe_path_for_log(str(artifact_ref.root)),
+                            type(exc).__name__,
+                        )
+                    artifact_ref = None
+                prepared_artifact_ref = artifact_ref.to_dict() if artifact_ref is not None else None
+                if prepared_artifact_ref is not None and artifact_ref.backend == "local":
+                    prepared_artifact_ref["resource_rel"] = local_artifact_doc_rel
+                prepared = {
+                    "root_uri": root_uri,
+                    "temp_uri": temp_uri or parse_result.temp_dir_path,
+                    "temp_dir_path": parse_result.temp_dir_path,
+                    "artifact_ref": prepared_artifact_ref,
+                    "source_committed": source_committed,
+                    "target_preexisting": target_preexisting,
+                    "is_code_repo": parse_result.source_format == "repository",
+                    "root_is_file": root_is_file,
+                    "incremental_noop": incremental_noop,
+                    "import_complete": not bool(parse_failures),
+                    "failed_files": parse_failures,
+                    "acl_update": ingest_options.acl_update.model_dump(mode="json")
+                    if ingest_options.acl_update
+                    else None,
+                    "context_update_plan": (
+                        context_update_plan.to_dict() if context_update_plan is not None else None
+                    ),
+                    "semantic_source": semantic_source,
+                    "new_item_bucket_uris": list(committed_new_bucket_uris),
+                }
+                if "total_files" in result:
+                    prepared["total_files"] = result["total_files"]
+                if defer_post_processing:
+                    result["_post_process"] = prepared
+                    result["_resource_lock"] = resource_lock
+                else:
+                    post_result = await self.finish_prepared_resource(
+                        prepared,
+                        ctx=ctx,
+                        resource_lock=resource_lock,
+                        summarize=summarize,
+                        ingest_options=ingest_options,
+                        build_index=bool(kwargs.get("build_index", True)),
+                        processing_mode=normalize_processing_mode(kwargs.get("processing_mode")),
+                    )
+                    if post_result.get("warnings"):
+                        result.setdefault("warnings", []).extend(post_result["warnings"])
 
-            if artifact_ref is not None:
-                artifact_store = self._store_for_parse_artifact(
-                    artifact_ref,
-                    output_store=output_store,
-                    viking_fs=get_viking_fs(),
-                    ctx=ctx,
-                )
+                # 恢复原始 temp_uri 用于输出
+                if original_temp_uri is not None:
+                    result["temp_uri"] = original_temp_uri
+
+                completed = True
+                return result
+
+        finally:
+            if committed_new_bucket_uris and not completed:
                 try:
-                    await artifact_store.cleanup(artifact_ref)
+                    fs = get_viking_fs()
+                    for bucket_uri in committed_new_bucket_uris:
+                        await fs.remove_item_bucket_file(bucket_uri, ctx=ctx)
                 except Exception as exc:
                     logger.info(
-                        "committed artifact cleanup failed path=%s error_type=%s",
-                        safe_path_for_log(str(artifact_ref.root)),
+                        "New Item bucket rollback failed error_type=%s",
                         type(exc).__name__,
                     )
-                artifact_ref = None
-            prepared_artifact_ref = artifact_ref.to_dict() if artifact_ref is not None else None
-            if prepared_artifact_ref is not None and artifact_ref.backend == "local":
-                prepared_artifact_ref["resource_rel"] = local_artifact_doc_rel
-            prepared = {
-                "root_uri": root_uri,
-                "temp_uri": temp_uri or parse_result.temp_dir_path,
-                "temp_dir_path": parse_result.temp_dir_path,
-                "artifact_ref": prepared_artifact_ref,
-                "source_committed": source_committed,
-                "target_preexisting": target_preexisting,
-                "is_code_repo": parse_result.source_format == "repository",
-                "root_is_file": root_is_file,
-                "incremental_noop": incremental_noop,
-                "import_complete": not bool(parse_failures),
-                "failed_files": parse_failures,
-                "acl_update": ingest_options.acl_update.model_dump(mode="json")
-                if ingest_options.acl_update
-                else None,
-                "context_update_plan": (
-                    context_update_plan.to_dict() if context_update_plan is not None else None
-                ),
-                "semantic_source": semantic_source,
-            }
-            if "total_files" in result:
-                prepared["total_files"] = result["total_files"]
-            if defer_post_processing:
-                result["_post_process"] = prepared
-                result["_resource_lock"] = resource_lock
-            else:
-                post_result = await self.finish_prepared_resource(
-                    prepared,
-                    ctx=ctx,
-                    resource_lock=resource_lock,
-                    summarize=summarize,
-                    ingest_options=ingest_options,
-                    build_index=bool(kwargs.get("build_index", True)),
-                    processing_mode=normalize_processing_mode(kwargs.get("processing_mode")),
-                )
-                if post_result.get("warnings"):
-                    result.setdefault("warnings", []).extend(post_result["warnings"])
-
-            # 恢复原始 temp_uri 用于输出
-            if original_temp_uri is not None:
-                result["temp_uri"] = original_temp_uri
-
-            return result
+            original_stack.close()
 
     async def finish_prepared_resource(
         self,

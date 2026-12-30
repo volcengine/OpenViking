@@ -1,13 +1,18 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.server.identity import RequestContext, Role
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
+from openviking_cli.exceptions import InvalidArgumentError, UnimplementedError
+from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 
 
 @pytest.mark.parametrize(
@@ -153,3 +158,120 @@ def test_validate_item_support_checks_schema_without_network_io():
     aksk_adapter.validate_item_support()
     assert aksk_adapter.drop_collection() is True
     assert aksk_adapter._collection_meta == {}
+
+
+def _find_must(expr, field):
+    if isinstance(expr, dict):
+        if expr.get("op") == "must" and expr.get("field") == field:
+            return expr.get("conds")
+        for value in expr.values():
+            found = _find_must(value, field)
+            if found is not None:
+                return found
+    elif isinstance(expr, list):
+        for item in expr:
+            found = _find_must(item, field)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.asyncio
+async def test_resolve_item_root_filters_inherited_uuids_and_picks_topmost(
+    vector_backend_factory,
+):
+    vectors = vector_backend_factory(
+        VectorDBBackendConfig(backend="local", name="context", dimension=2)
+    )
+    records = [
+        {
+            "uri": "viking://resources/books/mathbook/chapter1",
+            "level": 0,
+            "item_uuids": ["uuid-parent", "uuid-child"],
+        },
+        {
+            "uri": "viking://resources/books/mathbook",
+            "level": 0,
+            "item_uuids": ["uuid-parent"],
+        },
+        {
+            "uri": "viking://resources/books/mathbook/page.md",
+            "level": 2,
+            "item_uuids": ["uuid-parent"],
+        },
+        {
+            "uri": "viking://resources/books/other",
+            "level": 0,
+            "item_uuids": ["uuid-other"],
+        },
+    ]
+    fake_backend = SimpleNamespace(filter=AsyncMock(return_value=records))
+    vectors._get_item_backend = AsyncMock(return_value=fake_backend)
+    vectors._acl_enabled = AsyncMock(return_value=True)
+    ctx = RequestContext(user=UserIdentifier("acct", "u"), role=Role.USER)
+
+    assert (
+        await vectors.resolve_item_root(ctx, "uuid-parent") == "viking://resources/books/mathbook"
+    )
+    assert (
+        await vectors.resolve_item_root(ctx, "uuid-child")
+        == "viking://resources/books/mathbook/chapter1"
+    )
+
+    call = fake_backend.filter.await_args.kwargs
+    assert call["limit"] == 1000 and call["offset"] == 0
+    assert call["output_fields"] == ["account_id", "uri", "level", "item_uuids", "description"]
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
+        host="https://unused.invalid",
+        headers=None,
+        project_name="p",
+        collection_name="c",
+        index_name="default",
+    )
+    compiled = adapter._compile_filter(call["filter"])
+    assert _find_must(compiled, "item_uuids") == ["uuid-child"]
+    assert _find_must(compiled, "level") == [0]
+    assert _find_must(compiled, "account_id") == ["acct"]
+    assert _find_must(compiled, "acl_direct_grants") is not None
+
+
+@pytest.mark.asyncio
+async def test_resolve_item_root_fails_closed_for_missing_ambiguous_or_invalid(
+    vector_backend_factory,
+):
+    vectors = vector_backend_factory(
+        VectorDBBackendConfig(backend="local", name="context", dimension=2)
+    )
+    fake_backend = SimpleNamespace(filter=AsyncMock(return_value=[]))
+    vectors._get_item_backend = AsyncMock(return_value=fake_backend)
+    vectors._acl_enabled = AsyncMock(return_value=False)
+    ctx = RequestContext(user=UserIdentifier("acct", "u"), role=Role.USER)
+
+    assert await vectors.resolve_item_root(ctx, "missing") is None
+
+    fake_backend.filter = AsyncMock(
+        return_value=[
+            {"uri": "viking://resources/a", "level": 0, "item_uuids": ["uuid"]},
+            {"uri": "viking://resources/b", "level": 0, "item_uuids": ["uuid"]},
+        ]
+    )
+    assert await vectors.resolve_item_root(ctx, "uuid") is None
+
+    fake_backend.filter = AsyncMock(
+        return_value=[{"uri": "viking://resources/a", "level": 2, "item_uuids": ["uuid"]}]
+    )
+    assert await vectors.resolve_item_root(ctx, "uuid") is None
+
+    with pytest.raises(InvalidArgumentError):
+        await vectors.resolve_item_root(ctx, "  ")
+
+
+@pytest.mark.asyncio
+async def test_resolve_item_root_requires_item_capable_backend(vector_backend_factory):
+    vectors = vector_backend_factory(
+        VectorDBBackendConfig(backend="local", name="context", dimension=2)
+    )
+    ctx = RequestContext(user=UserIdentifier("acct", "u"), role=Role.USER)
+    with pytest.raises(UnimplementedError):
+        await vectors.resolve_item_root(ctx, "uuid")

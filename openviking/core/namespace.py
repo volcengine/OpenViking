@@ -108,14 +108,21 @@ def _resolve_buckets_subpath_temp(parts: list[str]) -> ResolvedNamespace:
 
 
 def _resolve_buckets_subpath_resources(parts: list[str]) -> ResolvedNamespace:
-    """viking://buckets/resources/{resource_id}/... — ACL-aligned with viking://resources.
+    """viking://buckets/resources/{resource_id}/... — legacy placeholder."""
 
-    Placeholder for future impl: treat as resource-owned namespace.
-    """
     return ResolvedNamespace(
         uri=f"viking://{'/'.join(parts)}",
         scope="buckets",
         is_container=len(parts) == 2,
+    )
+
+
+def _resolve_buckets_subpath_items(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/items/{item_uuid}/... — shared Item files (exact reads only)."""
+    return ResolvedNamespace(
+        uri=f"viking://{'/'.join(parts)}",
+        scope="buckets",
+        is_container=len(parts) <= 3,
     )
 
 
@@ -152,6 +159,7 @@ def _resolve_buckets_subpath_public_ttl(parts: list[str]) -> ResolvedNamespace:
 _BUCKETS_SUBPATH_RESOLVERS = {
     "temp": _resolve_buckets_subpath_temp,
     "user": _resolve_buckets_subpath_user,
+    "items": _resolve_buckets_subpath_items,
     "resources": _resolve_buckets_subpath_resources,
     "public_ttl": _resolve_buckets_subpath_public_ttl,
 }
@@ -171,11 +179,19 @@ def _access_buckets_subpath_resources(parts: list[str], ctx: RequestContext) -> 
     return False
 
 
+def _access_buckets_subpath_items(parts: list[str], ctx: RequestContext) -> bool:
+    """Shared Item buckets are never listable; exact files are authorized by VikingFS."""
+    return False
+
+
 def _access_buckets_subpath_user(parts: list[str], ctx: RequestContext) -> bool:
     """Access control for buckets/user: owner-only below user bucket."""
     if len(parts) <= 2:
         # viking://buckets  or  viking://buckets/user  — visible container
         return True
+    if len(parts) >= 4 and parts[3] == "items":
+        # User Item buckets are exact-read only and never listable.
+        return False
     # viking://buckets/user/{user_id}/...
     return parts[2] == ctx.user.user_id
 
@@ -188,6 +204,7 @@ def _access_buckets_subpath_public_ttl(parts: list[str], ctx: RequestContext) ->
 _BUCKETS_SUBPATH_ACCESSORS = {
     "temp": _access_buckets_subpath_temp,
     "user": _access_buckets_subpath_user,
+    "items": _access_buckets_subpath_items,
     "resources": _access_buckets_subpath_resources,
     "public_ttl": _access_buckets_subpath_public_ttl,
 }
@@ -205,6 +222,17 @@ def _resolve_buckets_uri(parts: list[str]) -> ResolvedNamespace:
             uri=f"viking://{'/'.join(parts)}", scope="buckets", is_container=len(parts) == 2
         )
     return handler(parts)
+
+
+def is_item_bucket_namespace_uri(uri: str) -> bool:
+    """Return whether uri is under the shared or per-user UUID Item bucket namespace."""
+    try:
+        parts = uri_parts(uri)
+    except ValueError:
+        return False
+    if parts[:2] == ["buckets", "items"]:
+        return True
+    return len(parts) >= 4 and parts[:2] == ["buckets", "user"] and parts[3] == "items"
 
 
 def _is_buckets_accessible(uri: str, ctx: RequestContext) -> bool:
@@ -531,6 +559,8 @@ def resolve_current_user_uri(uri: str, ctx: RequestContext) -> str:
 
 
 def is_accessible(uri: str, ctx: RequestContext) -> bool:
+    if is_item_bucket_namespace_uri(uri):
+        return False
     if getattr(ctx.role, "value", ctx.role) == "root":
         return True
 

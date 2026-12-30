@@ -13,7 +13,10 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
-from openviking.core.item_search import validate_item_search_options
+from openviking.core.item_search import (
+    item_extra_info_from_root,
+    validate_item_search_options,
+)
 from openviking.core.namespace import context_type_for_uri
 from openviking.core.namespace_policy import is_file_only_namespace
 from openviking.core.retrieval_targets import resolve_retrieval_targets
@@ -338,6 +341,21 @@ class SearchService:
 
         root_uris = [g["item_uri"] for g in groups]
         access = await fs._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
+        resource_uris = [
+            group["item_uri"]
+            for group in groups
+            if context_type_for_uri(group["item_uri"]) == ContextType.RESOURCE.value
+        ]
+        item_roots: Dict[str, Dict[str, Any]] = {}
+        if resource_uris:
+            try:
+                item_roots = await storage.get_item_roots(ctx, resource_uris)
+            except Exception as exc:
+                logger.warning(
+                    "Item root projection skipped error_type=%s",
+                    type(exc).__name__,
+                )
+                item_roots = {}
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
             ContextType.RESOURCE: [],
@@ -348,6 +366,9 @@ class SearchService:
             if access is not None and not access.get(root_uri, False):
                 continue
             context_type = ContextType(context_type_for_uri(root_uri))
+            item_extra_info = None
+            if context_type is ContextType.RESOURCE and root_uri in item_roots:
+                item_extra_info = item_extra_info_from_root(item_roots[root_uri], group["item_id"])
             buckets[context_type].append(
                 MatchedContext(
                     uri=root_uri,
@@ -357,6 +378,7 @@ class SearchService:
                     match_reason="",
                     item_uuid=group["item_id"],
                     item_attrs=group["item_attrs"],
+                    item_extra_info=item_extra_info,
                 )
             )
         result = FindResult(

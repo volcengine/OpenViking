@@ -65,6 +65,26 @@ class LocalResource:
 
     feishu_plan: Optional["FeishuImportPlan"] = None
 
+    @property
+    def original_file_name(self) -> Optional[str]:
+        """Return the safe single-file name when this source is a retainable original."""
+        if self.source_type not in {SourceType.LOCAL, SourceType.HTTP}:
+            return None
+        try:
+            if not self.path.is_file():
+                return None
+        except OSError:
+            return None
+        name = self.meta.get("download_filename") or self.meta.get("original_filename")
+        if not name and self.source_type == SourceType.LOCAL:
+            name = self.path.name
+        if not isinstance(name, str) or not name:
+            return None
+        name = Path(name.replace("\\", "/")).name
+        if not name or name in {".", ".."} or name.lower().endswith(".zip"):
+            return None
+        return name
+
     def cleanup(self) -> None:
         """
         Clean up the local resource if it's temporary.

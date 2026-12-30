@@ -5,6 +5,7 @@
 import asyncio
 import fnmatch
 import math
+import shlex
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -14,7 +15,12 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
-from openviking.core.index_metadata import extract_entry_metadata
+from openviking.core.index_metadata import deserialize_index_metadata, extract_entry_metadata
+from openviking.core.item_search import (
+    bucket_uris_from_root,
+    item_bucket_root,
+    parse_item_bucket_uri,
+)
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
@@ -66,12 +72,14 @@ from openviking.storage.viking_fs._base import (
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
     OpenVikingError,
     PermissionDeniedError,
     ResourceExhaustedError,
+    UnimplementedError,
 )
 from openviking_cli.utils.uri import VikingURI
 
@@ -399,6 +407,12 @@ class _OpsMixin:
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
             _invalidate_read_cache_prefix(self, uri, ctx)
+            if not no_vector:
+                store = self._get_vector_store()
+                iter_fn = getattr(store, "iter_registered_bucket_uris", None) if store else None
+                if iter_fn is not None:
+                    async for bucket_uri in iter_fn(ctx, target_uri, recursive=recursive):
+                        await self.remove_item_bucket_file(bucket_uri, ctx=ctx)
             estimated_count = await _delete_vectors()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
@@ -455,6 +469,14 @@ class _OpsMixin:
             if is_dir:
                 await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
                 await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
+                store = None if no_vector else self._get_vector_store()
+                if store is not None:
+                    # Delete only exact registered files before revoking the
+                    # root records, so a failure keeps the manifest for retry.
+                    async for bucket_uri in store.iter_registered_bucket_uris(
+                        ctx, target_uri, recursive=recursive
+                    ):
+                        await self.remove_item_bucket_file(bucket_uri, ctx=ctx)
             estimated_count = await _delete_vectors()
             try:
                 result = await self._async_agfs.rm(
@@ -527,6 +549,52 @@ class _OpsMixin:
                 _invalidate_read_cache_prefix(self, uri, ctx)
             else:
                 _invalidate_read_cache(self, uri, ctx)
+
+    async def write_item_bucket_file(
+        self,
+        uri: str,
+        content: bytes,
+        ctx: Optional[RequestContext] = None,
+        lease_ref: Dict[str, Any] | None = None,
+        auto_pathlock: bool = True,
+    ) -> None:
+        """Internal trusted write for a validated Item bucket file.
+
+        Bucket files are not writable through the public filesystem API; callers
+        must have already authorized the Item root and validated the exact URI.
+        """
+        if parse_item_bucket_uri(uri) is None:
+            raise InvalidArgumentError(f"Not an Item bucket file URI: {uri}")
+        real_ctx = self._ctx_or_default(ctx)
+        path = self._uri_to_path(uri, ctx=real_ctx)
+        await self._ensure_parent_dirs(path, ctx=real_ctx, lease_ref=lease_ref)
+        try:
+            await self._async_agfs.write(
+                path,
+                content,
+                fs_ctx=self._pathlock_fs_ctx(real_ctx, lease_ref),
+                auto_pathlock=auto_pathlock,
+            )
+        finally:
+            _invalidate_read_cache(self, uri, real_ctx)
+        await self._notify_post_write(uri, real_ctx)
+
+    async def remove_item_bucket_file(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+        lease_ref: Dict[str, Any] | None = None,
+        *,
+        ignore_missing: bool = True,
+    ) -> None:
+        """Internal trusted delete for one exact Item bucket file."""
+        if parse_item_bucket_uri(uri) is None:
+            raise InvalidArgumentError(f"Not an Item bucket file URI: {uri}")
+        try:
+            await self.remove_files(uri, recursive=False, ctx=ctx, lease_ref=lease_ref)
+        except Exception as exc:
+            if not (ignore_missing and is_not_found_error(exc)):
+                raise
 
     async def cp(
         self,
@@ -1025,6 +1093,95 @@ class _OpsMixin:
                     type(cleanup_error).__name__,
                 )
 
+    async def _validate_item_bucket_move(self, prepared: Any, ctx: RequestContext) -> None:
+        """Reject Item moves that would break bucket scope or overwrite a registered Item."""
+        from openviking.storage.vector_migration import rewrite_transfer_uri
+
+        source_records = getattr(prepared, "source_records", None)
+        source_uri = getattr(prepared, "source_uri", None)
+        target_uri = getattr(prepared, "target_uri", None)
+        if not source_records or not isinstance(source_uri, str) or not isinstance(target_uri, str):
+            return
+        affected = set(getattr(prepared, "affected_target_ids", ()) or ())
+        target_items: Dict[str, tuple[str, list[str]]] = {}
+        for row in source_records:
+            if row.get("level") != 0:
+                continue
+            root = row.get("uri")
+            if not isinstance(root, str):
+                continue
+            ids = row.get("item_uuids") or []
+            item_uuid = ids[0] if isinstance(ids, list) and ids else None
+            bucket_uris = bucket_uris_from_root(row, item_uuid) if item_uuid else []
+            info = deserialize_index_metadata(row.get("description")).get("item_extra_info")
+            original_uri = info.get("original_uri") if isinstance(info, dict) else None
+            target = rewrite_transfer_uri(root, source_uri, target_uri)
+            target_id = vector_record_id(ctx.account_id, target, 0)
+            if bucket_uris or original_uri is not None or target_id in affected:
+                target_items[target] = (item_uuid or "", bucket_uris)
+            if not bucket_uris and original_uri is None:
+                continue
+            expected_root = item_bucket_root(target, item_uuid)
+            if expected_root is None:
+                raise InvalidArgumentError(
+                    "An Item with a registered original must move to a resource directory"
+                )
+            for uri in bucket_uris:
+                ref = parse_item_bucket_uri(uri)
+                if ref is None or ref.item_uuid != item_uuid or ref.bucket_root != expected_root:
+                    raise InvalidArgumentError(
+                        "Cannot move an Item with a registered original across shared/private "
+                        "or owner scopes"
+                    )
+            if original_uri is not None:
+                ref = parse_item_bucket_uri(original_uri) if isinstance(original_uri, str) else None
+                if (
+                    ref is None
+                    or ref.item_uuid != item_uuid
+                    or ref.bucket_root != expected_root
+                    or original_uri not in bucket_uris
+                ):
+                    raise InvalidArgumentError(
+                        "Cannot move an Item with an invalid original bucket reference"
+                    )
+        if not target_items:
+            return
+        storage = self._get_vector_store()
+        if storage is None:
+            return
+        try:
+            targets = await storage.get_item_roots(ctx, list(target_items))
+        except UnimplementedError:
+            return
+        for target, (_, source_bucket_uris) in target_items.items():
+            row = targets.get(target) or {}
+            ids = row.get("item_uuids") or []
+            if not ids:
+                continue
+            if vector_record_id(ctx.account_id, target, 0) not in affected:
+                continue
+            target_bucket_uris = bucket_uris_from_root(row, ids[0])
+            if source_bucket_uris or target_bucket_uris:
+                raise ConflictError(
+                    f"Cannot overwrite destination Item {target}. To replace it, first run "
+                    f"`ov rm -r {shlex.quote(target)} --wait`, then retry the move."
+                )
+
+    async def _reject_non_transfer_item_bucket_move(self, uri: str, ctx: RequestContext) -> None:
+        """Reject non-transfer moves of Items that carry registered bucket files."""
+        storage = self._get_vector_store()
+        iter_fn = getattr(storage, "iter_registered_bucket_uris", None) if storage else None
+        if iter_fn is None:
+            return
+        try:
+            async for _ in iter_fn(ctx, uri, recursive=True):
+                raise InvalidArgumentError(
+                    "An Item with a registered original requires a transfer move "
+                    "between indexed namespaces"
+                )
+        except UnimplementedError:
+            return
+
     async def mv(
         self,
         old_uri: str,
@@ -1112,6 +1269,10 @@ class _OpsMixin:
                     ctx=ctx,
                     **self._dir_vector_transfer_kwargs(manifest, is_dir),
                 )
+                if is_dir and prepared_vectors is not None:
+                    await self._validate_item_bucket_move(prepared_vectors, ctx)
+            elif is_dir:
+                await self._reject_non_transfer_item_bucket_move(old_uri, ctx)
 
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")

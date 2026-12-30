@@ -30,7 +30,8 @@ from typing import (
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
-from openviking.core.item_search import ITEM_ROOT_FIELDS
+from openviking.core.index_metadata import deserialize_index_metadata
+from openviking.core.item_search import ITEM_ROOT_FIELDS, bucket_uris_from_root
 from openviking.core.namespace import (
     resolve_uri,
     uri_parts,
@@ -1425,7 +1426,8 @@ class VikingVectorIndexBackend:
 
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
-        if not backend._adapter.supports_item_search:
+        adapter = getattr(backend, "_adapter", None)
+        if adapter is None or not adapter.supports_item_search:
             raise UnimplementedError("Item Search requires a commercial VikingDB backend")
         try:
             await backend._async_adapter.call("validate_item_support")
@@ -1460,6 +1462,125 @@ class VikingVectorIndexBackend:
                 raise InvalidArgumentError("Invalid account-scoped Item root record")
             roots[record_uri] = record
         return roots
+
+    async def resolve_item_root_record(
+        self, ctx: RequestContext, item_uuid: str
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve the top-most account-scoped Item root record for one UUID.
+
+        ``item_uuids`` is inherited along the path, so a single metadata filter
+        over level-0 root records is enough: no vector query, member fetch, or
+        separate index is needed. Nested Item roots can also match an ancestor
+        UUID; the shortest (top-most) candidate wins. Returns ``None`` when no
+        visible root matches, or when candidates do not form one ancestor chain.
+        """
+        if (
+            not isinstance(item_uuid, str)
+            or not item_uuid.strip()
+            or item_uuid != item_uuid.strip()
+            or "\0" in item_uuid
+        ):
+            raise InvalidArgumentError("item_uuid must be a non-empty string without NUL")
+        backend = await self._get_item_backend(ctx)
+        acl_enabled = await self._acl_enabled(ctx)
+        scope_filter = self._build_scope_filter(
+            ctx=ctx,
+            context_type=None,
+            target_directories=None,
+            extra_filter=RawDSL({"op": "must", "field": "item_uuids", "conds": [item_uuid]}),
+            level=[0],
+            acl_enabled=acl_enabled,
+        )
+        if scope_filter is None:
+            return None
+        candidates: dict[str, Dict[str, Any]] = {}
+        page_size = 1000
+        offset = 0
+        for _ in range(100):
+            records = await backend.filter(
+                filter=scope_filter,
+                limit=page_size,
+                offset=offset,
+                output_fields=["account_id", "uri", "level", "item_uuids", "description"],
+            )
+            for record in records:
+                uuids = record.get("item_uuids")
+                if (
+                    record.get("level") != 0
+                    or not isinstance(uuids, list)
+                    or item_uuid not in uuids
+                    or record.get("account_id") not in (None, ctx.account_id)
+                ):
+                    continue
+                uri = record.get("uri")
+                if not isinstance(uri, str) or not uri.startswith("viking://"):
+                    continue
+                canonical = uri.rstrip("/") or "viking://"
+                candidates.setdefault(canonical, dict(record, uri=canonical))
+            if len(records) < page_size:
+                break
+            offset += page_size
+        else:
+            logger.warning(
+                "Item root lookup exceeded scan limit item_uuid=%s",
+                short_hash(item_uuid),
+            )
+            return None
+        if not candidates:
+            return None
+        top = min(candidates, key=lambda uri: (uri.count("/"), len(uri)))
+        prefix = top.rstrip("/") + "/"
+        if any(uri != top and not uri.startswith(prefix) for uri in candidates):
+            logger.warning(
+                "Ambiguous Item root lookup item_uuid=%s candidates=%d",
+                short_hash(item_uuid),
+                len(candidates),
+            )
+            return None
+        return candidates[top]
+
+    async def resolve_item_root(self, ctx: RequestContext, item_uuid: str) -> Optional[str]:
+        record = await self.resolve_item_root_record(ctx, item_uuid)
+        return record["uri"] if record is not None else None
+
+    async def iter_registered_bucket_uris(
+        self, ctx: RequestContext, uri: str, *, recursive: bool
+    ) -> AsyncIterator[str]:
+        """Yield exact bucket files registered to canonical L0 roots in a delete scope."""
+        try:
+            await self._get_item_backend(ctx)
+        except UnimplementedError:
+            return
+        scope = And([self._uri_transfer_filter(ctx, uri, recursive=recursive), Eq("level", 0)])
+        seen: set[str] = set()
+        candidates: List[str] = []
+        async for row in self._strict_scan(
+            ctx,
+            scope,
+            output_fields=["id", "uri", "description"],
+            batch_size=100,
+            what="Item bucket cleanup",
+        ):
+            record_id = str(row.get("id") or "")
+            if record_id in seen:
+                raise RuntimeError("Duplicate root in Item bucket cleanup")
+            seen.add(record_id)
+            root = str(row.get("uri") or "")
+            if (root == uri or (recursive and root.startswith(uri.rstrip("/") + "/"))) and (
+                record_id == vector_record_id(ctx.account_id, root, 0)
+                and deserialize_index_metadata(row.get("description")).get("item_extra_info")
+            ):
+                candidates.append(root)
+        for offset in range(0, len(candidates), 100):
+            batch = candidates[offset : offset + 100]
+            roots = await self.get_item_roots(ctx, batch)
+            for root in batch:
+                row = roots.get(root) or {}
+                ids = row.get("item_uuids") or []
+                if not ids:
+                    continue
+                for bucket_uri in bucket_uris_from_root(row, ids[0]):
+                    yield bucket_uri
 
     def set_vector_config_resolver(self, resolver) -> None:
         self._vector_config_resolver = resolver

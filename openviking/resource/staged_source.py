@@ -23,6 +23,7 @@ _IDENTITY_META_FIELDS = frozenset(
         "resolved_name",
         "original_filename",
         "source_kind",
+        "download_filename",
     }
 )
 

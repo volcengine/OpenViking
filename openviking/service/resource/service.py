@@ -165,6 +165,8 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "acl",
         "as_item",
         "item_attrs",
+        "upload_filename",
+        "release_source",
         "internal_task",
         "on_task_created",
         "task_id",
@@ -324,6 +326,8 @@ class ResourceService:
                 "target_was_reserved",
                 "as_item",
                 "item_attrs",
+                "upload_filename",
+                "release_source",
             }:
                 continue
             try:
@@ -1202,6 +1206,8 @@ class ResourceService:
 
         source_name = processor_kwargs.get("source_name")
         skip_parsing = mode is ParseMode.NONE
+        retain_original = bool(processor_kwargs.get("as_item")) and mode is not ParseMode.NONE
+        upload_filename = processor_kwargs.pop("upload_filename", None)
         if skip_parsing:
             source_name = processor_kwargs.get("resource_name") or source_name
         # Keep durable shared references for native parsing. Only an upload
@@ -1280,6 +1286,12 @@ class ResourceService:
                 plan.understanding_file_id = (
                     await self._resource_processor.upload_understanding_file(prepared, ctx=ctx)
                 )
+                if retain_original and prepared.original_file_name:
+                    plan.staged_source = await stage_source(
+                        prepared,
+                        viking_fs=self._viking_fs,
+                        ctx=ctx,
+                    )
                 plan.shared_source = None
                 return plan
             finally:
@@ -1481,6 +1493,8 @@ class ResourceService:
                         )
                     if resolved_extension:
                         queued_args["resolved_extension"] = resolved_extension
+                    if processor_kwargs.get("temp_file_id") and retain_original and upload_filename:
+                        prepared.meta["original_filename"] = upload_filename
                     if (
                         mode is ParseMode.DEFAULT
                         and self._resource_processor.should_use_understanding_api(prepared)
@@ -1503,6 +1517,9 @@ class ResourceService:
                     else:
                         if processor_kwargs.get("temp_file_id"):
                             prepared.meta["source_kind"] = "upload"
+                    if (understanding_file_id is None and understanding_response_id is None) or (
+                        retain_original and prepared.original_file_name
+                    ):
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,
@@ -2666,10 +2683,12 @@ class ResourceService:
         telemetry_id = telemetry.telemetry_id
         register_telemetry(telemetry)
         job_enqueued = False
+        prepared_enqueued = False
         deferred_lock: Optional[Dict[str, Any]] = None
         watch_manager = self._get_watch_manager()
         watch_enabled = bool(watch_manager and manage_watch and watch_interval > 0)
         first_watch: Optional["WatchTask"] = None
+        prepared: Optional[Dict[str, Any]] = None
 
         telemetry.set("resource.flags.build_index", build_index)
         telemetry.set("resource.flags.summarize", summarize)
@@ -2842,10 +2861,16 @@ class ResourceService:
                 )
                 enqueue_lock = deferred_lock
                 deferred_lock = None
+
+                def mark_prepared_enqueued() -> None:
+                    nonlocal prepared_enqueued
+                    prepared_enqueued = True
+
                 task = await self._enqueue_add_resource_job(
                     msg,
                     queue_name=QueueManager.ADD_RESOURCE,
                     resource_lock=enqueue_lock,
+                    on_enqueued=mark_prepared_enqueued,
                     on_task_created=register_native_task,
                 )
                 result["task_id"] = task.task_id
@@ -2873,6 +2898,15 @@ class ResourceService:
                     result.setdefault("warnings", []).extend(post_result["warnings"])
             return result
         except Exception as exc:
+            if not prepared_enqueued and isinstance(prepared, dict):
+                bucket_uris = prepared.get("new_item_bucket_uris")
+                if isinstance(bucket_uris, list):
+                    for bucket_uri in bucket_uris:
+                        if isinstance(bucket_uri, str):
+                            try:
+                                await self._viking_fs.remove_item_bucket_file(bucket_uri, ctx=ctx)
+                            except Exception:
+                                pass
             if first_watch:
                 await self.record_watch_execution(
                     first_watch.task_id,

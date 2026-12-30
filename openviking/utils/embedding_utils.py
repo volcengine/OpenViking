@@ -7,6 +7,7 @@ Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 """
 
 import asyncio
+import json
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from openviking.core.index_metadata import (
     build_internal_metadata,
     merge_index_metadata,
 )
+from openviking.core.item_search import bucket_uris_description
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -218,6 +220,31 @@ async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> 
         return await fs.stat_raw(uri, ctx=ctx) or {}
     except Exception:
         return {}
+
+
+def _apply_index_description(embedding_msg, description: Optional[str]) -> None:
+    if not embedding_msg or not description:
+        return
+
+    def _merge(existing: Any) -> str:
+        merged = merge_index_metadata(
+            existing if isinstance(existing, str) else None,
+            description,
+        )
+        return json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
+
+    if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
+        patch = embedding_msg.field_patch
+        existing = patch.values.get("description") if patch else None
+        embedding_msg.payload.field_patch = FieldPatch(
+            {**(patch.values if patch else {}), "description": _merge(existing)},
+            patch.modes if patch else {},
+            patch.seed_fields if patch else {},
+        )
+        embedding_msg.context_data.pop("description", None)
+    else:
+        existing = embedding_msg.context_data.get("description")
+        embedding_msg.context_data["description"] = _merge(existing)
 
 
 def _apply_file_info(
@@ -663,6 +690,14 @@ async def vectorize_directory_meta(
                     msg.context_data.update(
                         item_uuids=item_root["item_uuids"], item_attrs=item_root["item_attrs"]
                     )
+                    bucket_uris = item_root.get("bucket_uris")
+                    if bucket_uris:
+                        _apply_index_description(
+                            msg,
+                            bucket_uris_description(
+                                bucket_uris, original_uri=item_root.get("original_uri")
+                            ),
+                        )
             try:
                 if await submit(msg):
                     enqueued_levels.add(level_int)
