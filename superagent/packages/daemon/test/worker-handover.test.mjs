@@ -145,7 +145,7 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, tenant_key TEXT, kind TEXT);
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY, inbound_seq INTEGER, chat_id TEXT, thread_id TEXT,
       kind TEXT, status TEXT, text TEXT, detail_json TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, status TEXT, connector TEXT, conv_key TEXT);`);
   const sessions = new Map();
   const executor = fakeExecutor(sessions);
   const relayed = [];

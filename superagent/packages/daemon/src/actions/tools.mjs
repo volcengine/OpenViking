@@ -206,6 +206,8 @@ const TIMER_DELIVERY = {
     chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
   },
 };
+const WAIT_FOR_WORKER = { type: 'boolean', description: 'Only when requested, keep early completion checks silent while a delegated worker runs. The last check and final report still reach you. Default false.' };
+
 // Errors for create_timer that name the expected form; the schema's own
 // messages give only the field (see validateInput).
 const TIMER_INSTANT_NOTE = (field) => () => `${field} must be a valid ISO 8601 date and time: 2030-01-02T09:00:00 is local time in the schedule time zone; 2030-01-02T09:00:00+08:00 or 2030-01-02T01:00:00Z is that exact instant.`;
@@ -215,10 +217,29 @@ const TIMER_NOTES = {
   'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
 };
 
+const TASK_ROLE = {
+  type: 'string', enum: ['owner', 'context'],
+  description: 'Route as owner once per task the input changes, answers or reopens. Use context for background. Only an explicit owner route in the same active round promotes context.',
+};
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
+const WORK_KEY = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$',
+  description: 'Create only. For independent results explicitly requested in one input, give each a stable key and a distinct, scoped title. Reuse the key on retries. Never split writes to the same resource.' };
 const TASK_IDS = {
+  report_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'integer', minimum: 1 },
+    description: 'Exact report_id values from the named task_ids. Include them when a task has multiple results.' },
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
+};
+
+const REPORT_DELIVERY = {
+  ...TASK_IDS,
+  report_part: {
+    ...schema({
+      index: { type: 'integer', minimum: 1, maximum: 100 },
+      total: { type: 'integer', minimum: 2, maximum: 100 },
+    }, ['index', 'total']),
+    description: 'For a multipart report with task_ids, number each requested text or file from 1 to total. Wait for each success. Only the last closes the report. Omit interim.',
+  },
 };
 
 export const TOOLS = [
@@ -233,7 +254,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES, ...MENTIONS,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -249,7 +270,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
     }, ['decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -264,7 +285,7 @@ export const TOOLS = [
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -333,6 +354,7 @@ export const TOOLS = [
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, request constraints, applicable sharing restrictions). Never a plan.' },
       report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner: relay its [task report] with notify_owner. Such a task shares no interim results.' },
@@ -356,7 +378,7 @@ export const TOOLS = [
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
-      role: { type: 'string', enum: ['owner', 'context'] },
+      role: TASK_ROLE,
       decision_instance: DECISION_INSTANCE,
     }, ['task_id', 'trigger_ids', 'role']),
     annotations: LOCAL_WRITE,
@@ -386,17 +408,18 @@ export const TOOLS = [
       task_id: { ...TASK_ID, description: 'route/stop: target task id from task_list or [daemon tasks].' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'create/route: event= values of the input lines (create: oldest first, origin first).' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'create: short title in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'create: optional, at most 30 words of routing facts and sharing restrictions (never a plan).' },
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'create: memory hits (viking:// URI + summary, or fitting Skill name + SKILL.md URI) and queries run.' },
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
-      role: { type: 'string', enum: ['owner', 'context'], description: 'route: "owner" (changes/answers/reopens) or "context" (background while working).' },
+      role: TASK_ROLE,
       reason: { type: 'string', maxLength: 200, description: 'stop: who asked to stop, briefly.' },
       // Dropped on every action (ignored, below). It is in the schema because
       // models name the input they act on here too, and Pi refuses a field the
       // schema does not have before the Core sees the call.
-      decision_id: { ...DECISION, description: 'stop: optional event= of the input that asks for it.' },
+      decision_id: { ...DECISION, description: 'Compatibility field. Ignored on all task actions.' },
       decision_instance: DECISION_INSTANCE,
     }, ['action']),
     workerChoiceInput: {
@@ -407,7 +430,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['trigger_ids', 'title'],
-        allowed: ['action', 'trigger_ids', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
+        allowed: ['action', 'trigger_ids', 'title', 'work_key', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
         ignored: ['decision_id'],
       },
       route: {
@@ -751,6 +774,7 @@ export const TOOLS = [
       text: { type: 'string', minLength: 1, maxLength: 4000 },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: TIMER_DELIVERY,
       ...OWNER_FIELDS,
@@ -809,6 +833,7 @@ export const TOOLS = [
       text: { type: 'string', minLength: 1, maxLength: 4000, description: 'create: reminder instructions and any dynamic conditions.' },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000, description: 'create: optional max trigger count.' },
       delivery: TIMER_DELIVERY,
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$', description: 'cancel: active timer id.' },
@@ -827,7 +852,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['title', 'text', 'schedule', 'delivery', 'decision_id'],
-        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'wait_for_worker', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       list: {
         required: ['decision_id'],
@@ -1102,7 +1127,22 @@ export function toolDefinition(tool, {
       tool.descriptionFooter,
     ].filter(Boolean).join(' ')
     : (botOnly && tool.botOnlyDescription) || tool.description;
-  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  const properties = { ...tool.inputSchema.properties, ...extra };
+  let description = base;
+  if (tool.name === 'task') {
+    // The compact schema is flat. Describe fields after applying profile
+    // and choice settings, including tolerated fields with no effect.
+    const visible = names => (names ?? []).filter(name => Object.hasOwn(properties, name));
+    for (const action of properties.action.enum) {
+      const rule = tool.actionRules[action];
+      const required = visible(rule.required);
+      const ignored = visible(rule.ignored);
+      description += ` ${action} accepts only ${visible(rule.allowed).join(', ')}.`;
+      if (required.length) description += ` Required: ${required.join(', ')}.`;
+      if (ignored.length) description += ` Ignored: ${ignored.join(', ')}.`;
+    }
+  }
+  if (tool.workerChoiceInput) description += ` ${choice ? workerChoice : WORKER_CHOICE_OFF}`;
   if (progress) description += ` ${tool.progressDescription}`;
   if (profiles) {
     description += [
@@ -1116,7 +1156,6 @@ export function toolDefinition(tool, {
       JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
     ].join('');
   }
-  let properties = { ...tool.inputSchema.properties, ...extra };
   let changed = Object.keys(extra).length > 0 || description !== tool.description;
   if (actionEnum && tool.actionRules) {
     const allowedProps = new Set(actionEnum.flatMap((action) => tool.actionRules[action]?.allowed ?? []));
