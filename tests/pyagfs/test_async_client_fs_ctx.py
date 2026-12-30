@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -277,41 +278,43 @@ async def test_pathlock_release_prefers_native_async_binding() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pathlock_refresh_prefers_native_async_binding() -> None:
-    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+async def test_pathlock_release_defers_cancellation_until_binding_completes() -> None:
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    completed = False
 
     class Client:
-        async def pathlock_refresh_async(self, ctx, lease):
-            calls.append(("async_refresh", ctx, lease))
-            return "refreshed"
-
-        def pathlock_refresh(self, ctx, lease):
-            raise AssertionError("sync fallback must not run when async binding exists")
+        async def pathlock_release_async(self, ctx, lease):
+            nonlocal completed
+            started.set()
+            await finish.wait()
+            completed = True
 
     agfs = AsyncAGFSClient(Client())
-    lease = {"lease_ref": "lease-1"}
-    assert await agfs.pathlock_refresh(lease, fs_ctx={"account_id": "acct"}) == "refreshed"
-    assert calls == [("async_refresh", {"account_id": "acct"}, lease)]
+    task = asyncio.create_task(agfs.pathlock_release({"lease_ref": "lease-1"}))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    assert not completed
+
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert completed
 
 
 @pytest.mark.asyncio
-async def test_pathlock_release_and_refresh_fall_back_to_sync_binding() -> None:
+async def test_pathlock_release_falls_back_to_sync_binding() -> None:
     calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
 
     class Client:
         def pathlock_release(self, ctx, lease):
             calls.append(("release", ctx, lease))
 
-        def pathlock_refresh(self, ctx, lease):
-            calls.append(("refresh", ctx, lease))
-            return "lost"
-
     agfs = AsyncAGFSClient(Client())
     lease = {"lease_ref": "lease-1"}
     await agfs.pathlock_release(lease)
-    assert await agfs.pathlock_refresh(lease) == "lost"
 
-    assert calls == [
-        ("release", {"account_id": "_system"}, lease),
-        ("refresh", {"account_id": "_system"}, lease),
-    ]
+    assert calls == [("release", {"account_id": "_system"}, lease)]

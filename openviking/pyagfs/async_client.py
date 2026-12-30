@@ -695,13 +695,9 @@ class AsyncAGFSClient:
         fs_ctx: Dict[str, str] | None = None,
     ) -> str:
         """Refresh an owned lease. Returns 'refreshed', 'lost', or 'failed'."""
-        resolved_ctx = _fs_ctx_or_default("/", fs_ctx)
-        refresh_async = getattr(self._client, "pathlock_refresh_async", None)
-        if callable(refresh_async):
-            return await refresh_async(resolved_ctx, owned_lease_ref)
         return await self.run(
             "pathlock_refresh",
-            resolved_ctx,
+            _fs_ctx_or_default("/", fs_ctx),
             owned_lease_ref,
         )
 
@@ -715,7 +711,7 @@ class AsyncAGFSClient:
         resolved_ctx = _fs_ctx_or_default("/", fs_ctx)
         release_async = getattr(self._client, "pathlock_release_async", None)
         if callable(release_async):
-            await release_async(resolved_ctx, owned_lease_ref)
+            await run_to_completion(lambda: release_async(resolved_ctx, owned_lease_ref))
             return
         await self.run(
             "pathlock_release",
