@@ -271,7 +271,7 @@ export const TOOLS = [
     name: 'react_to_message',
     action: 'message.react',
     title: 'React to a message',
-    description: 'Add one emoji reaction as the bot. A non-temporary reaction is a final delivery for that decision. temporary=true (OnIt) creates a working indicator and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
+    description: 'Add one emoji reaction as the bot. A non-temporary reaction is a final delivery for that decision. temporary=true (OnIt) creates a working indicator and is not a final delivery. Follow the Soul at handoff, never add it for a progress input. The daemon clears it on final delivery or at turn end unless work remains pending there.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id to react to.' },

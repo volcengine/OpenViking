@@ -600,7 +600,7 @@ export class ActionService {
     const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
     const delivery = tasks.reportsToOwner(task)
       ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
-      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
+      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} The result comes back as a [task report] input.`;
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
@@ -628,7 +628,7 @@ export class ActionService {
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }

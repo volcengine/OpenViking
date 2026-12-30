@@ -130,6 +130,7 @@ test('off: a worker cannot file an interim result, the router has no tool to sen
 test('on: the brief says when to file one, and task_report and the router\'s tools carry it', async (t) => {
   const s = setup(t);
   await s.start();
+  assert.match(PROGRESS_BRIEF, /Honor requested updates.*routine calculations.*final report/);
   assert.ok(s.turns[0].prompt.endsWith(`\n\n${PROGRESS_BRIEF}`));
   const taskReport = s.service.tools({ authority: s.turns[0].authority }).find((tool) => tool.name === 'task_report');
   assert.equal(taskReport.inputSchema.properties.public_progress.maxLength, 600);
@@ -160,6 +161,7 @@ test('the first interim result reaches the router at once, with nothing the work
   assert.match(lines[4], /^\| Verified: the install command fails in CI without --accept-capabilities /);
   assert.doesNotMatch(offer.text, /sk-abcdefghijklmnop1234/);
   assert.match(lines[5], /^This is the one exception to saying nothing of substance about a tasked input: /);
+  assert.match(lines[5], /origin chat.*Never add OnIt for this input/);
   assert.match(lines[5], /Soul's rules for showing work in progress[\s\S]*send_task_progress and this progress_id/);
   assert.doesNotMatch(offer.text, /Router-only dispatch note|Private memory lead|private evidence|not public/);
   assert.equal(s.tasks.get(id).draft, 'not public', 'the task record is as before');

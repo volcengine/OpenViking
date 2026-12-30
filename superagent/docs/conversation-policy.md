@@ -91,11 +91,12 @@ clarifications still end dependent work until a new authenticated answer arrives
 Search commands and their flags stay in system shell instructions.
 
 
-Creating or routing a task is already the decision on its inputs. When the
-instance Soul calls for an acknowledgement, send at most one. The bundled Soul
-sets a brief acknowledgement after creating or reopening a task. A temporary
-OnIt marks work the agent will handle. Unsolicited progress follows the active
-Soul.
+Creating or routing a task is already the decision on its inputs. The bundled
+Soul skips routine acknowledgements for new, resumed or queued work and
+follow-up details. When a wait warrants it, the agent can use a temporary
+OnIt. An unavailable or failed reaction does not prompt a text fallback.
+Explicit requests for text and custom Soul preferences still follow channel
+rules. Unsolicited progress follows the active Soul.
 
 The memory lookup workflow is built into `agent/openviking.md`; Workers retain
 their fixed lookup rules. SOUL can customize lookup frequency and how prior context is expressed. Enabled meeting lookup is likewise a system workflow.

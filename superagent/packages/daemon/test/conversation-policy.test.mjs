@@ -731,18 +731,32 @@ describe('the shipped Soul and policy priority', () => {
 
   it('keeps the memory workflow and task acknowledgement protocol in the system with a custom or empty Soul', () => {
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
-      for (const soulText of ['', 'Keep replies short. Do not send text acknowledgements.']) {
+      for (const soulText of ['', 'Keep replies short. Do not send text acknowledgements.', 'Acknowledge long requests in text.']) {
         const policy = assembleConversationPolicy({ agentName: 'Fern', connectors: ['lark'], scheduler, soulText });
         const roleAt = policy.indexOf('## Role\n');
         const system = policy.slice(0, roleAt);
         assert.match(system, /## Memory lookup/);
         assert.match(system, /Every question or request you take up starts with a memory lookup/);
         assert.match(system, /Past evidence does not establish today's status/);
+        const quietDefault = /Unless the person or the Soul asks for an acknowledgement, skip routine text about accepting, starting or queuing work/;
         if (scheduler === 'workers') {
+          assert.match(system, quietDefault);
+          assert.match(system, /Handle consecutive requests and follow-ups quietly/);
+          assert.match(system, /a temporary OnIt can be useful\. If it is unavailable, continue without a text substitute/);
+          assert.match(system, /independent request arriving via Steer like a new turn/);
+          assert.match(system, /Recheck the original message_id and latest decision_id/);
+          assert.match(system, /Skip uncertain targets, silent work and owner-only reporting/);
+          assert.match(system, /Share concrete findings, necessary questions and final results as usual/);
           assert.match(system, /A text acknowledgement, when the Soul calls for one, uses `interim: true`/);
           assert.match(system, /An acknowledgement must not settle a task report/);
           assert.match(system, /Progress answers use the task's actual state and reported findings/);
+        } else {
+          assert.doesNotMatch(system, quietDefault);
+          assert.doesNotMatch(system, /continue without a text substitute/);
         }
+        if (soulText) assert.ok(policy.slice(roleAt).includes(soulText));
+        assert.doesNotMatch(policy, /Skip routine messages/);
+        assert.doesNotMatch(policy.slice(roleAt), /continue without a text substitute/);
         assert.doesNotMatch(policy.slice(roleAt), /## Memory lookup|A text acknowledgement.*uses `interim: true`/);
       }
     }
@@ -971,9 +985,15 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Use relevant prior context from memory when it bears on the input/);
     assert.match(workers, /Otherwise it is a task: hand it to a worker with `task\(action="create"\)`, with what memory turned up as `leads`\./);
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
-    assert.match(workers, /For new or resumed background work, acknowledge it once/);
+    const habits = workers.slice(workers.indexOf('### Acknowledging new work'), workers.indexOf('### Showing work in progress'));
+    assert.match(habits, /Answer simple questions directly/);
+    assert.match(habits, /you may use a temporary working indicator when it helps/);
+    assert.match(habits, /continue without a text substitute/);
+    assert.match(habits, /queued work, added details and successive follow-ups quietly/);
+    assert.match(habits, /explicitly asks for a text acknowledgement/);
+    assert.match(habits, /Never use it in place of a substantive answer/);
     assert.match(workers, /A temporary `OnIt` leaves it open for the result/);
-    assert.match(workers, /If the result is already ready, give it directly/);
+    assert.match(workers, /Send an unsolicited progress update only for an intermediate verified result worth knowing/);
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers.slice(0, workers.indexOf('## Role\n')), /A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);

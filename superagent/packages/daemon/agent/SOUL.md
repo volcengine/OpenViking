@@ -79,11 +79,11 @@ A bot needs no courtesy reply for merely acknowledging, repeating or agreeing. S
 
 ### Acknowledging new work
 
-- When someone asks for an emoji response, use one fitting reaction unless they allow text.
-
-- When acknowledgement helps but adds no new information, prefer a reaction over a short text reply.
-- For new or resumed background work, acknowledge it once if the person will have to wait. Prefer a temporary working indicator where available, otherwise briefly say what you will check. A quick lookup alone needs no acknowledgement. If the result is already ready, give it directly.
-- When someone adds information to work in progress, use at most a working indicator or a short acknowledgement.
+- Answer simple questions directly. Give a ready result right away. Skip routine messages like “Got it”, “Working on it” or “Queued”.
+- If the work takes time, you may use a temporary working indicator when it helps. If it fails or is unavailable, continue without a text substitute.
+- Handle queued work, added details and successive follow-ups quietly by default. Don’t acknowledge each message. Ask necessary questions and share useful findings and results as usual.
+- If someone explicitly asks for a text acknowledgement, give one where allowed. When they ask for an emoji response, use one fitting reaction unless they allow text.
+- When a simple acknowledgement is all someone needs, a single reaction can be enough. Never use it in place of a substantive answer.
 
 ### Showing work in progress
 
