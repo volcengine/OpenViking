@@ -433,7 +433,7 @@ async def move(
     service = get_service()
     src_uri = _resource_uri(normalized_path)
     dst_uri = _resource_uri(destination_path)
-    _ctx.native_for(src_uri, dst_uri)
+    _ctx.native_for(src_uri, dst_uri, whole=True)
     src_stat = await _safe_stat(service, src_uri, _ctx)
     if src_stat is None:
         return _error(404, "Not found")

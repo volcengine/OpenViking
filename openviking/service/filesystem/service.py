@@ -633,7 +633,7 @@ class FSService:
         recursive: bool = False,
         wait: bool = False,
     ) -> Optional[Dict[str, Any]]:
-        ctx = ctx.native_for(uri)
+        ctx = ctx.native_for(uri, whole=True)
 
         async def execute() -> Optional[Dict[str, Any]]:
             return await self._rm(
@@ -800,7 +800,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Copy a resource without exposing a cancellable partial transaction."""
-        ctx.native_for(to_uri)
+        ctx.native_for(to_uri, whole=True)
         ctx = ctx.native_for(from_uri, write=False)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
@@ -906,7 +906,7 @@ class FSService:
 
     async def mv(self, from_uri: str, to_uri: str, ctx: RequestContext) -> None:
         """Move a resource without exposing a cancellable partial transaction."""
-        ctx = ctx.native_for(from_uri, to_uri)
+        ctx = ctx.native_for(from_uri, to_uri, whole=True)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
@@ -2345,7 +2345,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.restore. See viking_fs.restore for semantics."""
-        ctx = ctx.native_for(project_dir or "viking://")
+        ctx = ctx.native_for(project_dir or "viking://", whole=not dry_run)
         viking_fs = self._ensure_initialized()
         return await viking_fs.restore(
             project_dir=project_dir,

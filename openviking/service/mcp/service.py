@@ -931,11 +931,11 @@ class MCPService:
             ctx,
             field_name="live context node URI",
         )
-        ctx.native_for(normalized)
         try:
             normalized = normalize_storage_target_uri(normalized)
         except ValueError as exc:
             raise InvalidArgumentError(f"Invalid live context node URI {uri!r}: {exc}") from exc
+        ctx.native_for(normalized)
         if not normalized.endswith(".md"):
             raise InvalidArgumentError("Live context node URI must end with .md")
         return normalized

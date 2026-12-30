@@ -292,6 +292,9 @@ async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestC
     `_resolve_task` pre-check (e.g. another caller deleted the task). We map
     it to 404 to stay consistent with the pre-check behavior.
     """
+    state = body.credential_state
+    if body.is_active or (state and state.authorized and target.credential_paused):
+        ctx.native_for(target.to_uri, whole=True)
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
     try:
@@ -392,8 +395,9 @@ async def delete_watch_by_uri(
     return await _delete_impl(task, _ctx)
 
 
-async def _trigger_impl(target: WatchTask):
+async def _trigger_impl(target: WatchTask, ctx: RequestContext):
     """Report whether an ingestion Task was submitted or reused."""
+    ctx.native_for(target.to_uri, whole=True)
     receipt = await _wm().trigger(target.task_id)
     return Response(
         status="ok",
@@ -428,7 +432,7 @@ async def trigger_watch_by_id(
     ``GET /watches/{task_id}`` for the recorded execution outcome.
     """
     task = await _resolve_task(task_id, to_uri, _ctx)
-    return await _trigger_impl(task)
+    return await _trigger_impl(task, _ctx)
 
 
 @router.post("/watches/trigger")
@@ -438,4 +442,4 @@ async def trigger_watch_by_uri(
 ):
     """Submit or reuse a Watch by to_uri; see the by-id variant for semantics."""
     task = await _resolve_task(None, to_uri, _ctx)
-    return await _trigger_impl(task)
+    return await _trigger_impl(task, _ctx)

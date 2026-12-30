@@ -340,14 +340,19 @@ class RequestContext:
                 "Use a client without a selected view"
             )
 
-    def native_for(self, *uris: str, write: bool = True, record: str = "") -> RequestContext:
+    def native_for(
+        self, *uris: str, write: bool = True, record: str = "", whole: bool = False
+    ) -> RequestContext:
         """Delegate a validated operation, including its derived storage and index work.
 
         It runs on the owner's own files. Subscriptions inside a directory are not included.
+        Set whole to delete, move or replace a directory, which must not hold other mounts.
         """
         if self.view is None:
             return self
         self.view.require(*uris, write=write, record=record)
+        if whole:
+            self.view.require_no_mounts(*uris)
         return replace(self, view=None)
 
     def visible_entries(self, uri: str) -> list[str]:

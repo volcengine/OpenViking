@@ -154,7 +154,7 @@ class _MergedListing:
         return name.lower(), name
 
     def _replaces(self, path, row):
-        """Whether a mount hides an entry created at its path after the view."""
+        """Whether a mount hides the entry stored at its path."""
         inner = self.table.mounts.get(path)
         if inner and not inner.in_place:
             return True

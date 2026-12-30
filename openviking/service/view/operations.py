@@ -10,13 +10,17 @@ from functools import partial, wraps
 from inspect import signature
 from urllib.parse import unquote
 
-from openviking.core.namespace import canonical_user_root
+from openviking.core.namespace import canonical_user_root, is_content_root_uri
 from openviking.service.view.model import ROOT, Mount, contains, path_key
 from openviking.storage.abstract_overview import (
     is_abstract_overview_uri,
     rewrite_viking_uri_references,
 )
 from openviking.storage.vector_ids import is_vector_record_id
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    normalize_storage_target_uri,
+)
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 
 
@@ -209,8 +213,15 @@ async def attrs(service, native, ctx, *, uri):
 
 async def write(service, native, ctx, *, uri, **options):
     bound = await ctx.view.bind(uri, ctx, write=True)
-    # A summary stores source paths and protected metadata. Edit it at its original path.
-    if options["acl"] is not None or is_abstract_overview_uri(bound.uri):
+    if bound.mount.in_place:
+        # The native write replaces spaces, so the final path can be in another mount or in none.
+        uri = normalize_storage_path_segments(uri.strip())
+        bound = await ctx.view.bind(uri, ctx, write=True)
+    path = normalize_storage_path_segments(bound.uri.strip())
+    # A summary stores source paths and protected metadata. Edit it at its original path, like
+    # a source whose name has spaces, because the native write would leave it.
+    protected = options["acl"] is not None or is_abstract_overview_uri(path)
+    if protected or not contains(bound.mount.source, path):
         ctx.native_for(uri)
     result = await native(uri=bound.uri, ctx=bound.ctx, **options)
     return result if bound.mount.native else project(result, bound.mount)
@@ -315,5 +326,9 @@ async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):
         from openviking.utils.skill_processor import SkillProcessor
 
         target = SkillProcessor._resolve_skill_root_uri(ctx, target)
-    ctx.native_for(target or "viking://resources", *([parent] if to and parent else []))
+    paths = [target or "viking://resources", *([parent] if to and parent else [])]
+    # An import renames the directories that have spaces in their names. Check the final path.
+    paths = [normalize_storage_target_uri(uri) for uri in paths]
+    # It syncs the directory that "to" names, but only adds to a content root.
+    ctx.native_for(*paths, whole=bool(to) and not is_content_root_uri(to, kind="resource"))
     return target

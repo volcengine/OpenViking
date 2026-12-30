@@ -108,9 +108,9 @@ async def _credentials(keys, manager):
     return source_users
 
 
-async def _check_name(viking_fs, target, ctx):
-    """A mounted directory must not hide one the owner already has, even an unreadable one."""
-    path = viking_fs._uri_to_path(target, ctx=ctx)
+async def _check_target(viking_fs, target, ctx):
+    """Like in Linux, a mount can cover a directory but not a file."""
+    path = mounted = viking_fs._uri_to_path(target, ctx=ctx)
     top = path[: -len(target.partition("//")[2])]
     while len(path) > len(top):
         try:
@@ -120,10 +120,9 @@ async def _check_name(viking_fs, target, ctx):
                 raise
             path = path.rpartition("/")[0]
             continue
-        if path == viking_fs._uri_to_path(target, ctx=ctx):
-            raise InvalidArgumentError(f"{target} already exists. Choose another name")
         if not stat.get("isDir", stat.get("is_dir")):
-            raise InvalidArgumentError(f"A parent of {target} is a file")
+            place = target if path == mounted else f"A parent of {target}"
+            raise InvalidArgumentError(f"{place} is a file")
         return
 
 
@@ -163,7 +162,7 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
     for (index, spec), mount in zip(places, table.mounts.values(), strict=True):
         if not mount.in_place:
             with mount_errors(index, "To"):
-                await _check_name(service.viking_fs, mount.target, native)
+                await _check_target(service.viking_fs, mount.target, native)
         if mount.grant and mount.grant.admin and spec.account not in checked:
             checked.add(spec.account)
             if await model(spec.account) != await model(ctx.account_id):

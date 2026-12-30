@@ -2288,10 +2288,6 @@ class ResourceService:
                 kwargs["create_parent"] = True
 
         self._ensure_single_resource_target(to=to, parent=parent)
-        view_target = None
-        if ctx.view:
-            view_target = to or parent or "viking://resources"
-            ctx = ctx.native_for(view_target)
         target_to = to or ""
         target_parent = parent or ""
         for target in (target_to, target_parent):
@@ -2322,6 +2318,12 @@ class ResourceService:
             metadata_mode=metadata_mode,
             kwargs=kwargs,
         )
+        view_target = None
+        if ctx.view:
+            view_target = normalize_storage_target_uri(to or parent or "viking://resources")
+            # A Connector also syncs a content root itself. Other imports only add to it.
+            root = is_content_root_uri(to or "", kind="resource") and not delegate_to_connector
+            ctx = ctx.native_for(view_target, whole=bool(to) and not root)
         if skip_parsing and delegate_to_connector:
             raise InvalidArgumentError("parse_mode='none' does not support Connector sources.")
         if not delegate_to_connector and connector_auth_config:

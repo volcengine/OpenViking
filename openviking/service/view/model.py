@@ -20,6 +20,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     InvalidURIError,
     OpenVikingError,
@@ -452,6 +453,17 @@ class RequestView:
         error = PermissionDeniedError(reason, resource=first)
         error.details["missing"] = list(missing)
         raise error
+
+    def require_no_mounts(self, *uris: str):
+        """Like in Linux, a directory is busy while something is mounted inside it."""
+        for uri in uris:
+            inner = next((m for m in self.table.descendants(uri) if not m.in_place), None)
+            if inner:
+                raise ConflictError(
+                    f"{inner.target} is mounted inside {uri}. Remove that mount from the view, "
+                    "or retry without a view",
+                    resource=uri,
+                )
 
     def covers(self, *uris: str, write: bool = False) -> bool:
         return not self._gaps(uris, write=write)

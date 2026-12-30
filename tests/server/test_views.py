@@ -139,6 +139,37 @@ async def test_mount_rules_name_the_mount_and_field(mixed):
         assert error["message"].startswith(f"Mounts[1].{field}: "), error
 
 
+async def test_a_mount_covers_a_directory_but_not_a_file(mixed):
+    api, create = mixed
+    outer, other = HOME + "/a_a", HOME + "/other"
+    place, covered = outer + "/b", outer + "/b/own.md"
+    await create([OWN, dict(SUBSCRIBED, To=place)], ["work"])
+    await api("GET", "/fs/stat", view=False, params={"uri": place}, status=404)
+    for uri in (covered, other + FILE):
+        await write(api, uri, "own")
+    for target, at_fault in ((covered, covered), (covered + "/c", f"A parent of {covered}/c")):
+        error = await create([dict(SUBSCRIBED, To=target)], ["work"], status=400)
+        assert error["message"] == f"Mounts[0].To: {at_fault} is a file"
+    await create([OWN, dict(SUBSCRIBED, To=place)], ["work"])
+    assert await read(api, place + FILE) == "ViewToken work"
+    await read(api, covered, status=404)
+    # What the mount covers must not change with the directory around it.
+    spaced = {"uri": HOME + "/a a/b/own.md", "content": "new"}
+    await api("POST", "/content/write", json=spaced, status=403)
+    move, into = {"from_uri": outer, "to_uri": HOME + "/c"}, {"from_uri": other, "to_uri": outer}
+    for method, path, args in (
+        ("DELETE", "/fs", {"params": {"uri": outer, "recursive": True}}),
+        ("POST", "/fs/mv", {"json": move}),
+        ("POST", "/fs/mv", {"json": into}),
+        ("POST", "/fs/cp", {"json": dict(into, recursive=True)}),
+        ("POST", "/resources", {"json": {"path": "https://a.test/a.md", "to": HOME + "/a a"}}),
+    ):
+        error = await api(method, path, status=409, **args)
+        assert error["message"].startswith(f"{place} is mounted inside {outer}. ")
+    await api("POST", "/fs/mv", view=False, json=move)
+    assert await read(api, HOME + "/c/b/own.md") == "own"
+
+
 async def test_a_recreated_user_is_a_different_one(mixed):
     api, create = mixed
     file = SHARED + "/work" + FILE
