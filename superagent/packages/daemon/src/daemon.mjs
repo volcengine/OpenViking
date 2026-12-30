@@ -431,6 +431,7 @@ export class PersonalAgentDaemon {
         }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
+        recheckQueuedItem: item => this.harness.refreshDirectInput(item),
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
           ? (runtime) => updateRuntimePreference(this.config, runtime)
           : null,

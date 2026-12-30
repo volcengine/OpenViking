@@ -364,6 +364,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
+      ...(event.source === 'lark' && event.chatType === 'p2p' && { directAccess: facts }),
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
@@ -393,15 +394,15 @@ export class Harness {
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
     const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
+    let memory;
     try {
-      const memory = await this.deliveryMemory(row, row.seq, {
+      memory = await this.deliveryMemory(row, row.seq, {
         owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
       });
-      return { ...item, ...memory };
     } catch {
       this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
-      return item;
     }
+    return this.refreshDirectInput({ ...item, ...memory }, meta, row);
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -470,6 +471,7 @@ export class Harness {
     const mention = this.mentionTarget(row);
     return {
       item: eventDeliveryItem(row, seq, {
+        ...(row.source === 'lark' && row.chatType === 'p2p' && { directAccess: facts }),
         text: formatInboundLine(row, null, {
           ...facts,
           mention,
@@ -483,14 +485,18 @@ export class Harness {
 
   // Pending messages can predate a restart or a permission change. Never
   // infer permissions from the saved prompt or from the sender's words.
-  refreshDirectInput(item, meta) {
-    if (meta.source !== 'lark' || meta.chatType !== 'p2p' || !Number.isSafeInteger(item.seq)) return item;
-    const row = this.store.inboundBySeq(item.seq);
-    if (!row) return item;
+  refreshDirectInput(item, meta, row) {
+    if (!Number.isSafeInteger(item.seq)) return item;
+    const source = meta?.source ?? item.scope?.kind;
+    const chatType = meta?.chatType ?? item.chatType;
+    if ((source && source !== 'lark') || (chatType && chatType !== 'p2p')) return item;
+    row ??= this.store.inboundBySeq(item.seq);
+    if (row?.source !== 'lark' || row.chatType !== 'p2p') return item;
     const facts = directInputFacts(this.store, row, this.isOwner(row));
-    if (facts.owner === meta.owner && Boolean(facts.delegationDenied) === Boolean(meta.delegationDenied)) return item;
-    const current = this.redelivery(row, { seq: row.seq, undecided: !!meta.undecided });
-    return { ...item, text: current.item.text };
+    const before = item.directAccess ?? meta;
+    if (before && facts.owner === before.owner && !!facts.delegationDenied === !!before.delegationDenied) return item;
+    const current = this.redelivery(row, { seq: row.seq, undecided: !!meta?.undecided });
+    return { ...item, text: current.item.text, directAccess: facts };
   }
 
   // A slash command and every later accepted message share one global order.

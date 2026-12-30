@@ -310,7 +310,8 @@ export class DecisionPolicy {
     const prepared = await Promise.all(pending.map((row) => this.harness.resumeItem(row)));
     if (this.isStopping()) return null;
     // An input can be settled while its preferences are being read.
-    const items = prepared.filter((item) => !this.store.decisionOutcome(item.seq));
+    const items = prepared.filter((item) => !this.store.decisionOutcome(item.seq))
+      .map(item => this.harness.refreshDirectInput(item));
     decided += prepared.length - items.length;
     this.logger.info('switch_interrupted_settlement', { decided, resumed: items.length, failed });
     if (items.length === 0) return null;

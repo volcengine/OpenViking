@@ -100,6 +100,7 @@ export class AgentRuntime {
     // Which inputs a /runtime switch cut off go on, as what: ({ inboundSeqs,
     // from, to, failed }) => { items, notice } | null (DecisionPolicy).
     this.resumeInterrupted = options.resumeInterrupted ?? null;
+    this.recheckQueuedItem = options.recheckQueuedItem ?? null;
     this.clock = options.clock ?? (() => Date.now());
     this.loopCancelGraceMs = options.loopCancelGraceMs ?? LOOP_CANCEL_GRACE_MS;
     this.loopResetWindowMs = options.loopResetWindowMs ?? LOOP_RESET_WINDOW_MS;
@@ -1162,6 +1163,10 @@ export class AgentRuntime {
   // take ends as failed: its sender is told, its task gets the receipt back.
   _handOn(items) {
     if (items.length === 0 || !this.backend) return;
+    if (this.recheckQueuedItem) {
+      items = items.map(item => item.seq == null ? item : this.recheckQueuedItem(item)).filter(Boolean);
+      if (items.length === 0) return;
+    }
     const batches = [items];
     for (const batch of batches) {
       const result = this._send(batch);

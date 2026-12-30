@@ -15,6 +15,7 @@ import { ActionService } from '../src/actions/service.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { Store } from '../src/store.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
+import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { Harness } from '../src/harness.mjs';
 import { FailurePolicy } from '../src/notices.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
@@ -428,4 +429,34 @@ it('refreshes access for restored direct inputs independently at message_check',
   assert.doesNotMatch(delivered[1].text, /worker_delegation/);
   assert.match(delivered[1].text, / owner=1/);
   assert.equal(inbox.size, 0);
+});
+
+it('checks each restored private input when a runtime hands back unstarted work', async t => {
+  const { store, harness } = setup(t);
+  harness.isOwner = e => e.senderId === 'ou_admin';
+  const inputs = [{}, { senderId: 'ou_admin' }, { chatType: 'group' }].map((fields, i) => {
+    const { inbound } = store.ingest(chatEvent({ messageId: 'om_restore_' + i, ...fields }));
+    return harness.redelivery(inbound, { seq: inbound.seq, undecided: false }).item;
+  });
+  const deny = ownerOnly => store.setSetting('lark_direct_delegation', JSON.stringify({ ownerOnly, revision: 'rev' }));
+  const received = [];
+  const runtime = {
+    backend: {}, recheckQueuedItem: item => harness.refreshDirectInput(item),
+    _send(batch) { received.push(batch); return { accepted: true }; },
+  };
+  deny(true);
+  AgentRuntime.prototype._handOn.call(runtime, inputs);
+  const restricted = batch => batch.map(item => /worker_delegation=denied/.test(item.text));
+  assert.deepEqual(restricted(received[0]), [true, false, false]);
+  deny(false);
+  AgentRuntime.prototype._handOn.call(runtime, received[0]);
+  assert.deepEqual(restricted(received[1]), [false, false, false]);
+  assert.equal(received[0][2], inputs[2]);
+  const row = store.inboundBySeq(inputs[0].seq);
+  for (const value of [true, false]) {
+    harness.deliveryMemory = async () => { deny(value); return { skills: ['skill'] }; };
+    const replay = await harness.resumeItem(row);
+    assert.deepEqual(replay.skills, ['skill']);
+    assert.equal(restricted([replay])[0], value);
+  }
 });
