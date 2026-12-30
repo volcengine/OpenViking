@@ -59,6 +59,9 @@ class LockingAGFS:
         for locked_path in lease["paths"]:
             self.locks[locked_path].release()
 
+    async def pathlock_release_async(self, ctx, lease):
+        await asyncio.to_thread(self.pathlock_release, ctx, lease)
+
     def read(self, path, **kwargs):
         if path not in self.files:
             raise AGFSNotFoundError(path)

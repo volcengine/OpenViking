@@ -709,14 +709,8 @@ class AsyncAGFSClient:
     ) -> None:
         """Release an owned lease."""
         resolved_ctx = _fs_ctx_or_default("/", fs_ctx)
-        release_async = getattr(self._client, "pathlock_release_async", None)
-        if callable(release_async):
-            await run_to_completion(lambda: release_async(resolved_ctx, owned_lease_ref))
-            return
-        await self.run(
-            "pathlock_release",
-            resolved_ctx,
-            owned_lease_ref,
+        await run_to_completion(
+            lambda: self._client.pathlock_release_async(resolved_ctx, owned_lease_ref)
         )
 
     async def pathlock_release_selected(

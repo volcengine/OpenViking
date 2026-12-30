@@ -216,3 +216,6 @@ class MockLocalAGFS:
             locks = self._pathlock_leases.pop(lease_ref)
         for lock in reversed(locks):
             lock.release()
+
+    async def pathlock_release_async(self, ctx, owned_lease_ref):
+        self.pathlock_release(ctx, owned_lease_ref)

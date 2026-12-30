@@ -278,6 +278,17 @@ async def test_pathlock_release_prefers_native_async_binding() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pathlock_release_requires_native_async_binding() -> None:
+    class Client:
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not be used")
+
+    agfs = AsyncAGFSClient(Client())
+    with pytest.raises(AttributeError, match="pathlock_release_async"):
+        await agfs.pathlock_release({"lease_ref": "lease-1"})
+
+
+@pytest.mark.asyncio
 async def test_pathlock_release_defers_cancellation_until_binding_completes() -> None:
     started = asyncio.Event()
     finish = asyncio.Event()
@@ -304,17 +315,3 @@ async def test_pathlock_release_defers_cancellation_until_binding_completes() ->
         await task
     assert completed
 
-
-@pytest.mark.asyncio
-async def test_pathlock_release_falls_back_to_sync_binding() -> None:
-    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
-
-    class Client:
-        def pathlock_release(self, ctx, lease):
-            calls.append(("release", ctx, lease))
-
-    agfs = AsyncAGFSClient(Client())
-    lease = {"lease_ref": "lease-1"}
-    await agfs.pathlock_release(lease)
-
-    assert calls == [("release", {"account_id": "_system"}, lease)]
