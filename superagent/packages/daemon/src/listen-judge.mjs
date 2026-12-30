@@ -62,7 +62,7 @@ const OUTPUT_CONTRACT = `Reply with a single JSON object and nothing else:
 "notify" means YES (wake the agent), "ignore" means NO.`;
 
 export const JUDGE_INSTRUCTIONS = [JUDGE_RULES, SECURITY].join('\n\n');
-const CHAT_SYSTEM = `${JUDGE_RULES}\n\n${SECURITY}\n\n${OUTPUT_CONTRACT}`;
+export const CHAT_SYSTEM = JUDGE_INSTRUCTIONS + '\n\n' + OUTPUT_CONTRACT;
 
 // The judgement APIs (systemone, decisions) answer several yes/no questions
 // about one material in a single call, so there the same rules are asked as
@@ -198,21 +198,24 @@ const adapters = {
       stream: false,
     }),
     parse(answer) {
-      const content = answer?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string') throw new Error('malformed answer');
-      let verdict;
-      try {
-        // A model may wrap the object in a code fence; the object is the answer.
-        verdict = JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-      } catch {
-        throw new Error('malformed answer');
-      }
-      if (verdict?.verdict !== 'notify' && verdict?.verdict !== 'ignore') throw new Error('malformed answer');
-      const reason = typeof verdict.reason === 'string' && verdict.reason.trim() ? clip(oneLine(verdict.reason).trim(), FIELD_CHARS) : null;
-      return { p: verdict.verdict === 'notify' ? 1 : 0, reason };
+      return parseJudgeVerdict(answer?.choices?.[0]?.message?.content);
     },
   },
 };
+
+// Both chat backends accept exactly one JSON answer. Only strip a complete
+// enclosing fence, never look for a favourable verdict inside other prose.
+export function parseJudgeVerdict(content) {
+  if (typeof content !== 'string') throw new Error('malformed answer');
+  const text = content.trim();
+  const fenced = /^```(?:json)?([\s\S]*)```$/i.exec(text);
+  let value;
+  try { value = JSON.parse(fenced ? fenced[1] : text); }
+  catch { throw new Error('malformed answer'); }
+  if (value?.verdict !== 'notify' && value?.verdict !== 'ignore') throw new Error('malformed answer');
+  const reason = typeof value.reason === 'string' ? oneLine(value.reason).trim() : '';
+  return { p: value.verdict === 'notify' ? 1 : 0, reason: [...reason].slice(0, FIELD_CHARS).join('') || null };
+}
 
 function probability(value) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw new Error('malformed answer');

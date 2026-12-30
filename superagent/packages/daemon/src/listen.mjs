@@ -196,7 +196,8 @@ export class Listen {
   // model reads; which lines were then routed is the harness's to log.
   async ask(scope, rows) {
     if (!this.judge) return false;
-    const { threshold, api, model } = this.judge;
+    const judge = this.judge;
+    const { threshold, api, model } = judge;
     const newest = rows.at(-1);
     let context = [];
     let answer = null;
@@ -204,17 +205,22 @@ export class Listen {
     try {
       const profile = await this.profile(newest);
       context = this.contextBefore(rows[0], profile);
-      answer = await this.judge.ask({
+      if (judge !== this.judge) return false;
+      // Scheduling identity stays out of the prompt. Threads in one group
+      // share a slot, while matching chat ids in separate tenants do not.
+      const group = JSON.stringify([newest.connectorInstance, newest.tenantKey, newest.chatId]);
+      answer = await judge.ask({
         profile,
         context,
         messages: rows.map((row) => ({
           atMs: row.createTimeMs ?? row.receivedAtMs, sender: senderLabel(row), text: [row.title, row.content].filter(Boolean).join(' '),
           ...(this.isOwner(row) ? { owner: true } : {}),
         })),
-      });
+      }, group);
     } catch (failure) {
       error = String(failure?.message ?? failure);
     }
+    if (judge !== this.judge) return false;
     const wake = !error && answer.p >= threshold;
     this.judged(error);
     const p = answer?.p ?? null;
