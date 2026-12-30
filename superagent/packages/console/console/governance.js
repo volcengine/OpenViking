@@ -11,12 +11,6 @@ const input = (value, attrs = {}) => h('input', { value, ...attrs });
 const area = (value, rows, attrs = {}) => h('textarea', { rows, ...attrs }, value);
 const split = (value, delimiter) => value.split(delimiter).map((s) => s.trim()).filter(Boolean);
 
-function revisionChanged(previous, next) {
-  return next.revision !== previous.revision
-    || (previous.permissionsRevision != null && next.permissionsRevision != null
-      && previous.permissionsRevision !== next.permissionsRevision);
-}
-
 // Status reads must never patch form controls. Ignore late replies after a save, reload or close.
 export function watchApplication(client, initial, update, delay = 1500) {
   let timer;
@@ -31,15 +25,15 @@ export function watchApplication(client, initial, update, delay = 1500) {
       return;
     }
     if (stopped) return;
-    if (data?.revision == null || (initial.sections && !data.sections)) {
+    if (data?.revision == null || !data.sections?.persona) {
       update(null);
       return;
     }
-    if (revisionChanged(initial, data)) {
+    if (data.revision !== initial.revision) {
       update(data, 'conflict');
       return;
     }
-    const pending = data.sections ? data.sections.persona === 'pending' : !data.applied && data.status === 'pending';
+    const pending = data.sections.persona === 'pending';
     remaining -= 1;
     update(data, pending && !remaining ? 'timeout' : '');
     if (pending && remaining && !stopped) timer = setTimeout(check, delay);
@@ -49,9 +43,7 @@ export function watchApplication(client, initial, update, delay = 1500) {
 }
 
 const symbols = {
-  save: 'M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2zM8 3v6h8V3M7 21v-7h10v7',
   reload: 'M20 10a8 8 0 1 0-1.5 7M20 4v6h-6',
-  check: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 12l3 3 6-6',
   person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
   rules: 'M3 6l1.5 1.5L7 4.5M11 6h10M3 12l1.5 1.5L7 10.5M11 12h10M3 18l1.5 1.5L7 16.5M11 18h10',
   chat: 'M6 19l-3 2V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3zM7 9h10M7 13h6',
@@ -59,7 +51,6 @@ const symbols = {
   quota: 'M3 6h5M12 6h9M3 18h9M16 18h5M8 4h4v4H8zM12 16h4v4h-4z',
   add: 'M5 12h14M12 5v14', close: 'M6 6l12 12M18 6L6 18',
   edit: 'M15 5l4 4M4 16l-1 5 5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0z',
-  prev: 'M15 6l-6 6 6 6', next: 'M9 6l6 6-6 6',
 };
 
 function icon(key) {
@@ -90,15 +81,39 @@ function editorDialog(title, content, footer, apply, canClose) {
   return dialog;
 }
 
-function ruleEditor(values, changed, modal) {
-  const rules = values.slice();
+const ruleLimit = 4096;
+
+// Match the daemon's formSoul serialization when checking the UTF-8 document limit.
+export function editRules(rules, index, text, { displayName, role, styleTags }) {
+  const lines = text.split(/\r\n?|\n/);
+  const batch = [];
+  for (const [i, line] of lines.entries()) {
+    const rule = line.trim();
+    if (rule.includes('\0')) return { error: t("第 {0} 行含有空字符。", i + 1) };
+    if (rule.length > ruleLimit) return { error: t("第 {0} 行超过 {1} 个字符。", i + 1, ruleLimit) };
+    if (rule) batch.push(rule);
+  }
+  if (!batch.length) return { error: t("请填写规则内容。") };
+  const next = rules.slice(0, index).concat(batch, rules.slice(index + 1));
+  const document = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
+    '', '## 常驻行为约束 (Standing Rules)', ...next.map(rule => '- ' + rule), '',
+  ].join('\n');
+  if (new TextEncoder().encode(document).length > 48 * 1024) {
+    return { error: t("人设全文超过 48 KiB，请缩短内容后重试。") };
+  }
+  return { rules: next };
+}
+
+function ruleEditor(values, changed, modal, form) {
+  let rules = values.slice();
   const count = h('span', { class: 'gov-count num' });
   const list = h('div', { class: 'gov-rules', role: 'region', tabindex: 0, 'aria-label': t("常驻行为约束") });
   const add = button([icon('add'), t("添加规则")], () => open(rules.length), { class: 'btn small gov-add' });
   function open(index) {
     const creating = index === rules.length;
-    const text = area(rules[index] ?? '', 6, { required: true, maxlength: 4096, autofocus: true,
-      'aria-label': t("常驻规则"), placeholder: t("输入一条常驻行为约束") });
+    const help = h('p', { id: 'gov-rule-help' }, t("每个非空行作为一条规则，每条最多 {0} 个字符。", ruleLimit));
+    const text = area(rules[index] ?? '', 6, { required: true, autofocus: true,
+      'aria-label': t("常驻规则"), 'aria-describedby': help.id, oninput: () => text.setCustomValidity('') });
     const original = text.value;
     const title = creating ? t("添加规则") : t("编辑第 {0} 条规则", index + 1);
     const remove = !creating && button(t("删除规则"), () => {
@@ -107,18 +122,19 @@ function ruleEditor(values, changed, modal) {
       finish();
     }, { class: 'btn gov-remove' });
     const ok = button(t("确定"), () => {
-      text.setCustomValidity(text.value.trim() ? '' : t("请填写规则内容。"));
+      const draft = editRules(rules, index, text.value, form());
+      text.setCustomValidity(draft.error ?? '');
       if (!text.reportValidity()) return;
-      rules[index] = text.value.trim();
+      rules = draft.rules;
       finish();
     }, { class: 'btn primary' });
-    const dialog = editorDialog(title, text, remove, ok, () =>
+    const dialog = editorDialog(title, [help, text], remove, ok, () =>
       text.value === original || window.confirm(t("放弃本次编辑吗？")));
     function finish() {
       dialog.close();
       draw();
       changed();
-      const next = list.children[Math.min(index, rules.length - 1)] ?? add;
+      const next = rules.length ? list.children[Math.min(index, rules.length - 1)] : add;
       next.focus({ preventScroll: true });
       next.scrollIntoView({ block: 'nearest' });
     }
@@ -159,7 +175,13 @@ function personaFields(data, changed, modal) {
   const markdown = area(data.soulMarkdown, 15, { spellcheck: 'false', class: 'mono' });
   // Preserve source bytes on policy-only edits, including CRLF normalized by the textarea.
   const originalText = markdown.value;
-  const rules = ruleEditor(data.standingRules, changed, modal);
+  const form = () => ({
+    role: role.value.trim(),
+    styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
+  });
+  const rules = ruleEditor(data.standingRules, changed, modal, () => ({
+    displayName: name.value.trim(), ...form(),
+  }));
   const tagField = field(t("表达风格"), tags);
   const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), rules.nodes);
   const raw = h('div', { class: 'gov-source' }, field(t("SOUL.md 原文"), markdown));
@@ -167,11 +189,7 @@ function personaFields(data, changed, modal) {
   const formButton = button(t("结构化表单"), () => setMode('form'));
   const sourceButton = button('SOUL.md', () => setMode('markdown'));
   const note = hint('');
-  const formValues = () => ({
-    role: role.value.trim(),
-    styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
-    standingRules: rules.values(),
-  });
+  const formValues = () => ({ ...form(), standingRules: rules.values() });
   const initial = JSON.stringify(formValues());
   function plan() {
     return personaSavePlan(data.mode, view, {
@@ -223,8 +241,7 @@ function personaFields(data, changed, modal) {
   };
 }
 
-// Older consoles advertised Codex implicitly. An explicit empty list disables independent mode.
-export function judgeRuntime({ current, router, runtimes = ['codex'] }) {
+export function judgeRuntime({ current, router, runtimes = [] }) {
   if (runtimes.includes(current?.source)) return current.source;
   return runtimes.includes(router?.runtime) ? router.runtime : runtimes[0];
 }
@@ -234,7 +251,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const current = options.current;
   const modes = h('div', { class: 'gov-judge-modes', role: 'radiogroup', 'aria-label': t("判定方式") });
   const router = options.router;
-  const availableRuntimes = options.runtimes ?? ['codex'];
+  const availableRuntimes = options.runtimes ?? [];
   const savedMode = current?.source && current.source !== 'router' ? 'independent' : current?.source ?? (current ? 'api' : '');
   let mode = savedMode === 'independent' && !availableRuntimes.includes(current.source) ? '' : savedMode;
   let runtime = judgeRuntime(options);
@@ -271,7 +288,6 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const selections = new Map();
   if (savedMode === 'independent' && runtime === current.source) selections.set(runtime, { model: current.model, effort: current.effort ?? '' });
   const byRuntime = new Map();
-  if (Array.isArray(options.models)) byRuntime.set('codex', options.models);
   let catalog = [], loading = false, failed = false, sequence = 0;
   const fillEfforts = () => {
     const choice = catalog.find(entry => entry.id === modelChoice.value);
@@ -544,10 +560,7 @@ function policyFields(data, client, modal, notify, runtimeUI) {
   };
 }
 
-export function createGovernancePage({ client, errorText, runtimeUI = {
-  runtimeLabel: id => ({ codex: 'Codex', pi: 'Pi', copilot: 'GitHub Copilot' })[id] || id || '—',
-  runtimeIcon: () => null,
-} }) {
+export function createGovernancePage({ client, errorText, runtimeUI }) {
   const slot = h('div', { class: 'gov-editor' });
   const actions = h('div', { class: 'head-actions gov-actions' });
   let stop = () => {};
@@ -608,6 +621,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       }
     });
     function modal(node, edited) {
+      focusRead++;
       dialog = node;
       dialogChanged = edited;
       window.addEventListener('beforeunload', warnBeforeUnload);
@@ -628,7 +642,10 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       [id, button(labels[id], () => submit(id), { class: 'btn primary small', 'data-save': id, disabled: true })]));
     const policy = policyFields(data, client, modal, (text, fresh) => {
       if (!conflict) message.textContent = text;
-      if (fresh) status(fresh);
+      if (fresh) {
+        status(fresh);
+        watch();
+      }
     }, runtimeUI);
     policy.judge.firstElementChild.after(badges.judge);
     for (const id of Object.keys(policy.values)) {
@@ -661,8 +678,8 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
         const state = local ? 'draft' : data.sections[id];
         const label = { draft: t("未保存"), applied: t("已生效"), pending: t("待生效"),
           unchanged: t("未更改"), external: t("原文已更新"), unavailable: t("来源不可用"),
-          error: t("生效核验失败"), invalid: t("配置无效"), disabled: t("未启用") }[state];
-        badges[id].className = 'chip ' + (state === 'applied' ? 'ok' : ['disabled', 'unchanged'].includes(state) ? '' : 'warn');
+          error: t("生效核验失败") }[state];
+        badges[id].className = 'chip ' + (state === 'applied' ? 'ok' : state === 'unchanged' ? '' : 'warn');
         badges[id].textContent = label ?? t("未能核验");
         const retry = id === 'persona' && ['error', 'external'].includes(state);
         if (id === 'persona') buttons[id].textContent = state === 'external' ? t("加载原文") : labels[id];
@@ -749,13 +766,15 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     async function refreshOnFocus() {
       if (closed || stopped || conflict || fields.disabled || dialog?.open) return;
       const request = ++focusRead;
+      const sections = data.sections;
       try {
         const fresh = await client.governance();
         if (closed || stopped || conflict || fields.disabled || dialog?.open || request !== focusRead) return;
-        if (revisionChanged(data, fresh)) {
+        if (fresh?.revision == null || !fresh.sections?.persona) return status(null);
+        if (fresh.revision !== data.revision) {
           if (dirty) showConflict();
           else show(fresh);
-        } else {
+        } else if (sections === data.sections) {
           policy.syncJudge(fresh);
           status(fresh);
         }

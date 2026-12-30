@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
-import { judgeRuntime, personaSavePlan, watchApplication } from '../console/governance.js';
+import { editRules, judgeRuntime, personaSavePlan, watchApplication } from '../console/governance.js';
 
 test('persona editor is a settings tab with a memory shortcut on writable local sources', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
@@ -42,7 +42,37 @@ test('real persona edits keep the overwrite and discard protections in both dire
   assert.equal(personaSavePlan('form', 'form', both).replaceSource, true);
 });
 
-const initial = { revision: 'r1', applied: false, status: 'pending' };
+const form = { displayName: 'A', role: 'role', styleTags: ['clear'] };
+
+test('paste adds each nonblank line in order, or replaces just the selected rule', () => {
+  const original = Object.freeze(Array.from({ length: 15 }, (_, i) => 'rule ' + (i + 1)));
+  const batch = ' first \r\n\t\r\n second \r  third\nfirst\n';
+  const lines = ['first', 'second', 'third', 'first'];
+  assert.deepEqual(editRules(original, 15, batch, form).rules, [...original, ...lines]);
+  assert.deepEqual(editRules(original, 4, batch, form).rules, [...original.slice(0, 4), ...lines, ...original.slice(5)]);
+  assert.deepEqual(editRules(original, 0, ' - keep numbering ', form).rules, ['- keep numbering', ...original.slice(1)]);
+});
+
+test('the per-rule length limit never truncates a paste or accepts a partial batch', () => {
+  const full = 'a'.repeat(4096);
+  assert.deepEqual(editRules([], 0, full + '\n' + full, form).rules, [full, full]);
+  for (const text of [' \n\t', 'one\n\0two', 'one\n\n' + full + 'x', '😀'.repeat(2049)]) {
+    const result = editRules(['original'], 0, text, form);
+    assert.ok(result.error);
+    assert.equal(result.rules, undefined);
+  }
+});
+
+test('check the complete form in UTF-8 including headings and existing rules at the 48 KiB boundary', () => {
+  const rules = Array(4).fill('界'.repeat(4000));
+  const doc = '# A\n\n## 角色定位\nrole\n\n## 表达风格\nclear\n\n## 常驻行为约束 (Standing Rules)\n'
+    + rules.map(line => '- ' + line + '\n').join('') + '- \n';
+  const last = 'a'.repeat(48 * 1024 - Buffer.byteLength(doc));
+  assert.deepEqual(editRules(rules, 4, last, form).rules, [...rules, last]);
+  assert.ok(editRules(rules, 4, last + 'x', form).error);
+});
+
+const initial = { revision: 'r1', sections: { persona: 'pending' }, applied: false, status: 'pending' };
 
 test('instance governance reads and writes the same configuration with the original revision', async () => {
   const change = { action: 'limits', expected: 'r1', routerToolLimit: 12 };
@@ -70,7 +100,7 @@ function observe(read) {
 }
 
 test('only acknowledges the saved revision and stops checking on conflicts or failed reads', async () => {
-  const applied = { ...initial, status: 'applied', applied: true };
+  const applied = { ...initial, sections: { persona: 'applied' }, status: 'applied', applied: true };
   const sequence = [initial, applied];
   assert.deepEqual(await observe(() => sequence.shift()), [[initial, ''], [applied, '']]);
   const other = { ...applied, revision: 'r2' };
@@ -112,7 +142,7 @@ test('independent judges use the advertised runtimes and never infer support fro
   assert.equal(judgeRuntime({ router, runtimes: [] }), undefined);
   assert.equal(judgeRuntime({ router, runtimes: ['pi', 'codex'] }), 'codex');
   assert.equal(judgeRuntime({ router, current: { source: 'copilot' }, runtimes: ['copilot', 'codex'] }), 'copilot');
-  assert.equal(judgeRuntime({ router }), 'codex');
+  assert.equal(judgeRuntime({ router }), undefined);
 });
 
 test('only status checks opt into the small governance view', async () => {
@@ -146,15 +176,11 @@ test('a persistent pending section stops after six status reads, even on a full 
   assert.deepEqual(updates, ['', '', '', '', '', 'timeout']);
 });
 
-test('missing status is unconfirmed, and a saved permission revision is compared only when returned', async () => {
-  const saved = { revision: 'r1', permissionsRevision: 'a', sections: { persona: 'pending' } };
-  const applied = { revision: 'r1', sections: { persona: 'applied' } };
-  const result = state => new Promise(resolve => {
-    watchApplication({ governance: async () => state }, saved, (data, reason) => resolve([data, reason]), 0);
-  });
-  assert.deepEqual(await result({}), [null, undefined]);
-  assert.deepEqual(await result({ revision: 'r1' }), [null, undefined]);
-  assert.deepEqual(await result(applied), [applied, '']);
-  const other = { ...applied, permissionsRevision: 'b' };
-  assert.deepEqual(await result(other), [other, 'conflict']);
+test('incomplete status is unconfirmed and a source change alone is not an edit', async () => {
+  const applied = { revision: 'r1', sections: { persona: 'applied' }, status: 'applied' };
+  for (const partial of [{}, { revision: 'r1' }, { revision: 'r1', sections: {} }]) {
+    assert.deepEqual(await observe(() => partial), [[null, undefined]]);
+  }
+  const otherSource = { ...applied, source: 'openviking' };
+  assert.deepEqual(await observe(() => otherSource), [[otherSource, '']]);
 });

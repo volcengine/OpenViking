@@ -1592,7 +1592,6 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-editor, .gov-actions, .gov-dialog {
   --gov-primary: light-dark(#2159d6, #315fcf);
   --gov-primary-hover: light-dark(#194ab8, #3c66d4);
-  --gov-idle: light-dark(#506b9a, #405b91);
   --gov-line: light-dark(#d1d9e6, #414959);
   --gov-toggle: light-dark(#7a879b, #697587);
 }
@@ -1605,18 +1604,12 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   box-shadow: var(--shadow-sm);
 }
 .page-head .gov-actions .btn:hover:enabled { background: var(--conv-list); border-color: var(--conv-accent); color: var(--conv-accent-text); }
-.page-head .gov-actions .btn.primary, .gov-dialog .btn.primary {
+.gov-dialog .btn.primary {
   padding-inline: 18px; font-weight: 650; background: var(--gov-primary); border-color: var(--gov-primary); color: white;
 }
-.page-head .gov-actions .btn.primary:enabled:hover, .gov-dialog .btn.primary:enabled:hover {
+.gov-dialog .btn.primary:enabled:hover {
   color: white; background: var(--gov-primary-hover); border-color: var(--gov-primary-hover);
 }
-.page-head .gov-actions .btn.primary:disabled {
-  opacity: 1; background: var(--gov-idle); border-color: transparent; box-shadow: none; cursor: not-allowed;
-}
-.gov-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.page-head .gov-feedback .chip { display: inline-flex; gap: 6px; align-items: center; height: 32px; font-size: 13px; font-weight: 550; padding: 0 10px; }
-.page-head .gov-feedback:has(.gov-draft:not([hidden])) .chip.ok { display: none; }
 .gov-draft { font-size: var(--type-label); color: light-dark(#a34b08, var(--amber)); font-weight: 550; }
 .gov-icon { width: 17px; height: 17px; }
 .gov-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -1642,11 +1635,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-fields h2, .gov-dialog h2 { margin: 0; font-size: 16px; line-height: 23px; font-weight: 650; }
 .gov-fields h2 .gov-icon { width: 19px; height: 19px; color: var(--conv-accent-text); }
 .gov-fields strong { font-size: var(--type-body); line-height: 20px; font-weight: 550; }
-.gov-editor p.muted, .gov-description, .gov-dialog p, .gov-dialog small {
+.gov-editor p.muted, .gov-description, .gov-dialog p {
   color: var(--muted); font-size: var(--type-meta); line-height: 18px; margin: 0;
 }
 .gov-fields label { font-weight: 500; gap: 5px; }
-.gov-fields :is(input:not([type="checkbox"], [type="radio"]), textarea), .gov-dialog :is(input[type="search"],textarea) {
+.gov-fields :is(input:not([type="checkbox"], [type="radio"]), textarea), .gov-dialog textarea {
   font-family: inherit; background: var(--conv-canvas); color: var(--text); border: 1px solid var(--gov-line);
   font-size: var(--type-body); font-weight: 400; padding: 7px 10px; line-height: 20px; border-radius: 7px;
   min-width: 0; width: 100%; box-sizing: border-box;
@@ -1851,11 +1844,10 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 .gov-dialog[open] { display: flex; flex-direction: column; gap: 16px; }
 .gov-dialog::backdrop { background: rgb(13 23 43 / 38%); }
 .gov-dialog > header, .gov-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.gov-dialog > footer { padding-top: 14px; border-top: 1px solid var(--line); justify-content: flex-end; }
+.gov-dialog > footer { flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); justify-content: flex-end; }
 .gov-dialog .gov-remove { margin-inline-end: auto; }
 .gov-dialog .gov-remove { color: var(--red); border: 0; box-shadow: none; background: transparent; }
 .gov-dialog textarea { resize: vertical; min-height: 160px; }
-.gov-dialog small { font-size: var(--type-label); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .gov-editor .gov-switch input, .gov-switch input::before { transition: none; }
 }
