@@ -1107,7 +1107,7 @@ class BotCompileService:
                         task, idx=idx, done=done
                     ),
                 )
-            if not wave_pipeline.failures and not wave_conflicts:
+            if wave_pub and not wave_conflicts:
                 wave_record = {
                     "wave": wave_idx,
                     "created": wave_result.get("created", []),
@@ -1152,7 +1152,7 @@ class BotCompileService:
                 except Exception:
                     pass
 
-        if not all_failures and not all_conflicts and not partial:
+        if all_published or all_conflicts or used_receipt:
             try:
                 await retry_rate_limited(lambda: pipeline.client.rm(checkpoint_uri))
             except OpenVikingError as exc:

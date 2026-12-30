@@ -64,6 +64,42 @@ class UnsupportedSource(CompileFailure):
     """Input with no Compile reader. Transport, access and decoding failures remain errors."""
 
 
+_DATA_IMAGE_MD = re.compile(
+    r"!\[[^\]]*\]\(data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+\)",
+    re.IGNORECASE,
+)
+_DATA_IMAGE_URI = re.compile(
+    r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+",
+    re.IGNORECASE,
+)
+_RAW_BASE64_BLOB = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{160,}={0,2}(?![A-Za-z0-9+/=_-])")
+_OMITTED_IMAGE_PLACEHOLDER = "[embedded image omitted]"
+_OMITTED_BINARY_PLACEHOLDER = "[embedded binary data omitted]"
+
+
+def sanitize_source_text(text: str, uri: str = "") -> str:
+    """Strip inline base64 images/blobs and reject chunks that are pure encoded binary payload."""
+    if not text:
+        return text
+    cleaned = _DATA_IMAGE_MD.sub(_OMITTED_IMAGE_PLACEHOLDER, text)
+    cleaned = _DATA_IMAGE_URI.sub(_OMITTED_IMAGE_PLACEHOLDER, cleaned)
+    cleaned = _RAW_BASE64_BLOB.sub(_OMITTED_BINARY_PLACEHOLDER, cleaned)
+    if cleaned == text:
+        return text
+    orig_nonws = sum(1 for ch in text if not ch.isspace())
+    stripped_body = cleaned.replace(_OMITTED_IMAGE_PLACEHOLDER, "").replace(
+        _OMITTED_BINARY_PLACEHOLDER, ""
+    )
+    remain_nonws = sum(1 for ch in stripped_body if not ch.isspace())
+    if orig_nonws >= 200 and remain_nonws < 30 and (orig_nonws - remain_nonws) / orig_nonws >= 0.85:
+        raise UnsupportedSource(
+            "INVALID_ARGUMENT",
+            f"Encoded base64/binary payload without readable text: {uri}",
+            stage="pipeline",
+        )
+    return cleaned
+
+
 async def read_source(client, uri) -> str | CompileSourceRange:
     """Keep text reads intact and use stored VLM abstracts for image sources."""
     if get_media_type(urlsplit(uri).path, None) == "image":
@@ -102,7 +138,7 @@ async def read_source(client, uri) -> str | CompileSourceRange:
         raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
     if "\x00" in text:
         raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
-    return text
+    return sanitize_source_text(text, uri)
 
 
 async def verify_recovery_sources(

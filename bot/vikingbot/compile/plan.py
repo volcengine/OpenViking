@@ -38,9 +38,10 @@ DEFAULT_REDUCE_INSTRUCTIONS = (
 )
 
 DECLARED_ROUTING = (
-    "Group drafts only when they cover the same subject, entity, or business object and "
-    "belong in the same output file. Keep drafts about different pages apart even if they "
-    "share general terms or belong to the same broad category."
+    "Group drafts ONLY when they cover the exact same specific subject, entity, or business "
+    "object and belong in the same output file. Keep drafts about distinct subtopics, aspects, "
+    "or independent studies of a broad domain as separate pages connected by Markdown links "
+    "rather than piling them into one oversized cluster."
 )
 
 DEFAULT_SUMMARY_INSTRUCTIONS = (

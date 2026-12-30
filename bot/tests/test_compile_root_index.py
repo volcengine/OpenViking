@@ -191,3 +191,27 @@ def test_wave_checkpoint_signature_stability():
     )
     assert s1 == s2
     assert s1 != s3
+
+
+def test_sanitize_source_text_strips_inline_base64_and_rejects_pure_blobs():
+    import pytest
+    from vikingbot.compile.sources import UnsupportedSource, sanitize_source_text
+
+    prose = "# Study\nThis paper analyzes TB diagnostics in 200 patients.\n"
+    b64 = "A" * 400
+    mixed = f"{prose}\n![Figure 1](data:image/jpeg;base64,{b64})\nMore findings follow.\n"
+    cleaned = sanitize_source_text(mixed, "viking://resources/a.md")
+    assert "data:image/jpeg;base64," not in cleaned
+    assert b64 not in cleaned
+    assert "[embedded image omitted]" in cleaned
+    assert "TB diagnostics" in cleaned and "More findings follow." in cleaned
+
+    pure_blob = f"data:image/jpeg;base64,{b64}\n{b64}\n"
+    with pytest.raises(UnsupportedSource):
+        sanitize_source_text(pure_blob, "viking://resources/slice_2.md")
+
+    sliced_raw_b64 = f"{b64}\n{b64}\n"
+    with pytest.raises(UnsupportedSource):
+        sanitize_source_text(sliced_raw_b64, "viking://resources/slice_3.md")
+
+    assert sanitize_source_text(prose, "viking://resources/clean.md") == prose

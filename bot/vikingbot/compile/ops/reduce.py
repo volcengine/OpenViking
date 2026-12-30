@@ -54,13 +54,11 @@ async def run(runtime, node, groups):
                 + transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
-                "Read selected historical files before updating; preserve unrelated content."
-                + (
-                    " If updating an existing page would make it overly long (>20 KB), you may "
-                    "split it into an overview page at the original path plus focused subtopic pages."
-                    if historical_files
-                    else ""
-                ),
+                "Read selected historical files before updating; preserve unrelated content. "
+                "If a merged or updated page would become overly broad or long (>15-20 KB), "
+                "split it by meaningful semantic subtopics (e.g. a concise overview page at the "
+                "original path linked to focused subtopic pages); NEVER split mechanically into "
+                "numbered parts like `_1`, `_2`, or `part-1`.",
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {
@@ -143,13 +141,29 @@ async def run(runtime, node, groups):
                     aliases[draft_key] = final_path
         return result
 
-    outputs = await bounded_jobs(
-        groups,
-        merge_tracked,
+    # Schedule heaviest groups first (LPT) while preserving original group order in returned outputs.
+    indexed_groups = list(enumerate(groups))
+    scheduled = sorted(
+        indexed_groups,
+        key=lambda item: (
+            len(item[1].documents) + len(item[1].target_uris),
+            len(item[1].documents),
+        ),
+        reverse=True,
+    )
+
+    async def merge_indexed(item):
+        idx, group = item
+        return idx, await merge_tracked(group)
+
+    indexed_outputs = await bounded_jobs(
+        scheduled,
+        merge_indexed,
         concurrency=runtime.limits.merge_concurrency,
         failures=runtime.failures,
     )
-    return [document for job in outputs for document in job]
+    by_index = dict(indexed_outputs)
+    return [document for idx in range(len(groups)) for document in by_index.get(idx, ())]
 
 
 async def resolve_files(runtime, documents):

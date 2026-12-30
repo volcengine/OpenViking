@@ -37,7 +37,7 @@ class CompileLimits(BaseModel):
     shard_chars: int = Field(default=40_000, ge=1)
     # Maximum source characters processed in one incremental Wave; corpora above this budget
     # are automatically partitioned into sequential Waves merged into the target.
-    wave_max_chars: int = Field(default=5_000_000, ge=1)
+    wave_max_chars: int = Field(default=10_000_000, ge=1)
     # Documents one page-planning request assigns at once. An agent whose single reply
     # must stay short plans fewer documents per request.
     plan_batch_size: int = Field(default=250, ge=1, strict=True)

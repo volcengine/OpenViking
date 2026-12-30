@@ -213,12 +213,21 @@ async def run(runtime, documents):
         inventory.extend({"path": rel, "unchanged": True, "sources": []} for rel in unchanged_uris)
     inventory = _compact_inventory(inventory)
     refs = sorted({ref for doc in documents for ref in doc.source_refs})
+    subpage_hint = (
+        " You may organize detailed content into a concise hub at the declared report path plus "
+        f"convergent domain subpages under {', '.join(subpage_prefixes)} (reuse existing subpages "
+        "in existing_summary_subpages rather than creating one per batch, keeping total subpages "
+        "bounded). If a previous monolithic report is already large (>40 KB), split its detailed "
+        "themes into domain subpages and keep the hub scannable."
+        if subpage_prefixes
+        else ""
+    )
     incremental_hint = (
         " Previous report(s) are staged in previous_summary_files; update them by integrating "
         "the newly processed pages in summary_inventory while preserving all still-relevant "
-        "themes, details, and links. If maintaining topic subpages under a report's subdirectory "
-        "(e.g. <report-stem>/<topic>.md), only output the updated hub report and the specific "
-        "subpages added or modified by this batch; untouched subpages remain preserved on disk."
+        "themes, details, and links. When using topic subpages, only output the updated hub "
+        "report and the specific subpages added or modified by this batch; untouched subpages "
+        "remain preserved on disk."
         if previous_reports
         else ""
     )
@@ -249,6 +258,7 @@ async def run(runtime, documents):
             "tags), link only to page paths listed in summary_inventory or retained from "
             "previous_summary_files, and end with an empty CONFLICTS_CONTENT comment. Do not "
             "rewrite topic pages or the root index."
+            + subpage_hint
             + incremental_hint
             + "\n"
             + transform.instructions,

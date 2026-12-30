@@ -466,7 +466,7 @@ class CompileConfig(BaseModel):
         ),
     )
     wave_max_chars: int = Field(
-        default=5_000_000,
+        default=10_000_000,
         ge=1,
         strict=True,
         description=(
