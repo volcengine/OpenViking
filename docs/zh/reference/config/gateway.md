@@ -466,7 +466,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td class="ov-key"><code>recall_peer_scope</code></td>
       <td>Peer 范围</td>
       <td class="ov-def"><code>"all"</code></td>
-      <td><code>"all"</code> 优先当前 Peer 且可召回其他 Peer；<code>"actor"</code> 仅限用户级记忆与当前 Peer</td>
+      <td><code>"all"</code> 优先当前 Peer 且可召回其他 Peer；<code>"actor"</code> 仅召回用户级记忆与当前 Peer，<code>find</code>/<code>search</code>/<code>remember</code> 也默认使用该 Peer，模型仍可用 <code>peer_scope="all"</code> 检索所有 Peer（不写用户级记忆的设置见 <a href="../../agents/gateway/connect-clients#peer">Peer</a>）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>quotas</code></td>

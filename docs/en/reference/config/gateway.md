@@ -466,7 +466,7 @@ See [Gateway Overview](../../agents/gateway/overview.md).
       <td class="ov-key"><code>recall_peer_scope</code></td>
       <td>Peer scope</td>
       <td class="ov-def"><code>"all"</code></td>
-      <td><code>"all"</code> prioritizes request peer and recalls others; <code>"actor"</code> restricts to user memories and request peer</td>
+      <td><code>"all"</code> prioritizes request peer and recalls others; <code>"actor"</code> recalls only user memories and request peer, which is also the default for <code>find</code>/<code>search</code>/<code>remember</code>; the model can still search every peer with <code>peer_scope="all"</code> (to stop user-level writes, see <a href="../../agents/gateway/connect-clients#peer">peers</a>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>quotas</code></td>

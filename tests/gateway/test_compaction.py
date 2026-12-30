@@ -6,11 +6,11 @@ import copy
 import orjson
 import pytest
 from aiohttp import web
-from conftest import replay_records
+from conftest import USER_SETTINGS, USER_TARGETS, replay_records
 
 from openviking_gateway.blocks import block, history_hint
 from openviking_gateway.capture import reset_capture
-from openviking_gateway.client import VikingClient
+from openviking_gateway.client import VikingClient, VikingError
 from openviking_gateway.compaction import (
     HEADER,
     IN_PROGRESS,
@@ -673,6 +673,10 @@ async def test_gateway_disables_working_memory_without_replacing_user_policy(ver
                 "account_id": "tenant",
                 "user_id": "alice",
             }
+        if path == "/api/v1/admin/accounts/tenant/users/alice/settings":
+            if version != "0.5.4":
+                raise VikingError("openviking_http_403", 403)
+            return USER_SETTINGS
         bodies.append(body)
         return {}
 
@@ -688,7 +692,9 @@ async def test_gateway_disables_working_memory_without_replacing_user_policy(ver
     else:
         # An absent session policy lets OpenViking resolve the user's policy.
         assert "memory_policy" not in bodies[0]
-        assert bodies[1]["memory_policy"] == {"memory_types": ["events"]}
+        # A session policy replaces it, so it repeats the switches the user can read.
+        targets = USER_TARGETS if version == "0.5.4" else {}
+        assert bodies[1]["memory_policy"] == {**targets, "memory_types": ["events"]}
         assert bodies[3] == {"keep_recent_count": 2, "enable_working_memory": False}
     assert bodies[1]["memory_policy"]["memory_types"] == ["events"]
     assert bodies[2]["memory_policy"]["memory_types"] == []

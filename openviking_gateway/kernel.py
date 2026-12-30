@@ -59,7 +59,7 @@ from .records import RecordKind as K
 from .sealing import SESSION_NOTE, secret_note
 from .state_store import get_state
 from .storage import KernelStore, digest
-from .tool_catalog import reply_block_reason, select_tools, tool_block_reason
+from .tool_catalog import peer_tools, reply_block_reason, select_tools, tool_block_reason
 from .tool_protocols import hidden_chain, replay_hidden, reply_chain, tool_protocol
 from .tool_protocols.common import PREFIX, SummaryError
 from .vendors import parameter_fingerprint
@@ -487,11 +487,15 @@ class MemoryKernel:
             if tool_block_reason(body, protocol, upstream):
                 return {**root, "tools": [], "tool_skip_reason": ""}
             try:
-                tools = select_tools(await self.viking.tools(credential["openviking_key"]), policy)
+                catalog = await self.viking.tools(credential["openviking_key"])
             except VikingError:
                 # Nothing is stored, so the conversation's next request loads again.
                 return {**root, "tools": [], "tool_skip_reason": "tools_unavailable"}
-            value = {"tools": tools, "tool_skip_reason": ""}
+            value = {
+                "tools": select_tools(catalog, policy),
+                "peer_tools": peer_tools(catalog),
+                "tool_skip_reason": "",
+            }
             # Tools that arrive after the first injection are announced on the next one.
             if any(kind == K.INJECTION for kind, _ in records):
                 value["late"] = True
@@ -518,7 +522,8 @@ class MemoryKernel:
                 )
         if closed is not None and not used:
             tools, reason = [], closed["reason"]
-        return {**root, "tools": tools, "tool_skip_reason": reason}
+        filled = decision.get("peer_tools", [])
+        return {**root, "tools": tools, "peer_tools": filled, "tool_skip_reason": reason}
 
     @staticmethod
     def configure_tools(request, policy, owner):

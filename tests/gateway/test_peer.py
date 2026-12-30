@@ -363,11 +363,23 @@ async def test_actor_scope_without_a_peer_recalls_like_all(running_gateway):
     assert all("peer_scope" not in body for body in calls["search_body"])
 
 
-async def test_actor_scope_gives_tool_calls_the_peer(setup_kernel, credential, policy):
+@pytest.mark.parametrize(
+    "scope, declared",
+    [("actor", {"peer_id": TEXT}), ("actor", {}), ("all", {"peer_id": TEXT})],
+    ids=["actor", "actor_older_server", "all"],
+)
+async def test_tool_calls_get_the_peer_only_under_actor_scope(
+    setup_kernel, credential, policy, scope, declared
+):
     kernel, store, viking, _ = setup_kernel
-    policy.update(gateway_tools=True, recall_peer_scope="actor")
-    properties = {"query": TEXT, "mode": TEXT, "peer_scope": TEXT}
-    viking.catalog = [mcp_tool("find", {"query": TEXT}), mcp_tool("search", properties)]
+    policy.update(gateway_tools=True, recall_peer_scope=scope)
+    properties = {"query": TEXT, "mode": TEXT, "peer_scope": {**TEXT, "default": "all"}}
+    viking.catalog = [
+        mcp_tool("find", {"query": TEXT}, ("query",)),
+        mcp_tool("search", {**properties, **declared}),
+        mcp_tool("remember", {"messages": {"type": "array"}, **declared}),
+        mcp_tool("read", {"uri": TEXT}),
+    ]
     prepared = await kernel.prepare(
         {"messages": [{"role": "user", "content": "Find the deploy notes"}]},
         "chat",
@@ -377,14 +389,28 @@ async def test_actor_scope_gives_tool_calls_the_peer(setup_kernel, credential, p
         policy,
         peer="review-agent",
     )
+    # The model never sees the argument the gateway fills in, only how to reach other peers.
+    assert b"peer_id" not in orjson.dumps(prepared.body["tools"])
+    noted = [
+        tool["function"]["name"]
+        for tool in prepared.body["tools"]
+        if 'peer_scope="all"' in tool["function"]["description"]
+    ]
+    assert noted == (["openviking_find", "openviking_search"] if scope == "actor" else [])
+    # Nor does it see the server's default scope, which "actor" replaces.
+    assert (b'"default":"all"' in orjson.dumps(prepared.body["tools"])) == (scope == "all")
     viking.mcp = AsyncMock(return_value={"content": [{"type": "text", "text": "found"}]})
     executor = ToolExecutor(viking, store, prepared, credential, "", 1024)
+    remembered = {"messages": [{"role": "user", "content": "We ship on Fridays"}]}
     sent = []
     for index, (name, arguments) in enumerate(
         [
             ("find", {"query": "deploy"}),
+            ("search", {"query": "deploy", "mode": "context"}),
             ("search", {"query": "deploy", "mode": "context", "peer_scope": "all"}),
             ("search", {"query": "deploy", "mode": "list"}),
+            ("remember", remembered),
+            ("read", {"uri": "viking://resources/deploy.md"}),
         ]
     ):
         call = {
@@ -395,11 +421,17 @@ async def test_actor_scope_gives_tool_calls_the_peer(setup_kernel, credential, p
             },
         }
         assert not (await executor.execute(call))["failed"]
-        assert viking.mcp.call_args.kwargs == {"peer": "review-agent"}
+        assert viking.mcp.call_args.kwargs == ({"peer": "review-agent"} if scope == "actor" else {})
         sent.append(viking.mcp.call_args.args[2]["arguments"])
-    # Context search sweeps other peers unless told; list mode rejects peer_scope.
+    # Context search defaults to the peer, and the model's own scope wins; list mode
+    # rejects peer_scope.
+    filled = {"peer_id": "review-agent"} if declared and scope == "actor" else {}
+    narrowed = {"peer_scope": "actor"} if scope == "actor" else {}
     assert sent == [
         {"query": "deploy"},
-        {"query": "deploy", "mode": "context", "peer_scope": "actor"},
-        {"query": "deploy", "mode": "list"},
+        {"query": "deploy", "mode": "context", **narrowed, **filled},
+        {"query": "deploy", "mode": "context", "peer_scope": "all", **filled},
+        {"query": "deploy", "mode": "list", **filled},
+        {**remembered, **filled},
+        {"uri": "viking://resources/deploy.md"},
     ]

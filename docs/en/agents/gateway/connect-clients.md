@@ -36,7 +36,11 @@ On a new conversation's first request, send `X-OpenViking-Context: {"recall":fal
 
 ### Tell memory apart by peer {#peer}
 
-When one key serves multiple counterparts, pass `X-OpenViking-Actor-Peer: <peer-id>` (single valid segment; invalid returns `400 peer_invalid`; falls back to `default_peer_id`). Recall includes that peer's memory and user messages tag `peer_id`; set `recall_peer_scope: "actor"` to exclude other peers. **Note**: peer scoping narrows recall only — issue [one key per person](studio-management.md#issue-a-key) for hard isolation.
+When one key serves multiple counterparts, pass `X-OpenViking-Actor-Peer: <peer-id>` (single valid segment; invalid returns `400 peer_invalid`; falls back to `default_peer_id`). Recall includes that peer's memory and user messages tag `peer_id`; set `recall_peer_scope: "actor"` to leave other peers out of recall and make the request peer the default for the `find`, `search` and `remember` tools; the model can still search every peer with `search` (`mode="context"`, `peer_scope="all"`).
+
+To keep conversations with a peer from writing user-level memories, use `recall_peer_scope: "actor"` and set `memory_policy.self.enabled` to `false` for the OpenViking user ([user settings](../../reference/api/admin.md#patch-user-settings)); under `"all"`, `remember` names no peer and would then save nothing.
+
+**Note**: peer scoping is not access isolation; issue [one key per person](studio-management.md#issue-a-key) for hard isolation.
 
 ### Add custom headers per client {#add-a-header}
 

@@ -51,6 +51,18 @@ TOOL_OVERRIDES = {
     },
 }
 
+# Added under recall_peer_scope "actor", where the gateway fills in the request's peer.
+ACTOR_SCOPE_NOTES = {
+    "find": (
+        " Results cover the user's own and the current peer's context; to include other "
+        'peers, use search with mode="context" and peer_scope="all".'
+    ),
+    "search": (
+        " Results default to the user's own and the current peer's context; pass "
+        'peer_scope="all" with mode="context" to also search other peers.'
+    ),
+}
+
 
 def reply_block_reason(body):
     """Why the reply is not a single text completion the gateway may add to, or ``""``."""
@@ -91,6 +103,11 @@ def tool_block_reason(body, protocol, upstream, restores_reasoning=True):
     return ""
 
 
+def peer_tools(catalog):
+    """The tools whose peer_id the gateway fills in; older OpenViking servers declare none."""
+    return [t["name"] for t in catalog if "peer_id" in t["inputSchema"].get("properties", {})]
+
+
 def select_tools(catalog, policy):
     """Freeze the MCP tools the policy leaves enabled, then any native tools, as functions."""
     disabled = set(policy.get("disabled_tools", []))
@@ -120,12 +137,22 @@ def select_tools(catalog, policy):
                 "minimum": 0,
                 "description": "Zero-based index of a file attached to this conversation.",
             }
+        if "peer_id" in schema.get("properties", {}):
+            del schema["properties"]["peer_id"]
+            if "peer_id" in schema.get("required", []):
+                schema["required"].remove("peer_id")
+        description = tool.get("description", "") + override.get("description", "")
+        if policy.get("recall_peer_scope") == "actor":
+            description += ACTOR_SCOPE_NOTES.get(name, "")
+            # The server's default is "all"; a model that echoes it would widen the search.
+            # Not "actor" instead: list mode rejects that value.
+            schema.get("properties", {}).get("peer_scope", {}).pop("default", None)
         selected.append(
             {
                 "type": "function",
                 "function": {
                     "name": PREFIX + name,
-                    "description": tool.get("description", "") + override.get("description", ""),
+                    "description": description,
                     "parameters": schema,
                 },
             }
