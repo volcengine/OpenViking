@@ -338,15 +338,22 @@ async def test_ask_corrects_a_reply_the_runner_left_unchecked(pipeline):
     assert seen[1][3].startswith("Correct the JSON result:")
 
 
-@pytest.mark.parametrize("staged", ["inputs/shard.md", "inputs/0.md"])
+@pytest.mark.parametrize(
+    "stage, draft_count", [("map", 0), ("reduce", 1), ("reduce", 4), ("reduce", 5)]
+)
 @pytest.mark.parametrize("tools", ["loop", "remote"])
-async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged, tools):
+async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, stage, draft_count, tools):
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
-    await pipeline.files.sandbox.write_file("drafts/0.md", "# Draft\n")
     assignment = {"inputs": [{"id": source.source_id, "payload": source.metadata}]}
-    if staged == "inputs/0.md":
-        assignment = {"documents": [vars(Document("topic.md", "drafts/0.md", [source.source_id]))]}
-    stage = "map" if "inputs" in assignment else "reduce"
+    if draft_count:
+        documents = []
+        for index in range(draft_count):
+            path = f"drafts/{index}.md"
+            await pipeline.files.sandbox.write_file(path, f"# Draft {index}\n")
+            documents.append(vars(Document(f"topic-{index}.md", path, [source.source_id])))
+        assignment = {"documents": documents}
+    staged = [f"inputs/{index}.md" for index in range(draft_count)] or ["inputs/shard.md"]
+    draft_bundle = "inputs/drafts.md" if tools == "loop" and draft_count > 4 else None
 
     class Runner:
         tracks_target_reads = True
@@ -366,13 +373,23 @@ async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged, 
     job = pipeline.runner.job
     root = f"{COMPILE_DRAFT_ROOT}/{job.attempt_id}"
     assert job.output == f"{root}/output" and job.reads == (pipeline.request.skill, pipeline.target)
-    assert set(job.files) == {"assignment.json", staged}
-    # The job carries what the sandbox holds at the path the worker reads.
-    assert await pipeline.files.sandbox.read_file(f"{root}/{staged}") == job.files[staged]
-    assert json.loads(job.files["assignment.json"]).get("inputs") == assignment.get("inputs")
+    expected_files = {"assignment.json", *staged}
+    if draft_bundle:
+        expected_files.add(draft_bundle)
+    assert set(job.files) == expected_files
+    for path in expected_files:
+        assert await pipeline.files.sandbox.read_file(f"{root}/{path}") == job.files[path]
+    spec = json.loads(job.files["assignment.json"])
+    assert spec.get("inputs") == assignment.get("inputs")
+    assert spec.get("draft_bundle") == draft_bundle
+    if draft_count:
+        assert [doc["content_file"] for doc in spec["documents"]] == staged
+        for index, path in enumerate(staged):
+            assert job.files[path] == f"# Draft {index}\n"
     # Only the loop's runner gets instructions that name its file tools.
     task = job.messages[0]["content"]
-    assert ("Read assignment.json with read_file" in task) == (tools == "loop")
+    assert ("read_file" in task) == (tools == "loop")
+    assert ("its draft_bundle once" in task) == bool(draft_bundle)
     assert ("Use write_file and edit_file" in task) == (tools == "loop")
     assert ("The run message holds assignment.json" in task) == (tools == "remote")
 

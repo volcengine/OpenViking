@@ -492,6 +492,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
     )
+    file_tools = getattr(runtime.runner, "file_tools", True)
     bundled_drafts = []
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
@@ -508,7 +509,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             }
         )
         files[path] = draft
-        if len(documents) > 4:
+        if file_tools and len(documents) > 4:
             bundled_drafts.append(f"--- Draft {index + 1}: {document['path']} ---\n{draft}")
     if bundled_drafts:
         path = "inputs/drafts.md"
@@ -530,7 +531,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         }
     files["assignment.json"] = json.dumps(assignment, ensure_ascii=False)
     await sandbox.write_file(f"{root}/assignment.json", files["assignment.json"])
-    if getattr(runtime.runner, "file_tools", True):
+    if file_tools:
         reading = (
             "Read assignment.json with read_file, then read the whole shard bundle it names with "
             "one read_file call. "
