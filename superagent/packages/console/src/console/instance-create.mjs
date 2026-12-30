@@ -13,10 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as platform from '../../../daemon/src/platform/index.mjs';
-import { OV_SOUL_URI, ownSoulUri, rolePresetText, withNamePlaceholder } from '../../../daemon/src/conversation-policy.mjs';
+import { OV_SOUL_URI, rolePresetText } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
-import { soulRole, writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
+import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
+import { ownSoulUri, soulRole, withNamePlaceholder } from '../../../cli/src/soul.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -668,7 +669,7 @@ export function createInstanceCreator({
 
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
             // What the first start's onboarding goes by, as setup leaves it.
-            try { writeOnboardingSeed(dataDir, { role: seededRole, language: body.language, appId: bound?.appId, brand: bound?.brand }); } catch {}
+            try { writeOnboardingSeed(dataDir, { role: seededRole }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}

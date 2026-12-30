@@ -41,7 +41,7 @@ const ERROR_TEXT = localized(() => ({
   invalid_onebot_url: t("WebSocket 地址应以 ws:// 或 wss:// 开头，例如 ws://127.0.0.1:3001。"),
   invalid_onebot_token: t("Access Token 不能为空，且不能包含空格。"),
   invalid_lark_app_id: t("App ID 应以 cli_ 开头。"),
-  privacy_consent_required: t("还没选给它多大权限。"),
+  privacy_consent_required: t("还没选同意还是不同意。"),
   lark_cli_missing: t("当前环境缺少 lark-cli，无法接入飞书渠道，请检查安装。"),
   lark_policy_refused: t("飞书平台拒绝给该应用签发访问凭证（常见于受限账号），请更换企业账号或应用。"),
   lark_credentials_invalid: t("App ID 或 App Secret 无效，或者租户（飞书 / Lark）选错了。"),
@@ -146,6 +146,13 @@ export function noticePanel(h, title, rows, extra = null) {
     extra);
 }
 
+// Where the permissions of the Feishu/Lark app just connected are edited, once
+// a flow is done; nothing for another channel.
+export function permissionsLine(h, { permissionsUrl = null }) {
+  return permissionsUrl ? h('p', { class: 'form-done-tip' }, t("以后想改权限，在飞书开放平台上编辑就行。"), ' ',
+    h('a', { class: 'link', href: permissionsUrl, target: '_blank', rel: 'noopener noreferrer' }, t("打开它的权限页 ↗"))) : null;
+}
+
 // A page to confirm in the browser: the button opens it in a new tab. Its code
 // is folded away for who would rather use a phone, and drawn large, since the
 // link of a page that makes an app carries all it asks for.
@@ -227,9 +234,9 @@ export function createChannelForm({
     // Per-channel values kept across switching so users don't lose typing.
     lark: {
       source: mode === 'create' ? 'create' : 'select',
-      // How much it is given: nothing until chosen, so sending the form alone
-      // agrees to nothing.
-      range: null,
+      // Whether it may act as them: nothing until chosen, so sending the form
+      // alone agrees to nothing.
+      consent: null,
       moreOpen: false,
       appId: '',
       appSecret: '',
@@ -361,12 +368,11 @@ export function createChannelForm({
       extra);
   }
 
-  // What the consent says, and how much there is to choose from: less for a Q&A
-  // assistant, and never the bot alone for an app typed in, which only the
-  // owner's login ties to them (cli/src/privacy-consent.mjs).
+  // What the consent says and the two answers, one of which an app typed in does
+  // not have: only the owner's login ties it to them (cli/src/privacy-consent.mjs).
   function larkConsent() {
-    const { ranges, ...notice } = catalog.consent[catalog.role === 'qa' ? 'qa' : 'any'][language];
-    return { ...notice, ranges: ranges.filter(({ access }) => access !== 'bot' || formState.lark.source !== 'manual') };
+    const { choices, typedChoices, ...notice } = catalog.consent[catalog.role === 'qa' ? 'qa' : 'any'][language];
+    return { ...notice, choices: formState.lark.source === 'manual' ? typedChoices : choices };
   }
 
   function currentPayload() {
@@ -375,7 +381,7 @@ export function createChannelForm({
       const s = formState.lark;
       return {
         source: s.source,
-        range: s.range,
+        consent: s.consent,
         ...(s.source === 'manual' ? { appId: s.appId, appSecret: s.appSecret, brand: s.brand } : {}),
       };
     }
@@ -420,13 +426,14 @@ export function createChannelForm({
   function renderLarkFields() {
     const s = formState.lark;
     const manual = s.source === 'manual';
-    const { title: noticeTitle, rows, url, ranges } = larkConsent();
-    const access = ranges.find(({ value }) => value === s.range)?.access;
-    const next = manual ? t("接下来打开一个飞书页面，授权它用你的身份读写飞书。")
-      : access === 'bot' ? t("接下来打开一个飞书页面，建机器人。")
-        : access ? t("接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。") : t("选好再打开飞书页面。");
-    const radio = (key, options) => h('div', { class: 'setup-options', role: 'radiogroup' }, options.map(([value, title, hint]) => h('button', {
-      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(s[key] === value),
+    const { title: noticeTitle, rows, url, choices } = larkConsent();
+    const answer = choices.find(({ value, disabled }) => value === s.consent && !disabled);
+    const next = !answer ? t("选好再打开飞书页面。")
+      : manual ? t("接下来打开一个飞书页面，授权它用你的身份读写飞书。")
+        : answer.access === 'bot' ? t("接下来打开一个飞书页面，建机器人。")
+          : t("接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。");
+    const radio = (key, options) => h('div', { class: 'setup-options', role: 'radiogroup' }, options.map(([value, title, hint, disabled = false]) => h('button', {
+      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(s[key] === value && !disabled), disabled,
       onclick: () => { s[key] = value; fieldErrors = {}; topError = ''; draw(); },
     }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), hint ? h('small', {}, hint) : null))));
 
@@ -443,8 +450,9 @@ export function createChannelForm({
     ];
 
     return [
-      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("完整说明 ↗"))),
-      field('range', t("给它多大权限"), radio('range', ranges.map(({ value, label, hint }) => [value, label, hint])), { hint: next }),
+      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("每块权限用来做什么 ↗"))),
+      field('consent', t("同意它用你的身份读写飞书吗"), radio('consent', choices.map(({ value, label, hint, disabled }) => [value, label, hint, disabled])),
+        { hint: [next, answer?.later].filter(Boolean).map((line) => h('div', {}, line)) }),
       h('details', {
         class: 'form-more', open: s.moreOpen || manual,
         ontoggle: (event) => { s.moreOpen = event.target.open; },

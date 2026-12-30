@@ -17,7 +17,6 @@ import { createRequire } from 'node:module';
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import { capabilities } from '../../../daemon/src/capabilities.mjs';
 import { bundledLarkCli } from '../../../daemon/src/lark-cli-bin.mjs';
-import { writeOnboardingApp } from '../../../daemon/src/onboarding.mjs';
 import { qrMatrix } from '../../../cli/src/qr-code.mjs';
 import { readManifest } from '../../../cli/src/manifest.mjs';
 import { emailAccountPath, emailInstanceId, mailboxesOf, providerFor, readEmailAccount } from '../../../cli/src/email.mjs';
@@ -111,8 +110,8 @@ function validOneBotUrl(raw) {
   }
 }
 
-// What a new Feishu/Lark app may be given, for the page to say and ask: a Q&A
-// assistant is offered less (privacy-consent.mjs).
+// What agreeing to a new Feishu/Lark app comes to, for the page to say and ask:
+// less for a Q&A assistant (privacy-consent.mjs).
 export const consentCatalog = () => ({ any: consentPage(), qa: consentPage({ role: 'qa' }) });
 
 export function validateChannelInput(type, payload = {}, {
@@ -228,10 +227,10 @@ export function validateChannelInput(type, payload = {}, {
       if (!appSecret) fieldErrors.appSecret = 'required';
       app = { appId, appSecret, brand, ownerOpenId: null };
     }
-    const agreed = consentTo(payload.range, { role, typed: source === 'manual' });
-    if (!agreed) fieldErrors.range = 'privacy_consent_required';
+    const answer = consentTo(payload.consent, { role, typed: source === 'manual' });
+    if (!answer) fieldErrors.consent = 'privacy_consent_required';
     if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-    return { source, app, access: agreed.access, privacyConsent: agreed.consent };
+    return { source, app, access: answer.access, privacyConsent: answer.consent };
   }
 
   throw new FlowError(400, 'unsupported_channel');
@@ -277,8 +276,8 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
     },
 
     async bindLark({ plan, input, profile, larkCliBin, signal, onScan, onStep, onWarning }) {
-      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, saveUnavailable, scanApp },
-        { LarkCli }, { larkScopes, readSettled }] = await Promise.all([
+      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, permissionsUrl, saveAsked, scanApp },
+        { LarkCli }, { endOwnerLogin, larkScopes, readSettled }] = await Promise.all([
         import('../../../cli/src/lark-app.mjs'),
         import('../../../cli/src/lark-cli.mjs'),
         import('../../../cli/src/setup.mjs'),
@@ -336,19 +335,19 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
         throw new FlowError(400, 'lark_webhook_unsupported');
       }
       const missing = inspected && missingConfig(scopes, inspected);
+      // What a page of ours asked for is kept with the instance, so that nothing
+      // asks for it again (lark-app.mjs).
+      if (missing && !input.app) saveAsked(plan.dataDir, { appId: app.appId, scopes, missing });
       if (missing && lacksAny(missing)) {
-        // What a page of ours was confirmed without is not on offer, or awaits
-        // an administrator: kept with the instance, so that nothing asks for it
-        // again (lark-app.mjs).
-        if (!input.app) saveUnavailable(plan.dataDir, app.appId, missing);
         onWarning(input.app ? 'lark_missing_config' : inspected.online && !inspected.pendingReview ? 'lark_unavailable' : 'lark_awaiting');
       }
 
+      const about = { appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null, permissionsUrl: permissionsUrl(app) };
       if (scopes.user.length === 0) {
-        await larkCli.logoutUser({ profile }).catch(() => {});
+        await endOwnerLogin({ larkCli, profile });
         await larkCli.configureProfile({ profile, ...app });
-        await larkCli.logoutUser({ profile }).catch(() => {});
-        return { profile, ownerOpenId: app.ownerOpenId ?? null, appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null };
+        await endOwnerLogin({ larkCli, profile });
+        return { profile, ownerOpenId: app.ownerOpenId ?? null, ...about };
       }
 
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
@@ -383,7 +382,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
       if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
         onWarning('lark_different_owner_accounts');
       }
-      return { profile, ownerOpenId, appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null };
+      return { profile, ownerOpenId, ...about };
     },
 
     async bindWeixin({ dataDir, signal, onScan, onStatus, onInputRequest }) {
@@ -1085,7 +1084,6 @@ export function createChannelFlows({
             current.privacyConsent = validated.privacyConsent;
           }
         });
-        if (type === 'lark') try { writeOnboardingApp(agent.dataDir, bound); } catch {}
         const restart = startServiceJob('restart', agent.id);
         return {
           instanceId: agent.id,

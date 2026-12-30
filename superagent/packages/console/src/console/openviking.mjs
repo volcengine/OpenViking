@@ -9,7 +9,7 @@ import path from 'node:path';
 import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
 import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
 import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
-import { soulRole } from '../../../daemon/src/onboarding.mjs';
+import { soulRole } from '../../../cli/src/soul.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { inputMemoryMarkers } from './text.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';

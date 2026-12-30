@@ -65,6 +65,9 @@ export function openApiBase(brand) {
   return brand === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn';
 }
 
+// Where whoever manages an app adds and takes off its permissions.
+export const permissionsUrl = ({ appId, brand }) => `${openApiBase(brand)}/app/${appId}/auth`;
+
 // scopes: { tenant: [...], user: [...] }. onQRCode({ url, expiresIn }) shows
 // the code; onStatus gets polling / slow_down / domain_switched. `appId` is
 // the app an `update` scan changes. Resolves with
@@ -208,27 +211,30 @@ export function awaitsApproval(inspected, missing) {
   return !inspected.online || (inspected.pendingReview && Boolean(missing.events?.includes(MESSAGE_EVENT)));
 }
 
-// What Feishu/Lark does not open to this app. Its confirm page leaves out,
-// without a word, every scope the platform or the organization's policy does
-// not offer there, so scanning again never adds it: what an app still lacks
-// after a confirmed scan is kept beside the instance and is no longer reported
-// as something to complete. So is what a version awaiting an administrator may
-// still bring: once it has, the app no longer lacks it. Never the message
-// event: every bot can have it, and is of no use without.
-const unavailableFile = (dataDir) => path.join(dataDir, 'lark-app.json');
+// What the app's last confirmed page asked for is kept beside the instance, and
+// what it lacks of that is no longer reported as something to complete. A
+// permission can be missing for two reasons, and asking again helps with
+// neither: the page leaves out, without a word, every scope the platform or the
+// organization's policy does not offer the app, and the owner may since have
+// taken one off in the developer console, as setup tells them they can. What a
+// version awaiting an administrator brings is there once it is approved. Events
+// and callbacks count only when the page did not bring them, and the message
+// event never does: every bot can have it, and is of no use without.
+const askedFile = (dataDir) => path.join(dataDir, 'lark-app.json');
 
-export function saveUnavailable(dataDir, appId, missing) {
+// `missing` (missingConfig): what the app lacked right after the page.
+export function saveAsked(dataDir, { appId, scopes, missing }) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const unavailable = { ...missing, events: missing.events?.filter((event) => event !== MESSAGE_EVENT) ?? null };
-  fs.writeFileSync(unavailableFile(dataDir), `${JSON.stringify({ appId, unavailable }, null, 2)}\n`, { mode: 0o600 });
+  const asked = { scopes, events: missing.events?.filter((event) => event !== MESSAGE_EVENT) ?? null, callbacks: missing.callbacks };
+  fs.writeFileSync(askedFile(dataDir), `${JSON.stringify({ appId, asked }, null, 2)}\n`, { mode: 0o600 });
 }
 
-// `missing` (missingConfig) without what is known to be unavailable to the app.
-export function withoutUnavailable(missing, { dataDir, appId }) {
+// `missing` (missingConfig) without what the app was asked for before.
+export function withoutAsked(missing, { dataDir, appId }) {
   let known = null;
   try {
-    const saved = JSON.parse(fs.readFileSync(unavailableFile(dataDir), 'utf8'));
-    if (saved.appId === appId) known = saved.unavailable;
+    const saved = JSON.parse(fs.readFileSync(askedFile(dataDir), 'utf8'));
+    if (saved.appId === appId) known = saved.asked;
   } catch { /* None kept. */ }
   if (!known) return missing;
   const left = (items, gone) => items && items.filter((item) => !gone?.includes(item));

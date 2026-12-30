@@ -1,5 +1,5 @@
-import { language, localized, t } from './i18n.js';
-import { channelErrorText, createChannelForm, renderAuthRequiredCard } from './channel-form.js';
+import { localized, t } from './i18n.js';
+import { channelErrorText, createChannelForm, permissionsLine, renderAuthRequiredCard } from './channel-form.js';
 
 // Standalone 3-step "New instance" form page (#/instances/new):
 // Step 1: OpenViking memory connection
@@ -712,7 +712,6 @@ export function createInstanceNewPage({
           workspace: draft.workspace.trim(),
           role: draft.role === 'keep' ? null : draft.role,
           soulAction: replacesSoul() ? 'replace' : 'keep',
-          language,
           ovToken: draft.ovVerified?.ovToken,
           identityMode: draft.identityMode,
           runtimeId: draft.runtimeId,
@@ -776,6 +775,7 @@ export function createInstanceNewPage({
         result.firstMessageHint
           ? h('div', { class: 'banner warn form-done-tip' }, t("最后一步：请用手机微信给该机器人发送一条消息，以建立会话连接。"))
           : null,
+        permissionsLine(h, result),
         h('div', { class: 'setup-actions form-actions' },
           h('a', { class: 'btn', href: '#/channels/new' }, t("继续添加其他渠道")),
           h('span', { class: 'grow' }),

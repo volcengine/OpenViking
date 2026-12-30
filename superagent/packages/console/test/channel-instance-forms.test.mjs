@@ -11,11 +11,11 @@ import { consentCatalog, createChannelFlows, validateChannelInput } from '../src
 import { listInstances } from '../src/console/instance.mjs';
 import { createInstanceCreator } from '../src/console/instance-create.mjs';
 import { createConsoleClient } from '../console/client.js';
-import { createChannelForm } from '../console/channel-form.js';
+import { createChannelForm, permissionsLine } from '../console/channel-form.js';
 import { language, t as shown } from '../console/i18n.js';
 import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
-import { CALLBACKS, EVENTS } from '../../cli/src/lark-app.mjs';
+import { CALLBACKS, EVENTS, withoutAsked } from '../../cli/src/lark-app.mjs';
 import { larkScopes } from '../../cli/src/setup.mjs';
 
 function makeTempEnv(t) {
@@ -129,28 +129,26 @@ test('validateChannelInput enforces format rules across all 8 channels', () => {
   // Lark: an App ID typed in starts with cli_
   const typed = { source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', brand: 'lark' };
   assert.throws(() => validateChannelInput('lark', { ...typed, appId: 'bad' }),
-    (e) => e.details.fieldErrors.appId === 'invalid_lark_app_id' && e.details.fieldErrors.range === 'privacy_consent_required');
-  assert.equal(validateChannelInput('lark', { ...typed, range: 'noMessages' }).app.brand, 'lark');
+    (e) => e.details.fieldErrors.appId === 'invalid_lark_app_id' && e.details.fieldErrors.consent === 'privacy_consent_required');
+  assert.equal(validateChannelInput('lark', { ...typed, consent: 'agree' }).app.brand, 'lark');
 });
 
-test('a Feishu/Lark app is given what was chosen for it, and nothing until something is', () => {
-  const chosen = (payload, about) => {
+test('a Feishu/Lark app is given what its owner agreed to, and nothing is made until they answer', () => {
+  const answered = (payload, about) => {
     const { access, privacyConsent } = validateChannelInput('lark', { source: 'create', ...payload }, about);
     return [access, privacyConsent.capabilities];
   };
   const refused = (payload, about) => assert.throws(() => validateChannelInput('lark', { source: 'create', ...payload }, about),
-    (e) => e.details.fieldErrors.range === 'privacy_consent_required');
-  assert.deepEqual(chosen({ range: 'all' }), ['owner', ['ownerMessages', 'ownerDocs', 'ownerCalendar']]);
-  assert.deepEqual(chosen({ range: 'noMessages' }), ['owner', ['ownerDocs', 'ownerCalendar']]);
-  assert.deepEqual(chosen({ range: 'bot' }), ['bot', []]);
+    (e) => e.details.fieldErrors.consent === 'privacy_consent_required');
+  assert.deepEqual(answered({ consent: 'agree' }), ['owner', ['ownerMessages', 'ownerDocs', 'ownerCalendar']]);
+  assert.deepEqual(answered({ consent: 'decline' }), ['bot', []]);
   refused({});
-  refused({ range: 'everything' });
+  refused({ consent: 'everything' });
   // The old shape agrees to nothing.
   refused({ privacyConsent: { accepted: true, capabilities: ['ownerDocs'] } });
-  // Not on offer: the owner's chats for a Q&A assistant, and the bot alone for an app that only their login ties to them.
-  refused({ range: 'all' }, { role: 'qa' });
-  assert.deepEqual(chosen({ range: 'noMessages' }, { role: 'qa' }), ['owner', ['ownerDocs', 'ownerCalendar']]);
-  refused({ source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', range: 'bot' });
+  // A Q&A assistant goes without the owner's chats, and an app that only their login ties to them needs it.
+  assert.deepEqual(answered({ consent: 'agree' }, { role: 'qa' }), ['owner', ['ownerDocs', 'ownerCalendar']]);
+  refused({ source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', consent: 'decline' });
 });
 
 // The form as the page draws it: elements as plain objects.
@@ -170,45 +168,59 @@ function drawnForm(t, options) {
   return {
     form, text: () => text(form.el),
     chosen: () => radios().filter((node) => node['aria-checked'] === 'true').map(text),
-    offers: (label) => radios().some((node) => text(node).startsWith(label)),
+    offers: (label) => radios().some((node) => text(node).startsWith(label) && !node.disabled),
     press: (label) => radios().find((node) => text(node).startsWith(label)).onclick(),
     submit: () => all(form.el).find(({ tag }) => tag === 'form').onsubmit({ preventDefault() {} }),
   };
 }
 
-test('the page starts with nothing agreed to, and offers what fits the instance and the app', async (t) => {
+test('the page starts with neither answer chosen, and says what each comes to for the instance and the app', async (t) => {
   const channels = [{ id: 'lark', canBePrimary: true, available: true }];
   const { any, qa: less } = consentCatalog();
-  const [all, noMessages, bot] = any[language].ranges.map(({ label }) => label);
+  const [agree, decline] = any[language].choices;
   const sees = ({ rows: [[, text]] }) => text;
   const sent = [];
   const open = (catalog) => drawnForm(t, { mode: 'create', catalog: { channels, consent: consentCatalog(), ...catalog },
-    onStart: async ({ payload }) => { sent.push(payload); throw Object.assign(new Error('refused'), { code: 'validation_failed', fieldErrors: { range: 'privacy_consent_required' } }); } });
+    onStart: async ({ payload }) => { sent.push(payload); throw Object.assign(new Error('refused'), { code: 'validation_failed', fieldErrors: { consent: 'privacy_consent_required' } }); } });
   const page = open({ role: 'colleague' });
   assert.deepEqual(page.chosen(), [shown('新建一个')]);
-  assert.ok(page.text().includes(sees(any[language])));
+  assert.ok(page.text().includes(sees(any[language])) && page.text().includes(shown('同意它用你的身份读写飞书吗')));
+  assert.ok(!page.text().includes(agree.later));
   await page.submit();
-  assert.deepEqual(sent, [{ source: 'create', range: null }], 'sending the form alone agrees to nothing');
-  assert.ok(page.text().includes(shown('还没选给它多大权限。')));
-  page.press(noMessages);
-  assert.deepEqual(page.form.getState().payload, { source: 'create', range: 'noMessages' });
+  assert.deepEqual(sent, [{ source: 'create', consent: null }], 'sending the form alone agrees to nothing');
+  assert.ok(page.text().includes(shown('还没选同意还是不同意。')));
+  // Either answer says what comes next, and where to edit the permissions later.
+  for (const [choice, next] of [[agree, '接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。'], [decline, '接下来打开一个飞书页面，建机器人。']]) {
+    page.press(choice.label);
+    assert.deepEqual(page.form.getState().payload, { source: 'create', consent: choice.value });
+    assert.ok(page.text().includes(shown(next)) && page.text().includes(choice.later));
+  }
 
-  // Whose an app is whose App ID is typed in, only the owner's login tells.
-  assert.equal(page.offers(bot), true);
+  // Whose an app is whose App ID is typed in, only the owner's login tells: the answer is not on offer, nor stays given.
+  assert.equal(page.offers(decline.label), true);
   page.press(shown('用已有的，填 App ID 和 App Secret'));
-  assert.equal(page.offers(bot), false);
+  assert.equal(page.offers(decline.label), false);
+  assert.deepEqual(page.chosen(), [shown('用已有的，填 App ID 和 App Secret'), shown('飞书（国内版）')]);
+  assert.ok(page.text().includes(any[language].typedChoices[1].hint) && page.text().includes(shown('选好再打开飞书页面。')));
 
-  // A Q&A assistant is not offered its owner's chats, nor told of them.
+  // A Q&A assistant is not given its owner's chats, nor told of them.
   const qa = open({ role: 'qa' });
-  assert.deepEqual([all, noMessages, bot].map(qa.offers), [false, true, true]);
+  assert.ok(qa.text().includes(less[language].choices[0].hint) && !qa.text().includes(agree.hint));
   assert.ok(qa.text().includes(sees(less[language])) && !qa.text().includes(sees(any[language])));
 });
 
+test('once it is connected, the page links to where the permissions of that app are edited', () => {
+  const h = (tag, attributes, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean) });
+  const line = permissionsLine(h, { permissionsUrl: 'https://open.feishu.cn/app/cli_new1/auth' });
+  assert.deepEqual([line.children[0], line.children.at(-1).href], [shown('以后想改权限，在飞书开放平台上编辑就行。'), 'https://open.feishu.cn/app/cli_new1/auth']);
+  assert.equal(permissionsLine(h, { instanceId: 'work' }), null, 'nothing for another channel');
+});
+
 test('Feishu/Lark added to an instance is given what fits its role and was agreed to, and that is what its pages ask for', async (t) => {
-  for (const { soul, role, offered, range, capabilities, access } of [
-    { soul: rolePresetText('qa'), role: 'qa', offered: false, range: 'noMessages', capabilities: ['ownerDocs', 'ownerCalendar'] },
-    { soul: rolePresetText('colleague'), role: 'colleague', offered: true, range: 'all', capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] },
-    { soul: null, role: null, offered: true, range: 'bot', capabilities: [], access: 'bot' },
+  for (const { soul, role, consent, capabilities, access } of [
+    { soul: rolePresetText('qa'), role: 'qa', consent: 'agree', capabilities: ['ownerDocs', 'ownerCalendar'] },
+    { soul: rolePresetText('colleague'), role: 'colleague', consent: 'agree', capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] },
+    { soul: null, role: null, consent: 'decline', capabilities: [], access: 'bot' },
   ]) {
     const ctx = makeTempEnv(t);
     const { manifest, dataDir } = writeTestManifest(ctx);
@@ -245,23 +257,24 @@ if (args.includes('status')) process.stdout.write(JSON.stringify({ identities: {
     const [agent] = listInstances(ctx.env);
     assert.equal((await flows.readCatalog(agent, { writable: true })).role, role);
     const add = (payload) => flows.startAddChannelFlow(agent, { channelType: 'lark', payload: { source: 'create', ...payload } });
-    for (const payload of [{}, ...(offered ? [] : [{ range: 'all' }])]) {
-      await assert.rejects(add(payload), (e) => e.details?.fieldErrors?.range === 'privacy_consent_required');
-    }
-    assert.deepEqual(pages, [], 'no page opens before it is agreed to');
+    await assert.rejects(add({}), (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
+    assert.deepEqual(pages, [], 'no page opens before it is answered');
 
-    let flow = await add({ range });
+    let flow = await add({ consent });
     for (let i = 0; i < 200 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = flows.readFlow(flow.id);
     }
     assert.deepEqual([flow.state, flow.error, flow.warnings], ['done', null, []]);
+    assert.equal(flow.result.permissionsUrl, 'https://open.feishu.cn/app/cli_new1/auth');
     assert.deepEqual(pages, [scopes]);
     const logins = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((args) => args.includes('--no-wait'));
     assert.deepEqual(logins.map((args) => args[args.indexOf('--scope') + 1]), scopes.user.length ? [scopes.user.join(' ')] : []);
     const [saved] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
     assert.deepEqual([saved.connectors, saved.privacyConsent.capabilities, saved.larkMessageAccess], [['weixin', 'lark'], capabilities, access]);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'onboarding.json'), 'utf8')).appId, 'cli_new1', 'its cards link to that app');
+    // A permission its owner takes off later is not asked for again (lark-app.mjs withoutAsked).
+    const off = { scopes: { tenant: scopes.tenant.slice(0, 1), user: scopes.user.slice(0, 1) }, events: [], callbacks: [] };
+    assert.deepEqual(withoutAsked(off, { dataDir, appId: 'cli_new1' }).scopes, { tenant: [], user: [] });
   }
 });
 
@@ -573,10 +586,9 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(pre.ovCandidates.length, 1);
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
-  // What a new Feishu/Lark app may be given, in both languages; a Q&A assistant is not offered the owner's chats.
-  const offered = ({ ranges }) => ranges.map(({ value }) => value);
-  assert.deepEqual([offered(pre.consent.any.zh), offered(pre.consent.any.en), offered(pre.consent.qa.zh)],
-    [['all', 'noMessages', 'bot'], ['all', 'noMessages', 'bot'], ['noMessages', 'bot']]);
+  // The two answers about a new Feishu/Lark app, in both languages.
+  const offered = ({ choices }) => choices.map(({ value }) => value);
+  for (const said of [pre.consent.any.zh, pre.consent.any.en, pre.consent.qa.zh]) assert.deepEqual(offered(said), ['agree', 'decline']);
   assert.match(pre.consent.any.zh.title, /用你的身份读写飞书/);
   assert.match(pre.consent.any.en.title, /as you/);
 
@@ -749,7 +761,7 @@ test('new-instance early binding error cleans up staging files and supports firs
       appId: 'cli_a1b2c3',
       appSecret: 'bad-secret',
       brand: 'feishu',
-      range: 'noMessages',
+      consent: 'agree',
     },
   }), (e) => e.status === 400 && e.code === 'lark_credentials_invalid');
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
@@ -1085,14 +1097,15 @@ test('a new instance on the OpenViking user of another one gets a soul of its ow
 });
 
 test('a new instance made through Feishu/Lark keeps what was agreed to, and goes by the name its page was confirmed with', async (t) => {
-  for (const { range, appName, named, agent: kept } of [
-    { range: 'noMessages', appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
-    { range: 'bot', appName: null, named: 'Work', agent: { capabilities: [], larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
+  for (const { consent, soul = '', appName, named, agent: kept } of [
+    { consent: 'agree', appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] } },
+    // It keeps the soul that is there, which makes it a Q&A assistant whatever role is asked for.
+    { consent: 'agree', soul: rolePresetText('qa'), appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
+    { consent: 'decline', appName: null, named: 'Work', agent: { capabilities: [], larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
   ]) {
     const ctx = makeTempEnv(t);
     const jobs = createFakeJobs();
     const asked = [];
-    let soulThere = '';
     const creator = createInstanceCreator({
       env: ctx.env,
       jobs,
@@ -1109,21 +1122,16 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
         discoverOV: async () => [],
         openViking: async () => ({ usable: true, url: 'http://127.0.0.1:1933', authMode: 'none', version: '0.6.0' }),
       },
-      soulTools: { read: async () => soulThere, write: async () => {} },
+      soulTools: { read: async () => soul, write: async () => {} },
     });
     const pre = await creator.preflight({ writable: true });
     const ov = await creator.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
     const body = { revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', language: 'en', ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
+      role: 'colleague', ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
     await assert.rejects(() => creator.startCreateFlow({ ...body, channelPayload: { source: 'create' } }),
-      (e) => e.details?.fieldErrors?.range === 'privacy_consent_required');
-    // It would keep the soul that is there, which makes it a Q&A assistant whatever role is asked for.
-    soulThere = rolePresetText('qa');
-    const { ovToken } = await creator.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
-    await assert.rejects(() => creator.startCreateFlow({ ...body, ovToken, channelPayload: { source: 'create', range: 'all' } }),
-      (e) => e.details?.fieldErrors?.range === 'privacy_consent_required');
-    assert.deepEqual(asked, [], 'no page opens before it is agreed to');
-    let flow = await creator.startCreateFlow({ ...body, channelPayload: { source: 'create', range } });
+      (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
+    assert.deepEqual(asked, [], 'no page opens before it is answered');
+    let flow = await creator.startCreateFlow({ ...body, channelPayload: { source: 'create', consent } });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);
@@ -1134,8 +1142,6 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
       [named, 'superagent-work', kept.larkMessageAccess, kept.larkOwnerOpenId]);
     assert.deepEqual([agent.privacyConsent.version, agent.privacyConsent.capabilities], [1, kept.capabilities]);
     assert.deepEqual(asked, [[kept.larkMessageAccess ?? 'owner', kept.capabilities]], 'the app asks for that much');
-    const { appId, brand, language } = JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8'));
-    assert.deepEqual([appId, brand, language], ['cli_a1b2c3', 'lark', 'en'], 'the first card links to where its name is changed');
   }
 });
 
@@ -1165,7 +1171,7 @@ test('a new instance left with a Q&A assistant’s soul does not read its owner�
     const pre = await creator.preflight({ writable: true });
     const { ovToken } = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
     let flow = await creator.startCreateFlow({ revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', range: 'all' } });
+      role: 'colleague', ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);
@@ -1222,7 +1228,7 @@ test('concurrent manual Lark bindings cannot bypass busy check or orphan the act
       appId: 'cli_a1b2c3d4',
       appSecret: 'secret-1',
       brand: 'feishu',
-      range: 'noMessages',
+      consent: 'agree',
     },
   };
 
