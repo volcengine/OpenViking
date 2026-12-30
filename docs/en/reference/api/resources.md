@@ -671,7 +671,7 @@ curl -X POST "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d842
 }
 ```
 
-The response includes the Watch ID (`task_id`), target URI (`to_uri`), and `scheduled`. When `scheduled` is `true`, `execution_task_id` identifies the background execution and `reused` indicates whether it was already in progress. Poll `GET /api/v1/tasks/{execution_task_id}` for its status. Common errors are `400 INVALID_ARGUMENT` and `404 NOT_FOUND`.
+The response includes the Watch ID (`task_id`), target URI (`to_uri`), and `scheduled`. When `scheduled` is `true`, `execution_task_id` identifies the background execution and `reused` indicates whether it was already in progress. Poll `GET /api/v1/tasks/{task_id}` using `execution_task_id` as the path parameter. Common errors are `400 INVALID_ARGUMENT` and `404 NOT_FOUND`.
 
 **SDK**: Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch(ctx, WatchRef{TaskID: ...})`
 
