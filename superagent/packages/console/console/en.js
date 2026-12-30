@@ -5,7 +5,7 @@ export default {
   "权限已变更，请重新读取后再保存。": "Permissions changed. Reload before saving.",
   "请使用管理台 API key 登录后管理私聊委派。": "Sign in with a Console API key to manage delegation in direct messages.",
   "无法确认私聊委派权限，请重新读取。": "Could not confirm delegation permissions. Reload to check.",
-  "适用于本实例的所有飞书私聊。开启后，其他人仍可对话，但不能新建、补充或重开 Worker 任务。群聊权限不变。": "Applies to all Lark direct messages on this instance. Others can still chat, but cannot create, add to, or reopen Worker tasks. Group permissions are unchanged.",
+  "适用于本实例的所有飞书私聊。开启后，其他人仍可对话，但不能新建、补充或重开 Worker 任务。群聊权限不变。": "Applies to all Lark direct messages on this instance. When enabled, others can still chat but cannot create, add to, or reopen Worker tasks. Group permissions are unchanged.",
   "飞书私聊任务委派": "Task delegation in Lark direct messages",
   "保存": "Save",
   "已保存": "Saved",
