@@ -333,8 +333,9 @@ async def run_tracked_operation(
 class TaskTracker:
     """Thin coordinator over the semantic :class:`TaskWorkStore` contract."""
 
-    TTL_COMPLETED = 86_400
-    TTL_FAILED = 604_800
+    # Temporary v0.5.9 hotfix: keep terminal task records and OVPack artifacts for 30 days.
+    TTL_COMPLETED = 30 * 24 * 60 * 60
+    TTL_FAILED = TTL_COMPLETED
     CLEANUP_INTERVAL = 300
     CLEANUP_BATCH = 256
 
