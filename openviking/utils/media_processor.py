@@ -523,8 +523,9 @@ class UnifiedResourceProcessor:
                     # Prefer original_filename from meta for HTTP downloads
                     original_filename = local_resource.meta.get("original_filename")
                     if original_filename:
-                        parse_kwargs.setdefault("resource_name", _smart_stem(original_filename))
-                        parse_kwargs.setdefault("source_name", original_filename)
+                        if not parse_kwargs.get("resource_name"):
+                            parse_kwargs["resource_name"] = _smart_stem(original_filename)
+                        parse_kwargs["source_name"] = original_filename
                     else:
                         parse_kwargs.setdefault("resource_name", _smart_stem(local_resource.path))
 
