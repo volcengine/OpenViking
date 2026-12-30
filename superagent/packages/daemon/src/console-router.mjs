@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { directDelegation, updateDirectDelegation } from './lark-delegation.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -10,6 +11,7 @@ import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, 
 import { parseUniqueJson } from './unique-json.mjs';
 import { refreshRuntimePath } from './runtime-env.mjs';
 
+export const CONSOLE_LARK_DELEGATION = '/api/console/lark-delegation';
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
@@ -28,7 +30,7 @@ async function readRequest(request) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null }) {
+export function createConsoleRouter({ config, store = null, runtime, available, ready, record, logger, tasks = null }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -69,6 +71,12 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_LARK_DELEGATION) {
+      if (!store) return { status: 503, body: { error: 'router_unavailable' } };
+      if (request.method === 'GET') return { status: 200, body: directDelegation(store) };
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      return updateDirectDelegation(store, await readRequest(request));
+    }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
     if (stopTaskId) {
       if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };

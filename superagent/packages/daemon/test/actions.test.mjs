@@ -37,6 +37,7 @@ import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
 import { beforeFreshnessCheck } from './freshness-fixture.mjs';
+import { directDelegation, updateDirectDelegation } from '../src/lark-delegation.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
 const TOKEN = 'runtime-token';
@@ -3299,6 +3300,57 @@ describe('workers scheduler', () => {
     const names = service.tools().map((tool) => tool.name);
     assert.ok(names.includes('onboarding_finish'));
     assert.ok(!names.includes('onboarding_scan'));
+  });
+
+  it('limits Lark DM delegation per input, including mixed requests, context and reopens', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    t.after(() => tasks.shutdown());
+    function event(name, fields) {
+      const messageId = 'om_dmPermission' + name;
+      store.ingest(chatEvent({ messageId, ...fields }));
+      return 'message:' + messageId;
+    }
+    const create = (...ids) => call('task', { action: 'create', trigger_ids: ids, title: 'Check' });
+    const first = event('First');
+    const other = event('Followup');
+    const owner = event('Owner', { senderId: OWNER.id });
+    const group = event('Group', { chatType: 'group', chatId: 'oc_group1234567' });
+    const route = (role) => call('task', { action: 'route', task_id: 't1', trigger_ids: [other], role });
+    const denied = (error) => error.code === 'not_owner';
+    assert.equal(directDelegation(store).ownerOnly, false);
+    await create(first);
+    const { revision } = updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' }).body;
+    await assert.rejects(create(other), denied);
+    await assert.rejects(create(owner, other), denied);
+    await assert.rejects(route('owner'), denied);
+    await assert.rejects(route('context'), denied);
+    assert.equal(turns.length, 1);
+    tasks.stop('t1', 'done');
+    await assert.rejects(route('owner'), denied);
+    assert.equal(tasks.get('t1').round, 1);
+    assert.equal((await create(owner)).data.task_id, 't2');
+    assert.equal((await create(group)).data.task_id, 't3');
+    assert.equal(updateDirectDelegation(store, { ownerOnly: false, expected: revision }).status, 200);
+    assert.equal((await create(other)).data.task_id, 't4');
+  });
+
+  it('rechecks private delegation after worker discovery without revoking ordinary replies', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    t.after(() => tasks.shutdown());
+    const id = 'om_privateChange1';
+    store.ingest(chatEvent({ messageId: id }));
+    const resolve = service.resolveWorker.bind(service);
+    service.resolveWorker = async (...args) => {
+      const result = await resolve(...args);
+      updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' });
+      return result;
+    };
+    await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:' + id], title: 'Check' }),
+      (error) => error.code === 'not_owner');
+    assert.equal(turns.length, 0);
+    await call('reply_message', { message_id: id, decision_id: 'message:' + id, markdown: 'I can help here.' });
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {

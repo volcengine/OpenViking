@@ -719,3 +719,13 @@ for reply, progress, event and completed-work presentation. The headings are
 examples, not required configuration keys. Lookup defaults to checking memory for each substantive request; SOUL may change that cadence.
 General timer management and raw OV writes need a live undecided owner input.
 A pending reminder may manage its own follow-up and write its occurrence record.
+
+## Task delegation in Lark direct messages
+
+Open **Channels → Lark → Task delegation in Lark direct messages** with a Console API key.
+The instance starts with its existing access rules. Turn on **Only the owner can
+delegate tasks** to keep ordinary private conversations open while restricting
+new Worker tasks, follow-ups, shared context, edits to Worker inputs and reopens
+to the owner of the receiving Lark account. An account without an owner accepts
+no private delegation under this setting. Existing work keeps running. This
+setting does not change group permissions, other channels or timer inputs.

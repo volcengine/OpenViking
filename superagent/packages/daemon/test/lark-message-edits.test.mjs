@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
+import { allowsDirectDelegation, updateDirectDelegation } from '../src/lark-delegation.mjs';
 import { LarkMessageEdits } from '../src/lark-message-edits.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
@@ -13,6 +14,40 @@ import { TaskManager } from '../src/tasks.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { startMockEnv, textMessage } from './mock-env.mjs';
+
+it('checks the owner of the receiving Lark account and leaves unrelated inputs alone', () => {
+  const store = new Store(':memory:', {});
+  try {
+    const connectors = { owner: (id) => id === 'lark' ? { id: 'sender' } : null };
+    const allow = (fields) => allowsDirectDelegation(store, connectors,
+      { source: 'lark', connectorInstance: 'lark', chatType: 'p2p', senderType: 'user', senderId: 'sender', ...fields });
+    store.setSetting('group_permissions', 'true');
+    assert.equal(allow({ senderId: 'other' }), true);
+    updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' });
+    store.setSetting('group_permissions', 'false');
+    assert.equal(allow({}), true);
+    assert.equal(allow({ senderType: 'bot' }), false);
+    assert.equal(allow({ connectorInstance: 'lark-second' }), false);
+    assert.equal(allow({ senderId: 'other' }), false);
+    assert.equal(allow({ senderId: 'other', chatType: 'group' }), true);
+    assert.equal(allow({ senderId: 'other', source: 'slack' }), true);
+    assert.equal(allow({ source: 'timer', senderId: null }), true);
+  } finally { store.close(); }
+});
+
+it('does not bypass private delegation when a previously assigned input is edited', () => {
+  const store = new Store(':memory:', {});
+  try {
+    const original = chatEvent({ messageId: 'om_delegateEdit1' });
+    const routed = [];
+    const edits = new LarkMessageEdits({ store, connectors: { isOwner: () => false },
+      router: (event) => routed.push(event), maxEventBytes: 100000 });
+    store.setSetting('lark_direct_delegation', 'invalid');
+    edits.routeEdit('t1', original, { chatId: original.chatId, updatedAt: Date.now() + 1000, text: 'changed' });
+    assert.equal(routed.length, 1);
+    assert.equal(routed[0].kind, 'message.edited');
+  } finally { store.close(); }
+});
 
 it('routes Lark edits to the same worker and extends the watch after each new version', async (t) => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-task-edits-'));

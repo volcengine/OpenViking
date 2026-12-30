@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { allowsDirectDelegation } from '../lark-delegation.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
@@ -536,9 +537,19 @@ export class ActionService {
     return this.tasks;
   }
 
+  requireDirectDelegation(rows) {
+    for (const row of rows) {
+      if (row.source !== 'lark' || row.chat_type !== 'p2p') continue;
+      if (!allowsDirectDelegation(this.store, this.connectors, this.store.inboundBySeq(row.seq))) {
+        throw blocked('not_owner', `Only the owner may delegate tasks in Lark direct messages. Reply in this chat without a worker. ${NO_ACTION}`);
+      }
+    }
+  }
+
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.requireDirectDelegation(rows);
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -588,6 +599,8 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
+    // Worker discovery may have yielded while the administrator changed access.
+    this.requireDirectDelegation(rows);
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -610,6 +623,7 @@ export class ActionService {
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.requireDirectDelegation(rows);
     const target = tasks.get(input.task_id);
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.

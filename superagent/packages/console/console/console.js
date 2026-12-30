@@ -2687,6 +2687,49 @@ function chatAvatar(chat, larkChat) {
     ? avatarImg(chat.id, letter) : letter);
 }
 
+// Load only on demand. The client and the revision belong to the same instance.
+function larkDelegationPanel(client) {
+  const content = h('div', { class: 'panel-body' });
+  const note = h('span', { role: 'status', class: 'muted small-line' });
+  const check = h('input', { type: 'checkbox', onchange: () => {
+    note.textContent = '';
+    save.disabled = current.revision !== 'invalid' && check.checked === current.ownerOnly;
+  } });
+  const save = h('button', { class: 'btn primary small', type: 'button', onclick: () =>
+    refresh({ expected: current.revision, ownerOnly: check.checked }) }, t("保存"));
+  const reload = h('button', { class: 'btn small', type: 'button', onclick: () => refresh() }, t("重新读取"));
+  let current;
+  async function refresh(body) {
+    check.disabled = save.disabled = reload.disabled = true;
+    note.textContent = body ? t("保存中…") : t("读取中…");
+    try {
+      const next = await client.larkDelegation(body);
+      if (typeof next.ownerOnly !== 'boolean' || !next.revision) throw new Error();
+      current = next;
+      check.checked = current.ownerOnly;
+      check.disabled = false;
+      note.textContent = current.revision === 'invalid' ? t("设置损坏，已临时限制为仅主人。确认后请重新保存。")
+        : body ? t("已保存") : '';
+      save.disabled = current.revision !== 'invalid';
+    } catch (error) {
+      note.textContent = error.status === 409 ? t("权限已变更，请重新读取后再保存。")
+        : error.status === 403 ? t("请使用管理台 API key 登录后管理私聊委派。") : t("无法确认私聊委派权限，请重新读取。");
+    } finally {
+      reload.disabled = false;
+    }
+  }
+  content.append(h('label', {}, check, ' ', t("仅允许主人委派任务")),
+    h('p', { class: 'muted small-line' }, t("适用于本实例的所有飞书私聊。开启后，其他人仍可对话，但不能新建、补充或重开 Worker 任务。群聊权限不变。")),
+    h('div', { class: 'toolbar' }, save, reload, note));
+  let opened = false;
+  return h('details', { class: 'panel panel-gap fold', ontoggle: (event) => {
+    if (!opened && event.target.open) {
+      opened = true;
+      refresh();
+    }
+  } }, h('summary', {}, t("飞书私聊任务委派")), content);
+}
+
 async function renderChannel(seq, source) {
   const cacheKey = larkCacheKey();
   const isLark = source === 'lark';
@@ -2792,6 +2835,7 @@ async function renderChannel(seq, source) {
       h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, t("会话读取失败：{0}", errorText(chats.reason))) : null,
     profile,
+    channelType(source) === 'lark' ? larkDelegationPanel(api()) : null,
     h('section', { class: 'panel panel-gap' },
       h('div', { class: 'panel-toolbar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
       list, foot));

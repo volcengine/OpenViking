@@ -15,6 +15,7 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
+import { Store as DelegationStore } from '../../daemon/src/store.mjs';
 import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
 import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
@@ -1386,6 +1387,48 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
     assert.match(localPreview.text, /AI counterpart/);
     assert.deepEqual(reads, []);
   }, { fetchImpl });
+});
+
+test('Lark delegation checks both credentials and persists versioned updates per instance', async () => {
+  const apiKey = 'console-test-key';
+  const base = '/api/instances/alpha/channels/lark/delegation';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const config = { dataDir, host: '127.0.0.1', port: 0 };
+    const logger = { warn() {}, error() {} };
+    const file = path.join(dataDir, 'delegation-test.db');
+    const store = new DelegationStore(file, logger);
+    const daemon = await startHttpApi({ config, logger, store,
+      consoleRouter: createConsoleRouter({ config, store, ready: () => true }) });
+    try {
+      const { port } = daemon.address();
+      const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      value.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(value));
+      assert.equal((await fetch(`http://127.0.0.1:${port}/api/console/lark-delegation`)).status, 403);
+      assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
+      const headers = { authorization: `Bearer ${apiKey}` };
+      const first = await get(base, headers);
+      assert.equal(first.body.ownerOnly, false);
+      const change = { expected: first.body.revision, ownerOnly: true };
+      assert.equal((await post(base, { ...change, ownerOnly: 1 })).status, 400);
+      assert.equal((await post(base, { ...change, permissionsEnabled: true })).status, 400);
+      const saved = await post(base, change);
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.ownerOnly, true);
+      assert.equal((await post(base, { ...change, ownerOnly: false })).status, 409);
+      assert.deepEqual((await get(base, headers)).body, saved.body);
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+      store.close();
+    }
+    const reopened = new DelegationStore(file, logger);
+    try { assert.equal(JSON.parse(reopened.getSetting('lark_direct_delegation')).ownerOnly, true); }
+    finally { reopened.close(); }
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get(base)).status, 403);
+    assert.equal((await post(base, { ownerOnly: true, expected: 'initial' })).status, 403);
+  });
 });
 
 test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {

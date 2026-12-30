@@ -26,7 +26,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter, stopTask } from './router.mjs';
+import { callDirectDelegation, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
@@ -169,6 +169,7 @@ const ROUTES = [
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
+const DIRECT_DELEGATION = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels\/lark\/delegation$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
@@ -290,6 +291,13 @@ export function createConsoleApi({
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (method !== 'POST' || !Array.isArray(body?.profiles)) throw new ApiError(400, 'invalid_body');
       return service.changeWorkerProfiles(agent, body);
+    }
+    const delegationId = DIRECT_DELEGATION.exec(url.pathname)?.[1];
+    if (delegationId) {
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (method === 'GET') return callDirectDelegation(instance(delegationId), fetchImpl);
+      if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      return callDirectDelegation(instance(delegationId), fetchImpl, body);
     }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {
