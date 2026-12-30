@@ -466,15 +466,10 @@ function DirectoryMarkdownLink({
   href?: string
   onNavigate?: (uri: string) => void
 }) {
-  const trimmedHref = href?.trim() ?? ''
-  if (
-    !trimmedHref ||
-    trimmedHref.startsWith('?') ||
-    trimmedHref.startsWith('/')
-  ) {
-    return <a href={href}>{children}</a>
-  }
-  const target = resolveMarkdownAssetTarget(trimmedHref, fileUri)
+  const target =
+    href && !/^[?/]/.test(href.trim())
+      ? resolveMarkdownAssetTarget(href, fileUri)
+      : null
   if (target?.kind !== 'viking') {
     return <a href={href}>{children}</a>
   }
