@@ -1742,11 +1742,6 @@ export class ActionService {
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
-    if (this.config.groupPreferences?.hideIntermediateToolNoise && metadata.interim === true
-        && scope.chatId && this.manifest(connector)?.name === 'lark') {
-      const last = this.store.db.prepare('SELECT chat_type FROM connector_events WHERE connector_instance = ? AND chat_id = ? AND chat_type IS NOT NULL ORDER BY seq DESC LIMIT 1').get(connector, scope.chatId);
-      if (last?.chat_type === 'group') throw blocked('intermediate_output_disabled', 'Intermediate group output is disabled.');
-    }
     if (this.config.dryRun) {
       this.settleDecision(caller, fence, final);
       return { dry_run: true };
@@ -1758,8 +1753,16 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
+    // The first parts of a final report also carry interim. Only a pending
+    // report for this audience qualifies, never a task ID by itself.
+    const finalOnly = metadata.interim && this.config.groupPreferences?.hideIntermediateToolNoise
+      && this.manifest(connector)?.name === 'lark'
+      && (fence ? fence.chat_type === 'group' : this.store.inboundBySeq(inboundSeq)?.chatType === 'group');
     const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
-      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope, finalOnly) : [];
+    if (finalOnly && !reportIds.length) {
+      throw blocked('intermediate_output_disabled', 'Only final results are enabled in this group. Skip progress; do not resend it as a final reply.');
+    }
     // A new inbound changes the freshness fence, but not an identical report part.
     if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
