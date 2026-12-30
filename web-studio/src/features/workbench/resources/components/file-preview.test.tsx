@@ -380,6 +380,8 @@ describe('FilePreview Markdown rendering', () => {
       directory,
       onNavigate,
       [
+        '[Query](?tab=details)',
+        '[Root relative](/settings)',
         '[Protocol relative](//example.com/child.md)',
         '[External](https://example.com/child.md)',
         '[Data](data:text/html,unsafe)',
@@ -387,6 +389,12 @@ describe('FilePreview Markdown rendering', () => {
       ].join('\n\n'),
     )
 
+    expect(
+      screen.getByRole('link', { name: 'Query' }).getAttribute('href'),
+    ).toBe('?tab=details')
+    expect(
+      screen.getByRole('link', { name: 'Root relative' }).getAttribute('href'),
+    ).toBe('/settings')
     expect(
       screen
         .getByRole('link', { name: 'Protocol relative' })
