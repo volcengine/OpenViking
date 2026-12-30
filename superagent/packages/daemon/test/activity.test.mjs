@@ -124,28 +124,6 @@ describe('activity store', { concurrency: false }, () => {
     assert.equal(JSON.stringify(privacy).includes('uuid-'), false);
   });
 
-  it('keeps historical receipts visible without counting them as sends or attention', () => {
-    const now = 1_700_000_100_000;
-    store.ingest(event('history'), null, now);
-    store.db.exec(`
-      INSERT INTO outbox(connector,action,idempotency_key,payload_json,caller,status,created_at_ms,updated_at_ms,sent_at_ms)
-      VALUES ('lark','message.react','a','{}','receipt','SENT',${now},${now},${now}),
-             ('lark','message.reply','b','{}','receipt','SENT',${now},${now},${now}),
-             ('lark','message.reply','c','{}','receipt','UNCERTAIN',${now},${now},NULL),
-             ('lark','message.reply','d','{}','agent','SENT',${now},${now},${now}),
-             ('lark','message.reply','e','{}','agent','UNCERTAIN',${now},${now},NULL);
-      INSERT INTO activities(event_key,kind,category,severity,priority,title,status,outbox_id,occurred_at_ms,recorded_at_ms)
-      SELECT idempotency_key,'delivery.receipt','delivery','info',20,'Receipt',status,id,created_at_ms,updated_at_ms
-        FROM outbox WHERE caller = 'receipt' ORDER BY id;
-      PRAGMA query_only = ON;
-    `);
-
-    assert.deepEqual(store.activityOverview(now), { attention: 1, receivedToday: 1, sentToday: 1 });
-    const receipts = store.listActivities().activities.filter(row => row.kind === 'delivery.receipt');
-    assert.deepEqual(receipts.map(row => row.status), ['UNCERTAIN', 'SENT', 'SENT']);
-    assert.deepEqual(store.stats().outbox, { SENT: 3, UNCERTAIN: 2 });
-  });
-
   it('preserves redacted evidence without uncapping unrelated metadata', () => {
     const prefix = 'a'.repeat(15000);
     const id = '00000000-1111-2222-3333-444444444444';

@@ -3,7 +3,7 @@
 
 // Only emit counts, identifiers and elapsed times. Error summaries can contain
 // command inputs, provider responses or credentials.
-import { reportMessageSql, reportStatusSql, scopeOf, timedOut } from './quality-facts.mjs';
+import { reportStatusSql, scopeOf, timedOut } from './quality-facts.mjs';
 
 const minute = 60000;
 const has = (columns,table,keys) => keys.every((k) => columns(table).has(k));
@@ -75,15 +75,6 @@ function roundIndex({db,columns,start,end,flag,unavailable}) {
         r.incomplete = true;
       }
       if (p.status === 'UNCERTAIN') flag(r.seq,'reportUncertain',evidence);
-    }
-    if (has(columns,'task_report_parts',['report_id','outbox_id'])) {
-      for (const p of db.prepare(`SELECT r.origin_seq seq,p.task_id task,p.round,p.id report
-        FROM task_report_parts x JOIN task_reports p ON p.id=x.report_id
-        JOIN task_rounds r USING(task_id,round) JOIN outbox o ON o.id=x.outbox_id
-        WHERE p.created_at_ms>=? AND p.created_at_ms<? AND o.status='UNCERTAIN'
-          AND ${reportMessageSql(columns)}`).iterate(start,end)) {
-        flag(p.seq,'reportUncertain',{task:p.task,round:p.round,report:p.report});
-      }
     }
   }
   return index;

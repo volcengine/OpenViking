@@ -1,5 +1,5 @@
 import { toolCallLabel } from './tool-operation.js';
-import { createTraceDebug, deliveryState, isTurnActivity } from './trace-debug.js';
+import { createTraceDebug, isTurnActivity } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { lazyDetails, rememberOpen } from './disclosure.js';
 import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
@@ -66,7 +66,7 @@ const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
 }));
-const DELIVERY_TEXT = localized(() => ({ sent: t("已发送"), receipt: t("回执已发送"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
+const DELIVERY_TEXT = localized(() => ({ sent: t("已发送"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, cleanup: null, seq: 0 };
 function clearPageRefresh() {
@@ -1998,10 +1998,7 @@ const TIMELINE_TEXT = localized(() => ({
   // Older Console servers called every settled report "delivered".
   'task.delivered': t("Router 已处理报告"),
   'task.report_settled': t("Router 已处理报告，送达待核"),
-  'task.report_partial': t("报告已部分发送"),
-  'task.session_rebuilt': t("Worker 规则变更，重建会话"),
   'task.report_silent': t("Router 决定不转发报告"),
-  'task.report_superseded': t("新报告已取代待确认的问题"),
   'task.report_handed_back': t("本轮输入已全部退回"),
   'task.report_sent': t("报告已发送"),
   'task.report_failed': t("报告发送失败"),
@@ -2053,7 +2050,7 @@ function taskOverview(task) {
               h('span', { class: 'task-timeline-label' }, TIMELINE_TEXT[step.kind] ?? step.kind),
               mappedDetail
                 ? h('span', { class: `task-step-badge ${mappedDetail[1]}`.trim() }, mappedDetail[0])
-                : (step.detail ? h('span', { class: 'task-timeline-detail muted' }, `· ${step.detail}`) : null)),
+                : (step.detail ? h('span', { class: 'task-timeline-detail muted' }, `· ${step.detail === 'owner' ? t("发送给主人") : step.detail}`) : null)),
             h('span', { class: 'task-timeline-when num' }, time(step.at)));
         }))
         : h('div', { class: 'muted small-line' }, t("暂无记录的事件"))),
@@ -3456,7 +3453,7 @@ function buildTrace(rows) {
     if (kind === 'inbox.delivered') continue;
     if (kind.startsWith('delivery.')) {
       open.steps.push({ type: 'delivery', key: `d${row.id}`, row, mode: kind === 'delivery.silent' ? t("不回复") : DELIVERY_MODE[row.detail.action] ?? t("投递"),
-        text: row.summary, state: deliveryState(row) });
+        text: row.summary, state: kind.slice('delivery.'.length) });
       continue;
     }
     open.steps.push({ type: 'event', key: `e${row.id}`, row, text: EVENT_TITLE[kind] ?? row.title });
@@ -3497,7 +3494,7 @@ function stepView(step, openKeys) {
       (step.input || step.output || step.error) ? traceDetails(step.key, openKeys, head, body) : h('div', { class: 'trace-step-body flat' }, head));
   }
   if (step.type === 'delivery') {
-    const tone = ['sent', 'silent', 'receipt'].includes(step.state) ? 'ok' : 'warn';
+    const tone = step.state === 'sent' ? 'ok' : step.state === 'silent' ? 'ok' : 'warn';
     const inline = step.text && !step.text.includes('\n') && step.text.length <= 160;
     return h('div', { class: 'trace-step delivery' }, at, h('div', { class: 'trace-step-body flat' },
       h('span', { class: 'trace-head' }, h('span', { class: `trace-tag out ${tone}` }, step.mode),

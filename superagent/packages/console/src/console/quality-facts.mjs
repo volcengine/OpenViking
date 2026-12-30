@@ -20,56 +20,22 @@ function hasJournalDetail(columns) {
   return journal.has('dedupe_key') && journal.has('detail_json');
 }
 
-// Apply the same exclusions to each part, the final send and the task timeline.
-// Older stores used either a dedicated caller or an outbound journal marker.
-export function reportMessageSql(columns,{alias='o',final=false}={}) {
-  const checks = [`coalesce(${alias}.action,'') IN ('message.reply','message.send')`];
-  if (columns('outbox').has('caller')) checks.push(`${alias}.caller IS NOT 'receipt'`);
-  if (hasJournalDetail(columns)) {
-    // A journaled numbered send cannot prove delivery without its binding.
-    // Keep unknown or failed attempts visible even if the ledger is missing.
-    let unbound = '';
-    if (final) {
-      const parts = columns('task_report_parts');
-      const bound = parts.has('report_id') && parts.has('outbox_id')
-        ? `EXISTS (SELECT 1 FROM task_report_parts x WHERE x.report_id=p.id AND x.outbox_id=${alias}.id)` : '0';
-      unbound = `OR (${alias}.status='SENT' AND json_type(j.detail_json,'$.reportPart') IS NOT NULL AND NOT ${bound})`;
-    }
-    checks.push(`NOT EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||${alias}.id
-      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.acknowledgement')=1
-        OR json_extract(j.detail_json,'$.notify')='owner' ${unbound} END)`);
-  }
-  return checks.join(' AND ');
-}
-
-// Queries alias the report as p, delivery as d and final outbox row as o. A SENT
-// final attempt proves a whole result only with every numbered receipt.
-// Keep pre-parts databases readable without referencing a missing table.
-export function reportStatusSql(columns) {
-  const parts = columns('task_report_parts');
+// Quality measures replies to the requester. Task history also shows private deliveries.
+export function reportStatusSql(columns,{timeline=false}={}) {
   const delivery = columns('task_report_deliveries');
-  const invalid = ['o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms'];
-  if (delivery.has('settled_by')) invalid.push("coalesce(d.settled_by,'') NOT IN ('reply_message','send_message')");
+  const invalid = ["coalesce(o.action,'') NOT IN ('message.reply','message.send')"];
+  if (delivery.has('settled_by')) {
+    const owner = timeline ? " OR (coalesce(d.settled_by,'')='notify_owner' AND o.action='message.send')" : '';
+    invalid.push(`NOT (coalesce(d.settled_by,'') IN ('reply_message','send_message')${owner})`);
+  }
+  if (!timeline && hasJournalDetail(columns)) {
+    invalid.push(`EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||o.id
+      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.notify')='owner' END)`);
+  }
   if (delivery.has('ready')) invalid.push('d.ready IS NOT 1');
-  if (parts.size) invalid.push(incompletePartsSql(parts,columns));
-  return `CASE WHEN NOT (${reportMessageSql(columns,{final:true})}) THEN NULL
-    WHEN o.status='SENT' AND (${invalid.join(' OR ')}) THEN NULL ELSE o.status END`;
-}
-
-function incompletePartsSql(parts,columns) {
-  if (!parts.has('report_id')) return '1';
-  const canVerify = ['part','total','outbox_id','destination'].every(field => parts.has(field));
-  const incomplete = canVerify ? `LEFT JOIN outbox receipt ON receipt.id=x.outbox_id
-    WHERE x.report_id=p.id GROUP BY x.report_id
-    HAVING COUNT(*)<2 OR MIN(x.part)<>1 OR MAX(x.part)<>COUNT(*) OR COUNT(DISTINCT x.part)<>COUNT(*)
-      OR SUM(CASE WHEN x.part=CAST(x.part AS INTEGER) THEN 1 ELSE 0 END)<>COUNT(*)
-      OR COUNT(x.total)<>COUNT(*) OR MIN(x.total)<>COUNT(*) OR MAX(x.total)<>COUNT(*)
-      OR COUNT(DISTINCT x.outbox_id)<>COUNT(*)
-      OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1
-      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' AND ${reportMessageSql(columns,{alias:'receipt'})}
-        AND receipt.sent_at_ms BETWEEN p.created_at_ms AND o.sent_at_ms THEN 1 ELSE 0 END)
-      OR MAX(CASE WHEN x.part=x.total THEN x.outbox_id END) IS NOT o.id` : 'WHERE x.report_id=p.id';
-  return `EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})`;
+  return `CASE WHEN ${invalid.join(' OR ')} THEN NULL
+    WHEN o.status='SENT' AND (o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms)
+      THEN NULL ELSE o.status END`;
 }
 
 export function taskFacts(reader) {
@@ -98,9 +64,7 @@ export function sourceFacts(reader,start,end) {
   const tasks = new Map();
   const {assigned,handback,reports} = taskFacts(reader);
   if (assigned) {
-    const keyed = ['id','origin_seq','work_key'].every(k => columns('tasks').has(k));
     for (const row of db.prepare(`SELECT seq,task_id AS task,created_at_ms AS assigned,
-        ${keyed ? '(SELECT work_key FROM tasks t WHERE t.id=task_inputs.task_id AND t.origin_seq=task_inputs.seq)' : 'NULL'} AS workKey,
         ${handback ? 'handed_back_at_ms' : 'NULL'} AS returned FROM task_inputs
         WHERE role='owner' AND created_at_ms>=? AND created_at_ms<? ORDER BY created_at_ms,id`).iterate(start,end)) {
       if (!messages.has(row.seq)) continue;
@@ -150,13 +114,16 @@ export function* deliveriesFor(db,columns,start,end) {
   if (hasJournalDetail(columns)) {
     optional.push("(SELECT detail_json FROM cognition_journal WHERE dedupe_key='outbox:'||outbox.id) AS journal");
   }
+  // The delivery ledger also identifies private sends when the journal is absent.
+  const delivery = columns('task_report_deliveries');
+  if (delivery.has('outbox_id') && delivery.has('settled_by')) {
+    optional.push("EXISTS (SELECT 1 FROM task_report_deliveries d WHERE d.outbox_id=outbox.id AND d.settled_by='notify_owner') AS toOwner");
+  }
   for (const o of db.prepare('SELECT id,action,status,sent_at_ms AS at,'+optional.join(',')
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
-    if (o.caller === 'receipt') continue;
     const metadata = o.journal && parseJson(o.journal);
-    if (metadata?.acknowledgement === true) continue;
     yield {...o,textAction:o.action !== 'message.react',payload:parseJson(o.payload_json),
-      ownerNotice:metadata?.notify === 'owner'};
+      ownerNotice:!!o.toOwner || metadata?.notify === 'owner'};
   }
 }
 

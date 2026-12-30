@@ -4,7 +4,7 @@
 // Tasks: what the worker scheduler keeps about each one, and the worker
 // session its runtime still holds.
 
-import { fields, reportMessageSql, reportStatusSql } from './quality-facts.mjs';
+import { fields, reportStatusSql } from './quality-facts.mjs';
 import { transcriptPage } from './transcript-page.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
@@ -94,12 +94,11 @@ export function readTask(agent, taskId) {
       && fields(reader, 'task_reports').has('created_at_ms')
       && ['id', 'status', 'action', 'sent_at_ms'].every(field => outbox.has(field));
     const hasUpdatedAt = hasOutboxId && outbox.has('updated_at_ms');
-    const partFields = fields(reader, 'task_report_parts');
     const reports = reader.all(`SELECT p.*,
         ${hasLedger && delivery.has('settled_at_ms') ? 'd.settled_at_ms' : 'NULL AS settled_at_ms'},
         ${hasLedger && delivery.has('settled_by') ? 'd.settled_by' : 'NULL AS settled_by'},
         ${hasUpdatedAt ? 'o.updated_at_ms' : 'NULL'} AS outbox_updated_at_ms,
-        ${hasOutboxId ? reportStatusSql(table => fields(reader, table)) + ' AS status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
+        ${hasOutboxId ? reportStatusSql(table => fields(reader, table), { timeline: true }) + ' AS status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
       FROM task_reports p
       ${hasLedger ? 'LEFT JOIN task_report_deliveries d ON d.report_id = p.id' : ''}
       ${hasOutboxId ? 'LEFT JOIN outbox o ON o.id = d.outbox_id' : ''}
@@ -112,27 +111,16 @@ export function readTask(agent, taskId) {
       detail: row.kind === 'task.reported' ? row.summary.replace(`${taskId} `, '') : '',
       at: row.occurred_at_ms,
     }));
-    if (hasUpdatedAt && ['report_id','part','total','outbox_id'].every(field => partFields.has(field))) {
-      const parts = reader.all(`SELECT p.part,p.total,o.status,o.sent_at_ms,o.updated_at_ms
-        FROM task_reports r JOIN task_report_parts p ON r.id=p.report_id
-        JOIN outbox o ON o.id=p.outbox_id WHERE r.task_id=? AND p.part<p.total
-          AND ${reportMessageSql(table => fields(reader, table))} ORDER BY p.outbox_id`, taskId);
-      for (const part of parts) {
-        const kind = { SENT: 'task.report_partial', UNCERTAIN: 'task.report_uncertain',
-          FAILED: 'task.report_failed', PENDING: 'task.report_queued' }[part.status];
-        const at = part.sent_at_ms ?? part.updated_at_ms;
-        if (kind && at != null) timeline.push({ kind, detail: `${part.part}/${part.total}`, at });
-      }
-    }
     for (const report of reports) {
       if (report.settled_at_ms == null || report.state === 'progress') continue;
-      const kind = { stay_silent: 'task.report_silent', superseded: 'task.report_superseded',
+      const kind = { stay_silent: 'task.report_silent',
         handed_back: 'task.report_handed_back', unrelayed: 'task.unrelayed' }[report.settled_by];
       const receipt = { SENT: 'task.report_sent', UNCERTAIN: 'task.report_uncertain', FAILED: 'task.report_failed' }[report.status];
+      const detail = report.settled_by === 'notify_owner' ? 'owner' : '';
       const queued = report.status === 'PENDING' || receipt != null;
-      timeline.push({ kind: kind ?? (queued ? 'task.report_queued' : 'task.report_settled'), detail: '', at: report.settled_at_ms });
+      timeline.push({ kind: kind ?? (queued ? 'task.report_queued' : 'task.report_settled'), detail, at: report.settled_at_ms });
       const receiptAt = report.status === 'SENT' ? report.sent_at_ms : report.outbox_updated_at_ms;
-      if (receipt && receiptAt != null) timeline.push({ kind: receipt, detail: '', at: receiptAt });
+      if (receipt && receiptAt != null) timeline.push({ kind: receipt, detail, at: receiptAt });
     }
     timeline.sort((a, b) => a.at - b.at);
     const returnedRounds = new Set(rounds.filter((round) => round.outcome === 'handed_back').map((round) => round.round));
@@ -170,7 +158,7 @@ export function readTask(agent, taskId) {
 }
 
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
-  'task.ended', 'task.runtime_switched', 'task.session_rebuilt'];
+  'task.ended', 'task.runtime_switched'];
 
 // Resumable checkpoint first, then the last/live session reported by a turn,
 // then the preassigned session_id for runtimes that take `--session-id` from

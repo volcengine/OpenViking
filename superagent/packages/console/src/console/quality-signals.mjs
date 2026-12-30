@@ -202,11 +202,6 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
     AND o.sent_at_ms<? ORDER BY o.sent_at_ms,o.id LIMIT 1`);
   for (const [seq,rows] of tasks) {
     const ids = [...new Set(rows.map(r=>r.task))];
-    // Treat only a complete, distinct plan on this exact request as
-    // intentional fan-out. Keep hand-backs and mixed legacy claims visible.
-    const planned = rows.length === ids.length && rows.every(r => r.workKey && r.returned == null)
-      && new Set(rows.map(r => r.workKey)).size === ids.length;
-    if (planned) continue;
     if (ids.length > 1) {
       flag(seq,'multi',ids);
       if (delivered) for (const task of ids) {
@@ -259,15 +254,13 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
     return;
   }
   const titles = new Map();
-  for (const r of db.prepare('SELECT id,title,origin_scope,origin_seq,created_at_ms AS at,'
-    + (fields.has('work_key') ? 'work_key' : 'NULL AS work_key') + ' FROM tasks '
+  for (const r of db.prepare('SELECT id,title,origin_scope,origin_seq,created_at_ms AS at FROM tasks '
     + 'WHERE parent_id IS NULL AND origin_scope IS NOT NULL AND created_at_ms>=? AND created_at_ms<? ORDER BY created_at_ms,id').iterate(start,end)) {
     const title = r.title?.trim().replace(/\s+/g,' ').toLowerCase();
     if (!title || title.length < 6 || !r.origin_scope) continue;
     const key = JSON.stringify([r.origin_scope,title]);
     const prior = titles.get(key);
-    const siblings = prior?.work_key && r.work_key && prior.work_key !== r.work_key && prior.origin_seq === r.origin_seq;
-    if (prior && !siblings && r.at - prior.at <= 10*minute) flag(r.origin_seq,'sameTitle',{ first:prior.id, next:r.id });
+    if (prior && r.at - prior.at <= 10*minute) flag(r.origin_seq,'sameTitle',{ first:prior.id, next:r.id });
     titles.set(key,r);
   }
 }

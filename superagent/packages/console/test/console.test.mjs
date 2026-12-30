@@ -476,29 +476,32 @@ test('report handling, outbox receipts, and input rounds use their own records',
         assert.deepEqual(result.timeline.filter(({ kind }) => kind.startsWith('task.report_')).map(({ kind, at }) => [kind, at]),
           [['task.report_queued', NOW - 2900], ...(receipt ? [[receipt, NOW]] : [])]);
       }
-      db.exec("UPDATE task_report_deliveries SET settled_by = 'notify_owner'");
-      assert.equal((await task()).timeline.some(step => step.kind === 'task.report_sent'), false);
+      db.exec(`UPDATE task_report_deliveries SET settled_by = 'notify_owner';
+        UPDATE outbox SET action='message.send' WHERE id=1;
+        ALTER TABLE cognition_journal ADD COLUMN dedupe_key;
+        ALTER TABLE cognition_journal ADD COLUMN detail_json;
+        UPDATE cognition_journal SET dedupe_key='outbox:1',detail_json='{"notify":"owner"}' WHERE seq=1`);
+      for (const [status, kind] of [['SENT','sent'], ['FAILED','failed'], ['UNCERTAIN','uncertain'], ['PENDING','queued']]) {
+        update.run(status, NOW, status === 'SENT' ? NOW : null);
+        const steps = (await task()).timeline.filter(step => step.kind.startsWith('task.report_'));
+        assert.equal(steps.at(-1).kind, 'task.report_' + kind);
+        assert.equal(steps.at(-1).detail, 'owner');
+      }
+      db.exec("UPDATE cognition_journal SET detail_json='{}'");
+      update.run('SENT', NOW, NOW);
+      assert.equal((await task()).timeline.at(-1).kind, 'task.report_sent');
+      update.run('SENT', NOW, NOW - 60000);
+      assert.equal((await task()).timeline.at(-1).kind, 'task.report_settled');
+      update.run('SENT', NOW, NOW);
+      db.exec("UPDATE outbox SET action='message.reply' WHERE id=1");
       for (const [action, kind] of [['stay_silent', 'task.report_silent'], ['unrelayed', 'task.unrelayed'],
-        ['superseded', 'task.report_superseded'], ['handed_back', 'task.report_handed_back']]) {
+        ['handed_back', 'task.report_handed_back']]) {
         db.prepare('UPDATE task_report_deliveries SET outbox_id = NULL, settled_by = ?').run(action);
         const result = await task();
         assert.equal(result.timeline.at(-1).kind, kind);
         if (action === 'handed_back') assert.equal(result.finalReport, null);
       }
-      db.exec(`UPDATE task_report_deliveries SET settled_at_ms = NULL, settled_by = NULL;
-        CREATE TABLE task_report_parts(report_id,part,total,outbox_id);
-        INSERT INTO task_report_parts VALUES (1,1,2,1)`);
-      assert.equal((await task()).timeline.at(-1).kind, 'task.report_partial');
-      db.exec("ALTER TABLE outbox ADD COLUMN caller TEXT; UPDATE outbox SET caller='receipt' WHERE id=1");
-      assert.equal((await task()).timeline.some(step => step.kind === 'task.report_partial'), false);
-      db.exec("UPDATE outbox SET caller='agent' WHERE id=1");
-      update.run('UNCERTAIN', NOW, null);
-      assert.equal((await task()).timeline.at(-1).kind, 'task.report_uncertain');
-      db.exec(`UPDATE task_report_parts SET outbox_id = 999;
-        INSERT INTO task_report_parts VALUES (1,2,2,1);
-        UPDATE task_report_deliveries SET outbox_id = 1, settled_by = 'reply_message', settled_at_ms = ${NOW} WHERE report_id = 1`);
-      update.run('SENT', NOW, NOW);
-      assert.equal((await task()).timeline.some(step => step.kind === 'task.report_sent'), false);
+      db.exec("UPDATE task_report_deliveries SET outbox_id = 1, settled_by = 'reply_message'");
       db.exec("UPDATE decisions SET covered_by = NULL WHERE seq = 8");
       const conversation = (await get('/api/instances/alpha/conversation')).body;
       assert.equal(conversation.rounds.find(({ seq }) => seq === 8).decision, 'recorded');

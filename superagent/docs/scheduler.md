@@ -619,17 +619,16 @@ are needed in the request.
 
 The quality view measures first substantive replies, first confirmed reports
 and completion from the same request receipt time. The first reply metric
-excludes reactions and acknowledgements marked by the receipt caller or
-the outbound journal. For older logs without either marker, the console
-does not attempt to identify acknowledgements by their wording.
+counts an agent message to the requester, excluding reactions and private
+owner notices.
 
 The console measures assignment, queue, execution, relay and transport
 times per round where timestamps exist. Completion requires confirmed results
 for every observed, non-returned item in the window. Owner notices do not
-qualify. Numbered deliveries require a distinct confirmed receipt for every
-part at the same destination. The slow-reply rule uses the same first
+qualify. The task timeline still shows the status of a bound owner notice.
+The slow-reply rule uses the same first
 substantive reply as the latency table. It flags replies sent at least
-two minutes after receipt. An acknowledgement alone does not trigger it.
+two minutes after receipt.
 
 ### Slots
 
