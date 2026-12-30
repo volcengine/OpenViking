@@ -13,11 +13,15 @@ from openviking.core.identifiers import validate_user_id
 from openviking.core.index_metadata import deserialize_index_metadata
 from openviking.core.namespace import (
     NamespaceShapeError,
+    classify_uri,
     resolve_uri,
     uri_parts,
 )
 from openviking.storage.internal_names import is_storage_internal_name
-from openviking.utils.path_safety import validate_safe_viking_uri_path
+from openviking.utils.path_safety import (
+    is_safe_viking_uri_component,
+    validate_safe_viking_uri_path,
+)
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -41,22 +45,16 @@ class ItemBucketUri:
 
 
 def _is_safe_bucket_component(part: str) -> bool:
-    return (
-        bool(part)
-        and part not in {".", ".."}
-        and part.isprintable()
-        and "/" not in part
-        and "\\" not in part
-        and "\0" not in part
-        and not is_storage_internal_name(part)
-        and not (len(part) > 1 and part[0].isalpha() and part[1] == ":")
-    )
+    return is_safe_viking_uri_component(part) and not is_storage_internal_name(part)
+
+
+def _are_safe_bucket_components(parts: Sequence[str]) -> bool:
+    return bool(parts) and all(_is_safe_bucket_component(part) for part in parts)
 
 
 def _validate_item_uuid(item_uuid: Any) -> str:
     if (
         not isinstance(item_uuid, str)
-        or not item_uuid.strip()
         or item_uuid != item_uuid.strip()
         or not _is_safe_bucket_component(item_uuid)
     ):
@@ -69,16 +67,20 @@ def item_bucket_root(root_uri: str, item_uuid: str) -> str | None:
     try:
         item_uuid = _validate_item_uuid(item_uuid)
         resolved = resolve_uri(root_uri)
-        parts = uri_parts(root_uri)
+        classification = classify_uri(root_uri)
     except (ValueError, NamespaceShapeError):
         return None
+    parts = classification.parts
     if resolved.scope == "resources" and len(parts) >= 2:
         return f"viking://buckets/items/{item_uuid}"
-    if resolved.scope == "user" and resolved.owner_user_id:
-        if len(parts) >= 4 and parts[2] == "resources":
-            return f"viking://buckets/user/{resolved.owner_user_id}/items/{item_uuid}"
-        if len(parts) >= 6 and parts[2] == "peers" and parts[4] == "resources":
-            return f"viking://buckets/user/{resolved.owner_user_id}/items/{item_uuid}"
+    if (
+        resolved.scope == "user"
+        and resolved.owner_user_id
+        and classification.context_type == "resource"
+        and classification.content_index is not None
+        and len(parts) >= classification.content_index + 2
+    ):
+        return f"viking://buckets/user/{resolved.owner_user_id}/items/{item_uuid}"
     return None
 
 
@@ -89,8 +91,7 @@ def item_bucket_file_uri(root_uri: str, item_uuid: str, relative_path: str) -> s
         raise ValueError("Item bucket storage requires a concrete resource root")
     if not isinstance(relative_path, str) or not relative_path:
         raise ValueError("Item bucket file path must not be empty")
-    components = relative_path.split("/")
-    if not all(_is_safe_bucket_component(part) for part in components):
+    if not _are_safe_bucket_components(relative_path.split("/")):
         raise ValueError("Unsafe Item bucket file path")
     candidate = f"{bucket_root}/{relative_path}"
     if validate_safe_viking_uri_path(candidate) != candidate:
@@ -100,9 +101,19 @@ def item_bucket_file_uri(root_uri: str, item_uuid: str, relative_path: str) -> s
 
 def original_bucket_uri(root_uri: str, item_uuid: str, filename: str) -> str:
     """Return the initial exact file URI for one single-file original."""
-    if not isinstance(filename, str) or "/" in filename or "\\" in filename:
+    if not _is_safe_bucket_component(filename):
         raise ValueError("An original requires a single safe filename")
     return item_bucket_file_uri(root_uri, item_uuid, filename)
+
+
+def _parse_item_bucket_parts(
+    parts: Sequence[str],
+) -> tuple[Literal["shared", "private"], str | None, str, list[str]] | None:
+    if len(parts) >= 4 and list(parts[:2]) == ["buckets", "items"]:
+        return "shared", None, parts[2], list(parts[3:])
+    if len(parts) >= 6 and list(parts[:2]) == ["buckets", "user"] and parts[3] == "items":
+        return "private", parts[2], parts[4], list(parts[5:])
+    return None
 
 
 def parse_item_bucket_uri(uri: str) -> ItemBucketUri | None:
@@ -113,38 +124,26 @@ def parse_item_bucket_uri(uri: str) -> ItemBucketUri | None:
         parts = uri_parts(uri)
     except ValueError:
         return None
-    if len(parts) >= 4 and parts[:2] == ["buckets", "items"]:
-        item_uuid = parts[2]
-        relative = parts[3:]
-        if not _is_safe_bucket_component(item_uuid) or not all(
-            _is_safe_bucket_component(part) for part in relative
-        ):
-            return None
-        return ItemBucketUri(
-            kind="shared",
-            item_uuid=item_uuid,
-            owner_user_id=None,
-            relative_path="/".join(relative),
-            bucket_root=f"viking://buckets/items/{item_uuid}",
-        )
-    if len(parts) >= 6 and parts[:2] == ["buckets", "user"] and parts[3] == "items":
-        owner_user_id = parts[2]
-        item_uuid = parts[4]
-        relative = parts[5:]
-        if (
-            validate_user_id(owner_user_id)
-            or not _is_safe_bucket_component(item_uuid)
-            or not all(_is_safe_bucket_component(part) for part in relative)
-        ):
-            return None
-        return ItemBucketUri(
-            kind="private",
-            item_uuid=item_uuid,
-            owner_user_id=owner_user_id,
-            relative_path="/".join(relative),
-            bucket_root=f"viking://buckets/user/{owner_user_id}/items/{item_uuid}",
-        )
-    return None
+    parsed = _parse_item_bucket_parts(parts)
+    if parsed is None:
+        return None
+    kind, owner_user_id, item_uuid, relative = parsed
+    if owner_user_id is not None and validate_user_id(owner_user_id):
+        return None
+    if not _are_safe_bucket_components([item_uuid, *relative]):
+        return None
+    bucket_root = (
+        f"viking://buckets/items/{item_uuid}"
+        if kind == "shared"
+        else f"viking://buckets/user/{owner_user_id}/items/{item_uuid}"
+    )
+    return ItemBucketUri(
+        kind=kind,
+        item_uuid=item_uuid,
+        owner_user_id=owner_user_id,
+        relative_path="/".join(relative),
+        bucket_root=bucket_root,
+    )
 
 
 def bucket_uris_description(bucket_uris: Sequence[str], *, original_uri: str | None = None) -> str:
@@ -159,15 +158,10 @@ def bucket_uris_description(bucket_uris: Sequence[str], *, original_uri: str | N
 
 
 def _validated_bucket_file_uri(uri: Any, *, item_id: str, bucket_root: str) -> str | None:
-    if not isinstance(uri, str) or not uri.isprintable():
+    if not isinstance(uri, str):
         return None
     ref = parse_item_bucket_uri(uri)
-    if (
-        ref is None
-        or (ref.kind == "private" and ref.owner_user_id is None)
-        or ref.item_uuid != item_id
-        or ref.bucket_root != bucket_root
-    ):
+    if ref is None or ref.item_uuid != item_id or ref.bucket_root != bucket_root:
         return None
     try:
         if validate_safe_viking_uri_path(uri) != uri:
@@ -177,44 +171,59 @@ def _validated_bucket_file_uri(uri: Any, *, item_id: str, bucket_root: str) -> s
     return uri
 
 
-def bucket_uris_from_root(root: Mapping[str, Any], item_id: str) -> list[str]:
-    """Return validated, ordered, deduplicated bucket file URIs registered on this root."""
+def _root_bucket_manifest(
+    root: Mapping[str, Any], item_id: str
+) -> tuple[str, dict[str, Any]] | None:
     ids = root.get("item_uuids") or []
     if not isinstance(ids, list) or not ids or ids[0] != item_id:
-        return []
+        return None
     root_uri = root.get("uri")
     if not isinstance(root_uri, str):
-        return []
+        return None
     bucket_root = item_bucket_root(root_uri, item_id)
     if bucket_root is None:
-        return []
+        return None
     info = deserialize_index_metadata(root.get("description")).get("item_extra_info")
-    raw = info.get("bucket_uris") if isinstance(info, dict) else None
+    if not isinstance(info, dict):
+        return None
+    return bucket_root, info
+
+
+def _validated_bucket_uris(info: Mapping[str, Any], *, item_id: str, bucket_root: str) -> list[str]:
+    raw = info.get("bucket_uris")
     if not isinstance(raw, list):
         return []
     result: list[str] = []
+    seen: set[str] = set()
     for uri in raw:
         validated = _validated_bucket_file_uri(uri, item_id=item_id, bucket_root=bucket_root)
-        if validated is not None and validated not in result:
+        if validated is not None and validated not in seen:
+            seen.add(validated)
             result.append(validated)
     return result
 
 
+def bucket_uris_from_root(root: Mapping[str, Any], item_id: str) -> list[str]:
+    """Return validated, ordered, deduplicated bucket file URIs registered on this root."""
+    manifest = _root_bucket_manifest(root, item_id)
+    if manifest is None:
+        return []
+    bucket_root, info = manifest
+    return _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root)
+
+
 def original_bucket_uri_from_root(root: Mapping[str, Any], item_id: str) -> str | None:
     """Return the validated original-file bucket URI registered on this root."""
-    ids = root.get("item_uuids") or []
-    if not isinstance(ids, list) or not ids or ids[0] != item_id:
+    manifest = _root_bucket_manifest(root, item_id)
+    if manifest is None:
         return None
-    root_uri = root.get("uri")
-    if not isinstance(root_uri, str):
+    bucket_root, info = manifest
+    validated = _validated_bucket_file_uri(
+        info.get("original_uri"), item_id=item_id, bucket_root=bucket_root
+    )
+    if validated is None:
         return None
-    bucket_root = item_bucket_root(root_uri, item_id)
-    if bucket_root is None:
-        return None
-    info = deserialize_index_metadata(root.get("description")).get("item_extra_info")
-    raw = info.get("original_uri") if isinstance(info, dict) else None
-    validated = _validated_bucket_file_uri(raw, item_id=item_id, bucket_root=bucket_root)
-    if validated is None or validated not in bucket_uris_from_root(root, item_id):
+    if validated not in _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root):
         return None
     return validated
 

@@ -48,6 +48,10 @@ def test_item_bucket_path_helpers_cover_shared_and_private_scopes():
         "viking://buckets/user/alice/items/uuid-1"
     )
     assert item_bucket_root("viking://resources", "uuid-1") is None
+    assert item_bucket_root("viking://user/alice/memories/notes", "uuid-1") is None
+    assert item_bucket_root("viking://user/alice/skills/notes", "uuid-1") is None
+    assert item_bucket_root("viking://user/alice/peers/bob/resources", "uuid-1") is None
+    assert item_bucket_root("viking://user/alice/peers/bob/memories/notes", "uuid-1") is None
 
     assert (
         original_bucket_uri("viking://resources/books/mathbook", "uuid-1", "mathbook.pdf")

@@ -55,6 +55,7 @@ from openviking.storage.acl import (
     normalize_acl_principal,
 )
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.utils.path_safety import validate_safe_viking_uri_component
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -164,21 +165,13 @@ class _AccessMixin:
         parts = [p for p in uri[len("viking://") :].strip("/").split("/") if p]
 
         for part in parts:
-            if part in {".", ".."}:
+            try:
+                validate_safe_viking_uri_component(part)
+            except ValueError as exc:
                 raise PermissionDeniedError(
-                    f"Unsafe URI traversal segment '{part}' in {uri}",
+                    f"{exc} in {uri}",
                     resource=uri,
-                )
-            if "\\" in part:
-                raise PermissionDeniedError(
-                    f"Unsafe URI path separator '\\\\' in component '{part}' of {uri}",
-                    resource=uri,
-                )
-            if len(part) >= 2 and part[1] == ":" and part[0].isalpha():
-                raise PermissionDeniedError(
-                    f"Unsafe URI drive-prefixed component '{part}' in {uri}",
-                    resource=uri,
-                )
+                ) from exc
 
         return parts
 
