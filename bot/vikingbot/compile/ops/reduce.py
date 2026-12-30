@@ -56,9 +56,8 @@ async def run(runtime, node, groups):
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
                 "Read selected historical files before updating; preserve unrelated content. "
                 "If a merged or updated page would become overly broad or long (>15-20 KB), "
-                "split it by meaningful semantic subtopics (e.g. a concise overview page at the "
-                "original path linked to focused subtopic pages); NEVER split mechanically into "
-                "numbered parts like `_1`, `_2`, or `part-1`.",
+                "split it by semantic subtopics into an overview page at the original path "
+                "linked to focused subtopic pages.",
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {

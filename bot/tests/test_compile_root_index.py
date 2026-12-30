@@ -198,7 +198,7 @@ def test_sanitize_source_text_strips_inline_base64_and_rejects_pure_blobs():
     from vikingbot.compile.sources import UnsupportedSource, sanitize_source_text
 
     prose = "# Study\nThis paper analyzes TB diagnostics in 200 patients.\n"
-    b64 = "A" * 400
+    b64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUG" * 8
     mixed = f"{prose}\n![Figure 1](data:image/jpeg;base64,{b64})\nMore findings follow.\n"
     cleaned = sanitize_source_text(mixed, "viking://resources/a.md")
     assert "data:image/jpeg;base64," not in cleaned
@@ -214,4 +214,13 @@ def test_sanitize_source_text_strips_inline_base64_and_rejects_pure_blobs():
     with pytest.raises(UnsupportedSource):
         sanitize_source_text(sliced_raw_b64, "viking://resources/slice_3.md")
 
+    # Scientific sequences and hex digests must never be falsely stripped.
+    dna = "ACGTACGTACGT" * 30
+    protein = (
+        "MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHGKKVADALTNAVAHVDDMPNALSALSDLHAHKLRVDPVNFKLLSHCLLVTLAAHLPAEFTPAVHASLDKFLASVSTVLTSKYR"
+        * 2
+    )
+    hex_digest = "0123456789abcdef" * 15
+    scientific = f"# Sequence\n{dna}\n{protein}\n{hex_digest}\n"
+    assert sanitize_source_text(scientific, "viking://resources/seq.md") == scientific
     assert sanitize_source_text(prose, "viking://resources/clean.md") == prose

@@ -1107,7 +1107,7 @@ class BotCompileService:
                         task, idx=idx, done=done
                     ),
                 )
-            if wave_pub and not wave_conflicts:
+            if not wave_pipeline.failures and not wave_conflicts:
                 wave_record = {
                     "wave": wave_idx,
                     "created": wave_result.get("created", []),

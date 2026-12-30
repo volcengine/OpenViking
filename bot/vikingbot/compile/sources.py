@@ -72,9 +72,19 @@ _DATA_IMAGE_URI = re.compile(
     r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+",
     re.IGNORECASE,
 )
-_RAW_BASE64_BLOB = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{160,}={0,2}(?![A-Za-z0-9+/=_-])")
+_RAW_BASE64_BLOB = re.compile(
+    r"(?<![A-Za-z0-9+/=_:-])[A-Za-z0-9+/]{160,}={0,2}(?![A-Za-z0-9+/=_-])"
+)
 _OMITTED_IMAGE_PLACEHOLDER = "[embedded image omitted]"
 _OMITTED_BINARY_PLACEHOLDER = "[embedded binary data omitted]"
+
+
+def _looks_like_base64_blob(token: str) -> bool:
+    """Distinguish encoded binary payloads from DNA/protein sequences, hex digests, or prose."""
+    has_upper = any("A" <= ch <= "Z" for ch in token)
+    has_lower = any("a" <= ch <= "z" for ch in token)
+    has_digit = any("0" <= ch <= "9" for ch in token)
+    return has_upper and has_lower and has_digit and len(set(token)) >= 20
 
 
 def sanitize_source_text(text: str, uri: str = "") -> str:
@@ -83,7 +93,12 @@ def sanitize_source_text(text: str, uri: str = "") -> str:
         return text
     cleaned = _DATA_IMAGE_MD.sub(_OMITTED_IMAGE_PLACEHOLDER, text)
     cleaned = _DATA_IMAGE_URI.sub(_OMITTED_IMAGE_PLACEHOLDER, cleaned)
-    cleaned = _RAW_BASE64_BLOB.sub(_OMITTED_BINARY_PLACEHOLDER, cleaned)
+    cleaned = _RAW_BASE64_BLOB.sub(
+        lambda m: (
+            _OMITTED_BINARY_PLACEHOLDER if _looks_like_base64_blob(m.group(0)) else m.group(0)
+        ),
+        cleaned,
+    )
     if cleaned == text:
         return text
     orig_nonws = sum(1 for ch in text if not ch.isspace())
