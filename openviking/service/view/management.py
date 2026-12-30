@@ -12,6 +12,7 @@ from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.view.interfaces import check_interface, endpoint_name
 from openviking.service.view.model import (
+    ROOT,
     MountTable,
     RequestView,
     ViewDefinition,
@@ -111,7 +112,7 @@ async def _credentials(keys, manager):
 async def _check_target(viking_fs, target, ctx):
     """Like in Linux, a mount can cover a directory but not a file."""
     path = mounted = viking_fs._uri_to_path(target, ctx=ctx)
-    top = path[: -len(target.partition("//")[2])]
+    top = viking_fs._uri_to_path(ROOT, ctx=ctx)
     while len(path) > len(top):
         try:
             stat = await viking_fs._async_agfs.stat(path)
