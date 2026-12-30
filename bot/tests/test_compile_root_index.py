@@ -171,26 +171,215 @@ def test_summary_subpage_prefix_matching():
     assert _is_summary_subpage("open-questions/notes.txt", prefixes) is False
 
 
-def test_wave_checkpoint_signature_stability():
-    from vikingbot.compile.service import wave_checkpoint_signature
+def test_wave_checkpoint_signature_binds_instruction_skill_and_inputs():
+    from vikingbot.compile.service import wave_checkpoint_signature, wave_inputs_hash
 
     s1 = wave_checkpoint_signature(
         ["viking://resources/b", "viking://resources/a"],
         "viking://resources/out",
         "viking://user/default/skills/llm-wiki-papers",
+        instruction="Compile papers",
+        skill_digest="skill-v1",
     )
     s2 = wave_checkpoint_signature(
         ["viking://resources/a", "viking://resources/b"],
         "viking://resources/out",
         "viking://user/default/skills/llm-wiki-papers",
+        instruction="  Compile papers  ",
+        skill_digest="skill-v1",
     )
-    s3 = wave_checkpoint_signature(
+    s_other_skill = wave_checkpoint_signature(
         ["viking://resources/a", "viking://resources/b"],
         "viking://resources/out",
         "viking://user/default/skills/other",
+        instruction="Compile papers",
+        skill_digest="skill-v1",
+    )
+    s_other_instr = wave_checkpoint_signature(
+        ["viking://resources/a", "viking://resources/b"],
+        "viking://resources/out",
+        "viking://user/default/skills/llm-wiki-papers",
+        instruction="Focus on clinical trials",
+        skill_digest="skill-v1",
+    )
+    s_other_skill_content = wave_checkpoint_signature(
+        ["viking://resources/a", "viking://resources/b"],
+        "viking://resources/out",
+        "viking://user/default/skills/llm-wiki-papers",
+        instruction="Compile papers",
+        skill_digest="skill-v2",
     )
     assert s1 == s2
-    assert s1 != s3
+    assert s1 != s_other_skill
+    assert s1 != s_other_instr
+    assert s1 != s_other_skill_content
+
+    files = ["viking://resources/src/p1/a.md", "viking://resources/src/p1/b.md"]
+    h1 = wave_inputs_hash(
+        files,
+        {
+            files[0]: {"size": 100, "modTime": "2026-12-30T01:00:00Z"},
+            files[1]: {"size": 200, "modTime": "2026-12-30T01:00:00Z"},
+        },
+    )
+    h_same = wave_inputs_hash(
+        files,
+        {
+            files[0]: {"modTime": "2026-12-30T01:00:00Z", "size": 100},
+            files[1]: {"size": 200, "modTime": "2026-12-30T01:00:00Z"},
+        },
+    )
+    h_mtime_changed = wave_inputs_hash(
+        files,
+        {
+            files[0]: {"size": 100, "modTime": "2026-12-30T02:00:00Z"},
+            files[1]: {"size": 200, "modTime": "2026-12-30T01:00:00Z"},
+        },
+    )
+    h_size_changed = wave_inputs_hash(
+        files,
+        {
+            files[0]: {"size": 101, "modTime": "2026-12-30T01:00:00Z"},
+            files[1]: {"size": 200, "modTime": "2026-12-30T01:00:00Z"},
+        },
+    )
+    assert h1 == h_same
+    assert h1 != h_mtime_changed
+    assert h1 != h_size_changed
+
+
+def test_multi_wave_failure_preserves_waves_through_finally_for_rollback_guard(tmp_path):
+    """End-to-end: Wave 1 publishes -> Wave 2 fails/cancels -> _run_pipeline finally runs
+    -> persisted task.meta['pipeline']['waves']['completed'] == 1 -> _has_committed_waves is True.
+    """
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    import pytest
+    from vikingbot.compile.models import CompileLimits, CompileTask, SanitizedCompileRequest
+    from vikingbot.compile.service import BotCompileService
+    from vikingbot.compile.store import CompileTaskStore
+
+    from openviking.service.compile.targets import CompileLifecycle, ExternalTaskSnapshot
+
+    async def _exercise(wave2_exc: BaseException):
+        store = CompileTaskStore(tmp_path / type(wave2_exc).__name__)
+        f1 = "viking://resources/src/doc1/a.md"
+        f2 = "viking://resources/src/doc2/b.md"
+        request = SanitizedCompileRequest(
+            from_=["viking://resources/src"],
+            to="viking://resources/out",
+            skill="viking://user/default/skills/llm-wiki",
+            instruction="Compile docs",
+        )
+        task = CompileTask(
+            task_id="cmp_e2e_wave",
+            principal_scope="default:default",
+            sanitized_request=request,
+            status="accepted",
+            stage="queued",
+            created_at="2026-12-30T00:00:00+00:00",
+            updated_at="2026-12-30T00:00:00+00:00",
+            meta={},
+        )
+        await store.create(task)
+
+        service = object.__new__(BotCompileService)
+        service.store = store
+        service.limits = CompileLimits(wave_max_chars=100)
+
+        client = MagicMock()
+        client.stat = AsyncMock(
+            side_effect=lambda uri: (
+                {"uri": uri, "isDir": True}
+                if uri == "viking://resources/src"
+                else {"uri": uri, "isDir": False, "size": 80, "modTime": "2026-12-30T00:00:00Z"}
+            )
+        )
+        client.list_resources = AsyncMock(
+            return_value=[
+                {"uri": f1, "isDir": False, "size": 80, "modTime": "2026-12-30T00:00:00Z"},
+                {"uri": f2, "isDir": False, "size": 80, "modTime": "2026-12-30T00:00:00Z"},
+            ]
+        )
+        client.download_bytes = AsyncMock(side_effect=Exception("not found"))
+        client.write = AsyncMock(return_value={})
+        client.rm = AsyncMock(return_value={})
+
+        loop_mock = MagicMock()
+        loop_mock.sessions = MagicMock()
+        loop_mock.sessions.get_or_create = AsyncMock(return_value=SimpleNamespace(messages=[]))
+        loop_mock.conversation_key = "conv"
+        loop_mock.record = AsyncMock()
+
+        sandbox_mock = MagicMock()
+        sandbox_mock.remove_tree = AsyncMock()
+
+        wave_calls = 0
+
+        def make_pipeline():
+            p = MagicMock()
+            p.client = client
+            p.request = request
+            p.usage = {
+                "prompt_tokens": 1234,
+                "completion_tokens": 56,
+                "cache_read_input_tokens": 78,
+            }
+            p.failures = []
+            p.warnings = []
+            p.artifacts = []
+            p.skill = "# Skill v1"
+            p.skill_dir = None
+            p.skill_files = []
+            p.loop = loop_mock
+            p.session_key = "sess"
+            p.files = SimpleNamespace(sandbox=sandbox_mock)
+            p.fully_published = MagicMock(return_value=True)
+
+            async def _run(shards, notices=None):
+                nonlocal wave_calls
+                wave_calls += 1
+                if wave_calls == 1:
+                    return SimpleNamespace(
+                        operations=[{"uri": "viking://resources/out/doc1.md", "content": "ok"}],
+                        unchanged=[],
+                        link_count=0,
+                        used_publication_receipt=False,
+                        deleted_on_resume=set(),
+                    )
+                raise wave2_exc
+
+            p.run = _run
+            p.for_next_wave = make_pipeline
+            return p
+
+        pipeline = make_pipeline()
+        fake_publish = AsyncMock(
+            return_value={
+                "created": ["viking://resources/out/doc1.md"],
+                "updated": [],
+                "unchanged": [],
+                "conflicts": [],
+            }
+        )
+
+        with patch("vikingbot.compile.service.publish", fake_publish):
+            with pytest.raises(type(wave2_exc)):
+                await service._run_pipeline("cmp_e2e_wave", pipeline)
+
+        persisted = await store.get("cmp_e2e_wave")
+        pl = persisted.meta.get("pipeline")
+        assert isinstance(pl, dict)
+        assert pl["tokens"]["input"] == 1234
+        assert pl["waves"] == {"current": 2, "total": 2, "completed": 1}
+
+        snap = ExternalTaskSnapshot(status="failed", meta=persisted.meta)
+        assert CompileLifecycle._has_committed_waves(SimpleNamespace(meta={}), snap) is True
+
+    asyncio.run(_exercise(RuntimeError("wave 2 exploded")))
+    asyncio.run(_exercise(asyncio.CancelledError()))
 
 
 def test_sanitize_source_text_strips_inline_base64_and_rejects_pure_blobs():

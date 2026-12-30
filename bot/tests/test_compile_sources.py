@@ -659,7 +659,10 @@ async def test_source_reads_wait_out_a_rate_limit_but_not_other_errors(monkeypat
             return "Source text"
 
     text = await read_source(Client(), "viking://resources/a.md")
-    assert text == "Source text" and pauses == [0.5, 1.0]
+    assert text == "Source text"
+    assert len(pauses) == 2
+    assert 0.25 <= pauses[0] <= 0.75 and 0.5 <= pauses[1] <= 1.5
+    recorded = list(pauses)
 
     class Missing:
         async def read_raw(self, uri):
@@ -667,4 +670,4 @@ async def test_source_reads_wait_out_a_rate_limit_but_not_other_errors(monkeypat
 
     with pytest.raises(NotFoundError):
         await read_source(Missing(), "viking://resources/b.md")
-    assert pauses == [0.5, 1.0]
+    assert pauses == recorded

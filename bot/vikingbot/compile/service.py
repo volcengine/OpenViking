@@ -84,14 +84,84 @@ def _consume_background_result(future: asyncio.Future[Any], *, label: str) -> No
 
 
 WAVE_CHECKPOINT_FILENAME = ".compile-wave-checkpoint.json"
-WAVE_CHECKPOINT_VERSION = 1
+WAVE_CHECKPOINT_VERSION = 2
+
+_SOURCE_IDENTITY_KEYS = (
+    "size",
+    "modTime",
+    "mod_time",
+    "mtime",
+    "updated_at",
+    "etag",
+    "sha256",
+    "content_hash",
+)
+
+
+def _source_identity(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract stable content-version metadata from an ls/stat entry."""
+    ident: dict[str, Any] = {}
+    for key in _SOURCE_IDENTITY_KEYS:
+        val = entry.get(key)
+        if val is not None and val != "":
+            ident[key] = val
+    return ident
 
 
 def wave_checkpoint_signature(
-    from_: list[str] | tuple[str, ...], to: str, skill: str | None
+    from_: list[str] | tuple[str, ...],
+    to: str,
+    skill: str | None,
+    *,
+    instruction: str = "",
+    skill_digest: str = "",
 ) -> str:
     """Return a stable signature binding a persisted wave checkpoint to its compile inputs."""
-    return digest([sorted(from_), to, skill or ""])
+    return digest(
+        [
+            sorted(from_),
+            to,
+            skill or "",
+            instruction.strip(),
+            skill_digest,
+        ]
+    )
+
+
+def wave_inputs_hash(
+    wave_files: list[str],
+    source_identities: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    changes: Mapping[str, Any] | None = None,
+) -> str:
+    """Hash a wave's ordered file URIs together with their content-version metadata."""
+    items = [[uri, sorted((source_identities or {}).get(uri, {}).items())] for uri in wave_files]
+    payload: Any = items
+    if isinstance(changes, Mapping):
+        base = changes.get("base")
+        head = changes.get("head")
+        if base is not None or head is not None:
+            payload = {"files": items, "base": base, "head": head}
+    return digest(payload)
+
+
+async def _pipeline_skill_digest(pipeline: Pipeline) -> str:
+    """Compute a content digest of the loaded Skill (SKILL.md + additional Skill files)."""
+    parts: list[tuple[str, str]] = [
+        ("SKILL.md", content_hash(getattr(pipeline, "skill", "") or ""))
+    ]
+    skill_dir = getattr(pipeline, "skill_dir", None)
+    skill_files = getattr(pipeline, "skill_files", None) or ()
+    sandbox = getattr(getattr(pipeline, "files", None), "sandbox", None)
+    if skill_dir and skill_files and sandbox is not None:
+        prefix = str(skill_dir).rstrip("/") + "/"
+        for rel in sorted(skill_files):
+            try:
+                raw = await sandbox.read_file_bytes(f"{prefix}{rel}")
+                parts.append((rel, content_hash(raw)))
+            except Exception:
+                parts.append((rel, ""))
+    return digest(parts)
 
 
 async def _renew_compile_sandbox(
@@ -927,6 +997,7 @@ class BotCompileService:
         make_source_shards: Callable[..., AsyncIterator[Any]],
         record_metrics: Callable[[CompileTask], None],
         unsupported: set[str],
+        source_identities: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> tuple[bool, bool]:
         """Execute bounded sequential Waves, publishing and indexing between Waves."""
         request = pipeline.request
@@ -944,6 +1015,16 @@ class BotCompileService:
         used_receipt = False
         last_pipeline = pipeline
 
+        checkpoint_uri = safe_join_viking_uri(request.to, WAVE_CHECKPOINT_FILENAME)
+        skill_digest = await _pipeline_skill_digest(pipeline)
+        checkpoint_sig = wave_checkpoint_signature(
+            request.from_,
+            request.to,
+            request.skill,
+            instruction=request.instruction or "",
+            skill_digest=skill_digest,
+        )
+
         # Load any previously completed wave checkpoints for same-pod or cross-pod resume.
         completed_waves: dict[str, dict[str, Any]] = {}
         try:
@@ -954,6 +1035,7 @@ class BotCompileService:
                     isinstance(meta, dict)
                     and meta.get("kind") == "wave_checkpoint"
                     and isinstance(meta.get("inputs_hash"), str)
+                    and meta.get("signature") == checkpoint_sig
                 ):
                     try:
                         completed_waves[meta["inputs_hash"]] = json.loads(
@@ -964,8 +1046,6 @@ class BotCompileService:
         except Exception:
             pass
 
-        checkpoint_uri = safe_join_viking_uri(request.to, WAVE_CHECKPOINT_FILENAME)
-        checkpoint_sig = wave_checkpoint_signature(request.from_, request.to, request.skill)
         try:
             raw_ckpt = await retry_rate_limited(
                 lambda: pipeline.client.download_bytes(checkpoint_uri)
@@ -1007,7 +1087,7 @@ class BotCompileService:
             current_task = await self.store.get(task_id)
             if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
                 raise asyncio.CancelledError()
-            wave_hash = digest(wave_files)
+            wave_hash = wave_inputs_hash(wave_files, source_identities, changes=request.changes)
             is_last = wave_idx == total_waves
             wave_notices = deleted_notices if is_last else []
 
@@ -1120,6 +1200,7 @@ class BotCompileService:
                     wave_pipeline.session_key,
                     json.dumps(wave_record, ensure_ascii=False),
                     inputs_hash=wave_hash,
+                    signature=checkpoint_sig,
                     kind="wave_checkpoint",
                     stage="wave",
                     worker=f"wave-{wave_idx}",
@@ -1194,6 +1275,7 @@ class BotCompileService:
                 task.meta.setdefault("pipeline", {})["waves"] = {
                     "current": total_waves,
                     "total": total_waves,
+                    "completed": waves_completed,
                 }
                 task.meta["drafts_preserved"] = True
                 completed = bool(all_published or all_conflicts or used_receipt)
@@ -1218,7 +1300,7 @@ class BotCompileService:
         client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
         def record_metrics(task):
-            """Publish cumulative counters even when execution stops early."""
+            """Expose token totals and existing error summaries, preserving wave progress."""
             if usage:
                 task.meta["token_usage"] = {
                     "input_tokens": usage.get("prompt_tokens", 0),
@@ -1226,23 +1308,34 @@ class BotCompileService:
                     "cache_read_input_tokens": usage.get("cache_read_input_tokens", 0),
                     "cache_creation_input_tokens": usage.get("cache_creation_input_tokens", 0),
                 }
-            task.meta["pipeline"] = {
-                "errors": list(
-                    dict.fromkeys(e[:300] for e in pipeline.failures + pipeline.warnings)
-                ),
+            pl = task.meta.setdefault("pipeline", {})
+            if not isinstance(pl, dict):
+                pl = {}
+                task.meta["pipeline"] = pl
+            pl["tokens"] = {
+                "input": usage.get("prompt_tokens", 0),
+                "output": usage.get("completion_tokens", 0),
+                "cached": usage.get("cache_read_input_tokens", 0),
             }
+            pl["errors"] = list(
+                dict.fromkeys(e[:300] for e in pipeline.failures + pipeline.warnings)
+            )
 
         await self._set_state(task_id, status="running", stage="pipeline")
 
         notices = list(source_notices or [])
         listed_sizes: dict[str, int] = {}
+        listed_identities: dict[str, dict[str, Any]] = {}
 
         async def source_inventory():
             """Select inputs and deletion notices once for preparation and coverage checks."""
             nonlocal source_files, notices
             if source_files is None:
                 source_files, notices = await self._list_pipeline_source_files(
-                    client, request, sizes_out=listed_sizes
+                    client,
+                    request,
+                    sizes_out=listed_sizes,
+                    identities_out=listed_identities,
                 )
             return source_files, notices
 
@@ -1319,16 +1412,21 @@ class BotCompileService:
             if missing:
                 gate = asyncio.Semaphore(min(8, max(1, self.limits.io_concurrency)))
 
-                async def stat_size(uri: str) -> tuple[str, int]:
+                async def stat_size(uri: str) -> tuple[str, int, dict[str, Any]]:
                     try:
                         async with gate:
                             info = await retry_rate_limited(lambda u=uri: client.stat(u))
-                            return uri, int((info or {}).get("size") or 0)
+                            if isinstance(info, Mapping):
+                                return uri, int(info.get("size") or 0), _source_identity(info)
+                            return uri, 0, {}
                     except Exception:
-                        return uri, 0
+                        return uri, 0, {}
 
-                pairs = await asyncio.gather(*(stat_size(uri) for uri in missing))
-                sizes.update(pairs)
+                triples = await asyncio.gather(*(stat_size(uri) for uri in missing))
+                for uri, sz, ident in triples:
+                    sizes[uri] = sz
+                    if ident:
+                        listed_identities[uri] = ident
             if sum(sizes.values()) <= self.limits.wave_max_chars:
                 return [ordered]
             return partition_waves(ordered, sizes, request.from_, self.limits.wave_max_chars)
@@ -1345,6 +1443,7 @@ class BotCompileService:
                     make_source_shards=make_source_shards,
                     record_metrics=record_metrics,
                     unsupported=unsupported,
+                    source_identities=listed_identities,
                 )
             rendered = await pipeline.run(
                 make_source_shards(pipeline, source_files, deleted_notices),
@@ -1707,6 +1806,7 @@ class BotCompileService:
         request: SanitizedCompileRequest,
         *,
         sizes_out: dict[str, int] | None = None,
+        identities_out: dict[str, dict[str, Any]] | None = None,
     ) -> tuple[list[str], list[dict[str, str]]]:
         """Select unique full-scan and added/modified inputs and deleted-source notices."""
         changes = request.changes
@@ -1716,12 +1816,20 @@ class BotCompileService:
                 "head"
             )
             files = await self._list_source_files(
-                client, request.from_, allow_empty=allow_empty, sizes_out=sizes_out
+                client,
+                request.from_,
+                allow_empty=allow_empty,
+                sizes_out=sizes_out,
+                identities_out=identities_out,
             )
             return files, []
         files = set(
             await self._list_source_files(
-                client, changes["full_dirs"], allow_empty=True, sizes_out=sizes_out
+                client,
+                changes["full_dirs"],
+                allow_empty=True,
+                sizes_out=sizes_out,
+                identities_out=identities_out,
             )
         )
         notices: dict[str, dict[str, str]] = {}
@@ -1757,6 +1865,7 @@ class BotCompileService:
         *,
         allow_empty: bool = False,
         sizes_out: dict[str, int] | None = None,
+        identities_out: dict[str, dict[str, Any]] | None = None,
     ) -> list[str]:
         """List unique sources within the requested roots; full reprocessing permits empty roots."""
 
@@ -1805,6 +1914,10 @@ class BotCompileService:
                         sizes_out[uri] = int(entry["size"])
                     except (TypeError, ValueError):
                         pass
+                if identities_out is not None:
+                    ident = _source_identity(entry)
+                    if ident:
+                        identities_out[uri] = ident
         if not files and not allow_empty:
             raise ValueError("Compile sources contain no files")
         return sorted(files)
