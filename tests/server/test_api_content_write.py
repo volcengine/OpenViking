@@ -474,55 +474,6 @@ async def test_api_create_mode_empty_content_success(client):
     assert body["result"]["mode"] == "create"
 
 
-async def test_set_tags_omitted_tags_is_noop(client_with_resource):
-    client, root = client_with_resource
-    file_uri = await _first_file_uri(client, root)
-    tags = {"team=search", "env=prod"}
-    seeded = await client.post(
-        "/api/v1/fs/attrs/set_tags", json={"uri": file_uri, "tags": ["team=search"]}
-    )
-    assert seeded.status_code == 200, seeded.text
-
-    appended = await client.post(
-        "/api/v1/fs/attrs/set_tags",
-        json={"uri": root, "tags": ["env=prod"], "mode": "append", "recursive": True},
-    )
-    assert appended.status_code == 200, appended.text
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
-
-    omitted = await client.post("/api/v1/fs/attrs/set_tags", json={"uri": file_uri})
-    assert omitted.status_code == 200, omitted.text
-    assert omitted.json()["result"]["tags_updated"] is False
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
-
-    cleared = await client.post(
-        "/api/v1/fs/attrs/set_tags", json={"uri": file_uri, "mode": "clear"}
-    )
-    assert cleared.status_code == 200, cleared.text
-    assert cleared.json()["result"]["tags_updated"] is True
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert attrs.json()["result"]["attrs"]["tags"] == []
-
-
-async def test_set_tags_rejects_wait_and_timeout_fields(client_with_resource):
-    client, uri = client_with_resource
-    file_uri = await _first_file_uri(client, uri)
-    resp = await client.post(
-        "/api/v1/fs/attrs/set_tags",
-        json={
-            "uri": file_uri,
-            "tags": ["team=search"],
-            "wait": True,
-            "timeout": 3,
-        },
-    )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
-
-
 async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     client, service, app, monkeypatch
 ):

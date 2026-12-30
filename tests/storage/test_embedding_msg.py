@@ -210,42 +210,6 @@ def test_embedding_msg_roundtrip_uses_action_specific_payload(
     assert "record_ids" not in serialized
 
 
-def test_embed_payload_rejects_patch_for_upsert():
-    with pytest.raises(ValueError, match="upsert.*field patch"):
-        EmbeddingMsg.for_embed(
-            message="body",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
-            action=IndexAction.UPSERT,
-            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
-        )
-
-
-def test_action_specific_payload_rejects_mismatched_action():
-    with pytest.raises(ValueError, match="delete requires DeletePayload"):
-        EmbeddingMsg(
-            action=IndexAction.DELETE,
-            payload=EmbedPayload(
-                "body",
-                {"uri": "viking://resources/demo/a.py"},
-            ),
-        )
-
-
-def test_payload_rejects_legacy_fields_in_same_message():
-    with pytest.raises(ValueError, match="payload cannot be combined"):
-        EmbeddingMsg.from_dict(
-            {
-                "action": "upsert",
-                "payload": {
-                    "type": "embed",
-                    "message": "body",
-                    "context_data": {"uri": "viking://resources/demo/a.py"},
-                },
-                "record_ids": ["silently-ignored-before"],
-            }
-        )
-
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -271,13 +235,19 @@ def test_action_specific_payload_rejects_cross_action_fields(payload):
                 "payload": payload,
             }
         )
-
-
-def test_update_fields_factory_rejects_duplicate_patch_representations():
+    with pytest.raises(ValueError, match="upsert.*field patch"):
+        EmbeddingMsg.for_embed(
+            message="body",
+            context_data=_CONTEXT,
+            action=IndexAction.UPSERT,
+            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
+        )
+    with pytest.raises(ValueError, match="delete requires DeletePayload"):
+        EmbeddingMsg(action=IndexAction.DELETE, payload=EmbedPayload("body", _CONTEXT))
     with pytest.raises(ValueError, match="field_patch cannot be combined"):
         EmbeddingMsg.for_update_fields(
             record_id="record-1",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
+            context_data=_CONTEXT,
             field_patch=FieldPatch({"md5": "new-md5"}),
             fields={"md5": "ignored-md5"},
         )
