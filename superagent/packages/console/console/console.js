@@ -31,6 +31,7 @@ import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
 import { settingsChannels } from './settings-channels.js';
+import { createGovernancePage } from './governance.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -95,6 +96,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
 }));
 
 function resolveViewPage() {
+  if (state.page === 'settings' && state.path[0] === 'persona') return 'settings-persona';
   if (state.page === 'channels') {
     if (state.path[0] === 'new') return 'channels-new';
     if (state.path.length >= 2) return 'chat';
@@ -371,7 +373,9 @@ function loading(title) {
     ensureActivityShell(title);
     return;
   }
-  show(pageHead(title), h('div', { class: 'skeleton' }));
+  const head = state.page === 'settings' && !sourceState.pending && state.instance
+    ? settingsHeader() : pageHead(title);
+  show(head, h('div', { class: 'skeleton' }));
 }
 
 function failed(title, error) {
@@ -2454,14 +2458,44 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   return panel;
 }
 
+let governancePage = null;
+function leaveGovernance() {
+  if (!governancePage) return true;
+  if (!governancePage.canLeave()) return false;
+  clearPageRefresh();
+  return true;
+}
+
+function settingsHeader(actions) {
+  const header = pageHead(t("实例设置"), [], actions, { badge: instanceName() });
+  if (!sourceState.id && apiKey()) {
+    const selected = state.path[0] === 'persona';
+    const tab = (href, text, active) => h('a', { href, 'aria-current': active ? 'page' : null }, text);
+    header.firstElementChild.append(h('nav', { class: 'instance-settings-tabs', 'aria-label': t("实例设置") },
+      tab('#/settings', t("运行设置"), !selected), tab('#/settings/persona', t("人设与群聊"), selected)));
+  }
+  return header;
+}
+
+function renderGovernance() {
+  const editor = createGovernancePage({ client: api(), errorText, runtimeUI: { runtimeLabel, runtimeIcon } });
+  governancePage = editor;
+  state.cleanup = () => {
+    editor.dispose();
+    governancePage = null;
+  };
+  show(settingsHeader(editor.actions), editor.panel);
+}
+
 async function renderSettings(seq) {
+  if (state.path[0] === 'persona' && !sourceState.id && apiKey()) return renderGovernance();
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
   const [settings, status, ov] = await Promise.allSettled([
     client.runtime(), client.status(), client.openviking()]);
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') {
-    show(pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
+    show(settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
       h('div', { class: 'banner bad' }, errorText(settings.reason)));
     return;
   }
@@ -2560,7 +2594,7 @@ async function renderSettings(seq) {
         item.state ? connectorChip(item) : null))));
 
   show(
-    pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
+    settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
@@ -3203,13 +3237,14 @@ async function renderOpenViking(seq) {
   const backlog = sync?.pending >= SYNC_BACKLOG_ROWS
     ? h('div', { class: 'banner' }, t("OV 同步中，还差 {0} 条。补完之前，新消息的记忆也会晚到；对话本身不受影响。", Number(sync.pending).toLocaleString(language)))
     : null;
+  const soulTiming = !sourceState.id && apiKey() ? t("控制台保存后，当前轮结束时生效") : t("新会话或重启后");
   const soulSource = () => soul.uri ? h('code', { class: 'version-pill' }, soul.uri) : t("默认位置");
   const soulStatus = soul.kind === 'default' ? t("未确认") : soul.readable === true ? t("可读取") : soul.readable === false ? t("读取不到") : t("未确认");
   const showSoul = (button) => {
     const client = api();
     const content = h('div', { class: 'section' });
     openDrawer(t("人设"), h('div', {}, h('div', { class: 'section' },
-      kv(t("来源"), soulSource()), kv(t("修改生效"), t("新会话或重启后"))), content), button, 'medium');
+      kv(t("来源"), soulSource()), kv(t("修改生效"), soulTiming)), content), button, 'medium');
     void loadMemoryDetails(content, client.memorySoul, memoryPreview);
   };
   const archiveRow = (kind, title, unit) => kvRow(title, link(`${count(stored?.[kind]?.count, unit)} ›`,
@@ -3226,8 +3261,10 @@ async function renderOpenViking(seq) {
         archiveRow('meetings', t("会议纪要"), t("篇")), archiveRow('mail', t("邮件"), t("封")),
         kvRow(t("最近归档"), h('span', { class: 'num' }, time(lastStored))),
       ] : h('div', { class: 'panel-body muted' }, t("没有可用的 OpenViking 配置"))),
-      panel(ICON_SPARK, 'orange', t("人设"), link(t("查看人设 ›"), showSoul), kvRow(t("来源"), soulSource()),
-        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), t("新会话或重启后")))),
+      panel(ICON_SPARK, 'orange', t("人设"), h('span', { class: 'inline-value' },
+        link(t("查看人设 ›"), showSoul), !sourceState.id && apiKey()
+          ? h('a', { class: 'link', href: '#/settings/persona' }, t("编辑人设")) : null), kvRow(t("来源"), soulSource()),
+        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), soulTiming))),
     h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
       h('div', { class: 'memory-attached-head' },
         h('div', { class: 'panel-head-title' },
@@ -4136,6 +4173,7 @@ function consoleAuthOffHint() {
 
 function renderSystemSettings() {
   const changeLanguage = (next) => {
+    if (!leaveGovernance()) return renderSystemSettings();
     setLanguage(next);
     labelShell();
     if (document.querySelector('#source-picker .select-trigger')) renderSourcePicker();
@@ -4295,10 +4333,15 @@ async function render() {
     return;
   }
   const view = [state.page, ...state.path].join('/');
+  const oldTab = state.page === 'settings' && main.querySelector('.instance-settings-tabs [aria-current="page"]');
   if (!main.firstChild || main.dataset.page !== view) loading(title);
   main.dataset.page = view;
   try {
     await renderer(seq);
+    if (oldTab && seq === state.seq && document.activeElement === document.body) {
+      const current = main.querySelector('.instance-settings-tabs [aria-current="page"]');
+      if (current && current.hash !== oldTab.hash) current.focus({ preventScroll: true });
+    }
   } catch (error) {
     if (seq !== state.seq) return;
     if (error?.status === 401) showLogin();
@@ -4307,8 +4350,16 @@ async function render() {
 }
 
 function route() {
+  if (!leaveGovernance()) {
+    history.replaceState(history.state, '', '#/settings/persona');
+    return;
+  }
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const query = new URLSearchParams(location.hash.split('?')[1]);
+  if (page === 'governance') {
+    history.replaceState(history.state, '', '#/settings/persona');
+    return route();
+  }
   if (page === 'router-review' && rest.length) {
     history.replaceState(history.state,'',location.hash.replace('#/router-review/','#/task-history/'));
     return route();
@@ -4570,7 +4621,7 @@ function closePicker({ focus = false } = {}) {
 }
 function pickInstance(id) {
   closePicker({ focus: true });
-  if (id === state.instance) return;
+  if (id === state.instance || !leaveGovernance()) return;
   state.instance = id;
   storage.setItem(instanceStore(), id);
   renderPicker();
@@ -4828,6 +4879,10 @@ function openSourceManager(trigger) {
 }
 
 async function changeSource(id, { resetRoute = true } = {}) {
+  if (!leaveGovernance()) {
+    renderSourcePicker();
+    return;
+  }
   const request = ++sourceState.request;
   sourceState.id = id;
   sourceState.pending = true;

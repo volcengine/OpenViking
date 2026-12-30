@@ -1392,6 +1392,7 @@ export class TaskManager {
   progressOrigin(task) {
     if (!this.progress) return null;
     const origin = this.progress.originFor(this.roundOf(task));
+    if (origin?.chatType === 'group' && this.config.groupPreferences?.hideIntermediateToolNoise) return null;
     return origin && this.allowsPublicCheckpoint(task, origin) ? origin : null;
   }
 
@@ -1882,7 +1883,7 @@ export class TaskManager {
 
   // A round can have several reports while its worker catches up. Prefer
   // outstanding reports, then the last delivery for retries after settlement.
-  checkReportDelivery(taskIds, seqs, scope) {
+  checkReportDelivery(taskIds, seqs, scope, pendingOnly = false) {
     const reports = [];
     const offered = this.db.prepare(`SELECT r.id, d.settled_at_ms, t.origin_seq, t.origin_chat_type FROM task_reports r
       JOIN task_report_deliveries d ON d.report_id = r.id
@@ -1894,7 +1895,7 @@ export class TaskManager {
       for (const round of this.roundsAnswered(id, seqs, scopes)) {
         const rows = offered.all(id, round, scope.convKey, scope.chatId);
         const pending = rows.filter(row => row.settled_at_ms == null);
-        reports.push(...(pending.length ? pending : rows.slice(0, 1)));
+        reports.push(...(pendingOnly || pending.length ? pending : rows.slice(0, 1)));
       }
     }
     this.assertAudienceFresh(reports);
