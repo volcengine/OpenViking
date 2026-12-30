@@ -95,28 +95,41 @@ export function describeProcess(pid) {
 }
 
 // A copied /etc/localtime has no name. Match the complete TZif rules, not
-// today's offset. Reuse the match only while the file contents are unchanged.
+// today's offset. Keep one result and retry misses even if an in-place
+// zoneinfo update didn't change the root directory's timestamps.
+const LOCALTIME_MISS_MS = 1000;
 let lastLocaltime;
 export function localtimeZone() {
-  const root = '/usr/share/zoneinfo/';
+  const cached = lastLocaltime;
+  lastLocaltime = undefined;
   try {
+    const root = fs.realpathSync('/usr/share/zoneinfo') + '/';
     const target = fs.realpathSync('/etc/localtime');
     if (target.startsWith(root)) return target.slice(root.length);
     const data = fs.readFileSync('/etc/localtime');
     if (data.toString('ascii', 0, 4) !== 'TZif') return null;
-    if (lastLocaltime?.data.equals(data)) return lastLocaltime.zone;
+    const { dev, ino, mtimeMs, ctimeMs } = fs.statSync(root);
+    const version = [dev, ino, mtimeMs, ctimeMs].join(':');
+    const matches = zone => {
+      try {
+        return data.equals(fs.readFileSync(root + zone));
+      } catch { return false; } // ICU and the installed zoneinfo may differ.
+    };
+    if (cached?.root === root && cached.target === target && cached.version === version && cached.data.equals(data)
+      && (cached.zone ? matches(cached.zone) : performance.now() < cached.retryAt)) {
+      lastLocaltime = cached;
+      return cached.zone;
+    }
     // supportedValuesOf omits UTC and the fixed offsets under Etc.
     const zones = ['Etc/UTC', ...Intl.supportedValuesOf('timeZone')];
     if (fs.existsSync(root + 'Etc')) {
       for (const name of fs.readdirSync(root + 'Etc')) zones.push('Etc/' + name);
     }
-    for (const zone of zones) {
-      try {
-        if (!data.equals(fs.readFileSync(root + zone))) continue;
-        lastLocaltime = { data, zone };
-        return zone;
-      } catch { /* ICU and the installed zoneinfo may have different entries. */ }
+    const zone = zones.find(matches) ?? null;
+    // Do not retain an arbitrarily large unrecognized file.
+    if (data.length <= 64 * 1024) {
+      lastLocaltime = { root, target, version, data, zone, retryAt: performance.now() + LOCALTIME_MISS_MS };
     }
-  } catch { /* Missing or unreadable system zone. */ }
-  return null;
+    return zone;
+  } catch { return null; } // Missing or unreadable system zone.
 }

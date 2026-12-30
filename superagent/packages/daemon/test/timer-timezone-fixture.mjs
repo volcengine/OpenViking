@@ -131,7 +131,13 @@ it('uses named system rules for a linked or copied localtime file', async (t) =>
   let target = zone;
   const read = fs.readFileSync;
   const realpath = fs.realpathSync;
-  t.mock.method(fs, 'realpathSync', (file, ...args) => file === '/etc/localtime' ? target : realpath(file, ...args));
+  const stat = fs.statSync;
+  t.mock.method(fs, 'statSync', (file, ...args) => file === '/usr/share/zoneinfo/' ? { mtimeMs: 1 } : stat(file, ...args));
+  t.mock.method(fs, 'realpathSync', (file, ...args) => {
+    if (file === '/etc/localtime') return target;
+    if (file === '/usr/share/zoneinfo') return file;
+    return realpath(file, ...args);
+  });
   t.mock.method(fs, 'readFileSync', (file, ...args) => {
     if (file === '/etc/localtime' || file === zone) return rules;
     if (String(file).startsWith('/usr/share/zoneinfo/')) return Buffer.from('other');
