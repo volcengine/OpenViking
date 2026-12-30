@@ -2,6 +2,8 @@
 
 use clap::{Args, Subcommand};
 
+use crate::config_wizard::ManagedProvider;
+
 #[derive(Subcommand)]
 pub(crate) enum ConfigCommands {
     /// Show current configuration
@@ -37,6 +39,15 @@ pub(crate) enum ConfigAddTarget {
 
 #[derive(Args, Debug, Clone)]
 pub(crate) struct ConfigAddOvServiceArgs {
+    /// Service provider; defaults to volcengine. API keys are not interchangeable between providers.
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = ManagedProvider::Volcengine,
+        value_name = "provider",
+        help_heading = "Common options"
+    )]
+    pub(crate) provider: ManagedProvider,
     /// Saved config name. Agents should pass this for idempotent retries; generated when omitted.
     #[arg(long, value_name = "name", help_heading = "Common options")]
     pub(crate) name: Option<String>,

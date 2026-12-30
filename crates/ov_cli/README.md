@@ -55,9 +55,13 @@ An existing saved language still takes precedence.
 For scripts and agents, prefer deterministic config commands and pass secrets through stdin or existing environment variables:
 
 ```bash
-# OpenViking Service
+# OpenViking Service on Volcengine (default provider)
 printf '%s' "$OPENVIKING_API_KEY" | \
   ov config add ov-service --name prod --api-key-stdin --activate -o json
+
+# OpenViking Service on BytePlus
+printf '%s' "$OPENVIKING_API_KEY" | \
+  ov config add ov-service --provider byteplus --name byteplus --api-key-stdin --activate -o json
 
 # Custom local server without auth
 ov config add custom --name local --url http://127.0.0.1:1933 --activate -o json
