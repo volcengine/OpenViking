@@ -320,6 +320,8 @@ class RequestContext:
     data_access: DataAccessScope | None = field(default=None, repr=False)
     view_owner: int | None = field(default=None, repr=False, compare=False)
     view: RequestView | None = field(default=None, repr=False, compare=False)
+    # The view that allowed this native request. An import picks new names that are free in it.
+    checked_view: RequestView | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
@@ -354,7 +356,7 @@ class RequestContext:
         self.view.require(*uris, write=write, record=record)
         if whole:
             self.view.require_no_mounts(*uris, record=record)
-        return replace(self, view=None)
+        return replace(self, view=None, checked_view=self.view)
 
     def visible_entries(self, uri: str) -> list[str]:
         """The owner's directory, or the whole skills or tools in it that the view includes."""

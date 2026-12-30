@@ -19,6 +19,7 @@ from openviking.service.task.work_index import (
     bind_task_context_from_message,
     extract_task_metadata,
 )
+from openviking.service.view.model import MountTable, RequestView
 from openviking.storage.pathlock_recovery import adopt_or_reacquire, prepare_handoff_retry
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
@@ -173,6 +174,9 @@ class AddResourceProcessor(DequeueHandlerBase):
             actor_peer_id=msg.actor_peer_id,
             bypass_acl=msg.bypass_acl,
         )
+        if msg.view:
+            table = MountTable.load(*msg.view, msg.account_id, msg.user_id)
+            ctx.checked_view = RequestView(table, None)
         tracker = get_task_tracker()
         task = await tracker.create(
             "add_resource",

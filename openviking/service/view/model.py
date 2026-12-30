@@ -473,6 +473,10 @@ class RequestView:
     def covers(self, *uris: str, write: bool = False) -> bool:
         return not self._gaps(uris, write=write)
 
+    def occupied(self, uri: str) -> bool:
+        """Whether a mount is at this path or below it."""
+        return uri in self.table.mounts or uri in self.table.children
+
     def plain(self, uri: str) -> bool:
         """Whether a directory is the owner's at its original path, with no mount inside."""
         return self.covers(uri) and path_key(uri) not in self.table.children

@@ -62,7 +62,11 @@ from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking.utils.resource_account import resource_account_scope
 from openviking.utils.summarizer import Summarizer
-from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    OpenVikingError,
+    PermissionDeniedError,
+)
 from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.storage import StoragePath
@@ -2009,10 +2013,13 @@ class ResourceProcessor:
 
         viking_fs = get_viking_fs()
         last_busy_error: Optional[ResourceBusyError] = None
+        view = getattr(ctx, "checked_view", None)
         await self.ensure_candidate_parent_write_access(candidate_uri=candidate_uri, ctx=ctx)
 
         for attempt in range(max_attempts + 1):
             root_uri = candidate_uri if attempt == 0 else f"{candidate_uri}_{attempt}"
+            if view and view.occupied(root_uri):
+                continue
             if await viking_fs.exists(root_uri, ctx=ctx):
                 continue
 
@@ -2052,6 +2059,13 @@ class ResourceProcessor:
         parent_uri = VikingURI(candidate_uri).parent
         if parent_uri is None:
             raise ValueError(f"Resource candidate must have a parent: {candidate_uri}")
+        view = getattr(ctx, "checked_view", None)
+        if view and not view.covers(parent_uri.uri, write=True):
+            raise PermissionDeniedError(
+                f"The selected view cannot add files to {parent_uri.uri}. "
+                "Set to or parent to choose another directory",
+                resource=parent_uri.uri,
+            )
         await get_viking_fs()._ensure_access(
             parent_uri.uri,
             ctx,

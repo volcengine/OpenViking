@@ -4,6 +4,7 @@
 
 import json
 import random
+import re
 import secrets
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -217,6 +218,37 @@ async def test_directory_operations_never_reach_what_a_mount_covers(mixed, servi
     assert await read(api, covered, view=False) == "own"
     operation = {"uri": DOCS + "/new.md", "content": "new"}
     await api("POST", "/content/batch-write", json={"root_uri": DOCS, "operations": [operation]})
+
+
+async def test_an_import_picks_a_name_that_is_free_in_the_view(mixed):
+    from openviking.server import mcp_endpoint
+
+    api, create = mixed
+    top = "viking://resources/"
+    taken = [top + "report", top + "plain.md/inner", top + "images"]
+    await create([*ROOTS, *(dict(SUBSCRIBED, To=uri) for uri in taken)], ["work"])
+
+    async def upload(name, status=200, **options):
+        files = {"file": (name, b"# ViewToken new", "text/markdown")}
+        file = await api("POST", "/resources/temp_upload", files=files)
+        body = {"temp_file_id": file["temp_file_id"], "wait": True, **options}
+        return await api("POST", "/resources", json=body, status=status)
+
+    assert (await upload("report.md"))["root_uri"] == top + "report_1"
+    # Without splitting, the queued task picks the name.
+    unsplit = await upload("plain.md", args={"parse_mode": "no_split"})
+    assert unsplit["root_uri"] == top + "plain.md_1"
+    assert "ViewToken new" in await read(api, unsplit["root_uri"])
+    assert "Set to or parent" in (await upload("a.png", status=403))["message"]
+    # A signed upload has no view header, so its token keeps the view.
+    owner = (await api.manager.resolve_identity(api.keys["assistant"])).view_owner
+    table = api.app.state.view_store.select((owner, "desk"), "team", "assistant")
+    user, view = UserIdentifier("team", "assistant"), RequestView(table, api.manager)
+    mcp_endpoint._mcp_ctx.set(RequestContext(user=user, role=Role.USER, view=view))
+    link = re.search(r"\?token=(\w+)", await mcp_endpoint.add_resource(path="/tmp/report.md"))
+    upload = {"params": {"token": link[1]}, "files": {"file": ("report.md", b"# Signed")}}
+    response = await api.client.post(BASE + "/resources/temp_upload", **upload)
+    assert response.json()["result"]["root_uri"] == top + "report_2"
 
 
 async def test_a_recreated_user_is_a_different_one(mixed):

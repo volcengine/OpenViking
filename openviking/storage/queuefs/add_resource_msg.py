@@ -70,6 +70,7 @@ class AddResourceMsg:
     internal_task: bool = False
     as_item: bool = False
     item_attrs: Optional[Dict[str, str]] = None
+    view: Optional[list[Any]] = None
 
     def __post_init__(self) -> None:
         inferred = (
@@ -248,5 +249,6 @@ class AddResourceMsg:
             tag_mode=str(data.get("tag_mode") or "replace"),
             as_item=data.get("as_item", False),
             item_attrs=data.get("item_attrs"),
+            view=data.get("view"),
             internal_task=bool(data.get("internal_task", False)),
         )

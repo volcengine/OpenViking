@@ -1636,6 +1636,7 @@ class ResourceService:
                 tag_mode=tag_mode,
                 as_item=processor_kwargs.get("as_item", False),
                 item_attrs=processor_kwargs.get("item_attrs"),
+                view=ctx.checked_view and list(ctx.checked_view.table.stored),
                 allow_local_path_resolution=(
                     True
                     if (plan.staged_source is not None or plan.shared_source is not None)
@@ -2272,7 +2273,7 @@ class ResourceService:
             kwargs=kwargs,
         )
         view_target = None
-        if ctx.view:
+        if ctx.view or ctx.checked_view:
             view_target = normalize_storage_target_uri(to or parent or "viking://resources")
             # A Connector also syncs a content root itself. Other imports only add to it.
             root = is_content_root_uri(to or "", kind="resource") and not delegate_to_connector

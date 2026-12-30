@@ -2201,6 +2201,7 @@ async def add_resource(
         acl=acl,
         as_item=as_item,
         item_attrs=item_attrs,
+        checked_view=ctx.view,
     )
     base_url, url_source = _resolve_public_base_url()
     upload_url = f"{base_url}/api/v1/resources/temp_upload?token={quote(token, safe='')}"
