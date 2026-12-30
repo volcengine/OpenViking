@@ -114,3 +114,47 @@ test('independent judges use the advertised runtimes and never infer support fro
   assert.equal(judgeRuntime({ router, current: { source: 'copilot' }, runtimes: ['copilot', 'codex'] }), 'copilot');
   assert.equal(judgeRuntime({ router }), 'codex');
 });
+
+test('only status checks opt into the small governance view', async () => {
+  const urls = [];
+  const client = createConsoleClient({ fetch: async url => {
+    urls.push(url);
+    return Response.json(initial);
+  } }).instance('test 1');
+  await client.governance();
+  await client.governance({ statusOnly: true });
+  await client.governance({ statusOnly: false });
+  const path = '/api/instances/test%201/governance';
+  assert.deepEqual(urls, [path, path + '?view=status', path]);
+});
+
+test('a persistent pending section stops after six status reads, even on a full legacy response', async () => {
+  const reads = [];
+  const saved = { revision: 'r1', sections: { persona: 'pending' } };
+  const updates = [];
+  await new Promise(resolve => {
+    watchApplication({ governance(options) {
+      reads.push(options);
+      return { ...saved, soulMarkdown: 'legacy', applied: false };
+    } }, saved, (_, reason) => {
+      updates.push(reason);
+      if (reason || reads.length > 6) resolve();
+    }, 0);
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(reads, Array(6).fill({ statusOnly: true }));
+  assert.deepEqual(updates, ['', '', '', '', '', 'timeout']);
+});
+
+test('missing status is unconfirmed, and a saved permission revision is compared only when returned', async () => {
+  const saved = { revision: 'r1', permissionsRevision: 'a', sections: { persona: 'pending' } };
+  const applied = { revision: 'r1', sections: { persona: 'applied' } };
+  const result = state => new Promise(resolve => {
+    watchApplication({ governance: async () => state }, saved, (data, reason) => resolve([data, reason]), 0);
+  });
+  assert.deepEqual(await result({}), [null, undefined]);
+  assert.deepEqual(await result({ revision: 'r1' }), [null, undefined]);
+  assert.deepEqual(await result(applied), [applied, '']);
+  const other = { ...applied, permissionsRevision: 'b' };
+  assert.deepEqual(await result(other), [other, 'conflict']);
+});
