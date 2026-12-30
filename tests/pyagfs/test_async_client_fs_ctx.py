@@ -256,3 +256,62 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
         assert files[target] == payload
         assert operations == expected_io
         assert not metadata_reads
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_prefers_native_async_binding() -> None:
+    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    class Client:
+        async def pathlock_release_async(self, ctx, lease):
+            calls.append(("async_release", ctx, lease))
+
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not run when async binding exists")
+
+    agfs = AsyncAGFSClient(Client())
+    lease = {"lease_ref": "lease-1"}
+    await agfs.pathlock_release(lease, fs_ctx={"account_id": "acct"})
+
+    assert calls == [("async_release", {"account_id": "acct"}, lease)]
+
+
+@pytest.mark.asyncio
+async def test_pathlock_refresh_prefers_native_async_binding() -> None:
+    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    class Client:
+        async def pathlock_refresh_async(self, ctx, lease):
+            calls.append(("async_refresh", ctx, lease))
+            return "refreshed"
+
+        def pathlock_refresh(self, ctx, lease):
+            raise AssertionError("sync fallback must not run when async binding exists")
+
+    agfs = AsyncAGFSClient(Client())
+    lease = {"lease_ref": "lease-1"}
+    assert await agfs.pathlock_refresh(lease, fs_ctx={"account_id": "acct"}) == "refreshed"
+    assert calls == [("async_refresh", {"account_id": "acct"}, lease)]
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_and_refresh_fall_back_to_sync_binding() -> None:
+    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    class Client:
+        def pathlock_release(self, ctx, lease):
+            calls.append(("release", ctx, lease))
+
+        def pathlock_refresh(self, ctx, lease):
+            calls.append(("refresh", ctx, lease))
+            return "lost"
+
+    agfs = AsyncAGFSClient(Client())
+    lease = {"lease_ref": "lease-1"}
+    await agfs.pathlock_release(lease)
+    assert await agfs.pathlock_refresh(lease) == "lost"
+
+    assert calls == [
+        ("release", {"account_id": "_system"}, lease),
+        ("refresh", {"account_id": "_system"}, lease),
+    ]

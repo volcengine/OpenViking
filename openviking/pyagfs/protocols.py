@@ -312,6 +312,20 @@ class AGFSSyncClientProtocol(Protocol):
     ) -> Awaitable[Dict[str, Any]]:
         """Acquire a PathLock batch without blocking a Python worker thread."""
 
+    def pathlock_refresh_async(
+        self,
+        ctx: Dict[str, str],
+        owned_lease_ref: Dict[str, Any],
+    ) -> Awaitable[str]:
+        """Refresh an owned PathLock lease without blocking a Python worker thread."""
+
+    def pathlock_release_async(
+        self,
+        ctx: Dict[str, str],
+        owned_lease_ref: Dict[str, Any],
+    ) -> Awaitable[None]:
+        """Release an owned PathLock lease without blocking a Python worker thread."""
+
     def leader_try_acquire_async(
         self, key: str, holder_id: str, ttl_secs: float
     ) -> Awaitable[str | None]:
