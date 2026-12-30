@@ -14,7 +14,11 @@ from typing import Any, Dict, Optional, Tuple
 
 from fastapi import Request
 
-from openviking.core.identifiers import validate_account_id, validate_user_id
+from openviking.core.identifiers import (
+    validate_account_id,
+    validate_identifier_part,
+    validate_user_id,
+)
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.auth.identity_mapping import IdentityMapper
 from openviking.server.auth.oidc_config import OIDCConfig
@@ -77,6 +81,18 @@ _DISCOVERY_PATH = "/.well-known/openid-configuration"
 _DISCOVERY_TIMEOUT = 10.0
 
 
+def _group_ids_from_claim(claims: Dict[str, Any], name: Optional[str]) -> tuple[str, ...] | None:
+    if name is None:
+        return None
+    groups = claims.get(name, [])
+    if not isinstance(groups, list):
+        raise ValueError("OIDC groups claim must be an array of group IDs")
+    for group in groups:
+        if error := validate_identifier_part(group, "group_id"):
+            raise ValueError(error)
+    return tuple(dict.fromkeys(groups))
+
+
 class OIDCAuthPlugin(AuthPlugin):
     """OIDC authentication plugin.
 
@@ -127,13 +143,11 @@ class OIDCAuthPlugin(AuthPlugin):
             )
             raise UnauthenticatedError(f"Invalid OIDC token: {e}") from e
 
-        # Map claims to OpenViking identity.
-        # Role is always USER for OIDC-authenticated identities. External
-        # identity providers determine authentication, not authorization;
-        # operators who need admin access should use the root API key mechanism.
+        # Group membership can grant access through ACLs. OIDC roles stay USER.
         try:
             account_id = self._mapper.map_account_id(claims=claims)
             user_id = self._mapper.map_user_id(claims=claims)
+            group_ids = _group_ids_from_claim(claims, self._config.groups_claim)
             # Validate the operator's mapping without rewriting identities:
             # replacing unsupported characters can merge distinct users or accounts.
             validation_error = validate_account_id(account_id) or validate_user_id(user_id)
@@ -155,7 +169,9 @@ class OIDCAuthPlugin(AuthPlugin):
             extra={"account_id": account_id, "user_id": user_id, "role": Role.USER},
         )
 
-        return ResolvedIdentity(role=Role.USER, account_id=account_id, user_id=user_id)
+        return ResolvedIdentity(
+            role=Role.USER, account_id=account_id, user_id=user_id, group_ids=group_ids
+        )
 
     def _extract_token(
         self, request: Request, api_key: Optional[str] = None
@@ -213,13 +229,14 @@ class OIDCAuthPlugin(AuthPlugin):
         # application would be a cross-client trust violation.
         assert self._effective_audience is not None
 
-        # Validate token
+        allowed_clients = self._config.allowed_client_ids
         try:
             claims = jwt.decode(
                 token,
                 signing_key,
                 algorithms=algorithms,
                 options={
+                    "require": ["sub", "iat", "exp", "azp"] if allowed_clients is not None else [],
                     "verify_aud": True,
                     "verify_exp": True,
                     "verify_iss": True,
@@ -232,9 +249,18 @@ class OIDCAuthPlugin(AuthPlugin):
         except PyJWTError as e:
             raise UnauthenticatedError(f"Token validation failed: {e}") from e
 
-        # This endpoint receives a single bearer token. Validating at_hash requires
-        # the paired access token, which callers cannot supply here.
-        if "at_hash" in claims:
+        if allowed_clients is not None:
+            # PyJWT already checked for the API audience. Only the authorized
+            # party may appear alongside it in a cross-client token.
+            azp = claims["azp"]
+            if not claims["sub"] or azp not in allowed_clients:
+                raise UnauthenticatedError("Invalid OIDC subject or authorized party")
+            aud = claims["aud"]
+            if isinstance(aud, list) and any(a not in (self._effective_audience, azp) for a in aud):
+                raise UnauthenticatedError("Unexpected additional OIDC audience")
+        elif "at_hash" in claims:
+            # Only the client receiving both tokens can check at_hash (OIDC Core
+            # §3.1.3.8). Keep rejecting it outside explicit cross-client trust.
             raise UnauthenticatedError("Cannot validate 'at_hash' without a paired access token")
         return claims
 
