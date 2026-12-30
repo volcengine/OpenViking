@@ -217,6 +217,8 @@ const TIMER_NOTES = {
 
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {
+  report_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'integer', minimum: 1 },
+    description: 'Exact report_id values from the named task_ids. Include them when a task has multiple results.' },
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
 };
