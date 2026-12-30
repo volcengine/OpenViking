@@ -26,9 +26,13 @@ HTTP and SDK contract for OpenViking-registered Streamable HTTP MCP servers, sem
 | `POST` | `/api/v1/mcps/batch-unmount` | Batch unmount and delete live context nodes |
 
 **Shared MCP & live context rules:**
+- **Management permissions**: Any user may register a shared MCP. Only its creator or an account administrator (`ADMIN` / `ROOT`) may sync or remove it; other users may discover and invoke it. Unauthorized management returns `PERMISSION_DENIED` regardless of the resource ACL setting.
+- **Network access**: Server `ov.conf` setting `live_context.mcp_allow_private_networks` defaults to `true`, allowing self-hosted MCP servers on private and loopback addresses without an allowlist. Cloud deployments must enforce `"live_context": {"mcp_allow_private_networks": false}` in administrator-controlled server configuration, inaccessible to tenants; untrusted multi-user self-hosted deployments should also set it to `false`. This restricts all outbound MCP requests, including existing registrations, to public destinations. Link-local, unspecified, multicast, reserved (except permitted loopback) and known metadata addresses remain blocked in both modes. MCP does not inherit `allow_private_networks` or code hosting allowlists; redirects and environment proxies are disabled. Use the final endpoint URL. Transport/protocol failures return the server/tool identifier and exception types without upstream response bodies or credential values. Headers controlling routing or HTTP framing (such as `Host`, `Content-Length`, and `Transfer-Encoding`) cannot be supplied.
 - **Protocol**: Streamable HTTP (`http://` / `https://`). Auto-discovers MCP `2026-07-28` and falls back to the legacy initialization handshake on older servers; `protocol_version` reports the negotiated revision (`server_info: null` in validation when omitted).
 - **Spaces & naming**: Server names allow `[A-Za-z0-9_-]` (≤ 64 chars); tool names must be valid filenames. For tool operations, `target_uri` accepts `viking://~/tools` (personal, default) or `viking://agent/tools` (account-shared). Name-based ops (`GET /api/v1/mcps/{name}`, `GET /api/v1/mcps/status?name={name}`, `POST /api/v1/mcps/{name}/sync`, and `DELETE /api/v1/mcps/{name}`) look up personal first and fall back to shared only when absent (never on permission/credential/connection errors); explicit `target_uri` disables fallback. `GET /api/v1/mcps/mounts` always queries both spaces and uses `target_uri` to filter live context node paths. Never mutate tools roots with ordinary filesystem APIs.
-- **Credential isolation**: On registration, secret headers (`Authorization`, `X-API-Key`, `Cookie`, secret-detected values) and secret URL query params (`key`, `*api_key*`, `*token*`, `*secret*`, `*password*`, secret-detected values) are extracted into the caller's Privacy (`credential/mcp.{user|agent}.<name>` and `.query`), storing only relative references (e.g. <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>) and stripping query strings from stored `url` (returned in `query_params`). Public MCP callers must configure their own matching Privacy entries (`NOT_FOUND` if missing, no sharing). Rotating Privacy applies on the next connection without `sync`; removing a server retains Privacy. Existing mounts block removal with `CONFLICT` unless `unmount=true` also deletes their nodes and mount records.
+- **Credential isolation**: On registration, secret headers (`Authorization`, `X-API-Key`, `Cookie`, secret-detected values) and secret URL query params (`key`, `*api_key*`, `*token*`, `*secret*`, `*password*`, secret-detected values) are extracted into the caller's Privacy (`credential/mcp.{user|agent}.<name>.<id>` and `.query`), storing only relative references and stripping query strings from stored `url` (returned in `query_params`). Public MCP callers must configure their own Privacy entries using the references returned by `show` (`NOT_FOUND` if missing, no sharing); do not infer paths from the server name. Rotating Privacy applies on the next connection without `sync`; removing a server also deletes the caller's corresponding Privacy entries and their history, leaving other users' data unchanged. Existing mounts block removal with `CONFLICT` unless `unmount=true` also deletes their nodes and mount records.
+- **Legacy compatibility and re-registration**: Legacy MCP servers without an `id` continue reading their existing `credential/mcp.{user|agent}.<name>` and `.query` entries without reconfiguration. Every new registration generates an `id`, even when the name and endpoint are unchanged, and never falls back to legacy credential paths. Other callers must configure credentials using the new references. Sync and credential rotation preserve the current `id` and do not add one to legacy registrations. Malformed IDs return `PERMISSION_DENIED` rather than enabling legacy behavior.
+- **Credential reference restrictions**: Registration requires actual values in headers and URL query parameters. Privacy references, including references to the current MCP, are rejected with `INVALID_ARGUMENT`. Connections only accept references generated by the server for the current MCP scope, name, registration ID, and corresponding header/query parameter field. Historical custom references that do not match this rule return `PERMISSION_DENIED`; remove the server and register it again with actual credentials. Multiple MCP servers can use the same credential value, but maintain separate Privacy configurations.
 - **Live reads & timeouts**: Reading a mounted `.md` node via [Content API](content.md) executes read-only tools (missing annotations default to read-only) and appends `## Live Result`. `read?raw=true` and paginated reads skip execution; `annotations.readOnlyHint: false`, `destructiveHint: true`, upstream `isError: true`, or image/audio-only output returns `PROCESSING_ERROR` (use `POST /api/v1/mcps/invoke` for write tools). `wait` controls background indexing; `timeout_seconds` bounds each upstream tool call.
 
 ## MCP Server Lifecycle
@@ -86,7 +90,7 @@ Registers an MCP server, extracts secret headers and URL query parameters into t
 |---|---|---|---|---|---|
 | `name` | Body | `string` | Yes | — | Server name (`[A-Za-z0-9_-]`, ≤ 64 chars) |
 | `url` | Body | `string` | Yes | — | Streamable HTTP URL (secret query params extracted on register) |
-| `headers` | Body | `object` | No | `{}` | Native HTTP headers or explicit Privacy references |
+| `headers` | Body | `object` | No | `{}` | Native HTTP headers with actual values; Privacy references are not accepted |
 | `target_uri` | Body | `string` | No | `"viking://~/tools"` | `"viking://~/tools"` (personal) or `"viking://agent/tools"` (shared) |
 | `wait` | Body | `boolean` | No | `false` | Wait for catalog background indexing to finish |
 
@@ -108,8 +112,9 @@ curl -X POST http://localhost:1933/api/v1/mcps \
     "name": "weather",
     "root_uri": "viking://agent/tools",
     "url": "https://mcp.example.com/mcp",
+    "id": "0123456789abcdef0123456789abcdef",
     "headers": {
-      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
     },
     "query_params": {},
     "created_by": "alice",
@@ -122,7 +127,7 @@ curl -X POST http://localhost:1933/api/v1/mcps \
 }
 ```
 
-**Response fields**: Safe server metadata (`url` stripped of query strings, `headers`/`query_params` containing ordinary values or relative Privacy references, `header_names`, `root_uri`, `tool_count`, `protocol_version`, plus optional `processing` when `wait=true`). Errors: `409 ALREADY_EXISTS` (duplicate name in space), `409 CONFLICT` (historical rotated credential value), `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `503 UNAVAILABLE`.
+**Response fields**: Safe server metadata (`id` identifies this registration, `url` stripped of query strings, `headers`/`query_params` containing ordinary values or relative Privacy references, `header_names`, `root_uri`, `tool_count`, `protocol_version`, plus optional `processing` when `wait=true`). Errors: `409 ALREADY_EXISTS` (duplicate name in space), `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `503 UNAVAILABLE`.
 **SDK**: Python `client.add_mcp(name, url, headers=..., target_uri=..., wait=...)` · TypeScript `client.addMCP(name, url, headers, options)` · Go `client.AddMCP(ctx, name, serverURL, headers, opts...)`
 
 ### List MCP Servers
@@ -153,10 +158,11 @@ curl "http://localhost:1933/api/v1/mcps" \
     "servers": [
       {
         "name": "weather",
+        "id": "0123456789abcdef0123456789abcdef",
         "root_uri": "viking://agent/tools",
         "url": "https://mcp.example.com/mcp",
         "headers": {
-          "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+          "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
         },
         "query_params": {},
         "created_by": "alice",
@@ -204,8 +210,9 @@ curl "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%
     "name": "weather",
     "root_uri": "viking://agent/tools",
     "url": "https://mcp.example.com/mcp",
+    "id": "0123456789abcdef0123456789abcdef",
     "headers": {
-      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather.0123456789abcdef0123456789abcdef#/values/Authorization}}"
     },
     "query_params": {},
     "created_by": "alice",
@@ -338,7 +345,7 @@ curl -X POST http://localhost:1933/api/v1/mcps/weather/sync \
 
 `DELETE /api/v1/mcps/{name}` · Auth: `USER / ADMIN`
 
-Removes the server registration and its tool catalog from the selected space. Retains caller Privacy credentials. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space.
+Removes the server registration and its tool catalog from the selected space, then deletes the caller's `credential/mcp.{user|agent}.<name>` and `.query` Privacy entries, including their history. Other users' Privacy and unrelated credentials are retained, even when an administrator performs the deletion. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space.
 
 `unmount` defaults to `false`: existing mounts prevent removal with `CONFLICT`. Set `unmount=true` (CLI: `--unmount`) to remove all associated live context Markdown nodes and mount records before removing the server. Same-named MCPs in other spaces are unaffected.
 
@@ -732,9 +739,9 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount \
 | Error Code | Typical Cause |
 |---|---|
 | `INVALID_ARGUMENT` | Invalid name/URL/URI, non-`.md` node, schema-invalid arguments, empty or duplicate batch URIs |
-| `ALREADY_EXISTS` / `CONFLICT` | Duplicate server name in space, or re-registration supplied a historical rotated credential value |
+| `ALREADY_EXISTS` / `CONFLICT` | Duplicate server name in space, or existing mounts block server removal |
 | `NOT_FOUND` | Server, tool, mount, or caller Privacy credential target/field does not exist |
-| `PERMISSION_DENIED` | Directory/tool ACL denied, or Privacy reference owned by another user |
+| `PERMISSION_DENIED` | Directory/tool ACL denied, or credential reference does not match the current MCP scope, name, registration ID, and field |
 | `UNAVAILABLE` | Upstream connection, protocol negotiation, or tool call failed/timed out (not auto-retried) |
 | `PROCESSING_ERROR` | Non-read-only live read, upstream `isError=true` on read, or unrecoverable mount-record persistence failure |
 

@@ -35,6 +35,7 @@ from .git_config import GitConfig
 from .glob_config import GlobConfig
 from .grep_config import GrepConfig
 from .ingest_config import IngestConfig
+from .live_context_config import LiveContextConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
 from .oauth_config import OAuthConfig
@@ -571,6 +572,11 @@ class OpenVikingConfig(BaseModel):
             "Configured code hosts may also use private networks. Loopback, link-local, "
             "unspecified, multicast, reserved and known metadata addresses are always rejected."
         ),
+    )
+
+    live_context: LiveContextConfig = Field(
+        default_factory=LiveContextConfig,
+        description="Live context and MCP configuration",
     )
 
     log: LogConfig = Field(default_factory=LogConfig, description="Logging configuration")

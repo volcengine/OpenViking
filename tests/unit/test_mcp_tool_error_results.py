@@ -198,7 +198,7 @@ async def test_service_invoke_timeout_and_peer_headers(
 @pytest.mark.parametrize(
     "error,expected",
     [
-        (ValueError("invalid response"), ["ValueError: invalid response"]),
+        (ValueError("invalid response"), ["ValueError"]),
         (TimeoutError(), ["TimeoutError"]),
         (
             ExceptionGroup(
@@ -208,11 +208,18 @@ async def test_service_invoke_timeout_and_peer_headers(
                     ExceptionGroup("nested", [RuntimeError("SSE event exceeds limit")]),
                 ],
             ),
-            ["ValueError: invalid response", "RuntimeError: SSE event exceeds limit"],
+            ["ValueError", "RuntimeError"],
         ),
     ],
 )
-async def test_session_failure_preserves_underlying_errors(monkeypatch, error, expected):
+async def test_session_failure_preserves_error_types_without_upstream_text(
+    monkeypatch, error, expected
+):
+    monkeypatch.setattr(
+        "openviking.service.mcp.service.get_openviking_config",
+        lambda: SimpleNamespace(live_context=SimpleNamespace(mcp_allow_private_networks=False)),
+    )
+
     @asynccontextmanager
     async def failing_transport(*_args, **_kwargs):
         raise error
@@ -225,6 +232,8 @@ async def test_session_failure_preserves_underlying_errors(monkeypatch, error, e
             pytest.fail("Session should fail")
 
     assert "weather session failed" in str(raised.value)
+    assert "invalid response" not in str(raised.value)
+    assert "SSE event exceeds limit" not in str(raised.value)
     for message in expected:
         assert message in str(raised.value)
         assert message in raised.value.details["reason"]
@@ -252,7 +261,8 @@ async def test_invoke_failure_identifies_tool_and_underlying_error(monkeypatch):
     with pytest.raises(UnavailableError) as raised:
         await service.invoke(uri, {}, mcp_endpoint._get_ctx())
 
-    assert f"{uri} call failed: ValueError: invalid response" in str(raised.value)
+    assert f"{uri} call failed: ValueError" in str(raised.value)
+    assert "invalid response" not in str(raised.value)
 
 
 async def test_skill_install_business_failure_sets_error_result(monkeypatch):

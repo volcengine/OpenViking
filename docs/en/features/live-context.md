@@ -30,7 +30,8 @@ OpenViking resolves credentials -> calls upstream Tool -> appends ## Live Result
 Requirements and guardrails:
 - **Streamable HTTP only**: Only Streamable HTTP MCP servers are supported. Plain HTTP does not encrypt transport — assess exposure risks for credentials and tool payloads.
 - **Naming**: Server names allow `[A-Za-z0-9_-]` up to 64 characters; tool names must be valid OpenViking filenames.
-- **Managed roots**: `viking://~/tools` (user-private) and `viking://agent/tools` (account-shared) are managed directories. Never mutate them with ordinary `mkdir`, `rm`, `cp`, or `mv`.
+- **Managed roots**: `viking://~/tools` (user-private) and `viking://agent/tools` (account-shared) are managed directories. Ordinary content writes (including batch writes) and `mkdir`, `rm`, `cp`, or `mv` cannot modify them; use `ov mcps`.
+- **Shared MCP management**: Users may register shared MCP servers, but only the creator or an account administrator can sync or remove them. Other users can discover and invoke them. This rule applies whether resource ACL is enabled or disabled.
 - **Credentials**: Headers and URL query credentials are extracted into the caller's Privacy space; each caller of a shared MCP configures their own credentials. Pass secrets via environment variables and never commit them.
 - **No automatic retries**: Live reads and `invoke` calls may trigger external effects, so OpenViking does not automatically retry calls with unknown outcomes (the `retry` block in descriptors is reserved metadata).
 - **Schema validation**: Preset mount arguments are validated against the tool's `inputSchema`. Never edit mounted Markdown files directly — mounts are also tracked by account in the workspace SQLite database `_system/live_context/live_context_nodes.db`.
