@@ -246,8 +246,8 @@ ov task watch rm viking://resources/guide.md
 ```
 
 `task_id` 表示 Watch ID。`scheduled=true` 时，`execution_task_id` 表示本次导入任务 ID，
-`reused` 表示是否复用了在途执行。可通过 `GET /api/v1/tasks/{execution_task_id}`
-查询该执行的状态。`scheduled=false` 时省略 `execution_task_id` 和 `reused`。
+`reused` 表示是否复用了在途执行。查询执行状态时，将 `execution_task_id` 填入
+`GET /api/v1/tasks/{task_id}` 的路径参数。`scheduled=false` 时省略 `execution_task_id` 和 `reused`。
 
 **从 MCP 迁移**
 

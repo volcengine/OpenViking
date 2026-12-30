@@ -258,7 +258,7 @@ Getting one task and a successful update return the same task object directly in
 
 `task_id` identifies the Watch. With `scheduled=true`, `execution_task_id` identifies the
 ingestion task and `reused` reports whether the Watch reused an execution already in progress.
-Read `GET /api/v1/tasks/{execution_task_id}` for the execution status. A
+Poll `GET /api/v1/tasks/{task_id}` using `execution_task_id` as the path parameter. A
 `scheduled=false` response omits `execution_task_id` and `reused`.
 
 **Migrating from MCP**

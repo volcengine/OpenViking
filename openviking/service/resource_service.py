@@ -797,7 +797,9 @@ class ResourceService:
         )
         lock_guard = PathLockGuard(lock_ops, resource_lock)
         try:
-            meta = {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
+            meta: dict[str, Any] = (
+                {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
+            )
             if watch_task_id is not None:
                 meta["watch_task_id"] = watch_task_id
                 if watch_trigger_source is not None:
