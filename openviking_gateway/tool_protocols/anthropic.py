@@ -168,7 +168,6 @@ class AnthropicProtocol(ToolProtocol):
     def begin(self):
         super().begin()
         self.blocks, self.arguments, self.indices = {}, {}, {}
-        self.invalid_arguments = set()
         self.opened, self.stopped, self.closed = False, False, set()
 
     def parse_arguments(self, index, arguments):
@@ -189,7 +188,7 @@ class AnthropicProtocol(ToolProtocol):
                         error.pos,
                         extra={"error_type": type(error).__name__},
                     )
-                self.invalid_arguments.add(index)
+                self.invalid_arguments[block["id"]] = arguments
                 return {}
 
     def accumulate(self, value):
@@ -282,9 +281,9 @@ class AnthropicProtocol(ToolProtocol):
         self.calls = [
             {
                 **call(b["id"], b["name"], orjson.dumps(b["input"]).decode()),
-                **({"invalid_arguments": True} if index in self.invalid_arguments else {}),
+                **({"invalid_arguments": True} if b["id"] in self.invalid_arguments else {}),
             }
-            for index, b in blocks
+            for _, b in blocks
             if b["type"] == "tool_use"
         ]
 

@@ -1275,6 +1275,8 @@ async def test_egress_seals_the_compaction_summary_request(running_gateway):
 
 async def test_egress_seals_a_hidden_tool_continuation(running_gateway):
     app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    client.headers["X-OpenViking-Diagnostics"] = "1"
     await profile(client, admin, gateway_tools=True)
     reference = privacy(app).register(VALUE, "github")
     upstream = []
@@ -1308,6 +1310,10 @@ async def test_egress_seals_a_hidden_tool_continuation(running_gateway):
     assert response.status_code == 200, response.text
     assert len(upstream) == 2
     assert VALUE.encode() not in upstream[1] and reference.encode() in upstream[1]
+    # The reply repeats the call, not its result, which the gateway holds unsealed.
+    [tool] = response.json()["openviking_diagnostics"]["tools"]
+    assert tool["arguments"] == {"query": "key"} and "result" not in tool
+    assert VALUE not in response.text
 
 
 async def test_sealing_turned_on_later_drops_privacy_resolve(running_gateway):
@@ -1595,6 +1601,26 @@ async def test_resolve_failure_fails_the_reply(running_gateway, stream, path):
     assert response.status_code == (200 if stream else 502)
     assert "could not resolve a secret reference" in response.text
     assert reference not in response.text
+
+
+@pytest.mark.parametrize("path", ["relay", "tool_loop"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("failure", [None, 500])
+async def test_sealed_reply_carries_diagnostics(running_gateway, failure, stream, path):
+    app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    client.headers["X-OpenViking-Diagnostics"] = "1"
+    await profile(client, admin, gateway_tools=path == "tool_loop")
+    fake = privacy(app)
+    reference, fake.resolve_failure = fake.register(VALUE, "github"), failure
+    answer_with(app, "chat", "shell", json.dumps({"c": reference}), "ok", stream)
+    response = await call_tool(client, key, "chat", stream)
+    frames = SSEDecoder().feed(response.content) if stream else [b"data: " + response.content]
+    last = [event for frame in frames if (event := SSEDecoder.data(frame))][-1]
+    [call] = last["openviking_diagnostics"]["upstream_calls"]
+    assert (VALUE in response.text) == (not failure) and reference not in response.text
+    # The tool loop unseals after it closed the call, which had succeeded.
+    assert call.get("error") == ("secret_unseal_failed" if failure and path == "relay" else None)
 
 
 async def test_unreadable_stream_fails_the_reply(running_gateway, monkeypatch):
