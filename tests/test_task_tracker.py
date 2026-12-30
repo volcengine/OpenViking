@@ -170,12 +170,22 @@ class _FakeAgfs:
             if directory.startswith(prefix + "/"):
                 name = directory[len(prefix) + 1 :].split("/", 1)[0]
                 if name:
-                    children[name] = {"name": name, "path": f"{prefix}/{name}", "is_dir": True}
+                    children[name] = {
+                        "name": name,
+                        "path": f"{prefix}/{name}",
+                        "is_dir": True,
+                        "isDir": True,
+                    }
         for file_path in self.files:
             if file_path.startswith(prefix + "/"):
                 name = file_path[len(prefix) + 1 :].split("/", 1)[0]
                 if name and "/" not in file_path[len(prefix) + 1 :]:
-                    children[name] = {"name": name, "path": f"{prefix}/{name}", "is_dir": False}
+                    children[name] = {
+                        "name": name,
+                        "path": f"{prefix}/{name}",
+                        "is_dir": False,
+                        "isDir": False,
+                    }
         return list(children.values())
 
     def rm(
