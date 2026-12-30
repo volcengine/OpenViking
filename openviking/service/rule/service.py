@@ -38,6 +38,7 @@ from openviking.service.search.service import SearchService
 from openviking.service.task.domain import TaskPatch, task_failure_to_error
 from openviking.service.task.tracker import TaskRecord, TaskStatus, get_task_tracker
 from openviking.service.task.work_index import bind_task_context, detach_task_context
+from openviking.service.view.operations import check_ingest
 from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
 from openviking.utils.time_utils import get_current_timestamp, parse_iso_datetime
 from openviking.utils.token_estimation import estimate_text_tokens
@@ -580,6 +581,15 @@ class RuleService:
             raise InvalidArgumentError("; ".join(error["msg"] for error in exc.errors())) from exc
         self._dependencies()
         root = canonical_rules_root(ctx)
+        if ctx.view:
+            for source in request.sources:
+                if isinstance(source, RuleResourceReference):
+                    uri = validate_request_viking_uri(source.resource_uri, ctx)
+                    ctx.native_for(uri, whole=True)
+                else:
+                    connector = bool(source.add_type)
+                    await check_ingest(ctx, to=source.to, parent=source.parent, connector=connector)
+            ctx = ctx.native_for(root, whole=True)
         tracker = get_task_tracker()
         task = await tracker.create(
             self.task_type,

@@ -112,12 +112,11 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
         },
     ),
     (
-        Use(("viking://",), write=True, fixed=True),
-        {
-            "compile": "create_compile_task create_compile update_compile_config"
-            " compile_embeddings",
-        },
+        # These also check their own sources and target, then run without the view.
+        Use(("viking://",), write=True),
+        {"compile": "create_compile_task create_compile update_compile_config"},
     ),
+    (Use(("viking://",), write=True, fixed=True), {"compile": "compile_embeddings"}),
     (
         PERSONAL,
         {

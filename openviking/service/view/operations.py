@@ -11,6 +11,8 @@ from inspect import signature
 from urllib.parse import unquote
 
 from openviking.core.namespace import canonical_user_root, is_content_root_uri
+from openviking.core.path_variables import resolve_path_variables
+from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.service.view.model import ROOT, Mount, contains, path_key
 from openviking.storage.abstract_overview import (
     is_abstract_overview_uri,
@@ -303,7 +305,7 @@ def check_task_record(ctx, task, *, write=False):
     ctx.view.require(uri if known else ROOT, write=write, record=task.task_id)
 
 
-async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):
+async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False, connector=False):
     """Resolve an implicit destination before opening uploads, signing or scheduling."""
     if ctx.view is None or list_only:
         return
@@ -313,6 +315,10 @@ async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):
         effective_skill_add_target,
     )
 
+    to, parent = (
+        validate_request_viking_uri(resolve_path_variables(uri).strip(), ctx) if uri else ""
+        for uri in (to, parent)
+    )
     # Load the caller's add-target preference under their original identity.
     target = to or parent
     if not target:
@@ -329,6 +335,7 @@ async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):
     paths = [target or "viking://resources", *([parent] if to and parent else [])]
     # An import renames the directories that have spaces in their names. Check the final path.
     paths = [normalize_storage_target_uri(uri) for uri in paths]
-    # It syncs the directory that "to" names, but only adds to a content root.
-    ctx.native_for(*paths, whole=bool(to) and not is_content_root_uri(to, kind="resource"))
+    # It syncs the directory that "to" names. Only a Connector also syncs a content root.
+    adds = is_content_root_uri(to, kind="resource") and not connector
+    ctx.native_for(*paths, whole=bool(to) and not adds)
     return target

@@ -150,14 +150,17 @@ async def test_a_mount_covers_a_directory_but_not_a_file(mixed):
     for target, at_fault in ((covered, covered), (covered + "/c", f"A parent of {covered}/c")):
         error = await create([dict(SUBSCRIBED, To=target)], ["work"], status=400)
         assert error["message"] == f"Mounts[0].To: {at_fault} is a file"
-    await create([OWN, dict(SUBSCRIBED, To=place)], ["work"])
+    await create([*ROOTS, dict(SUBSCRIBED, To=place)], ["work"])
     assert await read(api, place + FILE) == "ViewToken work"
     await read(api, covered, status=404)
     # What the mount covers must not change with the directory around it.
     spaced = {"uri": HOME + "/a a/b/own.md", "content": "new"}
     await api("POST", "/content/write", json=spaced, status=403)
     move, into = {"from_uri": outer, "to_uri": HOME + "/c"}, {"from_uri": other, "to_uri": outer}
+    rules = {"from": [outer], "to": "viking://~/memories/rules"}
     for method, path, args in (
+        ("POST", "/compile", {"json": rules}),
+        ("POST", "/compile", {"json": dict(rules, to=other, skill="viking://~/skills/s")}),
         ("DELETE", "/fs", {"params": {"uri": outer, "recursive": True}}),
         ("POST", "/fs/mv", {"json": move}),
         ("POST", "/fs/mv", {"json": into}),

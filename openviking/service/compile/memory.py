@@ -170,6 +170,7 @@ class MemoryCompileRunner:
         ctx: RequestContext,
     ) -> TaskRecord:
         canonical_target, memory_type, peer_id = await self._normalize_target(target, ctx)
+        ctx = ctx.native_for(canonical_target, whole=True)
         tracker = get_task_tracker()
         task = await tracker.create(
             self.task_type,

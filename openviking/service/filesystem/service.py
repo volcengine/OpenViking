@@ -2044,6 +2044,7 @@ class FSService:
         """
         viking_fs = self._ensure_initialized()
         uri = validate_safe_viking_uri_path(uri)
+        ctx = ctx.native_for(uri, whole=True)
         self._reject_storage_internal_target(uri)
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
         requests, owner = self._compile_target_lock_scope(uri, ctx)
