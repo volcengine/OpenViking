@@ -14,7 +14,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 from uuid import uuid4
 
 from openviking.concurrency import bounded_map
@@ -146,11 +146,6 @@ _CREATE_ALLOWED_EXTENSIONS = frozenset(
     }
 )
 
-if TYPE_CHECKING:
-    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-    from openviking.utils.embedding_utils import EmbeddingWriter
-
-
 # Subtrees directly under a user root that OpenViking manages itself; only
 # memories/, resources/, and plain files may be written under a user root.
 _USER_MANAGED_SUBTREES = frozenset({"skills", "peers", "privacy", "sessions"})
@@ -250,19 +245,12 @@ class ContentWriteCoordinator:
         privacy_sanitizer: PrivacySanitizer | None = None,
         commit_content: Callable[..., Awaitable[Any]] | None = None,
         commit_batch: Callable[..., Awaitable[None]] | None = None,
-        semantic_processor: SemanticProcessor | None = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
         self._privacy_sanitizer = privacy_sanitizer
         self._content_commit = commit_content
         self._batch_commit = commit_batch
-        self._semantic_processor = semantic_processor
-
-    def _require_semantic_processor(self) -> SemanticProcessor:
-        if self._semantic_processor is None:
-            raise RuntimeError("Synchronous content indexing is not initialized")
-        return self._semantic_processor
 
     async def _commit_content(self, uris: list[str], lease: Any, write) -> Any:
         """Write bytes and managed versions under the lease before refresh."""
@@ -340,7 +328,7 @@ class ContentWriteCoordinator:
             defer_processing=defer_processing,
             expected_timestamp_version=expected_timestamp_version,
         )
-        if wait or defer_processing:
+        if defer_processing:
             return await write()
 
         task = None
@@ -2228,10 +2216,9 @@ class ContentWriteCoordinator:
                 )
 
             written_bytes = len(final_bytes)
-            work_status = "complete" if root_task_factory is None else "queued"
-            semantic_status = work_status if prepared.plan.file_refresh is not None else "skipped"
+            semantic_status = "queued" if prepared.plan.file_refresh is not None else "skipped"
             vector_status = (
-                work_status
+                "queued"
                 if prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
                 else "skipped"
             )
@@ -2246,31 +2233,7 @@ class ContentWriteCoordinator:
                 vector_status=vector_status,
             )
             if root_task_factory is None:
-                if has_index_work:
-                    index = self._require_semantic_processor()
-                    if prepared.plan.direct_index_actions:
-                        await enqueue_direct_index_actions(
-                            prepared.plan.direct_index_actions,
-                            ctx=ctx,
-                            acl_update=ingest_options.acl_update,
-                            write_embedding=index.inline_embedding_writer,
-                        )
-                    if refresh_file := prepared.plan.file_refresh:
-                        parent = VikingURI(uri).parent
-                        if parent is None:
-                            raise ValueError(f"File has no parent: {uri}")
-                        await index.refresh_file(
-                            parent.uri,
-                            refresh_file,
-                            created=is_new_file,
-                            options=ingest_options,
-                            ctx=ctx,
-                            lease=lease,
-                            file_content=final_bytes,
-                        )
-                        await lock_guard.close()
-                        await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)
-                return result
+                raise RuntimeError("Content write root Task was not created")
             refresh = (
                 {
                     "kind": "plan",
@@ -2428,14 +2391,7 @@ class ContentWriteCoordinator:
                 vector_status="queued",
             )
             if root_task_factory is None:
-                indexed = await self._vectorize_abstract_overview(
-                    uri=uri,
-                    ctx=ctx,
-                    ingest_options=ingest_options,
-                    write_embedding=self._require_semantic_processor().inline_embedding_writer,
-                )
-                result["vector_status"] = "complete" if indexed else "skipped"
-                return result
+                raise RuntimeError("Content write root Task was not created")
 
             await root_task_factory()
             root_dispatched = False
@@ -2478,7 +2434,6 @@ class ContentWriteCoordinator:
         uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index a manually edited L0/L1 body without regenerating it."""
 
@@ -2489,7 +2444,6 @@ class ContentWriteCoordinator:
             directory_uri=parent.uri,
             ctx=ctx,
             ingest_options=ingest_options,
-            write_embedding=write_embedding,
         )
         return True
 
@@ -2499,7 +2453,6 @@ class ContentWriteCoordinator:
         directory_uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index the semantic levels that exist for one directory."""
 
@@ -2522,7 +2475,6 @@ class ContentWriteCoordinator:
             context_type=context_type_for_uri(directory_uri),
             ctx=ctx,
             include_abstract=abstract is not None,
-            write_embedding=write_embedding,
             include_overview=overview is not None,
             ingest_options=ingest_options,
         )
@@ -2956,22 +2908,7 @@ class ContentWriteCoordinator:
                 overview_status="queued" if refresh_directory else "skipped",
             )
             if root_task_factory is None:
-                index = self._require_semantic_processor()
-                written = await MemoryUpdater.refresh_file_embedding(
-                    viking_fs=self._viking_fs,
-                    vikingdb=self._vikingdb,
-                    uri=uri,
-                    memory_type=MemoryUpdater.memory_type_from_uri(root_uri),
-                    ctx=ctx,
-                    strict=True,
-                    ingest_options=ingest_options,
-                    write_embedding=index.inline_embedding_writer,
-                )
-                result["vector_status"] = "complete" if written else "skipped"
-                if refresh_directory:
-                    await lock_guard.close()
-                    result["overview_status"] = await self._enqueue_memory_overview(root_uri, ctx)
-                return result
+                raise RuntimeError("Content write root Task was not created")
 
             await root_task_factory()
             root_dispatched = False
