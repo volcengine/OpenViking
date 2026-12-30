@@ -63,7 +63,7 @@ Autostart installs under your normal user account with no root or administrator 
 
 ## Multiple instances {#multiple-instances}
 
-One machine can host multiple instances with distinct roles—for example `primary` acting as an engineering teammate and `qa` serving product Q&A groups. Run `ovsa setup` and choose "Add an instance"; once it is there, send `/onboard` in its Feishu chat to make it the Q&A assistant.
+One machine can host multiple instances with distinct roles—for example `primary` acting as an engineering teammate and `qa` serving product Q&A groups. Run `ovsa setup` and choose "Add an instance"; once it is there, choose it and change its role to Q&A assistant.
 
 Each instance maintains its own ID, port, data directory, workspace, OpenViking configuration and user, and (for Feishu) its own Feishu app, so instances never collide while sharing one installed release, console, and bundled PM2. After editing `agents` in `config.json` manually, run `ovsa start <new-instance>` and `ovsa restart web`.
 

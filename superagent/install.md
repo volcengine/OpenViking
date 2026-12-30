@@ -61,11 +61,9 @@ It asks at most three things and does the rest:
 
 1. **Which OpenViking keeps the memory.** Press Enter for a connection this machine has already, paste an API key for the hosted service, or enter the address of your own.
 2. **Where to chat with it.** Feishu by default; WeChat, Slack, Telegram and QQ work too.
-3. **How much of your Feishu to allow.** It can read and write Feishu as you: all of it, everything but chats and mail, or nothing beyond the bot's own identity. Setup says what each covers, links to [the details](https://docs.openviking.ai/en/superagent/channels#lark-access) and chooses nothing for you. Two pages then open in your browser: one creates the bot, and its name can be changed right there; the other authorizes it.
+3. **Whether it may read and write Feishu as you.** Agree, and it can read everything you can and change it for you; do not agree, and it has only the bot's own access. Setup links to [what each permission is for](https://docs.openviking.ai/en/superagent/lark-permissions) and chooses nothing for you. Two pages then open in your browser: one creates the bot, and its name can be changed right there; the other, if you agreed, authorizes it as you.
 
 Then it starts the instance under a name of its own, sets it to start with your computer, and waits for the bot's hello: answer it to confirm that incoming messages work. Its name, workspace, runtime, role and further channels have defaults, and `ovsa setup` changes them later.
-
-In Feishu, the bot leads you through the first uses, one card at a time: it gets to know you, takes a first job, joins a group, sets a reminder. `/onboard` opens the list again. See [getting to know you](docs/usage-reference.md#getting-to-know-you).
 
 To use a Feishu app you have already, press `m` while the first page waits and enter its App ID and App Secret, or change the instance's bot in `ovsa setup` later. It must use a long connection and must not also be monitored by another bot service.
 

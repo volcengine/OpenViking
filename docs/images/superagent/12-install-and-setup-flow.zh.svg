@@ -30,7 +30,7 @@
 <circle cx="882" cy="154" r="12" fill="#1D9358"/>
 <text x="882" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
 <rect x="40" y="340" width="1400" height="294" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
-<text x="68" y="370" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">阶段 2 · ovsa setup 三步接好，剩下的在聊天里完成</text>
+<text x="68" y="370" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">阶段 2 · ovsa setup 最多问三件事，剩下的自己做完</text>
 <text x="68" y="393" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">名字、工作目录、Runtime、开机自启都不用选；按左方向键或 Esc 返回上一步</text>
 <rect x="68" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
 <text x="221.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">1. 连接 OpenViking</text>
@@ -40,24 +40,24 @@
 <polyline points="374,483 408,483" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <polygon points="408.0,483.0 399.0,487.7 399.0,478.3" fill="#0A7C93"/>
 <rect x="410" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
-<text x="563.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">2. 接入聊天</text>
-<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">默认飞书，先选给它多大权限</text>
-<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">再在浏览器里确认两次</text>
-<text x="563.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">也可以选微信、Slack 等</text>
+<text x="563.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">2. 选在哪里和它聊天</text>
+<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">默认飞书</text>
+<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">也可以选微信、Slack 等</text>
+<text x="563.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">先接一个，其他以后再加</text>
 <polyline points="716,483 750,483" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <polygon points="750.0,483.0 741.0,487.7 741.0,478.3" fill="#7F3BF5"/>
 <rect x="752" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
-<text x="905.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. 启动</text>
-<text x="905.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选好并更新编程 Agent</text>
-<text x="905.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">启动实例，设为开机自启</text>
-<text x="905.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">机器人打招呼，回一句即接通</text>
+<text x="905.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. 同不同意它用你的身份</text>
+<text x="905.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">只有飞书会问</text>
+<text x="905.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">没有默认选项，要你自己选</text>
+<text x="905.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选完在浏览器里确认</text>
 <polyline points="1058,483 1092,483" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <polygon points="1092.0,483.0 1083.0,487.7 1083.0,478.3" fill="#3370FF"/>
 <rect x="1094" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
-<text x="1247.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">在飞书里上手</text>
-<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">认识你 → 交一件活</text>
-<text x="1247.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">→ 拉进群 → 定个提醒</text>
-<text x="1247.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">一张卡片一步，/onboard 再打开</text>
+<text x="1247.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">剩下的它自己做</text>
+<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选好并更新编程 Agent</text>
+<text x="1247.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">启动实例，设为开机自启</text>
+<text x="1247.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">机器人打招呼，回一句即接通</text>
 <rect x="68" y="568" width="1344" height="46" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
 <text x="740" y="596" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">验证标准：在私聊里派一个真实任务（如查看项目并跑测试），收到回复且工作区有产出即接通；终端可用 ovsa status / ovsa logs 查看状态，控制台在 :3737。</text>
 </svg>

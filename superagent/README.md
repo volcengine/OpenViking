@@ -83,7 +83,7 @@ irm https://openviking.ai/superagent/install.ps1 | iex
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` asks which OpenViking keeps the memory, where to chat with it and, for Feishu, how much it may see, and does the rest itself: it picks a runtime, authorizes the bot in your browser and starts it. In Feishu, the bot then leads you through the first uses, one card at a time. You do not need to install `lark-cli` globally.
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` asks which OpenViking keeps the memory, where to chat with it and, for Feishu, whether it may act as you, and does the rest itself: it picks a runtime, authorizes the bot in your browser and starts it. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` yourself (`npm i -g @deepseek-ai/dsh`, 0.2.2-rc.5 or newer, Node 24.22.3), then switch to it with `/runtime` or in `ovsa setup`, and manage its model routes with `ovsa dsh model`.
@@ -108,7 +108,6 @@ Send these slash commands in a direct chat with your agent:
 - `/worker` — see preferences for new worker tasks, fallback runtime, and slot usage in the owner's direct chat
 - `/model` and `/effort` — inspect or switch model settings
 - `/new` — start a new session
-- `/onboard` — open the getting-started list, or give it the other role
 
 Lark presents command replies as cards. Connectors without card support receive text.
 
@@ -127,7 +126,7 @@ For upgrades and rollbacks, see the [platform-specific instructions](docs/instal
 Open `http://127.0.0.1:3737` for the console: status, Router conversation, tasks, the activity trace of every turn (messages, tool calls, delivery), channels, OpenViking, timers and settings of every instance. Use [decision review](docs/router-evaluation-evidence.md) to inspect individual messages or [connect a remote Console](docs/usage-reference.md#remote-console-sources) through SSH.
 
 > [!IMPORTANT]
-> **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. With Feishu, setup asks how much of yours the bot may read and change as you, down to nothing; when in doubt start with less, since Feishu keeps what was granted once. See [message access](docs/usage-reference.md#message-access).
+> **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. With Feishu, setup asks whether the bot may read and write as you; if you do not agree, it has only the bot's own access. See [what each permission is for](https://docs.openviking.ai/en/superagent/lark-permissions).
 
 ---
 
