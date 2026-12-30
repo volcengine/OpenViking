@@ -137,7 +137,7 @@ For a directory that moved, or that belongs to someone else, the result depends 
 - If `To` is an existing file, creation fails.
 - If `To` doesn't exist, the path appears only in the view. No real directory is created.
 
-In the view, you can't delete, move or replace such a mount point or any directory that contains it, or use them for Compile.
+In the view, you can't operate on such a mount point, or a directory that contains it, as a whole. For example, you can't copy, export, move, delete or compile it.
 
 > A directory that moved, or that belongs to someone else, has an empty summary. The subdirectories and files inside it aren't affected.
 
