@@ -30,6 +30,7 @@ from openviking.connector.auth import (
 from openviking.core.item_search import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
+from openviking.observability.task_usage import UsageCollector, bind_usage
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.network import (
@@ -138,6 +139,7 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "enforce_public_remote_targets",
         "resource_lock",
         "stage_callback",
+        "on_total_files",
         "target_was_reserved",
         "args",
         "strict",
@@ -185,6 +187,7 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "route_source",
         "skip_watch_management",
         "stage_callback",
+        "on_total_files",
         "to_is_directory",
         "watch_auth_state",
         "understanding_response_id",
@@ -536,9 +539,10 @@ class ResourceService:
         normalized = dict(args)
         if "feishu_preflight" in normalized and type(normalized["feishu_preflight"]) is not bool:
             raise InvalidArgumentError("args.feishu_preflight must be a boolean")
-        if "feishu_expand_mentions" in normalized and type(
-            normalized["feishu_expand_mentions"]
-        ) is not bool:
+        if (
+            "feishu_expand_mentions" in normalized
+            and type(normalized["feishu_expand_mentions"]) is not bool
+        ):
             raise InvalidArgumentError("args.feishu_expand_mentions must be a boolean")
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
@@ -882,6 +886,7 @@ class ResourceService:
         resource_lock: Optional[Dict[str, Any]],
         stage_callback: Callable[[str], Any],
         task_auth: Optional[Dict[str, Any]] = None,
+        on_total_files: Optional[Callable[[int], None]] = None,
     ) -> Dict[str, Any]:
         """Execute one durable add-resource job inside its QueueFS consumer."""
         if msg.job_phase is AddResourcePhase.SOURCE:
@@ -1037,6 +1042,7 @@ class ResourceService:
                         enforce_public_remote_targets=msg.enforce_public_remote_targets,
                         resource_lock=resource_lock,
                         stage_callback=stage_callback,
+                        on_total_files=on_total_files,
                         watch_auth_state=watch_auth_state,
                         prepared_resource=prepared_resource,
                         internal_task=msg.internal_task,
@@ -2541,6 +2547,8 @@ class ResourceService:
             "errors": [task.error],
         }
         if isinstance(task.result, dict):
+            if "usage" in task.result:
+                failure["usage"] = task.result["usage"]
             raw_code = task.result.get("code")
             code = (
                 raw_code
@@ -2551,7 +2559,13 @@ class ResourceService:
                 failure["code"] = code
             details = task.result.get("details")
             if isinstance(details, dict):
-                failure["details"] = details
+                failure["details"] = dict(details)
+            usage = failure.get("usage")
+            tokens = usage.get("tokens") if isinstance(usage, dict) else None
+            if isinstance(tokens, dict) and tokens:
+                failure.setdefault("details", {})["usage"] = {"tokens": tokens}
+            if "total_files" in task.result:
+                failure.setdefault("details", {})["total_files"] = task.result["total_files"]
             work_errors = collect_queue_work_errors(task.result)
             if work_errors:
                 failure.setdefault("details", {})["errors"] = work_errors
@@ -2581,6 +2595,7 @@ class ResourceService:
         watch_auth_state: Optional[Dict[str, Any]] = None,
         resource_lock: Optional[Dict[str, Any]] = None,
         stage_callback: Optional[Callable[[str], Any]] = None,
+        on_total_files: Optional[Callable[[int], None]] = None,
         prepared_resource: Optional["LocalResource"] = None,
         internal_task: bool = False,
         on_watch_ready: Optional[Callable[[str], None]] = None,
@@ -2620,27 +2635,32 @@ class ResourceService:
             if resource_lock is not None:
                 kwargs["resource_lock"] = resource_lock
 
-            result = await self._resource_processor.process_resource(
-                path=path,
-                ctx=ctx,
-                reason=reason,
-                instruction=instruction,
-                scope="resources",
-                to=target_to,
-                parent=target_parent,
-                to_is_directory=to_is_directory,
-                build_index=build_index,
-                summarize=summarize,
-                processing_mode=processing_mode,
-                stage_callback=stage_callback,
-                allow_local_path_resolution=allow_local_path_resolution,
-                prepared_resource=prepared_resource,
-                defer_post_processing=True,
-                tags=tags,
-                tag_mode=tag_mode,
-                acl=acl,
-                **kwargs,
-            )
+            # Queued SOURCE jobs already have a Work collector. Inline parsing
+            # needs a separate collector until its POST_PROCESS Work is admitted.
+            usage = UsageCollector() if defer_post_processing else None
+            with bind_usage(usage) if usage is not None else contextlib.nullcontext():
+                result = await self._resource_processor.process_resource(
+                    path=path,
+                    ctx=ctx,
+                    reason=reason,
+                    instruction=instruction,
+                    scope="resources",
+                    to=target_to,
+                    parent=target_parent,
+                    to_is_directory=to_is_directory,
+                    build_index=build_index,
+                    summarize=summarize,
+                    processing_mode=processing_mode,
+                    stage_callback=stage_callback,
+                    on_total_files=on_total_files,
+                    allow_local_path_resolution=allow_local_path_resolution,
+                    prepared_resource=prepared_resource,
+                    defer_post_processing=True,
+                    tags=tags,
+                    tag_mode=tag_mode,
+                    acl=acl,
+                    **kwargs,
+                )
             prepared_resource = None
 
             if result.get("status") == "error":
@@ -2716,6 +2736,8 @@ class ResourceService:
             if defer_post_processing:
                 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 
+                if usage is not None and (rows := usage.snapshot()):
+                    prepared["_token_usage"] = rows
                 root_uri = result.get("root_uri", "")
                 lock_handoff = await self._lock_to_handoff_payload(deferred_lock)
                 msg = AddResourceMsg(

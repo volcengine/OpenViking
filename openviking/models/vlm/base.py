@@ -291,28 +291,7 @@ class VLMBase(ABC):
             prompt_tokens=prompt_tokens or 0,
             completion_tokens=completion_tokens or 0,
         )
-        # Operation-level telemetry aggregation (no-op when telemetry is disabled).
-        try:
-            from openviking.telemetry import get_current_telemetry, get_current_telemetry_stage
-
-            telemetry = get_current_telemetry()
-            stage = get_current_telemetry_stage() or "vlm"
-            telemetry.add_token_usage(
-                prompt_tokens or 0,
-                completion_tokens or 0,
-                stage=stage,
-                prompt_cached_tokens=max(int(prompt_cached_tokens), 0),
-                completion_reasoning_tokens=max(int(completion_reasoning_tokens), 0),
-            )
-        except Exception as e:
-            # Telemetry must never break model inference.
-            logger.info(
-                "vlm telemetry unavailable; continuing without observation error_type=%s degraded=true",
-                type(e).__name__,
-                extra={"error_type": type(e).__name__, "degraded": True},
-            )
-
-        # Record the VLM call in Prometheus metrics (if enabled).
+        # Publish the call for observability and usage subscribers.
         try:
             from openviking.metrics.datasources import VLMEventDataSource
             from openviking.observability.context import get_root_observability_context
@@ -320,13 +299,16 @@ class VLMBase(ABC):
 
             root_context = get_root_observability_context()
 
+            facts = provider_facts(self, response, requested_model=model_name)
             VLMEventDataSource.record_call(
                 provider=str(provider),
-                provider_usage=provider_facts(self, response),
+                provider_usage=facts,
                 model_name=str(model_name),
                 duration_seconds=float(duration_seconds),
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),
                 completion_tokens=None if completion_tokens is None else int(completion_tokens),
+                prompt_cached_tokens=prompt_cached_tokens,
+                completion_reasoning_tokens=completion_reasoning_tokens,
                 error_code=_usage_error_code.get(),
                 account_id=root_context.account_id if root_context is not None else None,
                 source_type=get_ingestion_source_type(),

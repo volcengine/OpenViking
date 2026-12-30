@@ -560,6 +560,7 @@ class FileTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
@@ -585,6 +586,8 @@ class FileTaskWorkStore(TaskWorkStore):
                 work.errors = details or ([work.error] if work.error else [])
             if context_count_delta > 0:
                 work.context_count += context_count_delta
+            if token_usage is not None:
+                work.token_usage = deepcopy(token_usage)
             return _WorkMutationResult(True, work)
 
         return await self._mutate_work(
