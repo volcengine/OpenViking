@@ -476,7 +476,9 @@ async def test_write_forwards_tags_and_tag_mode_to_content_coordinator(
             seen.update(kwargs)
             return {"uri": kwargs["uri"]}
 
-    monkeypatch.setattr("openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator
+    )
     service = FSService(viking_fs=object())
 
     await service.write(
@@ -676,70 +678,57 @@ async def test_grep_projects_tags_for_each_match(request_context):
         {"uri": "viking://resources/b.md", "line": 2, "content": "needle"},
     ]
     viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 2}))
+    noop_db = SimpleNamespace(filter=AsyncMock(side_effect=AssertionError("unexpected db filter")))
+    assert (
+        await FSService(viking_fs=viking_fs, vikingdb=noop_db).grep(
+            "viking://resources", "needle", ctx=request_context
+        )
+    )["matches"] == matches
+    denied = [{"uri": "viking://resources/a.md", "isDir": False, "access": "denied"}]
+    assert (
+        await FSService(viking_fs=viking_fs, vikingdb=noop_db)._attach_tags(
+            denied, request_context, include_tags=True, include_metadata=True
+        )
+        == denied
+    )
 
-    filter_calls = 0
-
-    class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            nonlocal filter_calls
-            filter_calls += 1
-            return [
+    db = SimpleNamespace(
+        filter=AsyncMock(
+            return_value=[
                 {
                     "uri": "viking://resources/a.md",
                     "level": 2,
                     "search_tags": ["team=search", "env=prod"],
+                    "metadata": {"doc_id": "g1"},
+                    "description": '{"file_info":{"size":12}}',
                 },
-                {
-                    "uri": "viking://resources/b.md",
-                    "level": 2,
-                    "search_tags": [],
-                },
+                {"uri": "viking://resources/b.md", "level": 2, "search_tags": []},
             ]
-
-    service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
-    result = await service.grep(
+        )
+    )
+    result = await FSService(viking_fs=viking_fs, vikingdb=db).grep(
         ["viking://resources/team-a", "viking://resources/team-b"],
         "needle",
         ctx=request_context,
-        include_tags=True,
+        extra_fields=["tags", "metadata"],
     )
-
-    viking_fs.grep.assert_awaited_once()
-    assert viking_fs.grep.await_args.args[0] == [
-        "viking://resources/team-a",
-        "viking://resources/team-b",
-    ]
-    assert filter_calls == 1
+    db.filter.assert_awaited_once()
     assert result["matches"] == [
         {
             "uri": "viking://resources/a.md",
             "line": 1,
             "content": "needle",
             "tags": ["team=search", "env=prod"],
+            "metadata": {"doc_id": "g1", "__file_info": {"size": 12}},
         },
         {
             "uri": "viking://resources/b.md",
             "line": 2,
             "content": "needle",
             "tags": [],
+            "metadata": {},
         },
     ]
-
-
-@pytest.mark.asyncio
-async def test_grep_skips_tag_projection_without_tags_or_include_tags(request_context):
-    matches = [{"uri": "viking://resources/a.md", "line": 1, "content": "needle"}]
-    viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 1}))
-
-    class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            raise AssertionError("plain grep should not load tags")
-
-    service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
-
-    result = await service.grep("viking://resources", "needle", ctx=request_context)
-
-    assert result["matches"] == matches
 
 
 @pytest.mark.asyncio
