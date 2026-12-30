@@ -16,12 +16,19 @@ use async_trait::async_trait;
 use backend::{create_backend, DatabaseBackend, MAX_FILE_SIZE, MAX_FILE_SIZE_MB};
 use cache::ListDirCache;
 use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::sync::{Arc, LazyLock};
+use tokio::sync::{RwLock, Semaphore};
 
 use crate::core::{
     ConfigParameter, Error, FileInfo, FileSystem, PluginConfig, Result, ServicePlugin, WriteFlag,
 };
+
+/// Bound SQLFS/MySQL/PostgreSQL blocking workers so concurrent requests waiting
+/// on the database connection cannot exhaust Tokio's shared blocking pool and
+/// starve unrelated filesystem work.
+const SQLFS_DB_IO_BUDGET: usize = 32;
+static SQLFS_DB_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(SQLFS_DB_IO_BUDGET)));
 
 /// SQLFS - Database-backed file system
 pub struct SQLFileSystem {
@@ -123,8 +130,14 @@ impl SQLFileSystem {
         T: Send + 'static,
         F: FnOnce(&dyn DatabaseBackend) -> Result<T> + Send + 'static,
     {
+        let permit = SQLFS_DB_IO
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|e| Error::internal(format!("sqlfs blocking budget closed: {e}")))?;
         let backend = Arc::clone(&self.backend);
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let backend = backend.blocking_read();
             job(backend.as_ref())
         })
@@ -787,6 +800,48 @@ agfs ls /sqlfs/mydir
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn run_blocking_db_bounds_blocking_threads() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let fs = Arc::new(SQLFileSystem::default());
+            let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let max_active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let mut tasks = Vec::new();
+            for _ in 0..64 {
+                let fs = Arc::clone(&fs);
+                let active = Arc::clone(&active);
+                let max_active = Arc::clone(&max_active);
+                tasks.push(tokio::spawn(async move {
+                    fs.run_blocking_db(move |_| {
+                        let current = active
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                            + 1;
+                        max_active.fetch_max(current, std::sync::atomic::Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await
+                }));
+            }
+            for task in tasks {
+                task.await.unwrap().unwrap();
+            }
+            let observed = max_active.load(std::sync::atomic::Ordering::SeqCst);
+            assert!(observed > 0);
+            assert!(
+                observed <= SQLFS_DB_IO_BUDGET,
+                "expected at most {SQLFS_DB_IO_BUDGET} concurrent SQLFS blocking jobs, observed {observed}"
+            );
+        });
+    }
 
     /// Write one test file in SQLFS.
     async fn write_file(fs: &SQLFileSystem, path: &str, data: &[u8]) {

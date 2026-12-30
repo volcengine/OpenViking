@@ -151,12 +151,14 @@ where
     T: Send + 'static,
     F: FnOnce(&mut dyn QueueBackend) -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(move || {
-        let mut guard = backend.blocking_lock();
-        job(guard.as_mut())
-    })
-    .await
-    .map_err(|e| Error::internal(format!("queuefs blocking task join error: {e}")))?
+    // Wait for the serialized local queue backend on the async runtime before
+    // reserving a blocking-pool thread. Spawning first would let waiters for the
+    // mutex exhaust Tokio's shared 512-thread blocking pool and starve unrelated
+    // filesystem operations.
+    let mut guard = backend.lock_owned().await;
+    tokio::task::spawn_blocking(move || job(guard.as_mut()))
+        .await
+        .map_err(|e| Error::internal(format!("queuefs blocking task join error: {e}")))?
 }
 
 enum QueueStorage {
@@ -1198,6 +1200,122 @@ mod tests {
         id: String,
         data: String,
         timestamp: Option<f64>,
+    }
+
+
+    struct BlockingCreateBackend {
+        started: Arc<std::sync::atomic::AtomicBool>,
+        release: Arc<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl QueueBackend for BlockingCreateBackend {
+        fn create_queue(&mut self, _name: &str) -> Result<()> {
+            self.started
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.release.lock().unwrap().recv().unwrap();
+            Ok(())
+        }
+
+        fn remove_queue(&mut self, _name: &str) -> Result<()> {
+            unimplemented!()
+        }
+
+        fn queue_exists(&self, _name: &str) -> bool {
+            true
+        }
+
+        fn list_queues(&self, _prefix: &str) -> Vec<String> {
+            unimplemented!()
+        }
+
+        fn enqueue(&mut self, _queue_name: &str, _msg: Message) -> Result<()> {
+            unimplemented!()
+        }
+
+        fn dequeue(&mut self, _queue_name: &str) -> Result<Option<Message>> {
+            unimplemented!()
+        }
+
+        fn peek(&self, _queue_name: &str) -> Result<Option<Message>> {
+            unimplemented!()
+        }
+
+        fn size(&self, _queue_name: &str) -> Result<usize> {
+            unimplemented!()
+        }
+
+        fn status(&self, _queue_name: &str) -> Result<QueueState> {
+            unimplemented!()
+        }
+
+        fn list_unacked(&self, _queue_name: &str) -> Result<Vec<Message>> {
+            unimplemented!()
+        }
+
+        fn clear(&mut self, _queue_name: &str) -> Result<()> {
+            unimplemented!()
+        }
+
+        fn get_last_enqueue_time(&self, _queue_name: &str) -> Result<SystemTime> {
+            unimplemented!()
+        }
+
+        fn ack(&mut self, _queue_name: &str, _msg_id: &str) -> Result<bool> {
+            unimplemented!()
+        }
+
+        fn retry(&mut self, _queue_name: &str, _msg_id: &str) -> Result<bool> {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn local_queue_waiters_do_not_consume_blocking_threads() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            let backend = Arc::new(tokio::sync::Mutex::new(Box::new(BlockingCreateBackend {
+                started: started.clone(),
+                release: Arc::new(std::sync::Mutex::new(release_rx)),
+            }) as Box<dyn QueueBackend>));
+
+            let first = tokio::spawn(run_local_queue_backend(backend.clone(), |backend| {
+                backend.create_queue("q")
+            }));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !started.load(std::sync::atomic::Ordering::SeqCst) {
+                assert!(std::time::Instant::now() < deadline, "first job did not start");
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+
+            let mut waiters = Vec::new();
+            for _ in 0..64 {
+                let backend = backend.clone();
+                waiters.push(tokio::spawn(run_local_queue_backend(backend, |backend| {
+                    Ok::<_, Error>(backend.queue_exists("q"))
+                })));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+            let probe = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                tokio::task::spawn_blocking(|| 42),
+            )
+            .await;
+
+            release_tx.send(()).unwrap();
+            first.await.unwrap().unwrap();
+            for waiter in waiters {
+                assert!(waiter.await.unwrap().unwrap());
+            }
+            assert_eq!(probe.unwrap().unwrap(), 42);
+        });
     }
 
     #[test]
