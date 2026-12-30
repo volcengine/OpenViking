@@ -1,5 +1,6 @@
 import test from 'node:test';
 import * as requireNative from 'node:child_process';
+import { withoutCodexAppPath } from '../src/platform/codex-app.mjs';
 import { readWindowsPath } from '../src/platform/runtime-path.mjs';
 import { refreshRuntimePath, runtimeOverrides } from '../src/runtime-env.mjs';
 import { runtimeAvailability } from '../src/runtime-availability.mjs';
@@ -172,6 +173,13 @@ test('a release bin\\pm2.cmd runs that release\'s pm2 with that release\'s Node'
   // Without the entrypoint it is still refused rather than handed to cmd.exe.
   fs.rmSync(entry);
   assert.throws(() => windows.executableInvocation(shim, args), /Unsupported Windows command shim/);
+});
+
+test('only the versioned Codex desktop resources directory is removed from a Windows service PATH', () => {
+  const app = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1.2.0_arm64__2p2nqsd0c76g0\\app\\resources';
+  const keep = ['C:\\bin', '', app + '\\tools', app.replace('2p2nqsd0c76g0', 'other'), 'D:\\codex', ''];
+  const value = [keep[0], '"' + app + '\\"', app.replaceAll('\\', '/'), ...keep.slice(1)].join(';');
+  assert.equal(withoutCodexAppPath(value), process.platform === 'win32' ? keep.join(';') : value);
 });
 
 test('Windows PATH expands only REG_EXPAND_SZ and retries ambiguous output as Unicode', async () => {

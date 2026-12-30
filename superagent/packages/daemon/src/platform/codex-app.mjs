@@ -1,0 +1,95 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import childProcess from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+// Persist the source, never the versioned InstallLocation. A path alone
+// (including one left behind by an update) cannot opt a manual pin in.
+export const WINDOWS_CODEX_APP = 'codex:windows-app';
+const family = 'OpenAI.Codex_2p2nqsd0c76g0';
+const layout = /\\WindowsApps\\OpenAI\.Codex_(?:\d+\.){3}\d+_(?:x64|arm64)__2p2nqsd0c76g0\\app\\resources\\codex\.exe$/i;
+
+export function isCodexAppPath(file) {
+  if (process.platform !== 'win32' || typeof file !== 'string') return false;
+  const local = file.replaceAll('/', '\\');
+  return /^[a-z]:\\/i.test(local) && !/[\x00-\x1f:"<>|?*]/.test(local.slice(2))
+    && path.win32.normalize(local) === local && layout.test(local);
+}
+
+// A service snapshot must not pin a version via PATH either. Leave every
+// unrelated entry (including its quoting and empty separators) untouched.
+export function withoutCodexAppPath(value) {
+  if (process.platform !== 'win32' || typeof value !== 'string') return value;
+  return value.split(';').filter(entry => {
+    const dir = entry.trim().replace(/^"(.*)"$/, '$1').replace(/[\\/]+$/, '');
+    return !isCodexAppPath(dir + '\\codex.exe');
+  }).join(';');
+}
+
+// Query only the current user's registered package. Older versions can stay
+// on disk while a running app still has them open.
+async function readPackage() {
+  const root = process.env.SystemRoot;
+  if (!root || !/^[a-z]:[\\/]/i.test(root)) return null;
+  const shell = path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); '
+    + "Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop | Where-Object { $_.PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' -and $_.Status -eq 'Ok' } "
+    + '| Select-Object PackageFamilyName,PackageFullName,InstallLocation | ConvertTo-Json -Compress'];
+  const stdout = await new Promise((resolve, reject) => {
+    childProcess.execFile(shell, args, { windowsHide: true, timeout: 4000, encoding: 'utf8' },
+      (error, text) => error ? reject(error) : resolve(text));
+  });
+  return stdout.trim() ? JSON.parse(stdout) : null;
+}
+
+function executable(pkg) {
+  if (pkg?.PackageFamilyName !== family || typeof pkg.InstallLocation !== 'string'
+      || path.win32.basename(pkg.InstallLocation) !== pkg.PackageFullName) return null;
+  const file = pkg.InstallLocation + '\\app\\resources\\codex.exe';
+  return isCodexAppPath(file) ? file : null;
+}
+
+let snapshot;
+let pending;
+
+export function cachedCodexApp() {
+  const file = snapshot?.file;
+  if (file) {
+    try { if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return file; } catch {}
+    snapshot = null;
+  }
+  return null;
+}
+
+// Only explicit desktop selection or setup calls this. Share in-flight
+// queries, but never retain a previously registered path after a failed read.
+export async function refreshCodexApp({ force = false, env = process.env, read = readPackage } = {}) {
+  if (process.platform !== 'win32' || !(env.SystemRoot || env.SYSTEMROOT)) return null;
+  if (pending) return pending;
+  const cached = cachedCodexApp();
+  if (!force && snapshot && Date.now() < snapshot.until) return cached;
+  pending = Promise.resolve().then(read).then(executable).catch(() => null).then(file => {
+    snapshot = { file, until: Date.now() + 30_000 };
+    if (cachedCodexApp()) return file;
+    snapshot = { file: null, until: Date.now() + 2_000 };
+    return null;
+  }).finally(() => { pending = null; });
+  return pending;
+}
+
+// A package may disappear briefly during replacement. Retry discovery only,
+// before any child is started. Never replay a command or a failed session.
+export async function codexAppCommand({ force = false } = {}) {
+  const file = await refreshCodexApp({ force });
+  if (file) return file;
+  if (force && process.platform === 'win32') {
+    await delay(500);
+    const updated = await refreshCodexApp({ force: true });
+    if (updated) return updated;
+  }
+  throw new Error('Codex Windows app CLI unavailable. Check the current user’s Codex installation or configure CODEX_BIN.');
+}
