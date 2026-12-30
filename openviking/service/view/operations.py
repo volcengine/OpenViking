@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import replace
 from functools import partial, wraps
@@ -13,7 +14,7 @@ from urllib.parse import unquote
 from openviking.core.namespace import canonical_user_root, is_content_root_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.service.view.model import ROOT, Mount, contains, path_key
+from openviking.service.view.model import ROOT, Mount, contains, parent, path_key
 from openviking.storage.abstract_overview import (
     is_abstract_overview_uri,
     rewrite_viking_uri_references,
@@ -181,12 +182,14 @@ async def read(service, native, ctx, *, uri, **options):
 
     # A page may start below the navigation heading. Project before slicing.
     offset, limit = options.get("offset", 0), options.get("limit", -1)
+    base = parent(path_key(uri))
     options.update({"offset": 0, "limit": -1} if "offset" in options else {})
     result = await native(uri=bound.uri, ctx=bound.ctx, **options)
     if isinstance(result, bytes):
         text = result.decode(errors="surrogateescape")
-        return summary_text(text, bound.mount, table).encode(errors="surrogateescape")
-    text = summary_text(result.content if options["with_meta"] else result, bound.mount, table)
+        return summary_text(text, bound.mount, table, base).encode(errors="surrogateescape")
+    text = result.content if options["with_meta"] else result
+    text = summary_text(text, bound.mount, table, base)
     text = _slice_read_text(text, offset, limit)
     return replace(result, content=text) if options["with_meta"] else text
 
@@ -235,26 +238,44 @@ def clip(text, limit):
     return "." * limit if limit <= 3 else text[: limit - 3] + "..."
 
 
-def summary_text(value, mount, table, limit=None):
-    """Make a generated summary name visible paths only."""
+def summary_text(value, mount, table, base, limit=None):
+    """Make text name visible paths only. A generated summary has links that start at base."""
     if value and not mount.in_place:
         value = rewrite_viking_uri_references(value, mount.source, mount.target)
-    elif value and mount.target in table.children:
+    elif value and base and mount.target in table.children:
         # Summaries of an outer directory can still link to entries an inner mount hides.
         def visible_link(match):
-            return "" if table.hides(mount, unquote(match["uri"])) else match[0]
+            uri = unquote(re.split("[?#]", match["uri"])[0])
+            if not uri.startswith(ROOT):
+                uri = ROOT + posixpath.normpath(f"{base[len(ROOT) :]}/{uri}")
+            return "" if table.hides(mount, uri) else match[0]
 
-        link = r"\[[^\]\n]*\]\((?P<uri>viking://[^)\s]+)\)"
+        link = r"\[(?:\\.|[^\]\\\n])*\]\((?P<uri>[^)\s]+)\)"
         for pattern in (rf"(?m)^[ \t]*[-*] {link}.*\n?", link):
             value = re.sub(pattern, visible_link, value)
     return clip(value, limit)
 
 
-async def summary(service, native, ctx, *, uri):
+async def summary(service, native, ctx, *, uri, file_base=None):
+    """Read a summary. The one of a file names paths from file_base, or is the file's own text."""
     bound = await ctx.view.bind(uri, ctx)
     value = await native(uri=bound.uri, ctx=bound.ctx)
     table = ctx.view.table
-    return "" if table.unnamed(uri) else summary_text(value, bound.mount, table)
+
+    def shown(base):
+        hidden = base and table.unnamed(base)
+        return "" if hidden else summary_text(value, bound.mount, table, base)
+
+    text, file_text = shown(uri), shown(file_base)
+    if text == file_text or table.unnamed(uri):
+        return text
+    row = await service._ensure_initialized().stat(bound.uri, ctx=bound.ctx)
+    return text if row.get("isDir") else file_text
+
+
+async def overview(service, native, ctx, *, uri):
+    """A file has the overview of its parent directory."""
+    return await summary(service, native, ctx, uri=uri, file_base=parent(path_key(uri)))
 
 
 def task_visible(ctx, task):

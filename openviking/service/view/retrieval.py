@@ -17,9 +17,10 @@ from openviking.core.retrieval_targets import (
 )
 from openviking.models.embedder.base import embedder_supports_multimodal
 from openviking.server.identity import Role
-from openviking.service.view.model import ROOT, contains, path_key
+from openviking.service.view.model import ROOT, contains, parent, path_key
 from openviking.service.view.operations import check_options, summary, summary_text
 from openviking.service.view.traversal import WINDOW_SIZE
+from openviking.storage.abstract_overview import is_abstract_overview_uri
 from openviking.storage.viking_fs._base import is_filter_only_query
 from openviking.utils.image_search import is_viking_uri
 from openviking.utils.search_filters import merge_context_type_filter
@@ -300,6 +301,9 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                                 if mount.in_place and table.hides(mount, hit.uri):
                                     continue
                                 visible = mount.project(hit.uri)
+                                base = visible if hit.level < 2 else None
+                                if base and is_abstract_overview_uri(visible):
+                                    base = parent(visible)
                                 known = best[index].get(path_key(visible))
                                 if known is None or known[1].score < hit.score:
                                     best[index][path_key(visible)] = (
@@ -307,8 +311,8 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                                         replace(
                                             hit,
                                             uri=visible,
-                                            abstract=summary_text(hit.abstract, mount, table),
-                                            overview=summary_text(hit.overview, mount, table),
+                                            abstract=summary_text(hit.abstract, mount, table, base),
+                                            overview=summary_text(hit.overview, mount, table, base),
                                             account_id=None,
                                         ),
                                     )

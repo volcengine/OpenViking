@@ -1508,7 +1508,7 @@ class FSService:
             raise InvalidArgumentError(f"abstract is not supported for namespace: {uri}")
         return await viking_fs.abstract(uri, ctx=ctx)
 
-    @views.operation(views.summary)
+    @views.operation(views.overview)
     async def overview(self, uri: str, ctx: RequestContext) -> str:
         """Read L1 overview (.overview.md)."""
         viking_fs = self._ensure_initialized()

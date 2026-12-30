@@ -435,6 +435,30 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
         assert {uri: rows[uri]["metadata"] for uri in expected} == {
             uri: metadata[uri] for uri in expected
         }, path
+    # A summary does not name what the mount covers, whichever kind of link it has.
+    overview = {"params": {"uri": vendor}}
+    assert "](./work)" in await api("GET", "/content/overview", view=False, **overview)
+    for text in ("", f"- [o](./own.md)\n- [a\\]b](./w%6Frk): late\n- [l]({work}/late.md): late"):
+        if text:
+            ctx = RequestContext(user=UserIdentifier("team", "assistant"), role=Role.USER)
+            await service.viking_fs.write_file(vendor + "/.overview.md", text, ctx=ctx)
+        shown = [await api("GET", "/content/overview", **overview)]
+        shown.append(await read(api, vendor + "/.overview.md"))
+        # A file has the overview of its parent directory.
+        params = {"uri": vendor + "/own.md"}
+        shown.append(await api("GET", "/content/overview", params=params))
+        rows = await api("GET", "/fs/ls", params={"uri": top, "extra_fields": ["overview"]})
+        shown += [row["overview"] for row in rows if row["uri"] == vendor]
+        assert len(shown) == 4
+        for summary in shown:
+            assert "](./own.md)" in summary and "late" not in summary and "rk)" not in summary
+    parts = [vendor + name for name in ("/.overview.md", "/.abstract.md")]
+    for uri in (top, *parts, [*parts, top + "zeta"]):
+        body = {"uri": uri, "pattern": "own.md|late|vendor", "before_context": 3}
+        hits = (await api("POST", "/search/grep", json=body))["matches"]
+        assert not hits, uri
+    params = {"uri": work + FILE}
+    assert await api("GET", "/content/overview", params=params) == ""
 
 
 async def test_accounts_searched_together_match_one_by_one(users, service, monkeypatch):

@@ -16,11 +16,11 @@ from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_
 from openviking.service.view.model import ROOT, contains, parent, path_key
 from openviking.service.view.operations import (
     check_options,
-    clip,
     directory,
     project,
     summary_text,
 )
+from openviking.storage.abstract_overview import is_abstract_overview_uri
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.utils.uri import VikingURI
 
@@ -90,12 +90,11 @@ def project_row(entry, mount, table, opts, *, display_root=None):
     for key, limit in (("abstract", "abs_limit"), ("overview", "overview_limit")):
         if key not in row or (not row.get("isDir") and key == "overview"):
             continue
-        if mount.in_place and not row.get("isDir"):
-            row[key] = clip(row[key], opts[limit])
-        elif table.unnamed(row["uri"]):
+        if table.unnamed(row["uri"]):
             row[key] = ""
         else:
-            row[key] = summary_text(row[key], mount, table, opts[limit])
+            base = row["uri"] if row.get("isDir") else None
+            row[key] = summary_text(row[key], mount, table, base, opts[limit])
     return row
 
 
@@ -502,7 +501,14 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
     stats = {}
     table = ctx.view.table
     mounts = [table.lookup(scope) for scope in scopes]
+
+    def lists_covered(path):
+        """Whether a file is a generated summary of a directory that has mounts inside."""
+        above = parent(path_key(path))
+        return grep and is_abstract_overview_uri(path) and above in table.children
+
     own = ctx.view.covers(*scopes, write=True) and all(map(ctx.view.plain, scopes))
+    own = own and not any(map(lists_covered, scopes))
     if (many and own) or (ctx.view.whole and (many or path_key(start) == ROOT)):
         return await native(uri=uri, ctx=replace(ctx, view=None), **opts)
     top = mounts[0]
@@ -590,7 +596,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
 
         async def fetch():
             result = await native(uri=bound.uri, ctx=bound.ctx, **options)
-            if not (inner or unnamed):
+            if not (inner or unnamed or lists_covered(path)):
                 return result
 
             # Drop what inner mounts replace, then refill a page that lost matches.
@@ -601,6 +607,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                     and table.hides(mount, uri)
                     or unnamed
                     and table.unnamed(mount.project(uri))
+                    or lists_covered(mount.project(uri))
                 )
 
             matches = [entry for entry in result[key] if shown(entry)]
