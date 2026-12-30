@@ -60,6 +60,7 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
     },
   });
 
+  assert.equal(edits.recentInputs(0)[0].task_id, task.id);
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);
   version = { ...version, chatId: message.chatId };

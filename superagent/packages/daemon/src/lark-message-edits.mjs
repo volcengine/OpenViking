@@ -99,7 +99,11 @@ export class LarkMessageEdits {
 
   recentInputs(since, messageIds = null) {
     const selected = messageIds ? JSON.stringify(messageIds) : null;
-    return this.inputs.all(since, selected, selected, this.botId() ?? null, this.cursor, BATCH_SIZE);
+    const rows = this.inputs.all(since, selected, selected, this.botId() ?? null, this.cursor, BATCH_SIZE);
+    return rows.map(({ seq, message_id, owners }) => {
+      const { count, eligible } = JSON.parse(owners);
+      return { seq, message_id, task_id: count === 1 ? eligible[0] : null, candidates: count > 1 ? eligible : [] };
+    });
   }
 
   async check() {
@@ -127,10 +131,8 @@ export class LarkMessageEdits {
       // known in this batch oldest first so the newest edit gets the last seq.
       const edited = this.recentInputs(since, messageIds).filter((row) => versions.has(row.message_id))
         .sort((left, right) => versions.get(left.message_id).updatedAt - versions.get(right.message_id).updatedAt);
-      for (const { owners, seq, message_id } of edited) {
-        const { count, eligible } = JSON.parse(owners);
-        this.routeEdit(count === 1 ? eligible[0] : null, this.store.inboundBySeq(seq),
-          versions.get(message_id), count > 1 ? eligible : []);
+      for (const { task_id, seq, message_id, candidates: targets } of edited) {
+        this.routeEdit(task_id, this.store.inboundBySeq(seq), versions.get(message_id), targets);
       }
     } catch (error) {
       // A permission or network failure does not stall the worker or ingress.
