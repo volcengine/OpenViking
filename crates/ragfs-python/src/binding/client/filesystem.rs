@@ -99,16 +99,10 @@ impl RAGFSBindingClient {
         let top = self.top.clone();
         let off = if offset < 0 { 0u64 } else { offset as u64 };
         let sz = if size < 0 { 0u64 } else { size as u64 };
-        let task = self
-            .rt
-            .spawn(FS_CTX.scope(fs_ctx, async move { top.read(&path, off, sz).await }));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let data = task
-                .await
-                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
-                .map_err(to_py_err)?;
-            Python::attach(|py| Ok::<Py<PyAny>, PyErr>(PyBytes::new(py, &data).into()))
-        })
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move { top.read(&path, off, sz).await }),
+        )
     }
 
     /// Read file content (alias for read).
@@ -191,15 +185,11 @@ impl RAGFSBindingClient {
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
         let len = data.len();
-        let task = self.rt.spawn(FS_CTX.scope(fs_ctx, async move {
-            top.write(&path, &data, 0, WriteFlag::Create).await
-        }));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            task.await
-                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
-                .map_err(to_py_err)?;
-            Ok(format!("Written {} bytes", len))
-        })
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.write(&path, &data, 0, WriteFlag::Create).await?;
+            Ok::<_, ragfs::core::Error>(format!("Written {} bytes", len))
+        });
+        self.spawn_asyncio_blocking_future(py, fut)
     }
 
     /// Create a new empty file.
@@ -257,17 +247,13 @@ impl RAGFSBindingClient {
             .map_err(|e| PyRuntimeError::new_err(format!("Invalid mode '{}': {}", mode, e)))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        let task = self
-            .rt
-            .spawn(FS_CTX.scope(fs_ctx, async move { top.mkdir(&path, mode_int).await }));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            task.await
-                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
-                .map_err(to_py_err)?;
-            let mut m = HashMap::new();
-            m.insert("message".to_string(), "created".to_string());
-            Ok(m)
-        })
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.mkdir(&path, mode_int).await?;
+            let mut result = HashMap::new();
+            result.insert("message".to_string(), "created".to_string());
+            Ok::<_, ragfs::core::Error>(result)
+        });
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Ensure all parent directories exist for the given path.
@@ -310,20 +296,16 @@ impl RAGFSBindingClient {
             .map_err(|e| PyRuntimeError::new_err(format!("Invalid mode '{}': {}", mode, e)))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        let task = self.rt.spawn(FS_CTX.scope(fs_ctx, async move {
-            top.ensure_parent_dirs(&path, mode_int).await
-        }));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            task.await
-                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
-                .map_err(to_py_err)?;
-            let mut m = HashMap::new();
-            m.insert(
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.ensure_parent_dirs(&path, mode_int).await?;
+            let mut result = HashMap::new();
+            result.insert(
                 "message".to_string(),
                 "parent directories ensured".to_string(),
             );
-            Ok(m)
-        })
+            Ok::<_, ragfs::core::Error>(result)
+        });
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Remove a file or directory.
@@ -381,19 +363,10 @@ impl RAGFSBindingClient {
     ) -> PyResult<Bound<'py, PyAny>> {
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        let task = self
-            .rt
-            .spawn(FS_CTX.scope(fs_ctx, async move { top.stat(&path).await }));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let info = task
-                .await
-                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
-                .map_err(to_py_err)?;
-            Python::attach(|py| {
-                let dict = file_info_to_py_dict(py, &info)?;
-                Ok::<Py<PyAny>, PyErr>(dict.into())
-            })
-        })
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move { top.stat(&path).await }),
+        )
     }
 
     /// Rename/move a file or directory.
