@@ -847,7 +847,13 @@ pub trait FileSystem: Send + Sync + Any {
             }
         }
 
-        let mut entries = self.read_dir(current_path, None, None, None, None).await?;
+        let mut entries = match self.read_dir(current_path, None, None, None, None).await {
+            Ok(entries) => entries,
+            Err(Error::NotFound(_) | Error::NotADirectory(_)) if current_path != base_path => {
+                return Ok(());
+            }
+            Err(err) => return Err(err),
+        };
         sort_directory_entries(&mut entries);
         sort_directory_entries_by(&mut entries, sort_by, sort_order);
 

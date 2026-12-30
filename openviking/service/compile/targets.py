@@ -1634,14 +1634,13 @@ class CompileLifecycle:
         await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
-            async with self._locked_output(request["to"], ctx) as lease:
+            async with self._locked_output(request["to"], ctx):
                 meta["start_snapshot"] = await commit_snapshot(
                     self._fs,
                     paths,
                     f"compile {task.task_id} start",
                     ctx,
                     wait_busy=False,
-                    lease_ref=lease,
                 )
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
@@ -1922,7 +1921,7 @@ class CompileLifecycle:
                 run["status"] = "committing"
                 await self._save_run(task, run)
                 if meta["finish_snapshot"] is None:
-                    async with self._locked_output(target, ctx) as lease:
+                    async with self._locked_output(target, ctx):
                         if await get_task_tracker().is_cancellation_requested(
                             task.task_id, account_id=task.account_id, user_id=task.user_id
                         ):
@@ -1936,7 +1935,6 @@ class CompileLifecycle:
                                 f"compile {task.task_id} finish",
                                 ctx,
                                 wait_busy=False,
-                                lease_ref=lease,
                             )
                         if snapshot.status == "completed":
                             if not meta["finish_snapshot"]:
@@ -2192,7 +2190,6 @@ class CompileLifecycle:
                     [to],
                     f"compile {task.task_id} rollback point",
                     ctx,
-                    lease_ref=lease,
                     wait_busy=False,
                 )
                 if not head:
@@ -2236,12 +2233,9 @@ class CompileLifecycle:
         message: str,
         ctx: RequestContext,
         *,
-        lease_ref: Optional[Dict[str, Any]] = None,
         wait_busy: bool = True,
     ) -> Optional[str]:
-        return await commit_snapshot(
-            self._fs, paths, message, ctx, lease_ref=lease_ref, wait_busy=wait_busy
-        )
+        return await commit_snapshot(self._fs, paths, message, ctx, wait_busy=wait_busy)
 
 
 async def retry_git(action: Any) -> Any:
@@ -2261,7 +2255,6 @@ async def commit_snapshot(
     message: str,
     ctx: RequestContext,
     *,
-    lease_ref: Optional[Dict[str, Any]] = None,
     wait_busy: bool = True,
 ) -> Optional[str]:
     """Return the snapshot oid, or None when Git cannot provide a snapshot.
@@ -2270,11 +2263,10 @@ async def commit_snapshot(
     lets the caller defer work through its queue.
     """
     deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
-    kwargs = {"lease_ref": lease_ref} if lease_ref is not None else {}
     while True:
         try:
             result = await retry_git(
-                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx, **kwargs)
+                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx)
             )
             break
         except AGFSNotSupportedError:

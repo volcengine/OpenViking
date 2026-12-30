@@ -26,7 +26,7 @@ from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.service.task.domain import TaskPatch
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.service.task.work_index import detach_task_context
-from openviking.storage.acl import AclAction
+from openviking.storage.acl import AclAction, is_acl_uri
 from openviking.storage.viking_fs._base import (
     _prepare_snapshot_diff,
     logger,
@@ -258,7 +258,6 @@ class _SnapshotMixin:
         author_name: Optional[str] = None,
         author_email: Optional[str] = None,
         ctx: Optional[RequestContext] = None,
-        lease_ref: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Create a git snapshot of the account's tree.
 
@@ -274,7 +273,6 @@ class _SnapshotMixin:
             branch: Branch to advance. Defaults to ``"main"``.
             author_name / author_email: Override the default bot author.
             ctx: Request context (provides ``account_id``).
-            lease_ref: Existing content lease whose ownership the snapshot shares.
 
         Returns:
             Dict with ``result`` (``"created"`` / ``"noop"``) and ``commit_oid``.
@@ -303,70 +301,10 @@ class _SnapshotMixin:
             "author_name": author_name or self._DEFAULT_GIT_AUTHOR_NAME,
             "author_email": author_email or self._DEFAULT_GIT_AUTHOR_EMAIL,
         }
-        if real_ctx.role == Role.ROOT or not paths:
-            return await self._async_agfs.run("git_commit", **kwargs)
-        read_uris = self._snapshot_read_check_uris(paths, real_ctx)
-        self._ensure_snapshot_scope_boundaries(read_uris, real_ctx)
-
-        from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
-
-        # Lock by current state: Tree for a directory, Exact for a file. With
-        # the filesystem PathLock provider a missing target gets no lock: a
-        # Tree token there is stored as `{target}/.path.ovlock`, which creates
-        # the target as a directory, and an Exact sidecar creates a missing
-        # parent chain (#4966). Nothing is read under a missing name; the
-        # commit only records its deletion. If another writer recreates the
-        # name meanwhile the snapshot may miss it or read a partially written
-        # file; the next commit records the final content. Logical-path
-        # providers keep tokens off the filesystem and can lock missing targets.
-        missing_kind = self._snapshot_missing_target_lock_kind()
-        lock_requests: List[Dict[str, str]] = []
-        tree_roots: List[str] = []
-        for path in sorted(
-            {self._uri_to_path(uri, ctx=real_ctx) for uri in paths},
-            key=lambda value: (value.count("/"), value),
-        ):
-            if any(path == root or path.startswith(f"{root.rstrip('/')}/") for root in tree_roots):
-                continue
-            try:
-                stat = await self._async_agfs.stat(path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
-                if missing_kind is not None:
-                    tree_roots.append(path)
-                    lock_requests.append({"path": path, "kind": missing_kind})
-                continue
-            if isinstance(stat, dict) and stat.get("isDir", False):
-                tree_roots.append(path)
-                lock_requests.append({"path": path, "kind": "tree"})
-            else:
-                lock_requests.append({"path": path, "kind": "exact"})
-        lease = None
-        if lock_requests:
-            try:
-                lock_options = {"owner_lease_ref": lease_ref} if lease_ref is not None else {}
-                lease = await self._async_agfs.pathlock_acquire_batch(lock_requests, **lock_options)
-            except LockAcquisitionError as exc:
-                raise ResourceBusyError(
-                    "A snapshot path is being processed",
-                    uri=paths[0],
-                ) from exc
-        try:
+        if real_ctx.role != Role.ROOT and paths:
+            read_uris = self._snapshot_read_check_uris(paths, real_ctx)
             await self._ensure_snapshot_scope_access(read_uris, real_ctx)
-            return await self._async_agfs.run("git_commit", **kwargs)
-        finally:
-            if lease is not None:
-                await self._async_agfs.pathlock_release(lease)
-
-    def _snapshot_missing_target_lock_kind(self) -> Optional[str]:
-        """Logical-path providers can protect a missing commit target with a Tree lock."""
-        mode = self._async_agfs.pathlock_handle_mode()
-        if mode == "logical_path":
-            return "tree"
-        if mode == "lock_path":
-            return None
-        raise ValueError(f"Unknown PathLock handle mode: {mode!r}")
+        return await self._async_agfs.run("git_commit", **kwargs)
 
     async def _ensure_delete_plan_access(self, plan: List[dict], ctx: RequestContext) -> None:
         paths = {path for entry in plan for path in entry["changed_paths"]}
@@ -1024,7 +962,16 @@ class _SnapshotMixin:
             if path.rsplit("/", 1)[-1] not in _DERIVED_FILE_NAMES
         ]
         if real_ctx.role == Role.GLOBAL and source_changes:
-            return self._filter_global_snapshot_changes(source_changes, real_ctx, scoped_contexts)
+            source_changes = self._filter_global_snapshot_changes(
+                source_changes, real_ctx, scoped_contexts
+            )
+        if source_changes and await self._acl_enabled(real_ctx):
+            acl_uris = [change["uri"] for change in source_changes if is_acl_uri(change["uri"])]
+            if acl_uris:
+                access = await self._can_access_many(acl_uris, real_ctx, action=AclAction.READ)
+                source_changes = [
+                    change for change in source_changes if access.get(change["uri"], True)
+                ]
         return source_changes
 
     def _filter_global_snapshot_changes(

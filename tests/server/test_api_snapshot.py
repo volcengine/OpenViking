@@ -353,6 +353,8 @@ async def test_restore_acl_and_reindex_identity(client_with_resource, service, m
         await service.fs.commit(message="unreadable descendant", paths=[root], ctx=reader)
     with pytest.raises(PermissionDeniedError):
         await service.fs.log(paths=[root], ctx=reader)
+    reader_diff = await service.fs.diff_paths([root], from_ref=None, to_ref=v1["commit_oid"], ctx=reader)
+    assert file_uri not in [item["uri"] for item in reader_diff["changes"]]
     for caller_ctx, forbidden_uri in (
         (reader, "viking://user"),
         (admin, "viking://user"),

@@ -475,18 +475,12 @@ impl GitService {
                     });
                 }
                 None => {
-                    if prev_entry.is_some() {
-                        editor
-                            .remove(self.object_store.as_ref(), &account, &rel_path)
-                            .await?;
-                        changed += 1;
-                        if collect_snapshot_log_paths {
-                            actual_changed_paths.push(rel_path.clone());
-                        }
-                    }
-                    if self.index_store.is_some() {
-                        new_index_entries.remove(&rel_path);
-                    }
+                    planned.push(ResolvedCandidate {
+                        rel_path,
+                        stat: None,
+                        prev_entry,
+                        oid: None,
+                    });
                 }
             }
         }
@@ -504,46 +498,74 @@ impl GitService {
                 })
                 .collect();
             let blob_exists_precheck = self.blob_exists_precheck;
-            let slow_results: Vec<Result<(usize, ObjectId), GitError>> = stream::iter(slow_jobs)
-                .map(|(idx, rel_path, prev_oid)| {
-                    let vfs = self.vfs.clone();
-                    let writer = writer.clone();
-                    let account = account.clone();
-                    async move {
-                        let abs = format!("/local/{}/{}", account, rel_path);
-                        let bytes = vfs.read(&abs, 0, 0).await?;
-                        let oid = gix_object::compute_hash(
-                            gix_hash::Kind::Sha1,
-                            gix_object::Kind::Blob,
-                            &bytes,
-                        );
-                        let unchanged = prev_oid == Some(oid);
-                        if !unchanged
-                            && !(blob_exists_precheck && writer.exists(&account, &oid).await?)
-                        {
-                            crate::git::util::put_hashed_object(
-                                writer.as_ref(),
-                                &account,
+            let slow_results: Vec<Result<(usize, Option<ObjectId>), GitError>> =
+                stream::iter(slow_jobs)
+                    .map(|(idx, rel_path, prev_oid)| {
+                        let vfs = self.vfs.clone();
+                        let writer = writer.clone();
+                        let account = account.clone();
+                        async move {
+                            let abs = format!("/local/{}/{}", account, rel_path);
+                            let bytes = match vfs.read(&abs, 0, 0).await {
+                                Ok(bytes) => bytes,
+                                Err(
+                                    crate::core::errors::Error::NotFound(_)
+                                    | crate::core::errors::Error::IsADirectory(_)
+                                    | crate::core::errors::Error::NotADirectory(_),
+                                ) => return Ok((idx, None)),
+                                Err(crate::core::errors::Error::Plugin(msg))
+                                    if msg.starts_with("is a directory:") =>
+                                {
+                                    return Ok((idx, None));
+                                }
+                                Err(e) => return Err(e.into()),
+                            };
+                            let oid = gix_object::compute_hash(
+                                gix_hash::Kind::Sha1,
                                 gix_object::Kind::Blob,
-                                oid,
                                 &bytes,
-                            )
-                            .await?;
+                            );
+                            let unchanged = prev_oid == Some(oid);
+                            if !unchanged
+                                && !(blob_exists_precheck && writer.exists(&account, &oid).await?)
+                            {
+                                crate::git::util::put_hashed_object(
+                                    writer.as_ref(),
+                                    &account,
+                                    gix_object::Kind::Blob,
+                                    oid,
+                                    &bytes,
+                                )
+                                .await?;
+                            }
+                            Ok((idx, Some(oid)))
                         }
-                        Ok((idx, oid))
-                    }
-                })
-                .buffered(16)
-                .collect()
-                .await;
+                    })
+                    .buffered(16)
+                    .collect()
+                    .await;
             for res in slow_results {
                 let (idx, oid) = res?;
-                planned[idx].oid = Some(oid);
+                planned[idx].oid = oid;
             }
         }
 
         for item in planned {
-            let oid = item.oid.expect("planned candidate oid must be resolved");
+            let Some(oid) = item.oid else {
+                if item.prev_entry.is_some() {
+                    editor
+                        .remove(self.object_store.as_ref(), &account, &item.rel_path)
+                        .await?;
+                    changed += 1;
+                    if collect_snapshot_log_paths {
+                        actual_changed_paths.push(item.rel_path.clone());
+                    }
+                }
+                if self.index_store.is_some() {
+                    new_index_entries.remove(&item.rel_path);
+                }
+                continue;
+            };
             let prev_was_tree = item
                 .prev_entry
                 .as_ref()

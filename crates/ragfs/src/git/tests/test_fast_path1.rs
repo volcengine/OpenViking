@@ -27,6 +27,7 @@
         // path -> (bytes, mtime_ns)
         files: Arc<Mutex<HashMap<String, (Vec<u8>, i128)>>>,
         reads: AtomicU64,
+        delete_on_read: Mutex<Option<String>>,
     }
 
     impl CountingVfs {
@@ -35,6 +36,7 @@
                 account: account.to_string(),
                 files: Arc::new(Mutex::new(HashMap::new())),
                 reads: AtomicU64::new(0),
+                delete_on_read: Mutex::new(None),
             })
         }
 
@@ -80,7 +82,10 @@
         }
 
         async fn read(&self, path: &str, _offset: u64, _size: u64) -> Result<Vec<u8>> {
-            let g = self.files.lock().unwrap();
+            let mut g = self.files.lock().unwrap();
+            if self.delete_on_read.lock().unwrap().as_deref() == Some(path) {
+                g.remove(path);
+            }
             match g.get(path) {
                 Some((bytes, _)) => {
                     self.reads.fetch_add(1, Ordering::SeqCst);
@@ -411,6 +416,13 @@
             saved.entries.contains_key("b.md"),
             "surviving path must remain in the index",
         );
+
+        // Disappearing between enumeration and slow-path read records a deletion.
+        vfs.put("b.md", b"b-updated", 3_000_000_000_000_000_000);
+        *vfs.delete_on_read.lock().unwrap() = Some("/local/acct/b.md".into());
+        let resp = svc.commit(req("acct", "main", None)).await.unwrap();
+        assert!(matches!(resp, CommitResponse::Created { changed: 1, .. }));
+        assert!(!idx.load("acct", "main").await.unwrap().unwrap().entries.contains_key("b.md"));
     }
 
     #[tokio::test]

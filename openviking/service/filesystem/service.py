@@ -1795,7 +1795,6 @@ class FSService:
                     message="content batch write",
                     paths=sorted(snapshot_paths),
                     ctx=ctx,
-                    lease_ref=lease_ref,
                 )
 
         coordinator = ContentWriteCoordinator(
@@ -1842,9 +1841,7 @@ class FSService:
     ) -> Any:
         """Write and snapshot under the lease; commit errors propagate after writing."""
         result = await write()
-        await self._ensure_initialized().commit(
-            message="content write", paths=uris, ctx=ctx, lease_ref=lease_ref
-        )
+        await self._ensure_initialized().commit(message="content write", paths=uris, ctx=ctx)
         return result
 
     async def set_tags(
@@ -2355,7 +2352,6 @@ class FSService:
                 message=f"restore {uri} to {restore_commit_id}",
                 paths=uris,
                 ctx=ctx,
-                lease_ref=lease_ref,
             )
             result.update(uri=uri, snapshot_id=snapshot["commit_oid"], result=snapshot["result"])
             return written
