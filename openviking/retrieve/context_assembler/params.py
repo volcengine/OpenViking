@@ -102,13 +102,6 @@ PURPOSE_PRESETS: Dict[str, Dict[str, int]] = {
     },
 }
 
-DEFAULT_QUOTAS: Dict[str, int] = {
-    "events": 10,
-    "entities": 10,
-    "preferences": 3,
-    "experiences": 0,
-}
-
 DEFAULT_OTHER_PEER_PENALTIES: Dict[str, float] = {
     "events": 0.1,
     "entities": 0.1,
@@ -146,8 +139,6 @@ class AssembleParams:
 
     rewrite: Any = False
     rewrite_max_bullets: int = 6
-
-    render: bool = True
 
 
 def normalize_quotas(

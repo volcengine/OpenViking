@@ -729,7 +729,7 @@ async def test_download_link_uses_public_proxy(running_gateway):
         {"path": "/home/client/file.md"},
         "POST to http://private-ov/api/v1/resources/temp_upload?token=opaque%2Btoken",
     )
-    assert "https://gateway.example/gateway/uploads?token=opaque%2Btoken" in upload
+    assert "https://gateway.example/context/uploads?token=opaque%2Btoken" in upload
     assert "private-ov" not in upload and "user-key" not in upload
     assert [call["name"] for call in calls] == ["add_resource"]
 
@@ -740,7 +740,7 @@ async def test_download_link_uses_public_proxy(running_gateway):
         {"uri": "viking://resources/a.pdf"},
         f"Download link:\n\n  curl -fL -o ./a.pdf '{OV_DOWNLOAD}'" + OV_NOTE,
     )
-    assert "curl -fL -o ./a.pdf 'https://gateway.example/gateway/downloads?token=AbC123xyz_'" in (
+    assert "curl -fL -o ./a.pdf 'https://gateway.example/context/downloads?token=AbC123xyz_'" in (
         result
     )
     assert "private-ov" not in result and "OPENVIKING_PUBLIC_BASE_URL" not in result
@@ -1072,13 +1072,13 @@ async def test_guides_report_the_client_facing_address(running_gateway):
     app, client, admin, _, _, _ = running_gateway
     response = await client.get("/admin/guides", headers=admin)
     assert response.json() == {
-        "base_url": "http://gateway/gateway",
+        "base_url": "http://gateway/context",
         "public_url_configured": False,
     }
     app.state.config.public_url = "https://ov.example.com"
     response = await client.get("/admin/guides", headers=admin)
     assert response.json() == {
-        "base_url": "https://ov.example.com/gateway",
+        "base_url": "https://ov.example.com/context",
         "public_url_configured": True,
     }
 

@@ -70,9 +70,9 @@ test("capture uses one flow cursor and configures server commit policy once", as
   const second = await f.request(body([user(), assistant(), user("A second preference")]));
   await captureResponse(reply(assistant("Noted the second preference")), { ...second.ctx, success: true }, f.cfg);
   assert.equal(f.writes.length, 4);
-  const policies = f.calls.filter((call) => call.path.endsWith("/config"));
+  const policies = f.calls.filter((call) => call.path.endsWith("/api/v1/sessions"));
   assert.equal(policies.length, 1);
-  assert.equal(policies[0].method, "PATCH");
+  assert.equal(policies[0].method, "POST");
   assert.ok(policies[0].body.auto_commit_policy.pending_token_threshold > 0);
   // Codex context fragments neither block the first-turn binding nor reach the session.
   const env = { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>\n  <cwd>/example</cwd>\n</environment_context>" }] };

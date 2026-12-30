@@ -164,12 +164,12 @@ The image only reads its tree-sitter grammar cache (`/app/.cache`). The optional
 embedding models are downloaded to `~/.cache/openviking/models` (`/app/.cache/openviking/models`)
 unless `cache_dir` is set; if you use them, mount a writable volume there.
 
-### OpenViking Gateway
+### OpenViking Context API
 
-Set `gateway.enabled: true` to run [OpenViking Gateway](https://docs.openviking.ai/en/guides/15-gateway)
+Set `gateway.enabled: true` to run [OpenViking Context API](https://docs.openviking.ai/en/guides/15-gateway)
 inside the server container. The chart adds `gateway.enabled` to `ov.conf` and stores
 gateway data in `<persistence.mountPath>/gateway` on the persistent volume. There is no
-sidecar and no extra Service port: clients use `/gateway` on the server port, and the existing Ingress
+sidecar and no extra Service port: clients use `/context` on the server port, and the existing Ingress
 forwards every path to OpenViking.
 
 Model requests stream, so the Ingress must turn off response buffering and allow request
@@ -179,7 +179,7 @@ annotations for you. With NGINX:
 ```yaml
 gateway:
   enabled: true
-  existingSecret: ""  # optional: Secret with a management-key entry
+  existingSecret: openviking-gateway  # Secret with a management-key entry, created below
 config:
   server:
     auth_mode: api_key
@@ -201,9 +201,9 @@ ingress:
           pathType: Prefix
 ```
 
-Set `config.gateway.public_url` to the address clients use, without `/gateway`; Studio's
-setup guides and file upload links are built from it, with `/gateway` appended. Clients use
-`https://ov.example.com/gateway/v1` (OpenAI-compatible) or `https://ov.example.com/gateway`
+Set `config.gateway.public_url` to the address clients use, without `/context`; Studio's
+setup guides and file upload links are built from it, with `/context` appended. Clients use
+`https://ov.example.com/context/v1` (OpenAI-compatible) or `https://ov.example.com/context`
 (Anthropic).
 
 #### Secrets
@@ -211,13 +211,13 @@ setup guides and file upload links are built from it, with `/gateway` appended. 
 The gateway encrypts its stored data with the server's `config.encryption` settings; with
 server encryption off, it stores them unencrypted.
 
-`gateway.existingSecret` optionally names a Secret. Both entries are optional:
+`gateway.existingSecret` names a Secret with these entries:
 
 - `management-key` (at least 32 characters) is passed as
-  `OPENVIKING_GATEWAY_MANAGEMENT_KEY`. With it, only requests that carry this key can change
-  upstreams and context profiles; see
+  `OPENVIKING_GATEWAY_MANAGEMENT_KEY`. Changing upstreams and context profiles requires this
+  key; without one they are read-only. See
   [Gateway management key](https://docs.openviking.ai/en/guides/22-gateway-operations#gateway-management-key).
-- `encryption-key` is the v0.5.0 gateway key, passed as `OPENVIKING_GATEWAY_ENCRYPTION_KEY`.
+- `encryption-key` (optional) is the v0.5.0 gateway key, passed as `OPENVIKING_GATEWAY_ENCRYPTION_KEY`.
   It is only read once, to migrate data stored by the v0.5.0 gateway.
 
 ```bash
@@ -243,15 +243,17 @@ setting only after switching to a remote vectordb backend such as VikingDB.
 - Point `config.gateway.public_url` at the server's public address, not port 1935, and
   move clients to the server port and the `/gateway` prefix: `http://host:1935/v1` becomes
   `https://ov.example.com/gateway/v1`. The management API moved from
-  `/api/v1/admin/gateway/...` to `/gateway/admin/...`.
-- The shared admin token is gone and does not act as a management key. To restrict
-  changes to upstreams and context profiles, add a `management-key` entry to
+  `/api/v1/admin/gateway/...` to `/gateway/admin/...`. The prefix is now `/context`
+  (`https://ov.example.com/context/v1` and `/context/admin/...`), and `/gateway` will be
+  removed soon; switch to `/context`.
+- The shared admin token is gone and does not act as a management key. To change
+  upstreams and context profiles, add a `management-key` entry to
   `gateway.existingSecret`.
 
 For deployment, Studio management, backups and troubleshooting, see
-[OpenViking Gateway deployment and operations](https://docs.openviking.ai/en/guides/22-gateway-operations).
+[OpenViking Context API deployment and operations](https://docs.openviking.ai/en/guides/22-gateway-operations).
 
-## Standalone OpenViking Gateway
+## Standalone OpenViking Context API
 
 Use `deploy/helm/openviking-gateway` when the gateway needs independent replicas,
 rollouts and a Service. The `openviking` chart's `gateway.enabled` runs inside the
@@ -265,8 +267,11 @@ then run `PYTHONPATH=. python scripts/gateway_chart_check.py` and the gateway ki
 (`tests/gateway/e2e`) against that release image.
 
 ```bash
+kubectl create secret generic gateway-credentials \
+  --from-literal=management-key="$(openssl rand -base64 32)"
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
   --set-string image.tag='<gateway-image-tag>' \
+  --set-string existingSecret=gateway-credentials \
   --set-string config.openviking_url=https://ov.example.com
 ```
 
@@ -297,7 +302,7 @@ use `/health`; startup allows 300 seconds, preStop sleeps 15 seconds, and the
 default termination grace is 660 seconds.
 
 For Redis settings, encryption key creation, a complete multi-replica values
-example, shutdown timing and operations, see the [gateway operations guide](../../docs/en/guides/22-gateway-operations.md#helm).
+example, shutdown timing and operations, see the [gateway operations guide](../../docs/en/agents/gateway/operations.md#standalone-helm).
 
 ## Configuration
 
@@ -328,8 +333,8 @@ example, shutdown timing and operations, see the [gateway operations guide](../.
 | `extraEnv` | Additional environment variables | `[]` |
 | `extraVolumes` | Additional pod volumes | `[]` |
 | `extraVolumeMounts` | Additional container volume mounts | `[]` |
-| `gateway.enabled` | Run OpenViking Gateway inside the server container, under `/gateway` on the server port | `false` |
-| `gateway.existingSecret` | Optional Secret with optional entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
+| `gateway.enabled` | Run OpenViking Context API inside the server container, under `/context` on the server port | `false` |
+| `gateway.existingSecret` | Secret with entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
 
 ## Upgrading
 

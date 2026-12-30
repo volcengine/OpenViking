@@ -32,7 +32,7 @@ export async function fetchExperiences(options: {
     const request = ovClient.client.get({
       query: {
         limit: pageSize,
-        offset: (page - 1) * pageSize,
+        offset: page * pageSize,
         output: 'original',
         sort_by: 'mtime',
         sort_order: 'desc',
@@ -103,7 +103,7 @@ export async function searchExperiences(options: {
           : []
       })
     : []
-  return { items, hasMore: false, page: 1, pageSize: items.length }
+  return { items, hasMore: false, page: 0, pageSize: Math.max(1, items.length) }
 }
 
 export async function fetchTrajectories(options: {

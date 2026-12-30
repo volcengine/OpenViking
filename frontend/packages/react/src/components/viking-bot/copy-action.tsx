@@ -11,7 +11,15 @@ import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import type { VikingBotLabels } from './model.js';
 
 /** 写入剪贴板；异步接口不可用时降级为隐藏输入框。 */
-export async function copyToClipboard(text: string) {
+export async function copyToClipboard(
+  text: string,
+  write?: (text: string) => void | Promise<void>,
+) {
+  if (write) {
+    // A JS adapter can explicitly report false. A synchronous void writer is valid.
+    const result: unknown = await write(text);
+    return result !== false;
+  }
   try {
     await writeTextToClipboard(text);
     return true;
@@ -35,7 +43,7 @@ export function CopyAction({
   onCopy?: (text: string) => void | Promise<void>;
   icon?: (copied: boolean) => ReactNode;
   failureLabel?: string;
-  source?: string;
+  source?: unknown;
 }) {
   useI18nRevision();
   const { status, copy } = useCopyFeedback(source ?? text);
@@ -61,9 +69,7 @@ export function CopyAction({
         onClick={() =>
           void copy(async () => {
             const value = typeof text === 'function' ? text() : text;
-            if (!onCopy) return copyToClipboard(value);
-            await onCopy(value);
-            return true;
+            return copyToClipboard(value, onCopy);
           })
         }
       >

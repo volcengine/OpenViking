@@ -28,7 +28,7 @@ export function useVikingBotChat(
       ? native.getSessionCommitTask
       : undefined;
   }, [options.service, native, hasProvider]);
-  const locale = useLocale(options.locale);
+  const locale = useLocale();
   const copyRevision = useI18nRevision();
   const { track, tasks, source, tracker } = useTaskTracking(options);
   const {
@@ -36,7 +36,7 @@ export function useVikingBotChat(
     sessionId,
     enabled,
     initialMessages,
-    persist,
+    persistenceDisabled,
     scopeKey,
   } = options;
   const recoveryKey = options.autoMemoryCommit?.recoveryKey;
@@ -48,7 +48,7 @@ export function useVikingBotChat(
         sessionId,
         enabled,
         initialMessages,
-        persist,
+        persistenceDisabled,
         scopeKey,
         autoMemoryCommit: recoveryKey ? { recoveryKey } : undefined,
       },
@@ -71,7 +71,7 @@ export function useVikingBotChat(
     sessionId,
     enabled,
     initialMessages,
-    persist,
+    persistenceDisabled,
     signal,
     scopeKey,
     recoveryKey,

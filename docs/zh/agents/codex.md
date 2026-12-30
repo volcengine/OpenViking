@@ -85,6 +85,24 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 
 报告失败不会阻塞召回或捕获。
 
+## 卸载
+
+运行：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness codex
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness codex
+```
+
+:::
+
+卸载 TraeCode CLI 2.0 时把 `codex` 换成 `trae-cli`。卸载会移除 `openviking-memory` 插件和 `openviking` marketplace，重启 Codex 后生效。`~/.openviking/ovcli.conf` 和其他配置保持不变。
+
 ## 故障排查
 
 | 现象 | 原因 | 解决方法 |

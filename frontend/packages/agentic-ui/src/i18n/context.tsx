@@ -58,7 +58,7 @@ function warnMissing(key: string) {
   if (process.env.NODE_ENV === "production") return;
   if (missingKeyWarned.has(key)) return;
   missingKeyWarned.add(key);
-  console.warn(`[@ark-design/ui/i18n] Missing translation for "${key}"`);
+  console.warn(`[@openviking/agentic-ui/i18n] Missing translation for "${key}"`);
 }
 
 /**

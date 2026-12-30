@@ -31,23 +31,6 @@ def _result(uri, score, level=2, abstract=None, **extra):
     return result
 
 
-class DummyEmbedResult:
-    def __init__(self) -> None:
-        self.dense_vector = [1.0]
-        self.sparse_vector = {"hello": 1.0}
-
-
-class DummyEmbedder:
-    def prepare_embedding_input(self, text: str) -> str:
-        return text
-
-    def embed(self, _query: str, is_query: bool = False) -> DummyEmbedResult:
-        return DummyEmbedResult()
-
-    async def embed_async(self, text: str, is_query: bool = False) -> DummyEmbedResult:
-        return self.embed(text, is_query=is_query)
-
-
 class DummyStorage:
     collection_name = "context"
 
@@ -133,7 +116,7 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
             _result("viking://resources/outside-pool", 0.01, abstract="outside pool"),
         ]
     )
-    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=_config())
+    retriever = HierarchicalRetriever(storage, rerank_config=_config())
     query = _query()
     query.target_directories = ["viking://resources"]
     scope = {"op": "must", "field": "category", "conds": ["doc"]}
@@ -145,6 +128,8 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
         scope_dsl=scope,
         score_threshold=0.9,
         events_time_decay_protection="0",
+        query_vector=[1.0],
+        sparse_query_vector={"hello": 1.0},
     )
 
     assert [ctx.uri for ctx in result.matched_contexts] == [
@@ -188,17 +173,13 @@ async def test_retrieve_rerank_bounds_oversized_documents_and_preserves_tail(
         [_result("viking://resources/runbook.md", 0.2, abstract=oversized_document)]
     )
     cfg = RerankConfig(ak="ak", sk="sk")
-    default = await HierarchicalRetriever(storage, DummyEmbedder(), cfg).retrieve(
-        _query(), ctx=_ctx()
-    )
+    default = await HierarchicalRetriever(storage, cfg).retrieve(_query(), ctx=_ctx())
     assert [hit.score for hit in default.matched_contexts] == [0.95]
     assert fake_client.calls == [("hello", [oversized_document])]
 
     fake_client = FakeRerankClient([0.95])
     cfg = RerankConfig(ak="ak", sk="sk", max_input_tokens=128)
-    bounded = await HierarchicalRetriever(storage, DummyEmbedder(), cfg).retrieve(
-        _query(), ctx=_ctx()
-    )
+    bounded = await HierarchicalRetriever(storage, cfg).retrieve(_query(), ctx=_ctx())
     assert [hit.score for hit in bounded.matched_contexts] == [0.95]
     rerank_query, rerank_documents = fake_client.calls[0]
     bounded_document = rerank_documents[0]
@@ -236,7 +217,7 @@ async def test_retrieve_falls_back_to_vector_scores_when_rerank_fails(monkeypatc
             _result("viking://resources/b/deep-c.md", 0.05, abstract="deep C"),
         ]
     )
-    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=_config())
+    retriever = HierarchicalRetriever(storage, rerank_config=_config())
 
     result = await retriever.retrieve(
         _query(), ctx=_ctx(), limit=3, events_time_decay_protection="0"
@@ -275,7 +256,7 @@ async def test_rerank_threshold_filters_only_model_scores(monkeypatch):
             _result("viking://resources/promoted", 0.01, abstract="promoted"),
         ]
     )
-    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=_config())
+    retriever = HierarchicalRetriever(storage, rerank_config=_config())
 
     result = await retriever.retrieve(_query(), ctx=_ctx(), limit=5)
 
@@ -321,7 +302,7 @@ async def test_retrieve_without_rerank_uses_only_vector_scores(monkeypatch, rera
             _result("viking://resources/extra", 0.01, abstract="extra"),
         ]
     )
-    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=rerank_config)
+    retriever = HierarchicalRetriever(storage, rerank_config=rerank_config)
 
     result = await retriever.retrieve(_query(), ctx=_ctx(), limit=3, mode=mode)
 
@@ -350,7 +331,6 @@ async def test_retrieve_pushes_explicit_level_filter_to_vector_search():
     )
     retriever = HierarchicalRetriever(
         storage=storage,
-        embedder=DummyEmbedder(),
         rerank_config=None,
     )
 
@@ -392,7 +372,6 @@ async def test_retrieve_without_rerank_filters_by_vector_score():
     )
     retriever = HierarchicalRetriever(
         storage=storage,
-        embedder=DummyEmbedder(),
         rerank_config=None,
     )
 
@@ -460,7 +439,7 @@ async def test_retrieve_exposes_body_previews_and_valid_tags():
             _result(f"{uri}/demo.md", 0.6, abstract="Lower scored record"),
         ]
     )
-    result = await HierarchicalRetriever(storage, DummyEmbedder()).retrieve(_query(), ctx=_ctx())
+    result = await HierarchicalRetriever(storage).retrieve(_query(), ctx=_ctx())
 
     assert [(hit.uri, hit.abstract) for hit in result.matched_contexts] == [
         (f"{uri}/.abstract.md", "Visible abstract."),

@@ -3,9 +3,11 @@
 """What SearchService.find_skills hands the package retriever."""
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.models.embedder.base import EmbedResult
 from openviking.retrieve import skill_package_retriever
 from openviking.server.identity import RequestContext, Role
 from openviking.service.search.service import SearchService
@@ -40,10 +42,14 @@ def _service(rerank_config):
     async def ensure_scope(target, ctx):
         return None
 
+    embedder = SimpleNamespace(
+        prepare_embedding_input=lambda content: content,
+        embed_async=AsyncMock(return_value=EmbedResult(dense_vector=[1.0])),
+    )
     fs = SimpleNamespace(
         _ensure_retrieval_scope=ensure_scope,
         _get_vector_store=lambda: object(),
-        _get_embedder=lambda _ctx: object(),
+        _get_embedder=lambda _ctx: embedder,
         rerank_config=rerank_config,
         retrieval_config=None,
     )

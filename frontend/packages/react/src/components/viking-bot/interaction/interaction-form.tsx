@@ -20,16 +20,14 @@ import {
   type FormRequest,
 } from './form-value.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionAnswer,
 } from './types.js';
 
 export function InteractionForm({
   request,
   labels,
-  locale,
   disabled,
   submitting,
   error,
@@ -38,10 +36,9 @@ export function InteractionForm({
   onCancel,
   onPrevious,
   progress,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: FormRequest;
   labels: InteractionLabels;
-  locale: Locale;
   progress?: ReactNode;
 }) {
   const id = useId();
@@ -75,7 +72,7 @@ export function InteractionForm({
       ? interactionError(submitError.cause, labels, 'submitFailed')
       : undefined);
   const submit = async () => {
-    if (blocked || inFlight.current || composing.current) return;
+    if (!onSubmit || blocked || inFlight.current || composing.current) return;
     const invalid = validateAnswer(request, answer);
     setValidation(invalid);
     if (invalid || !answer) {
@@ -102,7 +99,7 @@ export function InteractionForm({
         window.requestAnimationFrame(() => focusError(formRef.current));
         return;
       }
-      await onSubmit?.(answer);
+      await onSubmit(answer);
     } catch (cause) {
       if (mounted.current) setSubmitError({ cause });
     } finally {
@@ -167,7 +164,7 @@ export function InteractionForm({
           key={resetCount}
           request={request}
           labels={labels}
-          locale={locale}
+
           id={id}
           answer={answer}
           disabled={blocked}
@@ -190,7 +187,7 @@ export function InteractionForm({
       <InteractionActions
         labels={labels}
         onPrevious={onPrevious}
-        submitDisabled={Boolean(validateAnswer(request, answer))}
+        submitDisabled={!onSubmit || Boolean(validateAnswer(request, answer))}
         disabled={blocked}
         submitting={busy}
       />

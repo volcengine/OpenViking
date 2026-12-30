@@ -40,7 +40,7 @@ class _PrivacyCatalog:
     async def get_settings(self, _ctx):
         return self.settings
 
-    async def credential_revision(self, _ctx):
+    async def credential_revision(self, _ctx, owner_lease_ref=None):
         self.revision_reads += 1
         return str(self.credentials_revision)
 

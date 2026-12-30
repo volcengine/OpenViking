@@ -109,7 +109,7 @@ async def test_quick_fills_distinct_skills_beyond_fixed_overfetch():
     records.append(row(f"{SKILLS}/b/ref/backup.md", 0.5))
     store = PagedStore(records)
     files = Files()
-    result = await SkillPackageRetriever(store, None).retrieve_skills(
+    result = await SkillPackageRetriever(store).retrieve_skills(
         query(),
         ctx(),
         limit=2,
@@ -134,7 +134,7 @@ async def test_quick_fills_after_root_denial_and_missing_root():
     records.extend([row(f"{SKILLS}/b/SKILL.md", 0.8), row(f"{SKILLS}/c/SKILL.md", 0.7)])
     files = Files(denied=[f"{SKILLS}/denied"], missing=[f"{SKILLS}/missing"])
     store = PagedStore(records)
-    result = await SkillPackageRetriever(store, None).retrieve_skills(
+    result = await SkillPackageRetriever(store).retrieve_skills(
         query(),
         ctx(),
         limit=2,
@@ -170,7 +170,7 @@ async def test_scoped_hits_preserve_requested_level_and_do_not_use_outside_score
         ]
     )
     filters = {"op": "must", "field": "search_tags", "conds": ["team=infra"]}
-    result = await SkillPackageRetriever(store, None).retrieve_skills(
+    result = await SkillPackageRetriever(store).retrieve_skills(
         query(f"{root}/reference"),
         ctx(),
         limit=2,
@@ -223,7 +223,7 @@ async def test_package_abstract_reports_only_a_generated_abstract(answer, expect
 async def test_rerank_threshold_does_not_filter_package_vector_scores():
     """Package search never reranks; only an explicit threshold filters its vector scores."""
     store = PagedStore([row(f"{SKILLS}/a/SKILL.md", 0.9), row(f"{SKILLS}/b/SKILL.md", 0.05)])
-    retriever = SkillPackageRetriever(store, None, rerank_config=RerankConfig(threshold=0.8))
+    retriever = SkillPackageRetriever(store, rerank_config=RerankConfig(threshold=0.8))
 
     result = await retriever.retrieve_skills(
         query(), ctx(), limit=5, skill_resolver=SkillResultResolver(Files(), ctx())

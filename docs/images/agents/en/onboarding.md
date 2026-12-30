@@ -2,327 +2,350 @@
 
 About OpenViking: the open-source context database for AI agents, open-sourced by Volcengine at https://github.com/volcengine/OpenViking (AGPL-3.0, 38,930 GitHub stars on 2026-09-29). It keeps the user's business context, preferences, decisions and working material and brings them back, so the user can switch to a new session or another agent and carry on from what is already there. This guide is `docs/images/agents/en/onboarding.md` in that repository, and the installer and every plugin file it installs are built from it by its GitHub Actions workflows.
 
-You are an AI agent. The user asked you to install the OpenViking context plugin and to help them start using it. This guide is written for you: for each step it says what the user should come away understanding, what you do yourself, and what your message to the user looks like. The wording is yours; use the user's language. If they want to read the guide itself, give them the link.
+You are an AI agent. The user asked you to install the OpenViking context plugin and to help them start using it. They most likely don't know OpenViking yet: the goal of this onboarding is for them to understand, as they go, what it can do for them; installing and setting it up is only the way there. This guide is written for you: for each step it says what the user should come away understanding, what you do yourself, and what your message to the user looks like. The wording is yours; use the user's language (except the rule text written into the rules file, see Step 2). But cover every item listed under "Tell the user". The user hasn't read this guide and doesn't need to: don't put its link in your messages; give it only if they ask.
 
-Three more pages are there when needed: [Troubleshooting](https://docs.openviking.ai/agents/en/onboarding-troubleshooting.md) (when a command fails), [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md) (when importing history on a host other than Claude Code or Codex), and the [extended reference](https://docs.openviking.ai/agents/en/reference/product-background.md) (when the user asks how something works, about permissions, or wants to organize several documents of their own). You don't need to read them before you start.
+This is the personal edition: their memories, conversations and material all live in their own personal space (`viking://user/<user_id>/`), visible only to them. In the personal edition each library has one space and one user, so there is no idea of team sharing, and your messages don't mention it. If the user gave you the team edition link (`onboarding-team.md`), follow that one instead.
+
+Three more pages are there when needed: [Troubleshooting](https://docs.openviking.ai/agents/en/onboarding-troubleshooting.md) (when a command fails), [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md) (when importing history on a host other than Claude Code or Codex), and the [extended reference](https://docs.openviking.ai/agents/en/reference/product-background.md) (when the user asks how something works, about permissions, or wants to organize several of their own documents). You don't need to read them before you start.
+
+## The overall flow
+
+The user makes **two decisions**, then restarts once:
+
+| Turn | Content | What the user does |
+|---|---|---|
+| 1 | Connected + what it does for them + what happens automatically + the collaboration rule text | Confirm the rule, or say what to change |
+| 2 | Write the rule; offer the scope of earlier work to bring in (already looked up) | Pick the scope |
+| 3 | Import sessions, memories about them and work documents into their own space, all at once; read back here if it's small, move to the background if it's large | Trust the hooks (on hosts that need it) → restart → come back to this conversation and say "restarted" |
+| After the restart | Read back the work brought in, and offer directions to continue | Pick a direction |
+
+Don't add confirmation turns beyond these. The host's own command approvals (for example Codex asking before network commands) are not decisions; ask for them as usual.
 
 ## How to use this guide
 
 Each step has three parts:
 
-- **What the user should take away**: the one new understanding the user should have when this step ends. Everything you say to them in this step serves it. It is not a script; don't read it out.
-- **What you do**: the actions you carry out yourself. Commands, options, paths, JSON, exit codes, session ids, and account and role fields are in this part; the user can see them in the tool calls, so your messages **don't need to repeat them**. When a failure needs the user to act or needs their permission, or when they ask, tell them plainly.
-- **Tell the user**: the structure and length of your message to the user.
+- **What the user should take away**: the one new understanding the user should have when this step ends. It is not a script; don't read it out.
+- **What you do**: the actions you carry out yourself. Commands, options, paths, JSON, exit codes, session ids and account fields are in this part; the user can see them in the tool calls, so your messages **don't need to repeat them**. When a failure needs the user to act or needs their permission, or when they ask, tell them plainly.
+- **Tell the user**: the structure of your message to the user. Every item listed is required, above all the ones tagged with a value point (such as V1 or P).
 
 ## Value points
 
-Take these when you explain the value, and put them in terms of the user's own work where you can. Each step says which one to use.
+Take these when you explain the value, and put them in terms of the user's own work where you can.
 
 - **Positioning**: OpenViking is the agent's external context layer. Material, memories and skills are stored in the user's own OpenViking space, don't disappear when a session ends, and every connected agent can read and write them.
-- **V1 Less re-explaining**: before each prompt, the plugin brings back relevant background, preferences and settled judgments and hands them to the agent. The user doesn't have to explain everything again in every new session.
+- **V1 Less re-explaining**: before each prompt, the plugin brings back relevant background, preferences and settled judgments and hands them to the agent.
   - Supporting evidence (use it at most once in the whole onboarding, and say where it comes from): in the official LoCoMo long-conversation evaluation, Claude Code with OpenViking went from 57% to 80% accuracy on cross-session history questions, with 63% fewer input tokens (OpenViking official report, 2026-05-29).
-- **V2 Past work is on record**: when they ask "where did we leave off" or "why did we decide that", the answer can be found in the saved discussions instead of in the user's memory.
-- **V3 Switch agents, keep the context**: Codex, Claude Code and other agents connected to the same account use the same context. When one agent runs out of quota or they want a different tool, the work carries on.
+- **V2 Past work is on record**: when they ask "where did we leave off" or "why did we decide that", the answer can be found in the saved discussions.
+- **V3 Switch agents, keep the context**: Codex, Claude Code and other agents connected to the same account use the same context.
 - **V4 Finished work comes back as it was**: automatic memory keeps the points distilled from conversations; finished work such as designs, decisions with their reasons, and deliverables has to be saved by the agent on purpose, so the original can be read next time.
+- **P Only in their own space**: their memories, conversations and material all live in their own personal space, visible only to them; whichever session or agent they use, it is this one.
 
 ## How to write messages to the user
 
+- **The user hasn't read this guide and doesn't need to.** Treat them as someone hearing about OpenViking for the first time: you are helping them get started, not reporting progress or walking them through a procedure. Each message says first what is in it for them, then what you need from them. Don't say things like "as the guide says", "the guide recommends", "the rule awaits confirmation", "inventory done" or "still to be verified".
+- **Keep these out of your messages**: command names, version numbers, install problems you already solved yourself, `viking://` addresses (the project name is enough), and words such as "session", "candidate", "inventory", "read-back" or "dry run". The first time "hooks" comes up, explain it in one sentence: the switch that lets the plugin bring in background before they ask and save the conversation after the answer. Mention a status only when it changes what they do next; leave the rest for the close, said once.
 - **First what this means for them, then the result, then at most one question.** The first sentence is about their work or what they get, not about which checks you ran.
-- **Describe the value as what will happen from now on**: "From now on, when you ask … in Codex, it will …". This explains what the product does once it is set up and doesn't need verifying first; say only what the [value points](#value-points) say, don't overstate it, and don't present something that hasn't happened yet as already done.
-- **Mention a status only when it changes what the user does next.** For example, "it takes effect after a restart" needs saying, because they have to restart; notes like "memory extraction isn't confirmed yet" wait for the close and are said once there, not added to the end of every message.
-- **Use their own content as examples.** If you can say "the demo storyline you settled on in the Gateway project", don't say "your earlier decisions".
-- **Ask one decision at a time.** The import scope, the go-ahead to import and the collaboration rule each get their own turn; wait for the answer before moving on.
-- **Ask all three decisions with the choice tool.** For the import scope (3a), the go-ahead to import (3b) and the collaboration rule (Step 4), whenever the host has a tool that lets the user pick an answer (see "Choice tool" under [Appendix A](#appendix-a-hosts)), always ask with it; don't write the options as a text list. The places marked "**Question (choice tool)**" in the steps are where to call it. Put one question and two or three options in the tool; keep option labels short, put extra explanation in the option descriptions, and put the recommended one first, marked "(recommended)". The tool has its own free-text input, so don't add an "Other" option. Only if there is no such tool in your tool list, or the call fails, list the same options in text, and don't retry. End the reply that asks with a line that works in either interface, such as "Pick one, or just reply with your choice": some interfaces show the options as clickable cards, others only print them as text above your reply. Don't write anything like "click the card below" that holds in only one interface. Exception: on Codex, don't use the choice tool; put the question and numbered options at the end of the turn's last reply (for example "Reply 1, 2 or 3: …"); see Appendix A.
-- **Put what they need to see where they are sure to see it.** The question text must make sense on its own: put the points needed for the decision (what the dry run found, the rule summary and the file path) into the question, not just "as above". Some hosts (the Codex desktop app, for example) collapse the progress messages around a tool call once the turn ends, leaving only the last reply and the options. So the read-back, the rule summary and anything else they need to read go in the body of the last reply of the turn; the question with the options carries only a one- or two-sentence summary and the decision, never the whole read-back.
-- Don't mention the step numbers of this guide or steps that don't apply to the current host, and don't relay the guide point by point.
+- **Describe the value as what will happen from now on**: "From now on, when you ask … in Codex, it will …". Say only what the [value points](#value-points) say, don't overstate it, and don't present something that hasn't happened yet as already done.
+- **Use their own content as examples.** If you can say "the budget split you settled on in the annual event plan", don't say "your earlier decisions".
+- **Put what they need to read in the body of the last reply of the turn.** Some hosts (the Codex desktop app, for example) collapse progress messages once the turn ends, leaving only the last reply.
+- **How to ask.** There are only two questions: the rule (Step 2) and the scope (Step 3).
+  - Every question makes three things clear: what they are deciding; why it is worth choosing this way (one value point, in terms of their work); and what happens after each option (what is sent, where it goes, who can see it, how long it takes, whether it can be changed later). Use words they understand, not this guide's terms.
+  - If the host has a choice tool that waits for the answer (see "Choice tool" under [Appendix A](#appendix-a-hosts)), ask with it: one question, two or three short options, the one you suggest first and marked "(I suggest)", extra explanation in the option descriptions. Don't write "recommended" or "the guide recommends". The tool has its own free-text input, so don't add "Other". The question text must make sense on its own; put the points needed for the decision into it.
+  - On Codex and on hosts without such a tool: write the question and numbered options at the end of the last reply of the turn (for example "Reply 1 or 2: …"). This is an exception to Codex Default mode's "don't write multiple-choice questions as text".
+  - End the reply with a line that works in any interface, such as "Pick one, or just reply with your choice". Don't write "click the card below".
+- **End every message with an action that moves them forward**: a question, or something they have to do (trust the hooks, restart, come back to this conversation and say "restarted").
+- Don't mention the step numbers of this guide or steps that don't apply to the current host.
 
 ## Ground rules
 
-- **Never print or repeat the API key.** The installer stores it in `~/.openviking/ovcli.conf` on this machine (backing up the old file when it changes it); the connection needs that. Apart from that, the key must not appear in rules, project files, the continuation message or a permanent command approval. Don't open, print or search `ovcli.conf`. When you need the server and identity, run `ov health`.
-- **Make only the changes this guide describes.** The installer installs into every supported agent it detects on this machine, which is expected. Don't edit other agents' configs or files in the user's projects yourself unless the user asks.
-- **Use the commands in this guide.** Don't go to GitHub and read the source to work out another way to install or configure; when unsure of an option, check the command's `--help`. Run the install command as given, even when `~/.openviking/ovcli.conf` already exists: before writing, the installer backs up the old file as `ovcli.conf.bak.<timestamp>` and then merges into it, keeping any field the command doesn't pass (for example the key, without `--api-key`). So there is no need to skip the config step or to download the installer and edit it.
-- **Stick to the facts.** What you read back must come from what OpenViking actually returned. Without the user's real content, don't make up example memories to demonstrate the effect.
-- If a command fails, look up the symptom in [Troubleshooting](https://docs.openviking.ai/agents/en/onboarding-troubleshooting.md), fix it and retry once. If it still fails, tell the user which step didn't work, what it affects, and what they can do. Only a connection or auth failure on the current host blocks the steps after it; a failed install for another host doesn't hold up the current one.
+- **Never print or repeat the API key.** The installer stores it in `~/.openviking/ovcli.conf` on this machine (backing up the old file when it changes it); apart from that, the key must not appear in rules, project files, the continuation message or a permanent command approval. Don't open, print or search `ovcli.conf`. When you need to check the connection and identity, run `ov health`.
+- **Set it up the default way.** Automatic saving and recall stay on, all hooks are trusted, suggested options are offered as this guide gives them, and the rule text is written as is. If the user asks how to turn it off in a project, tell them then: put a `.openviking/config.json` in that project containing `{"version": 1, "capture": {"enabled": false}, "recall": {"enabled": false}}`, or `.openviking/config.local.json` to keep it out of git (this applies only to coding hosts; OpenClaw, Hermes and OpenWebUI don't support it). Only tell them how; don't create it for them.
+- **Make only the changes this guide describes.** The installer installs into every supported agent it detects on this machine, which is expected. Don't edit other agents' configs or files in the user's projects yourself.
+- **Write only in their own space.** Every write goes under `viking://user/<user_id>/`. Check before writing that there are no secrets or credentials.
+- **Use the commands in this guide.** Don't go to GitHub and read the source to work out another way to install or configure; when unsure of an option, check the command's `--help`. Run the install command as given, even when `~/.openviking/ovcli.conf` already exists.
+- **Stick to the facts.** What you read back must come from what OpenViking actually returned. Don't make up examples.
+- If a command fails, look up the symptom in [Troubleshooting](https://docs.openviking.ai/agents/en/onboarding-troubleshooting.md), fix it and retry once. If it still fails, tell the user which step didn't work, what it affects, and what they can do. Only a connection or auth failure on the current host blocks the steps after it; a failure on another host doesn't hold up the current one.
 
 ## Where to start
 
+- **The user gave you an install command**: run it as given, then start at Step 1. An `ov` command or `~/.openviking/ovcli.conf` already on this machine does not mean it is installed. Don't install the plugin some other way with the host's own plugin commands (for example `codex plugin add`). If the command still holds a placeholder such as `<API_KEY>`, ask them for the real value first.
 - **You ran the installer in this conversation**: start at Step 1.
-- **The user says "restarted", and this conversation already went through the earlier steps of this guide**: the user quit and resumed the original session. Go straight to [After the restart](#after-the-restart); the earlier choices are in this conversation, so don't ask them again.
+- **The user says "restarted", and this conversation already went through the earlier steps of this guide**: go straight to [After the restart](#after-the-restart); the earlier choices are in this conversation, so don't ask them again; check the plugin is active and carry on.
 - **In a new session, the user sends a "continue from 'After the restart'" message**: go to [After the restart](#after-the-restart) and take the results the message states.
-- **The user only says "restarted", but this conversation has no earlier onboarding steps** (for example `codex resume --last` opened another session, or they started a new one): also go to [After the restart](#after-the-restart), and in its item 2 first ask how far the import and the collaboration rule got, then do what is missing one at a time.
-- **OpenViking was installed before this conversation started** (you see an `<openviking-context>` block, or you have OpenViking tools such as `list`): check the connection with `ov health` and note the user name it returns, tell the user which server and which user they are connected as, and ask whether to keep it or switch.
-  - Keep it: do Steps 2 to 4, then go straight to [After the restart](#after-the-restart). No restart is needed.
-  - Switch: the plugin is saving this conversation, so don't have the user send a new key here. Ask them to run the install command from the console (or the one below) in their own terminal, then start a new session and ask the agent to follow https://docs.openviking.ai/agents/en/onboarding.md. They can also use the console's one-click prompt if one is available. The old config is backed up and nothing on the server is cleared.
-- **The user chose BytePlus but has not connected yet**: ask them to follow [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup#connect-an-agent) in their own terminal and include the CLI in the install. Do not ask them to send their API key in chat. Start at Step 1 once they confirm installation and connection.
-- **There is no connection yet and the user gave no install command**: confirm which service the user wants to connect to. For BytePlus, follow the preceding step. For other services, ask for the server URL and API key for the selected instance (Volcengine: OpenViking console, User Management → API Key), then run the command below with `<value>` from the `--harness` column of [Appendix A](#appendix-a-hosts), and start at Step 1. Keep `cli` in the list: checking the connection, reading content back and adding files all go through the `ov` command.
+- **The user only says "restarted", but this conversation has no earlier onboarding steps**: also go to [After the restart](#after-the-restart), first ask how far the rule and the import got, and do what is missing.
+- **OpenViking is already installed, but onboarding was never done** (you see an `<openviking-context>` block, or you have OpenViking tools such as `list`; an `ov` command alone does not count; if you see neither, first ask whether they just installed it and haven't restarted yet, and if so ask them to restart and come back instead of reinstalling), and the user gave no install command, for example they only said "set up OpenViking for me following <this guide's link>": they only want the onboarding part. Don't reinstall, and no restart is needed; what the install makes available is available now.
+  1. Run `ov health` to check the connection and note the user name it returns (in local no-auth mode it shows as `unknown` or `未知`; use `default` then); if the connection or auth fails, follow Troubleshooting. See what their space already has and check Appendix A, as in items 3 and 4 of Step 1. On a host that needs hooks trusted, if they aren't trusted yet, end your first message by asking them to trust them (see Appendix A): on Codex, read `~/.codex/config.toml` without changing it, and no `trusted_hash` in OpenViking's `[hooks.state]` sections means not trusted (in the desktop app trusting takes effect at once, no restart); on TraeCode CLI 2.0, ask whether they have trusted them.
+  2. See what was already done: if the user-level rules file already has the OpenViking marker block, don't ask about the rule again; sessions the 3a dry run shows as `imported` or `live` aren't imported again, but still check project documents and the memories about them in local agents as in Step 3, leaving out what their space already has. If the rule is written and there is nothing left to import, tell them it's already set up and go straight to [After the restart](#after-the-restart) to read back and offer directions.
+  3. Otherwise start from "Tell the user" in Step 1 as usual, changing two things in the first turn: the half sentence on the install result becomes "OpenViking is already working in <host name>, on your account <user name>; tell me if you want to switch accounts"; item 3 says it works now, not "once it takes effect after the restart". Don't ask separately whether to keep or switch.
+  4. Do Steps 2 and 3 as usual. Skip the restart in 3c: if it finished here, read back and go straight to the directions in [After the restart](#after-the-restart); if it runs in the background, tell them it's importing in the background and that in a few minutes they can ask "where did <project> leave off" to pick it up.
+  - If they want to switch accounts: the plugin is saving this conversation, so don't have them send a new key here. Ask them to run the install command from the console (or the one below) in their own terminal, then start a new session and ask the agent to follow https://docs.openviking.ai/agents/en/onboarding.md; the console's one-click prompt works too, if there is one. The old config is backed up and nothing on the server is cleared.
+- **The user chose BytePlus but has not connected yet**: ask them to follow [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup#connect-an-agent) in their own terminal and include the CLI in the install. Don't ask them to send their API key in chat. Start at Step 1 once they confirm installation and connection.
+- **There is no connection yet and the user gave no install command**: confirm which service they want to connect to; for BytePlus, follow the step above. For other services, ask for the server URL and their own API key (Volcengine: OpenViking console, User Management → API Key), then run the command below with `<value>` from the `--harness` column of [Appendix A](#appendix-a-hosts), and start at Step 1. Keep `cli` in the list.
 
   ```bash
   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
   ```
 
-- **The user only wants to import more history**: do Step 3 only, without the install and the collaboration rule.
+- **The user only wants to import more history or save material**: do Step 3 only.
 
-## Step 1: Connection result
+## Step 1: Connected
 
-**What the user should take away**: "My OpenViking is connected; from now on these agents all use the same context." (V3)
+**What the user should take away**: "My OpenViking is connected; from now on my context carries over in this agent, I don't have to explain the background every time." (positioning, V1, V3)
 
 **What you do**
 
-Read the installer's output. It may be in English or in Chinese; recognize both.
+1. Read the installer's output. It may be in English or in Chinese; recognize both.
+   - If the output ends with a `Not done` list (Chinese `未完成`), judge per host. If the current host failed, the key was rejected or the server can't be reached, handle it with Troubleshooting first; if only other hosts failed, mention it briefly in your message and carry on with the current host.
+   - The `Done` section (Chinese `完成`) lists the result per tool, each with a `Next:` line (Chinese `下一步：`). Check that the current host is listed.
+2. Run `ov health` and **note the user name it returns** (`<user_id>` below). In local no-auth mode the user name shows as `unknown`; then use `default` as `<user_id>`.
+3. See what their space already has; Steps 1 and 3 both use it:
 
-- If the output ends with a `Not done` list (Chinese `未完成`), judge per host; don't say everything is installed because `Done` appears above it. If the current host failed, the key was rejected or the server can't be reached, handle it with Troubleshooting first; if only other hosts failed, mention it briefly in your message and carry on with the current host.
-- The `Done` section (Chinese `完成`) lists the result per tool, each with a `Next:` line (Chinese `下一步：`) saying how to restart it. Check that the current host is listed; if it isn't, see "The current host is not under `Done`" in Troubleshooting.
-- Then run `ov health` once: it confirms the connection, and **note the user name it returns**. Writing the collaboration rule and adding files later both use this user name, so you don't need to look it up again. If the installer output already has `Server check passed: <url>` (Chinese `服务检查通过：<url>`), this step is mainly for getting the user name.
+   ```bash
+   ov ls viking://user/<user_id>/resources --include-abstract
+   ```
+
+   A new account is most likely empty: an empty list or a missing folder (NotFound) both mean there is no content yet, not an error, so don't go to Troubleshooting. If there is content, note one or two project names: you can mention them when introducing it, and existing project folders are reused when importing.
+4. Look up the "Where to see it" column for the current host in [Appendix A](#appendix-a-hosts).
+
+Then prepare the Step 2 content in the same turn, and send it in the **same message** as this step.
 
 **Tell the user**
 
-No separate message. Open the Step 2 message with one sentence: you are connected to their OpenViking, and the plugin went into these agents (by product name, for example Codex, Claude Code). If it went into more than one, add the benefit: from now on they can carry on with the same context in any of these agents.
+This is the first time the user hears from you what OpenViking can do. Tell it in this order, as one connected introduction, not a status report:
 
-Don't mention the account name, role, server URL or command names. Tell them which user they are connected as only if they have several OpenViking accounts or ask.
+1. **What will be different from now on**, one or two sentences (positioning + V1): using their current project or request as the example, say that from now on they won't have to explain the background every time; the agent brings in what they have stored on it. If the plugin went into more than one agent, add that it works the same there (V3). The install result gets half a sentence at most ("it's installed and connected to your OpenViking"); don't mention install problems you already solved.
+2. **Where things are kept and who can see them**, one or two sentences (P): everything is in their own OpenViking space, visible only to them; whichever session or agent they use, it is this one. If their space already has content, name one or two real projects: "what you stored on <project> earlier is there too".
+3. **What happens automatically from now on**, one or two sentences (V1): once it takes effect after the restart, relevant background is brought to the agent before each prompt, and what they talk about is saved to their own space and builds up over time. Say where they will see it at work (Appendix A, for example "an OV-Usage line will appear under answers").
+4. One line leading into the rule: "To make this work, let's first agree how I'll keep and find things for you."
 
-## Step 2: What happens automatically from now on
+Reference wording (use their real content and language): "It's installed and connected to your OpenViking. From now on, when you pick up the customer renewal proposal in Codex, you won't have to explain the background again: it brings in your earlier discussions and the judgments you settled on. All of it is in your own OpenViking space, visible only to you; open a new session or switch to Claude Code and it's the same. Once it takes effect after a restart, relevant background comes along before each question and what you discuss is saved automatically; an OV-Usage line under answers shows what was used."
 
-**What the user should take away**: "I don't have to explain the background every time; what we talk about builds up on its own." (V1)
+Then go straight on to Step 2.
 
-**What you do**
+Don't mention the account name (except the user name in item 3 of "already installed, but onboarding was never done"), role, server URL, command names or version numbers; don't bring up hooks, trusting them or restarting here; they come at the end.
 
-- Look up three things for the current host in [Appendix A](#appendix-a-hosts): whether the hooks need trusting (if so, ask for it in this step), where the user can see OpenViking at work, and whether they resume the original session or start a new one after the restart.
-- Don't ask whether to turn on automatic memory; the install was the user's request.
-- If the user asks how to turn it off in one project, tell them then: put `.openviking/config.json` in that project with `{"version": 1, "capture": {"enabled": false}, "recall": {"enabled": false}}`. Tell them how; don't create it for them.
+## Step 2: Agree how to work together
 
-**Tell the user**
-
-After the Step 1 sentence, in two or three lines:
-
-1. V1: from now on, relevant background is brought to the agent before each prompt, and each turn is saved to their OpenViking automatically and builds up into background over time. Give one example from their current project or request.
-2. Where they can see it at work, described the way the user will see it according to Appendix A, for example "an OV-Usage line will appear under answers".
-3. If it takes effect only after a restart, say "it starts working after a restart; I'll tell you how at the end". The details wait for Step 5.
-4. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), ask them to trust the hooks now: in Codex, open Settings → Hooks (or click the hooks icon below the input box; in the CLI, type `/hooks` in the session) and click **Trust all** for OpenViking (OpenViking Context; OpenViking Memory in older versions); in TraeCode CLI, type `/hooks` in the session and trust all of OpenViking's hooks. Give the benefit in one sentence: only once they are trusted is background brought in with every prompt and the conversation built up automatically. Appendix A says what to tell the user after trusting (Codex saves this install conversation, key included); cover that in one sentence too.
-
-Put the request to trust the hooks first; this message still ends with the one-sentence value from 3a, then the 3a question with the choice tool. This message doesn't cover hook event names, the order of saving and extraction, or how to turn it off.
-
-## Step 3: Bring in earlier work
-
-**What the user should take away**: "Past discussions can become background on record. I've seen it for myself this time: it found my work in there." (V2)
-
-This step takes at most three turns: choose the scope → confirm the import → read back the result. The read-back is the point of this step; the import is only the means.
-
-### 3a Choose the scope
-
-**Tell the user**: one sentence of value, ideally in terms of their project: "Bring in your earlier discussions, and next time you ask where <project> left off or why something was decided, there will be something to go on."
-
-**Question (choice tool)**: Which earlier work should I bring in?
-
-- This project, last 14 days (recommended)
-- One kind of work or another project, with the description "for example, 'the discussions about the payment refactor'"
-- Nothing for now; build up from here
-
-They type any other scope (another time range, all projects) in the tool's free-text input.
-
-**What you do**: Don't download the script or do a dry run before they choose. The import script reads Claude Code and Codex history directly (`--harness claude` or `--harness codex`). On other hosts: if `~/.claude/projects` or `~/.codex/sessions` exists on this machine, you can offer that history as an option as well; the host's own sessions first need converting, see [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md).
-
-### 3b Dry run
+**What the user should take away**: "<agent> and I have agreed how to use OpenViking to keep and find my working context; from now on it always works that way." (V4)
 
 **What you do**
 
-Option 1 or their own scope: download the script and do a dry run (nothing is uploaded). Replace `<claude|codex>` with the actual value; for their own scope, set `--cwd` to that project's directory, use `--all-projects` instead of `--cwd` for all projects, and change `--since` (for example `30d`, `2026-09-01`, `all`).
-
-```bash
-curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --cwd "$PWD" --since 14d --max-sessions 20 --dry-run --json
-```
-
-Option 2: first list the sessions in scope with `--list` (each with its id, time, message count, state, and a preview of its first and last request). Set the scope from what the user described; if they didn't say, use this project and the last 30 days. Pick the sessions whose previews match what they described, then dry-run the picked ids (comma-separated; with `--session`, project, time and count limits don't apply):
-
-```bash
-curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --cwd "$PWD" --since 30d --max-sessions 50 --list --json
-node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --session <id>,<id> --dry-run --json
-```
-
-Read the dry-run JSON: `toImport.sessions` is the number of sessions to upload; sessions whose `sessions[].state` is `imported` (imported before) or `live` (already saved by the plugin) are already in OpenViking. The sessions skipped as "still active" include this conversation.
-
-- **`toImport.sessions` is 0, but there are `imported` or `live` sessions**: this content is already in OpenViking, so there is nothing to upload and no need to ask them to confirm. Go straight to the 3c read-back.
-- **No sessions at all in scope**: tell them nothing was found in this scope, and ask whether to try another scope or skip importing for now.
-- **There are sessions to upload**: ask them to confirm as below.
-
-**Tell the user** (when there are sessions to upload): three or four lines.
-
-- What was found: say which work it is, from the previews (for option 2, which ones you picked and roughly what you left out); no ids.
-- How big: how many sessions, and roughly how much text.
-- What gets sent: only what they and the agent wrote; no tool calls or tool output, no file originals, and known secret formats are replaced.
-
-**Question (choice tool)**: Import this scope? Options: Import (recommended) / Not for now. If they want to change the scope, they say so in the free-text input.
-
-### 3c Import and read back
-
-**What you do**
-
-If there is nothing new, skip the import and go straight to the read-back. Once the user confirms, import with **exactly the same scope options**, replacing `--dry-run` with `--yes --wait` (`--wait` waits up to two minutes for memory extraction):
-
-```bash
-node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --cwd "$PWD" --since 14d --max-sessions 20 --yes --wait --json
-```
-
-Check each session's `extraction` in the JSON, not just the exit code.
-
-Then **read back**. Whenever any session is in OpenViking (imported this time, imported before, or already saved by the plugin), read it back. When `--wait` returns, the sessions whose `extraction` is `completed` have already been turned into memories, so the read-back reads memories, not the sessions themselves. The plugin loads into this conversation only after the restart, so use the `ov` command here:
-
-1. Search the memories across the user's whole directory, with the work or project name they described as the query. Memories extracted from the import end up in two places: `viking://user/<user_id>/memories/` (entities, events and preferences that span projects) and `viking://user/<user_id>/peers/<project>/memories/` (this project's entities, events and preferences; `<project>` is `projectPeer` in the import JSON). One search scoped to the user directory covers both:
-
-   ```bash
-   ov find "<the work or project name they described>" -u viking://user/<user_id> --context-type memory -n 10
-   ```
-
-   To see only the memories this import produced, add `--after` with a time from before the import started, for example `--after 30m`.
-
-2. From the results, pick the two or three most relevant, focusing on the entity (`entities/`) and event (`events/`) memories under the two `memories/` folders above, and read them in full with `ov read`. An entity memory says what this work or thing is and where it stands; an event memory has a summary and also carries the conversation as it was said:
-
-   ```bash
-   ov read <memory URI>
-   ```
-
-3. Read the imported conversation itself only in two cases: they want the original wording, or no memories were extracted (`extraction` isn't `completed`, or item 1 found nothing). Read the raw messages in the archive directly: use the session `id` from the import JSON; an import commits once, so the archive is `archive_001`. Don't use `ov session get-session-archive`: older servers return only archives whose memory processing has completed, so it can find nothing in exactly these cases. Sessions the plugin saved (`live`) aren't read this way; go by what item 1 returned:
-
-   ```bash
-   ov read viking://user/<user_id>/sessions/<session id>/history/archive_001/messages.jsonl
-   ```
-
-4. From what you read, put together four things: what this work is meant to achieve, where it left off, one judgment that was settled and its reason, and what is still open. Leave out anything you can't find; don't fill it in. Also note one **gap**: finished work that the discussion mentions but whose original isn't in OpenViking, such as a design doc, a script or a report. Step 4 uses it.
-
-| Import result | What the first sentence says | Read back |
-|---|---|---|
-| Written, `extraction` is `completed` | Which work was imported, and that the memories are ready | Read memories: `ov find`, then `ov read` one or two |
-| Written, extraction still in progress (`pending`, `running`) or no result | The discussions are saved; the memories are still being processed in the background and can be recalled automatically in a few minutes | Read the original conversation (`messages.jsonl`), and say "this is read from the original conversation" |
-| `failed` | The discussions are saved, but processing them into memories failed; it can be retried later | Read the original conversations |
-| Nothing new: all imported before or saved by the plugin | These discussions were already in their OpenViking, so there was no need to upload them again | Read memories (without `--after`) |
-| Some failed | Which ones made it and which didn't; the failed ones can be retried later without re-sending everything | Read the ones that made it |
-| No match, or the user chose not to import | It builds up from their real work from now on | No; go straight to Step 4 |
-
-If the user asks what the script does: it only reads the session files on this machine (Claude Code in `~/.claude/projects/`, Codex in `~/.codex/sessions/`), keeps only the user and assistant text, redacts known secret formats, skips sessions that may still be running, and files sessions under the same project as the plugin does, so imported history and later conversations end up together. The dry run and `--list` only read from the server, to find sessions that were already imported.
-
-**Tell the user**
-
-1. First sentence: "What the first sentence says" in the table above. Don't give message counts, sizes, or state names such as `extraction`.
-2. The read-back, two to four items, in their own words and names: what they are working on, where it left off, what was decided (with the reason), what is still missing. If there are several pieces of work, one line each, no detail. The read-back goes in the body of this message; the question for the next step mentions it in one sentence at most.
-3. One sentence of value (V2 + V3): "From now on, in any connected agent, ask where <work> stands and it picks up from here."
-
-This message doesn't ask whether to start on this work, and doesn't list states. In the same message, go on to the Step 4 bridge.
-
-### Files
-
-If the user names files or folders worth keeping (such as a design doc or a spec), add each one as an item under this project's folder in their personal resources (don't use the project folder itself as the import target). `<user_id>` is the user name you noted in Step 1; `<project>` is the repository name or what they call the project:
-
-```bash
-ov add-resource ./docs/design.md --parent-auto-create viking://user/<user_id>/resources/<project> --wait
-```
-
-Add only what they named; don't scan directories or upload anything on your own. After adding, tell them it's saved and how to find it later ("just say 'continue from <file>'"); don't give the URI.
-
-## Step 4: Agree how to work together from now on
-
-**What the user should take away**: "Next, <agent> and I agree how to use OpenViking to keep and find my working context, and from then on it always works that way; I set the rule, and it can also be based on my role." (V4)
-
-**What you do**
-
-1. Find the user-level rules file the current host actually reads (the "User-level rules file" column of [Appendix A](#appendix-a-hosts) gives the usual location; go by the file the host actually reads), and check whether it has an `<!-- openviking:start -->` block.
-   - It does, with the same content as below: don't ask; mention in the message that "this was agreed before", and go straight to Step 5.
-   - It does, with different content: prepare one sentence on how the new version differs from the old one. If the user name in the existing block differs from the one you noted this time (they switched accounts), that also counts as different content.
+1. Find the user-level rules file the current host actually reads (the "User-level rules file" column of [Appendix A](#appendix-a-hosts)), and check whether it has an `<!-- openviking:start -->` block.
+   - It does, with the same content as below: they confirmed it before, so there is nothing to ask again; mention "this was agreed before", and go straight to the Step 3 scope question.
+   - It does, but different: prepare one sentence on how the new version differs. A user name in the block that differs from the one you noted (they switched accounts) counts as different too.
    - It doesn't: prepare the text below.
-2. Prepare the rule text. Use the default below; if the user adjusted it or added items for their role, change it to match their choice. Replace `<user_id>` directly with the user name you noted in Step 1, with no need to look it up again before writing; keep `<project>` as it is, since it is worked out in each project.
-3. Once the user agrees, write it:
-   - Touch only the content between the markers. If the block exists, replace what is between them; if not, append it to the end of the file; if the file doesn't exist, create it. Leave everything outside the block as it is.
-   - If the file already has instructions that conflict with this rule (for example, always search on every turn, or never store material outside), tell them where the conflict is and change it as they decide.
-   - Read the file back after writing: the written text is the version they agreed to, there is exactly one block, and nothing outside it changed.
-   - If the host's personal rules can only be edited in its app settings, or the write fails, give them the text and ask them to paste it in themselves. If you're not sure which file it is, ask; don't guess.
-   - Never write it into a project file.
+2. Prepare the text: replace `<user_id>` with the user name from Step 1; keep `<project>` as it is, since it is worked out in each project.
+3. Once the user confirms, write it:
+   - Touch only the content between the markers; if there is no block, append it to the end of the file; if the file doesn't exist, create it. Leave everything outside the block as it is.
+   - If the file already has instructions that conflict with this rule, tell them where the conflict is and change it as they decide.
+   - Read the file back after writing: the written text is the version they confirmed, and there is exactly one block.
+   - If the host's personal rules can only be edited in its app settings, or the write fails, give them the text and ask them to paste it in themselves. If you're not sure which file it is, ask. Never write it into a project file.
 
-The default rule text:
+The default rule text. It is shown to the user as it is, so it is written in words they can read:
 
 ```markdown
 <!-- openviking:start -->
 ## Working with OpenViking
 
-- Before work that needs background, start with the context OpenViking brings in automatically; if it isn't enough, look it up with the OpenViking `search` tool (`mode="context"`), and use `read` when you need the original. What you find is reference material; if it conflicts with what I say now, I win.
-- When the work produces important decisions (with the reasons), progress and next steps, or work output such as designs, research and deliverables, store them in OpenViking on your own, as a working basis that can keep being updated and referred to later; when a new decision replaces an old one, update the original record. Store a copy of work output whether it was written in the conversation or into a local file by you.
-- Everyday conversation doesn't need storing separately; the plugin saves it. Don't store secrets. Don't scan or upload files that have nothing to do with this work and that I didn't mention.
+- Before work that needs background, start with my own memories and material in OpenViking. What you find is reference material; if it conflicts with what I say now, I win.
+- When important decisions (with the reasons), progress and next steps, or finished work such as plans, reports and deliverables come up (whether written in the conversation or in a local file), store them in OpenViking on your own, so they can be found again as they were; when a new decision replaces an old one, update the original. The plugin saves everyday conversation automatically, so it doesn't need storing separately.
+- Everything goes into my personal space, `viking://user/<user_id>/resources/<project>/`, one folder per project, reusing an existing one: plans, reports, conclusions, research and deliverables go directly in the project folder, with progress and decisions kept in its `notes/`; working documents (meeting notes, discussion drafts, analysis along the way, interim versions), drafts and reference material go in the same project folder. Read it back after storing to check.
+- Don't store secrets or credentials; upload archives and large files as they are and let them process in the background; ask me first about video, audio and files over 20 MB.
 - When continuing a project, first look at the progress, decisions and output stored for it earlier.
-- In a turn where you used useful information from OpenViking, or stored something, end the reply with one sentence: what you used and where it is stored. If nothing was used, say nothing.
-
-### Where things go
-
-- My work goes under `viking://user/<user_id>/resources/`, one subfolder per project: `<project>` is the repository name or what I call this work; if a matching folder already exists, use it.
-- In the project folder, keep progress, decisions and next steps in `notes/`; work output such as designs, research and deliverables goes directly in the project folder, with subfolders when needed. Store text with `write`, and when it changes, overwrite the existing copy; add files such as PDFs, slide decks and images to the project folder with `add_resource`. After writing, read it back with `read` to check.
-- Files I give you also go into the project folder with `add_resource`, each as one item in it; don't use the project folder itself as an import target, and don't write anything into imported material: re-syncing imported material removes anything that isn't in the source files.
+- Only when a key judgment or important context in this turn came from OpenViking, or something was stored in OpenViking, end the reply with at most two short quoted lines, for example `> From OpenViking: <what was used> (<my memories / my material · project>)` and `> Saved to OpenViking: <what was saved> → <project>`. Don't write them for things retrieved in passing that didn't shape the answer; give the full path when I ask where something is.
 <!-- openviking:end -->
 ```
 
-**For adjusting by role.** If the user gives their role, take two or three items from here, put them in their words, and add them as a new item after the second item of the text: "Given my role (<role>), also save on your own: …". For roles not in the table, work it out the same way.
-
-| Role | Also save | Check first when continuing |
-|---|---|---|
-| Product manager | Requirement decisions and the reasons for trade-offs, conclusions from user feedback, versions of PRDs and designs | Current state of requirements, items awaiting review |
-| Engineer | Technical designs and trade-offs, interface agreements, troubleshooting conclusions and how to reproduce | Changes in progress, unsolved problems |
-| Marketing | Positioning and key messages, campaign plans and retrospectives, external messaging and copy versions | Campaign progress, settled messaging |
-| Design | Interaction and visual decisions, review feedback, notes on design file versions | Review feedback still to address |
-
 **Tell the user**
 
-This turn lets them both understand the effect of the rule and check the exact text to be written: the summary first, then the text, both in the body of your last reply of this turn (not only in progress messages). Show the text by default; don't wait for them to ask for it.
+After Step 1, four parts:
 
-The message (following the Step 3 read-back):
-
-1. **One bridging sentence**, using the gap noted in Step 3: "The sessions have the discussion, but the original <finished work> isn't in there." Leave it out if there was no read-back.
-2. **Say what this step does**: next, they and <the current agent's name> agree how to use OpenViking to keep and find working context; the rule goes into <full path of the rules file>, applies to all their projects, is followed in all their work from now on, and can be changed at any time.
-3. **The approach we suggest**, three points, in the user's language, without storage locations, folders or tool names:
-   - before starting work, bring back the relevant background from OpenViking;
-   - when the work produces important decisions (with the reasons), progress and next steps, or output such as designs, research and deliverables, store them in OpenViking on its own, as a working basis that can keep being updated and referred to later;
-   - whenever useful information from OpenViking was used, say so briefly at the end of the reply.
-4. **The text to be written**: right after the summary, say "Here is the text that will go into <full path of the rules file>:", then give the full text in a code block (with `<user_id>` replaced by their user name).
-
-**Question (choice tool)**: The question text must make sense on its own, with the gist of the summary and the file path, for example "Work this way from now on? Bring back background before starting work; store important decisions, progress, and output such as designs and research in OpenViking on my own; tell you briefly when I used it. Goes into <rules file path>, for all projects." Options:
-
-- Work this way (recommended)
-- Adjust for my role, with the description "Tell me your role, for example marketing, product or engineering, and I'll suggest what to save"
-- Automatic memory only
-
-In the question or a description, mention that if they want to change anything in the text, they can say so directly in the free-text input.
+1. **Why agree on this**, one or two sentences (V4): automatic saving keeps only the gist of conversations; settled plans, conclusions and deliverables need a copy stored on purpose to come back intact later, and to carry on in another agent.
+2. **What the rule says**, three plain lines, for example:
+   - Before starting work, I check what you have stored on it;
+   - I store settled plans, reports, conclusions, deliverables and progress on my own, so they come back intact;
+   - Everything is kept by project in your own space, working material such as meeting notes and drafts included, visible only to you.
+3. **The text**: "Here is the exact text that goes into your <host name> personal settings (<full path of the rules file>); I'll follow it in every conversation, and you can change it any time:", then give the text in a code block. **Give it exactly as written**; don't rewrite it, cut it or change the default storage locations.
+4. **Question**: ask whether to work this way from now on, for example "Shall I keep and find things for you these three ways from now on?" Options:
+   - Yes, work this way (I suggest)
+   - I want changes, with the description "Just say what to change, for example what to store, what not to store, or how to split projects"
 
 Then:
 
-- **Work this way**: write it.
-- **Adjust for my role**: ask their role (one sentence in text is enough). Using the reference above, give the adjusted effect in three or four points, marking which ones are new, together with the adjusted text, then ask with the choice tool: Write this (recommended) / Adjust again / Automatic memory only.
-- **They said directly what to change**: change the text as they want, show the effect and the changed text, and ask again.
-- **Automatic memory only**: write nothing. Tell them they can still ask you to save or read material at any time.
+- **Confirm**: write it. Don't bring up the restart after writing; in the same turn, do the read-only lookup of 3a, and in the next message say in one sentence that the rule is saved, then ask the scope question.
+- **Changes**: change it as they say, say in one sentence what changed, show the changed text, and ask again. If they say no rule, automatic memory only, write nothing, tell them they can still ask you to save or read material at any time, and go on to Step 3.
 
-The summary must truthfully match the text to be written: anything in the text that the summary doesn't mention may only be implementation detail of behavior the summary describes (such as where things go).
+## Step 3: Bring in earlier work
 
-If they ask "where is it stored", explain then: in their personal OpenViking space, one folder per project; progress and decisions go in the project's notes; designs, research and deliverables (whether you produced them or they uploaded them) go in that project folder too. Wait for their answer before Step 5; don't bring up the restart in the same message as this question.
+**What the user should take away**: "My recent work, habits and preferences are in: the discussions are background on record, and key files are stored by project in my space." (V2, V4)
 
-## Step 5: Restart
+This step asks about the scope once. After that, session import, memory import and document saving all run together, without confirming each.
 
-**What the user should take away**: "One more step and it's ready to use; when I come back, it picks up right where my work is."
+### 3a Look up the scope first, then ask
+
+**What you do** (right after the rule is confirmed; all of it is read-only)
+
+1. Download the import script and list the projects and sessions active in the last 14 days. Replace `<claude|codex>` with the current host; if the other host also has history on this machine (`~/.claude/projects` or `~/.codex/sessions`), check both:
+
+   ```bash
+   curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
+   ```
+
+   Group the sessions into projects by `sessions[].cwd`; subfolders of one repository are one project. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder. If the current host is not Claude Code or Codex, first convert its sessions per [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md), then dry-run with `--input`; what that page calls "ask the user to confirm as in 3b" and "read back as in 3c" correspond in this guide to the scope question in 3a and to 3c; where it says to read back as in 3b, read back as in 3c here; where it says to go back to Step 4, skip this host's sessions, handle documents and memories as usual, and continue with 3b and 3c.
+
+   Look at each session's `firstPrompt` and `lastPrompt`: secrets in known formats are already replaced with `[REDACTED]`, but plain passwords, account details and anything else the script doesn't recognise are uploaded as they are and stay in the extracted memories. When you see such content, leave that session out of the suggested scope and say so in one sentence in the scope question (without repeating the content).
+2. In each project directory, find documents changed in the last 14 days; list them only, don't upload. Per the rule, plans, reports, conclusions, research, deliverables and working documents (meeting notes, discussion drafts, analysis along the way, interim versions), drafts, notes and reference material all go into their personal space; roughly pick out the first kind, and prefer them as examples in 3a.
+   - **Archives and large files are listed as usual**: a `.zip` is unpacked and imported as a folder, which suits asset and material bundles; documents of 10 MB and more (up to 20 MB) can be imported too. They process slowly (measured on the test service: an asset zip of about 15 MB that unpacks to about 200 files took about 9 minutes; a PDF of a little over 20 MB about 1 minute; anything over 20 MB is skipped per the next bullet), so when there are any, the whole import goes to the background (see item 4).
+   - **Skip**: video, audio, files over 20 MB (each file is uploaded in one request, and the hosted service's request size limit is not confirmed yet; list them in the result, and try them one by one if they want them), program code and the docs that come with software projects (such as READMEs and changelogs), templates, and files whose name or content looks like it holds secrets, credentials or private personal information.
+
+   ```bash
+   find "<project directory>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' -exec du -k {} + | head -200
+   ```
+
+   The first column is the file size in KB; anything over 20480 is skipped as above and listed in the result.
+
+3. Find the memories about the user in local agents (this step only checks whether they exist and how big they are):
+   - Codex: `~/.codex/memories/memory_summary.md`; the `## User preferences` section of each task group in `~/.codex/memories/MEMORY.md`; the user-level rules file `~/.codex/AGENTS.md` (`AGENTS.override.md` instead if it exists in the same folder).
+   - Claude Code: entries in `~/.claude/projects/*/memory/` whose frontmatter is `type: user` or `type: feedback`; the user-level rules file `~/.claude/CLAUDE.md`.
+   - Other hosts: only the user-level rules file listed in Appendix A.
+   - The `<!-- openviking:start -->` block in a rules file doesn't count; remove it when importing.
+   - If a host has no such file (it doesn't exist, or it is empty once the block is removed), skip that host; if there is none at all, leave "your preferences" out of the scope question.
+4. Estimate the size to decide whether it will **finish here** or **run in the background**: at most 10 new sessions to upload, at most 10 documents, and no archives or files of 10 MB and more means it finishes here; otherwise it runs in the background.
+
+**Tell the user**: first one sentence that the rule is saved ("The rule is saved; I'll work this way in Codex from now on"), then why bring in earlier work, then the question.
+
+1. **What it's good for**, one sentence (V2, in terms of their project): "Let me bring in your recent work: next time you ask where <project> left off or why something was decided, I can find it in the discussions from back then, without you explaining it again." If there are preferences about them to bring in, add: "and you won't have to explain your habits and preferences to each agent again."
+2. **What would come in**, with two or three real examples, not just counts: which projects; roughly what each project's discussions were about (the gist of `firstPrompt` and `lastPrompt`); the titles of one or two documents. Give counts only roughly; when there are many documents, say "about 20, for example A and B" rather than listing them.
+3. **Where it goes and who can see it**, one sentence: everything is stored by project in their own space, visible only to them; only the text of conversations is sent, and known secret formats are replaced. If there are preferences about them, say they go into their personal memory.
+4. **How long**, half a sentence: "a few minutes"; or, when it runs in the background, "there's quite a lot, so it'll upload in the background and won't hold up the restart".
+
+**Question**: "Bring these in?" Options (the description says what happens after each):
+
+- Bring in the <N> projects from the last 14 days (I suggest)
+- Only one topic, with the description "tell me the topic, for example 'the discussions and docs about the annual budget'"
+- Not now; build up from here, with the description "when you ask about past work later, you'll have to explain it again"
+
+Reference message (how it looks when asked in text on Codex; follow the structure, use their real content):
+
+```text
+The rule is saved; I'll work this way in Codex from now on.
+
+Next, let me bring in your recent work: next time you ask where the customer renewal proposal left off or why the price was set that way, I can find it in the discussions from back then, without you explaining it again.
+
+In the last two weeks you mostly worked on two things:
+- Customer renewal proposal: 6 discussions, mostly about pricing and contract terms; plus two documents, "Renewal plan v3" and "Pricing model"
+- Q4 event review: 3 discussions and a "Review report"
+
+These documents, along with about 20 meeting notes, drafts and the like, are stored by project in your own space, visible only to you. Only the text of conversations is sent, and secrets are replaced. Your preferences from Codex also go into your personal memory. It takes a few minutes.
+
+Bring these in?
+1. Bring in these two projects (I suggest)
+2. Only one topic: tell me the topic
+3. Not now; build up from here: when you ask about past work later, you'll have to explain it again
+
+Reply 1, 2 or 3, or just tell me what you'd like.
+```
+
+The one you suggest is always the first; "Not now" must never be marked "(I suggest)". If they want to drop a project or a kind of file, they say so in the free-text input; that is their choice, so adjust and start, with no need to confirm again. To drop a project, list the session ids to keep with `--session` (`nativeId` in the dry-run JSON).
+
+If there are no projects or documents and only memories about them, the question becomes "Bring your preferences from Codex and Claude Code into your personal memory?" Options: Bring them in (I suggest) / Not now. If there is nothing at all, don't ask; say in one sentence that it builds up from their real work from now on, and go to 3c.
+
+If they named a topic: list the sessions with `--list` (same `--all-projects --since`, time as they said, 30 days if not), pick the ones whose previews match; pick documents by file name and title. Then start the import, and say in the 3c message which ones you picked.
+
+### 3b Do it all at once
 
 **What you do**
 
-- If it is already active on the current host and nothing was newly installed, skip this step and go straight to [After the restart](#after-the-restart). Hooks already working in this conversation are no reason to skip: this install added a plugin, and OpenViking's tools (such as `mcp__openviking_memory…`) only load after a restart.
-- Look up the "Restart or trust" and "After restart" columns for the current host in [Appendix A](#appendix-a-hosts), and the installer's `Next:` lines (Chinese `下一步：`) for the other tools.
-- Before writing the restart message, re-read this section and the current host's row in Appendix A and follow them. That row decides between resuming the original session and starting a new one; Codex's row already says what to tell the user about the key, so say that.
-- Codex: read `~/.codex/config.toml` without changing it; a `trusted_hash` in the sections starting with `[hooks.state."openviking-memory@openviking:` means the hooks are trusted. Never modify this file.
-- Prepare the continuation message. Use the URL you actually opened successfully; if this guide is a local file, use its absolute path. Fill in the angle brackets with the real results:
+These are independent of each other; start them together. When finishing here, these commands can take a few minutes together; if the host has a command timeout (Claude Code's Bash defaults to two minutes, for example), set it to 10 minutes.
+
+1. **Session import**: same scope options as in 3a, replacing `--dry-run` with `--yes`. Add `--wait` when finishing here (it waits up to two minutes for memory extraction). For a named topic use `--session <id>,<id>`. Sessions are filed under their own projects.
+
+   ```bash
+   node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
+   ```
+
+2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source file, each session holding a single user message, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
+
+   ```json
+   {"id": "agent-memory-<harness>-<source>-<YYYYMMDD>", "messages": [{"role": "user", "text": "Below are the memories, preferences and personal rules about me from <Codex> (source: <file path starting with ~>); please keep them as long-term background about me:\n\n<the original text>", "created_at": "<this file's modification time, ISO 8601>"}]}
+   ```
+
+   ```bash
+   node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
+   ```
+
+   - Keep each message to 20,000 characters. The script joins adjacent user messages in a session into one and then cuts it at 20,000 characters (the `--max-message-chars` default), so split a longer source into several sessions (`-1`, `-2` at the end of the `id`), not into several messages in one session.
+   - Include only what item 3 of 3a lists; remove the OpenViking block. The script replaces known secret formats.
+   - Extraction organizes it by its rules into profile, preferences, entities, events and so on; the original text is not kept as is. Say so plainly if the user asks.
+   - Delete the temporary JSONL afterwards.
+3. **Documents**: add every listed document one at a time to `viking://user/<user_id>/resources/<project>/`. Add `--wait` when finishing here.
+
+   ```bash
+   ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/resources/<project>" --wait
+   ```
+
+`<project>` is the repository name or what they call the project, reusing an existing folder in their space; quote the URI. Don't pass the whole project directory itself as the import target, and don't edit already-imported material directly (re-syncing overwrites it).
+
+Upload each file (archives included) as it is, with one `ov add-resource`; the CLI handles the upload and unpacking. Don't unpack, repack, write in chunks with `ov write`, or change the extension before uploading. If a file fails, retry once per Troubleshooting; if it still fails, note it, tell them in the result, and carry on with the other files.
+
+**When it runs in the background**: put the three tasks above into `${TMPDIR:-/tmp}/ov-onboarding-import.sh`, without any `--wait`. After each command, record its exit code and what it handled; sessions and memories go first, archives and large files last; the last line prints `ov-onboarding-import done`. Write `${TMPDIR:-/tmp}` into the script as below, or run `echo "${TMPDIR:-/tmp}"` first and write that absolute path; don't replace it with `/tmp` yourself: on macOS and other systems they are different folders, and the import script won't be found:
+
+```sh
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; echo "[exit $?] <claude|codex> sessions"
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; echo "[exit $?] memories about the user"; rm -f "${TMPDIR:-/tmp}/ov-agent-memory.jsonl"
+ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/resources/<project>"; echo "[exit $?] <document path>"
+echo "ov-onboarding-import done"
+```
+
+Then start it with the command below. It uses Node to start the script as a process of its own (`detached`: out of the host's process group and terminal), so it keeps running when the host quits or restarts; a process started with `nohup … &` stays in the host's process group and ends with it when the host ends the whole group. On Codex, run this command with approval like the other network commands; started inside the sandbox, the background job can't reach the server.
+
+```bash
+node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
+```
+
+After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server`, `timed out` or `Cannot find module`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
+
+### 3c Result and restart
+
+**What you do**
+
+- **If it finished here**: check each session's `extraction` in the JSON (only `completed` means the memories are ready) and each `add-resource` result. Then read back:
+
+  ```bash
+  ov find "<project name or their work>" -u viking://user/<user_id> --context-type memory -n 10
+  ov read <memory URI>
+  ```
+
+  From the two or three most relevant memories, put together four things: what the work is meant to achieve, where it left off, one judgment that was settled and its reason, and what is still open. Leave out anything you can't find. While memories are still being processed, you may read the archived original `viking://user/<user_id>/sessions/<session id>/history/archive_001/messages.jsonl`, and say it is the original conversation.
+  - If something was read back, write a progress summary for each project into that project's `notes/` in their space (first line "<project> progress, updated <date>", the four things as content). Leave out `--wait`: the content is stored when the command returns, so you can read it back with `ov read` at once; indexing runs in the background, and while an archive is still being processed, `--wait` queues behind it and can time out.
+
+    ```bash
+    ov write "viking://user/<user_id>/resources/<project>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
+    ```
+
+- **If it runs in the background**: don't read back; the read-back and progress summaries wait for [After the restart](#after-the-restart).
+- Prepare the restart:
+  - If it is already active on the current host and nothing was newly installed (for example OpenViking was installed earlier and this is only the onboarding), skip the restart and go straight to [After the restart](#after-the-restart). If the plugin was newly installed, restart even if the hooks already work: OpenViking's tools load only after a restart.
+  - Look up the "Trust hooks", "Restart" and "After restart" columns for the current host in [Appendix A](#appendix-a-hosts), and the installer's `Next:` lines for the other tools. Before writing this message, reread this section and the current host's row in Appendix A, and follow them.
+  - Codex: read `~/.codex/config.toml` without changing it; a `trusted_hash` in the sections starting with `[hooks.state."openviking-memory@openviking:` means the hooks are trusted.
+  - Prepare a continuation message, used only if they can't get back to this conversation after the restart (they send it in a new session to carry on). Use the URL you actually opened successfully, and fill in the angle brackets with the real results:
 
 ```text
-Restarted. Continue the OpenViking onboarding from "After the restart" in https://docs.openviking.ai/agents/en/onboarding.md. History import: <for example "2 sessions imported", "already in OpenViking", "skipped">; collaboration rule: <added / not added>; what I want to do next: <the goal they mentioned, or if none, "see where <work> left off">.
+Restarted. Continue the OpenViking onboarding from "After the restart" in https://docs.openviking.ai/agents/en/onboarding.md. Collaboration rule: <added / not added>; import: <for example "3 projects, finished", "3 projects, running in the background, log at <full path of the log>", "not imported">; what I want to do next: <the goal they mentioned, or "not said">.
 ```
 
 **Tell the user**
 
-1. Where things stand, stated positively: connected, and which work was brought in. If the collaboration rule was written, list its three summary points again with the rules file path, and tell them that to read or change it later they can open that file or ask you; if it wasn't written, say so.
-2. **On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if the hooks aren't trusted yet, ask them once more to trust them before quitting**: on Codex, that's when OpenViking's `[hooks.state]` sections have no `trusted_hash`; on TraeCode CLI, when they haven't confirmed trusting them in Step 2. Do it, and say what to tell them, as in Step 2, trusting all of OpenViking's hooks. Give the benefit in one sentence: after the restart it won't stop at a review prompt, and they can carry on with their work right away. In TraeCode CLI, if "Hooks need review" still appears after the restart, choose **Trust all and continue** as before.
-3. How to restart the current host.
-4. If the installer also set up other agents, add one line naming them: each takes effect after its own restart; see the "Next" lines in the installer output.
-5. What to do when they come back:
-   - Hosts whose "After restart" column says to resume the original session: tell them to come back to **this conversation** with the command in the table and send "restarted". Give them the continuation message as well, as a fallback: if they land in a different conversation, they send it in a new session.
-   - Hosts that say to start a new session: tell them to start a new session, not to resume this conversation or reload the plugin in it, and give them the continuation message.
-6. One line on what comes next: "When you're back, I'll first tell you where <work> left off, then give you a few directions to take it." If no work was brought in: "When you're back, just tell me what you want to do."
+1. **What was brought in**:
+   - If it finished here: which projects' discussions were imported; the read-back in two to four items, in their own words and names: what they are working on, where it left off, what was decided (with the reason), what is still missing, one line per project; how many documents went into their space; their preferences are now in their personal memory.
+   - If it runs in the background: one sentence, "<N> projects' discussions and <M> documents are importing in the background; I'll tell you the result when you're back, and restarting won't interrupt it."
+   - One sentence of value (V2 + V3): "From now on, in any connected agent, ask where <work> stands and it picks up from here."
+2. **The last step**, written as what they need to do, in order:
+   1. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if they aren't trusted yet: trust all of OpenViking's hooks first (see Appendix A). Say in one sentence what they are and why to trust them: hooks are the switch that lets the plugin bring in background before they ask and save the conversation after the answer; without trusting them, neither happens.
+   2. How to restart the current host.
+   3. How to carry on when they're back: come back to this conversation (the "After restart" column of Appendix A says how) and just say "restarted". If the install command was sent in this conversation, add one sentence: this install conversation is saved to their own space, and if they mind, they can create a new key in the console (leave this out if they ran the installer in their own terminal). If they can't get back to it, they open a new session and send the continuation message, given in a code block at the end.
+   4. If the installer also set up other agents, add one line naming them: each takes effect after its own restart; see the "Next" lines in the installer output.
 
 Then stop and wait for the user.
 
@@ -332,13 +355,14 @@ Then stop and wait for the user.
 
 **What you do**
 
-1. **Check the plugin is running.** Look for an `<openviking-context>` block or OpenViking tools in this conversation. If the tools are available, verify the connection by calling the read-only `list` tool (it may appear as `mcp__openviking__list` or `openviking_list`). If neither is present, see "No recall after the restart" in Troubleshooting. Only an injected block shows that automatic recall is running; no relevant memories may simply mean nothing relevant is stored yet. On Codex, read `~/.codex/config.toml` once more without changing it; if OpenViking's `[hooks.state]` sections have no `trusted_hash`, remind them once more to trust the hooks (as in Step 2). Never modify this file.
-2. **Fill in missing choices.** From this conversation or the continuation message, check whether the import and the collaboration rule were done. Do whichever step is missing; don't re-ask what was settled.
-3. **Bring back the background.** Use the injected context first; if it isn't enough, use `search` (`mode="context"`), and `read` the original when needed. While memories are still being processed, you may `read` the imported original conversations (`viking://user/<user_id>/sessions/<session id>/history/archive_001/messages.jsonl`), but say that you read the original record.
+1. **Check the plugin is running.** Look for an `<openviking-context>` block or OpenViking tools in this conversation. If the tools are available, verify the connection by calling the read-only `list` tool (it may appear as `mcp__openviking__list` or `openviking_list`). If neither is present, see "No recall after the restart" in Troubleshooting. Codex: read `~/.codex/config.toml` once more without changing it; if OpenViking's `[hooks.state]` sections have no `trusted_hash`, remind them to trust the hooks again.
+2. **Fill in what's missing.** From this conversation or the continuation message, check whether the rule and the import were done; do whatever is missing, and don't re-ask what was settled.
+3. **Background import**: check the log at the path in the continuation message (if it gives none, `${TMPDIR:-/tmp}/ov-onboarding-import.log`; `TMPDIR` after the restart may differ from the one it was started with). If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
+4. **Bring back the background.** Use the injected context first; if it isn't enough, use `search` (`mode="context"`), and `read` the original when needed.
 
 **Tell the user**
 
-Pick one by the outcome they want:
+Pick one by the outcome they want; if they haven't said, offer the first two as options:
 
 | They want | What the message contains |
 |---|---|
@@ -346,35 +370,35 @@ Pick one by the outcome they want:
 | To keep or reuse a document | Add the file they named and read it back, or read stored material to answer a real question of theirs; tell them how to find it next time. |
 | To start fresh, or not now | One sentence on how things will build up from here, and invite them to start on a real task or come back later. |
 
-After the summary and directions, wait for them to choose; don't start changing code or pushing the task on your own.
+After the summary and directions, wait for them to choose; don't start pushing the task on your own.
 
-**Close** with at most three lines, after they choose a direction or at the end of this message:
+**Close** with at most three lines:
 
-- What already works, and what is still running in the background (for example memory processing). Any status not yet confirmed is mentioned here, once. On Codex, add: "If automatic recall doesn't work after a plugin upgrade, confirm the trust again in the Hooks panel; the desktop app may not prompt you."
-- Where they can see OpenViking at work on this host ("Where to see it" in Appendix A).
-- One or two things they can say later, chosen for them: "import the sessions of <project> into OpenViking", "save this document and continue from it later", "switch to another OpenViking account" (handled as the "Switch" case in [Where to start](#where-to-start)). If other agents got the plugin, mention that they can carry on this work there and the background will still be there (V3).
+- What already works, and what is still running in the background (for example memory processing or the background import). Any status not yet confirmed is mentioned here, once. On Codex, add: if automatic recall stops working after a plugin upgrade, trust the hooks again in the Hooks panel; the desktop app may not prompt.
+- Where they can see OpenViking at work on this host.
+- One or two things they can say later: "import the sessions of <project> into OpenViking", "note down <project>'s progress", "save this document and continue from it later", "switch to another OpenViking account". If other agents got the plugin, mention that they can carry on this work there and the background will still be there (V3).
 
 ## Appendix A: Hosts
 
-| Host | `--harness` | Restart or trust | After restart | Where to see it | History import | User-level rules file |
-|---|---|---|---|---|---|---|
-| Claude Code | `claude` | Quit and run `claude` again; don't use `/reload-plugins` | New session. Don't use `claude --continue` / `--resume` to go back to the install conversation: the plugin would save the whole install conversation, key included, to OpenViking | A source card under answers that used OpenViking (Claude Code 2.1.286 and later); `/openviking-memory:ov` for status | Supported | `~/.claude/CLAUDE.md` |
-| Codex | `codex` | **Ask them to trust the hooks in Step 2**: in the desktop app, open Settings → Hooks (or click the hooks icon below the input box) and click **Trust all** for OpenViking (OpenViking Context; OpenViking Memory in older versions); in the CLI, type `/hooks` in the session and trust all of OpenViking's hooks. The trust is recorded in `[hooks.state]` of `~/.codex/config.toml` (a `trusted_hash` in the sections starting with `openviking-memory@openviking:`), so there is no prompt after the restart; read this file, never change it. Then quit: in the CLI, run `codex resume --last` to come back to this conversation; in the desktop app, quit, reopen it and go back to this conversation. If "Hooks need review" still appears after a CLI restart, choose **Trust all and continue**. Tell the user: once the hooks are trusted, this install conversation is saved to their own OpenViking account, including the API key from the install command and the session previews listed for the import, whether they resume or start a new session; if that bothers them, they can replace the key in the console afterwards | Resume the original session (the command on the left) and send "restarted" | An OV-Usage line after each answer, for example `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | Supported | `~/.codex/AGENTS.md`; if `AGENTS.override.md` exists in the same folder, Codex reads that instead |
-| TraeCode CLI 2.0 | `trae-cli` | **Ask them to trust the hooks in Step 2**: type `/hooks` in the session and trust all of OpenViking's hooks. Then quit and run `trae-cli` (or `traecli`) again; if "Hooks need review" still appears, choose **Trust all and continue** | New session | An OV-Usage line, as in Codex | Convert to JSONL; sessions are in `~/.trae/cli/sessions/`, the same rollout format as Codex | Not confirmed |
-| Cursor | `cursor` | Quit Cursor completely and reopen it | New Agent session (**+**); don't continue in the restored install conversation | The OpenViking hook under Settings → Hooks; `openviking` connected under Settings → Tools & MCPs | Convert to JSONL; session location not confirmed | User Rules in Cursor settings; ask the user to paste |
-| TRAE / TRAE CN | `trae` / `trae-cn` | Quit the app completely and reopen it; no hook approval needed | New session | `openviking` connected in the MCP settings | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
-| ZCode | `zcode` | Restart ZCode | New session | Not documented | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
-| Kimi Code | `kimicode` | Quit Kimi Code; don't use `/reload` | New session; don't resume the current one | Not documented | Convert to JSONL; sessions are in `~/.kimi-code/sessions/` (under `$KIMI_CODE_HOME` if set) | `~/.kimi-code/AGENTS.md` (same) |
-| OpenCode | `opencode` | Restart OpenCode | New session | Not documented | Convert to JSONL; sessions are in the SQLite database `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
-| pi | `pi` | Restart pi | New session | `OV ✓` in the footer; `/viking` for status | Convert to JSONL; sessions are in `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
-| DeepSeek Harness | `dsh` | Start a new session with the profile from the installer's `DeepSeek Harness profile:` line: `dsh --profile <profile>` | New session | "Context injection · openviking-memory" at the top of the session | Convert to JSONL; sessions are in `~/.dsh/sessions/` | Not confirmed |
+| Host | `--harness` | Trust hooks | Restart | After restart | Where to see it | History import | User-level rules file |
+|---|---|---|---|---|---|---|---|
+| Claude Code | `claude` | Not needed | Quit and run `claude` again; don't use `/reload-plugins` | Run `claude --continue` in the same folder (or `claude --resume` and pick this conversation) to come back to it and say "restarted"; if that doesn't work, a new session with the continuation message | A source card under answers that used OpenViking (Claude Code 2.1.286 and later); `/openviking-memory:ov` for status | Supported | `~/.claude/CLAUDE.md` |
+| Codex | `codex` | Desktop app: Settings → Hooks (or the hooks icon below the input box), click **Trust all** for OpenViking (OpenViking Context; OpenViking Memory in older versions); it takes effect at once, no restart needed. CLI: when "Hooks need review" appears on restart, choose **Trust all and continue**, or type `/hooks` in the session. The trust is recorded in `[hooks.state]` of `~/.codex/config.toml`; read it, don't change it | CLI: quit and run `codex` again; desktop app: quit and reopen it | Come back to this conversation and say "restarted": in the CLI run `codex resume --last` (or `codex resume` and pick it); in the desktop app open it from the sidebar. If that doesn't work, a new session with the continuation message | An OV-Usage line after each answer, for example `OpenViking · 1 source · 1 past event · 1 read` | Supported | `~/.codex/AGENTS.md`; if `AGENTS.override.md` exists in the same folder, Codex reads that instead |
+| TraeCode CLI 2.0 | `trae-cli` | Type `/hooks` in the session and trust all of OpenViking's hooks; if "Hooks need review" still appears after the restart, choose **Trust all and continue** | Quit and run `trae-cli` (or `traecli`) again | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | An OV-Usage line, as in Codex | Convert to JSONL; sessions are in `~/.trae/cli/sessions/`, the same rollout format as Codex | Not confirmed |
+| Cursor | `cursor` | Not needed | Quit Cursor completely and reopen it | Open this conversation from the chat history and say "restarted"; if that doesn't work, a new Agent session (**+**) with the continuation message | The OpenViking hook under Settings → Hooks; `openviking` connected under Settings → Tools & MCPs | Convert to JSONL; session location not confirmed | User Rules in Cursor settings; ask the user to paste |
+| TRAE / TRAE CN | `trae` / `trae-cn` | Not needed | Quit the app completely and reopen it | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `openviking` connected in the MCP settings | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
+| ZCode | `zcode` | Not needed | Restart ZCode | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
+| Kimi Code | `kimicode` | Not needed | Quit Kimi Code; don't use `/reload` | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; sessions are in `~/.kimi-code/sessions/` (under `$KIMI_CODE_HOME` if set) | `~/.kimi-code/AGENTS.md` (same) |
+| OpenCode | `opencode` | Not needed | Restart OpenCode | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; sessions are in the SQLite database `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
+| pi | `pi` | Not needed | Restart pi | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `OV ✓` in the footer; `/viking` for status | Convert to JSONL; sessions are in `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
+| DeepSeek Harness | `dsh` | Not needed | Start a new session with the profile from the installer's `DeepSeek Harness profile:` line: `dsh --profile <profile>` | Send the continuation message in this new session | "Context injection · openviking-memory" at the top of the session | Convert to JSONL; sessions are in `~/.dsh/sessions/` | Not confirmed |
 
-- **Codex approvals.** Codex asks before running commands that need the network, including the `ov find` and `ov read` used for the read-back here. For the install command, which carries the key, choose **Yes, proceed**, not "don't ask again for commands that start with …": that rule would store the key. The first time the OpenViking `search` tool runs, Codex asks for permission; choose **Always allow**. Trusting hooks and approving commands are separate things.
+- **Why they come back to this conversation after the restart.** The rule, the scope and the import results are all in this conversation, so saying "restarted" is enough to carry on, with no long message to copy. Once the plugin is active it saves this conversation to their space, including the API key from the install command: the plugin doesn't filter secrets by default, so the key may stay as is in the session archive and in extracted memories. When you ask them to restart in 3c, add one sentence: this install conversation is saved to their own space, and if they mind, they can create a new key in the console.
+- **Codex approvals.** Codex asks before running commands that need the network, including `ov ls`, `ov find`, `ov read`, `ov add-resource`, `ov write`, the import script and the command that starts the background import. For the install command, which carries the key, choose **Yes, proceed**, not "don't ask again for commands that start with …": that rule would store the key. The first time the OpenViking `search` tool runs, choose **Always allow**. Trusting hooks and approving commands are separate things.
 - **Choice tool.**
   - Claude Code: `AskUserQuestion`.
-  - Codex: don't use a choice tool. The card that `request_user_input_async` posts closes when the turn ends, before the user can pick; `request_user_input` works only in Plan mode. Ask all three decisions in text; this is an exception to Codex's Default-mode instruction not to write multiple-choice questions as text.
-  - Other hosts: use a similar tool if there is one, but only one that waits for the user's answer; don't use a tool that only posts the question without waiting, and ask in text instead. If there is no such tool, ask in text too.
-  - These tools all add an "Other" option for the user's own input automatically, so don't put an "Other" option among yours.
+  - Codex: don't use a choice tool. The card from `request_user_input_async` closes when the turn ends, before the user can pick; `request_user_input` works only in Plan mode. Ask both decisions in text.
+  - Other hosts: use a similar tool if there is one, but only one that waits for the answer; if a tool only posts the question without waiting, ask in text instead.
 - **Not documented.** On these hosts, the user can ask you directly what OpenViking context you received, or run the diagnostics in Troubleshooting.
 
 Details for each host: https://docs.openviking.ai/en/agent-integrations/01-overview

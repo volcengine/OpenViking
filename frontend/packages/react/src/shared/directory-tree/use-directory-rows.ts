@@ -28,7 +28,7 @@ export function useDirectoryRows({
   session,
   rootUri,
   dirs,
-  hideDeniedEntries: hide,
+  filterDeniedEntries: hide,
   expanded,
   collapsed,
   pendingEdits,
@@ -39,7 +39,7 @@ export function useDirectoryRows({
   session?: DirectoryQueries;
   rootUri: string;
   dirs: Record<string, DirState>;
-  hideDeniedEntries?: boolean;
+  filterDeniedEntries?: boolean;
   expanded: ReadonlySet<string>;
   collapsed: ReadonlySet<string>;
   pendingEdits: readonly DirectoryExpansionEdit[];

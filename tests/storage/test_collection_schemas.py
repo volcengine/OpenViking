@@ -51,10 +51,6 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-    VolcengineApiKeyCollection,
-)
-from openviking.storage.vectordb.collection.volcengine_collection import VolcengineCollection
 from openviking.storage.vectordb_adapters.base import (
     VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
     _truncate_text_field,
@@ -1650,7 +1646,7 @@ def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
 
 
 def test_volcengine_api_key_collection_reports_trusted_openviking_schema():
-    collection = VolcengineApiKeyCollection(
+    collection = VikingDBCollection.from_api_key(
         api_key="vk-test-token",
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
@@ -1679,7 +1675,7 @@ def test_private_vikingdb_collection_raises_on_data_api_error(monkeypatch):
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.data_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException, match="license state Downgraded") as exc_info:
         collection.upsert_data([{"id": "rec-1", "content": "hello"}])
@@ -1703,7 +1699,7 @@ def test_private_vikingdb_collection_get_meta_data_raises_in_strict_mode(monkeyp
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.console_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException) as exc_info:
         Collection(collection).get_meta_data(raise_on_error=True)
@@ -1727,7 +1723,7 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.data_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException) as exc_info:
         collection.upsert_data([{"id": "rec-1", "content": "hello"}])
@@ -1837,15 +1833,15 @@ def test_resource_service_raises_on_queue_status_errors():
 
 
 @pytest.mark.parametrize(
-    ("collection_type", "credentials"),
+    ("factory", "credentials"),
     [
         pytest.param(
-            VolcengineApiKeyCollection,
+            VikingDBCollection.from_api_key,
             {"api_key": "vk-test-token", "host": "https://vikingdb.example.com"},
             id="volcengine-api-key",
         ),
         pytest.param(
-            VolcengineCollection,
+            VikingDBCollection.from_volcengine,
             {"ak": "ak", "sk": "sk", "region": "cn-beijing"},
             id="volcengine-aksk",
         ),
@@ -1856,8 +1852,8 @@ def test_resource_service_raises_on_queue_status_errors():
         ),
     ],
 )
-def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, credentials):
-    collection = collection_type(
+def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, factory, credentials):
+    collection = factory(
         **credentials,
         meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
     )
@@ -1869,9 +1865,7 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
 
     monkeypatch.setattr(collection, "_data_post", capture_request)
     records = [{"id": "rec-1", "content": "hello"}]
-    patch = [{"id": "rec-1", "search_tags": ["tag"]}]
     collection.upsert_data(records)
-    collection.update_data(patch)
     collection.fetch_data(["rec-1"])
     collection.search_by_vector("default", dense_vector=[0.1, 0.2])
     collection.search_by_id("default", "rec-1")
@@ -1885,7 +1879,6 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
         f"{prefix}/{operation}"
         for operation in (
             "upsert",
-            "update",
             "fetch_in_collection",
             "search/vector",
             "search/id",
@@ -1902,7 +1895,6 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
 
     assert calls[f"{prefix}/upsert"]["data"] == records
     assert calls[f"{prefix}/upsert"]["ttl"] == 0
-    assert calls[f"{prefix}/update"]["data"] == patch
     keyword_payload = calls[f"{prefix}/search/keywords"]
     assert (keyword_payload["query"], keyword_payload["mode"], keyword_payload["fields"]) == (
         "hello",
@@ -2090,11 +2082,8 @@ async def test_single_account_backend_upsert_drops_legacy_parent_uri_before_writ
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "preparation,operation",
-    [("default", "upsert"), ("custom", "upsert"), ("custom", "update"), ("reject", "upsert")],
-)
-async def test_single_account_backend_prepares_content_only_at_vector_write(preparation, operation):
+@pytest.mark.parametrize("preparation", ["default", "custom", "reject"])
+async def test_single_account_backend_prepares_content_only_at_vector_write(preparation):
     captured, prepared_inputs = {}, []
     full_content = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
 
@@ -2121,9 +2110,6 @@ async def test_single_account_backend_prepares_content_only_at_vector_write(prep
             captured["data"] = dict(data)
             return [data["id"]]
 
-        def update_data(self, data):
-            return self.upsert(data[0])
-
     adapter = _Adapter()
     if preparation != "default":
 
@@ -2139,12 +2125,11 @@ async def test_single_account_backend_prepares_content_only_at_vector_write(prep
         bound_account_id="acc1",
         shared_adapter=adapter,
     )
-    source_content = full_content.encode("utf-8") if operation == "update" else full_content
     source_data = {
         "id": "rec-large",
         "uri": "viking://resources/large.txt",
         "abstract": "sample",
-        "content": source_content,
+        "content": full_content,
         "account_id": "acc1",
     }
     if preparation == "reject":
@@ -2152,19 +2137,15 @@ async def test_single_account_backend_prepares_content_only_at_vector_write(prep
             await backend.upsert(source_data)
         assert not captured
     else:
-        result = await getattr(backend, operation)(source_data)
-        if operation == "upsert":
-            assert result == "rec-large"
-        else:
-            assert not result.error_message
+        assert await backend.upsert(source_data) == "rec-large"
         expected = (
             full_content[:VIKINGDB_CONTENT_MAX_SIZE]
             if preparation == "default"
             else "prepared:" + full_content
         )
         assert captured["data"]["content"] == expected
-    assert source_data["content"] == source_content
-    assert prepared_inputs == ([] if preparation == "default" else [source_content])
+    assert source_data["content"] == full_content
+    assert prepared_inputs == ([] if preparation == "default" else [full_content])
 
 
 @pytest.mark.asyncio
@@ -2235,119 +2216,6 @@ def test_vikingdb_text_field_byte_limit_is_one_mb_and_utf8_safe():
 
 
 @pytest.mark.asyncio
-async def test_single_account_backend_update_runs_adapter_in_threadpool():
-    calls = []
-    event_loop_thread = threading.get_ident()
-    adapter_threads = []
-
-    class _Collection:
-        def get_meta_data(self):
-            adapter_threads.append(threading.get_ident())
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "uri"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):
-            adapter_threads.append(threading.get_ident())
-            calls.append(data)
-            return [data[0]["id"]]
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update(
-        {
-            "id": "rec-1",
-            "uri": "viking://resources/sample",
-            "abstract": "sample",
-            "account_id": "acc1",
-            "unknown": "legacy",
-        }
-    )
-
-    assert result.ok is True
-    assert result.ids == ["rec-1"]
-    assert result.updated_count == 1
-    assert result.error_code is None
-    assert result.error_message is None
-    assert len(adapter_threads) == 2
-    assert all(thread_id != event_loop_thread for thread_id in adapter_threads)
-    assert calls == [
-        [
-            {
-                "id": "rec-1",
-                "uri": "viking://resources/sample",
-                "abstract": "sample",
-                "account_id": "acc1",
-            }
-        ],
-    ]
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_partial_update_does_not_fill_omitted_text_or_vector_fields():
-    calls = []
-
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id", "FieldType": "string"},
-                    {"FieldName": "abstract", "FieldType": "string"},
-                    {"FieldName": "content", "FieldType": "text"},
-                    {"FieldName": "vector", "FieldType": "vector"},
-                    {"FieldName": "search_tags", "FieldType": "list<string>"},
-                    {"FieldName": "account_id", "FieldType": "string"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = True
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):
-            calls.append(data)
-            return [data[0]["id"]]
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update({"id": "rec-1", "search_tags": ["team=search"]})
-
-    assert result.ok is True
-    assert calls == [
-        [
-            {
-                "id": "rec-1",
-                "search_tags": ["team=search"],
-                "account_id": "acc1",
-            }
-        ]
-    ]
-
-
-@pytest.mark.asyncio
 async def test_bound_local_updates_preserve_omitted_fields_and_append_tags(tmp_path):
     config = VectorDBBackendConfig(backend="local", name="context", dimension=4, path=str(tmp_path))
     manager = VikingDBManager(config)
@@ -2383,17 +2251,9 @@ async def test_bound_local_updates_preserve_omitted_fields_and_append_tags(tmp_p
             == key
         )
 
-        result = await manager.update({"id": key, "abstract": "after", "tags": ""}, ctx=ctx)
-        assert result.ok
-        assert result.ids == [key]
-        assert result.updated_count == 1
-        (updated,) = await proxy.get([key])
-        assert (updated["abstract"], updated["tags"]) == ("after", "")
-        assert updated["search_tags"] == ["team=storage"]
-
         assert (
             await proxy.upsert(
-                {"id": key, "search_tags": ["source=runbook"]},
+                {"id": key, "abstract": "after", "tags": "", "search_tags": ["source=runbook"]},
                 options=UpsertOptions(partial_update=True, search_tag_mode="append"),
             )
             == key
@@ -2407,205 +2267,6 @@ async def test_bound_local_updates_preserve_omitted_fields_and_append_tags(tmp_p
         assert merged["vector"] == pytest.approx(vector)
     finally:
         await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_update_injects_bound_account_id(monkeypatch):
-    calls = []
-
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):
-            calls.append(("update_data_payload", data))
-            return [data[0]["id"]]
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update({"id": "rec-1", "abstract": "patched"})
-
-    assert result.ok is True
-    assert result.ids == ["rec-1"]
-    assert result.updated_count == 1
-    assert calls == [
-        (
-            "update_data_payload",
-            [{"id": "rec-1", "abstract": "patched", "account_id": "acc1"}],
-        )
-    ]
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_update_requires_id_before_adapter_call():
-    class _Collection:
-        def get_meta_data(self):
-            return {"Fields": [{"FieldName": "id"}, {"FieldName": "account_id"}]}
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):  # pragma: no cover - should never run
-            raise AssertionError("update_data should not be called without id")
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update({"abstract": "patched"})
-
-    assert result.ok is False
-    assert result.ids == []
-    assert result.updated_count == 0
-    assert result.error_code == "INVALID_ARGUMENT"
-    assert "id is required for update" in (result.error_message or "")
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_update_rejects_invalid_context_type_without_adapter_call():
-    calls = []
-
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                    {"FieldName": "context_type"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):  # pragma: no cover - should never run
-            calls.append(data)
-            raise AssertionError("update_data should not be called for invalid context_type")
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update(
-        {
-            "id": "rec-1",
-            "abstract": "patched",
-            "context_type": "not-a-real-type",
-        }
-    )
-
-    assert result.ok is False
-    assert result.ids == []
-    assert result.updated_count == 0
-    assert result.error_code == "INVALID_ARGUMENT"
-    assert "Invalid context_type" in (result.error_message or "")
-    assert calls == []
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_update_returns_structured_error_when_adapter_update_fails():
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):
-            del data
-            raise RuntimeError("backend exploded")
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update({"id": "rec-1", "abstract": "patched"})
-
-    assert result.ok is False
-    assert result.ids == []
-    assert result.updated_count == 0
-    assert result.error_code == "UPDATE_FAILED"
-    assert "backend exploded" in (result.error_message or "")
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_update_returns_not_found_when_adapter_reports_missing_record():
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def update_data(self, data):
-            del data
-            raise ValueError("record not found for primary key(s): ['rec-404']")
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    result = await backend.update({"id": "rec-404", "abstract": "patched"})
-
-    assert result.ok is False
-    assert result.ids == []
-    assert result.updated_count == 0
-    assert result.error_code == "NOT_FOUND"
-    assert "record not found" in (result.error_message or "")
 
 
 @pytest.mark.asyncio

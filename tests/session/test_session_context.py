@@ -112,7 +112,7 @@ async def test_oversized_legacy_assistant_only_commit_completes_without_checkpoi
     session = client(session_id="legacy_assistant_only_turn_test")
     await session.ensure_exists()
     for index in range(3):
-        session.add_message("assistant", [TextPart(str(index) * 1000)])
+        await session.add_message_async("assistant", [TextPart(str(index) * 1000)])
 
     result = await session.commit_async(
         retention_mode="turn_budget",
@@ -160,14 +160,14 @@ class TestGetContextForSearch:
         session = client(session_id="archive_context_test")
         await session.ensure_exists()
 
-        session.add_message("user", [TextPart("First message")])
-        session.add_message("assistant", [TextPart("First response")])
+        await session.add_message_async("user", [TextPart("First message")])
+        await session.add_message_async("assistant", [TextPart("First response")])
         result1 = await session.commit_async()
         await _wait_for_task(result1["task_id"])
 
-        session.add_message("user", [TextPart("Second message")])
-        session.add_message("assistant", [TextPart("Second response")])
-        session.add_message("user", [TextPart("Third message")])
+        await session.add_message_async("user", [TextPart("Second message")])
+        await session.add_message_async("assistant", [TextPart("Second response")])
+        await session.add_message_async("user", [TextPart("Third message")])
         result2 = await session.commit_async()
         await _wait_for_task(result2["task_id"])
         latest_overview = await session._viking_fs.read_file(
@@ -175,7 +175,7 @@ class TestGetContextForSearch:
             ctx=session.ctx,
         )
 
-        session.add_message("user", [TextPart("Current message")])
+        await session.add_message_async("user", [TextPart("Current message")])
         context = await session.get_context_for_search(query="test")
 
         assert isinstance(context, dict)
@@ -187,8 +187,8 @@ class TestGetContextForSearch:
         session = client(session_id="archive_context_incomplete_test")
         await session.ensure_exists()
 
-        session.add_message("user", [TextPart("First message")])
-        session.add_message("assistant", [TextPart("First response")])
+        await session.add_message_async("user", [TextPart("First message")])
+        await session.add_message_async("assistant", [TextPart("First response")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -211,7 +211,7 @@ class TestGetContextForSearch:
         session = client(session_id="archive_context_pending_messages_test")
         await session.ensure_exists()
 
-        session.add_message("user", [TextPart("First message")])
+        await session.add_message_async("user", [TextPart("First message")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -229,7 +229,7 @@ class TestGetContextForSearch:
             ctx=session.ctx,
         )
 
-        session.add_message("user", [TextPart("Current live message")])
+        await session.add_message_async("user", [TextPart("Current live message")])
         context = await session.get_context_for_search(query="test")
 
         assert [m.content for m in context["current_messages"]] == [
@@ -243,7 +243,7 @@ class TestGetContextForSearch:
         session = client(session_id="archive_context_pending_max_messages_test")
         await session.ensure_exists()
 
-        session.add_message("user", [TextPart("First message")])
+        await session.add_message_async("user", [TextPart("First message")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -257,8 +257,8 @@ class TestGetContextForSearch:
             ctx=session.ctx,
         )
 
-        session.add_message("user", [TextPart("Live 1")])
-        session.add_message("assistant", [TextPart("Live 2")])
+        await session.add_message_async("user", [TextPart("Live 1")])
+        await session.add_message_async("assistant", [TextPart("Live 2")])
 
         context = await session.get_context_for_search(query="test", max_messages=3)
 
@@ -281,13 +281,13 @@ class TestGetContextForSearch:
         session = client(session_id="post_commit_context_test")
         await session.ensure_exists()
 
-        session.add_message("user", [TextPart("Test message before commit")])
-        session.add_message("assistant", [TextPart("Response before commit")])
+        await session.add_message_async("user", [TextPart("Test message before commit")])
+        await session.add_message_async("assistant", [TextPart("Response before commit")])
 
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("New message after commit")])
+        await session.add_message_async("user", [TextPart("New message after commit")])
 
         context = await session.get_context_for_search(query="test")
 
@@ -316,12 +316,12 @@ class TestGetContextForSearch:
 
         monkeypatch.setattr(VLMConfig, "get_completion_async", gated_summary)
 
-        session.add_message("user", [TextPart("First round user")])
-        session.add_message("assistant", [TextPart("First round assistant")])
+        await session.add_message_async("user", [TextPart("First round user")])
+        await session.add_message_async("assistant", [TextPart("First round assistant")])
         result1 = await session.commit_async()
 
-        session.add_message("user", [TextPart("Second round user")])
-        session.add_message("assistant", [TextPart("Second round assistant")])
+        await session.add_message_async("user", [TextPart("Second round user")])
+        await session.add_message_async("assistant", [TextPart("Second round assistant")])
         result2 = await session.commit_async()
 
         context = await session.get_context_for_search(query="test")
@@ -379,17 +379,17 @@ class TestGetSessionContext:
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
-        session.add_message("user", [TextPart("first turn")])
-        session.add_message("assistant", [TextPart("first reply")])
+        await session.add_message_async("user", [TextPart("first turn")])
+        await session.add_message_async("assistant", [TextPart("first reply")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("second turn")])
-        session.add_message("assistant", [TextPart("second reply")])
+        await session.add_message_async("user", [TextPart("second turn")])
+        await session.add_message_async("assistant", [TextPart("second reply")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("active tail")])
+        await session.add_message_async("user", [TextPart("active tail")])
 
         newest_summary = "# Session Summary\n\n" + ("B" * 20)
         active_tokens = sum(message.estimated_tokens for message in session.messages)
@@ -443,12 +443,12 @@ class TestGetSessionContext:
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
         for word in ("first", "second", "third"):
-            session.add_message("user", [TextPart(f"{word} turn")])
-            session.add_message("assistant", [TextPart(f"{word} reply")])
+            await session.add_message_async("user", [TextPart(f"{word} turn")])
+            await session.add_message_async("assistant", [TextPart(f"{word} reply")])
             result = await session.commit_async()
             await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("active tail")])
+        await session.add_message_async("user", [TextPart("active tail")])
 
         newest_summary = "# Summary\n\n" + ("C" * 80)
         active_tokens = sum(m.estimated_tokens for m in session.messages)
@@ -501,12 +501,12 @@ class TestGetSessionContext:
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
         for word in ("first", "second", "third", "fourth"):
-            session.add_message("user", [TextPart(f"{word} turn")])
-            session.add_message("assistant", [TextPart(f"{word} reply")])
+            await session.add_message_async("user", [TextPart(f"{word} turn")])
+            await session.add_message_async("assistant", [TextPart(f"{word} reply")])
             result = await session.commit_async()
             await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("active tail")])
+        await session.add_message_async("user", [TextPart("active tail")])
 
         touched: list[str] = []
         original_read_file = session._viking_fs.read_file
@@ -551,12 +551,12 @@ class TestGetSessionContext:
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
         for word in ("first", "second", "third"):
-            session.add_message("user", [TextPart(f"{word} turn")])
-            session.add_message("assistant", [TextPart(f"{word} reply")])
+            await session.add_message_async("user", [TextPart(f"{word} turn")])
+            await session.add_message_async("assistant", [TextPart(f"{word} reply")])
             result = await session.commit_async()
             await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("active tail")])
+        await session.add_message_async("user", [TextPart("active tail")])
 
         newest_summary = "# Summary\n\n" + ("C" * 80)
         active_tokens = sum(m.estimated_tokens for m in session.messages)
@@ -587,11 +587,11 @@ class TestGetSessionContext:
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
-        session.add_message("user", [TextPart("turn one")])
+        await session.add_message_async("user", [TextPart("turn one")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("turn two")])
+        await session.add_message_async("user", [TextPart("turn two")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -626,7 +626,7 @@ class TestGetSessionContext:
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
-        session.add_message("user", [TextPart("turn one")])
+        await session.add_message_async("user", [TextPart("turn one")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -645,7 +645,7 @@ class TestGetSessionContext:
             content=pending.to_jsonl() + "\n",
             ctx=session.ctx,
         )
-        session.add_message("user", [TextPart("live tail")])
+        await session.add_message_async("user", [TextPart("live tail")])
 
         context = await session.get_session_context(token_budget=128_000)
 
@@ -669,7 +669,7 @@ class TestGetSessionContext:
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
-        session.add_message("user", [TextPart("turn one")])
+        await session.add_message_async("user", [TextPart("turn one")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
@@ -698,8 +698,8 @@ class TestGetSessionContext:
         await session.ensure_exists()
 
         # Add messages to the session (in-memory only at this point).
-        session.add_message("user", [TextPart("Pending user message")])
-        session.add_message("assistant", [TextPart("Pending assistant response")])
+        await session.add_message_async("user", [TextPart("Pending user message")])
+        await session.add_message_async("assistant", [TextPart("Pending assistant response")])
 
         # Build the post-Phase-1 filesystem state directly.
         vfs = session._viking_fs
@@ -763,12 +763,12 @@ class TestGetSessionArchive:
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
-        session.add_message("user", [TextPart("turn one")])
-        session.add_message("assistant", [TextPart("reply one")])
+        await session.add_message_async("user", [TextPart("turn one")])
+        await session.add_message_async("assistant", [TextPart("reply one")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        session.add_message("user", [TextPart("turn two")])
+        await session.add_message_async("user", [TextPart("turn two")])
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 

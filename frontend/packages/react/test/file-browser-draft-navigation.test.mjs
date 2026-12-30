@@ -47,16 +47,22 @@ test('the imperative open resolves only for the confirmed dirty navigation', asy
     await act(async () => {
       first = open();
     });
-    assert.equal(await open(), false);
+    const second = open();
     await click(button('Keep editing'));
     assert.equal(await first, false);
+    assert.equal(await second, false);
     assert.deepEqual(uriChanges, []);
 
-    let confirmed;
+    let superseded, confirmed;
     await act(async () => {
+      superseded = ref.current.openResource(current, {
+        view: 'dashboard',
+        reveal: false,
+      });
       confirmed = open();
     });
     await click(button('Discard and leave'));
+    assert.equal(await superseded, false);
     assert.equal(await confirmed, true);
     await settle();
     assert.deepEqual(uriChanges, [next]);

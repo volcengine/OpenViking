@@ -1,14 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchTasks, MAX_TASKS } from '#/features/workbench/tasks/lib/task-list'
+import {
+  fetchTasks,
+  fetchTaskSummary,
+  MAX_TASKS,
+} from '#/features/workbench/tasks/lib/task-list'
 
 const clientMocks = vi.hoisted(() => ({
   getTasks: vi.fn(),
+  getTaskSummary: vi.fn(),
 }))
 
 vi.mock('#/shared/api/ov-client/index', () => ({
   getOvResult: async (value: unknown) => value,
   getTasks: clientMocks.getTasks,
+  ovClient: {
+    client: {
+      get: clientMocks.getTaskSummary,
+    },
+  },
 }))
 
 beforeEach(() => {
@@ -92,5 +102,51 @@ describe('task list requests', () => {
     clientMocks.getTasks.mockRejectedValue(new Error('request failed'))
 
     await expect(fetchTasks('all', 'all')).rejects.toThrow('request failed')
+  })
+})
+
+describe('task summary requests', () => {
+  it('fetches the unfiltered summary when task type is all', async () => {
+    const summary = {
+      window_seconds: 86400,
+      since: 0,
+      until: 86400,
+      completed: 8,
+      failed: 2,
+      total: 10,
+      success_rate: 80,
+    }
+    clientMocks.getTaskSummary.mockResolvedValue(summary)
+
+    await expect(fetchTaskSummary('all')).resolves.toEqual(summary)
+    expect(clientMocks.getTaskSummary).toHaveBeenCalledWith({
+      url: '/api/v1/tasks/summary',
+      query: {},
+    })
+  })
+
+  it('passes task_type when scoped to a specific task type', async () => {
+    clientMocks.getTaskSummary.mockResolvedValue({
+      window_seconds: 86400,
+      since: 0,
+      until: 86400,
+      completed: 0,
+      failed: 0,
+      total: 0,
+      success_rate: null,
+    })
+
+    await fetchTaskSummary('session_commit')
+
+    expect(clientMocks.getTaskSummary).toHaveBeenCalledWith({
+      url: '/api/v1/tasks/summary',
+      query: { task_type: 'session_commit' },
+    })
+  })
+
+  it('propagates summary request failures', async () => {
+    clientMocks.getTaskSummary.mockRejectedValue(new Error('summary failed'))
+
+    await expect(fetchTaskSummary('all')).rejects.toThrow('summary failed')
   })
 })

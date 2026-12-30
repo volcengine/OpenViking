@@ -34,7 +34,7 @@ test('numbered options, custom answers and preselected repairs submit typed valu
     options: [
       { value: 'wiki', label: 'Wiki', code: 'viking://resources/wiki' },
     ],
-    allowCustomInput: true,
+    customOption: true,
   };
   const render = (extra = {}) =>
     h(VikingBotInteraction, {
@@ -72,7 +72,7 @@ test('numbered options, custom answers and preselected repairs submit typed valu
         requestKey: 'repair',
         request: {
           kind: 'repair',
-          initialValue: 'b',
+          defaultValue: 'b',
           options: [
             { id: 'a', label: 'A' },
             { id: 'b', label: 'B' },
@@ -92,7 +92,7 @@ test('drafts survive locale changes; multiline and request identities work indep
   const request = {
     kind: 'text',
     question: 'Name',
-    initialValue: 'Initial',
+    defaultValue: 'Initial',
     multiline: false,
   };
   const render = (props = {}) =>
@@ -116,7 +116,7 @@ test('drafts survive locale changes; multiline and request identities work indep
         requestKey: 'two',
         request: {
           kind: 'repair',
-          initialValue: 'b',
+          defaultValue: 'b',
           options: [{ id: 'b', label: 'B' }],
         },
       }),
@@ -135,7 +135,7 @@ test('a pending Promise prevents duplicates and rejection preserves the draft fo
   });
   const view = await mount(
     h(VikingBotInteraction, {
-      request: { kind: 'text', initialValue: 'Draft', multiline: false },
+      request: { kind: 'text', defaultValue: 'Draft', multiline: false },
       onSubmit: () => {
         attempts++;
         return attempts === 1 ? pending : undefined;
@@ -163,24 +163,22 @@ test('IME composition cannot submit and disabled custom render callbacks cannot 
   const answers = [];
   const view = await mount(
     h(VikingBotInteraction, {
-      request: { kind: 'text', initialValue: 'Draft', multiline: false },
+      request: { kind: 'text', defaultValue: 'Draft', multiline: false },
       onSubmit: (value) => answers.push(value),
     }),
   );
   try {
     const form = view.container.querySelector('form');
-    await act(async () =>
-      form.dispatchEvent(
-        new window.CompositionEvent('compositionstart', { bubbles: true }),
-      ),
-    );
+    const compose = (type) =>
+      act(async () =>
+        form.dispatchEvent(
+          new window.CompositionEvent(type, { bubbles: true }),
+        ),
+      );
+    await compose('compositionstart');
     await submit(view);
     assert.equal(answers.length, 0);
-    await act(async () =>
-      form.dispatchEvent(
-        new window.CompositionEvent('compositionend', { bubbles: true }),
-      ),
-    );
+    await compose('compositionend');
     await submit(view);
     assert.equal(answers.length, 1);
     let context;
@@ -189,9 +187,11 @@ test('IME composition cannot submit and disabled custom render callbacks cannot 
         disabled: true,
         request: {
           kind: 'custom',
-          render: (value) => {
-            context = value;
-            return 'Custom';
+          slots: {
+            content: (value) => {
+              context = value;
+              return 'Custom';
+            },
           },
         },
         onSubmit: (value) => answers.push(value),

@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 "use client";
+import type { Ref } from "react";
 import { useConfig } from "../config-provider";
 
 import { clsx } from "clsx";
 import { Button } from "@arco-design/web-react";
 import {
-  forwardRef,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -16,29 +16,15 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  ACESFilmicToneMapping,
-  AgXToneMapping,
   AnimationMixer,
-  CineonToneMapping,
-  Clock,
   EquirectangularReflectionMapping,
-  Group,
-  LinearToneMapping,
-  NeutralToneMapping,
-  NoToneMapping,
-  PerspectiveCamera,
-  ReinhardToneMapping,
-  Scene,
   Spherical,
-  SRGBColorSpace,
-  WebGLRenderer,
-  type Object3D,
   type Texture,
 } from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
 import { warmModelForDisplay } from "./model-upload";
 import { ModelToolbar } from "./ModelToolbar";
-import { createModelHelpers } from "./model-helpers";
+
 import {
   createModelLoadProgress,
   yieldModelTask,
@@ -51,28 +37,27 @@ import {
   SEED3D_DEFAULT_HDR_URL,
   SEED3D_VIEWER_BACKGROUND,
 } from "./config";
-import {
-  disposeModel,
-  getModelStats,
-  load3DModel,
-  prepareModel,
-  type Loaded3DModel,
-} from "./model-loader";
+import { disposeModel, getModelStats, load3DModel, prepareModel } from "./model-loader";
 import {
   applyPerspectiveCameraOptions,
   configureSeed3DLights,
   createMaterialController,
-  fitModelToCamera,
   upgradeModelMaterials,
-  type ThreeDMaterialController,
 } from "./model-presentation";
 import type {
   ThreeDFileViewerProps,
   ThreeDFileViewerRef,
   ThreeDLightingPreset,
   ThreeDShaderMode,
-  ThreeDToneMapping,
 } from "./types";
+
+import {
+  type ViewerRuntime,
+  mountScene,
+  resolveToneMapping,
+  releaseLoadedModel,
+} from "./mount-scene";
+import { LoadingState, DefaultError, InteractionHint } from "./ViewerStates";
 
 const EMPTY_RESOURCES: readonly File[] = [];
 const MIN_BRIGHTNESS = 0;
@@ -81,191 +66,19 @@ const WHITE_PREVIEW_BRIGHTNESS = 0.4;
 const WHITE_PREVIEW_ENVIRONMENT_INTENSITY = 0.18;
 const WHITE_PREVIEW_EXPOSURE = 0.52;
 
-const TONE_MAPPING_VALUES = {
-  none: NoToneMapping,
-  linear: LinearToneMapping,
-  reinhard: ReinhardToneMapping,
-  cineon: CineonToneMapping,
-  aces: ACESFilmicToneMapping,
-  agx: AgXToneMapping,
-  neutral: NeutralToneMapping,
-} as const;
+const getDefaultLightingPreset = (shaderMode: ThreeDShaderMode): ThreeDLightingPreset =>
+  shaderMode === "white" ? "studio" : "blender";
 
-const resolveToneMapping = (value?: ThreeDToneMapping) =>
-  TONE_MAPPING_VALUES[value ?? "agx"];
-
-const getDefaultLightingPreset = (
-  shaderMode: ThreeDShaderMode,
-): ThreeDLightingPreset => (shaderMode === "white" ? "studio" : "blender");
-
-const normalizeLightingPreset = (
-  preset: ThreeDLightingPreset,
-): ThreeDLightingPreset => (preset === "default" ? "blender" : preset);
+const normalizeLightingPreset = (preset: ThreeDLightingPreset): ThreeDLightingPreset =>
+  preset === "default" ? "blender" : preset;
 
 const getDefaultBrightness = (shaderMode: ThreeDShaderMode) =>
   shaderMode === "white" ? WHITE_PREVIEW_BRIGHTNESS : 1;
 
-const clampProgress = (progress: number) =>
-  Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0;
-
-const LoadingState = ({
-  progress,
-  phase,
-}: {
-  progress: number;
-  phase: ModelLoadPhase;
-}) => {
-  const agenticConfig = useConfig();
-  const prefixCls = agenticConfig.getPrefixCls("3d-viewer");
-
-  const value = clampProgress(progress);
-  const circumference = 2 * Math.PI * 50;
-  return (
-    <div
-      className={`${prefixCls}__state ${prefixCls}__loading`}
-      role="status"
-      aria-live="polite"
-      aria-label="模型加载中"
-    >
-      <div
-        className={`${prefixCls}__progress`}
-        role="progressbar"
-        aria-label="模型加载进度"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(value)}
-      >
-        <svg viewBox="0 0 120 120" aria-hidden="true">
-          <circle
-            cx="60"
-            cy="60"
-            r="50"
-            fill="none"
-            stroke="rgb(var(--success-6))"
-            strokeWidth="8"
-            strokeLinecap="round"
-            strokeDasharray={`${circumference * (value / 100)} ${circumference}`}
-          />
-        </svg>
-        <span>{Math.round(value)}%</span>
-      </div>
-      <span className={`${prefixCls}__phase`}>
-        {phase === "reading"
-          ? "正在读取模型"
-          : phase === "parsing"
-            ? "正在解析模型"
-            : "正在准备场景"}
-      </span>
-    </div>
-  );
-};
-
-const DefaultError = ({ error }: { error: Error }) => {
-  const agenticConfig = useConfig();
-  const prefixCls = agenticConfig.getPrefixCls("3d-viewer");
-  return (
-    <div className={`${prefixCls}__state ${prefixCls}__error`} role="alert">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3 2.8 19h18.4L12 3Zm0 5.5v5m0 3v.1" />
-      </svg>
-      <strong>模型加载失败</strong>
-      <span>{error.message}</span>
-    </div>
-  );
-};
-
-const MouseGlyph = ({ action }: { action: "left" | "wheel" | "right" }) => {
-  const agenticConfig = useConfig();
-  const prefixCls = agenticConfig.getPrefixCls("3d-viewer");
-  return (
-    <svg
-      className={`${prefixCls}__mouse`}
-      viewBox="0 0 18 24"
-      aria-hidden="true"
-    >
-      <path d="M9 1.5c-4 0-6.5 3-6.5 7v7c0 4 2.5 7 6.5 7s6.5-3 6.5-7v-7c0-4-2.5-7-6.5-7Z" />
-      {action === "left" ? <path d="M3 8.5h6v-7" /> : null}
-      {action === "right" ? <path d="M9 1.5v7h6" /> : null}
-      {action === "wheel" ? <path d="M9 4.5v4" /> : null}
-    </svg>
-  );
-};
-
-const InteractionHint = () => {
-  const agenticConfig = useConfig();
-  const prefixCls = agenticConfig.getPrefixCls("3d-viewer");
-  return (
-    <div className={`${prefixCls}__hint`} role="note" aria-label="操作提示">
-      <Button
-        type="text"
-        size="mini"
-        shape="circle"
-        aria-label="显示操作提示"
-        icon={
-          <svg
-            className={`${prefixCls}__bulb`}
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path d="M4 11a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2h1Zm8-9a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0V3a1 1 0 0 1 1-1Zm9 9a1 1 0 0 1 0 2h-1a1 1 0 0 1 0-2h1ZM4.9 4.9a1 1 0 0 1 1.4 0l.7.7A1 1 0 0 1 5.6 7l-.7-.7a1 1 0 0 1 0-1.4Zm12.8 0a1 1 0 0 1 1.4 1.4l-.7.7A1 1 0 0 1 17 5.6l.7-.7ZM14 18a1 1 0 0 1 1 1 3 3 0 0 1-6 0 1 1 0 0 1 1-1h4Zm-2-12a6 6 0 0 1 3.6 10.8 1 1 0 0 1-.6.2H9a1 1 0 0 1-.6-.2A6 6 0 0 1 12 6Z" />
-          </svg>
-        }
-      />
-      <div className={`${prefixCls}__hint-details`}>
-        <i />
-        <span>
-          <MouseGlyph action="left" />
-          旋转
-        </span>
-        <span>
-          <MouseGlyph action="wheel" />
-          缩放
-        </span>
-        <span>
-          <MouseGlyph action="right" />
-          平移
-        </span>
-      </div>
-    </div>
-  );
-};
-
-interface ViewerRuntime {
-  ready: boolean;
-  scene: Scene;
-  camera: PerspectiveCamera;
-  renderer: WebGLRenderer;
-  controls: OrbitControls;
-  lights: Group;
-  helpers: ReturnType<typeof createModelHelpers>;
-  object: Object3D | null;
-  loaded: Loaded3DModel | null;
-  materials: ThreeDMaterialController | null;
-  mixer: AnimationMixer | null;
-  fit: () => void;
-  setActive: (active: boolean) => void;
-}
-
-const releaseLoadedModel = (runtime: ViewerRuntime) => {
-  runtime.ready = false;
-  runtime.mixer?.stopAllAction();
-  runtime.mixer = null;
-  runtime.materials?.dispose();
-  runtime.materials = null;
-  runtime.helpers.update(null, false, false);
-  if (runtime.loaded) {
-    runtime.scene.remove(runtime.loaded.object);
-    disposeModel(runtime.loaded.object);
-    runtime.loaded.revoke();
-  }
-  runtime.loaded = null;
-  runtime.object = null;
-};
-
-export const ThreeDFileViewer = forwardRef<
-  ThreeDFileViewerRef,
-  ThreeDFileViewerProps
->((props, forwardedRef) => {
+export const ThreeDFileViewer = ({
+  ref: forwardedRef,
+  ...props
+}: ThreeDFileViewerProps & { ref?: Ref<ThreeDFileViewerRef> }) => {
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("3d-viewer");
 
@@ -337,9 +150,7 @@ export const ThreeDFileViewer = forwardRef<
   } | null>(null);
   const [panelCollapsed, setPanelCollapsed] = useState(levaCollapsed);
   const [internalAutoRotate, setInternalAutoRotate] = useState(false);
-  const [toolbarShader, setToolbarShader] = useState<ThreeDShaderMode | null>(
-    null,
-  );
+  const [toolbarShader, setToolbarShader] = useState<ThreeDShaderMode | null>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const effectiveAutoRotate = autoRotate ?? internalAutoRotate;
@@ -348,8 +159,7 @@ export const ThreeDFileViewer = forwardRef<
   );
   const [panelLighting, setPanelLighting] = useState<ThreeDLightingPreset>(
     normalizeLightingPreset(
-      props.lightingPreset ??
-        getDefaultLightingPreset(props.shaderMode ?? "none"),
+      props.lightingPreset ?? getDefaultLightingPreset(props.shaderMode ?? "none"),
     ),
   );
   const [panelBrightness, setPanelBrightness] = useState(
@@ -379,8 +189,7 @@ export const ThreeDFileViewer = forwardRef<
     () =>
       setPanelLighting(
         normalizeLightingPreset(
-          props.lightingPreset ??
-            getDefaultLightingPreset(props.shaderMode ?? "none"),
+          props.lightingPreset ?? getDefaultLightingPreset(props.shaderMode ?? "none"),
         ),
       ),
     [props.lightingPreset, props.shaderMode],
@@ -395,9 +204,7 @@ export const ThreeDFileViewer = forwardRef<
   useEffect(() => setPanelCollapsed(levaCollapsed), [levaCollapsed]);
 
   const baseShader = showLevaPanel ? panelShader : (props.shaderMode ?? "none");
-  const effectiveShader = showToolbar
-    ? (toolbarShader ?? baseShader)
-    : baseShader;
+  const effectiveShader = showToolbar ? (toolbarShader ?? baseShader) : baseShader;
   const helperOptionsRef = useRef({ grid: false, axes: false });
   helperOptionsRef.current = {
     grid: showToolbar && showGrid,
@@ -431,131 +238,24 @@ export const ThreeDFileViewer = forwardRef<
     forwardedRef,
     () => ({
       resetCamera: () => runtimeRef.current?.controls.reset(),
-      getObject: () =>
-        runtimeRef.current?.ready ? runtimeRef.current.object : null,
+      getObject: () => (runtimeRef.current?.ready ? runtimeRef.current.object : null),
     }),
     [],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: The WebGL context is recreated only for immutable context options; camera and runtime settings are synchronized by the effects below.
   useEffect(() => {
-    const mount = mountRef.current;
-    if (!mount) return;
-    let disposed = false;
-    let animationFrame = 0;
-    let rendering = false;
-    const scene = new Scene();
-    const position = camera.position ?? BLENDER_DEFAULT_CAMERA_POSITION;
-    const perspective = new PerspectiveCamera(
-      camera.fov ?? 50,
-      1,
-      camera.near ?? 0.01,
-      camera.far ?? 10_000,
-    );
-    applyPerspectiveCameraOptions(perspective, camera);
-    perspective.position.set(...position);
-    const renderer = new WebGLRenderer({
-      antialias: rendererOptions.antialias ?? true,
-      alpha: rendererOptions.alpha ?? true,
-      preserveDrawingBuffer: rendererOptions.preserveDrawingBuffer ?? true,
+    return mountScene({
+      mount: mountRef.current,
+      camera,
+      rendererOptions,
+      effectiveShadows,
+      cameraOptionsRef,
+      helperOptionsRef,
+      behaviorRef,
+      runtimeRef,
+      setRuntimeVersion,
     });
-    renderer.outputColorSpace = SRGBColorSpace;
-    renderer.toneMapping = resolveToneMapping(rendererOptions.toneMapping);
-    renderer.shadowMap.enabled = effectiveShadows;
-    const configuredDpr = rendererOptions.dpr ?? [1, 2];
-    const maxDpr = Array.isArray(configuredDpr)
-      ? configuredDpr[1]
-      : configuredDpr;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    renderer.domElement.tabIndex = 0;
-    mount.appendChild(renderer.domElement);
-    const orbit = new OrbitControls(perspective, renderer.domElement);
-    const lights = new Group();
-    scene.add(lights);
-    const helpers = createModelHelpers();
-    scene.add(helpers.group);
-    const runtime: ViewerRuntime = {
-      ready: false,
-      scene,
-      camera: perspective,
-      renderer,
-      controls: orbit,
-      lights,
-      helpers,
-      object: null,
-      loaded: null,
-      materials: null,
-      mixer: null,
-      fit: () => {
-        if (runtime.object) {
-          fitModelToCamera(
-            runtime.object,
-            perspective,
-            cameraOptionsRef.current,
-          );
-          runtime.helpers.update(
-            runtime.object,
-            helperOptionsRef.current.grid,
-            helperOptionsRef.current.axes,
-          );
-        }
-      },
-      setActive: (nextActive) => {
-        if (nextActive) {
-          startRender();
-        } else {
-          rendering = false;
-          cancelAnimationFrame(animationFrame);
-          animationFrame = 0;
-        }
-      },
-    };
-    runtimeRef.current = runtime;
-    const resize = () => {
-      const width = Math.max(1, mount.clientWidth);
-      const height = Math.max(1, mount.clientHeight);
-      renderer.setSize(width, height, false);
-      perspective.aspect = width / height;
-      applyPerspectiveCameraOptions(perspective, cameraOptionsRef.current);
-      runtime.fit();
-    };
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(mount);
-    resize();
-    const clock = new Clock();
-    const render = () => {
-      if (disposed || !behaviorRef.current.active) {
-        rendering = false;
-        return;
-      }
-      const delta = Math.min(clock.getDelta(), 0.1);
-      orbit.autoRotate = behaviorRef.current.autoRotate;
-      orbit.autoRotateSpeed = behaviorRef.current.autoRotateSpeed;
-      orbit.update(delta);
-      if (behaviorRef.current.autoPlayAnimations) runtime.mixer?.update(delta);
-      renderer.render(scene, perspective);
-      animationFrame = requestAnimationFrame(render);
-    };
-    const startRender = () => {
-      if (disposed || rendering || !behaviorRef.current.active) return;
-      rendering = true;
-      clock.getDelta();
-      animationFrame = requestAnimationFrame(render);
-    };
-    startRender();
-    setRuntimeVersion((value) => value + 1);
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(animationFrame);
-      resizeObserver.disconnect();
-      releaseLoadedModel(runtime);
-      helpers.dispose();
-      orbit.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
-      if (runtimeRef.current === runtime) runtimeRef.current = null;
-    };
     // WebGL context settings are immutable; these intentionally recreate it.
   }, [
     rendererOptions.antialias,
@@ -596,16 +296,10 @@ export const ThreeDFileViewer = forwardRef<
     const runtime = runtimeRef.current;
     if (!runtime) return;
     runtime.renderer.shadowMap.enabled = effectiveShadows;
-    runtime.renderer.toneMapping = resolveToneMapping(
-      rendererOptions.toneMapping,
-    );
+    runtime.renderer.toneMapping = resolveToneMapping(rendererOptions.toneMapping);
     const configuredDpr = rendererOptions.dpr ?? [1, 2];
-    const maxDpr = Array.isArray(configuredDpr)
-      ? configuredDpr[1]
-      : configuredDpr;
-    runtime.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, maxDpr),
-    );
+    const maxDpr = Array.isArray(configuredDpr) ? configuredDpr[1] : configuredDpr;
+    runtime.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     runtime.fit();
   }, [
     rendererOptions.dpr,
@@ -674,22 +368,18 @@ export const ThreeDFileViewer = forwardRef<
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (!runtime) return;
-    const url =
-      environment.url === undefined ? SEED3D_DEFAULT_HDR_URL : environment.url;
+    const url = environment.url === undefined ? SEED3D_DEFAULT_HDR_URL : environment.url;
     runtime.scene.environmentIntensity = effectiveEnvironmentIntensity;
     runtime.scene.environmentRotation.y = environment.rotationY ?? 0;
     runtime.scene.backgroundIntensity = environment.backgroundIntensity ?? 1;
-    runtime.scene.backgroundBlurriness =
-      environment.backgroundBlurriness ?? 0.5;
+    runtime.scene.backgroundBlurriness = environment.backgroundBlurriness ?? 0.5;
     if (!url) {
       runtime.scene.environment = null;
       return;
     }
     let disposed = false;
     let texture: Texture | null = null;
-    const loader = /\.exr(?:$|[?#])/i.test(url)
-      ? new EXRLoader()
-      : new HDRLoader();
+    const loader = /\.exr(?:$|[?#])/i.test(url) ? new EXRLoader() : new HDRLoader();
     void loader.loadAsync(url).then(
       (loaded) => {
         if (disposed) {
@@ -713,8 +403,7 @@ export const ThreeDFileViewer = forwardRef<
     );
     return () => {
       disposed = true;
-      if (runtime.scene.environment === texture)
-        runtime.scene.environment = null;
+      if (runtime.scene.environment === texture) runtime.scene.environment = null;
       if (runtime.scene.background === texture) {
         runtime.scene.background = null;
         runtime.renderer.setClearAlpha(0);
@@ -752,9 +441,7 @@ export const ThreeDFileViewer = forwardRef<
     callbacksRef.current.onModelStats?.(null);
     if (!effectiveSource) {
       loadProgress.stop();
-      const nextError = new Error(
-        "缺少模型资源：请传入 source 或 model.meshUrl。",
-      );
+      const nextError = new Error("缺少模型资源：请传入 source 或 model.meshUrl。");
       setLoading(false);
       setError(nextError);
       callbacksRef.current.onError?.(nextError);
@@ -764,8 +451,7 @@ export const ThreeDFileViewer = forwardRef<
       loadProgress.stop();
       if (cancelled) return;
       releaseLoadedModel(runtime);
-      const nextError =
-        cause instanceof Error ? cause : new Error(String(cause));
+      const nextError = cause instanceof Error ? cause : new Error(String(cause));
       setLoading(false);
       setError(nextError);
       callbacksRef.current.onError?.(nextError);
@@ -813,10 +499,7 @@ export const ThreeDFileViewer = forwardRef<
             ...geometry,
             smoothNormals: geometry.smoothNormals ?? loaded.format !== "step",
           });
-        upgradeModelMaterials(
-          loaded.object,
-          material.upgradePhongToPhysical ?? false,
-        );
+        upgradeModelMaterials(loaded.object, material.upgradePhongToPhysical ?? false);
         runtime.materials = createMaterialController(loaded.object);
         runtime.materials.apply(effectiveShader, material);
         runtime.scene.add(loaded.object);
@@ -833,13 +516,9 @@ export const ThreeDFileViewer = forwardRef<
         }
         runtime.renderer.render(runtime.scene, runtime.camera);
         runtime.mixer =
-          loaded.animations.length > 0
-            ? new AnimationMixer(loaded.object)
-            : null;
+          loaded.animations.length > 0 ? new AnimationMixer(loaded.object) : null;
         if (runtime.mixer) {
-          loaded.animations.forEach((clip) =>
-            runtime.mixer?.clipAction(clip).play(),
-          );
+          loaded.animations.forEach((clip) => runtime.mixer?.clipAction(clip).play());
         }
         const nextStats = getModelStats(loaded.object);
         runtime.ready = true;
@@ -874,10 +553,7 @@ export const ThreeDFileViewer = forwardRef<
   ]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (
-      event.target instanceof Element &&
-      event.target.closest("button, input, select")
-    )
+    if (event.target instanceof Element && event.target.closest("button, input, select"))
       return;
     const runtime = runtimeRef.current;
     if (!runtime) return;
@@ -885,9 +561,7 @@ export const ThreeDFileViewer = forwardRef<
     if (event.key.toLowerCase() === "r") {
       runtime.controls.reset();
     } else if (event.key.startsWith("Arrow")) {
-      const offset = runtime.camera.position
-        .clone()
-        .sub(runtime.controls.target);
+      const offset = runtime.camera.position.clone().sub(runtime.controls.target);
       const spherical = new Spherical().setFromVector3(offset);
       if (event.key === "ArrowLeft") spherical.theta -= rotateStep;
       else if (event.key === "ArrowRight") spherical.theta += rotateStep;
@@ -904,11 +578,7 @@ export const ThreeDFileViewer = forwardRef<
 
   return (
     <div
-      className={clsx(
-        prefixCls,
-        showToolbar && `${prefixCls}--with-toolbar`,
-        className,
-      )}
+      className={clsx(prefixCls, showToolbar && `${prefixCls}--with-toolbar`, className)}
       style={{
         background: transparent ? "transparent" : background,
         ...style,
@@ -967,14 +637,9 @@ export const ThreeDFileViewer = forwardRef<
         ) : (
           <LoadingState progress={progress} phase={loadPhase} />
         ))}
-      {error &&
-        (errorFallback ? errorFallback(error) : <DefaultError error={error} />)}
+      {error && (errorFallback ? errorFallback(error) : <DefaultError error={error} />)}
       {showModelStats && stats ? (
-        <div
-          className={`${prefixCls}__stats`}
-          role="group"
-          aria-label="模型统计"
-        >
+        <div className={`${prefixCls}__stats`} role="group" aria-label="模型统计">
           <span>{stats.triangles.toLocaleString()} 面</span>
           <i />
           <span>{stats.vertices.toLocaleString()} 顶点</span>
@@ -982,10 +647,7 @@ export const ThreeDFileViewer = forwardRef<
       ) : null}
       {showLevaPanel ? (
         <section
-          className={clsx(
-            `${prefixCls}__panel`,
-            panelCollapsed && "is-collapsed",
-          )}
+          className={clsx(`${prefixCls}__panel`, panelCollapsed && "is-collapsed")}
           aria-label="3D 渲染参数"
         >
           <Button
@@ -1063,9 +725,7 @@ export const ThreeDFileViewer = forwardRef<
                       )}%`,
                     } as CSSProperties
                   }
-                  onChange={(event) =>
-                    setPanelBrightness(Number(event.target.value))
-                  }
+                  onChange={(event) => setPanelBrightness(Number(event.target.value))}
                 />
               </label>
             </div>
@@ -1075,7 +735,7 @@ export const ThreeDFileViewer = forwardRef<
       {showInteractionHint && !error ? <InteractionHint /> : null}
     </div>
   );
-});
+};
 
 ThreeDFileViewer.displayName = "ThreeDFileViewer";
 

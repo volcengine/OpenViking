@@ -1,3 +1,4 @@
+import { attachmentLimit } from '../../../components/viking-bot/capabilities.js';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { VikingBotAttachment } from '../../../components/viking-bot/model.js';
 import type { VikingBotAttachmentUpload } from './types.js';
@@ -41,7 +42,10 @@ function createUploadOwner(
     },
     add: (files: readonly File[]) => {
       if (!config || parentSignal?.aborted) return;
-      for (const file of files.slice(0, Math.max(0, 10 - items.length))) {
+      for (const file of files.slice(
+        0,
+        Math.max(0, attachmentLimit - items.length),
+      )) {
         const request = new AbortController();
         const signal = parentSignal
           ? AbortSignal.any([request.signal, parentSignal])
@@ -131,8 +135,8 @@ export function useAttachmentUpload(
       ? {
           accept: config.accept,
           attachments,
-          onAttachmentRemove: owner.remove,
-          onFilesAdded: owner.add,
+          onRemoveAttachment: owner.remove,
+          onAddFiles: owner.add,
         }
       : undefined,
   };

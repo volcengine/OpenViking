@@ -293,10 +293,6 @@ Bot Chat and OpenViking APIs can therefore share one Gateway address, while Open
 | Upstream auth mode differs from configuration | Gateway rejects the proxy or chat request |
 | `ov_tools_enable=false` | Do not inject OpenViking memory or expose OpenViking tools |
 
-## Optional FUSE Mount
-
-`openviking_mount` also provides optional FUSE mounting that maps OpenViking content into a local directory and creates or removes mount points by Session. This is not part of the default AgentLoop path. By default, the Bot accesses OpenViking through VikingClient and `openviking_*` tools.
-
 ## Implementation Locations
 
 | Area | Path |
@@ -308,7 +304,6 @@ Bot Chat and OpenViking APIs can therefore share one Gateway address, while Open
 | Session synchronization state | `vikingbot/openviking_mount/session_state.py` |
 | Compact and Experience Hooks | `vikingbot/hooks/builtins/openviking_hooks.py` |
 | Gateway proxy and identity resolution | `vikingbot/channels/openapi.py` |
-| Optional mounting | `vikingbot/openviking_mount/manager.py`, `session_integration.py` |
 
 ## Related Documentation
 

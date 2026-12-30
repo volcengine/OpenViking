@@ -27,6 +27,7 @@ from openviking.session.train import (
     PolicyUpdatePlan,
 )
 from openviking.storage.errors import LockAcquisitionError
+from openviking.utils.model_aimd import offline_model_calls
 
 
 class FakePathlockClient:
@@ -809,12 +810,22 @@ async def test_patch_merge_policy_optimizer_thinking_defaults_to_config_passthro
             captured.update(kwargs)
 
         async def run(self):
+            assert offline_model_calls.get()
             return ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]), []
 
     monkeypatch.setattr(
         "openviking.session.train.components.policy_optimizer.ExtractLoop",
         FakeExtractLoop,
     )
+    from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
+
+    original_prefetch = PatchMergeContextProvider.prefetch
+
+    async def prefetch(self):
+        assert offline_model_calls.get()
+        return await original_prefetch(self)
+
+    monkeypatch.setattr(PatchMergeContextProvider, "prefetch", prefetch)
 
     policy_set = _experience_set()
     gradient = _patch_gradient(
@@ -828,6 +839,7 @@ async def test_patch_merge_policy_optimizer_thinking_defaults_to_config_passthro
         PatchMergePolicyOptimizerContext(request_context=fake_request_context()),
     )
 
+    assert not offline_model_calls.get()
     assert captured["thinking"] is None
 
 

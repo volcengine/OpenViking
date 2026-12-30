@@ -147,27 +147,43 @@ class AccountEmbeddingProvider:
         self._usage: dict[str, TokenUsageTracker] = {}
         self._lock = threading.RLock()
         self._closed = False
+        self._epoch = 0
         self._offline_queues: dict[str, tuple[OfflineModelQueue, set[_EmbeddingResource]]] = {}
         config_events.add_update_consumer(
             scope=ScopeKind.ACCOUNT,
-            sections={"embedding"},
+            sections={"embedding", "vectordb"},
+            consumer=self._on_change,
+        )
+        config_events.add_update_consumer(
+            scope=ScopeKind.CLUSTER,
+            sections={"embedding", "storage"},
             consumer=self._on_change,
         )
 
     async def _on_change(self, event) -> None:
-        if event.scope.key:
+        if event.scope.kind is ScopeKind.CLUSTER:
+            self._invalidate(None)
+        elif event.scope.key:
             await self.invalidate(event.scope.key)
 
     async def invalidate(self, account_id: str) -> None:
-        async with self._account_locks.acquire(account_id):
-            with self._lock:
+        self._invalidate(account_id)
+
+    def _invalidate(self, account_id: str | None) -> None:
+        with self._lock:
+            # Advance even on an empty cache: a refresh may still be in flight.
+            self._epoch += 1
+            if account_id is None:
+                resources = tuple(self._cache.values())
+                self._cache.clear()
+            else:
                 resource = self._cache.pop(account_id, None)
-            if resource is not None:
-                self._retire(resource)
+                resources = (resource,) if resource is not None else ()
+            self._retired.update(resources)
+        for resource in resources:
+            self._retire(resource)
 
     def _retire(self, resource: _EmbeddingResource) -> None:
-        with self._lock:
-            self._retired.add(resource)
         resource.retire()
         if resource.status().closed:
             with self._lock:
@@ -180,62 +196,61 @@ class AccountEmbeddingProvider:
     async def _resource_for(self, account_id: str) -> _EmbeddingResource:
         if not account_id:
             raise ValueError("account_id is required")
+        with self._lock:
+            cached = self._cached_resource(account_id)
+            if cached is not None:
+                return cached
         async with self._account_locks.acquire(account_id):
-            with self._lock:
-                if self._closed:
-                    raise RuntimeError("Account embedding provider is closed")
+            while True:
+                with self._lock:
+                    cached = self._cached_resource(account_id)
+                    if cached is not None:
+                        return cached
+                    epoch = self._epoch
+                settings = await self._resolver.resolve(account_id)
+                fingerprint = hashlib.sha256(
+                    settings.embedding.model_dump_json().encode()
+                ).hexdigest()
+                with self._lock:
+                    if self._closed:
+                        raise RuntimeError("Account embedding provider is closed")
+                    if epoch != self._epoch:
+                        continue
+                    tracker = self._usage.setdefault(account_id, TokenUsageTracker())
 
-            settings = await self._resolver.resolve(account_id)
-            fingerprint = hashlib.sha256(settings.embedding.model_dump_json().encode()).hexdigest()
-            with self._lock:
-                if self._closed:
-                    raise RuntimeError("Account embedding provider is closed")
-                cached = self._cache.get(account_id)
-                if cached is not None and cached.fingerprint == fingerprint:
-                    return cached
+                config = settings.embedding
+                embedder = config.get_embedder()
+                _bind_account_state(
+                    embedder, AsyncSemaphore(config.max_concurrent), tracker, account_id
+                )
+                resource = _EmbeddingResource(
+                    fingerprint,
+                    settings,
+                    embedder,
+                    CircuitBreaker(**config.circuit_breaker.model_dump()),
+                )
+                with self._lock:
+                    if not self._closed and self._epoch == epoch:
+                        self._cache[account_id] = resource
+                        return resource
+                resource.retire()
 
-            config = settings.embedding
-            embedder = config.get_embedder()
-            with self._lock:
-                tracker = self._usage.setdefault(account_id, TokenUsageTracker())
-            _bind_account_state(
-                embedder,
-                AsyncSemaphore(config.max_concurrent),
-                tracker,
-                account_id,
-            )
-            resource = _EmbeddingResource(
-                fingerprint=fingerprint,
-                settings=settings,
-                embedder=embedder,
-                breaker=CircuitBreaker(**config.circuit_breaker.model_dump()),
-            )
-            with self._lock:
-                if self._closed:
-                    resource.retire()
-                    raise RuntimeError("Account embedding provider is closed")
-                previous = self._cache.get(account_id)
-                self._cache[account_id] = resource
-            if previous is not None:
-                self._retire(previous)
-            return resource
+    def _cached_resource(self, account_id: str) -> _EmbeddingResource | None:
+        if self._closed:
+            raise RuntimeError("Account embedding provider is closed")
+        return self._cache.get(account_id)
 
     async def _borrow(self, account_id: str) -> _EmbeddingResource:
         while True:
             resource = await self._resource_for(account_id)
-            if resource.try_borrow():
-                return resource
+            with self._lock:
+                if self._cached_resource(account_id) is resource and resource.try_borrow():
+                    return resource
 
     def bind(self, account_id: str) -> AccountBoundEmbedder:
         if not account_id:
             raise ValueError("account_id is required")
         return AccountBoundEmbedder(self, account_id)
-
-    async def query_cache_key(self, account_id: str, content) -> tuple[str, str, str]:
-        """Describe a query input without borrowing the account resource."""
-        resource = await self._resource_for(account_id)
-        prepared = resource.embedder.prepare_embedding_input(content)
-        return account_id, resource.fingerprint, repr(prepared)
 
     async def supports_multimodal(self, account_id: str) -> bool:
         """Report the current resource's multimodal capability without borrowing it."""
@@ -382,6 +397,7 @@ class AccountEmbeddingProvider:
         with self._lock:
             self._closed = True
             resources = set(self._cache.values())
+            self._retired.update(resources)
             self._cache.clear()
             queues = tuple(queue for queue, _ in self._offline_queues.values())
         for queue in queues:
@@ -402,17 +418,11 @@ class AccountBoundEmbedder:
         self.provider = provider
         self.account_id = account_id
 
-    async def embed_compatible(self, content, *, is_query=False):
-        return await self.provider.embed(self.account_id, content, is_query=is_query)
-
-    async def query_embedding_cache_key(self, content):
-        return await self.provider.query_cache_key(self.account_id, content)
-
     async def supports_multimodal_async(self) -> bool:
         return await self.provider.supports_multimodal(self.account_id)
 
     async def embed_async(self, content, is_query=False):
-        return await self.embed_compatible(content, is_query=is_query)
+        return await self.provider.embed(self.account_id, content, is_query=is_query)
 
     def get_token_usage(self):
         return self.provider.get_token_usage(self.account_id)

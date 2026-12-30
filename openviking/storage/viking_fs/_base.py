@@ -180,6 +180,7 @@ def init_viking_fs(
     vlm_resolver: Optional["VLMResolver"] = None,
     embedding_provider: Optional[Any] = None,
     vector_config_resolver: Optional[Any] = None,
+    content_cache_config: Optional[Any] = None,
 ):
     """Initialize VikingFS singleton.
 
@@ -211,6 +212,7 @@ def init_viking_fs(
         vlm_resolver=vlm_resolver,
         embedding_provider=embedding_provider,
         vector_config_resolver=vector_config_resolver,
+        content_cache_config=content_cache_config,
     )
 
     if enable_recorder:

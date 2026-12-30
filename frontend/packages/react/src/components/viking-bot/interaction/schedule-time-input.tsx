@@ -1,6 +1,7 @@
-import { TimePicker } from '../../../shared/primitives/time-picker/time-picker.js';
+import { TimePicker } from '@arco-design/web-react';
+import { useState } from 'react';
 import type { InteractionLabels } from './labels.js';
-import type { VikingBotInteractionFieldContext } from './field-types.js';
+import type { VikingBotInteractionControlSlotProps } from './field-types.js';
 
 export function ScheduleTimeInput({
   id,
@@ -10,8 +11,6 @@ export function ScheduleTimeInput({
   disabled,
   timezone,
   invalid,
-  errorId,
-  controlProps,
 }: {
   id: string;
   value: string;
@@ -21,31 +20,33 @@ export function ScheduleTimeInput({
   timezone?: string;
   invalid: boolean;
   errorId?: string;
-  controlProps?: VikingBotInteractionFieldContext<string>['controlProps'];
+  controlProps?: VikingBotInteractionControlSlotProps<string>['controlProps'];
 }) {
+  const [open, setOpen] = useState(false);
+  if (disabled && open) setOpen(false);
   return (
     <>
       <TimePicker
-        {...controlProps}
-        id={id}
-        name="schedule-time"
-        value={value}
-        onChange={onChange}
+        className="ov-viking-bot__schedule-time"
+        format="HH:mm"
+        disableConfirm
+        allowClear={false}
+        unmountOnExit
+        value={value || undefined}
         disabled={disabled}
-        required
-        pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-        aria-label={labels.scheduleTime}
-        hourLabel={labels.scheduleHour}
-        minuteLabel={labels.scheduleMinute}
-        aria-invalid={invalid || undefined}
-        aria-describedby={
-          [
-            timezone ? `${id}-timezone` : '',
-            controlProps?.['aria-describedby'] ?? (invalid ? errorId : ''),
-          ]
-            .filter(Boolean)
-            .join(' ') || undefined
-        }
+        popupVisible={!disabled && open}
+        triggerProps={{
+          onVisibleChange: (next) => {
+            if (!disabled) setOpen(next);
+          },
+        }}
+        status={invalid ? 'error' : undefined}
+        placeholder={labels.scheduleTime}
+        data-field="schedule-time"
+        onSelect={(time) => {
+          if (time) onChange(time);
+        }}
+        onChange={(time) => onChange(time ?? '')}
       />
       {timezone ? (
         <span id={`${id}-timezone`} className="ov-viking-bot__interaction-sr">

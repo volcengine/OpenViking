@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { VikingBotConfirmation } from '@openviking/react/components/viking-bot/interaction';
+import { VikingBotConfirmation } from './viking-bot-confirmation-fixture.mjs';
 
 test('truncated text and URI lists reveal the complete row value', async () => {
   const rows = [
@@ -58,7 +58,10 @@ test('truncated text and URI lists reveal the complete row value', async () => {
         );
         await act(async () => {
           trigger.blur();
-          await new Promise((resolve) => setTimeout(resolve, 140));
+          await new Promise((resolve) => setTimeout(resolve, 220));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 150));
         });
       }
     } finally {

@@ -373,8 +373,11 @@ def test_scalar_filters_follow_updates_and_deletes_after_reopen(tmp_path):
         assert matching_ids(collection, active) == [1, 2]
         assert matching_ids(collection, high_count) == [1]
 
-        collection.update_data(
-            [{"id": 2, "status": "inactive"}, {"id": 3, "status": "active", "count": 35}]
+        collection.upsert_data(
+            [
+                {"id": 2, "embedding": vector, "status": "inactive", "count": 20},
+                {"id": 3, "embedding": vector, "status": "active", "count": 35},
+            ]
         )
         assert matching_ids(collection, active) == [1, 3]
         assert matching_ids(collection, high_count) == [1, 3]
@@ -837,9 +840,7 @@ class TestFilterOpsTypes(unittest.TestCase):
             [1, 2, 3, 4],
         )
         self.assertEqual(
-            self._search(
-                {"op": "must", "field": "f_date", "conds": ["2023-01-02T00:00:00+00:00"]}
-            ),
+            self._search({"op": "must", "field": "f_date", "conds": ["2023-01-02T00:00:00+00:00"]}),
             [2],
         )
         self.assertEqual(

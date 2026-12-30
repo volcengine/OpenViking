@@ -3,7 +3,6 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
-import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
@@ -105,34 +104,68 @@ test("a turn end sends only the turns past the cursor and hands the threshold co
     assert.deepEqual(sentTexts(), ["first question", "first answer"]);
     assert.equal(calls("/messages/batch")[0].body.messages[0].turn_id, "0");
 
-    // The policy goes up once, every field named.
-    assert.deepEqual(calls(`PATCH ${SESSION}/config`)[0].body.auto_commit_policy, {
-      pending_token_threshold: 50000,
-      message_count_threshold: 0,
-      idle_timeout_seconds: 1800,
-      keep_recent_count: 0,
-      min_commit_interval_seconds: 0,
+    // The session is created with the policy, every field named, before its first message.
+    assert.deepEqual(calls("POST /api/v1/sessions")[0].body, {
+      session_id: "ft-s1",
+      auto_commit_policy: {
+        pending_token_threshold: 50000,
+        message_count_threshold: 0,
+        idle_timeout_seconds: 1800,
+        keep_recent_count: 0,
+        min_commit_interval_seconds: 0,
+      },
     });
 
     say("user", "second question");
     await run("stop");
     await run("stop");
     assert.deepEqual(sentTexts().slice(2), ["second question"]);
-    assert.deepEqual(seen.map((entry) => entry.call.split("/").at(-1)), ["batch", "config", "batch"]);
+    assert.deepEqual(seen.map((entry) => entry.call.split("/").at(-1)), ["sessions", "batch", "batch"]);
   }, { env: { OPENVIKING_COMMIT_TOKEN_THRESHOLD: "50000" } });
+});
+
+test("a server that hangs on the policy still gets the message within the event's budget", async (t) => {
+  await withFlow(t, { "POST /api/v1/sessions": () => () => {} }, async ({ run, say, sentTexts }) => {
+    say("user", "one");
+    await run("stop");
+    assert.deepEqual(sentTexts(), ["one"]);
+  }, { as: { ...host, budgets: { stop: 4000 } } });
+});
+
+test("a session that exists gets the policy before the next message, and again after a change of connection", async (t) => {
+  await withFlow(t, { "POST /api/v1/sessions": 409 }, async ({ run, say, seen }) => {
+    const steps = () => seen.splice(0).map((entry) => entry.call.split("/").at(-1));
+    say("user", "one");
+    await run("stop");
+    assert.equal(seen[1].body.auto_commit_policy.idle_timeout_seconds, 1800);
+    assert.deepEqual(steps(), ["sessions", "config", "batch"]);
+    say("assistant", "two");
+    await run("stop");
+    assert.deepEqual(steps(), ["batch"]);
+
+    process.env.OPENVIKING_API_KEY = "another-user";
+    say("user", "three");
+    await run("stop");
+    say("assistant", "four");
+    await run("stop");
+    assert.deepEqual(steps(), ["sessions", "config", "batch", "batch"]);
+  });
 });
 
 test("a policy the server did not take is offered again with the next turn", async (t) => {
   let status = 503;
-  await withFlow(t, { [`PATCH ${SESSION}/config`]: () => status }, async ({ run, say, calls }) => {
+  await withFlow(t, { "POST /api/v1/sessions": () => status }, async ({ run, say, calls, sentTexts }) => {
     say("user", "one");
     await run("stop");
+    // The message does not wait for the policy.
+    assert.deepEqual(sentTexts(), ["one"]);
     status = undefined;
     say("assistant", "two");
     await run("stop");
     say("user", "three");
     await run("stop");
-    assert.equal(calls("/config").length, 2);
+    assert.equal(calls("POST /api/v1/sessions").length, 2);
+    assert.equal(calls("/config").length, 0);
     assert.equal(calls("/commit").length, 0);
   });
 });
@@ -455,7 +488,7 @@ test("the host is told what each event did", async (t) => {
     present: (ctx, context) => `${context}\n<card for="${ctx.event}"/>`,
   };
   const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
-  await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, say }) => {
+  await withFlow(t, { "/search/search": recall }, async ({ run, say }) => {
     await run("prompt", { prompt: "how did we set up the build?" });
     say("user", "how did we set up the build?");
     await run("end");
@@ -491,8 +524,8 @@ test("capture off, the plugin off and a bypassed session send nothing", async (t
 
 test("a prompt is recalled once, and a short or filtered one is not searched", async (t) => {
   const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
-  await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {
-    const searches = () => calls("/search/search").length + calls("/search/recall").length;
+  await withFlow(t, { "/search/search": recall }, async ({ run, calls }) => {
+    const searches = () => calls("/search/search").length;
     const first = await run("prompt", { prompt: "how did we set up the build?" });
     assert.match(first.context, /what OpenViking remembers/);
     const count = searches();
@@ -597,10 +630,17 @@ test("hook and in-process hosts keep their peer headers and message peers across
           const primary = prompt[0];
           assert.equal(primary.headers["x-openviking-actor-peer"], peer);
           assert.equal(primary.body.peer_scope, mode === "actor" ? "actor" : undefined);
-          // Actor recall also checks the pre-git directory peer for existing memories.
+          // Actor recall also checks the pre-git directory peer for existing
+          // memories: first a stat probe of the old peer directory, then the
+          // recall itself — sessionless, so the ledger advances once per prompt.
           if (mode === "actor") {
-            assert.equal(prompt.length, 2);
-            assert.equal(prompt[1].headers["x-openviking-actor-peer"], dir.replace(/[^A-Za-z0-9._-]/g, "-"));
+            const legacy = dir.replace(/[^A-Za-z0-9._-]/g, "-");
+            assert.equal(prompt.length, 3);
+            assert.equal(prompt[1].call, `GET /api/v1/fs/stat`);
+            assert.equal(prompt[1].headers["x-openviking-actor-peer"], legacy);
+            assert.equal(prompt[2].headers["x-openviking-actor-peer"], legacy);
+            assert.equal(prompt[2].body.session_id, undefined);
+            assert.equal(prompt.filter(({ call }) => call.endsWith("/search/search")).length, 2, "exactly one extra recall, not a wrapper pair");
           } else assert.ok(prompt.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
           say("user", "what build setting did we choose?");
           say("assistant", "we chose the release build");
@@ -678,24 +718,6 @@ test("actor-scoped counterpart recall fails closed for every server failure", as
       assert.equal(calls("/search/search")[0].body.peer_scope, "actor");
     }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
   }
-});
-
-
-test("strict actor recall ignores old downgrade memos and never retries without scope", async (t) => {
-  await withFlow(t, {}, async ({ dir }) => {
-    const peerScopeMemoPath = join(dir, "peer-scope.json");
-    const memo = JSON.stringify({ legacyUntil: Date.now() + 60000 });
-    writeFileSync(peerScopeMemoPath, memo);
-    for (const status of [422, 404, 500, 0]) {
-      const requests = [];
-      await postRecall(async (path, init) => {
-        requests.push(JSON.parse(init.body));
-        return { ok: false, status, error: { message: "unknown field peer_scope" } };
-      }, { query: "private memory", peer_scope: "actor" }, { strictPeerScope: true, peerScopeMemoPath });
-      assert.deepEqual(requests, [{ query: "private memory", peer_scope: "actor" }]);
-      assert.equal(readFileSync(peerScopeMemoPath, "utf8"), memo);
-    }
-  });
 });
 
 test("cwd null skips the process workspace and directory bypass but preserves session bypass", async (t) => {

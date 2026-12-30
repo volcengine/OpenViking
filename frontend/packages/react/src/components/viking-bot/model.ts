@@ -102,7 +102,7 @@ export interface VikingBotToolPart {
   groupId?: string;
   /** MCP 服务名，用于按服务分组展示。MCP server name, used to group tools by service. */
   server?: string;
-  /** 该调用对应的后端接口，用于展示可点击的接口标签。Backend endpoint, shown as a tag. */
+  /** 供 Console 识别任务来源，消息列表不直接显示。Used for task attribution. */
   endpoint?: { method: string; path: string };
 }
 
@@ -340,8 +340,6 @@ export interface VikingBotLabels extends VikingBotDebugLabels {
   messageCopied?: string;
   /** 推理块标题。Heading of the reasoning block. */
   reasoning?: string;
-  /** 生成中的提示。Message shown while generating. */
-  thinking?: string;
   /** 工具调用标题。Heading of a tool call. */
   tool?: string;
   /** 工具待执行状态。Text for a pending tool call. */
@@ -360,8 +358,6 @@ export interface VikingBotLabels extends VikingBotDebugLabels {
   newSession?: string;
   /** 重试按钮文案。Retry button label. */
   retry?: string;
-  /** 回到最新消息按钮文案。Scroll-to-latest button label. */
-  scrollToLatest?: string;
   /** 不可用时的提示。Message shown while the bot is unavailable. */
   unavailable?: string;
 }

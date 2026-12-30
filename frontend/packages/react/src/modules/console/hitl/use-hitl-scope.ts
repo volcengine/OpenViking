@@ -15,7 +15,7 @@ export function useHitlScope(
   const userId = typeof user === 'string' ? user : undefined;
   const hasConnection =
     !customChat ||
-    requestOptions?.baseURL !== undefined ||
+    requestOptions?.baseUrl !== undefined ||
     requestOptions?.apiKey !== undefined ||
     requestOptions?.accountId !== undefined ||
     requestOptions?.userId !== undefined ||

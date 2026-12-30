@@ -14,35 +14,31 @@ const packageRoot = path.resolve(
 );
 const force = process.argv.includes("--force");
 
-const requiredOutputs = [
-  ...pdfAssets.map(([, file]) => `src/components/file-viewer/adapters/pdf/assets/${file}`),
-  ...threeDAssets.map(([, file]) => `src/components/three-d-file-viewer/assets/${file}`),
-  "src/components/three-d-file-viewer/assets/step-worker.js",
-  "src/components/three-d-file-viewer/assets/model-worker.js",
-  "src/components/file-viewer/adapters/cad/cad.worker.js",
-  "src/components/file-viewer/adapters/cad/cad.worker.js.LICENSE.txt",
-  "src/components/file-viewer/adapters/cad/assets/licenses/acad-ts-MIT.txt",
-  "src/components/file-viewer/adapters/cad/assets/licenses/acad-ts-NOTICE.txt",
-  "src/components/file-viewer/adapters/table/xlsx.worker.js",
-  "src/components/file-viewer/adapters/table/xlsx.worker.js.LICENSE.txt",
+// Public previews use PDF and spreadsheets. Only the full viewer needs engines.
+const full = process.argv.includes("--all");
+const groups = [
+  ["copyFileViewerPdfAssets", "file-viewer/adapters/pdf/assets", pdfAssets.map(([, file]) => file)],
+  ["buildFileViewerXlsxWorker", "file-viewer/adapters/table", [
+    "xlsx.worker.js", "xlsx.worker.js.LICENSE.txt",
+  ]],
 ];
-
-const missing = requiredOutputs.filter(
-  (rel) => !existsSync(path.join(packageRoot, rel)),
-);
-
-if (!force && missing.length === 0) {
-  process.exit(0);
+if (full) {
+  groups.push(
+    ["copyThreeDAssets", "three-d-file-viewer/assets", [
+      ...threeDAssets.map(([, file]) => file), "step-worker.js", "model-worker.js",
+    ]],
+    ["buildFileViewerCadWorker", "file-viewer/adapters/cad", [
+      "cad.worker.js", "cad.worker.js.LICENSE.txt", "assets/licenses/acad-ts-MIT.txt",
+      "assets/licenses/acad-ts-NOTICE.txt",
+    ]],
+  );
 }
 
-const scripts = [
-  "scripts/copyFileViewerPdfAssets.mjs",
-  "scripts/copyThreeDAssets.mjs",
-  "scripts/buildFileViewerCadWorker.mjs",
-  "scripts/buildFileViewerXlsxWorker.mjs",
-];
-
-for (const script of scripts) {
+for (const [name, dir, files] of groups) {
+  const output = path.join(packageRoot, "src/components", dir);
+  const missing = () => files.filter(file => !existsSync(path.join(output, file)));
+  if (!force && missing().length === 0) continue;
+  const script = 'scripts/' + name + '.mjs';
   const result = spawnSync(
     process.execPath,
     [path.join(packageRoot, script), "--source"],
@@ -57,4 +53,6 @@ for (const script of scripts) {
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
+  const incomplete = missing();
+  if (incomplete.length) throw new Error(name + ": missing " + incomplete.join(", "));
 }

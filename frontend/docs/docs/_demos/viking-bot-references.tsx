@@ -1,8 +1,8 @@
 import { Button } from '@arco-design/web-react';
 
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { useState } from 'react';
-import { VikingBot } from '@openviking/react/components/viking-bot';
+import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import type { VikingBotReference } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 
@@ -47,7 +47,7 @@ const ROWS = INITIAL.map((item) => ({
 }));
 
 export default function VikingBotReferences() {
-  const lang = useLang() === 'zh' ? 'zh' : 'en';
+  const lang = getI18n().language?.startsWith('zh') ? 'zh' : 'en';
   const text = {
     zh: { reset: '重置示例引用' },
     en: { reset: 'Reset example references' },
@@ -61,16 +61,17 @@ export default function VikingBotReferences() {
       <Button htmlType="button" onClick={() => setSelected(INITIAL)}>
         {text.reset}
       </Button>
-      <div style={{ height: 390 }}>
-        <VikingBot
-          locale={lang === 'zh' ? 'zh-CN' : 'en-US'}
-          messages={[]}
-          emptyState={null}
-          draft={draft}
-          onDraftChange={setDraft}
-          references={{ rows: ROWS, selected, onChange: setSelected }}
+      <div style={{ height: 800 }}>
+        <VikingBotComposer
+          value={draft}
+          onChange={setDraft}
+          references={{ rows: ROWS, value: selected, onChange: setSelected }}
           onOpenUri={setResult}
-          onSend={(value) => setResult(JSON.stringify(value, null, 2))}
+          onSend={(value) => {
+            setResult(JSON.stringify(value, null, 2));
+            setDraft('');
+            setSelected([]);
+          }}
         />
       </div>
       <output

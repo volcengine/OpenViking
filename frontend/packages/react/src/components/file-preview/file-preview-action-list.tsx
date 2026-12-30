@@ -80,7 +80,11 @@ export function FilePreviewActionList({
   return (
     <>
       {count === 1 ? (
-        <Tooltip trigger={['hover', 'focus']} escToClose content={action.label}>
+        <Tooltip
+          trigger={['hover', 'focus']}
+          triggerProps={{ mouseEnterDelay: 0 }}
+          content={action.label}
+        >
           <Button
             ref={exposure}
             size="small"

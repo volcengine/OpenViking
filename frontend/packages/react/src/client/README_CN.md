@@ -12,19 +12,40 @@ OpenViking 请求客户端，从 `@openviking/react/client` 导出：基于 `fet
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
-<OpenVikingProvider
-  baseURL="https://ov.example.com/gateway/openviking"
-  accountId={accountId}
-  userId={userId}
-  resourceId={libraryId}
->
-  <FileBrowser />
-</OpenVikingProvider>;
+import '@openviking/react/modules/file-browser/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId: string;
+  userId: string;
+  libraryId: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 开源版额外传 `apiKey`；商业版由浏览器 Cookie 鉴权，不传 `apiKey`。`credentials` 默认 `include`，跨源请求也一样，仍遵循服务端 CORS 与浏览器 Cookie 策略。
 
-Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。它的 `locale` 设置子树的界面语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
+Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。请在应用入口设置全局语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
 
 ## 配置字段
 
@@ -32,7 +53,7 @@ Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。�
 
 | 字段          | 请求头                 | 说明                                                                                                                     |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `baseURL`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
+| `baseUrl`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
 | `apiKey`      | `X-API-Key`            | 开源版的凭证。                                                                                                           |
 | `accountId`   | `X-OpenViking-Account` | OpenViking 账号 ID，对应数据空间。                                                                                       |
 | `userId`      | `X-OpenViking-User`    | 账号内的用户 ID。                                                                                                        |
@@ -45,7 +66,7 @@ Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。�
 
 ## 分层覆盖
 
-区块或单次请求可以覆盖个别字段（`baseURL`、身份字段和 `signal`）。解析逐字段进行：本次请求的值，然后是最近的 Provider 的值，最后是默认值。嵌套的 Provider 继承它省略的字段。调用方只写要改的部分：
+区块或单次请求可以覆盖个别字段（`baseUrl`、身份字段和 `signal`）。解析逐字段进行：本次请求的值，然后是最近的 Provider 的值，最后是默认值。嵌套的 Provider 继承它省略的字段。调用方只写要改的部分：
 
 ```ts
 await client.request({
@@ -56,7 +77,7 @@ await client.request({
 });
 ```
 
-`baseURL: ''` 明确表示「同源」，与省略该字段不同。身份字段传空字符串，则清除从上一层继承的值。
+`baseUrl: ''` 明确表示「同源」，与省略该字段不同。身份字段传空字符串，则清除从上一层继承的值。
 
 ## 直接调用
 
@@ -65,22 +86,34 @@ await client.request({
 ```ts
 import { createOvClient, OV_PATHS } from '@openviking/react/client';
 
-const client = createOvClient({
-  baseURL: 'https://ov.example.com/gateway/openviking',
-  apiKey,
-  accountId,
-  userId,
-  resourceId,
-});
+export async function list(
+  uri: string,
+  identity: {
+    apiKey: string;
+    accountId: string;
+    userId: string;
+    resourceId: string;
+  },
+) {
+  const { apiKey, accountId, userId, resourceId } = identity;
+  const client = createOvClient({
+    baseUrl: 'https://ov.example.com/gateway/openviking',
+    apiKey,
+    accountId,
+    userId,
+    resourceId,
+  });
 
-const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
-  method: 'GET',
-  path: OV_PATHS.fsLs,
-  query: { uri, output: 'agent' },
-});
+  const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
+    method: 'GET',
+    path: OV_PATHS.fsLs,
+    query: { uri, output: 'agent' },
+  });
+  return rows;
+}
 ```
 
-`request` 返回原生响应的 `result`。`client.baseURL` 是创建客户端时的服务地址，适合作为缓存或订阅的键。
+`request` 返回原生响应的 `result`。`client.baseUrl` 是创建客户端时的服务地址，适合作为缓存或订阅的键。
 
 列表接口把 `has_more` 放在 `result` 之外。`requestEnvelope` 把两者一起返回为 `{ result, hasMore }`，只有响应设置了 `has_more: true` 时 `hasMore` 才为 `true`：
 
@@ -138,14 +171,25 @@ stream.abort();
 `OV_PATHS` 集中维护原生接口路径，接口改名时只改一处。带路径参数的接口用 `OV_PATH_BUILDERS`，参数会自动 URL 编码：
 
 ```ts
-import { OV_PATHS, OV_PATH_BUILDERS } from '@openviking/react/client';
+import {
+  createOvClient,
+  OV_PATHS,
+  OV_PATH_BUILDERS,
+} from '@openviking/react/client';
 
-await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
-await client.request({
-  method: 'POST',
-  path: OV_PATH_BUILDERS.sessionMessages(sessionId),
-  body: { role: 'user', content },
-});
+export async function requestExample(
+  client: ReturnType<typeof createOvClient>,
+  uri: string,
+  sessionId: string,
+  content: string,
+) {
+  await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
+  await client.request({
+    method: 'POST',
+    path: OV_PATH_BUILDERS.sessionMessages(sessionId),
+    body: { role: 'user', content },
+  });
+}
 ```
 
 `OV_PATHS` 是 `as const` 对象，不是 `enum`，开启 `isolatedModules` 或 `verbatimModuleSyntax` 的消费者因此仍能正常编译。
@@ -179,7 +223,7 @@ const fixedFetch: typeof fetch = async () =>
 </OpenVikingProvider>;
 ```
 
-`createOvClient` 返回的 `OvClient` 带有 `request`、`requestEnvelope`、`stream` 和 `baseURL`，是区块依赖的接口。区块始终使用最近的 Provider 创建的客户端，Provider 不接收自己实现的客户端，所以要改变区块的传输方式，就传 `fetch`。不管传输层怎么换，这三件事都由 Client 负责，区块不再重复：拼接服务地址与路径、把身份字段转成请求头、把响应变成结果或 `OvClientError`。
+`createOvClient` 返回的 `OvClient` 带有 `request`、`requestEnvelope`、`stream` 和 `baseUrl`，是区块依赖的接口。区块始终使用最近的 Provider 创建的客户端，Provider 不接收自己实现的客户端，所以要改变区块的传输方式，就传 `fetch`。不管传输层怎么换，这三件事都由 Client 负责，区块不再重复：拼接服务地址与路径、把身份字段转成请求头、把响应变成结果或 `OvClientError`。
 
 ## 浏览器运行环境
 

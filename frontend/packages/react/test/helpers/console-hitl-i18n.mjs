@@ -8,10 +8,10 @@ const internalI18n = await import(
 );
 
 // The conversation hook and the public view come from separate bundles.
-export async function initHitlI18n(language) {
+export async function initHitlI18n(language, overrides) {
   await Promise.all([
-    publicI18n.initI18n(language),
-    internalI18n.initI18n(language),
+    publicI18n.initI18n(language, overrides),
+    internalI18n.initI18n(language, overrides),
   ]);
 }
 

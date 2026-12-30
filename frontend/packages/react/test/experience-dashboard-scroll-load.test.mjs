@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboardContent } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
 
 // jsdom 不做布局：把内容区摆成可滚到底的样子，再派发滚动事件。
@@ -28,7 +28,7 @@ test('reaching the bottom of the timeline loads the next page, the button stays'
     name: `T${index}`,
   }));
   const render = (data) =>
-    h(ExperienceDashboard, {
+    h(ExperienceDashboardContent, {
       uri: 'scroll-load',
       kind: 'file',
       data,
@@ -104,7 +104,7 @@ test('reaching the bottom of the timeline loads the next page, the button stays'
 test('a successful append re-arms without scrolling back up', async () => {
   const pages = [];
   const render = (data) =>
-    h(ExperienceDashboard, {
+    h(ExperienceDashboardContent, {
       uri: 'scroll-grow',
       kind: 'file',
       data,
@@ -162,7 +162,7 @@ test('a successful append re-arms without scrolling back up', async () => {
 test('scrolling does not load when there is nothing more', async () => {
   const pages = [];
   const view = await mount(
-    h(ExperienceDashboard, {
+    h(ExperienceDashboardContent, {
       uri: 'scroll-end',
       kind: 'file',
       data: {

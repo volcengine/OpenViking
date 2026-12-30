@@ -5,7 +5,7 @@ import type { ResolvedLabels } from './file-browser-labels.js';
 import type {
   FileBrowserPreviewActions,
   FileBrowserPreviewSlots,
-} from './types.js';
+} from './preview-types.js';
 
 export function fileBrowserPreviewPresentation(
   controls: ReturnType<typeof useFileBrowserPreviewActions>,
@@ -19,28 +19,24 @@ export function fileBrowserPreviewPresentation(
       context,
       controls.context,
       controls.actionItems,
-      {
-        ...previewActions,
-        copyContent:
-          controls.policy.copyContent && previewActions?.copyContent !== false,
-      },
+      controls.policy.copyContent,
       text,
     );
-  const actionItems = previewSlots?.actionItems;
+  const actionItems = previewActions?.items;
   const commandSource = (context: FilePreviewActions) => {
     const extended = getContext(context);
     return typeof actionItems === 'function'
       ? actionItems(extended)
       : (actionItems ?? extended.defaultActions);
   };
-  const customActions = previewSlots?.actions;
   const slots = {
-    ...previewSlots,
+    hiddenPathMenu: previewSlots?.hiddenPathMenu,
     breadcrumbPending,
-    actions:
-      typeof customActions === 'function'
-        ? (context: FilePreviewActions) => customActions(getContext(context))
-        : customActions,
   };
-  return { commandSource, slots };
+  const toolbar = {
+    excludedActions: controls.policy.viewSwitch
+      ? []
+      : (['viewSwitch'] as const),
+  };
+  return { commandSource, slots, toolbar };
 }

@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type Ref } from 'react';
+import { useLayoutEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import type { FilePreviewHandle, FilePreviewTab } from './types.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
@@ -9,6 +9,7 @@ interface Options extends Pick<
   ReturnType<typeof useFilePreviewViewState>,
   'setViewMode' | 'setViewModes' | 'viewerHandle'
 > {
+  actionContext: import('./types.js').FilePreviewActions;
   tabs: readonly FilePreviewTab[];
   activeTab: FilePreviewTab;
   currentKey: string;
@@ -16,13 +17,14 @@ interface Options extends Pick<
   selectLevel: (key: string) => void;
   editing: ReturnType<typeof useFilePreviewEditing>;
   onSelect?: (key: string) => void;
-  onActiveKeyChange?: (key: string) => void;
+  onActiveChange?: (key: string) => void;
   confirmLeave: FilePreviewHandle['confirmLeave'];
 }
 
 export function useFilePreviewNavigation(
   ref: Ref<FilePreviewHandle>,
   {
+    actionContext,
     tabs,
     activeTab,
     currentKey,
@@ -30,7 +32,7 @@ export function useFilePreviewNavigation(
     selectLevel,
     editing,
     onSelect,
-    onActiveKeyChange,
+    onActiveChange,
     setViewMode,
     setViewModes,
     viewerHandle,
@@ -45,10 +47,19 @@ export function useFilePreviewNavigation(
     selectLevel,
     editing,
     onSelect,
-    onActiveKeyChange,
+    onActiveChange,
   };
   const latest = useRef(navigation);
-  latest.current = navigation;
+  const committed = useRef<typeof actionContext | null>(null);
+  // Only an editor from the committed view may save. A stale shortcut must
+  // neither persist its captured draft nor write through to the next file.
+  useLayoutEffect(() => {
+    latest.current = navigation;
+    committed.current = actionContext;
+    return () => {
+      committed.current = null;
+    };
+  });
   const hasTarget = (key: string) =>
     latest.current.tabs.some((tab) => tab.key === key && !tab.disabled);
   const canLeaveCurrent = () =>
@@ -64,7 +75,9 @@ export function useFilePreviewNavigation(
     return afterLeaving(!switching || confirmLeave(), () => {
       if (!canLeaveCurrent() || !hasTarget(key)) return;
       const current = latest.current;
-      if (switching) {
+      // Controlled hosts may defer or reject the request. The committed tab
+      // identity already owns editor cleanup, the viewer handle and its mode.
+      if (switching && current.onSelect) {
         current.editing.discard(current.activeTab);
         setViewMode('preview');
         setViewModes(undefined);
@@ -72,10 +85,23 @@ export function useFilePreviewNavigation(
       }
       track('file_preview_tab_change');
       current.onSelect?.(key);
-      current.onActiveKeyChange?.(key);
+      current.onActiveChange?.(key);
     });
   };
   useImperativeHandle(ref, () => ({
+    getEditor: () => ({
+      editing: actionContext.editing,
+      busy: actionContext.busy,
+      dirty: editing.dirty,
+      draft: actionContext.draft,
+      path: actionContext.path,
+      save: () =>
+        committed.current === actionContext &&
+        actionContext.editing &&
+        !actionContext.busy
+          ? actionContext.saveEditing()
+          : Promise.resolve(false),
+    }),
     setActiveTab: select,
     confirmLeave,
     getActiveTab: () => activeTab.key,

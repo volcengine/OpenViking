@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from openviking.observability.context import bind_execution_context
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.parse.accessors.feishu_retry import feishu_execution_scope
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.domain import TaskPatch
@@ -253,7 +254,7 @@ class AddResourceProcessor(DequeueHandlerBase):
                 user_id=ctx.user.user_id,
             )
 
-        with bind_execution_context(), bind_telemetry(telemetry):
+        with bind_execution_context(), bind_telemetry(telemetry), feishu_execution_scope():
             terminal = False
             try:
                 queue_message_id = str(data.get("id") or "")
@@ -363,12 +364,6 @@ class AddResourceProcessor(DequeueHandlerBase):
                         (resource_summary.get("total") or {}).get("duration_ms"),
                     )
 
-                await self._resource_service._link_resource_reason_memory(
-                    result=result,
-                    ctx=ctx,
-                    reason=msg.reason,
-                    source_name=msg.source_name,
-                )
                 checkpoint = self._resource_service._initial_source_checkpoint(
                     result.get("meta"), instruction=msg.instruction
                 )
