@@ -249,6 +249,35 @@ test('Windows: HOME override selects launcher, USERPROFILE/APPDATA selects Start
   assert.equal(fs.existsSync(entry), false);
 });
 
+test('Windows: use the launcher home for Codex and keep PATH when its source is unknown',
+  { skip: process.platform !== 'win32' }, async t => {
+    const homeDir = home(t);
+    const install = path.join(homeDir, '.ov-superagent');
+    fs.mkdirSync(path.join(install, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(install, 'bin', 'ov-superagent.cmd'), '');
+    const desktop = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.12.1.0_x64__2p2nqsd0c76g0\\app\\resources';
+    const file = path.join(install, 'config.json');
+    const enable = async overrides => {
+      const env = { APPDATA: homeDir, PATH: desktop + ';C:\\tools', ...overrides };
+      assert.equal(await autostartCommand(['enable'], { homeDir, env, platform: windows, output: { write() {} } }), 0);
+      const entry = path.join(homeDir, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'superagent-autostart.vbs');
+      return fs.readFileSync(entry, 'utf16le');
+    };
+    assert.ok((await enable()).includes(desktop));
+    for (const invalid of ['{', '{"env":{"CODEX_BIN":"codex:windows-app"}}']) {
+      fs.writeFileSync(file, invalid);
+      assert.ok((await enable()).includes(desktop));
+      assert.equal(fs.readFileSync(file, 'utf8'), invalid);
+    }
+    fs.writeFileSync(file, JSON.stringify({ version: 1, defaultInstance: 'a', env: { CODEX_BIN: 'codex:windows-app' },
+      agents: [{ id: 'a', displayName: 'a', channel: 'weixin', connectors: ['weixin'], model: 'codex:', port: 3738,
+        dataDir: path.join(homeDir, 'data'), workspace: path.join(homeDir, 'ws'), ovConfig: path.join(homeDir, 'ov.json') }] }));
+    const script = await enable({ HOME: path.join(homeDir, 'other') });
+    assert.ok(!script.includes(desktop));
+    assert.ok(script.includes('C:\\tools'));
+    assert.ok((await enable({ CODEX_BIN: 'C:\\custom\\codex.exe' })).includes(desktop));
+  });
+
 // Execute the generated VBScript, including cmd parsing, without starting OpenViking SuperAgent.
 test('Windows: Startup executes the launcher with existing or missing logs', { skip: process.platform !== 'win32' }, t => {
   const directory = path.join(home(t), '中文 home');

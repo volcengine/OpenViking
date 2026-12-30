@@ -300,8 +300,14 @@ function enableStartupEntry({ file, homeDir, env, output }) {
   // Keep custom tool directories, but don't freeze the desktop package version at login.
   const inherited = env.PATH ?? env.Path ?? null;
   const clean = withoutCodexAppPath(inherited);
-  const desktop = clean !== inherited && (env.CODEX_BIN ?? readManifest(env).value?.env?.CODEX_BIN) === WINDOWS_CODEX_APP;
-  const text = startupEntry(homeDir, desktop ? clean || null : inherited);
+  let bin = env.CODEX_BIN;
+  if (clean !== inherited && bin == null) {
+    // The launcher sets HOME to homeDir. Its manifest is optional here:
+    // without a confirmed desktop selection keep the caller's PATH intact.
+    try { bin = readManifest({ ...env, HOME: homeDir }).value?.env?.CODEX_BIN; }
+    catch { /* missing or invalid deployment */ }
+  }
+  const text = startupEntry(homeDir, bin === WINDOWS_CODEX_APP && clean !== inherited ? clean || null : inherited);
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
   output.write(t(`开机自启已开启（${file}）\n`, `Autostart is on (${file})\n`));
   output.write(t('登录这个用户后自动启动，不是系统服务，也不需要管理员；输出在 ~/.ov-superagent/logs/autostart.log\n',
