@@ -75,7 +75,7 @@ curl -X POST http://localhost:1933/api/v1/views \
 
 | 错误码 | 说明 |
 |---|---|
-| `400 INVALID_ARGUMENT` | 名称、字段或挂载规则不合法，`To` 与已有目录重名，他人的目录使用 `"inherit"` 或 `"rw"`，或跨账号的 Embedding 模型不兼容 |
+| `400 INVALID_ARGUMENT` | 名称、字段或挂载规则不合法，`To` 是已有的文件，他人的目录使用 `"inherit"` 或 `"rw"`，或跨账号的 Embedding 模型不兼容 |
 | `400 INVALID_URI` | `From` 或 `To` 的 URI 格式错误，或使用了不存在的一级目录 |
 | `403 PERMISSION_DENIED` | 来源用户的 API Key 缺失或无效、跨账号挂载范围不符，或请求的写权限不可用 |
 | `404 NOT_FOUND` | 源目录不存在 |

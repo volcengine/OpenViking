@@ -75,7 +75,7 @@ If an error concerns one mount, `message` starts with its index and field, such 
 
 | Error code | Description |
 |---|---|
-| `400 INVALID_ARGUMENT` | Invalid name, fields or mount configuration, a `To` that already exists, `"inherit"` or `"rw"` on another user's directory, or incompatible embedding models across accounts |
+| `400 INVALID_ARGUMENT` | Invalid name, fields or mount configuration, a `To` that is an existing file, `"inherit"` or `"rw"` on another user's directory, or incompatible embedding models across accounts |
 | `400 INVALID_URI` | Invalid URI format or unknown top-level directory in `From` or `To` |
 | `403 PERMISSION_DENIED` | Missing or invalid API key for a source user, a directory outside the allowed scope for another account, or insufficient write access |
 | `404 NOT_FOUND` | The source directory does not exist |
