@@ -292,8 +292,16 @@ async def test_viking_fs_read_propagates_storage_errors(read_method):
         def stat(self, _path, **_kwargs):
             return {"isDir": False}
 
+        async def stat_async(self, _path, *, ctx=None):
+            del ctx
+            return self.stat(_path)
+
         def read(self, _path, **_kwargs):
             raise RuntimeError("storage unavailable")
+
+        async def read_async(self, _path, offset=0, size=-1, stream=False, *, ctx=None):
+            del offset, size, stream, ctx
+            return self.read(_path)
 
     fs = VikingFS(FailingReadStorage())
     ctx = RequestContext(user=UserIdentifier.the_default_user("privacy_read_error"), role=Role.ROOT)

@@ -217,6 +217,10 @@ const TIMER_NOTES = {
   'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
 };
 
+const TASK_ROLE = {
+  type: 'string', enum: ['owner', 'context'],
+  description: 'Route as owner once per task the input changes, answers or reopens. Use context for background. Only an explicit owner route in the same active round promotes context.',
+};
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const WORK_KEY = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$',
   description: 'Create only. For independent results explicitly requested in one input, give each a stable key and a distinct, scoped title. Reuse the key on retries. Never split writes to the same resource.' };
@@ -374,7 +378,7 @@ export const TOOLS = [
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
-      role: { type: 'string', enum: ['owner', 'context'] },
+      role: TASK_ROLE,
       decision_instance: DECISION_INSTANCE,
     }, ['task_id', 'trigger_ids', 'role']),
     annotations: LOCAL_WRITE,
@@ -410,12 +414,12 @@ export const TOOLS = [
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'create: memory hits (viking:// URI + summary, or fitting Skill name + SKILL.md URI) and queries run.' },
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
-      role: { type: 'string', enum: ['owner', 'context'], description: 'route: "owner" (changes/answers/reopens) or "context" (background while working).' },
+      role: TASK_ROLE,
       reason: { type: 'string', maxLength: 200, description: 'stop: who asked to stop, briefly.' },
       // Dropped on every action (ignored, below). It is in the schema because
       // models name the input they act on here too, and Pi refuses a field the
       // schema does not have before the Core sees the call.
-      decision_id: { ...DECISION, description: 'stop: optional event= of the input that asks for it.' },
+      decision_id: { ...DECISION, description: 'Compatibility field. Ignored on all task actions.' },
       decision_instance: DECISION_INSTANCE,
     }, ['action']),
     workerChoiceInput: {
@@ -1123,7 +1127,22 @@ export function toolDefinition(tool, {
       tool.descriptionFooter,
     ].filter(Boolean).join(' ')
     : (botOnly && tool.botOnlyDescription) || tool.description;
-  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  const properties = { ...tool.inputSchema.properties, ...extra };
+  let description = base;
+  if (tool.name === 'task') {
+    // The compact schema is flat. Describe fields after applying profile
+    // and choice settings, including tolerated fields with no effect.
+    const visible = names => (names ?? []).filter(name => Object.hasOwn(properties, name));
+    for (const action of properties.action.enum) {
+      const rule = tool.actionRules[action];
+      const required = visible(rule.required);
+      const ignored = visible(rule.ignored);
+      description += ` ${action} accepts only ${visible(rule.allowed).join(', ')}.`;
+      if (required.length) description += ` Required: ${required.join(', ')}.`;
+      if (ignored.length) description += ` Ignored: ${ignored.join(', ')}.`;
+    }
+  }
+  if (tool.workerChoiceInput) description += ` ${choice ? workerChoice : WORKER_CHOICE_OFF}`;
   if (progress) description += ` ${tool.progressDescription}`;
   if (profiles) {
     description += [
@@ -1137,7 +1156,6 @@ export function toolDefinition(tool, {
       JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
     ].join('');
   }
-  let properties = { ...tool.inputSchema.properties, ...extra };
   let changed = Object.keys(extra).length > 0 || description !== tool.description;
   if (actionEnum && tool.actionRules) {
     const allowedProps = new Set(actionEnum.flatMap((action) => tool.actionRules[action]?.allowed ?? []));

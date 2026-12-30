@@ -3,7 +3,8 @@
 """Internal, credential-free logical dump of every registered account.
 
 The directory contains one data OVPack bundle per account and a final inventory.
-Account identities, settings and MCP documents are recorded in the manifest.
+Account identities and settings are recorded in the manifest; MCP documents and
+live context bindings use the same metadata files as ordinary account backups.
 This is a maintenance operation: quiesce
 writes for a consistent snapshot, and keep the dump immutable during restore.
 Deployment configuration, authentication keys, watch control files and derived
@@ -20,7 +21,6 @@ import shutil
 import tempfile
 import zipfile
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 
@@ -33,8 +33,8 @@ from openviking.storage.ovpack.accounts import (
     validate_account_snapshot,
 )
 from openviking.storage.ovpack.acl import validate_acl_snapshots
-from openviking.storage.ovpack.format import OVPACK_BACKUP_NAME, OVPACK_PART_KIND, sha256_file
-from openviking.storage.ovpack.manifest import parse_bundle_manifest, read_manifest
+from openviking.storage.ovpack.format import OVPACK_BACKUP_NAME, sha256_file
+from openviking.storage.ovpack.manifest import parse_bundle_manifest
 from openviking.storage.ovpack.policy import OVPACK_SCOPES
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -45,7 +45,7 @@ from openviking_cli.session.user_id import UserIdentifier
 
 _MANIFEST = "full-dump.json"
 _KIND = "openviking.full-dump"
-_VERSION = 2
+_VERSION = 3
 
 
 async def _disk(function, *args, **kwargs):
@@ -97,21 +97,6 @@ def _inventory(root):
             size, digest = sha256_file(str(path))
             result[path.relative_to(root).as_posix()] = {"size": size, "sha256": digest}
     return result
-
-
-def _bundle_mounts(directory, bundle):
-    """Missing mounted node files must not silently disappear from a full dump."""
-    records = {}
-    for part in bundle["parts"]:
-        with zipfile.ZipFile(directory / part["filename"]) as archive:
-            manifest = read_manifest(
-                archive, bundle["root"]["name"], expected_kinds=(OVPACK_PART_KIND,)
-            )
-            for entry in manifest["entries"]:
-                record = entry.get("live_context_mount")
-                if record is not None:
-                    records[record["node_uri"]] = record
-    return records
 
 
 def _validate_inventory(file_path, inventory):
@@ -214,26 +199,15 @@ class FullDump:
                 snapshot = await capture_account_snapshot(self.pack.account_manager, account_ctx)
                 settings = await self.config.get_settings(ConfigScope.account(account_id))
                 self._validate_settings(settings)
-                mcps = await self.mcp.snapshot_registries(
-                    account_id, [user["user_id"] for user in snapshot["users"]]
-                )
                 account_dir = f"accounts/{account_id}"
-                mounts = await self.pack.snapshot_full_dump_mounts(account_ctx)
-                data_bundle = await self.pack.backup_ovpack_bundle(
+                await self.pack.backup_ovpack_bundle(
                     account_ctx,
                     include_vectors=include_vectors,
                     include_acl=True,
-                    include_live_context=True,
                     max_part_size=max_part_size,
                     on_part_ready=on_part_ready,
                     output_dir=str(staging / account_dir / "data"),
                 )
-                if {record.node_uri: asdict(record) for record in mounts} != await _disk(
-                    _bundle_mounts, staging / account_dir / "data", data_bundle
-                ):
-                    raise FailedPreconditionError(
-                        "Live context bindings changed or node files are missing during full dump"
-                    )
                 if snapshot != await capture_account_snapshot(
                     self.pack.account_manager, account_ctx
                 ):
@@ -242,7 +216,6 @@ class FullDump:
                     {
                         "account_id": account_id,
                         "settings": settings,
-                        "mcps": mcps,
                         "account": snapshot,
                     }
                 )
@@ -324,7 +297,6 @@ class FullDump:
                     if not isinstance(record, dict) or set(record) != {
                         "account_id",
                         "settings",
-                        "mcps",
                         "account",
                     }:
                         raise InvalidArgumentError("Invalid full dump account")
@@ -361,12 +333,12 @@ class FullDump:
                         verified_parts[part["part_index"]] = manifest["files"][part_path]
                     data_prepared = await stack.enter_async_context(
                         self.pack.prepare_full_dump_bundle(
-                            bundle, partial(bundle_part, directory, bundle), verified_parts
+                            bundle,
+                            partial(bundle_part, directory, bundle),
+                            verified_parts,
+                            account_ctx,
+                            [user["user_id"] for user in snapshot["users"]],
                         )
-                    )
-                    mcps = record["mcps"]
-                    self.mcp.validate_registry_snapshot(
-                        mcps, [user["user_id"] for user in snapshot["users"]]
                     )
                     state = await self.pack.account_manager.export_account_state(account_id)
                     replay = AccountRestore(self.pack.account_manager, account_ctx, snapshot)
@@ -376,7 +348,7 @@ class FullDump:
                         raise InvalidArgumentError(
                             "New full dump account requires an administrator"
                         )
-                    data_archives = data_prepared[2]
+                    data_archives = data_prepared[0][2]
                     acl_flags = set()
                     for _, part, _, _ in data_archives:
                         metadata = part.get("acl")
@@ -470,9 +442,6 @@ class FullDump:
                         data_prepared,
                         account_ctx,
                         acl_enabled=acl_enabled,
-                    )
-                    await self.mcp.restore_registries(
-                        account_id, record["mcps"], [user["user_id"] for user in snapshot["users"]]
                     )
                     await replay.restore_frozen_files(current_users)
         except zipfile.BadZipFile as exc:

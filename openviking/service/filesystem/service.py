@@ -17,6 +17,10 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import (
+    extract_entry_metadata,
+    validate_external_metadata,
+)
 from openviking.core.item_search import (
     ITEM_ATTRS_OMITTED,
     declare_item,
@@ -166,7 +170,6 @@ def _visible_grep_content(content: str, uri: str) -> str:
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
     from openviking.storage import VikingDBManager
-    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
 
 class FSService:
@@ -179,7 +182,6 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
-        semantic_processor: Optional["SemanticProcessor"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -188,7 +190,6 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
-        self._semantic_processor = semantic_processor
 
     def set_dependencies(
         self,
@@ -197,7 +198,6 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
-        semantic_processor: Optional["SemanticProcessor"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -207,7 +207,6 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
-        self._semantic_processor = semantic_processor
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -281,25 +280,32 @@ class FSService:
         entries: List[Dict[str, Any]],
         ctx: RequestContext,
         *,
+        include_tags: bool = True,
+        include_metadata: bool = False,
         collect_file_abstracts: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Attach indexed search_tags (and optionally L2 file abstracts) to entries."""
-        if not entries:
+        """Attach indexed search_tags / metadata (and optionally L2 file abstracts) to entries."""
+        if not entries or (not include_tags and not include_metadata):
             return entries
         tags_by_uri: Dict[str, List[str]] = {}
+        metadata_by_uri: Dict[str, Dict[str, Any]] = {}
         if self._vikingdb:
             uris = list(
                 dict.fromkeys(
                     str(entry["uri"])
                     for entry in entries
-                    if entry.get("uri") and entry.get("access") != "container"
+                    if entry.get("uri") and entry.get("access") not in {"container", "denied"}
                 )
             )
             if uris:
                 proxy = VikingDBManagerProxy(self._vikingdb, ctx)
-                output_fields = ["uri", "level", "search_tags"] + (
-                    ["abstract"] if collect_file_abstracts is not None else []
-                )
+                output_fields = ["uri", "level"]
+                if include_tags:
+                    output_fields.append("search_tags")
+                if include_metadata:
+                    output_fields.extend(["metadata", "description"])
+                if collect_file_abstracts is not None:
+                    output_fields.append("abstract")
                 records: List[Dict[str, Any]] = []
                 for offset in range(0, len(uris), 100):
                     chunk = uris[offset : offset + 100]
@@ -323,26 +329,32 @@ class FSService:
                     not l2_records or all("abstract" in record for record in l2_records)
                 )
                 for entry in entries:
-                    if entry.get("access") == "container":
+                    if entry.get("access") in {"container", "denied"}:
                         continue
                     uri = str(entry.get("uri") or "")
                     is_dir = bool(entry.get("isDir", False))
-                    found_tags, file_abstract = extract_entry_tags(
-                        records_by_uri.get(uri, []), is_dir=is_dir
-                    )
-                    tags_by_uri[uri] = found_tags
+                    uri_records = records_by_uri.get(uri, [])
+                    found_tags, file_abstract = extract_entry_tags(uri_records, is_dir=is_dir)
+                    if include_tags:
+                        tags_by_uri[uri] = found_tags
+                    if include_metadata:
+                        metadata_by_uri[uri] = extract_entry_metadata(uri_records, is_dir=is_dir)
                     if abstract_projected and not is_dir and collect_file_abstracts is not None:
                         collect_file_abstracts[uri] = file_abstract or ""
         result_entries: List[Dict[str, Any]] = []
         for entry in entries:
-            if entry.get("access") == "container":
+            if entry.get("access") in {"container", "denied"}:
                 result_entries.append(
-                    {k: v for k, v in entry.items() if k not in {"tags", "search_tags"}}
+                    {k: v for k, v in entry.items() if k not in {"tags", "search_tags", "metadata"}}
                 )
                 continue
-            result_entries.append(
-                {**entry, "tags": tags_by_uri.get(str(entry.get("uri") or ""), [])}
-            )
+            item = dict(entry)
+            entry_uri = str(entry.get("uri") or "")
+            if include_tags:
+                item["tags"] = tags_by_uri.get(entry_uri, [])
+            if include_metadata:
+                item["metadata"] = metadata_by_uri.get(entry_uri, {})
+            result_entries.append(item)
         return result_entries
 
     async def _list_directory_or_file(
@@ -421,7 +433,9 @@ class FSService:
         fields = extra_fields or []
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
-            unsupported = {"id", "count", "abstract", "overview", "tags"}.intersection(fields)
+            unsupported = {"id", "count", "abstract", "overview", "tags", "metadata"}.intersection(
+                fields
+            )
             if tags or include_tags:
                 raise InvalidArgumentError(f"tags are not supported for namespace: {uri}")
             if include_abstract is True or include_overview is True:
@@ -436,12 +450,21 @@ class FSService:
             include_abstract, include_overview = False, False
 
         use_simple_paths = simple and not fields
+        effective_include_abstract = (
+            True if (include_abstract is None and "abstract" in fields) else include_abstract
+        )
+        effective_include_overview = (
+            True if (include_overview is None and "overview" in fields) else include_overview
+        )
         want_abstract = not use_simple_paths and (
-            output == "agent" if include_abstract is None else bool(include_abstract)
+            output == "agent"
+            if effective_include_abstract is None
+            else bool(effective_include_abstract)
         )
         prefetched_abstracts: Optional[Dict[str, str]] = {} if want_abstract else None
         normalized_tags = normalize_search_tags(tags, discard_invalid=True) if tags else []
         want_tags = False if use_simple_paths else (include_tags or bool(tags) or "tags" in fields)
+        want_metadata = False if use_simple_paths else ("metadata" in fields)
 
         if normalized_tags:
             selected, has_more = await viking_fs._list_tagged_entries(
@@ -449,6 +472,7 @@ class FSService:
                 normalized_tags,
                 ctx=ctx,
                 include_tags=want_tags,
+                **({"include_metadata": True} if want_metadata else {}),
                 recursive=recursive,
                 directories_only=directories_only,
                 show_all_hidden=show_all_hidden,
@@ -497,16 +521,25 @@ class FSService:
             )
             has_more = node_limit > 0 and len(entries) > node_limit
             selected = entries[:node_limit] if node_limit > 0 else entries
-            if want_tags:
+            if want_tags or want_metadata:
                 selected = await self._attach_tags(
-                    selected, ctx, collect_file_abstracts=prefetched_abstracts
+                    selected,
+                    ctx,
+                    include_tags=want_tags,
+                    include_metadata=want_metadata,
+                    collect_file_abstracts=prefetched_abstracts,
                 )
 
         if use_simple_paths:
             return ListingPage(
                 entries=[entry.get("uri", "") for entry in selected], has_more=has_more
             )
-        if output != "original" or fields or include_abstract is True or include_overview is True:
+        if (
+            output != "original"
+            or fields
+            or effective_include_abstract is True
+            or effective_include_overview is True
+        ):
             selected = await viking_fs._finalize_listing_entries(
                 selected,
                 output,
@@ -514,8 +547,8 @@ class FSService:
                 extra_fields,
                 recursive,
                 ctx=ctx,
-                include_abstract=include_abstract,
-                include_overview=include_overview is True,
+                include_abstract=effective_include_abstract,
+                include_overview=effective_include_overview is True,
                 overview_limit=overview_limit,
                 prefetched_file_abstracts=prefetched_abstracts,
             )
@@ -542,9 +575,11 @@ class FSService:
         acl: AclSpec | Dict[str, Any] | None = None,
         as_item: bool = False,
         item_attrs: Any = ITEM_ATTRS_OMITTED,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> dict[str, Any] | None:
         """Create directory."""
         validate_item_declaration(as_item, item_attrs)
+        validated_metadata = validate_external_metadata(metadata) if metadata is not None else None
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
         directory_uri = VikingURI(uri).join(".abstract.md").parent.uri
@@ -557,6 +592,10 @@ class FSService:
             if description is not None:
                 raise InvalidArgumentError(
                     f"directory descriptions are not supported for namespace: {directory_uri}"
+                )
+            if validated_metadata is not None:
+                raise InvalidArgumentError(
+                    f"metadata is not supported for namespace: {directory_uri}"
                 )
             if as_item:
                 raise InvalidArgumentError(
@@ -597,7 +636,12 @@ class FSService:
                 ctx=ctx,
                 description=description,
                 lease_ref=lease,
-                ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
+                ingest_options=IngestOptions(
+                    acl_update=acl_update,
+                    item_root=item_root,
+                    metadata=validated_metadata,
+                    metadata_mode="replace",
+                ),
             )
             return declaration
 
@@ -1553,10 +1597,15 @@ class FSService:
         strict: bool = False,
         # Keep legacy positional arguments stable; new output options follow.
         files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
+        fields = extra_fields or []
+        unsupported_fields = {"tags", "metadata"}.intersection(fields)
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
+        project_tags = include_tags or bool(normalized_tags) or "tags" in fields
+        project_metadata = "metadata" in fields
         tag_filter = None
         if normalized_tags:
             from openviking.utils.tags import build_search_tags_filter
@@ -1572,7 +1621,7 @@ class FSService:
         kwargs.update(
             before_context=0 if files_with_matches else before_context,
             after_context=0 if files_with_matches else after_context,
-            include_tags=include_tags or bool(normalized_tags),
+            include_tags=project_tags,
             node_limit=node_limit,
             level_limit=level_limit,
         )
@@ -1606,10 +1655,19 @@ class FSService:
             ),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
+            unsupported_fields=unsupported_fields,
             run_batch=grep_batch,
         )
-        if include_tags and not normalized_tags and any("tags" not in m for m in matches):
-            matches = await self._attach_tags(matches, ctx)
+        if not files_with_matches and (project_tags or project_metadata):
+            need_tags = project_tags and any("tags" not in m for m in matches)
+            need_metadata = project_metadata and any("metadata" not in m for m in matches)
+            if need_tags or need_metadata:
+                matches = await self._attach_tags(
+                    matches,
+                    ctx,
+                    include_tags=need_tags,
+                    include_metadata=need_metadata,
+                )
         modes = {scope.pop("search_mode", None) for scope in results}
         if len(results) == 1 and not truncated:
             result = {**results[0], "matches": matches, "count": len(matches)}
@@ -1656,11 +1714,18 @@ class FSService:
     ) -> Dict:
         """File pattern matching."""
         viking_fs = self._ensure_initialized()
-        unsupported_fields = {"id", "count", "abstract", "overview", "tags"}.intersection(
-            extra_fields or []
-        )
+        fields = extra_fields or []
+        unsupported_fields = {
+            "id",
+            "count",
+            "abstract",
+            "overview",
+            "tags",
+            "metadata",
+        }.intersection(fields)
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
-        project_tags = bool(normalized_tags) or include_tags
+        project_tags = bool(normalized_tags) or include_tags or "tags" in fields
+        project_metadata = "metadata" in fields
         tag_filter = None
         if normalized_tags:
             from openviking.utils.tags import build_search_tags_filter
@@ -1680,6 +1745,7 @@ class FSService:
                 "tag_filter": tag_filter,
                 "force_fs": file_only,
                 "include_tags": project_tags,
+                **({"include_metadata": True} if project_metadata else {}),
             }
             if isinstance(validated_path, str):
                 glob_kwargs["validated_path"] = validated_path
@@ -1697,16 +1763,33 @@ class FSService:
             uses_tags=bool(tags or include_tags),
             unsupported_fields=unsupported_fields,
         )
-        if project_tags:
-            if any(isinstance(m, dict) and "tags" not in m for m in matches):
-                matches = await self._attach_tags(matches, ctx)
+        if project_tags or project_metadata:
+            need_tags = project_tags and any(
+                isinstance(m, dict)
+                and m.get("access") not in {"container", "denied"}
+                and "tags" not in m
+                for m in matches
+            )
+            need_metadata = project_metadata and any(
+                isinstance(m, dict)
+                and m.get("access") not in {"container", "denied"}
+                and "metadata" not in m
+                for m in matches
+            )
+            if need_tags or need_metadata:
+                matches = await self._attach_tags(
+                    matches,
+                    ctx,
+                    include_tags=need_tags,
+                    include_metadata=need_metadata,
+                )
             if normalized_tags:
                 required = set(normalized_tags)
                 matches = [
                     m
                     for m in matches
                     if isinstance(m, dict)
-                    and m.get("access") != "container"
+                    and m.get("access") not in {"container", "denied"}
                     and required.issubset(m.get("tags") or ())
                 ]
             if node_limit is not None and node_limit > 0:
@@ -1731,6 +1814,8 @@ class FSService:
         processing_mode: str = "semantic_and_vectors",
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         commit_content: Optional[Callable[..., Awaitable[Any]]] = None,
         resolve_conflicts: bool = False,
@@ -1747,7 +1832,6 @@ class FSService:
             vikingdb=self._vikingdb,
             privacy_sanitizer=self._privacy_sanitizer,
             commit_content=commit_content,
-            semantic_processor=self._semantic_processor,
         )
         write = partial(
             coordinator.write,
@@ -1759,6 +1843,8 @@ class FSService:
             processing_mode=processing_mode,
             tags=tags,
             tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
@@ -1891,21 +1977,43 @@ class FSService:
             ctx=ctx,
         )
 
-    async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
-        stat_result = await self.stat(uri, ctx=ctx)
-        namespace_policy = namespace_policy_for_uri(uri)
-        tags = (
-            await self._tags_attr(uri, ctx, is_dir=stat_result.get("isDir", False))
-            if namespace_policy.supports_tags
-            else []
+    async def batch_set_metadata(
+        self,
+        uris: list[str],
+        metadata: Optional[Dict[str, Any]],
+        mode: str,
+        recursive: bool,
+        ctx: RequestContext,
+    ) -> Dict[str, Any]:
+        """更新单条或批量 URI 的非索引外部元数据（不参与检索过滤）。"""
+        viking_fs = self._ensure_initialized()
+        coordinator = ContentWriteCoordinator(
+            viking_fs=viking_fs,
+            privacy_sanitizer=self._privacy_sanitizer,
         )
-        result = {
+        return await coordinator.batch_set_metadata(
+            uris=uris,
+            metadata=metadata,
+            mode=mode,
+            recursive=recursive,
+            ctx=ctx,
+        )
+
+    async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
+        """读取单 URI 的标签、元信息及记忆属性，复用现有 stat/read 权限检查。"""
+        stat_result = await self.stat(uri, ctx=ctx)
+        is_dir = bool(stat_result.get("isDir", False))
+        namespace_policy = namespace_policy_for_uri(uri)
+        if namespace_policy.supports_tags:
+            tags, metadata = await self._index_attrs(uri, ctx, is_dir=is_dir)
+        else:
+            tags, metadata = [], {}
+        result: Dict[str, Any] = {
             "uri": uri,
             "context_type": context_type_for_uri(uri),
-            "attrs": {"tags": tags},
+            "attrs": {"tags": tags, "metadata": metadata},
         }
-        if result["context_type"] == "memory" and not stat_result.get("isDir", False):
+        if result["context_type"] == "memory" and not is_dir:
             result["attrs"]["memory"] = self._clean_memory_attrs(await self.read(uri, ctx=ctx))
         return result
 
@@ -1918,22 +2026,22 @@ class FSService:
         attrs.pop("content", None)
         return attrs
 
-    async def _tags_attr(self, uri: str, ctx: RequestContext, *, is_dir: bool) -> list[str]:
+    async def _index_attrs(
+        self, uri: str, ctx: RequestContext, *, is_dir: bool
+    ) -> tuple[list[str], Dict[str, Any]]:
         if not self._vikingdb:
-            return []
+            return [], {}
 
-        # Tags are written per level (see ContentWriteCoordinator.set_tags): a
-        # directory carries them on its L0/L1 summary records, while a file carries
-        # them on its L2 content record. Mirror that here so the exact node's tags
-        # are read back instead of unrelated records. Eq("uri", ...) compiles to an
-        # exact path match (-d=0), avoiding prefix/subtree matches over the path field.
+        # Tags and index metadata live on L0/L1 summary records for directories
+        # and on L2 content records for files. Read both in a single exact-URI query.
         levels = [0, 1] if is_dir else [2]
         records = await VikingDBManagerProxy(self._vikingdb, ctx).filter(
             filter=And([Eq("uri", uri), In("level", levels)]),
             limit=10,
-            output_fields=["level", "search_tags"],
+            output_fields=["level", "search_tags", "metadata", "description"],
         )
-        return extract_entry_tags(records, is_dir=is_dir)[0]
+        tags = extract_entry_tags(records, is_dir=is_dir)[0]
+        return tags, extract_entry_metadata(records, is_dir=is_dir)
 
     async def _directory_index_records(self, uri: str, ctx: RequestContext) -> List[Dict[str, Any]]:
         """Read L0/L1 records and tags; propagate store errors."""

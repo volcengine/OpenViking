@@ -408,7 +408,7 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: SkillCommands,
     },
-    /// [Data] Manage remote MCP servers and tools
+    /// [Data] Manage remote MCP servers, tools, and live context mounts
     Mcps {
         #[command(subcommand)]
         action: McpCommands,
@@ -507,7 +507,7 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         sort_order: Option<String>,
-        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview)
+        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,count,tags,metadata,abstract,overview)
         #[arg(
             short = 'f',
             long = "fields",
@@ -615,7 +615,7 @@ pub(crate) enum Commands {
         /// Simple path output (just paths, no tree formatting)
         #[arg(short, long, help_heading = "Common options")]
         simple: bool,
-        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview)
+        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,count,tags,metadata,abstract,overview)
         #[arg(
             short = 'f',
             long = "fields",
@@ -885,6 +885,15 @@ pub(crate) enum Commands {
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
+        /// Comma-separated extra fields to include (tags,metadata)
+        #[arg(
+            short = 'f',
+            long = "fields",
+            value_delimiter = ',',
+            value_name = "FIELDS",
+            help_heading = "Output options"
+        )]
+        fields: Option<Vec<String>>,
         /// Include the full visible content for every matched URI
         #[arg(long, help_heading = "Advanced options")]
         read_content: bool,
@@ -987,6 +996,15 @@ pub(crate) enum Commands {
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
+        /// Comma-separated extra fields to include (tags,metadata; list mode only)
+        #[arg(
+            short = 'f',
+            long = "fields",
+            value_delimiter = ',',
+            value_name = "FIELDS",
+            help_heading = "Output options"
+        )]
+        fields: Option<Vec<String>>,
         /// Include the full visible content for every matched URI (list mode only)
         #[arg(long, help_heading = "Advanced options")]
         read_content: bool,
@@ -1064,7 +1082,7 @@ pub(crate) enum Commands {
             help_heading = "Output options"
         )]
         after_context: i32,
-        /// Fields to include in output (currently: tags)
+        /// Fields to include in output (tags,metadata)
         #[arg(
             short = 'f',
             long = "fields",
@@ -1133,7 +1151,7 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         tags: Vec<String>,
-        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,tags)
+        /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,tags,metadata)
         #[arg(
             short = 'f',
             long = "fields",

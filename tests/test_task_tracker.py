@@ -90,6 +90,20 @@ class _FakeAgfs:
         self.dirs.add(path.rstrip("/") or "/")
         return {"message": "created", "mode": mode}
 
+    async def mkdir_async(self, path: str, mode: str = "755", *, ctx=None):
+        del ctx
+        return await asyncio.to_thread(self.mkdir, path, mode)
+
+    def ensure_parent_dirs(self, path: str, mode: str = "755", ctx=None):
+        del ctx
+        parent = path.rsplit("/", 1)[0] or "/"
+        if parent not in self.dirs:
+            self.mkdir(parent, mode)
+        return {"message": "parent directories ensured", "mode": mode}
+
+    async def ensure_parent_dirs_async(self, path: str, mode: str = "755", *, ctx=None):
+        return await asyncio.to_thread(self.ensure_parent_dirs, path, mode, ctx=ctx)
+
     def write(
         self,
         path: str,
@@ -112,6 +126,9 @@ class _FakeAgfs:
         self.dirs.add(parent)
         return "OK"
 
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None):
+        return await asyncio.to_thread(self.write, path, data, max_retries, ctx=ctx)
+
     def read(self, path: str, offset: int = 0, size: int = -1, stream: bool = False):
         if path not in self.files:
             raise FileNotFoundError(path)
@@ -119,6 +136,28 @@ class _FakeAgfs:
         if size >= 0:
             return data[offset : offset + size]
         return data[offset:]
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        del ctx
+        return await asyncio.to_thread(self.read, path, offset, size, stream)
+
+    async def cat_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    def stat(self, path: str, *, ctx=None):
+        del ctx
+        if path in self.dirs:
+            return {"name": path.rsplit("/", 1)[-1], "size": 0, "isDir": True}
+        if path not in self.files:
+            raise AGFSNotFoundError(path)
+        return {"name": path.rsplit("/", 1)[-1], "size": len(self.files[path]), "isDir": False}
+
+    async def stat_async(self, path: str, *, ctx=None):
+        return await asyncio.to_thread(self.stat, path, ctx=ctx)
 
     def ls(self, path: str = "/"):
         prefix = path.rstrip("/") or "/"
@@ -131,12 +170,22 @@ class _FakeAgfs:
             if directory.startswith(prefix + "/"):
                 name = directory[len(prefix) + 1 :].split("/", 1)[0]
                 if name:
-                    children[name] = {"name": name, "path": f"{prefix}/{name}", "is_dir": True}
+                    children[name] = {
+                        "name": name,
+                        "path": f"{prefix}/{name}",
+                        "is_dir": True,
+                        "isDir": True,
+                    }
         for file_path in self.files:
             if file_path.startswith(prefix + "/"):
                 name = file_path[len(prefix) + 1 :].split("/", 1)[0]
                 if name and "/" not in file_path[len(prefix) + 1 :]:
-                    children[name] = {"name": name, "path": f"{prefix}/{name}", "is_dir": False}
+                    children[name] = {
+                        "name": name,
+                        "path": f"{prefix}/{name}",
+                        "is_dir": False,
+                        "isDir": False,
+                    }
         return list(children.values())
 
     def rm(
@@ -1469,7 +1518,8 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     loaded = await tracker3.get(task.task_id, **_owner_kwargs())
     assert loaded is not None
     assert loaded.status == TaskStatus.FAILED
-    assert loaded.result == final_result
+    assert "error_code" not in loaded.meta
+    assert loaded.result == {**final_result, "code": "COMPILE_INCOMPLETE"}
     assert await tracker3.get_task_auth(task.task_id, **_owner_kwargs()) == {}
     monkeypatch.setattr(tasks_router, "get_task_tracker", lambda: tracker3)
     response = await tasks_router.get_task(
@@ -1477,7 +1527,7 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     )
     assert response.result["status"] == "failed"
     assert response.result["error"] == "COMPILE_INCOMPLETE: Incomplete output"
-    assert response.result["result"] == final_result
+    assert response.result["result"] == loaded.result
     assert provider.get.await_count == (external_outcome == "poll")
 
 

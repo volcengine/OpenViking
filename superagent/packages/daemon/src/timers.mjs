@@ -580,6 +580,9 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        // A one-shot definition can be gone before its worker replies.
+        ...(timer.delivery?.mode === 'chat' && timer.createdFromSource === timer.delivery.source
+          && { created_from_event: timer.createdFromEventId }),
       },
     },
   };

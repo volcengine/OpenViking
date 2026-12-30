@@ -115,6 +115,7 @@ async def pipeline(tmp_path, monkeypatch):
         list_resources=AsyncMock(return_value=[]),
         tree=AsyncMock(return_value=[]),
         read_raw=AsyncMock(return_value="source fact"),
+        read_content=AsyncMock(return_value=""),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
         get_skill=AsyncMock(
@@ -766,7 +767,7 @@ async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
 
 
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
-    uri = "viking://resources/source/a b.md"
+    uri, encoded = "viking://resources/source/a b.md", "viking://resources/source/a%20b.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {uri: "One"}
     drafts = [
@@ -774,7 +775,7 @@ async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
         Document("topic.md", "drafts/two.md"),
     ]
     await pipeline.files.sandbox.write_file(
-        drafts[0].workspace_path, f"# Topic\n\nText.\n\n## Sources\n\n- [One]({uri})\n"
+        drafts[0].workspace_path, f"# Topic\n\nText.\n\n## Sources\n\n- [One]({encoded})\n"
     )
     await pipeline.files.sandbox.write_file(drafts[1].workspace_path, "# Topic\n\nMore.\n")
     # The merge worker writes citations as markers, in the order of the drafts' sources.
@@ -796,7 +797,7 @@ async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
     )
     page = await pipeline.files.sandbox.read_file(document.workspace_path)
     # The source the merged body cites, then the source only the other draft cited.
-    assert f"1. [One]({uri})\n" in page
+    assert f"1. [One]({encoded})\n" in page
     assert "two.md" not in page
     assert pipeline.loop.provider.chat.await_count == 2
 
@@ -1064,11 +1065,11 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
 async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_cluster_peers(
     pipeline, monkeypatch
 ):
-    c1 = TopicCluster(topic="T1", documents=["viking://resources/source/0.md", "viking://resources/source/1.md"])
+    c1 = TopicCluster(topic="T1", documents=["viking://resources/source/0 space.md", "viking://resources/source/1.md"])
     pipeline.source_plan, pipeline.split_cluster_ids, pipeline.contract = SourcePlan(clusters=[c1]), {c1.cluster_id}, contract(True)
     files = (
-        ("drafts-0", "d1/a.md", "---\ntitle: P1\n---\n[1](viking://resources/source/0.md)\n"),
-        ("drafts-1", "d2/b.md", "---\ntitle: P2\n---\n[1](viking://resources/source/0.md)\n"),
+        ("drafts-0", "d1/a.md", "---\ntitle: P1\n---\n[1](viking://resources/source/0%20space.md)\n"),
+        ("drafts-1", "d2/b.md", "---\ntitle: P2\n---\n[1](viking://resources/source/0%20space.md)\n"),
         ("drafts-1", "d3/c.md", "---\ntitle: P3\n---\nOther.\n"),
         ("drafts-2", "d3/c.md", "---\ntitle: P3 copy\n---\nSame path.\n"),
         ("drafts-3", "other/c.md", "---\ntitle: P3\n---\nThird same-title.\n"),
@@ -1076,7 +1077,8 @@ async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_clus
     drafts = [Document(p, f"__compile_staging__/drafts/{s}/output/{p}") for s, p, _ in files]
     for doc, (_, _, body) in zip(drafts, files, strict=True):
         await pipeline.files.sandbox.write_file(doc.workspace_path, body)
-    pipeline.client.compile_embeddings = AsyncMock(side_effect=RuntimeError("no embed"))
+    eye = [[float(i == j) for j in range(len(drafts))] for i in range(len(drafts))]
+    monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=eye))
     seen_candidates = {}
 
     async def fake_route(stage, system, data, schema, validate=None, **kwargs):
@@ -1419,7 +1421,7 @@ def _load_script(name: str):
     return mod
 
 
-def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monkeypatch):
+def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monkeypatch, capsys):
     a, b = "viking://resources/a.md", "viking://resources/b.md"
     draft = f'# T\n\nX [1]({a}).\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"state":"unfixed"}}\n-->\n'
     stripped = citations.compress_draft(draft, {1: citations.Source(1, a, "A")})
@@ -1474,6 +1476,11 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.title_of("CMS: Working with SEO\nBody", "x.md") == "CMS: Working with SEO"
     assert plan_mod.title_of("---\ntitle: Declared\n---\nBody", "x.md") == "Declared"
     res_mod = _load_script("resolve_citations")
+    spaced, encoded = "viking://resources/Screenshot (1).png", "viking://resources/Screenshot%20%281%29.png"
+    listed = f'# T\n\nOld [1]({encoded}). New [[s1]].\n\n## Sources\n\n1. [Shot]({encoded})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"Dup [[s1]]"}}\n-->\n'
+    listed_out = f'# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n## Sources\n\n1. [Shot]({encoded})\n\n<!-- CONFLICTS_CONTENT\n{{"reason": "Dup [1]({encoded})"}}\n-->\n'
+    src_obj, src_dict = {1: citations.Source(1, spaced, "Shot")}, {1: {"uri": spaced, "title": "Shot"}}
+    assert citations.cited_uris(listed_out) == {spaced} and citations.to_markers(f"Old [1]({encoded}).", src_obj) == "Old [[s1]]." and citations.resolve(listed, src_obj) == res_mod.resolve(listed, src_dict) == res_mod.with_sources_list(listed_out, src_dict) == res_mod.normalize_sources(listed_out) == listed_out
     assert res_mod.normalize_sources(reordered).index(f"1. [A]({a})") < (
         res_mod.normalize_sources(reordered).index(f"2. [B]({b})")
     )
@@ -1512,6 +1519,31 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.main() == 0
     monkeypatch.setattr(sys, "argv", ["p", str(tmp_path / "empty"), str(tmp_path / "bad")])
     assert plan_mod.main() == 1
+
+    root, doc = "viking://resources/release", "viking://resources/release/doc"
+    md_u, img_u, ico_u, solo_u = f"{doc}/OpenViking.md", f"{doc}/image 1.png", f"{doc}/icon.ico", f"{root}/sales_chart.png"
+    miss_u, fo_u, fail_u, svg_u, fmt_u, fmiss_u = (f"{root}/{n}" for n in ("missing.png", "file-only.png", "failed.png", "unsupported.svg", "format.png", "file-missing.png"))
+    replies = {
+        miss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "index"}}})), fmiss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "file"}}})),
+        fo_u: (1, "", json.dumps({"error": {"code": "INVALID_ARGUMENT", "message": f"abstract is not supported for namespace: {fo_u}"}})),
+        fail_u: (0, json.dumps("Image summary generation failed"), ""), svg_u: (0, json.dumps({"result": "SVG image (format not supported by VLM)"}), ""), fmt_u: (0, json.dumps("Unsupported image format: invalid ICO"), ""),
+        ico_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""), img_u: (0, json.dumps({"status": "ok", "result": "### Image Summary\nGMV: 49M"}), ""), solo_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
+    }
+    def fake_image_ov(cmd, **kwargs):
+        if cmd[:2] == ["ov", "ls"]:
+            return SimpleNamespace(returncode=0, stdout="\n".join([md_u, img_u, ico_u, solo_u, miss_u, fo_u, fail_u, svg_u, fmt_u]) + "\n", stderr="")
+        if cmd[:2] == ["ov", "get"]:
+            return SimpleNamespace(returncode=0 if (cmd[2] == md_u and Path(cmd[3]).write_text("# Release\nPublish the image.")) else 1, stdout="", stderr="" if cmd[2] == md_u else "not found")
+        return SimpleNamespace(**dict(zip(("returncode", "stdout", "stderr"), replies[cmd[4]], strict=True)))
+    monkeypatch.setattr(plan_mod.subprocess, "run", fake_image_ov)
+    with pytest.raises(RuntimeError, match=f"ov abstract failed for {fmiss_u}"):
+        plan_mod.read_abstract(fmiss_u)
+    monkeypatch.setattr(sys, "argv", ["p", root])
+    capsys.readouterr()
+    assert plan_mod.main() == 0
+    out, err = capsys.readouterr()
+    docs = json.loads(out)["documents"]
+    assert [e["uri"] for e in docs[0]["files"]] == [md_u, ico_u, img_u] and docs[1]["id"] == solo_u and docs[1]["title"] == "sales chart.png" and all(e["media_kind"] == "image" and f"Image URI: {e['uri']}\n\n### Image Summary\nGMV: 49M" in e["abstract"] for e in docs[0]["files"][1:]) and all(u in err for u in (miss_u, fo_u, fail_u, svg_u, fmt_u)) and err.count("skipped image without abstract") == 5
 
 
 @pytest.mark.asyncio

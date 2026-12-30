@@ -137,6 +137,21 @@ test('/new finalizes a short conversation once, including after daemon restart',
   assert.equal(remote.commits.length, 1, 'finalization survives restart');
 });
 
+test('idle checkpoints seek current and retired journal heads through the epoch index', async (t) => {
+  const { store, connect } = fixture(t);
+  const mirror = connect();
+  await mirror.checkpoint(1);
+  for (const query of [store.getJournalHead, mirror.retiredHeads]) {
+    const plan = store.db.prepare(`EXPLAIN QUERY PLAN ${query.sourceSQL}`).all().map((row) => row.detail);
+    // The recursive query may scan its temporary results. Only journal access must be indexed.
+    const journal = plan.filter((step) => /\bcognition_journal\b/.test(step));
+    assert.ok(journal.length, plan.join('\n'));
+    for (const step of journal) {
+      assert.match(step, /^SEARCH cognition_journal USING (?:COVERING )?INDEX cognition_journal_epoch_seq\b/);
+    }
+  }
+});
+
 test('an epoch retired before its first sync is uploaded and archived in order', async (t) => {
   const { store, connect, append, row, session } = fixture(t);
   const mirror = connect();

@@ -25,10 +25,8 @@ Lists direct children of a directory (excluding itself), or returns one entry wh
 | `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
 | `simple` | Query | `boolean` | No | `false` | Return URI/relative-path strings only (omits `access` and metadata) |
 | `recursive` | Query | `boolean` | No | `false` | Recurse subdirectories (adds `rel_path`) |
-| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
-| `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
+| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` (`agent` includes `abstract` by default) |
 | `abs_limit` | Query | `integer` | No | `256` | Max returned abstract length |
-| `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (empty for files; unset = omitted) |
 | `overview_limit` | Query | `integer` | No | `4000` | Max returned overview length (`>= 1`) |
 | `show_all_hidden` | Query | `boolean` | No | `false` | Include dot-prefixed hidden files (storage internals stay hidden) |
 | `node_limit` | Query | `integer` | No | `1000` | Max entries per page |
@@ -36,9 +34,8 @@ Lists direct children of a directory (excluding itself), or returns one entry wh
 | `offset` | Query | `integer` | No | `0` | Visible entries to skip (`>= 0`) |
 | `sort_by` | Query | `string` | No | `null` | Sort dir and file groups by `name` or `mtime` before pagination (dirs first) |
 | `sort_order` | Query | `string` | No | `"asc"` | Sort direction: `asc` or `desc` |
-| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, and/or `count` |
+| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, `count`, `abstract`, `overview`, `tags`, and/or `metadata` |
 | `tags` | Query | `string[]` | No | `null` | Repeated `k=v` AND filter before pagination (also returns `tags`) |
-| `include_tags` | Query | `boolean` | No | `false` | Include `tags` on entries without filtering |
 
 **Request**
 
@@ -47,7 +44,8 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
   --data-urlencode "uri=viking://resources/" \
   --data-urlencode "output=original" \
   --data-urlencode "limit=100" \
-  --data-urlencode "include_tags=true" \
+  --data-urlencode "extra_fields=tags" \
+  --data-urlencode "extra_fields=metadata" \
   -H "X-API-Key: your-key"
 ```
 
@@ -65,16 +63,19 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
       "isDir": true,
       "uri": "viking://resources/docs/",
       "access": "read",
-      "tags": ["team=search"]
+      "tags": ["team=search"],
+      "metadata": {
+        "__file_info": {"size": 128, "created_by": "u_alice", "updated_by": "u_alice"}
+      }
     }
   ],
   "has_more": true
 }
 ```
 
-**Response fields**: `result[]` entries contain `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `rel_path` (`recursive=true`), `tags`, `abstract`/`overview`, `expires_at` (when TTL is set), and requested `extra_fields` (`isLocked`, `id`, `count`). Top-level `has_more` indicates truncation by `limit`/`node_limit`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**Response fields**: `result[]` entries contain `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `rel_path` (`recursive=true`), `expires_at` (when TTL is set), and requested `extra_fields` (`isLocked`, `id`, `count`, `abstract`, `overview`, `tags`, `metadata`). Top-level `has_more` indicates truncation by `limit`/`node_limit`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=...)` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
+**SDK**: Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=..., extra_fields=...)` / `client.ls_page(uri, offset=..., limit=..., extra_fields=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
 
 ### List Directory Tree
 
@@ -89,18 +90,15 @@ Returns directory descendants as a flat node array with `rel_path`, or a single 
 | `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
 | `directories_only` | Query | `boolean` | No | `false` | Return directory nodes only (applied before pagination) |
 | `level_limit` | Query | `integer` | No | `3` | Max directory depth to traverse |
-| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
-| `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
+| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` (`agent` includes `abstract` by default) |
 | `abs_limit` | Query | `integer` | No | HTTP: `256`; SDK: `128` | Max returned abstract length |
-| `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (unset = omitted) |
 | `overview_limit` | Query | `integer` | No | `4000` | Max returned overview length (`>= 1`) |
 | `show_all_hidden` | Query | `boolean` | No | `false` | Include dot-prefixed hidden files (storage internals stay hidden) |
 | `node_limit` | Query | `integer` | No | `1000` | Max entries per page |
 | `limit` | Query | `integer` | No | `null` | Alias for `node_limit` (`>= 1`; overrides `node_limit`) |
 | `offset` | Query | `integer` | No | `0` | Visible entries to skip (`>= 0`) |
-| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, and/or `count` |
+| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, `count`, `abstract`, `overview`, `tags`, and/or `metadata` |
 | `tags` | Query | `string[]` | No | `null` | Repeated `k=v` AND filter before pagination |
-| `include_tags` | Query | `boolean` | No | `false` | Include `tags` on entries without filtering |
 
 **Request**
 
@@ -212,13 +210,17 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
     "uri": "viking://resources/docs/api.md",
     "context_type": "resource",
     "attrs": {
-      "tags": ["team=search", "env=prod"]
+      "tags": ["team=search", "env=prod"],
+      "metadata": {
+        "__file_info": {"size": 1024, "created_by": "u_alice", "updated_by": "u_alice"},
+        "doc_id": "biz-1"
+      }
     }
   }
 }
 ```
 
-**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), `attrs.metadata` (structured vector index metadata containing internal `__*` keys and external keys), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
@@ -270,6 +272,53 @@ curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
 **Response fields**: `updated_uris` lists updated semantic records; `tags_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Errors: `400 INVALID_ARGUMENT` (unsupported `mode`, unsupported namespace, or unknown field), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
+
+### Update External Metadata
+
+`PATCH /api/v1/fs/attrs/metadata` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`; per-URI checks in batch mode)
+
+Updates non-indexed external metadata for one URI or a batch of 1–50 URIs. Metadata is stored in the vector index `metadata` JSON field and is not embedded or filterable; use retrieval tags when filterable attributes are needed. Top-level `__*` keys are reserved for internal read-only metadata and are rejected. A single URI returns the item result directly; a batch returns `items` and per-URI `failed` entries without failing the whole request.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Body | `string \| string[]` | Yes | — | Target `viking://` URI, or a batch of 1–50 URIs |
+| `metadata` | Body | `object` | No | `null` | External metadata (max 32KB serialized; not filterable; top-level `__*` keys are reserved). In `merge` mode, `null` values delete keys (RFC 7396 JSON Merge Patch) |
+| `mode` | Body | `string` | No | `"merge"` | `merge`, `replace` (replace all external keys, preserving internal keys), or `clear` (remove all external metadata, preserving internal keys) |
+| `recursive` | Body | `boolean` | No | `false` | Apply recursively to descendants under a directory |
+| `telemetry` | Body | `boolean \| object` | No | `false` | Include operation telemetry in the response |
+
+**Request**
+
+```bash
+curl -X PATCH http://localhost:1933/api/v1/fs/attrs/metadata \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"uri":"viking://resources/docs/api.md","metadata":{"doc_id":"biz-1","extra":{"a":1}},"mode":"merge"}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/docs/api.md",
+    "updated_uris": ["viking://resources/docs/api.md"],
+    "root_uri": "viking://resources/docs/api.md",
+    "context_type": "resource",
+    "metadata": {"doc_id": "biz-1", "extra": {"a": 1}},
+    "mode": "merge",
+    "success_count": 1,
+    "skipped_count": 0,
+    "failed_count": 0,
+    "metadata_updated": true
+  }
+}
+```
+
+**Response fields**: `updated_uris` lists updated semantic records; `metadata_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Batch requests return `{"items": [...], "failed": [{"uri": "...", "error": {"code": "...", "message": "..."}}]}`. Errors: `400 INVALID_ARGUMENT` (reserved key, metadata over 32KB, unsupported `mode` or namespace, or invalid URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 ## Mutate
 

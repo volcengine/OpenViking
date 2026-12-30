@@ -46,7 +46,6 @@ CREATE TABLE `ov_compile_runs` (
     start_snapshot VARCHAR(255) NULL,
     finish_snapshot VARCHAR(255) NULL,
     skill_snapshot_id VARCHAR(255) NULL,
-    error_code TEXT NULL,
     noop_reason VARCHAR(32) NULL,
     token_usage JSON NULL,
     model_id TEXT NULL,

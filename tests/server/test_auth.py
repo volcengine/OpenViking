@@ -3,6 +3,7 @@
 
 """Tests for multi-tenant authentication (openviking/server/auth.py)."""
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock
 
@@ -45,6 +46,20 @@ class _FakeAgfs:
         self.dirs.add(path.rstrip("/") or "/")
         return {"message": "created", "mode": mode}
 
+    async def mkdir_async(self, path: str, mode: str = "755", *, ctx=None):
+        del ctx
+        return await asyncio.to_thread(self.mkdir, path, mode)
+
+    def ensure_parent_dirs(self, path: str, mode: str = "755", ctx=None):
+        del ctx
+        parent = path.rsplit("/", 1)[0] or "/"
+        if parent not in self.dirs:
+            self.mkdir(parent, mode)
+        return {"message": "parent directories ensured", "mode": mode}
+
+    async def ensure_parent_dirs_async(self, path: str, mode: str = "755", *, ctx=None):
+        return await asyncio.to_thread(self.ensure_parent_dirs, path, mode, ctx=ctx)
+
     def write(self, path: str, data):
         if isinstance(data, str):
             data = data.encode("utf-8")
@@ -52,12 +67,38 @@ class _FakeAgfs:
         self.dirs.add(path.rsplit("/", 1)[0] or "/")
         return "OK"
 
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None):
+        del max_retries, ctx
+        return await asyncio.to_thread(self.write, path, data)
+
     def read(self, path: str, offset: int = 0, size: int = -1, stream: bool = False):
         del stream
         if path not in self.files:
             raise FileNotFoundError(path)
         data = self.files[path]
         return data[offset : offset + size] if size >= 0 else data[offset:]
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        del ctx
+        return await asyncio.to_thread(self.read, path, offset, size, stream)
+
+    async def cat_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    def stat(self, path: str, *, ctx=None):
+        del ctx
+        if path in self.dirs:
+            return {"name": path.rsplit("/", 1)[-1], "size": 0, "isDir": True}
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return {"name": path.rsplit("/", 1)[-1], "size": len(self.files[path]), "isDir": False}
+
+    async def stat_async(self, path: str, *, ctx=None):
+        return await asyncio.to_thread(self.stat, path, ctx=ctx)
 
     def ls(self, path: str = "/"):
         prefix = path.rstrip("/") or "/"

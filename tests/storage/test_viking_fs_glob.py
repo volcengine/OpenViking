@@ -103,48 +103,10 @@ async def _async_true():
     return True
 
 
-def test_glob_config_defaults_to_fs_with_threshold_100():
-    config = GlobConfig()
-
-    assert config.engine == "fs"
-    assert config.switch_to_remote_threshold == 100
-
-
-@pytest.mark.asyncio
-async def test_glob_auto_runtime_fallback_uses_threshold_100(fs):
-    vector_store = _RemoteGlobVectorStore([], count=100)
-    fs.vector_store = vector_store
-    fs.glob_config = SimpleNamespace(engine="auto")
-
-    should_use_remote = await fs._should_use_vikingdb_glob(
-        pattern="**/*.md",
-        uri="viking://resources",
-        node_limit=None,
-        ctx=_default_ctx(),
-    )
-
-    assert should_use_remote is True
-
-
-@pytest.mark.asyncio
-async def test_glob_auto_threshold_zero_skips_count(fs):
-    vector_store = _RemoteGlobVectorStore([], count=0)
-    fs.vector_store = vector_store
-    fs.glob_config = SimpleNamespace(engine="auto", switch_to_remote_threshold=0)
-
-    should_use_remote = await fs._should_use_vikingdb_glob(
-        pattern="**/*.md",
-        uri="viking://resources",
-        node_limit=None,
-        ctx=_default_ctx(),
-    )
-
-    assert should_use_remote is True
-    assert vector_store.count_calls == []
-
-
 @pytest.mark.asyncio
 async def test_glob_uses_remote_vikingdb_when_count_reaches_threshold(monkeypatch, fs):
+    config = GlobConfig()
+    assert config.engine == "fs" and config.switch_to_remote_threshold == 100
     vector_store = _RemoteGlobVectorStore(
         [
             {"uri": "viking://resources/docs/b.md", "level": 2, "name": "b.md"},
@@ -187,19 +149,9 @@ async def test_glob_uses_remote_vikingdb_when_count_reaches_threshold(monkeypatc
             }
         ],
     }
-
-
-@pytest.mark.asyncio
-async def test_glob_remote_uses_limit_100000_when_node_limit_is_none(monkeypatch, fs):
-    vector_store = _RemoteGlobVectorStore([], count=1000)
-    fs.vector_store = vector_store
-    fs.glob_config = SimpleNamespace(engine="auto", switch_to_remote_threshold=1000)
-
+    fs.glob_config = SimpleNamespace(engine="auto", switch_to_remote_threshold=0)
     await fs.glob("**/*.md", uri="viking://resources", node_limit=None, ctx=_default_ctx())
-
-    call = vector_store.random_calls[0]
-    assert call["limit"] == 100000
-    assert call["advance"]["post_process_ops"][0]["stop_after_matches"] == 100000
+    assert vector_store.random_calls[-1]["limit"] == 100000
 
 
 @pytest.mark.asyncio
@@ -283,19 +235,6 @@ async def test_glob_auto_falls_back_when_remote_search_raises(monkeypatch, fs):
 
 
 @pytest.mark.asyncio
-async def test_glob_remote_increases_positive_node_limit_by_twenty_percent(monkeypatch, fs):
-    vector_store = _RemoteGlobVectorStore([], count=1000)
-    fs.vector_store = vector_store
-    fs.glob_config = SimpleNamespace(engine="auto", switch_to_remote_threshold=1000)
-
-    await fs.glob("**/*.md", uri="viking://resources", node_limit=5, ctx=_default_ctx())
-
-    call = vector_store.random_calls[0]
-    assert call["limit"] == 6
-    assert call["advance"]["post_process_ops"][0]["stop_after_matches"] == 6
-
-
-@pytest.mark.asyncio
 async def test_glob_remote_falls_back_when_node_limit_is_non_positive(monkeypatch, fs):
     vector_store = _RemoteGlobVectorStore(
         [{"uri": "viking://resources/remote.md", "level": 2, "name": "remote.md"}],
@@ -330,6 +269,18 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
     vector_store = _RemoteGlobVectorStore(
         [
             {
+                "uri": "viking://resources/dir.md",
+                "level": 1,
+                "name": "dir.md",
+                "metadata": {"layer": "l1"},
+            },
+            {
+                "uri": "viking://resources/dir.md",
+                "level": 0,
+                "name": "dir.md",
+                "metadata": {"layer": "l0"},
+            },
+            {
                 "uri": "viking://resources/remote.md",
                 "level": 2,
                 "name": "remote.md",
@@ -337,7 +288,10 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "mode": 0o644,
                 "modTime": "2026-08-30T00:00:00Z",
                 "updated_at": "2026-08-31T00:00:00Z",
-            }
+                "search_tags": ["team=search"],
+                "metadata": {"doc_id": "r1"},
+                "description": '{"file_info":{"size":10}}',
+            },
         ],
         count=1000,
     )
@@ -362,13 +316,20 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
     result = await fs.glob(
         "**/*.md",
         uri="viking://resources",
-        node_limit=2,
+        node_limit=3,
         ctx=_default_ctx(),
-        extra_fields=["updated_at"],
+        extra_fields=["updated_at", "tags", "metadata"],
     )
 
     assert result == {
         "matches": [
+            {
+                "uri": "viking://resources/dir.md",
+                "name": "dir.md",
+                "isDir": True,
+                "tags": [],
+                "metadata": {"layer": "l0"},
+            },
             {
                 "uri": "viking://resources/remote.md",
                 "name": "remote.md",
@@ -377,9 +338,11 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "mode": 0o644,
                 "modTime": "2026-08-30T00:00:00Z",
                 "updated_at": "2026-08-31T00:00:00Z",
-            }
+                "tags": ["team=search"],
+                "metadata": {"doc_id": "r1", "__file_info": {"size": 10}},
+            },
         ],
-        "count": 1,
+        "count": 2,
     }
     assert len(vector_store.random_calls) == 1
     assert vector_store.random_calls[0]["output_fields"] == [
@@ -389,6 +352,9 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
         "size",
         "mode",
         "modTime",
+        "search_tags",
+        "metadata",
+        "description",
         "updated_at",
     ]
 

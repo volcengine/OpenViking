@@ -21,7 +21,7 @@ import { historyRoute, historyService } from './history-service.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
-import { InstanceUnavailable, listInstances, publicInstance } from './instance.mjs';
+import { createArchiveReader, InstanceUnavailable, listInstances, publicInstance } from './instance.mjs';
 import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
@@ -238,7 +238,7 @@ async function setupRoute(url, { method, body, setup, writable, channelFlows, in
 // `writable`: whether the web setup wizard may run; it requires an API key.
 // DSH settings retain the server's local-origin/Bearer protection.
 export function createConsoleApi({
-  archiveWindow = null, qualityAnalysis = null,
+  archiveWindow = null, archive = null, qualityAnalysis = null,
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
   writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
   channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
@@ -246,11 +246,15 @@ export function createConsoleApi({
 } = {}) {
   const quality = qualityReader(archiveWindow);
   const history = qualityAnalysis && historyService({...qualityAnalysis,archive:archiveWindow});
+  const archived = archive && listInstances(env, archive.manifest);
+  const archiveReader = archive?.db && createArchiveReader(archive.db);
+  const instances = () => archived ?? listInstances(env);
+  const instance = id => found(instances().find(item => item.id === id), 'instance_not_found');
   async function route(url, { method, body }) {
     const task = historyRoute.exec(url.pathname);
     if (task) {
       if (!history || method !== 'POST') throw new ApiError(404,'not_found');
-      const agent = found(listInstances(env).find(item => item.id === task[1]),'instance_not_found');
+      const agent = instance(task[1]);
       return history.handle(agent,body);
     }
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) {
@@ -259,7 +263,7 @@ export function createConsoleApi({
     const chMatch = CHANNEL_WRITE.exec(url.pathname);
     if (chMatch && (chMatch[2] || method === 'POST')) {
       const [, instanceId, section, flowId, action] = chMatch;
-      const agent = found(listInstances(env).find((item) => item.id === instanceId), 'instance_not_found');
+      const agent = instance(instanceId);
       if (section === 'catalog' && !flowId && method === 'GET') {
         return channelFlows.readCatalog(agent, { writable });
       }
@@ -281,7 +285,7 @@ export function createConsoleApi({
     }
     const profileId = PROFILES.exec(url.pathname)?.[1];
     if (profileId) {
-      const agent = found(listInstances(env).find((item) => item.id === profileId), 'instance_not_found');
+      const agent = instance(profileId);
       if (method === 'GET') return workerProfileSettings(agent, writable, Boolean(jobs));
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (method !== 'POST' || !Array.isArray(body?.profiles)) throw new ApiError(400, 'invalid_body');
@@ -289,7 +293,7 @@ export function createConsoleApi({
     }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {
-      const agent = found(listInstances(env).find((item) => item.id === routerId), 'instance_not_found');
+      const agent = instance(routerId);
       if (method === 'GET' && !scheduler) {
         const live = writable ? await callRouter(agent, fetchImpl).catch(() => null) : null;
         return { writable, restartAvailable: Boolean(jobs), configuredScheduler: agent.scheduler, live };
@@ -305,24 +309,25 @@ export function createConsoleApi({
     if (taskId) {
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
-      const agent = found(listInstances(env).find((item) => item.id === taskTarget), 'instance_not_found');
+      const agent = instance(taskTarget);
       return stopTask(agent, fetchImpl, taskId, body);
     }
     const [, target, action] = (method === 'POST' && SERVICE_ACTION.exec(url.pathname)) || [];
     if (action) {
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
-      const agent = found(listInstances(env).find((item) => item.id === target), 'instance_not_found');
+      const agent = instance(target);
       return service.act(agent, action, { all: body.all === true });
     }
     const dsh = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/dsh$/.exec(url.pathname);
-    if (dsh) return method === 'POST' ? saveDshSettings(dsh[1], body, { env }) : readDshSettings(dsh[1], env);
+    if (dsh) return method === 'POST' ? saveDshSettings(dsh[1], body, { env }) : readDshSettings(dsh[1], env, archive?.manifest);
     if (method !== 'GET') throw new ApiError(404, 'not_found');
-    if (url.pathname === '/api/instances') return { instances: listInstances(env).map(publicInstance) };
+    if (url.pathname === '/api/instances') return { instances: instances().map(publicInstance) };
     for (const [pattern, handler] of ROUTES) {
       const match = pattern.exec(url.pathname);
       if (!match) continue;
-      const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
+      const selected = instance(match[1]);
+      const agent = archiveReader ? { ...selected, archiveReader } : selected;
       return handler({ agent, quality, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');

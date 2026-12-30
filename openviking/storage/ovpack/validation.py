@@ -10,9 +10,11 @@ import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+from openviking.storage.ovpack.backup_files import validate_backup_path
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_INDEX_RECORDS_PATH,
+    OVPACK_INTERNAL_DIR,
     OVPACK_IO_CHUNK_SIZE,
     OVPACK_MANIFEST_ZIP_LEAF,
     get_viking_rel_path_from_zip,
@@ -399,6 +401,17 @@ def _validate_internal_members(
     }
     if manifest_dense_info(manifest) is not None:
         expected_files.add(internal_zip_path(base_name, OVPACK_DENSE_PATH))
+    if "backup_files" in manifest:
+        backup_files = manifest["backup_files"]
+        if not isinstance(backup_files, list):
+            raise InvalidArgumentError("Invalid OVPack backup_files list")
+        for entry in backup_files:
+            if not isinstance(entry, dict) or "path" not in entry:
+                raise InvalidArgumentError("Invalid OVPack backup file entry")
+            validate_backup_path(entry["path"])
+            expected_files.add(
+                internal_zip_path(base_name, f"{OVPACK_INTERNAL_DIR}/{entry['path']}")
+            )
 
     actual_files: set[str] = set()
     for info in infolist:
