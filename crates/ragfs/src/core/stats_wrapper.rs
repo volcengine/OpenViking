@@ -99,6 +99,13 @@ impl FileSystem for StatsWrappedFS {
         result
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        let timer = OperationTimer::start(FsOperation::Read, Arc::clone(&self.stats));
+        let result = self.inner.read_bytes(path, offset, size).await;
+        timer.finish(result.as_ref().err().map(|error| error.kind_name())).await;
+        result
+    }
+
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let timer = OperationTimer::start(FsOperation::Write, Arc::clone(&self.stats));
         let result = self.inner.write(path, data, offset, flags).await;

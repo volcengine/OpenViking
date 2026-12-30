@@ -312,6 +312,10 @@ impl FileSystem for SQLFileSystem {
     }
 
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
+        Ok(self.read_bytes(path, offset, size).await?.to_vec())
+    }
+
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
         let normalized = Self::normalize_path(path);
         let normalized_for_db = normalized.clone();
         match self
@@ -323,12 +327,12 @@ impl FileSystem for SQLFileSystem {
                     return Err(Error::IsADirectory(normalized));
                 }
 
-                // Apply offset and size
+                let data = bytes::Bytes::from(data);
                 let data_len = data.len();
                 let offset = offset as usize;
 
                 if offset >= data_len {
-                    return Ok(Vec::new());
+                    return Ok(bytes::Bytes::new());
                 }
 
                 let end = if size == 0 {
@@ -337,7 +341,7 @@ impl FileSystem for SQLFileSystem {
                     std::cmp::min(offset + size as usize, data_len)
                 };
 
-                Ok(data[offset..end].to_vec())
+                Ok(data.slice(offset..end))
             }
             None => Err(Error::not_found(&normalized)),
         }
@@ -981,6 +985,17 @@ mod tests {
         // Read beyond end
         let data = fs.read("/range.txt", 100, 0).await.unwrap();
         assert!(data.is_empty());
+
+        // Owned bytes read preserves range semantics.
+        assert_eq!(
+            fs.read_bytes("/range.txt", 6, 0).await.unwrap().as_ref(),
+            b"world"
+        );
+        assert_eq!(
+            fs.read_bytes("/range.txt", 0, 5).await.unwrap().as_ref(),
+            b"hello"
+        );
+        assert!(fs.read_bytes("/range.txt", 100, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]

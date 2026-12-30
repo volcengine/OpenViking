@@ -180,6 +180,29 @@ impl EncryptionWrappedFS {
         }
     }
 
+    /// Owned-buffer variant of `decrypt_content`; unencrypted passthrough moves the input.
+    fn decrypt_content_owned(
+        path: &str, account_id: &str, account_key: &[u8; 32], data: bytes::Bytes,
+    ) -> Result<bytes::Bytes> {
+        match Self::decrypt_envelope(account_key, &data) {
+            Ok(plaintext) => Ok(bytes::Bytes::from(plaintext)),
+            Err(err) => {
+                if !crypto::is_encrypted(&data) {
+                    return Ok(data);
+                }
+                warn!(
+                    path = %path,
+                    account_id = %account_id,
+                    ciphertext_len = data.len(),
+                    encrypted_magic = true,
+                    error = %err,
+                    "failed to decrypt encrypted RAGFS file"
+                );
+                Err(err)
+            }
+        }
+    }
+
     /// Return true for virtual plugin control paths whose read/write payload is protocol data, not
     /// user file content. Those operations must preserve plugin semantics and bypass encryption.
     fn should_passthrough_content(path: &str) -> bool {
@@ -348,6 +371,21 @@ fn slice_bytes(data: Vec<u8>, offset: u64, size: u64) -> Vec<u8> {
     data[start..end].to_vec()
 }
 
+/// Zero-copy slice for owned `Bytes`.
+fn slice_bytes_owned(data: bytes::Bytes, offset: u64, size: u64) -> bytes::Bytes {
+    let len = data.len() as u64;
+    if offset >= len {
+        return bytes::Bytes::new();
+    }
+    let start = offset as usize;
+    let end = if size == 0 {
+        data.len()
+    } else {
+        ((offset + size).min(len)) as usize
+    };
+    data.slice(start..end)
+}
+
 #[async_trait]
 impl FileSystem for EncryptionWrappedFS {
     // ── content methods: encryption logic ──
@@ -373,6 +411,25 @@ impl FileSystem for EncryptionWrappedFS {
             Error::internal(format!("encrypted read blocking task join error: {error}"))
         })??;
         Ok(slice_bytes(plaintext, offset, size))
+    }
+
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        if Self::should_passthrough_content(path) {
+            return self.inner.read_bytes(path, offset, size).await;
+        }
+
+        let data = self.inner.read_bytes(path, 0, 0).await?;
+        let account_id = self.require_account_id()?;
+        let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
+        let path = path.to_string();
+        let plaintext = tokio::task::spawn_blocking(move || {
+            Self::decrypt_content_owned(&path, &account_id, &account_key, data)
+        })
+        .await
+        .map_err(|error| {
+            Error::internal(format!("encrypted read blocking task join error: {error}"))
+        })??;
+        Ok(slice_bytes_owned(plaintext, offset, size))
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
@@ -720,6 +777,8 @@ mod tests {
                     .unwrap();
                 let out = enc.read("/mem/a.txt", 0, 0).await.unwrap();
                 assert_eq!(out, b"super secret");
+                let out_bytes = enc.read_bytes("/mem/a.txt", 6, 6).await.unwrap();
+                assert_eq!(out_bytes.as_ref(), b"secret");
             })
             .await;
     }

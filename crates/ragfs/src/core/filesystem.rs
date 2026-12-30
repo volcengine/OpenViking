@@ -351,6 +351,16 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `Error::IsADirectory` - If the path points to a directory
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>>;
 
+    /// Read bytes into an owned `Bytes` buffer.
+    ///
+    /// Wrappers forward this method so callers can slice or carry the buffer
+    /// without copying the payload through intermediate layers. Backends that do
+    /// not override fall back to `read` and move the resulting vector into
+    /// `Bytes` without an extra copy.
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        Ok(bytes::Bytes::from(self.read(path, offset, size).await?))
+    }
+
     /// Write data to a file
     ///
     /// # Arguments

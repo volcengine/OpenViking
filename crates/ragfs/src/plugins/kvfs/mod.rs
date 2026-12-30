@@ -18,13 +18,13 @@ use crate::core::{
 #[derive(Clone)]
 struct KVEntry {
     /// Value (file content)
-    value: Vec<u8>,
+    value: bytes::Bytes,
     /// Last modification time
     mod_time: SystemTime,
 }
 
 impl KVEntry {
-    fn new(value: Vec<u8>) -> Self {
+    fn new(value: bytes::Bytes) -> Self {
         Self {
             value,
             mod_time: SystemTime::now(),
@@ -102,7 +102,7 @@ impl FileSystem for KVFileSystem {
             return Err(Error::already_exists(path));
         }
 
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -117,7 +117,7 @@ impl FileSystem for KVFileSystem {
         }
 
         // Mark as directory by using empty value
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -157,6 +157,10 @@ impl FileSystem for KVFileSystem {
     }
 
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
+        Ok(self.read_bytes(path, offset, size).await?.to_vec())
+    }
+
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
         let key = Self::path_to_key(path);
         let store = self.store.read().await;
 
@@ -166,7 +170,7 @@ impl FileSystem for KVFileSystem {
                 let data_len = entry.value.len();
 
                 if offset >= data_len {
-                    return Ok(Vec::new());
+                    return Ok(bytes::Bytes::new());
                 }
 
                 let end = if size == 0 {
@@ -175,14 +179,26 @@ impl FileSystem for KVFileSystem {
                     std::cmp::min(offset + size as usize, data_len)
                 };
 
-                Ok(entry.value[offset..end].to_vec())
+                Ok(entry.value.slice(offset..end))
             }
             None => Err(Error::not_found(path)),
         }
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let key = Self::path_to_key(path);
+        let len = data.len() as u64;
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
@@ -191,32 +207,36 @@ impl FileSystem for KVFileSystem {
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
-                        entry.value = data.to_vec();
+                        entry.value = data;
                     }
                     WriteFlag::CreateNew => {
                         return Err(Error::AlreadyExists(key));
                     }
                     WriteFlag::Append => {
-                        entry.value.extend_from_slice(data);
+                        let mut buf = entry.value.to_vec();
+                        buf.extend_from_slice(&data);
+                        entry.value = bytes::Bytes::from(buf);
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
                         let end = offset + data.len();
+                        let mut buf = entry.value.to_vec();
 
-                        if end > entry.value.len() {
-                            entry.value.resize(end, 0);
+                        if end > buf.len() {
+                            buf.resize(end, 0);
                         }
 
-                        entry.value[offset..end].copy_from_slice(data);
+                        buf[offset..end].copy_from_slice(&data);
+                        entry.value = bytes::Bytes::from(buf);
                     }
                 }
 
-                Ok(data.len() as u64)
+                Ok(len)
             }
             None => {
                 if matches!(flags, WriteFlag::Create | WriteFlag::CreateNew) {
-                    store.insert(key, KVEntry::new(data.to_vec()));
-                    Ok(data.len() as u64)
+                    store.insert(key, KVEntry::new(data));
+                    Ok(len)
                 } else {
                     Err(Error::not_found(path))
                 }
@@ -234,8 +254,8 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
-                entry.value = new_data.to_vec();
+            Some(entry) if entry.value.as_ref() == expected => {
+                entry.value = bytes::Bytes::copy_from_slice(new_data);
                 entry.touch();
                 Ok(true)
             }
@@ -248,7 +268,7 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
+            Some(entry) if entry.value.as_ref() == expected => {
                 store.remove(&key);
                 Ok(true)
             }
@@ -395,7 +415,9 @@ impl FileSystem for KVFileSystem {
 
         match store.get_mut(&key) {
             Some(entry) => {
-                entry.value.resize(size as usize, 0);
+                let mut buf = entry.value.to_vec();
+                buf.resize(size as usize, 0);
+                entry.value = bytes::Bytes::from(buf);
                 entry.touch();
                 Ok(())
             }
@@ -509,6 +531,15 @@ mod tests {
 
         // Read
         assert_eq!(read_key(&fs, "/key1").await, b"value1");
+        assert_eq!(
+            fs.read_bytes("/key1", 0, 0).await.unwrap().as_ref(),
+            b"value1"
+        );
+        assert_eq!(
+            fs.read_bytes("/key1", 5, 0).await.unwrap().as_ref(),
+            b"1"
+        );
+        assert!(fs.read_bytes("/key1", 10, 0).await.unwrap().is_empty());
 
         // Update
         fs.write("/key1", b"value2", 0, WriteFlag::Truncate)

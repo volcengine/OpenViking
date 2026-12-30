@@ -509,6 +509,23 @@ impl LocalFileSystem {
         Ok(data)
     }
 
+    /// Map a failed local read, probing the path when the raw error is ambiguous.
+    fn map_read_error(local_path: &Path, path: &str, error: std::io::Error) -> Error {
+        if matches!(
+            error.kind(),
+            ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+        ) {
+            return Self::map_error(path, error);
+        }
+        match fs::metadata(local_path) {
+            Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
+                Error::NotFound(path.to_string())
+            }
+            Ok(metadata) if metadata.is_dir() => Error::plugin(format!("is a directory: {}", path)),
+            _ => Self::map_error(path, error),
+        }
+    }
+
     /// Map local file failures into stable filesystem error categories.
     fn map_error(path: &str, error: std::io::Error) -> Error {
         if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
@@ -1417,23 +1434,25 @@ impl FileSystem for LocalFileSystem {
                 Self::read_file_range(&local_path, offset, size)
             };
 
-            data.map_err(|error| {
-                if matches!(
-                    error.kind(),
-                    ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
-                ) {
-                    return Self::map_error(&path, error);
-                }
-                match fs::metadata(&local_path) {
-                    Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
-                        Error::NotFound(path.clone())
-                    }
-                    Ok(metadata) if metadata.is_dir() => {
-                        Error::plugin(format!("is a directory: {}", path))
-                    }
-                    _ => Self::map_error(&path, error),
-                }
-            })
+            data.map_err(|error| Self::map_read_error(&local_path, &path, error))
+        })
+        .await
+    }
+
+    /// Read bytes into an owned `Bytes` buffer without copying the payload.
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
+
+        Self::run_data_io(move || {
+            let data = if offset == 0 && size == 0 {
+                fs::read(&local_path)
+            } else {
+                Self::read_file_range(&local_path, offset, size)
+            };
+
+            data.map(bytes::Bytes::from)
+                .map_err(|error| Self::map_read_error(&local_path, &path, error))
         })
         .await
     }
@@ -2203,6 +2222,11 @@ mod tests {
                 fs.read("/file", offset, size).await.unwrap(),
                 expected,
                 "offset={offset}, size={size}"
+            );
+            assert_eq!(
+                fs.read_bytes("/file", offset, size).await.unwrap().as_ref(),
+                expected,
+                "read_bytes offset={offset}, size={size}"
             );
         }
 

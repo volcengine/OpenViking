@@ -917,6 +917,10 @@ impl FileSystem for LeaseGuardedFileSystem {
         self.inner.read(path, offset, size).await
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        self.inner.read_bytes(path, offset, size).await
+    }
+
     /// Refresh a stale catch-up lease before writing backup bytes.
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         self.before_write().await?;

@@ -191,6 +191,10 @@ impl FileSystem for PathLockWrappedFS {
         self.inner.read(path, offset, size).await
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> crate::core::Result<bytes::Bytes> {
+        self.inner.read_bytes(path, offset, size).await
+    }
+
     async fn write(
         &self,
         path: &str,

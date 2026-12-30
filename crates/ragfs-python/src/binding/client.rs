@@ -103,6 +103,12 @@ impl AsyncConvert for Vec<u8> {
     }
 }
 
+impl AsyncConvert for bytes::Bytes {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(PyBytes::new(py, &self).into())
+    }
+}
+
 impl AsyncConvert for String {
     fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         Ok(PyString::new(py, &self).into())

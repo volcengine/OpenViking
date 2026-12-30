@@ -17,7 +17,7 @@ use crate::core::{
 #[derive(Clone)]
 struct FileEntry {
     /// File data
-    data: Vec<u8>,
+    data: bytes::Bytes,
     /// File mode/permissions
     mode: u32,
     /// Last modification time
@@ -30,7 +30,7 @@ impl FileEntry {
     /// Create a new file entry
     fn new_file(mode: u32) -> Self {
         Self {
-            data: Vec::new(),
+            data: bytes::Bytes::new(),
             mode,
             mod_time: SystemTime::now(),
             is_dir: false,
@@ -40,7 +40,7 @@ impl FileEntry {
     /// Create a new directory entry
     fn new_dir(mode: u32) -> Self {
         Self {
-            data: Vec::new(),
+            data: bytes::Bytes::new(),
             mode,
             mod_time: SystemTime::now(),
             is_dir: true,
@@ -242,6 +242,10 @@ impl FileSystem for MemFileSystem {
     }
 
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
+        Ok(self.read_bytes(path, offset, size).await?.to_vec())
+    }
+
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
         let normalized = Self::normalize_path(path);
         let entries = self.entries.read().await;
 
@@ -252,7 +256,7 @@ impl FileSystem for MemFileSystem {
                 let data_len = entry.data.len();
 
                 if offset >= data_len {
-                    return Ok(Vec::new());
+                    return Ok(bytes::Bytes::new());
                 }
 
                 let end = if size == 0 {
@@ -261,14 +265,26 @@ impl FileSystem for MemFileSystem {
                     std::cmp::min(offset + size as usize, data_len)
                 };
 
-                Ok(entry.data[offset..end].to_vec())
+                Ok(entry.data.slice(offset..end))
             }
             None => Err(Error::not_found(&normalized)),
         }
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let normalized = Self::normalize_path(path);
+        let len = data.len() as u64;
         let mut entries = self.entries.write().await;
 
         match entries.get_mut(&normalized) {
@@ -278,28 +294,32 @@ impl FileSystem for MemFileSystem {
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
-                        entry.data = data.to_vec();
+                        entry.data = data;
                     }
                     WriteFlag::CreateNew => {
                         return Err(Error::AlreadyExists(normalized));
                     }
                     WriteFlag::Append => {
-                        entry.data.extend_from_slice(data);
+                        let mut buf = entry.data.to_vec();
+                        buf.extend_from_slice(&data);
+                        entry.data = bytes::Bytes::from(buf);
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
                         let end = offset + data.len();
+                        let mut buf = entry.data.to_vec();
 
                         // Extend if necessary
-                        if end > entry.data.len() {
-                            entry.data.resize(end, 0);
+                        if end > buf.len() {
+                            buf.resize(end, 0);
                         }
 
-                        entry.data[offset..end].copy_from_slice(data);
+                        buf[offset..end].copy_from_slice(&data);
+                        entry.data = bytes::Bytes::from(buf);
                     }
                 }
 
-                Ok(data.len() as u64)
+                Ok(len)
             }
             None => {
                 // Create file if Create or CreateNew flag is set
@@ -314,9 +334,9 @@ impl FileSystem for MemFileSystem {
                     }
 
                     let mut entry = FileEntry::new_file(0o644);
-                    entry.data = data.to_vec();
+                    entry.data = data;
                     entries.insert(normalized, entry);
-                    Ok(data.len() as u64)
+                    Ok(len)
                 } else {
                     Err(Error::not_found(&normalized))
                 }
@@ -336,10 +356,10 @@ impl FileSystem for MemFileSystem {
         let Some(entry) = entries.get_mut(&normalized) else {
             return Ok(false);
         };
-        if entry.is_dir || entry.data != expected {
+        if entry.is_dir || entry.data.as_ref() != expected {
             return Ok(false);
         }
-        entry.data = new_data.to_vec();
+        entry.data = bytes::Bytes::copy_from_slice(new_data);
         entry.touch();
         Ok(true)
     }
@@ -350,7 +370,7 @@ impl FileSystem for MemFileSystem {
         let mut entries = self.entries.write().await;
         let matches = entries
             .get(&normalized)
-            .is_some_and(|entry| !entry.is_dir && entry.data == expected);
+            .is_some_and(|entry| !entry.is_dir && entry.data.as_ref() == expected);
         if matches {
             entries.remove(&normalized);
         }
@@ -538,7 +558,9 @@ impl FileSystem for MemFileSystem {
         match entries.get_mut(&normalized) {
             Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
             Some(entry) => {
-                entry.data.resize(size as usize, 0);
+                let mut buf = entry.data.to_vec();
+                buf.resize(size as usize, 0);
+                entry.data = bytes::Bytes::from(buf);
                 entry.touch();
                 Ok(())
             }
@@ -639,6 +661,21 @@ mod tests {
         // Read data
         let read_data = fs.read("/test.txt", 0, 0).await.unwrap();
         assert_eq!(read_data, data);
+
+        // Owned bytes read returns zero-copy slices.
+        assert_eq!(
+            fs.read_bytes("/test.txt", 0, 0).await.unwrap().as_ref(),
+            data
+        );
+        assert_eq!(
+            fs.read_bytes("/test.txt", 6, 0).await.unwrap().as_ref(),
+            b"world"
+        );
+        assert_eq!(
+            fs.read_bytes("/test.txt", 0, 5).await.unwrap().as_ref(),
+            b"hello"
+        );
+        assert!(fs.read_bytes("/test.txt", 100, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]

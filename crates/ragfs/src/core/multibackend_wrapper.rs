@@ -734,6 +734,14 @@ impl FileSystem for MultiWriteWrappedFS {
         self.inner.primary.backend.read(path, offset, size).await
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        self.inner
+            .primary
+            .backend
+            .read_bytes(path, offset, size)
+            .await
+    }
+
     /// Write primary bytes and queue a write event after success.
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let event = self.pending_event(path, SegmentEventType::Write, None)?;

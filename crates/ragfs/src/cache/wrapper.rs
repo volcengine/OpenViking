@@ -683,6 +683,10 @@ impl FileSystem for CachedFileSystem {
         self.backend.read(path, offset, size).await
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        self.backend.read_bytes(path, offset, size).await
+    }
+
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let written = self.backend.write(path, data, offset, flags).await?;
         self.spawn_path_invalidation(path);

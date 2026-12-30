@@ -913,6 +913,10 @@ impl FileSystem for ArcFileSystem {
         self.0.read(path, offset, size).await
     }
 
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        self.0.read_bytes(path, offset, size).await
+    }
+
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         self.0.write(path, data, offset, flags).await
     }
@@ -1030,6 +1034,11 @@ impl FileSystem for MountableFS {
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.read(&rel_path, offset, size).await
+    }
+
+    async fn read_bytes(&self, path: &str, offset: u64, size: u64) -> Result<bytes::Bytes> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info.fs.read_bytes(&rel_path, offset, size).await
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {

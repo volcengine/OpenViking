@@ -101,7 +101,7 @@ impl RAGFSBindingClient {
         let sz = if size < 0 { 0u64 } else { size as u64 };
         self.spawn_asyncio_future(
             py,
-            FS_CTX.scope(fs_ctx, async move { top.read(&path, off, sz).await }),
+            FS_CTX.scope(fs_ctx, async move { top.read_bytes(&path, off, sz).await }),
         )
     }
 
