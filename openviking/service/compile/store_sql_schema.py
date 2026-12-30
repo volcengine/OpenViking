@@ -102,6 +102,7 @@ def make_compile_tables(
         Column("schedule_minute", schedule_number),
         Column("schedule_weekday", schedule_number),
         Column("schedule_interval_hours", schedule_number),
+        Column("schedule_timezone", ascii_text(64)),
         Column("task_first_create_time", timestamp, nullable=False),
         Column("last_run_time", timestamp),
         Column("last_task_id", ascii_text(68)),

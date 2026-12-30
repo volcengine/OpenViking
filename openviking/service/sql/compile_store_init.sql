@@ -20,6 +20,7 @@ CREATE TABLE `ov_compile_configs` (
     schedule_minute TINYINT UNSIGNED NULL,
     schedule_weekday TINYINT UNSIGNED NULL,
     schedule_interval_hours TINYINT UNSIGNED NULL,
+    schedule_timezone VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     task_first_create_time DOUBLE NOT NULL,
     last_run_time DOUBLE NULL,
     last_task_id VARCHAR(68) CHARACTER SET ascii COLLATE ascii_bin NULL,

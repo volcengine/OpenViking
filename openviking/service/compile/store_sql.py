@@ -41,7 +41,7 @@ from openviking_cli.utils.config.config_utils import normalize_service_name
 
 _PAGE_SIZE = 128
 _RUN_STATUSES = TERMINAL | {"queued", "running", "committing"}
-_SCHEDULE = ("frequency", "hour", "minute", "weekday", "interval_hours")
+_SCHEDULE = ("frequency", "hour", "minute", "weekday", "interval_hours", "timezone")
 _RUN_META = (
     "trigger",
     "mode",

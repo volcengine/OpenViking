@@ -1098,14 +1098,15 @@ async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setu
     async with engine.begin() as connection:
         tables = make_compile_tables("ov_compile", "sqlite")
         await connection.run_sync(tables[2].metadata.create_all)
-        for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
+        added = ("schedule_interval_hours", "schedule_timezone", "last_task_id", "last_task_status")
+        for column in added:
             await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
         for column in ("noop_reason", "token_usage", "model_id"):
             await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
     await store.load()
-    rule = {"frequency": "hourly", "interval_hours": 23, "minute": 0}
+    rule = {"frequency": "hourly", "interval_hours": 23, "minute": 0, "timezone": "Europe/Paris"}
     await store.create_config(
         "acme", "alice", "wiki", new_record({**PARAMS, "update_schedule": rule})
     )

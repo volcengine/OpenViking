@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
@@ -19,7 +19,7 @@ from openviking.core.identifiers import validate_user_id
 from openviking.crypto.encryptor import build_credential_encryptor as build_credential_encryptor
 from openviking.observability.log_safety import short_hash
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile.targets import CompileStore, validate_compile_name
+from openviking.service.compile.targets import DEFAULT_TIMEZONE, CompileStore, validate_compile_name
 from openviking.service.external_task.service import submission_task_id
 from openviking.service.task.domain import TERMINAL_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
@@ -33,7 +33,7 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 
-TZ = ZoneInfo("Asia/Shanghai")
+TZ = ZoneInfo(DEFAULT_TIMEZONE)
 COMPILE_TARGET_ITEM_TYPE = "compile_target"
 COMPENSATION_SCAN_SECONDS = 6 * 3600.0
 CREDENTIAL_PROVIDER = "encrypted_api_key"
@@ -49,33 +49,64 @@ def _period(schedule: Dict[str, Any]) -> timedelta:
     return timedelta(days=7 if schedule["frequency"] == "weekly" else 1)
 
 
-def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
-    """Most recent daily or weekly Beijing-time trigger not after ``now``."""
-    local = now.astimezone(TZ)
-    slot = local.replace(hour=schedule["hour"], minute=schedule["minute"], second=0, microsecond=0)
+def _calendar_slot(schedule: Dict[str, Any], now: datetime, *, future: bool) -> datetime:
+    """Find the next or latest daily/weekly local occurrence relative to an absolute instant."""
+    zone = ZoneInfo(schedule.get("timezone", DEFAULT_TIMEZONE))
+    local = now.astimezone(zone)
+    slot = local.replace(
+        hour=schedule["hour"], minute=schedule["minute"], second=0, microsecond=0, fold=0
+    )
     if schedule["frequency"] == "weekly":
         slot -= timedelta(days=(local.isoweekday() - schedule["weekday"]) % 7)
-    return slot - _period(schedule) if slot > local else slot
+
+    def resolve(candidate: datetime) -> datetime:
+        """Use the first occurrence of a repeated minute and advance gaps to the first valid minute."""
+        while candidate.astimezone(timezone.utc).astimezone(zone) != candidate:
+            candidate += timedelta(minutes=1)
+        return candidate
+
+    resolved = resolve(slot)
+    # Comparing datetimes with the same tzinfo ignores the repeated hour's fold.
+    if (resolved.timestamp() > now.timestamp()) == future:
+        return resolved
+    period = _period(schedule)
+    return resolve(slot + period if future else slot - period)
+
+
+def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
+    """Return the latest daily or weekly occurrence at or before the supplied instant."""
+    return _calendar_slot(schedule, now, future=False)
 
 
 def next_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
-    """Return the first slot after activation. Hourly schedules start at the next matching minute."""
+    """Return the first future slot. Hourly schedules start at the next matching local minute."""
     if schedule["frequency"] == "hourly":
-        local = now.astimezone(TZ)
-        slot = local.replace(minute=schedule["minute"], second=0, microsecond=0)
-        return slot if slot > local else slot + timedelta(hours=1)
-    return current_slot(schedule, now) + _period(schedule)
+        zone = ZoneInfo(schedule.get("timezone", DEFAULT_TIMEZONE))
+        instant = now.astimezone(timezone.utc).replace(second=0, microsecond=0)
+        while True:
+            instant += timedelta(minutes=1)
+            local = instant.astimezone(zone)
+            if local.minute == schedule["minute"]:
+                return local
+    return _calendar_slot(schedule, now, future=True)
 
 
 def _due_slot(record: Dict[str, Any], now: datetime) -> Optional[datetime]:
-    """Return the latest unclaimed slot by advancing the saved time over missed periods."""
+    """Return the latest unclaimed occurrence, never before the stored first due instant."""
     if not record.get("auto_update") or not record.get("next_triggered_slot"):
         return None
     due = datetime.fromisoformat(record["next_triggered_slot"])
     if due > now:
         return None
-    period = _period(record["update_schedule"])
-    slot = due + ((now - due) // period) * period
+    schedule = record["update_schedule"]
+    if schedule["frequency"] == "hourly":
+        period = _period(schedule)
+        slot = due + ((now - due) // period) * period
+        slot = slot.astimezone(ZoneInfo(schedule.get("timezone", DEFAULT_TIMEZONE)))
+    else:
+        slot = current_slot(schedule, now)
+        if slot.timestamp() < due.timestamp():
+            slot = due
     previous = record.get("last_triggered_slot")
     return slot if previous is None or datetime.fromisoformat(previous) < slot else None
 
@@ -179,7 +210,7 @@ class CompileScheduler:
     # ---------- discovery ----------
 
     async def scan_once(self, now: Optional[datetime] = None) -> None:
-        now = now or datetime.now(TZ)
+        now = now or datetime.now(timezone.utc)
         async for account_id, compile_name, record in self._store.list_configs(auto_update=True):
             try:
                 owner_user_id = record["execution_context"]["owner_user_id"]
@@ -266,7 +297,7 @@ class CompileScheduler:
         """
         from openviking.service.compile.service import CompileRequest
 
-        now = now or datetime.now(TZ)
+        now = now or datetime.now(timezone.utc)
         async with self._compile._require_lifecycle().edit_config(
             account_id, owner_user_id, compile_name
         ) as record:
@@ -299,7 +330,15 @@ class CompileScheduler:
                 )
                 record["last_triggered_slot"] = slot_iso
                 result = "submitted"
-            record["next_triggered_slot"] = (slot + _period(record["update_schedule"])).isoformat()
+            schedule = record["update_schedule"]
+            if schedule["frequency"] == "hourly":
+                # Hourly intervals measure elapsed time across offset changes.
+                following = (slot.astimezone(timezone.utc) + _period(schedule)).astimezone(
+                    slot.tzinfo
+                )
+            else:
+                following = next_slot(schedule, slot)
+            record["next_triggered_slot"] = following.isoformat()
         await self.reschedule(account_id, owner_user_id, compile_name, record, raise_on_error=True)
         return result
 

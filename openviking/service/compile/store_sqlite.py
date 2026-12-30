@@ -76,6 +76,13 @@ class SQLiteCompileStore(SQLCompileStore):
                             "ADD COLUMN schedule_interval_hours SMALLINT"
                         )
                     )
+                if "schedule_timezone" not in config_columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} "
+                            "ADD COLUMN schedule_timezone VARCHAR(64)"
+                        )
+                    )
                 if "last_task_id" not in config_columns:
                     await connection.execute(
                         text(

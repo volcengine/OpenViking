@@ -25,6 +25,7 @@ from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.service.compile.targets import (
+    DEFAULT_TIMEZONE,
     CompileLifecycle,
     CompileName,
     UpdateSchedule,
@@ -631,9 +632,9 @@ class CompileService:
         self, record: dict[str, Any], ctx: RequestContext, auto_update: bool, schedule: dict | None
     ) -> None:
         """Validate credentials and calculate the first future slot without submitting work."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        from openviking.service.compile.scheduler import TZ, next_slot
+        from openviking.service.compile.scheduler import next_slot
 
         changed = auto_update != record["auto_update"] or schedule != record["update_schedule"]
         if auto_update:
@@ -643,7 +644,9 @@ class CompileService:
                 raise FailedPreconditionError("Scheduled Compile requires a configured scheduler")
             record["execution_context"]["credential"] = await self._scheduler.save_credential(ctx)
             if changed or record["next_triggered_slot"] is None:
-                record["next_triggered_slot"] = next_slot(schedule, datetime.now(TZ)).isoformat()
+                record["next_triggered_slot"] = next_slot(
+                    schedule, datetime.now(timezone.utc)
+                ).isoformat()
                 record["last_triggered_slot"] = None
         else:
             record["execution_context"]["credential"] = None
@@ -1083,6 +1086,12 @@ class CompileService:
         return record
 
     @staticmethod
+    def _saved_schedule(record: Mapping[str, Any]) -> dict | None:
+        """Resolve legacy schedules without changing the stored record used for revision checks."""
+        schedule = record["update_schedule"]
+        return {"timezone": DEFAULT_TIMEZONE, **schedule} if schedule else None
+
+    @staticmethod
     def _config_view(compile_name: str, record: Mapping[str, Any]) -> dict[str, Any]:
         """Expose configuration inputs and invocation/slot times without private execution context."""
         fields = (
@@ -1092,7 +1101,6 @@ class CompileService:
             "instruction",
             "args",
             "auto_update",
-            "update_schedule",
             "task_first_create_time",
             "last_run_time",
             "last_task_id",
@@ -1103,6 +1111,7 @@ class CompileService:
         return {
             "compile_name": compile_name,
             "revision": _config_revision(record),
+            "update_schedule": CompileService._saved_schedule(record),
             **{key: record[key] for key in fields},
         }
 
@@ -1160,10 +1169,11 @@ class CompileService:
                 raise InvalidArgumentError(
                     "Use top-level scheduling fields when updating a configuration"
                 )
-            args.update(
-                auto_update=body.auto_update,
-                update_schedule=body.update_schedule or record["update_schedule"],
-            )
+            saved_schedule = self._saved_schedule(record)
+            schedule = body.update_schedule or saved_schedule
+            if body.update_schedule and saved_schedule:
+                schedule = {"timezone": saved_schedule["timezone"], **body.update_schedule}
+            args.update(auto_update=body.auto_update, update_schedule=schedule)
             inputs = CompileInputs.model_validate(
                 {
                     "from": body.from_,
@@ -1226,7 +1236,7 @@ class CompileService:
                 "last_task_status",
             ):
                 replacement[field] = record[field]
-            if (record["auto_update"], record["update_schedule"]) == (
+            if (record["auto_update"], saved_schedule) == (
                 replacement["auto_update"],
                 replacement["update_schedule"],
             ):

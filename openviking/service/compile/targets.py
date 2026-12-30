@@ -33,8 +33,10 @@ from typing import (
     Union,
 )
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -90,6 +92,7 @@ from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
+DEFAULT_TIMEZONE = "Asia/Shanghai"
 LOCK_TIMEOUT_SECONDS = 30.0
 ROLLBACK_LOCK_MAX_RETRIES = 60
 _ROLLBACK_LOCK_EXHAUSTED = "COMPILE_ROLLBACK_LOCK_EXHAUSTED"
@@ -226,8 +229,23 @@ def execution_signature(record: Mapping[str, Any]) -> str:
     ).hexdigest()
 
 
+def _validate_timezone(name: str) -> str:
+    """Return the IANA key for storage or reject a zone unavailable to the scheduler."""
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("timezone must be a valid IANA time zone") from exc
+    return name
+
+
 @with_config(ConfigDict(extra="forbid"))
-class HourlySchedule(TypedDict):
+class ScheduleZone(TypedDict, total=False):
+    """The task's IANA zone. Omission preserves the saved zone or defaults to Shanghai."""
+
+    timezone: Annotated[str, Field(max_length=64), AfterValidator(_validate_timezone)]
+
+
+class HourlySchedule(ScheduleZone):
     """Run every 1–23 hours at a fixed minute, assigned per configuration if omitted."""
 
     frequency: Literal["hourly"]
@@ -235,16 +253,15 @@ class HourlySchedule(TypedDict):
     minute: NotRequired[Annotated[StrictInt, Field(ge=0, le=59)]]
 
 
-@with_config(ConfigDict(extra="forbid"))
-class ScheduleTime(TypedDict, total=False):
-    """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
+class ScheduleTime(ScheduleZone, total=False):
+    """Local wall-clock time. Omit both parts to assign a minute before 04:00."""
 
     hour: Annotated[StrictInt, Field(ge=0, le=23)]
     minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
-    """Run every day at the same Beijing time."""
+    """Run every day at the same local time."""
 
     frequency: Literal["daily"]
 
@@ -276,6 +293,7 @@ def validate_schedule(value: Any) -> UpdateSchedule:
 def parse_schedule(value: Any, schedule_key: tuple[str, str, str]) -> dict:
     """Validate the rule and fill omitted fields from the stable (account, owner, name) seed."""
     schedule = validate_schedule(value)
+    schedule.setdefault("timezone", DEFAULT_TIMEZONE)
     rng = random.Random(json.dumps(schedule_key))
     if schedule["frequency"] == "hourly":
         schedule.setdefault("minute", rng.randrange(60))

@@ -19,6 +19,7 @@ CREATE TABLE ov_compile_configs (
     schedule_minute SMALLINT NULL,
     schedule_weekday SMALLINT NULL,
     schedule_interval_hours SMALLINT NULL,
+    schedule_timezone VARCHAR(64) COLLATE "C" NULL,
     task_first_create_time DOUBLE PRECISION NOT NULL,
     last_run_time DOUBLE PRECISION NULL,
     last_task_id VARCHAR(68) COLLATE "C" NULL,

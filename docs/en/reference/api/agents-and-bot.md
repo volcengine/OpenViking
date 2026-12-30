@@ -37,7 +37,8 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
-| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `Asia/Shanghai`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
+| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and a configured scheduler backend |
+| `args.update_schedule.timezone` | Body | string | No | `Asia/Shanghai` | IANA time zone name, such as `America/New_York`. Existing schedules without a time zone also use the default. |
 
 **Request**
 
@@ -53,7 +54,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
     "instruction": "Organize evidence into a knowledge base.",
     "args": {
       "auto_update": true,
-      "update_schedule": {"frequency": "daily", "hour": 10, "minute": 0}
+      "update_schedule": {"frequency": "daily", "hour": 10, "minute": 0, "timezone": "Asia/Shanghai"}
     }
   }'
 ```
@@ -69,7 +70,10 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 }
 ```
 
-**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`. For `daily` and `weekly`, supplying only `frequency` assigns a fixed time between `00:00` and `03:59` (`Asia/Shanghai`). For `hourly`, `interval_hours` sets the interval in hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
+**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`.
+
+`daily` and `weekly` use the task’s local time. If only `frequency` is set, the server assigns a fixed time between `00:00` and `03:59`. During daylight saving transitions, skipped times move to the first valid minute and repeated times trigger only once, at the first occurrence. For `hourly`, `interval_hours` specifies elapsed hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
+
 **SDK**: Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### Trigger Compile Run
@@ -165,6 +169,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
     "auto_update": true,
     "update_schedule": {
       "frequency": "daily",
+      "timezone": "Asia/Shanghai",
       "hour": 10,
       "minute": 0
     },
@@ -204,7 +209,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 | `to` | Body | string \| null | No | Saved `to` | New output directory (`null`/omitted preserves saved `to`) |
 | `instruction` | Body | string \| null | No | `null` | Replaces saved instructions |
 | `args` | Body | object \| null | No | `null` | Runtime args (must not include `auto_update`/`update_schedule`; redacted private subtrees persist unless that subtree changes) |
-| `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`) |
+| `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`, `timezone`). Omitting `timezone` preserves the saved zone. Changing it recalculates the next run of an enabled schedule. |
 | `expected_revision` | Body | string \| null | No | `null` | Pass saved `revision` for optimistic concurrency control; returns `409` without modifying if execution inputs or scheduling settings changed (omitting skips the check) |
 | `updated_by` | Body | string \| null | No | Caller `user_id` | Audit user ID (≤ 255 Unicode chars) |
 
@@ -237,6 +242,7 @@ curl -X POST http://localhost:1933/api/v1/compile/config/update \
     "auto_update": false,
     "update_schedule": {
       "frequency": "daily",
+      "timezone": "Asia/Shanghai",
       "hour": 10,
       "minute": 0
     },
@@ -292,6 +298,7 @@ curl "http://localhost:1933/api/v1/compile/configs?scope=user&limit=20" \
         "auto_update": true,
         "update_schedule": {
           "frequency": "daily",
+          "timezone": "Asia/Shanghai",
           "hour": 10,
           "minute": 0
         },

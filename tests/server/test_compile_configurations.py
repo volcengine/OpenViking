@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile.scheduler import TZ, CompileScheduler, next_slot
+from openviking.service.compile.scheduler import TZ, CompileScheduler, _due_slot, next_slot
 from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
@@ -362,6 +362,10 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         (
             {"update_schedule": {"frequency": "hourly", "interval_hours": 24}},
             "Invalid update_schedule:",
+        ),
+        (
+            {"update_schedule": {"frequency": "daily", "timezone": "Invalid/Zone"}},
+            "timezone must be a valid IANA time zone",
         ),
         (
             {"mode": "full", "changes": {}, "last_compile_time": 1},
@@ -1142,6 +1146,23 @@ def test_omitted_schedule_fields_spread_across_plans(rule):
         assert {slot["weekday"] for slot in slots} == set(range(1, 8))
 
 
+def test_calendar_slots_across_dst_and_missed_notifications():
+    """New York skips 02:30 in March and repeats 01:30 in November."""
+    rule = {"frequency": "daily", "hour": 2, "minute": 30, "timezone": "America/New_York"}
+    first = "2026-03-07T02:30:00-05:00"
+    gap = next_slot(rule, datetime.fromisoformat(first))
+    assert gap.isoformat() == "2026-03-08T03:00:00-04:00"
+    assert next_slot(rule, gap).isoformat() == "2026-03-09T02:30:00-04:00"
+    record = {"auto_update": True, "update_schedule": rule, "next_triggered_slot": first}
+    assert _due_slot(record, datetime.fromisoformat("2026-03-09T06:29:00+00:00")) == gap
+
+    weekly = {**rule, "frequency": "weekly", "weekday": 7, "hour": 1}
+    before = datetime.fromisoformat("2026-11-01T05:00:00+00:00")
+    assert next_slot(weekly, before).isoformat() == "2026-11-01T01:30:00-04:00"
+    repeated = datetime.fromisoformat("2026-11-01T06:15:00+00:00")
+    assert next_slot(weekly, repeated).isoformat() == "2026-11-08T01:30:00-05:00"
+
+
 def test_hourly_schedule_starts_at_next_matching_minute():
     rule = {"frequency": "hourly", "interval_hours": 5}
     key = ("account", "owner", "wiki")
@@ -1171,6 +1192,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     compile_name = result["compile_name"]
     before = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert before["execution_context"]["executor"]["user_id"] == ctx.user.user_id
+    assert before["update_schedule"]["timezone"] == "Asia/Shanghai"
     due = datetime.fromisoformat(before["next_triggered_slot"])
     queue = SimpleNamespace(enqueue=AsyncMock(side_effect=[OSError("queue unavailable"), None]))
     with monkeypatch.context() as patch:
@@ -1208,7 +1230,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
             == "not_due"
         )
     after = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    plan = {"frequency": "hourly", "interval_hours": 5, "minute": 15}
+    plan = {"frequency": "hourly", "interval_hours": 5, "minute": 15, "timezone": "Asia/Kathmandu"}
     other_owner = "another-owner"
     global_ctx = RequestContext(user=ctx.user, role=Role.GLOBAL)
     await service.compile.create_compile_task(
@@ -1227,6 +1249,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     assert other["updated_by"] == other_owner
     # A callback 26 hours late claims the latest five-hour slot across midnight.
     first = datetime.fromisoformat(other["next_triggered_slot"])
+    assert first.utcoffset() == timedelta(hours=5, minutes=45)
     assert await scheduler.trigger_if_due(*scope, first + timedelta(hours=26)) == "submitted"
     other = await store.get(*scope)
     assert other["last_triggered_slot"] == (first + timedelta(hours=25)).isoformat()
@@ -1273,6 +1296,20 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     assert disabled["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert disabled["execution_context"]["credential"] is disabled["next_triggered_slot"] is None
     scheduler._expiry.unregister.assert_awaited_with(scheduled_identity)
+
+    # Re-enabling with a daily rule inherits the hourly plan's zone until explicitly changed.
+    for schedule, zone, offset in [
+        (rule, plan["timezone"], first.utcoffset()),
+        ({**rule, "timezone": "UTC"}, "UTC", timedelta()),
+    ]:
+        change = CompileConfigUpdate(
+            **SAVED_INPUTS, args=update.args, auto_update=True, update_schedule=schedule
+        )
+        saved = await service.compile.update_config(change, global_ctx)
+        assert saved["update_schedule"]["timezone"] == zone
+        due = datetime.fromisoformat(saved["next_triggered_slot"])
+        assert due.hour == rule["hour"] and due.utcoffset() == offset
+        assert scheduler._expiry.report.await_args.args[0].due_at_ms == int(due.timestamp() * 1000)
 
 
 async def test_configuration_update_preserves_times_and_retry_payload(service, app, monkeypatch):
