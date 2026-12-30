@@ -331,8 +331,8 @@ function roleSection(config) {
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
   logger = null, attempts = 3, delayMs, keepLastOnError = false, sleep,
+  uri = config.soulUri || OV_SOUL_URI,
 } = {}) {
-  const uri = config.soulUri || OV_SOUL_URI;
   if (isLocalSoul(uri)) {
     let text = '';
     let missing = false;
@@ -357,6 +357,7 @@ export async function loadSoul(config, client, {
   if (result.unavailable && keepLastOnError) return false;
   const loaded = result.text.trim() !== '';
   if (loaded) config.soulUri = result.uri;
+  else if (result.missing && uri === OV_SOUL_URI) config.soulUri = OV_SOUL_URI;
   config.soulText = result.text;
   config.soulMissing = result.missing;
   return loaded;
