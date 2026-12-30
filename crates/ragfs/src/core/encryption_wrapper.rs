@@ -363,9 +363,15 @@ impl FileSystem for EncryptionWrappedFS {
         // the startup probe, so this layer always expects ciphertext.
         let data = self.inner.read(path, 0, 0).await?;
         let account_id = self.require_account_id()?;
-        let plaintext = Self::decrypt_content(
-            path, &account_id, &Self::get_account_key(&account_id, &self.root_key, &self.account_keys), data,
-        )?;
+        let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
+        let path = path.to_string();
+        let plaintext = tokio::task::spawn_blocking(move || {
+            Self::decrypt_content(&path, &account_id, &account_key, data)
+        })
+        .await
+        .map_err(|error| {
+            Error::internal(format!("encrypted read blocking task join error: {error}"))
+        })??;
         Ok(slice_bytes(plaintext, offset, size))
     }
 
@@ -388,14 +394,28 @@ impl FileSystem for EncryptionWrappedFS {
         }
         let account_id = self.require_account_id()?;
         let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
+        let provider_type = self.provider_type;
+        let data = data.to_vec();
 
-        let file_key: [u8; 32] = rand::random();
-        let data_iv: [u8; 12] = rand::random();
-        let key_iv: [u8; 12] = rand::random();
+        let envelope = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let file_key: [u8; 32] = rand::random();
+            let data_iv: [u8; 12] = rand::random();
+            let key_iv: [u8; 12] = rand::random();
 
-        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
-        let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
-        let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
+            let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, &data)?;
+            let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
+            Ok(crypto::build_envelope(
+                provider_type,
+                &enc_key,
+                &key_iv,
+                &data_iv,
+                &ct,
+            ))
+        })
+        .await
+        .map_err(|error| {
+            Error::internal(format!("encrypted write blocking task join error: {error}"))
+        })??;
         let temp_root = Self::encrypted_temp_root(path);
         let temp_path = Self::encrypted_temp_path(path);
 

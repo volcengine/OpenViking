@@ -142,6 +142,23 @@ struct ParsedPath {
     is_dir: bool,
 }
 
+/// Run a synchronous local queue backend operation off the Tokio worker pool.
+async fn run_local_queue_backend<T, F>(
+    backend: Arc<Mutex<Box<dyn QueueBackend>>>,
+    job: F,
+) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut dyn QueueBackend) -> Result<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let mut guard = backend.blocking_lock();
+        job(guard.as_mut())
+    })
+    .await
+    .map_err(|e| Error::internal(format!("queuefs blocking task join error: {e}")))?
+}
+
 enum QueueStorage {
     Local(Arc<Mutex<Box<dyn QueueBackend>>>),
     #[cfg(feature = "postgres")]
@@ -163,7 +180,10 @@ impl QueueStorage {
 
     async fn create_queue(&self, name: &str) -> Result<()> {
         match self {
-            Self::Local(backend) => backend.lock().await.create_queue(name),
+            Self::Local(backend) => {
+                let name = name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.create_queue(&name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.create_queue(name).await,
             #[cfg(feature = "cache")]
@@ -173,7 +193,10 @@ impl QueueStorage {
 
     async fn remove_queue(&self, name: &str) -> Result<()> {
         match self {
-            Self::Local(backend) => backend.lock().await.remove_queue(name),
+            Self::Local(backend) => {
+                let name = name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.remove_queue(&name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.remove_queue(name).await,
             #[cfg(feature = "cache")]
@@ -183,7 +206,11 @@ impl QueueStorage {
 
     async fn queue_exists(&self, name: &str) -> Result<bool> {
         match self {
-            Self::Local(backend) => Ok(backend.lock().await.queue_exists(name)),
+            Self::Local(backend) => {
+                let name = name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| Ok(backend.queue_exists(&name)))
+                    .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.queue_exists(name).await,
             #[cfg(feature = "cache")]
@@ -193,7 +220,11 @@ impl QueueStorage {
 
     async fn list_queues(&self, prefix: &str) -> Result<Vec<String>> {
         match self {
-            Self::Local(backend) => Ok(backend.lock().await.list_queues(prefix)),
+            Self::Local(backend) => {
+                let prefix = prefix.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| Ok(backend.list_queues(&prefix)))
+                    .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.list_queues(prefix).await,
             #[cfg(feature = "cache")]
@@ -203,7 +234,13 @@ impl QueueStorage {
 
     async fn enqueue(&self, queue_name: &str, message: Message) -> Result<()> {
         match self {
-            Self::Local(backend) => backend.lock().await.enqueue(queue_name, message),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| {
+                    backend.enqueue(&queue_name, message)
+                })
+                .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.enqueue(queue_name, message).await,
             #[cfg(feature = "cache")]
@@ -213,7 +250,10 @@ impl QueueStorage {
 
     async fn dequeue(&self, queue_name: &str) -> Result<Option<Message>> {
         match self {
-            Self::Local(backend) => backend.lock().await.dequeue(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.dequeue(&queue_name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.dequeue(queue_name).await,
             #[cfg(feature = "cache")]
@@ -223,7 +263,10 @@ impl QueueStorage {
 
     async fn peek(&self, queue_name: &str) -> Result<Option<Message>> {
         match self {
-            Self::Local(backend) => backend.lock().await.peek(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.peek(&queue_name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.peek(queue_name).await,
             #[cfg(feature = "cache")]
@@ -233,7 +276,10 @@ impl QueueStorage {
 
     async fn size(&self, queue_name: &str) -> Result<usize> {
         match self {
-            Self::Local(backend) => backend.lock().await.size(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.size(&queue_name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.size(queue_name).await,
             #[cfg(feature = "cache")]
@@ -243,7 +289,10 @@ impl QueueStorage {
 
     async fn status(&self, queue_name: &str) -> Result<backend::QueueState> {
         match self {
-            Self::Local(backend) => backend.lock().await.status(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.status(&queue_name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.status(queue_name).await,
             #[cfg(feature = "cache")]
@@ -253,7 +302,11 @@ impl QueueStorage {
 
     async fn list_unacked(&self, queue_name: &str) -> Result<Vec<Message>> {
         match self {
-            Self::Local(backend) => backend.lock().await.list_unacked(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.list_unacked(&queue_name))
+                    .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.list_unacked(queue_name).await,
             #[cfg(feature = "cache")]
@@ -263,7 +316,10 @@ impl QueueStorage {
 
     async fn clear(&self, queue_name: &str) -> Result<()> {
         match self {
-            Self::Local(backend) => backend.lock().await.clear(queue_name),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| backend.clear(&queue_name)).await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.clear(queue_name).await,
             #[cfg(feature = "cache")]
@@ -273,7 +329,14 @@ impl QueueStorage {
 
     async fn ack(&self, queue_name: &str, message_id: &str) -> Result<bool> {
         match self {
-            Self::Local(backend) => backend.lock().await.ack(queue_name, message_id),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                let message_id = message_id.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| {
+                    backend.ack(&queue_name, &message_id)
+                })
+                .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.ack(queue_name, message_id).await,
             #[cfg(feature = "cache")]
@@ -283,7 +346,14 @@ impl QueueStorage {
 
     async fn retry(&self, queue_name: &str, message_id: &str) -> Result<bool> {
         match self {
-            Self::Local(backend) => backend.lock().await.retry(queue_name, message_id),
+            Self::Local(backend) => {
+                let queue_name = queue_name.to_string();
+                let message_id = message_id.to_string();
+                run_local_queue_backend(backend.clone(), move |backend| {
+                    backend.retry(&queue_name, &message_id)
+                })
+                .await
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.retry(queue_name, message_id).await,
             #[cfg(feature = "cache")]

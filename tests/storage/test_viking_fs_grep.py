@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import threading
 import time
 from types import SimpleNamespace
@@ -27,7 +28,23 @@ from tests.utils.mock_agfs import MockLocalAGFS
 
 
 class _DummyAgfs:
-    pass
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return await asyncio.to_thread(self.read, path, offset, size)
+
+    async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        return await asyncio.to_thread(self.write, path, data)
+
+    async def stat_async(self, path, *, ctx=None):
+        return await asyncio.to_thread(self.stat, path)
+
+    async def mkdir_async(self, path, mode="755", *, ctx=None):
+        return await asyncio.to_thread(self.mkdir, path, mode)
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        return await asyncio.to_thread(self.ensure_parent_dirs, path, mode)
 
 
 @pytest.mark.asyncio

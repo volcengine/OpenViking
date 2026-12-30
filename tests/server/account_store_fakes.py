@@ -30,7 +30,12 @@ class InMemoryAGFS:
         self, path: str, offset: int = 0, size: int = -1, stream: bool = False, ctx=None
     ):
         del offset, size, stream
-        return self.read(path, ctx=ctx)
+        return await asyncio.to_thread(self.read, path, ctx=ctx)
+
+    async def cat_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, ctx=None
+    ):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
 
     def write(self, path: str, content: bytes, ctx=None) -> None:
         del ctx
@@ -40,7 +45,7 @@ class InMemoryAGFS:
 
     async def write_async(self, path: str, content: bytes, max_retries: int = 3, ctx=None) -> str:
         del max_retries
-        self.write(path, content, ctx=ctx)
+        await asyncio.to_thread(self.write, path, content, ctx=ctx)
         return f"Written {len(bytes(content))} bytes"
 
     def stat(self, path: str, ctx=None, bypass_cache: bool = False) -> dict:
@@ -57,7 +62,14 @@ class InMemoryAGFS:
             }
 
     async def stat_async(self, path: str, *, ctx=None) -> dict:
-        return self.stat(path, ctx=ctx)
+        return await asyncio.to_thread(self.stat, path, ctx=ctx)
+
+    def mkdir(self, path: str, mode: str = "755", ctx=None) -> dict:
+        del mode, ctx
+        return {"message": "created", "path": path}
+
+    async def mkdir_async(self, path: str, mode: str = "755", ctx=None) -> dict:
+        return await asyncio.to_thread(self.mkdir, path, mode, ctx=ctx)
 
     def ensure_parent_dirs(self, path: str, ctx=None) -> None:
         del path, ctx
@@ -118,4 +130,4 @@ class InMemoryAGFS:
         lock.release()
 
     async def pathlock_release_async(self, ctx, owned_lease_ref: dict) -> None:
-        self.pathlock_release(ctx, owned_lease_ref)
+        await asyncio.to_thread(self.pathlock_release, ctx, owned_lease_ref)

@@ -146,29 +146,33 @@ impl Default for SQLFileSystem {
 impl FileSystem for SQLFileSystem {
     async fn create(&self, path: &str) -> Result<()> {
         let normalized = Self::normalize_path(path);
-        let backend = self.backend.read().await;
+        let normalized_for_db = normalized.clone();
 
-        // Check parent directory exists
-        let parent = backend.parent_path(&normalized);
-        if parent != "/" {
-            match backend.is_directory(&parent)? {
-                true => {}
-                false => {
-                    if backend.path_exists(&parent)? {
-                        return Err(Error::NotADirectory(parent));
+        self.run_blocking_db(move |backend| {
+            // Check parent directory exists
+            let parent = backend.parent_path(&normalized_for_db);
+            if parent != "/" {
+                match backend.is_directory(&parent)? {
+                    true => {}
+                    false => {
+                        if backend.path_exists(&parent)? {
+                            return Err(Error::NotADirectory(parent));
+                        }
+                        return Err(Error::not_found(&parent));
                     }
-                    return Err(Error::not_found(&parent));
                 }
             }
-        }
 
-        // Check if file already exists
-        if backend.path_exists(&normalized)? {
-            return Err(Error::already_exists(&normalized));
-        }
+            // Check if file already exists
+            if backend.path_exists(&normalized_for_db)? {
+                return Err(Error::already_exists(&normalized_for_db));
+            }
 
-        // Create empty file
-        backend.create_file(&normalized, 0o644, &[])?;
+            // Create empty file
+            backend.create_file(&normalized_for_db, 0o644, &[])?;
+            Ok(())
+        })
+        .await?;
 
         // Invalidate parent cache
         self.cache.invalidate_parent(&normalized).await;
@@ -178,30 +182,34 @@ impl FileSystem for SQLFileSystem {
 
     async fn mkdir(&self, path: &str, mode: u32) -> Result<()> {
         let normalized = Self::normalize_path(path);
-        let backend = self.backend.read().await;
+        let normalized_for_db = normalized.clone();
 
-        // Check parent directory exists
-        let parent = backend.parent_path(&normalized);
-        if parent != "/" {
-            match backend.is_directory(&parent)? {
-                true => {}
-                false => {
-                    if backend.path_exists(&parent)? {
-                        return Err(Error::NotADirectory(parent));
+        self.run_blocking_db(move |backend| {
+            // Check parent directory exists
+            let parent = backend.parent_path(&normalized_for_db);
+            if parent != "/" {
+                match backend.is_directory(&parent)? {
+                    true => {}
+                    false => {
+                        if backend.path_exists(&parent)? {
+                            return Err(Error::NotADirectory(parent));
+                        }
+                        return Err(Error::not_found(&parent));
                     }
-                    return Err(Error::not_found(&parent));
                 }
             }
-        }
 
-        // Check if directory already exists
-        if backend.path_exists(&normalized)? {
-            return Err(Error::already_exists(&normalized));
-        }
+            // Check if directory already exists
+            if backend.path_exists(&normalized_for_db)? {
+                return Err(Error::already_exists(&normalized_for_db));
+            }
 
-        // Create directory
-        let mode_to_use = if mode == 0 { 0o755 } else { mode };
-        backend.create_directory(&normalized, mode_to_use)?;
+            // Create directory
+            let mode_to_use = if mode == 0 { 0o755 } else { mode };
+            backend.create_directory(&normalized_for_db, mode_to_use)?;
+            Ok(())
+        })
+        .await?;
 
         // Invalidate parent cache
         self.cache.invalidate_parent(&normalized).await;
@@ -216,25 +224,28 @@ impl FileSystem for SQLFileSystem {
             return Err(Error::invalid_operation("cannot remove root directory"));
         }
 
-        let backend = self.backend.read().await;
-
-        // Check if exists
-        if !backend.path_exists(&normalized)? {
-            return Err(Error::not_found(&normalized));
-        }
-
-        // Check if it's a directory
-        if backend.is_directory(&normalized)? {
-            // Check if directory is empty
-            let pattern = format!("{}/%", normalized);
-            let child_count = backend.count_by_pattern(&pattern)?;
-            if child_count > 0 {
-                return Err(Error::DirectoryNotEmpty(normalized));
+        let normalized_for_db = normalized.clone();
+        self.run_blocking_db(move |backend| {
+            // Check if exists
+            if !backend.path_exists(&normalized_for_db)? {
+                return Err(Error::not_found(&normalized_for_db));
             }
-        }
 
-        // Delete entry
-        backend.delete_entry(&normalized)?;
+            // Check if it's a directory
+            if backend.is_directory(&normalized_for_db)? {
+                // Check if directory is empty
+                let pattern = format!("{}/%", normalized_for_db);
+                let child_count = backend.count_by_pattern(&pattern)?;
+                if child_count > 0 {
+                    return Err(Error::DirectoryNotEmpty(normalized_for_db));
+                }
+            }
+
+            // Delete entry
+            backend.delete_entry(&normalized_for_db)?;
+            Ok(())
+        })
+        .await?;
 
         // Invalidate caches
         self.cache.invalidate_parent(&normalized).await;
@@ -245,35 +256,42 @@ impl FileSystem for SQLFileSystem {
 
     async fn remove_all(&self, path: &str) -> Result<()> {
         let normalized = Self::normalize_path(path);
-        let backend = self.backend.read().await;
+        let normalized_for_db = normalized.clone();
 
-        const BATCH_SIZE: usize = 1000;
+        self.run_blocking_db(move |backend| {
+            const BATCH_SIZE: usize = 1000;
 
-        if normalized == "/" {
-            // Delete all children except root
+            if normalized_for_db == "/" {
+                // Delete all children except root
+                loop {
+                    let deleted = backend.delete_entries_by_pattern("/%", Some("/"))?;
+                    if deleted == 0 || deleted < BATCH_SIZE {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+
+            // Delete path and all children
             loop {
-                let deleted = backend.delete_entries_by_pattern("/%", Some("/"))?;
+                let pattern = format!("{}/%", normalized_for_db);
+                let deleted = backend.delete_entries_by_pattern(&pattern, None)?;
                 if deleted == 0 || deleted < BATCH_SIZE {
                     break;
                 }
             }
+
+            // Delete the entry itself
+            backend.delete_entry(&normalized_for_db)?;
+            Ok(())
+        })
+        .await?;
+
+        // Invalidate caches
+        if normalized == "/" {
             self.cache.invalidate_prefix("/").await;
             return Ok(());
         }
-
-        // Delete path and all children
-        loop {
-            let pattern = format!("{}/%", normalized);
-            let deleted = backend.delete_entries_by_pattern(&pattern, None)?;
-            if deleted == 0 || deleted < BATCH_SIZE {
-                break;
-            }
-        }
-
-        // Delete the entry itself
-        backend.delete_entry(&normalized)?;
-
-        // Invalidate caches
         self.cache.invalidate_parent(&normalized).await;
         self.cache.invalidate_prefix(&normalized).await;
 
@@ -495,33 +513,35 @@ impl FileSystem for SQLFileSystem {
             return Err(Error::invalid_operation("cannot rename root directory"));
         }
 
-        let backend = self.backend.read().await;
+        let old_for_db = old_normalized.clone();
+        let new_for_db = new_normalized.clone();
+        self.run_blocking_db(move |backend| {
+            // Check old path exists
+            if !backend.path_exists(&old_for_db)? {
+                return Err(Error::not_found(&old_for_db));
+            }
 
-        // Check old path exists
-        if !backend.path_exists(&old_normalized)? {
-            return Err(Error::not_found(&old_normalized));
-        }
+            // Check new path doesn't exist
+            if backend.path_exists(&new_for_db)? {
+                return Err(Error::already_exists(&new_for_db));
+            }
 
-        // Check new path doesn't exist
-        if backend.path_exists(&new_normalized)? {
-            return Err(Error::already_exists(&new_normalized));
-        }
-
-        // Check new parent exists
-        let new_parent = backend.parent_path(&new_normalized);
-        if new_parent != "/" {
-            if !backend.is_directory(&new_parent)? {
+            // Check new parent exists
+            let new_parent = backend.parent_path(&new_for_db);
+            if new_parent != "/" && !backend.is_directory(&new_parent)? {
                 return Err(Error::not_found(&new_parent));
             }
-        }
 
-        // Rename entry
-        backend.rename_path(&old_normalized, &new_normalized)?;
+            // Rename entry
+            backend.rename_path(&old_for_db, &new_for_db)?;
 
-        // If it's a directory, rename children
-        if backend.is_directory(&new_normalized)? {
-            backend.rename_children(&old_normalized, &new_normalized)?;
-        }
+            // If it's a directory, rename children
+            if backend.is_directory(&new_for_db)? {
+                backend.rename_children(&old_for_db, &new_for_db)?;
+            }
+            Ok(())
+        })
+        .await?;
 
         // Invalidate caches
         self.cache.invalidate_parent(&old_normalized).await;
@@ -534,32 +554,36 @@ impl FileSystem for SQLFileSystem {
 
     async fn chmod(&self, path: &str, mode: u32) -> Result<()> {
         let normalized = Self::normalize_path(path);
-        let backend = self.backend.read().await;
+        let normalized_for_db = normalized.clone();
+        self.run_blocking_db(move |backend| {
+            if !backend.path_exists(&normalized_for_db)? {
+                return Err(Error::not_found(&normalized_for_db));
+            }
 
-        if !backend.path_exists(&normalized)? {
-            return Err(Error::not_found(&normalized));
-        }
-
-        backend.update_mode(&normalized, mode)?;
-        Ok(())
+            backend.update_mode(&normalized_for_db, mode)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn truncate(&self, path: &str, size: u64) -> Result<()> {
         let normalized = Self::normalize_path(path);
-        let backend = self.backend.read().await;
+        let normalized_for_db = normalized.clone();
+        self.run_blocking_db(move |backend| {
+            match backend.read_file(&normalized_for_db)? {
+                Some((is_dir, mut data)) => {
+                    if is_dir {
+                        return Err(Error::IsADirectory(normalized_for_db));
+                    }
 
-        match backend.read_file(&normalized)? {
-            Some((is_dir, mut data)) => {
-                if is_dir {
-                    return Err(Error::IsADirectory(normalized));
+                    data.resize(size as usize, 0);
+                    backend.update_file(&normalized_for_db, &data)?;
+                    Ok(())
                 }
-
-                data.resize(size as usize, 0);
-                backend.update_file(&normalized, &data)?;
-                Ok(())
+                None => Err(Error::not_found(&normalized_for_db)),
             }
-            None => Err(Error::not_found(&normalized)),
-        }
+        })
+        .await
     }
 }
 

@@ -57,13 +57,25 @@ struct RAGFSBindingClient {
 }
 
 static ASYNC_FUTURE_RESOLVER: GILOnceCell<Py<PyAny>> = GILOnceCell::new();
-/// Bound futures that hold a blocking-pool thread, leaving pool headroom for
-/// nested blocking work such as LocalFS metadata and PathLock token updates.
-static ASYNC_BLOCKING_IO_LIMIT: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+type AsyncCompletion = Box<dyn FnOnce() + Send>;
+static ASYNC_COMPLETION_TX: OnceLock<std::sync::mpsc::Sender<AsyncCompletion>> = OnceLock::new();
 
-fn async_blocking_io_limit() -> Arc<tokio::sync::Semaphore> {
-    ASYNC_BLOCKING_IO_LIMIT
-        .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(128)))
+/// Route Python future completions to one dedicated thread so acquiring the
+/// GIL never blocks Tokio workers or the runtime blocking pool.
+fn async_completion_sender() -> std::sync::mpsc::Sender<AsyncCompletion> {
+    ASYNC_COMPLETION_TX
+        .get_or_init(|| {
+            let (sender, receiver) = std::sync::mpsc::channel::<AsyncCompletion>();
+            let _ = std::thread::Builder::new()
+                .name("pyagfs-future-resolver".to_string())
+                .spawn(move || {
+                    while let Ok(completion) = receiver.recv() {
+                        let _ =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(completion));
+                    }
+                });
+            sender
+        })
         .clone()
 }
 
@@ -114,24 +126,127 @@ impl AsyncConvert for ragfs::core::FileInfo {
 }
 
 fn finish_asyncio_future<T: AsyncConvert>(
+    py: Python<'_>,
+    event_loop: &Py<PyAny>,
+    resolver: &Py<PyAny>,
+    py_future: &Py<PyAny>,
+    outcome: Result<T, ragfs::core::Error>,
+) {
+    let (value, error) = match outcome {
+        Ok(value) => match value.convert(py) {
+            Ok(value) => (Some(value), None),
+            Err(error) => (None, Some(py_err_into_value(py, error))),
+        },
+        Err(error) => (None, Some(py_err_into_value(py, to_py_err(error)))),
+    };
+    let _ = event_loop.bind(py).call_method1(
+        "call_soon_threadsafe",
+        (resolver.bind(py), py_future.bind(py), value, error),
+    );
+}
+
+fn enqueue_asyncio_resolution<T: AsyncConvert>(
     event_loop: Py<PyAny>,
     resolver: Py<PyAny>,
     py_future: Py<PyAny>,
     outcome: Result<T, ragfs::core::Error>,
 ) {
-    Python::attach(|py| {
-        let (value, error) = match outcome {
-            Ok(value) => match value.convert(py) {
-                Ok(value) => (Some(value), None),
-                Err(error) => (None, Some(py_err_into_value(py, error))),
-            },
-            Err(error) => (None, Some(py_err_into_value(py, to_py_err(error)))),
-        };
-        let _ = event_loop.bind(py).call_method1(
-            "call_soon_threadsafe",
-            (resolver.bind(py), py_future.bind(py), value, error),
-        );
+    let completion: AsyncCompletion = Box::new(move || {
+        let _ = Python::try_attach(|py| {
+            finish_asyncio_future(py, &event_loop, &resolver, &py_future, outcome);
+        });
     });
+    let _ = async_completion_sender().send(completion);
+}
+
+fn enqueue_asyncio_failure(
+    event_loop: Py<PyAny>,
+    resolver: Py<PyAny>,
+    py_future: Py<PyAny>,
+    message: String,
+) {
+    let completion: AsyncCompletion = Box::new(move || {
+        let _ = Python::try_attach(|py| {
+            let value: Option<Py<PyAny>> = None;
+            let error = Some(py_err_into_value(py, PyRuntimeError::new_err(message)));
+            let _ = event_loop.bind(py).call_method1(
+                "call_soon_threadsafe",
+                (resolver.bind(py), py_future.bind(py), value, error),
+            );
+        });
+    });
+    let _ = async_completion_sender().send(completion);
+}
+
+struct PendingAsyncioFuture {
+    event_loop: Option<Py<PyAny>>,
+    resolver: Option<Py<PyAny>>,
+    py_future: Option<Py<PyAny>>,
+}
+
+impl PendingAsyncioFuture {
+    fn new(event_loop: Py<PyAny>, resolver: Py<PyAny>, py_future: Py<PyAny>) -> Self {
+        Self {
+            event_loop: Some(event_loop),
+            resolver: Some(resolver),
+            py_future: Some(py_future),
+        }
+    }
+
+    fn take(&mut self) -> Option<(Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
+        Some((
+            self.event_loop.take()?,
+            self.resolver.take()?,
+            self.py_future.take()?,
+        ))
+    }
+
+    fn resolve<T: AsyncConvert>(mut self, outcome: Result<T, ragfs::core::Error>) {
+        if let Some((event_loop, resolver, py_future)) = self.take() {
+            enqueue_asyncio_resolution(event_loop, resolver, py_future, outcome);
+        }
+    }
+
+    fn fail(mut self, message: String) {
+        if let Some((event_loop, resolver, py_future)) = self.take() {
+            enqueue_asyncio_failure(event_loop, resolver, py_future, message);
+        }
+    }
+}
+
+impl Drop for PendingAsyncioFuture {
+    fn drop(&mut self) {
+        if let Some((event_loop, resolver, py_future)) = self.take() {
+            enqueue_asyncio_failure(
+                event_loop,
+                resolver,
+                py_future,
+                "async filesystem operation was cancelled".to_string(),
+            );
+        }
+    }
+}
+
+struct CatchUnwind<F> {
+    inner: std::pin::Pin<Box<F>>,
+}
+
+impl<F: std::future::Future> std::future::Future for CatchUnwind<F> {
+    type Output = Result<F::Output, Box<dyn std::any::Any + Send>>;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let this = self.get_mut();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            this.inner.as_mut().poll(cx)
+        })) {
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Ok(std::task::Poll::Ready(value)) => std::task::Poll::Ready(Ok(value)),
+            Err(payload) => std::task::Poll::Ready(Err(payload)),
+        }
+    }
 }
 
 impl RAGFSBindingClient {
@@ -153,8 +268,10 @@ impl RAGFSBindingClient {
 
     /// Spawn one filesystem future on this client runtime and return an asyncio.Future.
     ///
-    /// Uses a lightweight event-loop callback instead of wrapping every call in
-    /// pyo3-async-runtimes' extra task spawns and blocking-pool completion hops.
+    /// The runtime task only hands completed results to a dedicated resolver
+    /// thread; that thread acquires the GIL and wakes the asyncio Future. Panics
+    /// and runtime shutdown settle the Python Future with an exception via a
+    /// drop guard so callers never hang.
     fn spawn_asyncio_future<'py, Fut, T>(
         &self,
         py: Python<'py>,
@@ -170,48 +287,16 @@ impl RAGFSBindingClient {
         let event_loop = event_loop.unbind();
         let py_future = py_future.unbind();
         let result_future = py_future.clone_ref(py);
+        let pending = PendingAsyncioFuture::new(event_loop, resolver, py_future);
+        let caught = CatchUnwind {
+            inner: Box::pin(fut),
+        };
 
         self.rt.spawn(async move {
-            let outcome = fut.await;
-            finish_asyncio_future(event_loop, resolver, py_future, outcome);
-        });
-
-        Ok(result_future.into_bound(py))
-    }
-
-    /// Spawn one blocking-heavy filesystem future on the runtime's blocking pool.
-    ///
-    /// Local filesystem and filesystem PathLock providers perform synchronous OS
-    /// calls inside async functions. Running those futures on Tokio worker
-    /// threads starves the runtime scheduler under concurrency, while the
-    /// blocking pool keeps them off the shared Python default executor.
-    fn spawn_asyncio_blocking_future<'py, Fut, T>(
-        &self,
-        py: Python<'py>,
-        fut: Fut,
-    ) -> PyResult<Bound<'py, PyAny>>
-    where
-        Fut: Future<Output = Result<T, ragfs::core::Error>> + Send + 'static,
-        T: AsyncConvert,
-    {
-        let event_loop = pyo3_async_runtimes::get_running_loop(py)?;
-        let py_future = event_loop.call_method0("create_future")?;
-        let resolver = async_future_resolver(py)?;
-        let event_loop = event_loop.unbind();
-        let py_future = py_future.unbind();
-        let result_future = py_future.clone_ref(py);
-        let handle = self.rt.handle().clone();
-        let blocking_handle = handle.clone();
-        let limit = async_blocking_io_limit();
-        self.rt.spawn(async move {
-            let Ok(permit) = limit.acquire_owned().await else {
-                return;
-            };
-            let _ = blocking_handle.spawn_blocking(move || {
-                let _permit = permit;
-                let outcome = handle.block_on(fut);
-                finish_asyncio_future(event_loop, resolver, py_future, outcome);
-            });
+            match caught.await {
+                Ok(outcome) => pending.resolve(outcome),
+                Err(_) => pending.fail("async filesystem operation panicked".to_string()),
+            }
         });
 
         Ok(result_future.into_bound(py))

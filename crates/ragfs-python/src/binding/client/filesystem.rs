@@ -189,7 +189,7 @@ impl RAGFSBindingClient {
             top.write(&path, &data, 0, WriteFlag::Create).await?;
             Ok::<_, ragfs::core::Error>(format!("Written {} bytes", len))
         });
-        self.spawn_asyncio_blocking_future(py, fut)
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Create a new empty file.
